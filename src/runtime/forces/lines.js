@@ -73,7 +73,8 @@ export const stretchesCross = (ax, ay, bx, by, cx, cy, dx, dy) => {
 const PLAIN_MEASURE = {};
 const takings = new WeakMap();
 const letTakingsGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
-const takingFor = (measure) => {
+// (A taking of a measure's own, kept by the measure: what is worked out on a map's measure alone asks of it.)
+export const takingFor = (measure) => {
   const key = measure ?? PLAIN_MEASURE;
   let taking = takings.get(key);
   if (!taking) {

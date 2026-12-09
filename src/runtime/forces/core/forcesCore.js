@@ -678,6 +678,39 @@ const coreOf = (x) => {
           u8(at + numbers.length * 8, table.length).set(table);
           return out(x.fc_links_among(handle, at + numbers.length * 8, owners, at, numbers.length));
         },
+        // Things kept apart (apart.rs; separation.js keepApart) on a map (`world`): `things` [lng, lat, kind, region,
+        // owner, falling back, trespassing] each (kind 0 at sea, 1 on land, 2 a run's formation ashore, 3 a world's as a
+        // game first has it), `ground` and `rules` the run's (or null), `table` who holds each region (a Uint32Array, or
+        // null). [moved, then each (its place in the list, lng, lat, region)].
+        keepApart: (world, ground, rules, table, things, apartKm, steps) => {
+          const tableLength = table ? table.length : 0;
+          const at = roomFor(things.length * 8 + steps.length * 8 + tableLength * 4 + 16);
+          f64(at, things.length).set(things);
+          f64(at + things.length * 8, steps.length).set(steps);
+          const tableAt = at + things.length * 8 + steps.length * 8;
+          if (table) u32(tableAt, tableLength).set(table);
+          return out(x.fc_keep_apart(handle, world.handle, ground ? ground.handle : 0, rules ? rules.handle : 0, tableAt, tableLength, at, things.length, apartKm, at + things.length * 8, steps.length));
+        },
+        // Where each move ends, held apart (apart.rs stand_apart; tasks.js standApart): `endings` [end lng, lat, kept (1
+        // or 0), kept lng, lat, owner, falling back, trespassing] each; `others` [lng, lat, passed over] each, found near
+        // a place by `sheet` (the run's core sheet, or 0) or else by region (`byOffsets`, `byList`); `numbers` [spacing,
+        // apart, least, tries]. Each ending's (0 its end, 1 the place kept, 2 a place found; lng, lat).
+        standApart: (ground, rules, sheet, endings, others, byOffsets, byList, numbers) => {
+          const sizes = [endings.length * 8, others.length * 8, byOffsets.length * 4, byList.length * 4, numbers.length * 8].map((size) => Math.ceil(size / 8) * 8);
+          const at = roomFor(sizes.reduce((sum, size) => sum + size, 0) + 8);
+          let k = at;
+          const where = sizes.map((size) => {
+            const here = k;
+            k += size;
+            return here;
+          });
+          f64(where[0], endings.length).set(endings);
+          f64(where[1], others.length).set(others);
+          i32(where[2], byOffsets.length).set(byOffsets);
+          i32(where[3], byList.length).set(byList);
+          f64(where[4], numbers.length).set(numbers);
+          return out(x.fc_stand_apart(handle, ground.handle, rules.handle, sheet, where[0], endings.length, where[1], others.length, where[2], byOffsets.length, where[3], byList.length, where[4]));
+        },
         free: () => x.fc_taking_free(handle),
       };
     },
@@ -754,12 +787,15 @@ const coreOf = (x) => {
             sovereign: u32(x.fc_rules_column(handle, 4), regions),
             said: u8(x.fc_rules_column(handle, 5), regions),
             saidTo: u32(x.fc_rules_column(handle, 6), regions),
+            barred: u8(x.fc_rules_column(handle, 9), regions),
           };
         },
         // (One owner's row of a relations table, `owners` long, to be written in place: 0 together, 1 hostile, 7 feeds.)
         row: (which, owner, owners) => u8(x.fc_rules_column(handle, which) + owner * owners, owners),
         // (Whether each owner fights, at war or in an incursion: by owner, to be written in place.)
         fights: (owners) => u8(x.fc_rules_column(handle, 8), owners),
+        // (`what` 0 takeable, 1 reclaimable, 2 wholly the owner's side's, 3 to 6 whether he may stand there: 3, plus 1
+        // falling back, plus 2 trespassing.)
         ask: (ground, what, owner, region) => x.fc_rules_ask(handle, ground.handle, what, owner, region) === 1,
         handle,
         free: () => x.fc_rules_free(handle),

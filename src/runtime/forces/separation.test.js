@@ -213,11 +213,8 @@ test("where the ground has no room at the least distance, they stand closer, but
   const [lng, lat] = kit.place(1, 1);
   const things = Array.from({ length: 50 }, (_, at) => ({ id: `t${at}`, lng, lat }));
   const keep = () => keepApart(things, {
-    measure: kit.atlas.measure,
-    regionAt: (x, y) => kit.atlas.regionAt(x, y),
+    atlas: kit.atlas,
     apartKm: LEAST,
-    stepsOf: () => [LEAST],
-    fitsOf: () => [(place, region) => region >= 0],
     move: (thing, place) => {
       thing.lng = place[0];
       thing.lat = place[1];
@@ -241,12 +238,9 @@ test("one at sea is kept apart at sea, and one ashore never put in it", () => {
     ...Array.from({ length: 12 }, (_, at) => ({ id: `sea${at}`, lng: sea[0], lat: sea[1], region: -1 })),
   ];
   keepApart(things, {
-    measure: kit.atlas.measure,
-    regionAt: (x, y) => kit.atlas.regionAt(x, y),
+    atlas: kit.atlas,
     apartKm: LEAST,
-    stepsOf: () => [LEAST],
-    fitsOf: (thing) => [thing.region < 0 ? (place, region) => region < 0 : (place, region) => region >= 0],
-    groundOf: (thing) => (thing.region < 0 ? "sea" : "land"),
+    ashore: (thing) => thing.region >= 0,
     move: (thing, place) => {
       thing.lng = place[0];
       thing.lat = place[1];

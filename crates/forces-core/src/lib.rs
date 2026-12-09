@@ -24,6 +24,7 @@
 //   lines     the lines formations make with their neighbours               (forces/lines.js linksAmong, drawLines)
 //   narrow    narrow ground surrounded, read over a net                     (forces/taking.js narrowReader)
 //   surround  ground surrounded, read by the regions' own places            (forces/taking.js fillSurrounded, atlas.js samplesOf)
+//   apart     no two formations on one place                              (forces/separation.js placeApart, keepApart)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -35,6 +36,7 @@
 // linter would have another way of saying the same, the JavaScript's way is kept.)
 #![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::neg_cmp_op_on_partial_ord, clippy::manual_range_contains, clippy::manual_clamp, clippy::needless_range_loop, clippy::should_implement_trait, clippy::type_complexity, clippy::collapsible_if, clippy::collapsible_else_if, clippy::manual_is_multiple_of, clippy::manual_slice_size_calculation, clippy::chunks_exact_to_as_chunks)]
 
+pub mod apart;
 pub mod bintree;
 pub mod fast;
 pub mod ffi;

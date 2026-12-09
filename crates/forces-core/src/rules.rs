@@ -33,6 +33,8 @@ pub struct Rules {
     /// By region: what the story has said of it, and to whom it goes.
     pub said: Vec<u8>,
     pub said_to: Vec<u32>,
+    /// By region, 1 where nobody goes (conditions.js groundOf barred; the hardest ground, where a run is given none).
+    pub barred: Vec<u8>,
 }
 
 impl Rules {
@@ -54,6 +56,7 @@ impl Rules {
         self.sovereign.resize(count, 0);
         self.said.resize(count, 0);
         self.said_to.resize(count, 0);
+        self.barred.resize(count, 0);
     }
 
     #[inline]
@@ -158,5 +161,28 @@ impl Rules {
             return false;
         }
         !self.enemy_holds(ground, world, owner, region)
+    }
+
+    /// Whether a's troops may go onto host's ground (parties.js mayEnter): nobody's, its own side's, an enemy's, or one
+    /// that has given it leave (the rules' feeds: together, or given leave and not hostile).
+    #[inline]
+    pub fn may_enter(&self, a: u32, host: u32) -> bool {
+        host == 0 || self.hostile(a, host) || self.feeds(a, host)
+    }
+
+    /// Whether a formation may go onto a region's ground (march.js mayStand): never where nobody goes; never onto a region
+    /// the story has settled on its enemy, but falling back (`back`: it is leaving); anywhere its order lets it trespass;
+    /// else where it may enter the ground of the region's holder or of its land.
+    pub fn may_stand(&self, owner: u32, back: bool, trespass: bool, region: usize) -> bool {
+        if self.barred[region] == 1 {
+            return false;
+        }
+        if self.said[region] == SAID_SETTLED && !back && self.hostile(owner, self.said_to[region]) {
+            return false;
+        }
+        if trespass {
+            return true;
+        }
+        self.may_enter(owner, self.holder[region]) || self.may_enter(owner, self.land[region])
     }
 }

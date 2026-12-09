@@ -104,7 +104,7 @@
 
 import { forceGroupName } from "../groups.js";
 import { acrossLink, samplesOf } from "./atlas.js";
-import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
+import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TERRAIN_BARRED_LEVEL, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
 import { homeLng, kmBetween, offsetBy } from "./globe.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { nameKey } from "./parties.js";
@@ -126,7 +126,7 @@ const rulesOf = (run) => {
   if (!kept) {
     const rules = forcesCore().rules();
     const count = atlas.regions.length;
-    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), rows: null, foes: null, lets: null, leave: null };
+    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, barredOf: null, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), barred: new Uint8Array(count), rows: null, foes: null, lets: null, leave: null };
     rulesKept.set(run, kept);
     if (letRulesGo) letRulesGo.register(run, rules.free, kept);
   }
@@ -154,6 +154,13 @@ const rulesOf = (run) => {
       kept.said[region] = said.settled ? SAID_SETTLED : SAID_GOING;
       kept.saidTo[region] = ownerOf(said.to);
     }
+    regionsChanged = true;
+  }
+  // (Where nobody goes: the ground's barred regions, or in a run given none the hardest ground. march.js mayStand)
+  const barredOf = run.barred ?? run.terrain ?? null;
+  if (barredOf !== kept.barredOf) {
+    kept.barredOf = barredOf;
+    for (let region = 0; region < count; region += 1) kept.barred[region] = (run.barred ? run.barred[region] === 1 : run.terrain?.[region] >= TERRAIN_BARRED_LEVEL) ? 1 : 0;
     regionsChanged = true;
   }
   const names = ground.ownerNames();
@@ -186,6 +193,7 @@ const rulesOf = (run) => {
     tables.sovereign.set(kept.sovereign);
     tables.said.set(kept.said);
     tables.saidTo.set(kept.saidTo);
+    tables.barred.set(kept.barred);
   }
   // (The core's ground told who holds each region in the records, as the rules were.)
   ground.syncBase();
@@ -279,6 +287,8 @@ const ask = (run, what, owner, region) => {
   const rules = rulesOf(run);
   const kept = rulesKept.get(run);
   rowOf(run, kept, number);
+  // (Whether he may stand there reads whom he may enter the ground of: rules.rs may_enter.)
+  if (what >= 3) letsRowOf(run, kept, number);
   // (The rules read the row of whom the story gives a region to as well: rules.rs takeable.)
   if (kept.said[region] !== 0) rowOf(run, kept, kept.saidTo[region]);
   return rules.ask(run.ground.core(), what, number, region);
@@ -293,8 +303,9 @@ export const linesOf = (run, owners) => {
   return { taking, rules };
 };
 // The run's taking in the core and its rules with these owners' rows told (whom each is with, is hostile to, and whose
-// ground feeds his troops): what supply is worked out with (supply.js underGuns, feedTroops).
-export const supplyOf = (run, owners) => {
+// ground feeds his troops): what supply is worked out with (supply.js underGuns, feedTroops), and formations kept apart
+// (separation.js keepRunApart, tasks.js standApart).
+export const rulesFor = (run, owners) => {
   const taking = takingOf(run).taking;
   const rules = rulesOf(run);
   const kept = rulesKept.get(run);
@@ -329,6 +340,12 @@ export const reclaimable = (run, owner, region) => ask(run, 1, owner, region);
 // Whether a region is wholly its own side's: held by it in the records, with nothing of it taken by an enemy.
 // (rules.rs wholly_ours)
 export const whollyOurs = (run, owner, region) => ask(run, 2, owner, region);
+// Whether a formation of a country may go onto a region's ground (rules.rs may_stand; march.js mayStand is its door):
+// never where nobody goes; never onto a region the story has settled on its enemy, but falling back (`back`: it is
+// leaving); anywhere its order lets it trespass (`trespass`); else where it may enter the ground of the region's holder
+// or of its land (parties.js mayEnter: nobody's, its side's, an enemy's, or one that gave it leave). Outside the map,
+// anywhere: nobody holds it.
+export const mayStandOn = (run, owner, back, trespass, region) => !(region >= 0 && region < run.atlas.regions.length) || ask(run, 3 + (back ? 1 : 0) + (trespass ? 2 : 0), owner, region);
 
 // Of those holding ground in a region, whether one is none of `sides` (its holder, who takes it, those it is cleared
 // of) and at war with none of them: a country outside what is done with the region. Its ground there is owned, and

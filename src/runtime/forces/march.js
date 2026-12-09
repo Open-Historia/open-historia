@@ -47,7 +47,7 @@
 // Pure, and runs in bare node.
 
 import { findRoute } from "./atlas.js";
-import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, STARVED_PACE, TERRAIN_BARRED_LEVEL, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
+import { ADVANCE_KM, ARRIVED_KM, CONTACT_KM, FORCED_PACE, ICE_SPEED, MARCH_KM, RAIL_KM, STARVED_PACE, TERRAIN_SLOW_PER_LEVEL, THAW_LOSS, UNOPPOSED_PACE, WARY_KM } from "./constants.js";
 import { legsLeft } from "./conditions.js";
 import { drawFrom, kmApartAtLeast, kmBetween, pointBetween } from "./globe.js";
 import { lineAcross } from "./lines.js";
@@ -57,6 +57,7 @@ import { harboursOf, nearestHarbour, seaWay } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { barrierBetween } from "./works.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { mayStandOn } from "./taking.js";
 
 // A goal that has moved less than this keeps the way already found to it.
 const SAME_GOAL_KM = 4;
@@ -103,17 +104,12 @@ export const markDanger = (run) => {
   }
 };
 
-// Whether a formation may go onto a region's ground.
-export const mayStand = (run, troop, region) => {
-  if (run.barred ? run.barred[region] === 1 : run.terrain[region] >= TERRAIN_BARRED_LEVEL) return false;
-  // A region the story has settled on its enemy is not gone into for the rest of the period (director.js).
-  // One falling back may cross it: it is leaving.
-  const said = run.driven.get(region);
-  if (said?.settled && troop.task.kind !== "back" && run.relations.hostile(troop.owner, said.to)) return false;
-  if (troop.task.trespass) return true;
-  const { holders, relations } = run;
-  return relations.mayEnter(troop.owner, holders.holder(region)) || relations.mayEnter(troop.owner, holders.land(region));
-};
+// Whether a formation may go onto a region's ground: never where nobody goes; a region the story has settled on its
+// enemy is not gone into for the rest of the period (director.js), but one falling back may cross it (it is leaving);
+// anywhere its order lets it trespass; else onto the ground of one it may enter (parties.js mayEnter). The rule is the
+// engine's core's (rules.rs may_stand), asked by owner, by whether it falls back and whether it may trespass: taking.js
+// mayStandOn.
+export const mayStand = (run, troop, region) => mayStandOn(run, troop.owner, troop.task.kind === "back", Boolean(troop.task.trespass), region);
 
 const tiredFactor = (troop) => legsLeft(troop.tired);
 // What a region's ground makes of a march (conditions.js groundOf; by its hard ground alone in a run given none).

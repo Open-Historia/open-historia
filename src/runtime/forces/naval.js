@@ -767,14 +767,10 @@ export const sailFleets = (run) => {
   const went = run.fleets.filter((ship) => !ship.gone && !(ship.fromLng === ship.lng && ship.fromLat === ship.lat));
   const apartKm = separationKm(run.era);
   keepApart([...still, ...went], {
-    measure,
-    regionAt: (lng, lat) => run.atlas.regionAt(lng, lat),
+    atlas: run.atlas,
     apartKm,
-    spirals: run.atlas.spirals ?? null,
-    stepsOf: () => [apartKm],
-    groundOf: () => "sea",
     // (Never on land: one with no free water about it lies where it is.)
-    fitsOf: () => [(place, region) => region < 0],
+    ashore: () => false,
     move: (ship, place) => {
       ship.lng = place[0];
       ship.lat = place[1];

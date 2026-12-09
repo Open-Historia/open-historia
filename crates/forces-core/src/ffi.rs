@@ -1273,7 +1273,7 @@ pub unsafe extern "C" fn fc_rules_size(rules: *mut Rules, owners: usize, regions
 }
 
 /// Where a table lies, to be written in place: 0 together, 1 hostile, 7 feeds (owners × owners, u8); 8 fights (u8 by
-/// owner); 2 holder, 3 land, 4 sovereign, 6 said_to (u32 by region); 5 said (u8 by region).
+/// owner); 2 holder, 3 land, 4 sovereign, 6 said_to (u32 by region); 5 said, 9 barred (u8 by region).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut u8 {
     let rules = unsafe { &mut *rules };
@@ -1286,11 +1286,13 @@ pub unsafe extern "C" fn fc_rules_column(rules: *mut Rules, which: u32) -> *mut 
         3 => rules.land.as_mut_ptr() as *mut u8,
         4 => rules.sovereign.as_mut_ptr() as *mut u8,
         5 => rules.said.as_mut_ptr(),
+        9 => rules.barred.as_mut_ptr(),
         _ => rules.said_to.as_mut_ptr() as *mut u8,
     }
 }
 
-/// 0 takeable, 1 reclaimable, 2 wholly its side's: 1 where it is.
+/// 0 takeable, 1 reclaimable, 2 wholly its side's, 3 to 6 may stand there (3 plus 1 falling back, plus 2 trespassing):
+/// 1 where it is.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_rules_ask(rules: *mut Rules, session: *mut Session, what: u32, owner: u32, region: u32) -> i32 {
     let rules = unsafe { &*rules };
@@ -1302,7 +1304,8 @@ pub unsafe extern "C" fn fc_rules_ask(rules: *mut Rules, session: *mut Session, 
     (match what {
         0 => rules.takeable(&mut session.ground, world, owner, region),
         1 => rules.reclaimable(&mut session.ground, world, owner, region),
-        _ => rules.wholly_ours(&mut session.ground, world, owner, region),
+        2 => rules.wholly_ours(&mut session.ground, world, owner, region),
+        _ => rules.may_stand(owner, (what - 3) & 1 == 1, (what - 3) & 2 == 2, region),
     }) as i32
 }
 
@@ -1855,4 +1858,55 @@ pub unsafe extern "C" fn fc_supply_feeds(taking: *mut Taking) -> *const f64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_supply_seas(taking: *mut Taking) -> *const u8 {
     unsafe { &*taking }.supply.seas.as_ptr()
+}
+
+// ---- no two formations on one place (apart.rs) ----------------------------------------------------------------------
+
+/// Things kept apart (apart.rs keep_apart; separation.js keepApart), on a taking's measure and a map: `things` as
+/// apart.rs things_of reads them, `steps` the spacings, widest first; `session` the run's ground and `rules` its rules
+/// (or null, where no thing asks of them), `table` who holds each region (by region, for a world's formations as a game
+/// first has them). fc_taking_numbers is [moved, then each (its place in the list, lng, lat, region)]. Returns how many
+/// numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_keep_apart(taking: *mut Taking, world: *mut WorldHandle, session: *mut Session, rules: *mut Rules, table: *const u32, table_length: usize, things: *const f64, length: usize, apart_km: f64, steps: *const f64, steps_length: usize) -> usize {
+    let taking = unsafe { &mut *taking };
+    let world = &mut unsafe { &mut *world }.world;
+    let ground = if session.is_null() { None } else { Some(&mut unsafe { &mut *session }.ground) };
+    let mut reads = crate::apart::Reads { world, ground, rules: if rules.is_null() { None } else { Some(unsafe { &*rules }) }, table: unsafe { list(table, table_length) }, measure: &taking.measure };
+    let things = crate::apart::things_of(unsafe { list(things, length) });
+    let metric = taking.metric.as_ref().map(|(kx, m, step)| (kx.as_slice(), m.as_slice(), *step));
+    let moved = crate::apart::keep_apart(&mut reads, metric, &things, apart_km, unsafe { list(steps, steps_length) });
+    let out = &mut taking.numbers;
+    out.clear();
+    out.push(moved.len() as f64);
+    for (at, place, region) in moved {
+        out.extend_from_slice(&[at as f64, place[0], place[1], region as f64]);
+    }
+    out.len()
+}
+
+/// Where each move ends, held apart (apart.rs stand_apart; tasks.js standApart), on the run's taking, map, ground and
+/// rules: `endings` [end lng, lat, kept (1 or 0), kept lng, lat, owner, falling back, trespassing] each; `others` [lng,
+/// lat, passed over] each, near a place by `sheet` (the run's, or null) or else by region (`by_offsets`, `by_list`);
+/// `numbers` [spacing, apart, least, tries]. fc_taking_numbers is each ending's (0 its end, 1 the place kept, 2 a place
+/// found; lng, lat). Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_stand_apart(taking: *mut Taking, session: *mut Session, rules: *mut Rules, sheet: *mut Sheet, endings: *const f64, endings_length: usize, others: *const f64, others_length: usize, by_offsets: *const i32, offsets_length: usize, by_list: *const i32, list_length: usize, numbers: *const f64) -> usize {
+    let taking = unsafe { &mut *taking };
+    let (session, world) = parts!(session);
+    let rules = unsafe { &*rules };
+    let numbers = unsafe { list(numbers, 4) };
+    let mut reads = crate::apart::Reads { world, ground: Some(&mut session.ground), rules: Some(rules), table: &rules.land, measure: &taking.measure };
+    let mut near = crate::apart::Near { sheet: if sheet.is_null() { None } else { Some(unsafe { &mut *sheet }) }, others: unsafe { list(others, others_length) }, by_offsets: unsafe { list(by_offsets, offsets_length) }, by_list: unsafe { list(by_list, list_length) }, reach: numbers[1] };
+    let endings: Vec<crate::apart::Ending> = unsafe { list(endings, endings_length) }
+        .chunks_exact(8)
+        .map(|each| crate::apart::Ending { end: [each[0], each[1]], kept: if each[2] == 1.0 { Some([each[3], each[4]]) } else { None }, owner: each[5] as u32, back: each[6] == 1.0, trespass: each[7] == 1.0 })
+        .collect();
+    let placed = crate::apart::stand_apart(&mut reads, &mut near, &endings, numbers[0], numbers[1], numbers[2], numbers[3] as usize);
+    let out = &mut taking.numbers;
+    out.clear();
+    for (code, at) in placed {
+        out.extend_from_slice(&[code as f64, at[0], at[1]]);
+    }
+    out.len()
 }

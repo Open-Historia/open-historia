@@ -48,7 +48,7 @@ import { acrossLink, heapPop, heapPush, linkPlace } from "./atlas.js";
 import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
 import { kmBetween, pointBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
-import { supplyOf } from "./taking.js";
+import { rulesFor } from "./taking.js";
 
 // What bringing a line across the sea counts as, in kilometres of line, each end.
 const SEA_END_KM = 150;
@@ -112,7 +112,7 @@ const tellLive = (run, supply) => {
 // The core told what supply is read with, these owners' rows of the rules among it: { supply, rules, ground, sheet }.
 const tellSupply = (run, owners) => {
   const kept = keptOf(run);
-  const { taking, rules } = supplyOf(run, owners);
+  const { taking, rules } = rulesFor(run, owners);
   const { supply } = taking;
   if (kept.taking !== taking) {
     kept.taking = taking;

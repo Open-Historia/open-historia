@@ -62,15 +62,15 @@
 // Pure, and runs in bare node.
 
 import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
-import { KM_PER_DEGREE, arcTan2, bearingOf, cosine, cosineOfDegrees, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
+import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
 import { foeTroopsOf } from "./nearby.js";
-import { placeApart, separationKm } from "./separation.js";
-import { takeable, whollyOurs } from "./taking.js";
+import { separationKm } from "./separation.js";
+import { rulesFor, takeable, whollyOurs } from "./taking.js";
 import { placeOnLine } from "./works.js";
 import { ORDER_NOTE_TEXTS, ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 
@@ -944,76 +944,55 @@ export const standApart = (run) => {
   }
   if (ending.length === 0) return;
   ending.sort((one, other) => other.there - one.there || one.troop.at - other.troop.at);
-  // Who stands near a place: by the squares the run files its formations in, where it does (nearby.js).
-  const near = (lng, lat) => (run.nearby ? run.nearby.near(lng, lat, apart) : atlas.regionsNear(lng, lat, apart).flatMap((region) => run.byRegion?.get(region) ?? []));
-  // The places given so far this morning, filed by squares `apart` high (and as many wide, at their latitude), in
-  // degrees as the map measures them (nearby.js).
-  const flat = Boolean(measure?.flat);
-  const cell = apart / (flat ? (measure.scale > 0 ? measure.scale : KM_PER_DEGREE) : KM_PER_DEGREE * (measure?.factor > 0 ? measure.factor : 1));
-  const given = new Map();
-  const keyOf = (column, row) => `${column}|${row}`;
-  const give = (place) => {
-    const key = keyOf(Math.floor(place[0] / cell), Math.floor(place[1] / cell));
-    const here = given.get(key);
-    if (here) here.push(place);
-    else given.set(key, [place]);
-  };
-  // (Whether another's place, or one standing still, is within `km` of a place: `apart`, or less.)
-  const taken = (lng, lat, km = apart) => {
-    const row = Math.floor(lat / cell);
-    const column = Math.floor(lng / cell);
-    const wide = flat ? 1 : Math.ceil(1 / Math.max(0.05, cosineOfDegrees(Math.min(89, Math.abs(lat) + cell))));
-    for (let up = -1; up <= 1; up += 1) {
-      for (let across = -wide; across <= wide; across += 1) {
-        for (const place of given.get(keyOf(column + across, row + up)) ?? []) if (kmBetween(lng, lat, place[0], place[1], measure) < km) return true;
+  // Each held apart in the engine's core (crates/forces-core apart.rs stand_apart, the one spiral search every place
+  // kept apart is found by: separation.js): its end where it is free of the places given before it and of those
+  // standing still near it; else the place it was given the day before, where that is; else a place of the spiral
+  // round its end, at the engine's spacing first, APART_TRIES out, on the same country's land as its end where it may
+  // stand there, then on any ground it may stand on (one sent across a border to take ground is not put back on its
+  // own side of it, nor one sent to stand on its own side put over it); and where none near it is free at that, so
+  // many are sent there, the nearest place free at the least distance formations ever stand apart (separation.js),
+  // however far out the spiral that is: never the place another is given, which would leave it to be put off its place
+  // at the end of every day it got there.
+  // (Who stands near a place: by the squares the run files its formations in, where it does (nearby.js), else by
+  // region. Each passed over where it is gone, at sea or going somewhere itself.)
+  const numbers = new Map();
+  for (const { troop } of ending) if (!numbers.has(troop.key)) numbers.set(troop.key, run.ground.ownerOf(troop.owner));
+  const { taking, rules } = rulesFor(run, [...new Set(numbers.values())]);
+  const passed = (other) => other.gone || other.region < 0 || endOf(other.task) !== null;
+  let others;
+  const byOffsets = [];
+  const byList = [];
+  if (run.nearby) {
+    const things = run.nearby.kept().things;
+    others = new Float64Array(things.length * 3);
+    things.forEach((other, at) => others.set([other.lng, other.lat, passed(other) ? 1 : 0], at * 3));
+  } else {
+    const listed = [];
+    for (let region = 0; region < atlas.regions.length; region += 1) {
+      byOffsets.push(byList.length);
+      for (const other of run.byRegion?.get(region) ?? []) {
+        byList.push(listed.length);
+        listed.push(other);
       }
     }
-    for (const other of near(lng, lat)) {
-      if (other.gone || other.region < 0 || endOf(other.task)) continue;
-      if (kmBetween(lng, lat, other.lng, other.lat, measure) < km) return true;
-    }
-    return false;
-  };
-  // (What of the spiral round a place has been found taken or not to do this morning: separation.js placeApart.)
-  const roomy = new Map();
-  const crowded = new Map();
-  const least = separationKm(era);
-  // Whose land a place is on, as compared (the country's whose it is on the map: parties.js holdersOf land).
-  const sideOf = (place, region = atlas.regionAt(place[0], place[1])) => (region >= 0 ? nameKey(run.holders.land(region)) : "");
-  for (const entry of ending) {
-    const { troop, end, kept } = entry;
-    let place = end;
-    const free = !taken(end[0], end[1]);
-    if (!free && kept && !taken(kept[0], kept[1])) place = kept;
-    // (At the engine's spacing first; where the ground round it has no room at that, on a spiral as close as two may
-    // stand. On the same country's land as the place it was given first of all, and only where that has no room on
-    // any land it may stand on: one sent across a border to take ground is not put back on its own side of it, nor one
-    // sent to stand on its own side put over it.)
-    // Where none near it is free at that, so many are sent there, it is given the nearest place free at the least
-    // distance formations ever stand apart (separation.js), however far out the spiral that is: never the place
-    // another is given, which would leave it to be put off its place at the end of every day it got there.
-    // (separation.js placeApart: the one spiral search every place kept apart is found by.)
-    if (!free && place === end) {
-      const side = sideOf(end);
-      const stands = (region) => region >= 0 && mayStand(run, troop, region);
-      const search = {
-        measure,
-        regionAt: (lng, lat) => atlas.regionAt(lng, lat),
-        fits: [(next, region) => stands(region) && sideOf(next, region) === side, (next, region) => stands(region)],
-        free: (lng, lat, km) => !taken(lng, lat, km),
-        ground: `${troop.key}|${troop.task.kind === "back" ? 1 : 0}|${troop.task.trespass ? 1 : 0}`,
-      };
-      place = placeApart(end, { ...search, steps: [spacing, apart], least: apart, tries: APART_TRIES, closer: false, memo: roomy })
-        ?? placeApart(end, { ...search, steps: [least], least, memo: crowded })
-        ?? end;
-    }
-    give(place);
+    byOffsets.push(byList.length);
+    others = new Float64Array(listed.length * 3);
+    listed.forEach((other, at) => others.set([other.lng, other.lat, passed(other) ? 1 : 0], at * 3));
+  }
+  const endings = new Float64Array(ending.length * 8);
+  ending.forEach(({ troop, end, kept }, at) => {
+    endings.set([end[0], end[1], kept ? 1 : 0, kept ? kept[0] : 0, kept ? kept[1] : 0, numbers.get(troop.key), troop.task.kind === "back" ? 1 : 0, troop.task.trespass ? 1 : 0], at * 8);
+  });
+  const placed = taking.standApart(run.ground.core(), rules, run.nearby?.core?.() ?? 0, endings, others, byOffsets, byList, [spacing, apart, separationKm(era), APART_TRIES]);
+  ending.forEach(({ troop, end, kept }, at) => {
+    const code = placed[at * 3];
+    const place = code === 1 ? kept : code === 2 ? [placed[at * 3 + 1], placed[at * 3 + 2]] : end;
     troop.apart = { end, place };
-    if (place === end) continue;
+    if (place === end) return;
     const { task } = troop;
     if (Array.isArray(task.then) && task.then.length > 0) task.then = [...task.then.slice(0, -1), place];
     else task.goal = place;
-  }
+  });
 };
 
 // Whether two places ([lng, lat], or null) are the same place.
