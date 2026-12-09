@@ -102,9 +102,12 @@ export const PROBLEM_TEXT = Object.freeze({
   "bad-block-name": "A block of your own needs a name of one plain word that the language does not already use.",
   "duplicate-block": "Two blocks of your own share one name.",
   "bad-block-inputs": "A block of your own takes at most four inputs, each named with one plain word that the language does not already use, no two alike.",
+  "input-is-variable": "An input of a block of your own has the name of one of the program's variables. Rename one of them.",
   "unknown-block": "A step runs a block of your own that this program does not have.",
   "unknown-input": "A value reads an input that its block does not have.",
   "bad-sound": "A sound is not an MP3, WAV or Ogg sound, or is too large.",
+  "bad-sound-name": "A sound needs a name.",
+  "duplicate-sound": "Two sounds of one sprite share one name.",
   "bad-part": "The mod changes a button the game does not have, or the same one twice.",
 });
 

@@ -929,3 +929,140 @@ when message received (m) {
   assert.deepEqual(engine.variables("p"), { later: 0, heard: 0 }, "nothing of the green flag after the stop, and not its broadcast");
   assert.equal(engine.threadCount(), 0);
 });
+
+// Review of 2026-12-08: an unnamed clone of a sprite whose name ran 52 to 60
+// letters lost its counter to the 60-letter cut, so every try named the same
+// sprite and the loop never ended (the tab froze).
+test("clones of a sprite with a long name each get a name of their own, the counter kept, and the stage never hangs", () => {
+  for (const length of [52, 54, 59, 60]) {
+    const name = `${"N".repeat(length - 1)}x`;
+    const engine = createStageEngine({
+      stage: {
+        sprites: [{ name, x: 0, y: 0, costumes: costume("dot"), program: spriteProgram(`when green flag {
+  repeat 40 {
+    cloneMyself()
+  }
+}`) }],
+      },
+      pictures: solidPictures({ dot: { width: 4, height: 4 } }),
+    });
+    engine.start();
+    engine.tick({ seconds: 1 / 30 });
+    const copies = engine.snapshot().sprites.filter((sprite) => sprite.clone).map((sprite) => sprite.name);
+    assert.equal(copies.length, 40, `${length} letters: 40 copies`);
+    assert.equal(new Set(copies.map((copy) => copy.toLowerCase())).size, 40, "each its own name");
+    for (const copy of copies) {
+      assert.ok(copy.length <= 60, copy);
+      assert.match(copy, / copy \d+$/u, "the counter survives the cut");
+    }
+  }
+});
+
+test("a clone's name already taken by a sprite of the mod passes to the next number", () => {
+  const engine = createStageEngine({
+    stage: {
+      sprites: [
+        { name: "Dot", x: 0, y: 0, costumes: costume("dot"), program: spriteProgram("when green flag {\n  cloneMyself()\n}") },
+        { name: "Dot copy 1", x: 0, y: 0, costumes: costume("dot") },
+      ],
+    },
+    pictures: solidPictures({ dot: { width: 4, height: 4 } }),
+  });
+  engine.start();
+  engine.tick({ seconds: 1 / 30 });
+  assert.deepEqual(engine.snapshot().sprites.filter((sprite) => sprite.clone).map((sprite) => sprite.name), ["Dot copy 2"]);
+});
+
+// Review of 2026-12-08: "stop all", or deleting a clone waiting in "ask and
+// wait", left its question open to the player, with nobody to hear the answer.
+test("a question whose script is gone is closed: stop all, a deleted clone", () => {
+  const engine = createStageEngine({
+    stage: {
+      sprites: [{ name: "Asker", x: 0, y: 0, costumes: costume("dot"), program: spriteProgram(`when green flag {
+  askAndWait("Your name?")
+}
+when key pressed (k) if k.key == "s" {
+  stopAll()
+}`) }],
+    },
+    pictures: solidPictures({ dot: { width: 4, height: 4 } }),
+  });
+  engine.start();
+  engine.tick({ seconds: 1 / 30 });
+  assert.equal(engine.asking()?.question, "Your name?");
+  engine.tick({ seconds: 1 / 30, pressed: ["s"] });
+  assert.equal(engine.asking(), null, "stop all closes it");
+
+  const clones = createStageEngine({
+    stage: {
+      sprites: [{ name: "Dot", x: 0, y: 0, costumes: costume("dot"), program: spriteProgram(`when green flag {
+  cloneMyself()
+}
+when clone started {
+  askAndWait("From the copy?")
+}
+when key pressed (k) if k.key == "d" {
+  deleteSprite("Dot copy 1")
+}`) }],
+    },
+    pictures: solidPictures({ dot: { width: 4, height: 4 } }),
+  });
+  clones.start();
+  clones.tick({ seconds: 1 / 30 });
+  clones.tick({ seconds: 1 / 30 });
+  assert.equal(clones.asking()?.question, "From the copy?");
+  clones.tick({ seconds: 1 / 30, pressed: ["d"] });
+  assert.equal(clones.asking(), null, "the copy deleted, its question goes with it");
+  // An answer with no question open changes nothing.
+  clones.answer("late");
+  assert.equal(clones.asking(), null);
+});
+
+// Review of 2026-12-08: a direction was clamped to -180..180 on save, so 270
+// (pointing left, as the engine reads it) came back as 180 (pointing down).
+test("a sprite's and a part's direction is wrapped on save as the engine wraps it, never clamped", () => {
+  const saved = (direction) => normalizeMod({ ...blankMod({ name: "Turns" }), stage: { sprites: [{ name: "S", direction, costumes: [{ name: "c", picture: PNG }] }], parts: [{ part: "hud.diplomacy", direction }] } }).mod.stage;
+  for (const [given, kept] of [[270, -90], [-270, 90], [540, 180], [-180, 180], [90, 90], [-45, -45], [721, 1], [undefined, 90]]) {
+    const stage = saved(given);
+    assert.equal(stage.sprites[0].direction, kept, `sprite ${given}`);
+    assert.equal(stage.parts[0].direction, kept, `part ${given}`);
+  }
+  const engine = createStageEngine({ stage: saved(270), pictures: solidPictures({}) });
+  engine.start();
+  assert.equal(engine.snapshot().sprites.find((sprite) => sprite.name === "S").direction, -90, "the engine reads it as the save keeps it");
+});
+
+// Review of 2026-12-08: a sprite or a sound renamed left every script naming the old one pointing at
+// nothing; a sound with no name, or two of one name, broke the mod with the wrong error.
+test("a sprite or a sound renamed is renamed in every script that names it as a text", async () => {
+  const { renameInStage } = await import("./stageRenames.js");
+  const stage = {
+    sprites: [
+      { name: "Hero", costumes: costume("dot"), sounds: [{ name: "jump", sound: "s" }], program: stageProgram('when green flag {\n  goTo("Hero", 0, 0)\n  playSound("Jump")\n  if touching("hero", "Wall") {\n    say("Hero", "Hero")\n  }\n}') },
+      { name: "Wall", costumes: costume("dot"), program: stageProgram('when green flag {\n  goTo(join("He", "ro"), 1, 1)\n}') },
+    ],
+    programs: [{ id: "screen", name: "Screen", program: stageProgram('when frame {\n  hide("Hero")\n}') }],
+  };
+  const renamed = renameInStage({ ...stage, sprites: [{ ...stage.sprites[0], name: "Knight" }, stage.sprites[1]] }, "sprite", "Hero", "Knight");
+  const text = JSON.stringify(renamed);
+  const first = renamed.sprites[0].program.scripts[0].do;
+  assert.equal(first[0].sprite.value, "Knight");
+  assert.equal(first[2].cond.sprite.value, "Knight", "in any case, inside a condition");
+  assert.equal(first[2].then[0].sprite.value, "Knight");
+  assert.equal(first[2].then[0].text.value, "Hero", "a text that is not a sprite's place is left alone");
+  assert.equal(renamed.programs[0].program.scripts[0].do[0].sprite.value, "Knight", "the screen's scripts too");
+  assert.ok(text.includes('"He"'), "a name worked out as the script runs is not changed");
+  // A sound: renamed where it is named; not while another sound keeps the old name.
+  const sound = renameInStage({ ...stage, sprites: [{ ...stage.sprites[0], sounds: [{ name: "leap", sound: "s" }] }, stage.sprites[1]] }, "sound", "jump", "leap");
+  assert.equal(sound.sprites[0].program.scripts[0].do[1].sound.value, "leap");
+  const shared = { ...stage, sprites: [{ ...stage.sprites[0], sounds: [{ name: "leap", sound: "s" }] }, { ...stage.sprites[1], sounds: [{ name: "jump", sound: "t" }] }] };
+  assert.equal(renameInStage(shared, "sound", "jump", "leap"), shared);
+  // Nothing named: the same stage.
+  assert.equal(renameInStage(stage, "sprite", "Nobody", "Someone"), stage);
+  // The mod says what is wrong with a sound's name, as it does a costume's.
+  const codes = (sounds) => normalizeMod({ ...blankMod({ name: "Sounds" }), stage: { sprites: [{ name: "S", costumes: [{ name: "c", picture: PNG }], sounds }] } }).problems.map((problem) => problem.code);
+  const WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+  assert.deepEqual(codes([{ name: "", sound: WAV }]), ["bad-sound-name"]);
+  assert.deepEqual(codes([{ name: "a", sound: WAV }, { name: "A", sound: WAV }]), ["duplicate-sound"]);
+  assert.deepEqual(codes([{ name: "a", sound: "data:text/plain;base64,AAAA" }]), ["bad-sound"]);
+});

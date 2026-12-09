@@ -324,8 +324,10 @@ test("a block of one's own, and its inputs, are never named with the text form's
   for (const word of [...RESERVED_WORDS, "__proto__", "constructor"]) {
     assert.ok(roundTrip(named(word)).refused?.includes("bad-block-name"), `block ${word}`);
   }
-  // Names that are fine read back as they were: an input named as a variable, a block named as one.
-  for (const raw of [withInput("x"), withInput("amount"), named("hop"), { ...withInput("z") }]) assert.equal(roundTrip(raw).refused, null);
+  // Names that are fine read back as they were; a block named as a variable too (it is called with brackets).
+  for (const raw of [withInput("x"), withInput("amount"), named("hop"), named("z")]) assert.equal(roundTrip(raw).refused, null);
+  // An input named as one of the program's variables is refused (review of 2026-12-08, below).
+  assert.deepEqual(roundTrip(withInput("z")).refused, ["input-is-variable"]);
   // And a block that is not written in the language's words is not printable.
   assert.equal(printableProgram({ scripts: [], blocks: [{ name: "f", params: [], do: [{ op: "launchRocket" }] }] }), false);
   assert.equal(printableProgram({ scripts: [], blocks: [{ name: "f", params: [], do: [{ op: "message", text: { op: "text", value: "hi" } }] }] }), true);
@@ -336,4 +338,27 @@ test("a wait inside a block of one's own is a trigger its program listens for", 
   const parsed = parseProgramText("define later() {\n  wait for war started\n  message(\"war\")\n}\nwhen turn {\n  later()\n}", { kind: "mod" });
   assert.equal(parsed.ok, true, parsed.error?.message);
   assert.deepEqual([...programTriggers(checkProgram(parsed.program, { kind: "mod" }).program)].sort(), ["turn", "war_started"]);
+});
+
+// Review of 2026-12-08: an input named as a variable made a read of the
+// variable inside the block come back from the text as a read of the input.
+test("an input never shares a variable's name, so every read of a variable inside a block reads back as the variable", async () => {
+  const { withMyBlock } = await import("./myBlocks.js");
+  const program = { variables: [{ name: "score", type: "number", initial: 0 }], blocks: [{ name: "add", params: ["score"], do: [{ op: "message", text: { op: "join", a: { op: "var", name: "score" }, b: { op: "param", name: "score" } } }] }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "runBlock", name: "add", a: { op: "num", value: 1 } }] }] };
+  const checked = checkProgram(program, { kind: "mod" });
+  assert.equal(checked.ok, false);
+  assert.deepEqual(checked.problems.map((problem) => [problem.code, problem.detail]), [["input-is-variable", "score"]]);
+  assert.equal(checkProgram({ ...program, variables: [{ name: "Score", type: "number", initial: 0 }] }, { kind: "mod" }).ok, false, "in any case");
+  // The text form says the same of the same program written as text.
+  const parsed = parseProgramText("var score = 0\nwhen turn {\n  add(1)\n}\ndefine add(score) {\n  message(score)\n}", { kind: "mod" });
+  assert.deepEqual(checkProgram(parsed.program, { kind: "mod" }).problems.map((problem) => problem.code), ["input-is-variable"]);
+  // A kept block put into a program with a variable of its input's name: the input takes a free name, its reads follow.
+  const into = { variables: [{ name: "score", type: "number", initial: 0 }], scripts: [{ when: { trigger: "turn" }, do: [{ op: "stop" }] }] };
+  const put = withMyBlock(into, { name: "tally", params: ["score"], do: [{ op: "message", text: { op: "param", name: "score" } }] });
+  assert.deepEqual(put.blocks[0].params, ["score2"]);
+  assert.deepEqual(put.blocks[0].do[0].text, { op: "param", name: "score2" });
+  const ok = checkProgram(put, { kind: "mod" });
+  assert.equal(ok.ok, true, JSON.stringify(ok.problems));
+  const back = parseProgramText(printProgramText(ok.program), { kind: "mod" });
+  assert.deepEqual(checkProgram(back.program, { kind: "mod" }).program, ok.program);
 });

@@ -114,7 +114,8 @@ const finite = (value, fallback = 0) => (Number.isFinite(Number(value)) ? Number
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const toBool = (value) => value === true || (typeof value === "number" && value !== 0);
 const radians = (degrees) => (degrees * Math.PI) / 180;
-const normalDirection = (degrees) => {
+// A direction in degrees as Scratch keeps one: -180 (exclusive) to 180, 90 is right; 270 is -90.
+export const normalDirection = (degrees) => {
   let d = finite(degrees, 90) % 360;
   if (d > 180) d -= 360;
   if (d <= -180) d += 360;
@@ -844,12 +845,18 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
     if (sprite.part || sprites.size >= MAX_STAGE_SPRITES) return;
     let name = clean(wantedName, 60);
     if (!name) {
-      do {
+      // "<original> copy <n>": the original's name is cut before the counter
+      // goes on, so the counter always survives, and a name taken (a sprite
+      // the mod named so) passes to the next number, each try paid for. A
+      // free name turns up within as many tries as there are sprites.
+      for (let tries = 0; tries <= MAX_STAGE_SPRITES && (!name || spriteOf(name)); tries += 1) {
         cloneCount += 1;
-        name = `${sprite.original} copy ${cloneCount}`.slice(0, 60);
-      } while (spriteOf(name));
+        const counter = ` copy ${cloneCount}`;
+        name = `${clean(sprite.original, 60 - counter.length)}${counter}`;
+        labour(PIXELS_PER_STEP);
+      }
     }
-    if (spriteOf(name)) return;
+    if (!name || spriteOf(name)) return;
     addSprite({ ...sprite, name, clone: true, original: sprite.original, say: "", follow: sprite.follow ? { ...sprite.follow } : null, map: sprite.map ? { ...sprite.map } : null, spot: null, spotAt: -1 });
     // Just under the sprite it was copied from, as Scratch puts a clone.
     labour(order.length);
@@ -1221,11 +1228,19 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       }
       case "askAndWait":
         if (asks.length >= 8) return null;
-        asks.push({ id, question: clean(args.question, 200) });
+        asks.push({ id, question: clean(args.question, 200), owner: current?.owner ?? "" });
         return { on: "ask", ask: id };
       default:
         return null;
     }
+  };
+  // The questions still asked: those a script still waits on. A script
+  // stopped (stop all, stop other scripts, its clone deleted, a message
+  // starting it again) leaves no question open behind it.
+  const closeOrphanedAsks = () => {
+    if (!asks.length) return;
+    const waited = new Set(threads.map((record) => (record.thread?.wait?.kind === "host" && record.thread.wait.on === "ask" ? record.thread.wait.ask : null)).filter((id) => id !== null));
+    asks = asks.filter((ask) => waited.has(ask.id));
   };
   const waitOver = (record) => {
     switch (record.on) {
@@ -1658,8 +1673,12 @@ export const createStageEngine = ({ stage = {}, programs = null, pictures = { in
       if (type === "mod_message") queue(type, { from: clean(payload?.from, 80), text: clean(payload?.text, 600) });
     },
     // The question the player is asked now ({ id, question }), and their answer to it.
-    asking: () => asks[0] ?? null,
+    asking: () => {
+      closeOrphanedAsks();
+      return asks[0] ? { id: asks[0].id, question: asks[0].question } : null;
+    },
     answer(text) {
+      closeOrphanedAsks();
       const ask = asks.shift();
       if (!ask) return;
       typed = clean(text, 200);
