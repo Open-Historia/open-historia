@@ -731,6 +731,112 @@ The profiles side by side put the core's own work of a Mexico run about 0.7 s lo
 - The evening's `painted_of` keeps a leaf by `hold_in`: walking past nodes of other regions with no border through them (as shutToday now does) would be exact only if no such leaf ever held ground of another region, which old.rs's conversion of old worlds does not promise.
 - Beyond the core's own sums: the JavaScript left in a turn (3.3 s) and the commander's copies (stage 6).
 
+## Stage 6: the native arena and the joint commander
+
+### The owner's decisions (2026-12-08/09)
+
+1. **Training runs on a native Rust arena** with threads, not the Node one.
+2. **One net plans the whole joint war.** Its plans combine land, sea and air: a landing, a blockade, air support massed for an offensive, strikes on supply. Today the net plans only the land war; fleets and wings follow the joint staff's fixed rules (jointStaff.js `seaPosture`, `airPosture`).
+3. **One strong commander.** On lower difficulties it sometimes gives a worse plan, never an absurd one.
+4. **Results before weights.** The owner sees the results before any new weights ship and decides whether to keep training. The game's weights (plannerPolicy.js, forge-3 generation 1) do not change until he says so.
+
+### Where it starts (2026-12-09, at `051c10e39`)
+
+- **What a war needs that is not native yet.** Of the 42 parts `run.js rest` runs, the core does the lines, the danger marks, supply's feed and nets, the march, keeping apart, the fight and ground given, the taking and settleGround's readings. Still JavaScript: the call-up (`muster`, `settleCallups`), `index`, `markIdle`, sight, the command of the sea, the joint staff, the air's morning and missions, supply over the beach, the pockets' marks and wear, the staffs between looks, the tasks (tasks.js, intent.js, front.js), the fleets' sailing, battles, cargo and evening, the mines, the shore's fire, the interceptions, manning the lines (works.js), the evening, the stalls; the morning's story (director.js), the parts that step off (deploy.js), the incursions; the staffs (staff.js, planner.js, deploy.js, formationKinds.js, formationShape.js), the orders (state.js `run.give`), and making a copy of a war (`createForcesRun` from a packet). About 15,600 lines of JavaScript (run.js 1.5k, state.js 1.4k, naval.js 1.3k, planner.js 1.1k, tasks.js 1.0k, intent.js 0.8k, formationKinds.js and formationShape.js 1.3k, airWar.js 0.6k, staff.js 0.5k, begin.js 0.5k, ops.js, jointStaff.js, front.js, parties.js, deploy.js and the rest under 0.45k each).
+- **What the arena fights.** The arena's theatres (arena.mjs `PAIRS`, mind-pool.mjs `MORE_PAIRS`) are pieces of the built-in map with armies and no fleets or wings: a land war. The teacher's search fights every plan on a copy of the war for 8 days, so it needs the whole day, not only the planner.
+- **The estimate, honestly.** Stages 2 to 5 put about 16,000 lines of Rust into the core over two days (2026-12-08/09) of agent work, every step held to the hashes; the crate is 19,800 lines. At that pace phase A (below) is 15 to 25 agent-days for the land war and 8 to 12 more for the sea and the air. It is the long pole: phase B can be built beside it but verified only once the land war is native; phase D waits for both.
+
+### The plan
+
+**Phase A, the whole war in the core.** Each step is held to the per-day hashes against fix-all's frozen JavaScript (Mexico, the world), the generated cases (gen.mjs, gen_ice.mjs), checkpoint and resume, the smoke match, `FORCES_STORE_CHECK=1`; each JavaScript twin is deleted once wired. The planner's steps are held, in addition, to the arena's look-by-look check (`s7/looks.mjs`: every look's features, detail, decision and every plan's value equal to the bit, teacher and search, against fix-all). The order, land first (it is what the arena fights):
+
+1. **The commander's reading and decision** (planner.js `standingOf`, `situationOf`, `detailOf`, `worthOf`, `choosePlan`, `shortlistOf`, `valueOf`; staff.js `readWar`, `borderLine`, `lineWants`, `strengthOdds`): `planner.rs`, reading the store, the rules' rows, the ground's shares, and the towns and seats told as tables.
+2. **The store as every formation's state**: kind, mode, task and its fields, stock, tired, works, dry, out, fought, pinned, quiet, the order it is under; the formulas the planner and the fight read (`attackOf`, `defenceOf`, `standingOf`, `mayPress`, `presses`, `stockFactor`) as core functions of the store.
+3. **Orders in the core** (state.js `run.give` and the orders' records, `modeForOrder`): an order is numbers (kind, owner, units, regions or a path); its words stay at the door.
+4. **The staffs' hands** (deploy.js, formationKinds.js, formationShape.js, staff.js `plainStaff`, `clearIntruders`, `holdReserve`, `mobilise`, planner.js `PLANS`, `HABITS`).
+5. **The tasks** (tasks.js, intent.js, front.js `holdTheLine`, pockets.js `staffsBetweenLooks`, `markPockets`, `wearPockets`).
+6. **The rest of the land day** (run.js `muster`, `settleCallups`, `index`, `markIdle`, `evening`, the rally, the replacements; works.js `manLines`; front.js `watchStalls`; deploy.js `giveDueParts`; supply.js `consume`), then **step 8, the day as one call** (`fc_day`): the story (director.js) and `onDay` stay at the door, called before the day as now.
+7. **A copy of the war in the core** (planner.js `copyDataOf`, `trialPacketOf`, `copyFromPacket`, `trialOf`, `prepareLook`, `rehearsePlans`): a copy is the run's arrays copied, its days run by `fc_day`. The game's door and the arena's both call it.
+8. **The sea and the air** (naval.js, fleets.js, airWar.js, air.js, wings.js, arms.js, sight.js, fires.js, mines.js, jointStaff.js), in the order of the day.
+
+**Phase B, the native arena** (`crates/forces-arena`, a binary on the `forces-core` rlib, std only; `std::thread` workers taking jobs from a shared counter):
+
+- **Theatres.** The arena's theatres are pieces of the built-in map (arena.mjs `theatreOf`: the two countries' regions and the land round them, `buildAtlas`, the towns). The map is data, not the war: a Node step (`tools/forces-arena/export-theatres.mjs`) writes each theatre once as what the core is told of a map (`packWorld`, `regionFacts`, `linkFacts`, `coastFacts`, `seaFacts`, the towns, the regions' areas and links) into `crates/forces-arena/theatres/`; the arena reads them. Porting `buildAtlas` (atlas.js) later removes even that.
+- **A war** (arena.mjs `duel`): the armies at home (muster.js `armyAtHome`, `stationsOf`), even, the run's input as the arena gives it, N days of `fc_day`, the margin (`marginOf`).
+- **Commanders**: the habits, the net alone, the net with the game's small search, the teacher (the full search: 9 plans, 8 days, replies plain and straight, common luck). A look's copies are independent, so the teacher tries them on the worker's own thread (the war is the unit of parallel work: as many wars as threads).
+- **Fair matches** (strength.mjs): every theatre fought twice with the commanders swapped, the same seed, the two margins summed; the table (won, drawn, lost, score, mean, two standard errors) as strength.mjs writes it.
+- **The ladder** (forge2.mjs): label (every look's reading and the teacher's values), train the student (plan-net.mjs `trainNet`: Adam, the four sizes and tempers, a sixth of the wars kept out), gate it (fair matches on the gate's fixed seeds against every habit and the champion; promoted only where it beats the champion head to head and is no worse than it against any habit, by SLACK). Everything to a run folder (`state.json`, `records.jsonl`, `log.txt`, `challenger-N.json`, `champion.json`); started again, it goes on from the last generation finished. It never writes the game's files.
+- **Verified** against the Node arena: the smoke match (-8.7 / 8.6) and a few strength tables, every margin equal to the bit; then its speed against the Node arena's on the same jobs and threads.
+- **Run** detached, at Idle priority (`Start-Process`, then `PriorityClass = Idle`), on at most `cores - 6` threads, so the owner can play.
+
+**Phase C, the joint commander** (designed below; built behind the joint plans, in the arena only, until the owner approves).
+
+**Phase D, training and the report**: the ladder on the native arena with the joint theatres and the joint plans; the results (fair-match tables against every habit and the champion, the net alone and with search, by difficulty) shown to the owner before any weights move.
+
+### Phase C: the design
+
+#### Joint plans
+
+The plans stay one flat list, so the net keeps one head and the teacher's search grows by the plans added, not by their product with the land plans. The nine land plans stay as they are, and in them the fleets and wings are commanded by the joint staff's rules exactly as now, so a land war reads and fights as it does today. Five joint plans are added. Each says what the army, the fleets and the wings do together; the joint staff carries out the sea and air part in place of its own postures until the next look:
+
+| Plan | The army | The fleets | The wings | Offered where |
+|---|---|---|---|---|
+| `landing` | a screen along every threatened border (`screen`); a landing force (a third of the free formations, at least 2, no more than its transports lift) ordered to take the landing ground: the enemy's coastal region with the least of him in it, off the front, the nearest his capital first, reachable by sea from its own harbours | transports carry; escorts cover the convoy (`escort`); the battle line bombards the landing ground's coast (`bombard`) | `support` over the landing ground; fighters `patrol` over it | it has transports, the enemy has a coast its fleets reach |
+| `blockade` | `hold` | the battle line `blockade`s the enemy's coast (jointStaff.js `blockadeTarget`); submarines raid his shipping | `ships` against his fleets found; else `strike` his harbours | it has warships, he has a coast |
+| `air-thrust` | `thrust` | as the joint staff's rules | every bomber `support` over the thrust's way; fighters `patrol` over its head | it has wings that reach the way |
+| `interdict` | `hold`, and what breaks in thrown out (`counter`'s first half) | as the joint staff's rules | bombers `interdict` over the enemy's ground behind his front (his troops there march slower and are hit on the march: wings.js), else `strike` his harbours and airfields | it has bombers that reach |
+| `sea-battle` | `plain` | everything armed seeks out his fleets (`attack`, as the `battle` posture); escorts hunt his submarines | `ships` against his fleets | both sides have warships |
+
+A plan not offered where it cannot be carried out (no transports, no coast, no wings in reach) is left out of the choice as a plan the story forbids is today (`allowed`), so the net is never asked to choose an impossible one and the teacher never tries one. `interdict` is a mission the engine has (wings.js) that the joint staff's rules never fly; nothing new is added to the rules of war.
+
+#### What the net reads
+
+The reading grows by appending, so the old readings keep their place and their meaning: FEATURE_NAMES (20), DETAIL_NAMES (43), then JOINT_NAMES (about 24), each 0 to 1:
+
+- the joint staff's reading (jointStaff.js `readWar`): `seaShare`, `lanesHeld`, `coastExposed`, `liftShare`, `enemyLanding`, `ownLanding`, `airShare`, `skyShare`, `basesExposed`, `airDefence / 2`, `reachEdge / 2`, and whether it has found his fleets, his shipping, his submarines;
+- what it has: fleets at all, wings at all, and the enemy's;
+- the best landing ground: the enemy in it (a share of all the strength), how far from his capital and from its own nearest harbour (thousands of km), what its transports lift against the landing force;
+- his coast: the share of his regions on the sea, and of his supply that comes by sea (the core's nets: `far` by sea).
+
+In a land war every joint reading is 0 (or its neutral value), the same at every look; plan-net.mjs already gives a reading of no spread a scale of 1, so the net is taught on land and joint wars together.
+
+#### The joint theatres
+
+The arena's theatres gain fleets and wings, and theatres with a sea between the two:
+
+- **coasts and a border**: pairs already in the list that share a sea (Turkey–Syria, Peru–Ecuador, Colombia–Venezuela, Spain–Portugal), and more: Turkey–Greece, Denmark–Germany, Thailand–Cambodia, Croatia–Montenegro;
+- **a sea between**: United Kingdom–France, Japan–South Korea, Italy–Greece, Saudi Arabia–Iran, Spain–Morocco, Sweden–Finland;
+- **islands**: Indonesia–Malaysia, Philippines–Malaysia.
+
+Each side gets the same fleets and wings, of the era's kinds (naval.js `raiseFleet`, airWar.js `enlistAir`): by default 2 battleships, 2 escorts, 1 submarine, transports lifting 4 formations, 2 fighter and 2 bomber wings at its bases. The matches stay fair: even forces, each theatre fought twice with the commanders swapped, the same seed. Which pairs the built-in map makes theatres of (a sea between: the frame must reach across it) is checked when they are exported; a pair that makes none is dropped, as now.
+
+#### Difficulty
+
+How it reaches the engine today (forcesDifficulty.test.js, forcesTurn.js `forcesInput`, edge.js `forcesEdgeOf`, tilt.js): the game's difficulty gives the countries that fight a person an **edge** (power, pace, reserves, mend: fronts/constants.js `DIFFICULTY_EDGES`, from very-easy 0.85/0.9/0.7/0.75 to impossible 1.75/1.4/3/2.5) and nothing else; every country nobody plays is led by the same commander (forcesTurn.js `gameCommander`), a scenario's meant loser by the plain staff.
+
+The design: at each look, a commander given a level gives the plan its net puts first, except with a chance `slip(level)` that it gives another, drawn from the war's seed (`seed | slip | day | owner`, so every machine of a shared game gives the same), from the plans that clear the **sanity floor**: allowed, worth at least the plain staff's plan by the net's own reckoning (the plain staff is the habit every country fell back on before the net), and worth no less than the first's less `reach(level)`; the second-best is likeliest, each plan below half as likely as the one above. Where no other plan clears the floor it gives the first. Proposed:
+
+| Level | slip | reach |
+|---|---:|---:|
+| very-easy | 0.45 | 1.0 |
+| easy | 0.3 | 0.6 |
+| medium | 0.15 | 0.3 |
+| hard | 0.05 | 0.15 |
+| very-hard, impossible | 0 | 0 |
+
+(`reach` in the net's own units, which are logits of how likely a plan is to be the teacher's best: 1.0 is a plan the net thinks about e times less likely to be best.) In the arena it is measured as fair matches of the commander at each level against every habit, so the owner sees the curve before it ships.
+
+#### Decisions for the owner
+
+1. **Difficulty:** whether the slip stacks on the edge (proposed: yes, the edge stays as it is) and gives the commander only to those that fight a person, as the edge (proposed: yes; every other country nobody plays fights at full strength); the table above.
+2. **The theatres' map:** exported once from Node as data (proposed), or `buildAtlas` ported so the arena reads the geojson itself (about 2 more days).
+3. **Strikes on supply:** with what the engine has (`interdict`, strikes on harbours and airfields), as proposed; or a new mission against the supply nets themselves, which is a change to the rules of war and would reach the game.
+4. **The joint net in the game:** once trained and approved, it plans land wars as well (the joint readings are neutral there): it replaces forge-3 only if it is no worse on the land gate. Proposed: one net, as he ruled.
+
+### Phase A: progress
+
+(Nothing yet.)
+
 ### How to check a step
 
 ```bash
