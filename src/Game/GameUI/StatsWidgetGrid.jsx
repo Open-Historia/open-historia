@@ -70,7 +70,7 @@ function WidgetChart({points,appearance,options,stat,color,displayCurrency}){
   const {axes,left,top,plotWidth,plotHeight}=widgetChartFrame(width,height,wantsAxes,labelWidth);
   const graph=width>0&&height>0?widgetHistoryGeometry(points,{bars:bar,width:plotWidth,height:plotHeight}):null;
   const ticks=graph&&axes?widgetChartDateTicks(graph.dates,plotWidth):[];
-  return <div ref={frameRef} className="oh-swg-chart-frame">
+  return <div data-oh-part="stats.chart" ref={frameRef} className="oh-swg-chart-frame">
     {graph&&<svg className="oh-swg-chart" viewBox={"0 0 "+width+" "+height} role="img" aria-label={stat.label}>
       <g transform={"translate("+left+","+top+")"}>
         {axes&&(plotHeight>=56?[0,.5,1]:[0,1]).map(p=><g key={p}><line x1="0" y1={p*plotHeight} x2={plotWidth} y2={p*plotHeight} stroke="var(--oh-grey-border-strong)" strokeDasharray="2 3"/><text x="-5" y={p*plotHeight+3} textAnchor="end" fill="var(--oh-grey-muted)" fontSize="10">{axisValue(graph.hi*(1-p)+graph.lo*p)}</text></g>)}
@@ -96,7 +96,7 @@ export function StatsWidgetReading({stat,value,appearance,options={},history=[],
   const bandColor=options.color?undefined:conditionalStatColor(stat,n,{history,historyScope,illustrative});
   const color=options.color||stat.color||"var(--oh-ui-accent)";
   const showChange=options.showChange??(appearance==="delta"||appearance==="line");
-  return <div className="oh-swg-reading" data-presentation={appearance} data-chart={historical&&appearance!=="delta"||undefined} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
+  return <div data-oh-part="stats.reading" className="oh-swg-reading" data-presentation={appearance} data-chart={historical&&appearance!=="delta"||undefined} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
     <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>
     {(options.showValue!==false||n===null&&stat.nativeMetric!=="treasuryCash")&&<div className="oh-swg-value" data-no-translate style={{color:options.color||bandColor||(stat.kind==="index"?undefined:stat.color||undefined)}}>{formatted}</div>}
     {appearance==="meter"&&fraction!==null&&<div className="oh-swg-meter"><span style={{width:fraction*100+"%",background:bandColor||color}}/></div>}
@@ -114,9 +114,9 @@ export function StatsWidgetGrid({section,widgets,renderWidget,editor=false,extra
   const narrow=new Map(projectStatsWidgets(items,2,maxPerRow).map(w=>[w.id,w]));
   const single=new Map(projectStatsWidgets(items,1,maxPerRow).map(w=>[w.id,w]));
   const end=items.reduce((n,w)=>Math.max(n,w.y+w.h),0);
-  return <div className="oh-swg-container">
-    <div className="oh-swg-grid" data-swg-section={section.key} data-editor={editor||undefined} style={editor?{"--sw-rows":Math.max(1,end+extraRows)}:undefined}>
-      {items.map(widget=><div key={widget.id} className="oh-swg-cell" data-widget-id={widget.id} data-rows={widget.h} style={{...statsWidgetGridStyle(widget),"--sw-narrow-x":narrow.get(widget.id).x+1,"--sw-narrow-y":narrow.get(widget.id).y+1,"--sw-narrow":narrow.get(widget.id).w,"--sw-single-y":single.get(widget.id).y+1}}>{renderWidget(widget)}</div>)}
+  return <div data-oh-part="stats.sheet" className="oh-swg-container">
+    <div data-oh-part="stats.grid" className="oh-swg-grid" data-swg-section={section.key} data-editor={editor||undefined} style={editor?{"--sw-rows":Math.max(1,end+extraRows)}:undefined}>
+      {items.map(widget=><div data-oh-part="stats.cell" key={widget.id} className="oh-swg-cell" data-widget-id={widget.id} data-rows={widget.h} style={{...statsWidgetGridStyle(widget),"--sw-narrow-x":narrow.get(widget.id).x+1,"--sw-narrow-y":narrow.get(widget.id).y+1,"--sw-narrow":narrow.get(widget.id).w,"--sw-single-y":single.get(widget.id).y+1}}>{renderWidget(widget)}</div>)}
       {children}
     </div>
   </div>;

@@ -465,17 +465,17 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
         <div data-no-translate className="oh-order-body" data-expanded={expanded}>
             {label}
         </div>
-        <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={expanded}
+        <button data-oh-part="actions.itemExpand" type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}>
             {expanded ? uiString("Collapse") : uiString("Read full action")} <SectionCaret open={expanded} />
         </button>
         {/* Carried over unanswered: keep the refusal and priority visible even
             when the full text is collapsed. */}
         {normalized.byAdvisor && (
-            <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.68rem", fontWeight: 600, marginTop: "0.15rem" }}>Submitted by your advisor</div>
+            <div data-oh-part="actions.itemByAdvisor" style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.68rem", fontWeight: 600, marginTop: "0.15rem" }}>Submitted by your advisor</div>
         )}
         {normalized.overdue && (
-            <div role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
+            <div data-oh-part="actions.itemOverdue" role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
             <div>Overdue: the last time skip gave this order no outcome. The next one answers it first.</div>
             {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
             </div>
@@ -1711,7 +1711,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             </div>
         )}
 
-        {fiscalDraft&&<div role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
+        {fiscalDraft&&<div data-oh-part="actions.moneyNote" role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
         {saveError && (
             <div role="alert" style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.72rem", lineHeight: "1.45", padding: "0 1.25rem 0.5rem" }}>
             {saveError}

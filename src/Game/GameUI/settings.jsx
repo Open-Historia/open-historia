@@ -2996,7 +2996,7 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
     return (
         <div style={{ ...fieldGroupStyle, opacity: hidden ? 0.55 : 1 }}>
             <label style={labelStyle} htmlFor="game-polity-label-zoom">Polity name visibility</label>
-            <input
+            <input data-oh-part="gameMenu.slider"
                 id="game-polity-label-zoom"
                 type="range"
                 min={POLITY_LABEL_MIN_ZOOM}
@@ -3015,7 +3015,7 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
                 <div id="game-polity-label-zoom-help" style={{ ...helperStyle, marginTop: 0, flex: "1 1 14rem" }}>Keep names visible as you zoom in. Large or overlapping names may still fade out.</div>
-                <button
+                <button data-oh-part="gameMenu.sliderReset"
                     type="button"
                     className="oh-tap-row"
                     disabled={hidden || atDefault}

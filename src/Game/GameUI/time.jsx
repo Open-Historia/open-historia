@@ -879,7 +879,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         </div>
         <h3 data-oh-part="events.cardTitle" className="oh-events-card-title" data-no-translate={written}>{event.title}</h3>
         {(tags.length > 0 || links?.length > 0 || struck) && (
-            <div className="oh-events-card-tags" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+            <div data-oh-part="events.tags" className="oh-events-card-tags" style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
             {struck && <StrikePill onWatch={() => lookups?.watchStrikes?.(event)} />}
             {tags.map((tag) => (
                 <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
@@ -901,7 +901,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             </div>
         )}
 
-        {compact && !forceOpen && !footer && <button type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
+        {compact && !forceOpen && !footer && <button data-oh-part="events.readToggle" type="button" className="oh-events-read-toggle oh-tap-row" aria-expanded={!collapsed} onClick={() => setCompactOpen(value => !value)}>{collapsed ? "Show details" : "Hide details"}</button>}
         {!collapsed && <div className="oh-events-prose">
         {event.politicalOutcomeIncomplete === true && <div style={{color:"var(--oh-ui-muted, rgba(228,228,231,0.76))",fontSize:"0.74rem",lineHeight:1.55}}>Some political changes in this report were not recorded. The current Political World records take precedence.</div>}
         {event.description && (
@@ -2067,14 +2067,14 @@ const EventsIndex = ({ events, listRef }) => {
     };
     if (!events.length) return null;
     return (
-        <nav className="oh-events-index" aria-label="Event index">
+        <nav data-oh-part="events.index" className="oh-events-index" aria-label="Event index">
             <div className="oh-events-index-title">Event index</div>
-            <select aria-label="Jump to event" className="oh-events-index-select" value="" onChange={e => go(Number(e.target.value))}>
+            <select data-oh-part="events.indexJump" aria-label="Jump to event" className="oh-events-index-select" value="" onChange={e => go(Number(e.target.value))}>
                 <option value="" disabled>Jump to event</option>
                 {events.map((event, index) => <option key={event.id + ":" + index} value={index} data-no-translate={isAuthoredEvent(event) ? undefined : ""}>{event.title}</option>)}
             </select>
             <div className="oh-events-index-list">
-                {events.map((event, index) => <button type="button" className="oh-tap-row" key={event.id + ":" + index} onClick={() => go(index)}>
+                {events.map((event, index) => <button data-oh-part="events.indexEntry" type="button" className="oh-tap-row" key={event.id + ":" + index} onClick={() => go(index)}>
                     <span>{formatDate(event.date)}</span><strong data-no-translate={isAuthoredEvent(event) ? undefined : ""}>{event.title}</strong>
                 </button>)}
             </div>
@@ -2099,22 +2099,22 @@ const OlderEventsBrowser = ({ events, lookups, focusRequest, mode }) => {
         card?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, [focusedId, focusRequest?.seq, pageIndex]);
     return (
-        <div style={{ display: "grid", gap: "0.65rem", minWidth: 0 }}>
+        <div data-oh-part="events.archive" style={{ display: "grid", gap: "0.65rem", minWidth: 0 }}>
             <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.74rem", lineHeight: 1.5 }}>Earlier recorded events. Reading them does not change the world or restore an old turn.</div>
-            <input aria-label="Search earlier events" placeholder="Search events..." value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
-            <select aria-label="Filter earlier events by category" value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
+            <input data-oh-part="events.archiveSearch" aria-label="Search earlier events" placeholder="Search events..." value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
+            <select data-oh-part="events.archiveKind" aria-label="Filter earlier events by category" value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
                 <option value="">All categories</option>
                 {EVENT_TAG_ENUM.map(tag => <option key={tag} value={tag}>{tag}</option>)}
             </select>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
-                <button type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }}>Newer</button>
+                <button data-oh-part="events.archiveNewer" type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }}>Newer</button>
                 <span data-no-translate style={{ fontSize: "0.72rem" }}>{pageIndex + 1} / {pageCount}</span>
-                <button type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }}>Older</button>
+                <button data-oh-part="events.archiveOlder" type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }}>Older</button>
             </div>
             {!pageEvents.length && <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>No earlier recorded events match.</div>}
             <div className="oh-events-reading-grid" data-indexed={mode === "expanded"}>
                 {mode === "expanded" && <EventsIndex events={pageEvents} listRef={listRef} />}
-                <div ref={listRef} className="oh-events-card-list">
+                <div data-oh-part="events.archiveList" ref={listRef} className="oh-events-card-list">
                     {pageEvents.map((event, index) => <div key={event.id + ":" + index} data-event-id={event.id} tabIndex={-1} className="oh-events-entry">
                         <EventCard event={event} lookups={lookups} compact={mode === "compact"} forceOpen={focusedId === event.id} />
                     </div>)}
@@ -2290,13 +2290,13 @@ const TimelineHistoryPanel = ({
         topOffset={topOffset}
         eventMode={mode}
         eventToolbar={
-            <div className="oh-events-toolbar">
-                <div className="oh-events-mode-row" role="group" aria-label="Reading mode">
-                    <button type="button" className="oh-tap-row" aria-pressed={mode === "standard"} onClick={() => setReadingMode("standard")}>Standard</button>
-                    <button type="button" className="oh-tap-row" aria-pressed={mode === "expanded"} onClick={() => setReadingMode("expanded")}>Expanded</button>
-                    <button type="button" className="oh-tap-row" aria-pressed={mode === "compact"} disabled={protectedReading} onClick={() => setReadingMode("compact")}>Compact</button>
+            <div data-oh-part="events.toolbar" className="oh-events-toolbar">
+                <div data-oh-part="events.readingModes" className="oh-events-mode-row" role="group" aria-label="Reading mode">
+                    <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "standard"} onClick={() => setReadingMode("standard")}>Standard</button>
+                    <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "expanded"} onClick={() => setReadingMode("expanded")}>Expanded</button>
+                    <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "compact"} disabled={protectedReading} onClick={() => setReadingMode("compact")}>Compact</button>
                 </div>
-                {!live && (archiveEvents.length > 0 || archiveMode) && <button type="button" className="oh-events-history-switch oh-tap-row" onClick={onToggleArchive}>{archiveMode ? "Back to recent turns" : "Browse earlier events"}</button>}
+                {!live && (archiveEvents.length > 0 || archiveMode) && <button data-oh-part="events.archiveSwitch" type="button" className="oh-events-history-switch oh-tap-row" onClick={onToggleArchive}>{archiveMode ? "Back to recent turns" : "Browse earlier events"}</button>}
             </div>
         }
         >
@@ -2409,7 +2409,7 @@ const TimelineHistoryPanel = ({
             live ? null : <EmptyPanelState text="No world events were recorded for this time skip." />
         ) : (
             <div data-oh-part="events.list" ref={listRef} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            {canSearch && <input className="oh-events-search" aria-label="Search events" placeholder="Search events..." value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
+            {canSearch && <input data-oh-part="events.search" className="oh-events-search" aria-label="Search events" placeholder="Search events..." value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
             {categoryChips.length > 0 && (
                 <div data-oh-part="events.filters" className="oh-events-filters">
                 <button data-oh-part="events.filter" type="button" className="oh-tap-row" aria-pressed={!categoryFilter} onClick={() => setCategoryChoice({ recordId: record.id, tag: null })}>All events</button>

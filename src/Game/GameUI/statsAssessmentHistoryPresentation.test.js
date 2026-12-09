@@ -34,8 +34,8 @@ test("dynamic category history resolves case-insensitive identity without inferr
 });
 test("history is grouped into closed receipts with category changes and exact existing evidence navigation",()=>{
   const ui=readFileSync(new URL("./StatAssessmentHistory.jsx",import.meta.url),"utf8");
-  assert.match(ui,/<details className="oh-stat-history-receipt"/);
-  assert.doesNotMatch(ui,/<details className="oh-stat-history-receipt"[^>]*\bopen(?:=|\s|>)/);
+  assert.match(ui,/<details(?: data-oh-part="[^"]+")? className="oh-stat-history-receipt"/);
+  assert.doesNotMatch(ui,/<details(?: data-oh-part="[^"]+")? className="oh-stat-history-receipt"[^>]*\bopen(?:=|\s|>)/);
   assert.match(ui,/assessmentChangeGroups\(receipt.changes\)/);
   assert.match(ui,/compositionHistoryRows\(change.before,change.after/);
   assert.match(ui,/formatEconomicDisplayValue\(value, displayCurrency\)/);

@@ -348,7 +348,7 @@ export default function AdvisorRecipients({
                 <div style={{...subtle,display:"grid",gap:6}}>
                   <div>You can speak with this character without a Political World office.</div>
                   <label style={{display:"flex",gap:6,alignItems:"flex-start"}}>
-                    <input type="checkbox" checked={draft.canReadSimulationRules===true} disabled={busy||saving} onChange={event=>setDraft(old=>({...old,canReadSimulationRules:event.target.checked}))}/>
+                    <input data-oh-part="advisor.contactRules" type="checkbox" checked={draft.canReadSimulationRules===true} disabled={busy||saving} onChange={event=>setDraft(old=>({...old,canReadSimulationRules:event.target.checked}))}/>
                     <span>Allow access to scenario simulation rules</span>
                   </label>
                   <div>Allows this character to read authored simulation rules and lore (up to {CHARACTER_SIMULATION_RULES_MAX_CHARS.toLocaleString()} characters). These may contain spoilers or hidden scenario instructions. No access to private government records or gameplay controls is granted.</div>

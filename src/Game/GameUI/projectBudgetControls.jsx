@@ -57,13 +57,13 @@ const BudgetAmountInput = ({value,onChange,...props}) => {
 };
 
 export const ProjectBudgetInput = ({amount,onAmount,currency,onCurrency,disabled=false,amendment=false,compact=false,inputChrome=field}) => (
-  <div style={{...label, ...(compact?{padding:".35rem .82rem",background:"var(--oh-ui-header, #101a26)"}:{})}}>
+  <div data-oh-part="projects.budgetLimit" style={{...label, ...(compact?{padding:".35rem .82rem",background:"var(--oh-ui-header, #101a26)"}:{})}}>
     <label style={line}>
       <span>{uiString("Maximum monthly expenditure")}</span>
       <span style={{display:"flex",gap:".3rem",flex:"1 1 11rem"}}>
-        <BudgetAmountInput style={{...inputChrome,flex:1,width:"100%",minWidth:0}} value={amount} onChange={onAmount}
+        <BudgetAmountInput data-oh-part="projects.budgetAmount" style={{...inputChrome,flex:1,width:"100%",minWidth:0}} value={amount} onChange={onAmount}
           disabled={disabled} aria-label={uiString("Maximum monthly expenditure")} placeholder={uiString("Optional")}/>
-        <select aria-label={uiString("Currency")} style={{...inputChrome,width:"auto",minWidth:0}} value={currency} disabled={disabled} onChange={e=>onCurrency(e.target.value)}>
+        <select data-oh-part="projects.budgetCurrency" aria-label={uiString("Currency")} style={{...inputChrome,width:"auto",minWidth:0}} value={currency} disabled={disabled} onChange={e=>onCurrency(e.target.value)}>
           {ECONOMIC_DISPLAY_CURRENCIES.map(row=><option key={row.code} value={row.code}>{row.code}</option>)}
         </select>
       </span>
@@ -73,7 +73,7 @@ export const ProjectBudgetInput = ({amount,onAmount,currency,onCurrency,disabled
 );
 
 const shownCeiling=(plan,currency)=>plan?.monthlyCeilingMinor===undefined?uiString("No ceiling"):formatEconomicDisplayMinor(plan.monthlyCeilingMinor,currency);
-export const ProjectBudgetReviewFacts = ({draft,currency}) => <div style={{display:"flex",flexDirection:"column",gap:".35rem",fontSize:".72rem"}}>
+export const ProjectBudgetReviewFacts = ({draft,currency}) => <div data-oh-part="projects.budgetChange" style={{display:"flex",flexDirection:"column",gap:".35rem",fontSize:".72rem"}}>
   <div style={line}><span>{uiString("Current monthly commitment")}</span><strong>{formatEconomicDisplayValue(draft.previousCommitment,currency)}</strong></div>
   <div style={line}><span>{uiString("Proposed monthly commitment")}</span><strong>{formatEconomicDisplayValue(draft.proposedCommitment,currency)}</strong></div>
   <div style={line}><span>{uiString("Maximum monthly expenditure")}</span><strong>{shownCeiling(draft.previousPlan,currency)} → {shownCeiling(draft.plan,currency)}</strong></div>
@@ -163,31 +163,31 @@ export const ProjectBudgetEditor = ({project,displayCurrency,disabled=false,chro
     catch(error){setError(String(error.message||error));}
     finally{pending.current=false;setBusy(false);}
   };
-  return <section style={{marginTop:".6rem",paddingTop:".55rem",borderTop:"1px solid rgba(255,255,255,0.07)",minWidth:0}}>
+  return <section data-oh-part="projects.budget" style={{marginTop:".6rem",paddingTop:".55rem",borderTop:"1px solid rgba(255,255,255,0.07)",minWidth:0}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:".5rem"}}>
       <div style={{minWidth:0,display:"flex",flexDirection:"column",gap:".2rem"}}>
         <span style={smallLabel}>{uiString("Maximum monthly expenditure")}</span>
         <span style={{fontSize:".75rem",fontWeight:600,overflowWrap:"anywhere"}}>{shownCeiling(project.plan,displayCurrency)}</span>
       </div>
-      <button className="oh-tap-row" style={{...ghostButtonStyle,display:"inline-flex",alignItems:"center",gap:".35rem",flexShrink:0,opacity:disabled||busy ? .5 : 1}}
+      <button data-oh-part="projects.budgetEdit" className="oh-tap-row" style={{...ghostButtonStyle,display:"inline-flex",alignItems:"center",gap:".35rem",flexShrink:0,opacity:disabled||busy ? .5 : 1}}
         type="button" aria-expanded={open} aria-label={uiString("Edit Project budget")} disabled={disabled||busy} onClick={toggle}>
         {open?uiString("Collapse"):uiString("Edit")} <Chevron open={open}/>
       </button>
     </div>
-    {open&&<div style={{display:"flex",flexDirection:"column",gap:".5rem",marginTop:".55rem",padding:".65rem",border:"1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",borderRadius:"8px",background:"rgba(255,255,255,0.025)"}}>
+    {open&&<div data-oh-part="projects.budgetEditor" style={{display:"flex",flexDirection:"column",gap:".5rem",marginTop:".55rem",padding:".65rem",border:"1px solid var(--oh-ui-line, rgba(255,255,255,0.12))",borderRadius:"8px",background:"rgba(255,255,255,0.025)"}}>
       <ProjectBudgetInput amount={amount} onAmount={change(setAmount)} currency={currency} onCurrency={changeCurrency} amendment disabled={busy} inputChrome={inputStyle}/>
       {project.plan.benefitVersion===PROJECT_BENEFIT_VERSION&&<>
         <label style={label}>{uiString("New base monthly cost (optional)")} ({currency})
-          <BudgetAmountInput style={inputStyle} value={cost} onChange={change(setCost)} disabled={busy}/>
+          <BudgetAmountInput data-oh-part="projects.budgetCost" style={inputStyle} value={cost} onChange={change(setCost)} disabled={busy}/>
         </label>
         {!project.established&&<label style={label}>{uiString("New duration in days (optional)")}
-          <input style={inputStyle} inputMode="numeric" maxLength={4} value={duration} onChange={e=>change(setDuration)(e.target.value)} disabled={busy}/>
+          <input data-oh-part="projects.budgetDays" style={inputStyle} inputMode="numeric" maxLength={4} value={duration} onChange={e=>change(setDuration)(e.target.value)} disabled={busy}/>
         </label>}
       </>}
       {review&&<ProjectBudgetReviewFacts draft={review.draft} currency={currency}/>}
-      {error&&<div role="alert" style={{color:"#fca5a5"}}>{error}</div>}
+      {error&&<div data-oh-part="projects.problem" role="alert" style={{color:"#fca5a5"}}>{error}</div>}
       <div style={{display:"flex",justifyContent:"flex-end"}}>
-        <button className="oh-tap-row" style={{...accentButtonStyle,opacity:disabled||busy ? .5 : 1}} type="button" disabled={disabled||busy}
+        <button data-oh-part="projects.budgetApprove" className="oh-tap-row" style={{...accentButtonStyle,opacity:disabled||busy ? .5 : 1}} type="button" disabled={disabled||busy}
           onClick={review?approve:prepare}>{review?uiString("Approve amendment"):uiString("Review budget amendment")}</button>
       </div>
     </div>}

@@ -93,7 +93,7 @@ const Switch = ({ on, busy = false, small = false }) => (
 );
 
 const SwitchRow = ({ label, hint, on, disabled, onToggle, strong = false }) => (
-  <button
+  <button data-oh-part="advisor.autopilotSwitch"
     type="button"
     role="switch"
     aria-checked={on}
@@ -143,7 +143,7 @@ export const AutopilotMenu = ({ on, kinds, mode, shown, busy, onOp, onClose }) =
   }, [onClose]);
   const rows = KIND_ROWS.filter(([kind]) => shown?.[kind] !== false);
   return (
-    <div
+    <div data-oh-part="advisor.autopilotWindow"
       ref={panelRef}
       role="dialog"
       aria-label="Autopilot"
@@ -162,7 +162,7 @@ export const AutopilotMenu = ({ on, kinds, mode, shown, busy, onOp, onClose }) =
         {MODE_ROWS.map(([value, label, hint]) => {
           const picked = mode === value;
           return (
-            <button
+            <button data-oh-part="advisor.autopilotDecision"
               key={value}
               type="button"
               role="radio"
@@ -238,7 +238,7 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
   };
   const pagerButton = { background: "none", border: `1px solid ${LINE}`, borderRadius: "6px", color: "#ffffff", cursor: "pointer", fontSize: "0.85rem", lineHeight: 1, minWidth: "2.2rem", minHeight: "2.2rem" };
   return (
-    <section
+    <section data-oh-part="advisor.question"
       aria-label="Your advisor asks"
       className="oh-advisor-question"
       onKeyDown={onKeyDown}
@@ -249,17 +249,17 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
         <div style={{ flex: 1 }} />
         {count > 1 && (
           <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexShrink: 0 }}>
-            <button type="button" className="oh-tap" aria-label="Previous question" style={pagerButton} onClick={() => setAt((index - 1 + count) % count)}>‹</button>
+            <button data-oh-part="advisor.questionPrevious" type="button" className="oh-tap" aria-label="Previous question" style={pagerButton} onClick={() => setAt((index - 1 + count) % count)}>‹</button>
             <span style={{ fontSize: "0.7rem", color: FAINT }}>{uiString("{{at}} of {{count}}", { at: index + 1, count })}</span>
-            <button type="button" className="oh-tap" aria-label="Next question" style={pagerButton} onClick={() => setAt((index + 1) % count)}>›</button>
+            <button data-oh-part="advisor.questionNext" type="button" className="oh-tap" aria-label="Next question" style={pagerButton} onClick={() => setAt((index + 1) % count)}>›</button>
           </div>
         )}
       </div>
       {words.header ? <div style={{ marginTop: "0.45rem" }}><Chip own={words.own}>{words.header}</Chip></div> : null}
       <div {...mark} style={{ margin: "0.4rem 0 0.55rem", fontSize: "0.86rem", fontWeight: 600, lineHeight: 1.4 }}>{words.question}</div>
-      <div role="group" aria-label="Options" style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+      <div data-oh-part="advisor.questionOptions" role="group" aria-label="Options" style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
         {words.options.map((option, place) => (
-          <button
+          <button data-oh-part="advisor.questionOption"
             key={`${question.id}:${place}`}
             ref={(node) => { optionRefs.current[place] = node; }}
             type="button"
@@ -279,13 +279,13 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
             </span>
           </button>
         ))}
-        <form
+        <form data-oh-part="advisor.questionOther"
           onSubmit={(event) => { event.preventDefault(); const text = other.trim(); if (text) answer({ other: text }); }}
           style={{ display: "flex", alignItems: "stretch", gap: "0.4rem", border: `1px solid ${LINE}`, borderRadius: "9px", padding: "0.3rem 0.3rem 0.3rem 0.6rem", backgroundColor: "rgba(255,255,255,0.035)" }}
         >
           <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: "0.78rem", fontWeight: 650, flexShrink: 0 }}>Other</span>
-            <input
+            <input data-oh-part="advisor.questionOtherBox"
               type="text"
               value={other}
               disabled={busy}
@@ -297,10 +297,10 @@ const QuestionPage = ({ question, index, count, setAt, busy, problem, onAnswer, 
               style={{ flex: 1, minWidth: 0, minHeight: "2.1rem", background: "none", border: "none", outline: "none", color: "#ffffff", fontFamily: "sans-serif", fontSize: "0.8rem" }}
             />
           </label>
-          <button type="submit" className="oh-tap" disabled={busy || !other.trim()} style={{ flexShrink: 0, minWidth: "3.4rem", minHeight: "2.1rem", backgroundColor: other.trim() && !busy ? ACCENT : "rgba(255,255,255,0.1)", color: other.trim() && !busy ? "#0b1014" : FAINT, border: "none", borderRadius: "7px", fontFamily: "sans-serif", fontSize: "0.76rem", fontWeight: 700, cursor: other.trim() && !busy ? "pointer" : "default" }}>Send</button>
+          <button data-oh-part="advisor.questionOtherSend" type="submit" className="oh-tap" disabled={busy || !other.trim()} style={{ flexShrink: 0, minWidth: "3.4rem", minHeight: "2.1rem", backgroundColor: other.trim() && !busy ? ACCENT : "rgba(255,255,255,0.1)", color: other.trim() && !busy ? "#0b1014" : FAINT, border: "none", borderRadius: "7px", fontFamily: "sans-serif", fontSize: "0.76rem", fontWeight: 700, cursor: other.trim() && !busy ? "pointer" : "default" }}>Send</button>
         </form>
       </div>
-      {problem ? <div role="alert" style={{ marginTop: "0.45rem", fontSize: "0.72rem", color: "#fca5a5" }}>{problem}</div> : null}
+      {problem ? <div data-oh-part="advisor.questionProblem" role="alert" style={{ marginTop: "0.45rem", fontSize: "0.72rem", color: "#fca5a5" }}>{problem}</div> : null}
     </section>
   );
 };
@@ -325,7 +325,7 @@ export const AdvisorQuestionNotice = ({ onOpen, bottom = "5.5rem", right = "0.75
   if (!questions.length) return null;
   const words = questionWords(questions[0]);
   return (
-    <div
+    <div data-oh-part="hud.advisorQuestion"
       role="status"
       className="oh-advisor-question-notice"
       style={{ position: "fixed", right, bottom, zIndex: 60, width: `min(21rem, calc(100vw - ${right} - 0.75rem))`, backgroundColor: SURFACE, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "12px", boxShadow: "0 10px 28px rgba(0,0,0,0.45)", padding: "0.6rem 0.7rem", fontFamily: "sans-serif", color: "#ffffff" }}
@@ -337,7 +337,7 @@ export const AdvisorQuestionNotice = ({ onOpen, bottom = "5.5rem", right = "0.75
         {questions.length > 1 ? <span style={{ fontSize: "0.7rem", color: FAINT, flexShrink: 0 }}>{uiString("{{count}} waiting", { count: questions.length })}</span> : null}
       </div>
       <div {...(words.own ? {} : { "data-no-translate": true })} style={{ margin: "0.4rem 0 0.5rem", fontSize: "0.8rem", lineHeight: 1.4, display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{words.question}</div>
-      <button type="button" className="oh-tap" onClick={onOpen} style={{ width: "100%", minHeight: "2.4rem", backgroundColor: ACCENT, color: "#0b1014", border: "none", borderRadius: "8px", fontFamily: "sans-serif", fontSize: "0.8rem", fontWeight: 700, cursor: "pointer" }}>Answer</button>
+      <button data-oh-part="hud.advisorQuestionOpen" type="button" className="oh-tap" onClick={onOpen} style={{ width: "100%", minHeight: "2.4rem", backgroundColor: ACCENT, color: "#0b1014", border: "none", borderRadius: "8px", fontFamily: "sans-serif", fontSize: "0.8rem", fontWeight: 700, cursor: "pointer" }}>Answer</button>
     </div>
   );
 };
@@ -347,7 +347,7 @@ export const AdvisorQuestionNotice = ({ onOpen, bottom = "5.5rem", right = "0.75
 export const AdvisorDecidedCard = ({ decided }) => {
   const mark = decided?.words ? {} : { "data-no-translate": true };
   return (
-    <div style={{ background: ADVISOR_DONE_TINT, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "10px", padding: "0.6rem 0.75rem" }}>
+    <div data-oh-part="advisor.decided" style={{ background: ADVISOR_DONE_TINT, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "10px", padding: "0.6rem 0.75rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0 }}>
         <span style={{ fontSize: "0.72rem", fontWeight: 700, color: ADVISOR_DONE_TEXT, flexShrink: 0 }}>You decided</span>
         {decided?.header ? <Chip own={Boolean(decided?.words)}>{decided.header}</Chip> : null}

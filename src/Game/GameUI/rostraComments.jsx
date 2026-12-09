@@ -106,7 +106,7 @@ export const useRostraComments = (post) => {
 
 // The bubble under a post: the count once its comments are written.
 export const CommentsButton = ({ state }) => (
-  <button
+  <button data-oh-part="rostra.comments"
     type="button"
     className="oh-tap rostra-action"
     onClick={state.toggle}
@@ -126,7 +126,7 @@ export const PostComments = ({ post, state }) => {
   let body;
   if (state.written) {
     body = post.comments.map((comment, index) => (
-      <div key={index} style={{ borderTop: index ? `1px solid ${LINE}` : "none", padding: "0.5rem 0" }}>
+      <div data-oh-part="rostra.comment" key={index} style={{ borderTop: index ? `1px solid ${LINE}` : "none", padding: "0.5rem 0" }}>
         <div style={{ alignItems: "baseline", display: "flex", gap: "0.35rem", minWidth: 0 }}>
           <span data-no-translate style={{ color: INK, flexShrink: 0, fontSize: "0.76rem", fontWeight: 800, maxWidth: "60%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{comment.author}</span>
           <span data-no-translate style={{ color: INK_FAINT, fontSize: "0.66rem", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -156,7 +156,7 @@ export const PostComments = ({ post, state }) => {
           <span>The comments could not be loaded.</span>
           {state.error && <span data-no-translate style={{ color: INK_SOFT, display: "block", marginTop: "0.15rem", overflowWrap: "anywhere" }}>{state.error}</span>}
         </div>
-        <button
+        <button data-oh-part="rostra.commentsRetry"
           type="button"
           className="oh-tap-row"
           onClick={state.retry}
@@ -168,7 +168,7 @@ export const PostComments = ({ post, state }) => {
     );
   }
   return (
-    <div style={{ borderLeft: `2px solid ${LINE}`, marginTop: "0.55rem", paddingLeft: "0.65rem" }}>
+    <div data-oh-part="rostra.commentList" style={{ borderLeft: `2px solid ${LINE}`, marginTop: "0.55rem", paddingLeft: "0.65rem" }}>
       {body}
     </div>
   );

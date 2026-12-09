@@ -211,7 +211,7 @@ const UnitEditor = ({ unit, onPlace, onClose }) => {
   };
 
   return (
-    <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", margin: "-2px 0 7px", display: "flex", flexDirection: "column", gap: "5px" }}>
+    <div data-oh-part="forces.editor" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", margin: "-2px 0 7px", display: "flex", flexDirection: "column", gap: "5px" }}>
       <input data-oh-part="forces.editField" className="oh-tap-row" type="text" value={name} aria-label="Unit name" onChange={(e) => setName(e.target.value)} style={fieldStyle} />
       <div style={{ display: "flex", gap: "5px" }}>
         <select data-oh-part="forces.editField" className="oh-tap-row" value={type} aria-label="Unit type" onChange={(e) => setType(e.target.value)} style={{ ...fieldStyle, flex: 1 }}>
@@ -416,7 +416,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
       {open && embeddedHost && createPortal(
         <div data-oh-part="forces.window" className="oh-cheats-forces" data-oh-force-manager="">
           {/* Deploy controls */}
-          <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
+          <div data-oh-part="forces.deployForm" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))", borderRadius: "8px", padding: "8px", marginBottom: "10px" }}>
             <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", marginBottom: "6px" }}>Deploy a unit</div>
             <div style={{ display: "flex", gap: "5px", marginBottom: "6px" }}>
               <select data-oh-part="forces.deployField"
@@ -475,7 +475,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             )}
           </div>
 
-          <div className="oh-cheats-force-list">
+          <div data-oh-part="forces.unitList" className="oh-cheats-force-list">
             <div style={{ fontSize: "11px", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", margin: "0 0 5px" }}>
               Your units ({myUnits.length})
             </div>

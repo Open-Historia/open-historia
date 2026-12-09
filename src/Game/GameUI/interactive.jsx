@@ -121,18 +121,18 @@ export const InteractiveTranscript = ({ event, sourceEvent, onOpenSource }) => {
     if (!transcript) return <div style={caption}>Interactive transcript unavailable for this event.</div>;
     return (
         <>
-            <button type="button" className="oh-tap-row" aria-haspopup="dialog" onClick={() => setExpanded(true)} style={{ ...quietButton(false), width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", borderColor: "rgba(250,204,21,0.28)" }}>
+            <button data-oh-part="scene.transcriptOpen" type="button" className="oh-tap-row" aria-haspopup="dialog" onClick={() => setExpanded(true)} style={{ ...quietButton(false), width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.6rem", borderColor: "rgba(250,204,21,0.28)" }}>
                 <span><span style={{ color: "#fde68a", fontWeight: 800 }}>Explore interactive event</span><span style={{ ...caption, display: "block", marginTop: "0.2rem" }}>Read the scene and your decisions</span></span><span aria-hidden="true" style={{ color: "#fde68a", fontSize: "1rem" }}>→</span>
             </button>
             {expanded && createPortal(
-                <dialog ref={dialogRef} aria-label="Interactive event transcript" onCancel={e => { e.preventDefault(); setExpanded(false); }} onClick={e => { if (e.target === e.currentTarget) setExpanded(false); }} style={{ ...panelStyle, position: "fixed", inset: 0, margin: "auto", padding: 0, maxWidth: "calc(100vw - 2rem)", height: "fit-content", zIndex: 2147483000 }}>
+                <dialog data-oh-part="scene.transcript" ref={dialogRef} aria-label="Interactive event transcript" onCancel={e => { e.preventDefault(); setExpanded(false); }} onClick={e => { if (e.target === e.currentTarget) setExpanded(false); }} style={{ ...panelStyle, position: "fixed", inset: 0, margin: "auto", padding: 0, maxWidth: "calc(100vw - 2rem)", height: "fit-content", zIndex: 2147483000 }}>
                     <style>{'dialog[aria-label="Interactive event transcript"]::backdrop { background: rgba(0,0,0,.68); }'}</style>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.8rem", borderBottom: "1px solid rgba(250,204,21,0.18)", padding: "1rem 1.25rem", flexShrink: 0 }}>
+                    <div data-oh-part="scene.transcriptHeader" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.8rem", borderBottom: "1px solid rgba(250,204,21,0.18)", padding: "1rem 1.25rem", flexShrink: 0 }}>
                         <div style={{ minWidth: 0 }}>
                             <div style={{ color: "#fde68a", fontWeight: 800, fontSize: "0.78rem" }}>Interactive event transcript</div>
                             <div style={{ ...caption, marginTop: "0.2rem" }}>Completed scene · Read-only history</div>
                         </div>
-                        <button type="button" className="oh-tap" onClick={() => setExpanded(false)} style={quietButton(false)}>Close</button>
+                        <button data-oh-part="scene.transcriptClose" type="button" className="oh-tap" onClick={() => setExpanded(false)} style={quietButton(false)}>Close</button>
                     </div>
                     <div style={{ overflowY: "auto", minHeight: 0, padding: "clamp(1rem, 2.5vw, 1.65rem)", display: "flex", flexDirection: "column", gap: "1.15rem" }}>
                         <div>
@@ -143,12 +143,12 @@ export const InteractiveTranscript = ({ event, sourceEvent, onOpenSource }) => {
                                 <span>{transcript.endedBy === "player" ? "Ended by the player" : "Resolved by the scene"}</span>
                             </div>
                         </div>
-                        {sourceEvent && typeof onOpenSource === "function" && <button type="button" className="oh-tap-row" onClick={() => { setExpanded(false); onOpenSource(sourceEvent.id); }} style={{ ...quietButton(false), textAlign: "left", overflowWrap: "anywhere" }}>Source event: <span data-no-translate>{sourceEvent.title} ({sourceEvent.date})</span></button>}
+                        {sourceEvent && typeof onOpenSource === "function" && <button data-oh-part="scene.transcriptSource" type="button" className="oh-tap-row" onClick={() => { setExpanded(false); onOpenSource(sourceEvent.id); }} style={{ ...quietButton(false), textAlign: "left", overflowWrap: "anywhere" }}>Source event: <span data-no-translate>{sourceEvent.title} ({sourceEvent.date})</span></button>}
                         {transcript.premise && <SceneText style={{ color: "rgba(255,255,255,0.72)", fontStyle: "italic" }}>{transcript.premise}</SceneText>}
                         {transcript.request && <div style={{ ...caption, fontSize: "0.8rem" }}>Your angle: <span data-no-translate>{transcript.request}</span></div>}
                         {transcript.firstOpening && <div><div style={{ ...caption, fontWeight: 800, marginBottom: "0.4rem" }}>Scene opening</div><SceneText>{transcript.firstOpening}</SceneText></div>}
                         {!interactiveTranscriptIsComplete(transcript) && <div style={caption}>Some original scene text or choices were not saved. Only recorded information is shown.</div>}
-                        {transcript.beats.map((beat, index) => <div key={index} style={{ display: "grid", gap: "0.7rem", borderLeft: "2px solid rgba(250,204,21,0.35)", padding: "0.2rem 0 0.65rem 1rem", minWidth: 0 }}>
+                        {transcript.beats.map((beat, index) => <div data-oh-part="scene.transcriptMove" key={index} style={{ display: "grid", gap: "0.7rem", borderLeft: "2px solid rgba(250,204,21,0.35)", padding: "0.2rem 0 0.65rem 1rem", minWidth: 0 }}>
                             <div style={{ ...caption, color: "#fde68a", fontWeight: 800 }}>Move {index + 1}</div>
                             {beat.before && beat.before !== (index === 0 ? transcript.firstOpening : transcript.beats[index - 1]?.summary) && <div><div style={caption}>Before the move</div><SceneText>{beat.before}</SceneText></div>}
                             {beat.offered?.length > 0 && <div><div style={caption}>Offered choices</div><ul style={{ margin: "0.3rem 0", paddingLeft: "1.15rem", display: "grid", gap: "0.25rem" }}>{beat.offered.map((choice, i) => <li key={i} data-no-translate style={{ fontSize: "0.82rem", overflowWrap: "anywhere", color: choice === beat.choice ? "#fde68a" : "rgba(255,255,255,0.65)", fontWeight: choice === beat.choice ? 700 : 400 }}>{choice}</li>)}</ul></div>}

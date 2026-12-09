@@ -467,9 +467,9 @@ const FundingSwitch = ({ busy, onSelect, value }) => (
 // Shared benefit tiles: an explicit plan or an accepted receipt, never an
 // inferred result. Values do not get red/green sentiment from their sign.
 const BenefitValues = ({ rows, compact = false }) => (
-  <div className="oh-project-benefit-values">
+  <div data-oh-part="projects.effects" className="oh-project-benefit-values">
     {(compact ? rows.slice(0, 2) : rows).map((row, index) => (
-      <div key={index} className="oh-project-benefit-value" data-no-translate>
+      <div data-oh-part="projects.effect" key={index} className="oh-project-benefit-value" data-no-translate>
         <span>{row.label}</span>
         {row.value !== undefined && <strong>{row.value}</strong>}
       </div>
@@ -493,11 +493,11 @@ const PlannedEffects = ({ plan, owner, statDefinition, settled = false, compact 
   // An established programme has already released its completion effects.
   // Its compact plan only describes the recurring benefit; full detail retains both.
   return <>
-    {effects.length > 0 && !(compact && settled) && <div className="oh-project-benefit-block">
+    {effects.length > 0 && !(compact && settled) && <div data-oh-part="projects.plannedEffects" className="oh-project-benefit-block">
       <span style={smallLabel}>{settled ? uiString("Planned") : uiString("When done")}</span>
       <BenefitValues rows={effects} compact={compact}/>
     </div>}
-    {yields.length > 0 && <div className="oh-project-benefit-block">
+    {yields.length > 0 && <div data-oh-part="projects.plannedEffects" className="oh-project-benefit-block">
       <span style={smallLabel}>{uiString("Every month")}</span>
       <BenefitValues rows={yields} compact={compact}/>
     </div>}
@@ -575,7 +575,7 @@ const BenefitResultStrip = ({ project, record, owner, statDefinition, compact = 
         projectCustomContractOf(project.plan, row.stat));
     return { label: benefitLabel(row.stat, row.country, owner, statDefinition), value };
   });
-  return <div className="oh-project-benefit-block oh-project-benefit-applied">
+  return <div data-oh-part="projects.appliedEffects" className="oh-project-benefit-block oh-project-benefit-applied">
     <div className="oh-project-benefit-heading">
       <span style={smallLabel}>{uiString("Applied:")} {readableDate(record.date)}</span>
       {showName && <strong data-no-translate>{project.name}</strong>}
@@ -597,9 +597,9 @@ const Milestones = ({ plan }) => {
   return (
     <div style={{ marginTop: "0.5rem" }}>
       <span style={smallLabel}>{uiString("Checkpoints")}</span>
-      <div className="oh-project-milestones" style={{ display: "flex", flexDirection: "column", gap: "0.45rem", marginTop: "0.4rem" }}>
+      <div data-oh-part="projects.milestones" className="oh-project-milestones" style={{ display: "flex", flexDirection: "column", gap: "0.45rem", marginTop: "0.4rem" }}>
         {list.map((milestone) => (
-          <div key={milestone.id || milestone.title} className="oh-project-milestone" style={{ display: "flex", fontSize: "0.76rem", gap: "0.5rem" }}>
+          <div data-oh-part="projects.milestone" key={milestone.id || milestone.title} className="oh-project-milestone" style={{ display: "flex", fontSize: "0.76rem", gap: "0.5rem" }}>
             <span aria-hidden="true" style={{ color: milestone.reached ? "#86efac" : milestone.missed ? "#f87171" : "rgba(255,255,255,0.35)" }}>
               {milestone.reached ? "✓" : milestone.missed ? "✕" : "○"}
             </span>
@@ -669,7 +669,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
     <article data-oh-part="projects.card" ref={cardRef} className="oh-project-card" style={cardStyle}>
       <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
-          <button type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
+          <button data-oh-part="projects.title" type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
             <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
             <span data-no-translate style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{project.name}</span>
             <TagMenuChevron open={detailsOpen} />
@@ -766,7 +766,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
       {detailsOpen && project.plan && <Milestones plan={project.plan} />}
 
       {project.lastUpdate && (
-        <div className="oh-project-update" data-expanded={detailsOpen} style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.76rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
+        <div data-oh-part="projects.update" className="oh-project-update" data-expanded={detailsOpen} style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.76rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
           {project.lastUpdate}
         </div>
       )}
@@ -859,7 +859,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
               reason in a shared game, a failed save alone. */}
         </div>
       )}
-      {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem", marginTop: "0.5rem" }}>{error}</div>}
+      {error && <div data-oh-part="projects.problem" role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem", marginTop: "0.5rem" }}>{error}</div>}
 
       {detailsOpen && expanded && (
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", marginTop: "0.6rem", paddingTop: "0.5rem" }}>
@@ -875,7 +875,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
           ))}
         </div>
       )}
-      <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
+      <button data-oh-part="projects.planDetails" type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={detailsOpen} onClick={toggleDetails} style={{ marginTop: "0.45rem" }}>
         {detailsOpen ? uiString("Collapse") : uiString("Project details")} <TagMenuChevron open={detailsOpen} />
       </button>
     </article>
@@ -900,10 +900,10 @@ const PlanCard = ({ draft, owner, fundingMode, displayCurrency, statDefinition, 
       <button data-oh-part="projects.start" type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...accentButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onStart}>
         {uiString("Start")}
       </button>
-      <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onEdit}>
+      <button data-oh-part="projects.planEdit" type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onEdit}>
         {uiString("Edit")}
       </button>
-      <button type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onDiscard}>
+      <button data-oh-part="projects.planDiscard" type="button" className="oh-tap-row" disabled={busy || editing} style={{ ...ghostButtonStyle, opacity: busy || editing ? 0.5 : 1 }} onClick={onDiscard}>
         {uiString("Discard")}
       </button>
     </div>
@@ -1014,12 +1014,12 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
   if (!open) return null;
 
   return (
-    <section className="oh-project-create oh-government-scroll" aria-label={uiString("New project")} style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", padding: "0.85rem", gap: "0.8rem" }} onKeyDown={event => { if (event.key === "Escape" && !event.isComposing) { event.stopPropagation(); event.preventDefault(); close(); } }}>
-      <header style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:"0.65rem"}}>
+    <section data-oh-part="projects.newPage" className="oh-project-create oh-government-scroll" aria-label={uiString("New project")} style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, overflowY: "auto", padding: "0.85rem", gap: "0.8rem" }} onKeyDown={event => { if (event.key === "Escape" && !event.isComposing) { event.stopPropagation(); event.preventDefault(); close(); } }}>
+      <header data-oh-part="projects.newHeader" style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:"0.65rem"}}>
         <strong style={{fontSize:"1rem"}}>{existingProject?.name || uiString("New project")}</strong>
-        <button type="button" className="oh-tap-row" disabled={planning || saving} style={ghostButtonStyle} onClick={close}>{uiString("Back to projects")}</button>
+        <button data-oh-part="projects.newBack" type="button" className="oh-tap-row" disabled={planning || saving} style={ghostButtonStyle} onClick={close}>{uiString("Back to projects")}</button>
       </header>
-      <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "0.7rem" }}>
+      <div data-oh-part="projects.newForm" style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "0.7rem" }}>
       {!draft && (
         <>
           <input data-oh-part="projects.newName"
@@ -1046,7 +1046,7 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
             <button data-oh-part="projects.newPlan" type="button" className="oh-tap-row" disabled={!name.trim() || planning} style={{ ...accentButtonStyle, opacity: !name.trim() || planning ? 0.5 : 1 }} onClick={plan}>
               {planning ? uiString("Planning…") : uiString("Plan it")}
             </button>
-            <button type="button" className="oh-tap-row" disabled={planning || saving} style={ghostButtonStyle} onClick={() => { reset(); onClose(); }}>
+            <button data-oh-part="projects.newCancel" type="button" className="oh-tap-row" disabled={planning || saving} style={ghostButtonStyle} onClick={() => { reset(); onClose(); }}>
               {uiString("Cancel")}
             </button>
             {planning && <span style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.66rem" }}>{uiString("One AI request")}</span>}
@@ -1074,15 +1074,15 @@ const NewProject = ({ open, active, onClose, owner, fundingMode, displayCurrency
         onDiscard={() => { setDraft(null); setRevision(""); setEditing(false); setError(""); }} />}
       {draft && editing && <>
         {!sharedSession && fundingMode !== "nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={setBudgetAmount} currency={budgetCurrency} onCurrency={setBudgetCurrency} disabled={planning||saving}/>}
-        <textarea value={revision} onChange={event => setRevision(event.target.value)}
+        <textarea data-oh-part="projects.revision" value={revision} onChange={event => setRevision(event.target.value)}
           placeholder={uiString("What should change?")} aria-label={uiString("What should change?")}
           rows={3} maxLength={600} disabled={planning} style={{ ...inputStyle, resize: "vertical" }} />
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-          <button type="button" className="oh-tap-row" style={accentButtonStyle} disabled={planning || !revision.trim()} onClick={plan}>{planning ? uiString("Planning…") : uiString("Plan it")}</button>
-          <button type="button" className="oh-tap-row" style={ghostButtonStyle} disabled={planning} onClick={() => { setEditing(false); setRevision(""); setError(""); }}>{uiString("Cancel")}</button>
+          <button data-oh-part="projects.replan" type="button" className="oh-tap-row" style={accentButtonStyle} disabled={planning || !revision.trim()} onClick={plan}>{planning ? uiString("Planning…") : uiString("Plan it")}</button>
+          <button data-oh-part="projects.replanCancel" type="button" className="oh-tap-row" style={ghostButtonStyle} disabled={planning} onClick={() => { setEditing(false); setRevision(""); setError(""); }}>{uiString("Cancel")}</button>
         </div>
       </>}
-      {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem" }}>{error}</div>}
+      {error && <div data-oh-part="projects.problem" role="alert" style={{ color: "#fca5a5", fontSize: "0.75rem" }}>{error}</div>}
       </div>
     </section>
   );
@@ -1942,21 +1942,21 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
         writeOps={writeOps} gameDate={gameDate} round={round} onStarted={() => { setPlanningSelection(null); setShowClosed(false); }} />}
       {showFinance && !creationOpen && !reviewOpen && <ProjectFinancePanel displayCurrency={displayCurrency} onClose={closeFinance} onAskAdvisor={askAdvisor}
         onOpenProject={id=>{const project=known.find(row=>row.id===id);if(!project)return;setQuery("");setActiveTags([]);setShowClosed(isProjectClosed(project));setExpandedId(id);setFinanceFocus(previous=>({id,serial:(previous?.serial??0)+1}));closeFinance();}} />}
-      <div className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
+      <div data-oh-part="projects.board" className="oh-government-scroll oh-projects-board-scroll" style={creationOpen || reviewOpen || showFinance ? { display: "none" } : { display: "flex" }}
       >
       <div data-oh-part="projects.toolbar" style={{ borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", flexDirection: "column", gap: "0.5rem", padding: "0.6rem 1rem 0.7rem" }}>
         <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"0.65rem",flexWrap:"wrap"}}>
-          <div style={{fontSize:"1rem",fontWeight:750}}>{uiString("Your projects")}</div>
+          <div data-oh-part="projects.boardTitle" style={{fontSize:"1rem",fontWeight:750}}>{uiString("Your projects")}</div>
           <button data-oh-part="projects.new" type="button" className="oh-tap-row" style={{ ...accentButtonStyle, alignSelf: "flex-start" }} onClick={() => setCreationScope(creationKey)}>＋ {uiString("New project")}</button>
         </div>
         {latestBenefit && <BenefitResultStrip project={latestBenefit.project} record={latestBenefit.record}
           owner={playerCountry} statDefinition={statDefinition} compact showName />}
         {!sharedSession && means.mode !== "nonmonetary" && playerCountry && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button type="button" onClick={()=>setFinanceOpen(true)} style={{...selectStyle,cursor:"pointer",fontWeight:700}}>{uiString("Government Finances")}</button>
+          <button data-oh-part="projects.finances" type="button" onClick={()=>setFinanceOpen(true)} style={{...selectStyle,cursor:"pointer",fontWeight:700}}>{uiString("Government Finances")}</button>
           <span style={{fontSize:"0.68rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.55))"}}>{uiString("Your government cash, spending and funding")}</span>
 
         </div>}
-        <section className="oh-project-portfolio-summary" style={{...cardStyle, display:"grid", gap:"0.8rem"}}>
+        <section data-oh-part="projects.spending" className="oh-project-portfolio-summary" style={{...cardStyle, display:"grid", gap:"0.8rem"}}>
           {means.mode === "nonmonetary" ? (
             <div style={{fontSize:"0.8rem"}}>{uiString("Non-monetary project funding: time and capacity only; no GDP or cash payments required")}</div>
           ) : (
@@ -1977,7 +1977,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
                   {fundingProjection?.financed>0&&<div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))",marginTop:".25rem"}}>{uiString("From financing")}: <strong data-no-translate>{formatMoney(fundingProjection.financed,displayCurrency)}</strong></div>}
                 </div>
               </div>
-              {runway?.warning&&<div role="status" style={{border:"1px solid var(--oh-ui-line)",borderRadius:8,padding:".6rem",color:"#fbbf24",fontSize:".77rem"}}>
+              {runway?.warning&&<div data-oh-part="projects.cashWarning" role="status" style={{border:"1px solid var(--oh-ui-line)",borderRadius:8,padding:".6rem",color:"#fbbf24",fontSize:".77rem"}}>
                 <strong>{runway.exhausted?uiString("Treasury cash exhausted"):runway.arrears?uiString("Outstanding ordinary arrears"):uiString("Estimated cash runway: {{days}} days",{days:runway.days})}</strong>
               </div>}
               <div style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.7rem",display:"grid",gap:"0.45rem"}}>

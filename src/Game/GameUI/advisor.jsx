@@ -317,7 +317,7 @@ const AdvisorActionsCard = ({ items, onOpenActions }) => {
 // AutopilotMenu); the switch beside it turns the whole of it on and off.
 const AutopilotSwitch = ({ on, busy, open = false, onToggle, onMenu }) => (
     <span style={{ display: "flex", alignItems: "center", marginRight: "0.35rem" }}>
-    <button
+    <button data-oh-part="advisor.autopilotMenu"
     type="button"
     data-autopilot-menu-button=""
     aria-haspopup="dialog"
@@ -330,7 +330,7 @@ const AutopilotSwitch = ({ on, busy, open = false, onToggle, onMenu }) => (
     <span>Advisor runs my country</span>
     <span aria-hidden="true" style={{ fontSize: "0.6rem", transform: open ? "rotate(180deg)" : "none", transition: "transform 150ms ease" }}>▾</span>
     </button>
-    <button
+    <button data-oh-part="advisor.autopilot"
     type="button"
     role="switch"
     aria-checked={on}
@@ -357,7 +357,7 @@ const CARRIED_OUT_LINES = {
     statement: ["Made a public statement", "Could not make the public statement: {{reason}}"],
 };
 const AdvisorCarriedOutCard = ({ receipts, problems }) => (
-    <div style={{ marginTop: "0.75rem", background: ADVISOR_DONE_TINT, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
+    <div data-oh-part="advisor.carriedOut" style={{ marginTop: "0.75rem", background: ADVISOR_DONE_TINT, border: `1px solid ${ADVISOR_DONE_EDGE}`, borderRadius: "10px", padding: "0.65rem 0.8rem" }}>
     <div style={{ fontSize: "0.76rem", fontWeight: 700, color: ADVISOR_DONE_TEXT }}>Done by your advisor</div>
     {receipts.length > 0 && (
         <ul style={{ margin: "0.4rem 0 0", paddingLeft: "1.1rem" }}>
@@ -472,7 +472,7 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
             const isNegative = BigInt(rawDelta) < 0n;
             const absDelta = rawDelta.replace(/^-/, "");
             return (
-                <div style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
+                <div data-oh-part="advisor.proposalMoney" style={{fontSize:"0.73rem",marginTop:"0.4rem"}}>
                     {proposal.fiscalIntent.metric==="cashDeltaMinor" ? <>
                       {isNegative?uiString("One-off expenditure"):uiString("One-off income")} · {uiString("Maximum")}: <span data-no-translate>{formatEconomicDisplayMinor(absDelta,currency)}</span>
                     </> : <>
@@ -987,7 +987,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
         <>
         {/* Player-typed text stays verbatim under UI translation. */}
         <div data-oh-part="advisor.messageText" className="oh-advisor-message-body" data-role={msg.role} data-no-translate={msg.role === "user" || asWritten ? "" : undefined} dir={asWritten ? chatDir : undefined}>
-        {msg.role === "user" && msg.requestMode && msg.requestMode !== "chat" && <div className="oh-advisor-request-label">{advisorModeLabel(msg.requestMode)}{msg.monthlyCeilingMinor !== undefined ? " · " + uiString("Maximum monthly expenditure") + ": " + formatEconomicDisplayMinor(msg.monthlyCeilingMinor,getActiveEconomicDisplayCurrency()) : ""}</div>}
+        {msg.role === "user" && msg.requestMode && msg.requestMode !== "chat" && <div data-oh-part="advisor.requestKind" className="oh-advisor-request-label">{advisorModeLabel(msg.requestMode)}{msg.monthlyCeilingMinor !== undefined ? " · " + uiString("Maximum monthly expenditure") + ": " + formatEconomicDisplayMinor(msg.monthlyCeilingMinor,getActiveEconomicDisplayCurrency()) : ""}</div>}
         {/* What the player decided of a question their advisor put to them
             (advisorQuestions.jsx), in place of the line kept for the model. */}
         {msg.role === "user" ? text : msg.decided ? <AdvisorDecidedCard decided={msg.decided} /> : (
@@ -999,7 +999,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             />
         )}
         {canReviewPublicStatements && !msg.streaming && publicDrafts?.map((draft,index)=>draft&&<PublicStatementCard key={msg.id+":public:"+index} draft={draft} replyId={msg.id} threadId={threadId} index={index} onDiscuss={onDiscussPublicStatement}/>)}
-        {canReviewPublicStatements && !msg.streaming && publicProblems?.length>0 && <div role="status" style={{fontSize:"0.74rem",opacity:0.75}}>{publicProblems.join(" ")}</div>}
+        {canReviewPublicStatements && !msg.streaming && publicProblems?.length>0 && <div data-oh-part="advisor.statementProblem" role="status" style={{fontSize:"0.74rem",opacity:0.75}}>{publicProblems.join(" ")}</div>}
         {chartConfig && <AdvisorChart config={chartConfig} />}
         {/* Not while streaming: a chart still arriving is not a broken one. */}
         {chartProblem && !msg.streaming && (
@@ -1032,7 +1032,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
         ))}
         {canReviewPublicStatements && !msg.streaming && (msg.requestMode === "project" || msg.typedProjectDraft?.amendment === true) && msg.typedProjectDraft &&
             <AdvisorTypedProjectCard key={msg.id} draft={msg.typedProjectDraft} threadId={threadId} replyId={msg.id} disabled={retrying} onOpenProjects={onOpenProjects} />}
-        {msg.budgetReviewProblem && !msg.streaming && <div role="status" style={{fontSize:".74rem",opacity:.8}}>{msg.budgetReviewProblem}</div>}
+        {msg.budgetReviewProblem && !msg.streaming && <div data-oh-part="advisor.budgetProblem" role="status" style={{fontSize:".74rem",opacity:.8}}>{msg.budgetReviewProblem}</div>}
         {(Array.isArray(msg.carriedOut) && msg.carriedOut.length > 0) || (Array.isArray(msg.carryOutProblems) && msg.carryOutProblems.length > 0) ? (
             <AdvisorCarriedOutCard receipts={Array.isArray(msg.carriedOut) ? msg.carriedOut : []} problems={Array.isArray(msg.carryOutProblems) ? msg.carryOutProblems : []} />
         ) : null}
@@ -1052,7 +1052,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             </div>
         )}
         {!msg.streaming && deployProblems?.length > 0 && (
-            <div role="status" style={{ marginTop: "0.5rem", fontSize: "0.72rem", opacity: 0.75 }}>{deployProblems.join(" ")}</div>
+            <div data-oh-part="advisor.deployProblem" role="status" style={{ marginTop: "0.5rem", fontSize: "0.72rem", opacity: 0.75 }}>{deployProblems.join(" ")}</div>
         )}
         {canExecute && deployments && deployments.length > 0 && (
             <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
@@ -1197,9 +1197,9 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER
     )))}
 
     {!isLoading && messages.at(-1)?.role === "user" && messages.at(-1)?.requestMode && messages.at(-1).requestMode !== "chat" && (
-        <div className="oh-advisor-typed-pending" role="status">
+        <div data-oh-part="advisor.requestWaiting" className="oh-advisor-typed-pending" role="status">
             {uiString("The selected request has not completed.")}
-            <button type="button" className="oh-tap-row" onClick={onRetry}>{uiString("Retry")}</button>
+            <button data-oh-part="advisor.requestRetry" type="button" className="oh-tap-row" onClick={onRetry}>{uiString("Retry")}</button>
         </div>
     )}
     {isLoading && !(messages[messages.length - 1]?.role === "advisor" && messages[messages.length - 1]?.streaming) && (
@@ -2959,7 +2959,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         {canUseTypedModes && <AdvisorRequestToolbar mode={requestMode} onChange={setRequestMode}
             disabled={isLoading || recipientLocked || !hasBootstrapped || loadFailed || saveFailed || sideEffectsBusy || contactsBusy} />}
         {canUseTypedModes && requestMode==="project" && fundingMode!=="nonmonetary" && <ProjectBudgetInput amount={budgetAmount} onAmount={value=>{setBudgetAmount(value);setBudgetError("");}} currency={budgetCurrency} onCurrency={value=>{setBudgetCurrency(value);setBudgetError("");}} compact disabled={isLoading}/>}
-        {budgetError && <div role="alert" className="oh-advisor-typed-error">{budgetError}</div>}
+        {budgetError && <div data-oh-part="advisor.budgetLimitProblem" role="alert" className="oh-advisor-typed-error">{budgetError}</div>}
         <div data-oh-part="advisor.composer" className="oh-advisor-composer" data-request-toolbar={canUseTypedModes ? "true" : undefined}>
         <div className="oh-advisor-composer-field">
         <textarea data-oh-part="advisor.textBox"

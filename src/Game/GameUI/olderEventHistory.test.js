@@ -56,7 +56,7 @@ test("the live scene stays in its own dialog and archived text has no game mutat
   assert.match(time, /<LazyInteractiveTranscript event={event}/);
   assert.match(ui, /showEventOnTimeline\(finished.eventId\)/);
   assert.match(ui, /Explore interactive event/);
-  assert.match(ui, /<dialog ref={dialogRef} aria-label="Interactive event transcript"/);
+  assert.match(ui, /<dialog(?: data-oh-part="[^"]+")? ref={dialogRef} aria-label="Interactive event transcript"/);
   assert.match(ui, /dialog.showModal\(\)/);
   assert.match(time, /!archiveMode && totalVisibleEvents/);
   const archive = ui.slice(ui.indexOf("export const InteractiveTranscript"), ui.indexOf("export const InteractivePanel"));

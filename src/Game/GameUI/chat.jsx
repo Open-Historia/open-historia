@@ -902,7 +902,7 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
         )}
 
         {byAdvisor && (
-            <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.66rem", fontWeight: 600, marginBottom: "0.25rem", textAlign: "right" }}>
+            <div data-oh-part="diplomacy.byAdvisor" style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.66rem", fontWeight: 600, marginBottom: "0.25rem", textAlign: "right" }}>
                 Written by your advisor
             </div>
         )}
