@@ -37,7 +37,7 @@ import { samplesOf } from "./atlas.js";
 import { ATTACK_LAPSE_DAYS, COME_UP_FROM, COME_UP_TO, CONTACT_KM, DEEP_KM, LINE_GAP, RANK_BAND_KM, RANK_KM, RANK_LEAST, RANK_SLACK_KM, ROOM_KM, SPREAD_ROOM_KM, STALL_DAYS, STALL_KM, STEER_KM, STEER_PRESS, FALL_BACK_SEARCH_KM, FRONT_KM_OF_TAKE, GAVE_REST_DAYS, HOLD_BACK_TO, MARCH_KM, OUTFLANKED_FROM_KM, OUTFLANKED_NARROW, OUTFLANKED_NECK_KM, SLIDE_BAND, SLIDE_FAR_KM, SLIDE_KM, SLIDE_LEAST_DEPTH, SLIDE_NEAR_KM, STRAIGHT_FURTHER, TAKE_KM, TRIAL_FIDELITY } from "./constants.js";
 import { waitingOrders } from "./deploy.js";
 import { kmBetween, localKm, localKmAround, offsetBy } from "./globe.js";
-import { inContactAt } from "./march.js";
+import { inContact } from "./march.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
@@ -167,7 +167,7 @@ export const holdTheLine = (run) => {
     for (const { troop, order } of entries) {
       const here = [troop.lng, troop.lat];
       const about = enemyAbout(run, side, here[0], here[1], reach);
-      if (!about || !about.away || inContactAt(run, troop, here[0], here[1]).length > 0) continue;
+      if (!about || !about.away || inContact(run, troop, here[0], here[1])) continue;
       const back = about.away;
       const march = (MARCH_KM[troop.kind] ?? MARCH_KM.infantry)[era];
       // Outflanked: back along its way, as far as clears it, a day's march at most.

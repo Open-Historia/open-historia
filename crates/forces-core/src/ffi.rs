@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    9
+    10
 }
 
 #[unsafe(no_mangle)]
@@ -1973,4 +1973,134 @@ pub unsafe extern "C" fn fc_in_region(world: *mut WorldHandle, region: i32, lng:
 pub unsafe extern "C" fn fc_stays_inside(taking: *mut Taking, world: *mut WorldHandle, region: i32, a_lng: f64, a_lat: f64, b_lng: f64, b_lat: f64) -> i32 {
     let measure = &unsafe { &*taking }.measure;
     (unsafe { &mut *world }.world.stays_inside(measure, if region < 0 { usize::MAX } else { region as usize }, [a_lng, a_lat], [b_lng, b_lat])) as i32
+}
+
+// ---- a day's marching (march.rs) -------------------------------------------------------------------------------------
+
+/// Room for the run's formations and the map's regions as the march reads them (march.rs March size).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_size(taking: *mut Taking, count: usize, regions: usize) {
+    unsafe { &mut *taking }.march.size(count, regions);
+}
+
+/// A column to be written in place: 0 lng, 1 lat, 2 region (i32), 3 owner (u32), 4 flags (u8: forces.rs GONE, OUT), 5
+/// the ground's pace by region, 6 the day's sky by region, 7 the rail's level by region (f64 each).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_column(taking: *mut Taking, which: u32) -> *mut u8 {
+    let march = &mut unsafe { &mut *taking }.march;
+    match which {
+        0 => march.lng.as_mut_ptr() as *mut u8,
+        1 => march.lat.as_mut_ptr() as *mut u8,
+        2 => march.region.as_mut_ptr() as *mut u8,
+        3 => march.owner.as_mut_ptr() as *mut u8,
+        4 => march.flags.as_mut_ptr(),
+        5 => march.pace.as_mut_ptr() as *mut u8,
+        6 => march.sky.as_mut_ptr() as *mut u8,
+        _ => march.level.as_mut_ptr() as *mut u8,
+    }
+}
+
+/// An owner's regions the enemy is about in (march.js markDanger), `regions` long, to be written in place; `told` 0: every
+/// owner's let go.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_danger(taking: *mut Taking, told: u32, owner: u32, regions: usize) -> *mut u8 {
+    let march = &mut unsafe { &mut *taking }.march;
+    if told == 0 {
+        march.danger_clear();
+        return std::ptr::null_mut();
+    }
+    march.danger_row(owner as usize, regions).as_mut_ptr()
+}
+
+/// The fortified lines (march.rs set_works).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_works(taking: *mut Taking, numbers: *const f64, length: usize) {
+    unsafe { &mut *taking }.march.set_works(unsafe { list(numbers, length) });
+}
+
+/// The march's reading of the run, borrowed for a call.
+macro_rules! march_reads {
+    ($taking:expr, $rules:expr, $session:expr, $sheet:expr) => {{
+        let (session, world) = parts!($session);
+        let Taking { march, measure, seed, ids, link_a, link_b, link_offsets, link_regions, links_drawn, by_offsets, by_list, .. } = unsafe { &mut *$taking };
+        let reads = crate::march::Reads {
+            world,
+            ground: &mut session.ground,
+            rules: unsafe { &*$rules },
+            sheet: if $sheet.is_null() { None } else { Some(unsafe { &mut *$sheet }) },
+            measure,
+            seed,
+            ids,
+            link_a,
+            link_b,
+            link_offsets,
+            link_regions,
+            links_drawn: *links_drawn,
+            by_offsets,
+            by_list,
+        };
+        (march, reads)
+    }};
+}
+
+/// The day's marching begun (march.rs March begin, go): `header` [CONTACT_KM, WARY_KM, ARRIVED_KM, RAIL_KM,
+/// UNOPPOSED_PACE, ICE_SPEED, FORCED_PACE, the merchant shipping's km, STRETCH_KM, day], `numbers` the orders. 1 where it
+/// stopped for the door (fc_march_out says what), 0 where it is done (fc_march_out is each order's result); what it
+/// said on the way is fc_march_events.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_begin(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, header: *const f64, numbers: *const f64, length: usize) -> i32 {
+    let (march, mut reads) = march_reads!(taking, rules, session, sheet);
+    march.begin(unsafe { list(header, 10) }, unsafe { list(numbers, length) }, &reads);
+    march.go(&mut reads) as i32
+}
+
+/// The door's answer to what the march stopped for, and on (march.rs March answer, go).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_go_on(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, answer: *const f64, length: usize) -> i32 {
+    let (march, mut reads) = march_reads!(taking, rules, session, sheet);
+    march.answer(unsafe { list(answer, length) });
+    march.go(&mut reads) as i32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_out(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.march.out.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_out_length(taking: *mut Taking) -> usize {
+    unsafe { &*taking }.march.out.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_events(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.march.events.as_ptr()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_events_length(taking: *mut Taking) -> usize {
+    unsafe { &*taking }.march.events.len()
+}
+
+/// A formation's pace in a region today (march.rs pace_in; march.js paceIn): `numbers` [the era's nine (as
+/// fc_march_begin's header), owner, lng, lat, its region, the region, march, advance, speed, stride, forced, stock, stock
+/// factor, legs, air legs, driven, drive's pace, falling back, the region's ground pace, sky, level, marked].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_pace(rules: *mut Rules, session: *mut Session, numbers: *const f64) -> f64 {
+    let (session, _) = parts!(session);
+    let n = unsafe { list(numbers, 30) };
+    let era = crate::march::Era::of(n);
+    let fig = crate::march::Figures { march: n[14], advance: n[15], speed: n[16], stride: n[17], forced: n[18] == 1.0, stock: n[19], stock_factor: n[20], legs: n[21], air_legs: n[22], driven: n[23] == 1.0, drive: n[24], back: n[25] == 1.0 };
+    let here = crate::march::Here { ground: n[26], weather: n[27], level: n[28], danger: n[29] == 1.0 };
+    crate::march::pace_in(&era, unsafe { &*rules }, &mut session.ground, n[9] as u32, &fig, [n[10], n[11]], n[12] as i32, n[13] as i32, -1.0, None, &here)
+}
+
+/// Whether the enemy of `owner` stands in contact with a place (march.rs in_contact; march.js inContactAt), of those
+/// near it: `candidates` [lng, lat, away (gone or broken), owner] each. 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_march_contact(taking: *mut Taking, rules: *mut Rules, owner: u32, lng: f64, lat: f64, reach: f64, candidates: *const f64, count: usize) -> i32 {
+    let measure = &unsafe { &*taking }.measure;
+    let list = unsafe { list(candidates, count * 4) };
+    let each = list.chunks_exact(4).map(|c| (c[0], c[1], c[2] == 1.0, c[3] as u32));
+    crate::march::in_contact(unsafe { &*rules }, measure, owner, lng, lat, reach, each) as i32
 }

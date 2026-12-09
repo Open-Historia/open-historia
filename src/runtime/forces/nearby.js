@@ -225,8 +225,6 @@ export const foeViewOf = (run, owner) => {
 // asks of its every formation who of the enemy is near it, and most of those near are its own side's.
 const foeTest = (run, owner) => (other) => run.relations.hostile(owner, other.owner);
 export const foesNear = (run, owner, lng, lat, km) => run.nearby.nearWhere(lng, lat, km, foeViewOf(run, owner), foeTest(run, owner));
-// Whether any of foesNear passes `test`.
-export const anyFoeNear = (run, owner, lng, lat, km, test) => run.nearby.anyWhere(lng, lat, km, foeViewOf(run, owner), foeTest(run, owner), test);
 
 // Every formation of the run of a country hostile to `owner`, in the order of the run's list (those gone or at sea
 // with them: the caller's to pass over), kept while the run's list, relations and incursions are as they were. An

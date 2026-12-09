@@ -148,6 +148,8 @@ pub struct Taking {
     pub supply: crate::supply::Supply,
     /// What each region's ground makes of a kilometre marched, by region (route.rs; march.js groundPaceOf).
     pub weights: Vec<f64>,
+    /// The day's marching (march.rs; march.js moveTroops).
+    pub march: crate::march::March,
 }
 
 impl Taking {
@@ -179,6 +181,7 @@ impl Taking {
             net_regions: crate::narrow::NetRegions::default(),
             supply: Default::default(),
             weights: Vec::new(),
+            march: Default::default(),
         }
     }
 

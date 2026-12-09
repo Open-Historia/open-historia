@@ -39,7 +39,7 @@ const LOOKS_MOST: f64 = 16.0;
 const SQRT_HALF: f64 = 0.7071067811865476;
 const GUN_RING: [[f64; 2]; 8] = [[1.0, 0.0], [SQRT_HALF, SQRT_HALF], [0.0, 1.0], [-SQRT_HALF, SQRT_HALF], [-1.0, 0.0], [-SQRT_HALF, -SQRT_HALF], [0.0, -1.0], [SQRT_HALF, -SQRT_HALF]];
 // A sheet's view of a side's enemies, as the core asks it (the door's own views are numbered from 1).
-const VIEW_OF_SIDE: u32 = 0x8000_0000;
+pub const VIEW_OF_SIDE: u32 = 0x8000_0000;
 
 /// The map's links, as supply reads them (worlds.js linkFacts).
 #[derive(Default)]

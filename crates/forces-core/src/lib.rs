@@ -26,6 +26,7 @@
 //   surround  ground surrounded, read by the regions' own places            (forces/taking.js fillSurrounded, atlas.js samplesOf)
 //   apart     no two formations on one place                              (forces/separation.js placeApart, keepApart)
 //   route     the way overland from one place to another                  (forces/atlas.js findRoute)
+//   march     a day's marching                                              (forces/march.js moveTroops, paceIn)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -46,6 +47,7 @@ pub mod globe;
 pub mod ground;
 pub mod held;
 pub mod lines;
+pub mod march;
 pub mod narrow;
 pub mod num;
 pub mod old;

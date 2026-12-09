@@ -11,7 +11,7 @@
 //              none of their side between them, are linked. Nothing is drawn up
 //              or kept for it: it is so because of where they stand, today
 //   holds      nobody of the enemy's passes between two linked formations
-//              without a fight (march.js): he is stopped at the line and fights
+//              without a fight (march.js; the core's march.rs line_across): he is stopped at the line and fights
 //              whichever of the two is nearer, the worse for them the longer
 //              the stretch they hold between them (combat.js)
 //   takes      where two of one country go forward abreast, conquering (or
@@ -29,32 +29,9 @@
 
 import { LINK_KM } from "./constants.js";
 import { takingFor } from "./core/worlds.js";
-import { foeViewOf } from "./nearby.js";
-import { localKm, localKmAround } from "./globe.js";
+import { localKm } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { linesOf } from "./taking.js";
-
-// How far a point is from the stretch between two others, all as plain kilometres on one patch.
-export const kmFromStretch = (px, py, ax, ay, bx, by) => {
-  const ex = bx - ax;
-  const ey = by - ay;
-  const length = ex * ex + ey * ey;
-  let share = length > 0 ? ((px - ax) * ex + (py - ay) * ey) / length : 0;
-  share = share < 0 ? 0 : share > 1 ? 1 : share;
-  const dx = px - (ax + ex * share);
-  const dy = py - (ay + ey * share);
-  return Math.sqrt(dx * dx + dy * dy);
-};
-
-// Whether two stretches cross, each between two points of one patch.
-export const stretchesCross = (ax, ay, bx, by, cx, cy, dx, dy) => {
-  const side = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
-  const one = side(ax, ay, bx, by, cx, cy);
-  const two = side(ax, ay, bx, by, dx, dy);
-  const three = side(cx, cy, dx, dy, ax, ay);
-  const four = side(cx, cy, dx, dy, bx, by);
-  return ((one > 0 && two < 0) || (one < 0 && two > 0)) && ((three > 0 && four < 0) || (three < 0 && four > 0));
-};
 
 // The links among formations given as places: [{ a, b, km, mid }] with a before b in the list.
 //   places     [{ lng, lat, at, owner, ... }]: `at` a place's place in the list it stands in
@@ -147,37 +124,6 @@ export const drawLines = (run) => {
   }
 };
 
-// The enemy's line a formation would cross going from one place to another, if
-// it would cross one: the link, and the one of its two formations it would
-// meet (the nearer that is its enemy). null where the way is open.
-export const lineAcross = (run, troop, from, to) => {
-  if (!run.linksBy?.has(troop.region)) return null;
-  // (Of the lines near, only those the enemy holds at an end: foeLinksOf.)
-  const links = foeLinksOf(run, foeViewOf(run, troop.owner), (name) => run.relations.hostile(troop.owner, name))(troop.region);
-  const { measure } = run.atlas;
-  // (Every place as kilometres round where it is: localKm round the one place, its cosine found once.)
-  const local = localKmAround(from[0], from[1], measure);
-  const [tx, ty] = local(to[0], to[1]);
-  let best = null;
-  let least = Infinity;
-  for (const link of links) {
-    if (link.a.gone || link.b.gone || link.a.out || link.b.out) continue;
-    const [ax, ay] = local(link.a.lng, link.a.lat);
-    const [bx, by] = local(link.b.lng, link.b.lat);
-    if (!stretchesCross(0, 0, tx, ty, ax, ay, bx, by)) continue;
-    const km = kmFromStretch(0, 0, ax, ay, bx, by);
-    if (km >= least) continue;
-    // (Whose each end is, asked only of a line it would cross.)
-    const foeA = run.relations.hostile(troop.owner, link.a.owner);
-    const foeB = run.relations.hostile(troop.owner, link.b.owner);
-    if (!foeA && !foeB) continue;
-    least = km;
-    const nearerA = ax * ax + ay * ay <= bx * bx + by * by;
-    best = { link, holder: foeA && (nearerA || !foeB) ? link.a : link.b };
-  }
-  return best;
-};
-
 // The corners of the smallest shape with no dent in it that holds some places
 // ([lng, lat] each, near one another), going round it: one place where they
 // are all one, two where they lie in a line, else three or more.
@@ -204,31 +150,3 @@ export const hullOf = (places, measure) => {
   return round.map((point) => places[point.index]);
 };
 
-// The day's lines that pass near a region and that the enemy of a country (`view`: nearby.js foeViewOf) holds at
-// either end, each region's found the first time it is asked of: (region) => [link...]. A front's every formation
-// asks after the enemy's lines near it, and most of the lines near are its own side's.
-const NO_LINKS = Object.freeze([]);
-const foeLinkViews = new WeakMap();
-const foeLinksOf = (run, view, foe) => {
-  const by = run.linksBy;
-  if (!by) return () => NO_LINKS;
-  let views = foeLinkViews.get(by);
-  if (!views) {
-    views = new Map();
-    foeLinkViews.set(by, views);
-  }
-  let kept = views.get(view);
-  if (!kept) {
-    kept = new Map();
-    views.set(view, kept);
-  }
-  return (region) => {
-    let here = kept.get(region);
-    if (here === undefined) {
-      const all = by.get(region);
-      here = all ? all.filter((link) => foe(link.a.owner) || foe(link.b.owner)) : NO_LINKS;
-      kept.set(region, here);
-    }
-    return here;
-  };
-};

@@ -574,6 +574,60 @@ const ownerNumber = (run, owner) => {
   return number;
 };
 
+// The day's lines (run.links: their two formations by their places in the run's list, and the regions each passes near)
+// and, where nothing is filed by squares, the formations by region, told the run's taking: what the day's taking and
+// its marching read (taking.rs, march.rs). Back: the run's filing by squares (run.nearby's core sheet), or 0.
+const tellDay = (run, taking) => {
+  const { atlas, troops } = run;
+  const count = troops.length;
+  const links = Array.isArray(run.links) ? run.links : [];
+  const filedBySquares = Boolean(run.nearby);
+  let indexOf = null;
+  if (links.length > 0 || !filedBySquares) {
+    indexOf = new Map();
+    for (let at = 0; at < count; at += 1) indexOf.set(troops[at], at);
+  }
+  let linkRegions = 0;
+  for (const link of links) linkRegions += link.regions?.length ?? 0;
+  const regions = filedBySquares ? 0 : atlas.regions.length;
+  let filed = 0;
+  if (!filedBySquares) for (const here of run.byRegion?.values() ?? []) filed += here.length;
+  const told = taking.size(Boolean(run.linksBy), links.length, linkRegions, regions, filed);
+  let k = 0;
+  for (let at = 0; at < links.length; at += 1) {
+    const link = links[at];
+    told.linkA[at] = indexOf.get(link.a);
+    told.linkB[at] = indexOf.get(link.b);
+    told.linkOffsets[at] = k;
+    for (const region of link.regions ?? []) told.linkRegions[k++] = region;
+  }
+  told.linkOffsets[links.length] = k;
+  if (!filedBySquares) {
+    k = 0;
+    for (let region = 0; region < regions; region += 1) {
+      told.byOffsets[region] = k;
+      for (const troop of run.byRegion?.get(region) ?? []) told.byList[k++] = indexOf.get(troop);
+    }
+    told.byOffsets[regions] = k;
+  }
+  // (The run's filing is of its list as it stood then: the same formations, in the same places, as now.)
+  let sheet = 0;
+  if (filedBySquares) {
+    const things = run.nearby.kept().things;
+    if (things.length > count) throw new Error("The formations filed by place are more than the run has.");
+    for (let at = 0; at < things.length; at += 1) if (things[at] !== troops[at]) throw new Error("The formations filed by place are not the run's list.");
+    sheet = run.nearby.core();
+    if (!sheet) throw new Error("The formations filed by place were let go.");
+  }
+  return sheet;
+};
+
+// What the day's marching asks of the run's taking (march.js moveTroops): an owner's number, a formation's id's number
+// (told the core the first time), and the day's lines and the formations by region told, with the run's filing.
+export const ownerNumberOf = ownerNumber;
+export const idOf = (run, id) => idNumber(takingOf(run), id);
+export const tellDayOf = (run) => tellDay(run, takingOf(run).taking);
+
 export const claimGround = (run) => {
   const { atlas, ground, era, troops } = run;
   const trial = run.fidelity === TRIAL_FIDELITY;
@@ -644,46 +698,8 @@ export const claimGround = (run) => {
   // whom each region's holder is with: a neck reads it, of any region it crosses into.)
   for (let region = 0; region < ruled.regions; region += 1) if (ruled.said[region] !== 0) togetherRowOf(run, ruled, ruled.saidTo[region]);
   if (!trial) for (let owner = 1; owner < ruled.owners; owner += 1) togetherRowOf(run, ruled, owner);
-  // The day's lines, and (where nothing is filed by squares) the formations by region.
-  const links = Array.isArray(run.links) ? run.links : [];
-  const filedBySquares = Boolean(run.nearby);
-  let indexOf = null;
-  if (links.length > 0 || !filedBySquares) {
-    indexOf = new Map();
-    for (let at = 0; at < count; at += 1) indexOf.set(troops[at], at);
-  }
-  let linkRegions = 0;
-  for (const link of links) linkRegions += link.regions?.length ?? 0;
-  const regions = filedBySquares ? 0 : atlas.regions.length;
-  let filed = 0;
-  if (!filedBySquares) for (const here of run.byRegion?.values() ?? []) filed += here.length;
-  const told = taking.size(Boolean(run.linksBy), links.length, linkRegions, regions, filed);
-  let k = 0;
-  for (let at = 0; at < links.length; at += 1) {
-    const link = links[at];
-    told.linkA[at] = indexOf.get(link.a);
-    told.linkB[at] = indexOf.get(link.b);
-    told.linkOffsets[at] = k;
-    for (const region of link.regions ?? []) told.linkRegions[k++] = region;
-  }
-  told.linkOffsets[links.length] = k;
-  if (!filedBySquares) {
-    k = 0;
-    for (let region = 0; region < regions; region += 1) {
-      told.byOffsets[region] = k;
-      for (const troop of run.byRegion?.get(region) ?? []) told.byList[k++] = indexOf.get(troop);
-    }
-    told.byOffsets[regions] = k;
-  }
-  // (The run's filing is of its list as it stood then: the same formations, in the same places, as now.)
-  let sheet = 0;
-  if (filedBySquares) {
-    const things = run.nearby.kept().things;
-    if (things.length > count) throw new Error("The formations filed by place are more than the run has.");
-    for (let at = 0; at < things.length; at += 1) if (things[at] !== troops[at]) throw new Error("The formations filed by place are not the run's list.");
-    sheet = run.nearby.core();
-    if (!sheet) throw new Error("The formations filed by place were let go.");
-  }
+  // The day's lines, and (where nothing is filed by squares) the formations by region; the run's filing by squares.
+  const sheet = tellDay(run, taking);
   // Where the lines ended yesterday (run.lineEnds: `${a.id}|${b.id}` -> { day, front, ids }, kept by a checkpoint).
   const ends = [];
   for (const [key, entry] of run.lineEnds ?? []) {

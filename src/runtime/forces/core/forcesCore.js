@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 9;
+export const FORCES_CORE_VERSION = 10;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -730,6 +730,57 @@ const coreOf = (x) => {
           for (let k = 0; k < count; k += 1) points.push([raw[3 + k * 2], raw[4 + k * 2]]);
           const regions = Array.from(raw.subarray(3 + count * 2, 3 + count * 2 + Math.max(0, count - 1)));
           return { points, regions, km: raw[1] };
+        },
+        // The day's marching (march.rs; march.js moveTroops). `size(count, regions)` room for the run's formations and the
+        // map's regions, and `columns(count, regions)` their columns to be written in place (lng, lat, region, owner,
+        // flags; by region pace, sky and level), good until the next call; `danger(owner, regions)` an owner's row of
+        // regions the enemy is about in, to be written in place; `works(numbers)` the fortified lines; `begin(...)` and
+        // `goOn(...)` true where the march stopped for the door (`out()` says what), false where it is done (`out()` the
+        // results); `events()` what it said since the last call.
+        march: {
+          size: (count, regions) => x.fc_march_size(handle, count, regions),
+          columns: (count, regions) => ({
+            lng: f64(x.fc_march_column(handle, 0), count),
+            lat: f64(x.fc_march_column(handle, 1), count),
+            region: i32(x.fc_march_column(handle, 2), count),
+            owner: u32(x.fc_march_column(handle, 3), count),
+            flags: u8(x.fc_march_column(handle, 4), count),
+            pace: f64(x.fc_march_column(handle, 5), regions),
+            sky: f64(x.fc_march_column(handle, 6), regions),
+            level: f64(x.fc_march_column(handle, 7), regions),
+          }),
+          danger: (owner, regions) => u8(x.fc_march_danger(handle, 1, owner, regions), regions),
+          dangerClear: () => x.fc_march_danger(handle, 0, 0, 0),
+          works: (numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            x.fc_march_works(handle, at, numbers.length);
+          },
+          begin: (rules, ground, sheet, header, numbers) => {
+            const at = roomFor((header.length + numbers.length) * 8 + 8);
+            f64(at, header.length).set(header);
+            f64(at + header.length * 8, numbers.length).set(numbers);
+            return x.fc_march_begin(handle, rules.handle, ground.handle, sheet || 0, at, at + header.length * 8, numbers.length) === 1;
+          },
+          goOn: (rules, ground, sheet, answer) => {
+            const at = roomFor(answer.length * 8 + 8);
+            f64(at, answer.length).set(answer);
+            return x.fc_march_go_on(handle, rules.handle, ground.handle, sheet || 0, at, answer.length) === 1;
+          },
+          out: () => f64(x.fc_march_out(handle), x.fc_march_out_length(handle)).slice(),
+          events: () => f64(x.fc_march_events(handle), x.fc_march_events_length(handle)).slice(),
+          // A formation's pace in a region today (march.rs pace_in): `numbers` as ffi.rs fc_march_pace reads them.
+          pace: (rules, ground, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            return x.fc_march_pace(rules.handle, ground.handle, at);
+          },
+          // Whether `owner`'s enemy stands in contact with a place, of those near it ([lng, lat, away, owner] each).
+          contact: (rules, owner, lng, lat, reach, candidates) => {
+            const at = roomFor(candidates.length * 8 + 8);
+            f64(at, candidates.length).set(candidates);
+            return x.fc_march_contact(handle, rules.handle, owner, lng, lat, reach, at, candidates.length / 4) === 1;
+          },
         },
         free: () => x.fc_taking_free(handle),
       };
