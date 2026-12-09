@@ -497,6 +497,52 @@ pub unsafe extern "C" fn fc_shut_today(session: *mut Session, near: *const i32, 
     found.len()
 }
 
+/// A region's painted leaves as a world keeps them (ground.rs rows_of): fc_numbers is [own, side, then own times
+/// (code, depth, hold), then side times (code, depth, hold)]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_rows(session: *mut Session, region: u32) -> usize {
+    let (session, world) = parts!(session);
+    let (own, side) = session.ground.rows_of(world, region as u16);
+    let out = &mut session.numbers;
+    out.clear();
+    out.extend_from_slice(&[own.codes.len() as f64, side.codes.len() as f64]);
+    for painted in [&own, &side] {
+        for at in 0..painted.codes.len() {
+            out.extend_from_slice(&[painted.codes[at], painted.depths[at] as f64, painted.holds[at] as f64]);
+        }
+    }
+    out.len()
+}
+
+/// The days' first look: each painted region's ground kept as it stands (ground.rs evening_begin).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_evening_begin(session: *mut Session) {
+    let (session, world) = parts!(session);
+    session.ground.evening_begin(world);
+}
+
+/// The evening (ground.rs evening_of): `due` [region, holder this morning, holder now, ...] in order. fc_numbers is,
+/// of each region told: [region, changed, was, then changed times (code, depth, hold), then was times (code, depth,
+/// hold)]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_evening(session: *mut Session, due: *const u32, count: usize) -> usize {
+    let (session, world) = parts!(session);
+    let due: Vec<(u16, u32, u32)> = unsafe { list(due, count * 3) }.chunks_exact(3).map(|each| (each[0] as u16, each[1], each[2])).collect();
+    let told = session.ground.evening_of(world, &due);
+    let out = &mut session.numbers;
+    out.clear();
+    for each in &told {
+        out.extend_from_slice(&[each.region as f64, each.changed.len() as f64, each.was.codes.len() as f64]);
+        for (code, depth, hold) in &each.changed {
+            out.extend_from_slice(&[*code, *depth as f64, *hold as f64]);
+        }
+        for at in 0..each.was.codes.len() {
+            out.extend_from_slice(&[each.was.codes[at], each.was.depths[at] as f64, each.was.holds[at] as f64]);
+        }
+    }
+    out.len()
+}
+
 /// How long the tree's arrays are (at least its size).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_tree_room(session: *mut Session) -> usize {

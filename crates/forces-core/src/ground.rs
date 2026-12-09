@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 // ---- a band as the flat world has it ---------------------------------------------------------------------------------
 
 #[inline]
-fn off_stretch(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+pub(crate) fn off_stretch(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let ex = bx - ax;
     let ey = by - ay;
     let length = ex * ex + ey * ey;
@@ -41,7 +41,7 @@ fn off_stretch(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
 }
 
 #[inline(always)]
-fn turn_of(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64 {
+pub(crate) fn turn_of(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64 {
     (bx - ax) * (py - ay) - (by - ay) * (px - ax)
 }
 
@@ -304,7 +304,7 @@ pub struct Ground {
     pub today_laid: Vec<i32>,
     pub clock: u32,
     pub trial: bool,
-    paint_depth: u8,
+    pub(crate) paint_depth: u8,
     /// What the last claim painted, and the regions it changed (in the order it changed them).
     pub painted: Vec<i32>,
     pub changed: Vec<i32>,
@@ -315,6 +315,8 @@ pub struct Ground {
     speck: Vec<(i32, u16)>,
     /// Quiet ground: the squares of the world read, and kept until a leaf of them changes hands (quiet.rs).
     pub quiet: Quiet,
+    /// Of each region whose ground is told each evening, its painted ground as the evening before left it.
+    pub evening: HashMap<u16, Painted>,
     /// How many times a leaf was given another holder: what a copy of the tree made earlier is told by (snapshot).
     pub gave: u32,
     last_leaf: i32,
@@ -343,6 +345,7 @@ impl Ground {
             speck_seen: PairMarks::default(),
             speck: Vec::new(),
             quiet: Quiet::default(),
+            evening: HashMap::new(),
             gave: 0,
             last_leaf: -1,
         }
@@ -376,6 +379,7 @@ impl Ground {
             speck_seen: PairMarks::default(),
             speck: Vec::new(),
             quiet: Quiet::default(),
+            evening: HashMap::new(),
             gave: 0,
             last_leaf: -1,
         }
@@ -439,7 +443,7 @@ impl Ground {
     }
 
     #[inline]
-    fn base_of(&self, region: u16) -> u32 {
+    pub(crate) fn base_of(&self, region: u16) -> u32 {
         if region == SEA { 0 } else { self.base.get(region as usize).copied().unwrap_or(0) }
     }
 
@@ -455,7 +459,7 @@ impl Ground {
         if code != 0 && self.names[code as usize] == self.base_of(region) { 0 } else { code }
     }
 
-    fn regions_of(&mut self, world: &mut World, n: i32, out: &mut Vec<u16>) {
+    pub(crate) fn regions_of(&mut self, world: &mut World, n: i32, out: &mut Vec<u16>) {
         if self.tree.flag[n as usize] & MIXED != 0 {
             self.tree.regions_in(world, n, out);
         } else {
@@ -467,7 +471,7 @@ impl Ground {
         }
     }
 
-    fn reaches_into(&mut self, world: &mut World, n: i32, region: u16) -> bool {
+    pub(crate) fn reaches_into(&mut self, world: &mut World, n: i32, region: u16) -> bool {
         if self.tree.reg[n as usize] == region {
             return true;
         }
@@ -481,7 +485,7 @@ impl Ground {
         found
     }
 
-    fn give(&mut self, world: &mut World, n: i32, region: u16, hold: u16) -> bool {
+    pub(crate) fn give(&mut self, world: &mut World, n: i32, region: u16, hold: u16) -> bool {
         if self.tree.hold_in(n, region) == hold {
             return false;
         }
@@ -990,6 +994,19 @@ impl Ground {
         w.i32s(&self.today_laid);
         w.u32(self.clock);
         w.u32(self.trial as u32);
+        let mut regions: Vec<&u16> = self.evening.keys().collect();
+        regions.sort_unstable();
+        w.u32(regions.len() as u32);
+        for region in regions {
+            let painted = &self.evening[region];
+            w.u32(*region as u32);
+            w.u32(painted.codes.len() as u32);
+            for code in &painted.codes {
+                w.0.extend_from_slice(&code.to_le_bytes());
+            }
+            w.u8s(&painted.depths);
+            w.u16s(&painted.holds);
+        }
         w.0
     }
 
@@ -1061,6 +1078,15 @@ impl Ground {
         }
         ground.today_laid = today_laid;
         ground.clock = clock;
+        let regions = r.u32();
+        for _ in 0..regions {
+            let region = r.u32() as u16;
+            let count = r.u32() as usize;
+            let codes: Vec<f64> = r.take(count * 8).chunks_exact(8).map(|each| f64::from_le_bytes(each.try_into().unwrap())).collect();
+            let depths = r.u8s();
+            let holds = r.u16s();
+            ground.evening.insert(region, Painted { codes, depths, holds });
+        }
         Ok(ground)
     }
 }
@@ -1226,5 +1252,180 @@ impl Ground {
             }
         }
         found
+    }
+}
+
+// ---- the days ----------------------------------------------------------------------------------------------------------
+
+/// A region's painted ground: its leaves' codes and depths and holds, in the tree's order (ground.js paintedOf).
+#[derive(Clone, Default)]
+pub struct Painted {
+    pub codes: Vec<f64>,
+    pub depths: Vec<u8>,
+    pub holds: Vec<u16>,
+}
+
+/// What an evening told of a region (ground.js evening): the leaves whose holder changed since the morning, each
+/// whole with its hold now (0: the region's holder in the records), and its painted ground as the morning had it.
+pub struct EveningOf {
+    pub region: u16,
+    pub changed: Vec<(f64, u8, u16)>,
+    pub was: Painted,
+}
+
+#[inline]
+fn cells_f(depth: u8) -> f64 {
+    (1u64 << (30 - depth as u32)) as f64
+}
+
+impl Ground {
+    /// A region's painted ground as it stands: its own leaves' and its side of those across its border.
+    pub fn painted_of(&mut self, world: &mut World, region: u16) -> Painted {
+        let mut out = Painted::default();
+        if !self.tree.any_painted(region) {
+            return out;
+        }
+        let [west, south, east, north] = world.region_box(region as usize);
+        let mut leaves = Vec::new();
+        self.tree.leaves_in(west, south, east, north, &mut leaves);
+        for n in leaves {
+            let hold = self.tree.hold_in(n, region);
+            if hold == 0 {
+                continue;
+            }
+            out.codes.push(self.tree.code_of(n));
+            out.depths.push(self.tree.depth[n as usize]);
+            out.holds.push(hold);
+        }
+        out
+    }
+
+    /// A region's painted leaves as a world keeps them (ground.js writeTree): its own leaves', and those of other
+    /// regions' leaves holding its ground across its border, each in the tree's order.
+    pub fn rows_of(&mut self, world: &mut World, region: u16) -> (Painted, Painted) {
+        let mut own = Painted::default();
+        let mut side = Painted::default();
+        let [west, south, east, north] = world.region_box(region as usize);
+        let mut leaves = Vec::new();
+        self.tree.leaves_in(west, south, east, north, &mut leaves);
+        for n in leaves {
+            let hold = self.tree.hold_in(n, region);
+            if hold == 0 {
+                continue;
+            }
+            let into = if self.tree.reg[n as usize] == region { &mut own } else { &mut side };
+            into.codes.push(self.tree.code_of(n));
+            into.depths.push(self.tree.depth[n as usize]);
+            into.holds.push(hold);
+        }
+        (own, side)
+    }
+
+    /// The days' first look: each painted region's ground kept as it stands.
+    pub fn evening_begin(&mut self, world: &mut World) {
+        self.evening.clear();
+        for region in 0..self.tree.held.len() {
+            if !self.tree.held[region].is_empty() || self.tree.sides[region] > 0 {
+                let painted = self.painted_of(world, region as u16);
+                self.evening.insert(region as u16, painted);
+            }
+        }
+    }
+
+    /// The node a code names, as deep as the tree is there (no deeper than asked).
+    fn node_of(&self, code: f64, depth: u8) -> i32 {
+        let top = cells_f(0);
+        let mut n = (code / top).floor() as i32;
+        let mut pos = code - n as f64 * top;
+        let mut at = 0u8;
+        while at < depth && self.tree.kid[n as usize] >= 0 {
+            let half = cells_f(at) / 2.0;
+            if pos >= half {
+                pos -= half;
+                n = self.tree.kid[n as usize] + 1;
+            } else {
+                n = self.tree.kid[n as usize];
+            }
+            at += 1;
+        }
+        n
+    }
+
+    /// The evening (ground.js evening): of each region due (`due`: region, its holder in the records this morning,
+    /// and now, in order), the leaves whose holder changed since the morning. Only the regions with a change, or whose
+    /// holder in the records changed, are told.
+    pub fn evening_of(&mut self, world: &mut World, due: &[(u16, u32, u32)]) -> Vec<EveningOf> {
+        let mut out = Vec::new();
+        const NONE: u32 = u32::MAX;
+        let mut held: Vec<u32> = Vec::with_capacity(4);
+        for &(region, was_base, base) in due {
+            let was = self.evening.remove(&region).unwrap_or_default();
+            let after = self.painted_of(world, region);
+            let mut changed: Vec<(f64, u8, u16)> = Vec::new();
+            let gap = if base == was_base { was_base } else { NONE };
+            let mut pointer = 0usize;
+            for at in 0..after.codes.len() {
+                let from = after.codes[at];
+                let to = from + cells_f(after.depths[at]);
+                while pointer > 0 && was.codes[pointer - 1] + cells_f(was.depths[pointer - 1]) > from {
+                    pointer -= 1;
+                }
+                while pointer < was.codes.len() && was.codes[pointer] + cells_f(was.depths[pointer]) <= from {
+                    pointer += 1;
+                }
+                held.clear();
+                let mut reach = from;
+                let mut index = pointer;
+                while index < was.codes.len() && was.codes[index] < to {
+                    if was.codes[index] > reach && !held.contains(&gap) {
+                        held.push(gap);
+                    }
+                    let owner = self.names[was.holds[index] as usize];
+                    if !held.contains(&owner) {
+                        held.push(owner);
+                    }
+                    reach = was.codes[index] + cells_f(was.depths[index]);
+                    index += 1;
+                }
+                if reach < to && !held.contains(&gap) {
+                    held.push(gap);
+                }
+                let now = self.names[after.holds[at] as usize];
+                if held.len() != 1 || held[0] != now {
+                    changed.push((from, after.depths[at], after.holds[at]));
+                }
+            }
+            // (Ground painted this morning that is its holder's in the records again: each leaf of it now.)
+            if !was.codes.is_empty() {
+                let mut seen: HashSet<i32> = HashSet::new();
+                let mut stack: Vec<i32> = Vec::new();
+                for at in 0..was.codes.len() {
+                    if self.names[was.holds[at] as usize] == base {
+                        continue;
+                    }
+                    stack.clear();
+                    stack.push(self.node_of(was.codes[at], was.depths[at]));
+                    while let Some(n) = stack.pop() {
+                        let kid = self.tree.kid[n as usize];
+                        if kid >= 0 {
+                            stack.push(kid + 1);
+                            stack.push(kid);
+                            continue;
+                        }
+                        if seen.contains(&n) || self.tree.hold_in(n, region) != 0 {
+                            continue;
+                        }
+                        seen.insert(n);
+                        changed.push((self.tree.code_of(n), self.tree.depth[n as usize], 0));
+                    }
+                }
+            }
+            changed.sort_by(|one, other| one.0.partial_cmp(&other.0).unwrap());
+            self.evening.insert(region, after);
+            if !changed.is_empty() || base != was_base {
+                out.push(EveningOf { region, changed, was });
+            }
+        }
+        out
     }
 }

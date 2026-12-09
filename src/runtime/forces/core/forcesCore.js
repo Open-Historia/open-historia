@@ -242,6 +242,53 @@ const coreOf = (x) => {
         for (let k = 0; k < count; k += 1) out.push([raw[k * 4], raw[k * 4 + 1], raw[k * 4 + 2], raw[k * 4 + 3]]);
         return out;
       },
+      // A region's painted leaves as a world keeps them: [own, side], each { codes, depths, holds } in the tree's order.
+      rows: (region) => {
+        const length = x.fc_rows(session, region);
+        const raw = f64(x.fc_numbers(session), length);
+        const rows = [];
+        let k = 2;
+        for (const size of [raw[0], raw[1]]) {
+          const row = { codes: [], depths: [], holds: [] };
+          for (let each = 0; each < size; each += 1, k += 3) {
+            row.codes.push(raw[k]);
+            row.depths.push(raw[k + 1]);
+            row.holds.push(raw[k + 2]);
+          }
+          rows.push(row);
+        }
+        return rows;
+      },
+      // The days' first look, and each evening: `due` [region, holder this morning, holder now, ...] as owners.
+      // [{ region, changed: [[code, depth, hold], ...], was: { codes, depths, holds } }, ...], a hold 0 for the region's
+      // holder in the records.
+      eveningBegin: () => x.fc_evening_begin(session),
+      evening: (due) => {
+        const at = roomFor(due.length * 4);
+        u32(at, due.length).set(due);
+        const length = x.fc_evening(session, at, due.length / 3);
+        const raw = f64(x.fc_numbers(session), length);
+        const out = [];
+        let k = 0;
+        while (k < length) {
+          const region = raw[k];
+          const changes = raw[k + 1];
+          const was = raw[k + 2];
+          k += 3;
+          const changed = [];
+          for (let each = 0; each < changes; each += 1, k += 3) changed.push([raw[k], raw[k + 1], raw[k + 2]]);
+          const codes = [];
+          const depths = [];
+          const holds = [];
+          for (let each = 0; each < was; each += 1, k += 3) {
+            codes.push(raw[k]);
+            depths.push(raw[k + 1]);
+            holds.push(raw[k + 2]);
+          }
+          out.push({ region, changed, was: { codes, depths, holds } });
+        }
+        return out;
+      },
       // The ground as bytes (a checkpoint's), copied out of the module.
       write: () => {
         const length = x.fc_ground_write(session);

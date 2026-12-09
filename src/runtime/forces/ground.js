@@ -181,9 +181,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     laid: new Map(),
     ways: new Map(),
     settled: new Set(),
-    // (The days: each region's painted ground as the evening before left it, the holder each region had in the records
-    // then, the regions changed today, what fell in pockets today, and what the run's days changed.)
-    evening: new Map(),
+    // (The days: the holder each region had in the records the evening before (each region's painted ground as it left
+    // it is the core's), the regions changed today, what fell in pockets today, and what the run's days changed.)
     baseAt: null,
     today: new Set(),
     fallen: new Map(),
@@ -1359,111 +1358,36 @@ export const createGround = (atlas, holders, stored = {}) => {
 
   // ---- the days --------------------------------------------------------------------------------------------------
 
-  // A region's painted ground as it stands: { codes, depths, names } in the tree's order, its own leaves' and its
-  // side of those across its border.
-  const paintedOf = (region) => {
-    const out = { codes: [], depths: [], names: [] };
-    if (!g.anyPainted(region)) return out;
-    const [west, south, east, north] = regionBoxOf(map, region);
-    forEachLeafIn(s.t, west, south, east, north, (n) => {
-      const hold = holdIn(s.t, n, region);
-      if (!hold) return;
-      out.codes.push(codeOf(s.t, n));
-      out.depths.push(s.t.depth[n]);
-      out.names.push(s.names[hold]);
-    });
-    return out;
-  };
   // Each region's holder in the records as the day begins.
   const basesNow = () => atlas.regions.map((record, region) => holders.holder(region));
   // The evening: of each region changed today, or handed over whole in the records, the leaves whose holder changed
   // since the morning (each whole, with the name it now has), and the region's holder in the records where that
   // changed. Leaves that were and are the region's holder in the records are told by `b` alone. Ground that fell in a
-  // pocket today is marked so (`fill`): the map closes it in rather than painting it as the troops pass.
+  // pocket today is marked so (`fill`): the map closes it in rather than painting it as the troops pass. (Worked out in
+  // the core, ground.rs evening_of; the names put back here.)
   const evening = () => {
     const now = basesNow();
     s.baseAt ??= now;
     const day = new Map();
     const regionsDue = new Set(s.today);
     for (let region = 0; region < now.length; region += 1) if (nameKey(now[region]) !== nameKey(s.baseAt[region])) regionsDue.add(region);
-    for (const region of [...regionsDue].sort((one, other) => one - other)) {
-      const was = s.evening.get(region) ?? { codes: [], depths: [], names: [] };
+    const due = [];
+    for (const region of [...regionsDue].sort((one, other) => one - other)) due.push(region, ownerOf(s.baseAt[region]), ownerOf(now[region]));
+    for (const { region, changed, was } of g.evening(Uint32Array.from(due))) {
       const wasBase = s.baseAt[region];
       const base = now[region];
-      const after = paintedOf(region);
-      const changed = [];
-      // (What a stretch of codes held this morning: every name it held, the morning's holder in the records where
-      // nothing lay. Where that holder is not the evening's, nothing laid is nothing: a leaf laid this evening is told
-      // whatever its name, as the evening's holder in the records now holds where nothing lies.)
-      const gap = nameKey(base) === nameKey(wasBase) ? nameKey(wasBase) : "\u0000";
-      let pointer = 0;
-      const heldOver = (from, to) => {
-        while (pointer > 0 && was.codes[pointer - 1] + CELLS[was.depths[pointer - 1]] > from) pointer -= 1;
-        while (pointer < was.codes.length && was.codes[pointer] + CELLS[was.depths[pointer]] <= from) pointer += 1;
-        const out = new Set();
-        let at = from;
-        for (let index = pointer; index < was.codes.length && was.codes[index] < to; index += 1) {
-          if (was.codes[index] > at) out.add(gap);
-          out.add(nameKey(was.names[index]));
-          at = was.codes[index] + CELLS[was.depths[index]];
-        }
-        if (at < to) out.add(gap);
-        return out;
-      };
-      for (let at = 0; at < after.codes.length; at += 1) {
-        const held = heldOver(after.codes[at], after.codes[at] + CELLS[after.depths[at]]);
-        if (held.size !== 1 || !held.has(nameKey(after.names[at]))) changed.push([after.codes[at], after.depths[at], after.names[at]]);
-      }
-      // (Ground painted this morning that is its holder's in the records again: each leaf of it now, by that name.)
-      if (was.codes.length > 0) {
-        const seen = new Set();
-        pointer = 0;
-        for (let at = 0; at < was.codes.length; at += 1) {
-          if (nameKey(was.names[at]) === nameKey(base)) continue;
-          const node = nodeOf(was.codes[at], was.depths[at]);
-          const visit = (n) => {
-            if (s.t.kid[n] >= 0) {
-              visit(s.t.kid[n]);
-              visit(s.t.kid[n] + 1);
-              return;
-            }
-            if (seen.has(n) || holdIn(s.t, n, region)) return;
-            seen.add(n);
-            changed.push([codeOf(s.t, n), s.t.depth[n], base]);
-          };
-          visit(node);
-        }
-      }
-      changed.sort((one, other) => one[0] - other[0]);
       const fallen = s.fallen.get(region) ?? [];
       const inFall = (code) => {
         for (let at = 0; at < fallen.length; at += 2) if (code >= fallen[at] && code < fallen[at + 1]) return true;
         return false;
       };
-      if (changed.length > 0 || nameKey(base) !== nameKey(wasBase)) {
-        if (s.days && !s.days.start.has(region)) s.days.start.set(region, { base: wasBase, cells: was });
-        day.set(region, { base: nameKey(base) !== nameKey(wasBase) ? base : null, cells: changed, fill: changed.map(([code]) => (inFall(code) ? 1 : 0)) });
-      }
-      s.evening.set(region, after);
+      if (s.days && !s.days.start.has(region)) s.days.start.set(region, { base: wasBase, cells: { codes: was.codes, depths: was.depths, names: was.holds.map((hold) => s.names[hold]) } });
+      day.set(region, { base: nameKey(base) !== nameKey(wasBase) ? base : null, cells: changed.map(([code, depth, hold]) => [code, depth, hold ? s.names[hold] : base]), fill: changed.map(([code]) => (inFall(code) ? 1 : 0)) });
     }
     s.baseAt = now;
     s.today.clear();
     s.fallen.clear();
     if (s.days) s.days.each.push(day);
-  };
-  // The node a code names, as deep as the tree is there (no deeper than asked).
-  const nodeOf = (code, depth) => {
-    const top = CELLS[0];
-    let n = Math.floor(code / top);
-    let pos = code - n * top;
-    for (let at = 0; at < depth && s.t.kid[n] >= 0; at += 1) {
-      const half = CELLS[at] / 2;
-      if (pos >= half) {
-        pos -= half;
-        n = s.t.kid[n] + 1;
-      } else n = s.t.kid[n];
-    }
-    return n;
   };
   // The days of the run as a world keeps them (painted.js): null where none changed anything. Past DAYS_NUMBERS_MOST
   // numbers, the run's first days are laid together into the ground it began from (the map plays it from the first
@@ -1485,7 +1409,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       shares[id] = each;
     }
     const days = writeDays();
-    return { clock: s.clock, tree: writeTree(s.t, map, s.names, regions(), holdIn), bases, shares, ...(days ? { days } : {}) };
+    return { clock: s.clock, tree: writeTree(g, map, s.names, regions()), bases, shares, ...(days ? { days } : {}) };
   };
 
   if (!resume) {
@@ -1500,7 +1424,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     s.t.changed();
     if (s.days) {
       s.baseAt = basesNow();
-      for (const region of regions()) s.evening.set(region, paintedOf(region));
+      g.eveningBegin();
     }
   }
 
@@ -1669,21 +1593,12 @@ export const writeGroundDays = (days, { atlas, holderOf, daysMost = DAYS_NUMBERS
 
 // The painted leaves of each region, in the tree's order: { v: 1, names: [...], regions: { regionId: { c, h, s } } }
 // (tree/painted.js), `s` those of other regions' leaves holding its ground across its border.
-export const writeTree = (t, map, names, ids, holdIn) => {
+// (`g`: the core's ground, which finds each region's painted leaves; `ids`: the regions painted, in order.)
+export const writeTree = (g, map, names, ids) => {
   const out = { v: 1, names: [], regions: {} };
   const table = new Map();
   for (const region of ids) {
-    const own = { codes: [], depths: [], names: [] };
-    const side = { codes: [], depths: [], names: [] };
-    const [west, south, east, north] = regionBoxOf(map, region);
-    forEachLeafIn(t, west, south, east, north, (n) => {
-      const hold = holdIn(t, n, region);
-      if (!hold) return;
-      const into = t.reg[n] === region ? own : side;
-      into.codes.push(codeOf(t, n));
-      into.depths.push(t.depth[n]);
-      into.names.push(names[hold]);
-    });
+    const [own, side] = g.rows(region).map((row) => ({ codes: row.codes, depths: row.depths, names: row.holds.map((hold) => names[hold]) }));
     const ownRow = writeCells(own, table, out.names);
     const sideRow = writeCells(side, table, out.names);
     if (ownRow || sideRow) out.regions[map.atlas.regions[region].id] = { ...(ownRow ?? {}), ...(sideRow ? { s: sideRow } : {}) };
