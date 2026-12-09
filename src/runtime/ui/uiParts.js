@@ -998,9 +998,10 @@ const STYLE_ID = "oh-part-overrides";
 // (Its first version could hold a part where a mod had moved it, or the box around it: dropped unread.)
 const LAYOUT_KEY = "oh:ui-part-layout:2";
 const OLD_LAYOUT_KEY = "oh:ui-part-layout";
-// How long after a mod last changed the parts the page is let settle (the game's buttons ease every change) before it is noted again.
+// How long a part a mod stopped changing is let settle (the game's buttons ease every change) before it is noted again.
 const SETTLE_MS = 2000;
-let settledAt = 0;
+// The parts a mod stopped changing, and when.
+let released = new Map();
 // Set once the player has opened the mod editor's sprites board on this device: only then are the
 // game's parts noted for it (rememberLayout).
 const BOARD_OPENED_KEY = "oh:ui-part-board-opened";
@@ -1083,7 +1084,9 @@ export const modMayChange = (id, holds = () => false) => Boolean(uiPart(id)) && 
 const ruleFor = (part) => {
   const selector = `[${ATTRIBUTE}="${part.part}"]`;
   const own = [];
-  if (part.shown === false) own.push("display: none !important");
+  // Hidden, it keeps its place, as a sprite does: what stands beside it does not close the gap (the editor's
+  // stage, which draws every part where it is, could not show that).
+  if (part.shown === false) own.push("visibility: hidden !important");
   if (part.x || part.y) own.push(`translate: ${Math.round(part.x)}px ${Math.round(-part.y)}px`);
   if (part.size && part.size !== 100) own.push(`scale: ${part.size / 100}`);
   if (part.direction !== undefined && part.direction !== 90) own.push(`rotate: ${part.direction - 90}deg`);
@@ -1185,13 +1188,16 @@ export const applyParts = (parts = []) => {
   // (The page is asked whether a part holds the way out only for a part a sprite would change.)
   const allowed = (Array.isArray(parts) ? parts : []).filter((part) => modMayChange(part?.part) && !(ruleFor(part) && holdsReserved(part.part)));
   applied = new Map(allowed.map((part) => [part.part, part]));
+  const before = changed;
   changed = new Set(allowed.filter((part) => ruleFor(part)).map((part) => part.part));
+  // (A part a mod stops changing slides home for a moment: it is not noted meanwhile, rememberLayout.)
+  const now = Date.now();
+  for (const id of before) if (!changed.has(id)) released.set(id, now);
+  for (const id of changed) released.delete(id);
   // (A part moved off what holds it takes that ground along: groundRule.)
   const grounds = PAGE_GROUND ? allowed.map((part) => groundRule(part, elementOf(part.part), PAGE_GROUND)).join("") : "";
   const css = partRules(allowed) + grounds;
   let style = document.getElementById(STYLE_ID);
-  // (What a mod changes, or stops changing, takes a moment to slide into place: the layout is not noted meanwhile.)
-  if (css !== (style?.textContent ?? "")) settledAt = Date.now() + SETTLE_MS;
   if (!css) {
     style?.remove();
     return;
@@ -1291,9 +1297,12 @@ export const whenIdle = (work, most = 2000) => {
 // the page is idle; written only when something changed.
 export const rememberLayout = () => {
   if (typeof document === "undefined") return;
-  // Only the game as it made itself is noted: never while a mod changes any part (a part inside one it moved
-  // is moved too), nor while what one changed is still sliding back.
-  if (changed.size || document.getElementById(STYLE_ID) || Date.now() < settledAt) return;
+  // Only the game as it made itself is noted: never a part a mod changes, nor one inside it (a part inside one
+  // it moved is moved too), nor one still sliding back from a change. Every other part is, mods or none.
+  const now = Date.now();
+  for (const [id, at] of released) if (now - at >= SETTLE_MS) released.delete(id);
+  const unsettled = [...changed, ...released.keys()].map((id) => `[${ATTRIBUTE}="${id}"]`).join(", ");
+  const untouched = (element) => Boolean(element) && (!unsettled || !element.closest(unsettled));
   try {
     globalThis.localStorage?.removeItem(OLD_LAYOUT_KEY);
   } catch { /* nothing kept */ }
@@ -1303,13 +1312,13 @@ export const rememberLayout = () => {
   const boxes = {};
   for (const element of document.querySelectorAll(`[${ATTRIBUTE}]`)) {
     const id = element.getAttribute(ATTRIBUTE);
-    if (!BY_ID.has(id) || boxes[id] || applied.has(id)) continue;
+    if (!BY_ID.has(id) || boxes[id] || !untouched(element)) continue;
     const box = element.getBoundingClientRect();
     if (onScreen(box, width, height)) boxes[id] = [Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height)];
   }
   if (!Object.keys(boxes).length) return;
   // And how each looks, a few at a time: the editor draws the game's parts as the game does.
-  rememberLooks({ known: (id) => BY_ID.has(id), skip: (id) => applied.has(id) });
+  rememberLooks({ known: (id) => BY_ID.has(id), skip: (id) => !untouched(elementOf(id)) });
   try {
     const kept = localStorage.getItem(LAYOUT_KEY);
     const before = JSON.parse(kept || "null");
@@ -1321,11 +1330,18 @@ export const rememberLayout = () => {
   }
 };
 
+// The window's size where there is one (the editor runs in the game's window), or null.
+const currentScreen = () => {
+  const width = Number(globalThis.window?.innerWidth);
+  const height = Number(globalThis.window?.innerHeight);
+  return width >= 320 && height >= 240 ? { width: Math.round(width), height: Math.round(height) } : null;
+};
+
 // The board's parts: [{ id, name, group, box: [left, top, width, height], look }] on a board of
 // { width, height }. Each part is where, and as, this device's game last showed it; one this
 // device has not seen is as the look the game ships with (`shipped`: readShippedLooks) shows it;
 // one in neither keeps its usual place and has no look.
-export const boardLayout = (shipped = null) => {
+export const boardLayout = (shipped = null, screen = currentScreen()) => {
   let seen = null;
   try {
     seen = JSON.parse(globalThis.localStorage?.getItem(LAYOUT_KEY) || "null");
@@ -1333,10 +1349,12 @@ export const boardLayout = (shipped = null) => {
     seen = null;
   }
   const real = seen && Number(seen.width) >= 900 && Number(seen.height) >= 500 && seen.boxes && typeof seen.boxes === "object";
-  const width = real ? Number(seen.width) : shipped?.width ?? 1280;
-  const height = real ? Number(seen.height) : shipped?.height ?? 720;
+  // The player's own screen: the editor is in the window the game is played in, so the stage is that window's
+  // size, and a part moved so many pixels on the stage is moved as far, and as far from the edges, in a game.
+  const width = screen?.width ?? (real ? Number(seen.width) : shipped?.width ?? 1280);
+  const height = screen?.height ?? (real ? Number(seen.height) : shipped?.height ?? 720);
   const own = real ? storedLooks() : null;
-  const ownLooks = own && own.width === width && own.height === height ? own.looks : {};
+  const ownLooks = own && own.width === Number(seen.width) && own.height === Number(seen.height) ? own.looks : {};
   // A place noted on another size of screen, measured from the nearest corner of this one.
   const carried = ([left, top, w, h], fromWidth, fromHeight) => [left + w / 2 > fromWidth / 2 ? width - (fromWidth - left) : left, top + h / 2 > fromHeight / 2 ? height - (fromHeight - top) : top, w, h];
   return {
@@ -1345,7 +1363,7 @@ export const boardLayout = (shipped = null) => {
     measured: Boolean(real),
     parts: UI_PARTS.map((part) => {
       const box = real && Array.isArray(seen.boxes[part.id]) && seen.boxes[part.id].length === 4 ? seen.boxes[part.id].map(Number) : null;
-      if (box) return { ...part, box, seen: true, look: ownLooks[part.id] ?? null };
+      if (box) return { ...part, box: carried(box, Number(seen.width), Number(seen.height)), seen: true, look: ownLooks[part.id] ?? null };
       const usual = shipped?.boxes?.[part.id];
       const look = shipped?.looks?.[part.id] ?? null;
       if (usual) return { ...part, box: carried(usual, shipped.width, shipped.height), seen: true, look };

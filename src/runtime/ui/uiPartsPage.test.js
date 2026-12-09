@@ -25,7 +25,7 @@ Object.assign(globalThis, {
 });
 
 const { captureLook, wipeOldLooks } = await import("./partLooks.js");
-const { RESERVED_PART_IDS, applyParts, rememberLayout, guardReservedParts, isReservedPart, modMayChange, partRules, pressAt, pressPart, reservedAt, watchPartClicks, MOD_LAYER_ATTRIBUTE } = await import("./uiParts.js");
+const { RESERVED_PART_IDS, applyParts, boardLayout, rememberLayout, guardReservedParts, isReservedPart, modMayChange, partRules, pressAt, pressPart, reservedAt, watchPartClicks, MOD_LAYER_ATTRIBUTE } = await import("./uiParts.js");
 
 // An element of the page standing at a place (jsdom lays nothing out).
 const placed = (element, [left, top, width, height]) => {
@@ -83,7 +83,7 @@ test("the player's way out is reserved: the game menu, its window and settings, 
     { part: "hud.date", shown: false },
   ]);
   assert.equal(css.includes("hud.gameMenu") || css.includes("hud.exit") || css.includes("gameMenu.close"), false, css);
-  assert.ok(css.includes('[data-oh-part="hud.date"] { display: none !important; }'));
+  assert.ok(css.includes('[data-oh-part="hud.date"] { visibility: hidden !important; }'), "hidden, it keeps its place");
   // A part holding the way out is not changed either (the page says so).
   assert.equal(partRules([{ part: "hud.session", shown: false }], (id) => id === "hud.session"), "");
 });
@@ -186,6 +186,34 @@ test("the game's layout is noted only as the game made it: never while a mod cha
     assert.equal(localStorage.getItem("oh:ui-part-layout"), null, "the first version, which could hold a moved part, is dropped unread");
   } finally {
     Date.now = realNow;
+    holder.remove();
+  }
+});
+
+test("with a mod on, the parts it leaves alone are still noted, and the stage is the player's own screen", () => {
+  // The owner, 2026-12-08: with his mod always on, the stage stayed a 1280 by 720 screen while he plays on a smaller one.
+  const holder = make('<div data-oh-part="hud.dock"><button data-oh-part="hud.diplomacy">D</button><button data-oh-part="hud.actions">A</button></div>');
+  placed(holder.querySelector('[data-oh-part="hud.dock"]'), [8, 493, 205, 64]);
+  placed(holder.querySelector('[data-oh-part="hud.diplomacy"]'), [19, 499, 53, 53]);
+  placed(holder.querySelector('[data-oh-part="hud.actions"]'), [84, 399, 53, 53]);
+  Object.defineProperty(window, "innerWidth", { value: 1065, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 565, configurable: true });
+  localStorage.clear();
+  try {
+    applyParts([{ part: "hud.actions", x: 0, y: 100 }]);
+    rememberLayout();
+    const noted = JSON.parse(localStorage.getItem("oh:ui-part-layout:2"));
+    assert.deepEqual(noted.boxes["hud.diplomacy"], [19, 499, 53, 53], "a part the mod leaves alone is noted");
+    assert.equal(noted.boxes["hud.actions"], undefined, "the part it moved is not");
+    // The stage is the window: here, the size the game was played at, every box where the game put it.
+    const here = boardLayout(null, { width: 1065, height: 565 });
+    assert.deepEqual([here.width, here.height], [1065, 565]);
+    assert.deepEqual(here.parts.find((part) => part.id === "hud.diplomacy").box, [19, 499, 53, 53]);
+    // Played on a larger screen later: a box near the bottom left stays as far from the bottom left.
+    const larger = boardLayout(null, { width: 1280, height: 720 });
+    assert.deepEqual(larger.parts.find((part) => part.id === "hud.diplomacy").box, [19, 654, 53, 53]);
+  } finally {
+    applyParts([]);
     holder.remove();
   }
 });
