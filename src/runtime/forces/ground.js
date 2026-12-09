@@ -77,8 +77,24 @@ const WAY_KM = 5;
 // halvings above the depth fronts are painted to (four: a leaf a quarter as broad again as a front's finest, some 3.5 km).
 const SPECK_LEAVES_MOST = 64;
 const SPECK_DEPTH_UNDER = 4;
-// (A leaf's ground of a region, as a number: the leaf times this, and the region.)
-const SEEN_REGIONS = 65536;
+// A set of leaves' ground of regions, (leaf, region) pairs, kept by leaf: a region, or the regions where it is more than
+// one. (One number made of the two, past a small integer, is made anew every time it is asked or kept.)
+const pairSet = () => {
+  const by = new Map();
+  return {
+    has: (n, region) => {
+      const kept = by.get(n);
+      return kept !== undefined && (typeof kept === "number" ? kept === region : kept.includes(region));
+    },
+    add: (n, region) => {
+      const kept = by.get(n);
+      if (kept === undefined) by.set(n, region);
+      else if (typeof kept === "number") {
+        if (kept !== region) by.set(n, [kept, region]);
+      } else if (!kept.includes(region)) kept.push(region);
+    },
+  };
+};
 
 // ---- a band as the flat world has it -------------------------------------------------------------------------------
 
@@ -700,19 +716,19 @@ export const createGround = (atlas, holders, stored = {}) => {
   const speckFrom = (first, region, takes, mine, edge) => {
     const least = paintDepth - SPECK_DEPTH_UNDER;
     const speck = [{ n: first, region }];
-    const seen = new Set([first * SEEN_REGIONS + region]);
+    const seen = pairSet();
+    seen.add(first, region);
     let shut = true;
     // (Every leaf of it under a band's edge today.)
     let edged = Boolean(edge) && edge(first);
     const small = (n) => s.t.kid[n] < 0 && s.t.depth[n] >= least && speck.length < SPECK_LEAVES_MOST;
     const join = (next, at) => {
-      const key = next * SEEN_REGIONS + at;
-      if (seen.has(key) || mine(next, at)) return;
+      if (seen.has(next, at) || mine(next, at)) return;
       if (!takes(next, at) || !small(next)) {
         shut = false;
         return;
       }
-      seen.add(key);
+      seen.add(next, at);
       speck.push({ n: next, region: at });
       if (!edge || !edge(next)) edged = false;
     };
@@ -775,7 +791,7 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
     }
     const found = [];
-    const tried = new Set();
+    const tried = pairSet();
     // (Who is hostile to whom, asked of the same few names over and over: each pair once.)
     const foes = new Map();
     const foe = (one, other) => {
@@ -804,7 +820,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         if (tree.reg[n] === region || (tree.flag[n] & MIXED && !(uncut(tree, n) && tree.cut.has(region)) && regionsIn(tree, map, n).includes(region))) leaves.push(n);
       });
       for (const n of leaves) {
-        if (tried.has(n * SEEN_REGIONS + region)) continue;
+        if (tried.has(n, region)) continue;
         const side = nameIn(n, region);
         if (!side) continue;
         // (Shut in by whom: one hostile to it beside it.)
@@ -828,7 +844,7 @@ export const createGround = (atlas, holders, stored = {}) => {
         };
         const mine = (leaf, at) => at !== SEA && nameKey(nameIn(leaf, at)) === key;
         const { shut, speck } = speckFrom(n, region, may, mine, null);
-        for (const entry of speck) tried.add(entry.n * SEEN_REGIONS + entry.region);
+        for (const entry of speck) tried.add(entry.n, entry.region);
         if (!shut) continue;
         cornersOf(s.t, n, v);
         found.push({ owner: by, region, lng: toLng((v[0] + v[2] + v[4]) / 3), lat: toLat((v[1] + v[3] + v[5]) / 3) });
