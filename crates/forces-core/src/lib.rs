@@ -34,3 +34,4 @@ pub mod places;
 pub mod project;
 pub mod quiet;
 pub mod record;
+pub mod rooms;
