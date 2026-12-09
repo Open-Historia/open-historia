@@ -690,7 +690,10 @@ The owner's choice (2026-12-09): a Mexico turn spends about 6.4 to 6.8 s in the 
 3. **A painter's edges asked only of nodes some edge holds** (`0ef06c768`; ground.rs `edged`, `note_edge`). Gain: `on_edge` 116 to 59 ms. A crate test reads a ground back mid-day and asks both of every node and painter.
 4. **The specks' looks keep which nodes lie under an edge, for the claim** (`0254c5014`; ground.rs `on_edge_kept`, `edge_round_begin`): nothing `close_specks` does changes the tree's shape or the edges, so each node's answer is kept for the round, and a walk to the root stops at a node already answered. Gain: `Ground::claim` less its painting 540 to 451 ms.
 
-Every step: per-day hashes equal fix-all's on Mexico (30 days, `4ca214040488`) and the world at war (6 days, `c0d61944a0b4`); the forces suites (662) pass; clippy clean; the module rebuilt and committed. After step 3: Mexico checkpointed after day 12 and gone on with is equal to the unbroken run; the arena's smoke margins are -8.7 / 8.6.
+5. **shutToday's walk passes over the nodes of other regions no border runs through** (`7d5450790`; bintree.rs `leaves_of_region_in`, `leaves_where`). A node with no border through it (not MIXED) is halved into halves with none, of its region (`divide` copies both), so none of its leaves is the region's, and shut_today's loop passed over every such leaf: the walk now stops at such a node. The leaves handed back are the same less those, in the same order: where the pass looks and what it finds are unchanged. Gain: `fc_shut_today` 570 to 521 ms (its walk about 120 ms to under 30). (Not used for the evening's `painted_of`: it keeps a leaf by `hold_in`, and an old world converted (old.rs) can give a leaf with no border through it ground of another region, so the same skip there would rest on more than the tree's shape.)
+6. **The evening's days and a world's rows take each leaf's code from the walk down** (`a40450199`; bintree.rs `leaves_coded_in`; ground.rs `painted_of`, `rows_of`): `code_of` walked back up to the root for each painted leaf; the codes are now summed on the way down (a node's place below its root is its parent's, its second half's that and its own cells more: the same whole numbers). Gain: `fc_evening` 342 to 244 ms; and every write of the ground (`writeTree`, the per-day hashes) the same.
+
+Every step: per-day hashes equal fix-all's on Mexico (30 days, `4ca214040488`) and the world at war (6 days, `c0d61944a0b4`); the forces suites (662) pass; clippy clean (`--all-targets` too); the module rebuilt and committed. After step 3: Mexico checkpointed after day 12 and gone on with is equal to the unbroken run; the arena's smoke margins are -8.7 / 8.6. After step 5: 40 generated wars (gen.mjs, seeds 501 to 540, 14 days, the store check on) and 40 generated marches over freezing water (gen_ice.mjs) equal fix-all's day for day; the sea's answers (seaeq.mjs) on the four maps equal fix-all's (the world and the marked map at 400 questions of each kind, as their references were made); `fc-replay check` of the recordings (`rust2/rec`: Mexico 30 days, the world 6 days) equal natively.
 
 **Tried, and did not pay (reverted):**
 
@@ -698,12 +701,35 @@ Every step: per-day hashes equal fix-all's on Mexico (30 days, `4ca214040488`) a
 - The wall squares of the rooms (rooms.rs `wall_square`) handed back by their place in a list instead of cloned: no gain measured.
 - `fine_look`'s table of places met kept between looks instead of made each look: 73 to 54 ms of its own time, within noise; not kept.
 - `arc_tan_of_small`'s 1/27 ... 1/1 as a table of constants, and `sine`'s quarter turned as a whole number: no gain (LLVM already folds the quotients; the sine's own series is its cost).
+- A bit a square of the sheet (blocks of 64 keys) so that empty squares are not asked of the hash table: no gain (keeping apart 953 to 960 ms). A miss in hashbrown is one probe; the cost of a look is its own sums (the pads, a cosine by series, the floors), not the lookups.
+- A chart of the tree for `locate_near` (squares of 2^13 units, each with the deepest node every place of it surely lies in, kept until that node is no longer that triangle): it did start 55% of the calls deeper (12 choices deeper on average, 14 million choices of 47 million saved, 51,000 squares charted in a run), but the lookup and the check that the node still stands cost more than the choices saved: `locate_near` 630 to 776 ms. A choice costs about 12 ns; a hash lookup and six loads cost five of them.
+- `paint` handing each half its parent's corners' distances from the way (two of a half's corners are its parent's: the same places, so the same sums): `lie_of` no cheaper (230 to 211 ms) and `paint` dearer (787 to 901 ms inclusive): the distances are cheap, the larger stack is not.
 
-**Next candidates** (by the profile at `0254c5014`, Mexico, about 7 s of wasm self time):
+After step 6 (`a40450199`) every check was run again and is equal: per-day hashes on both runs; Mexico checkpointed after day 12 and gone on with (the store check on); the arena's smoke margins -8.7 / 8.6; gen.mjs and gen_ice.mjs (40 seeds each, the store check on); the sea's answers on the four maps; `fc-replay check` of both recordings natively.
 
-- `locate_near` is still the largest (0.57 s self): 11 choices a call are made afresh. A chart of the tree by squares of 2^13 units (the deepest node each square lies wholly and surely inside, made lazily, let go when a node is joined) would start most descents near depth 18 instead of 11: about 0.3 s. The places a claim reads far apart (`Claimer::run`) gain most.
-- The sheet: 90% of the 13 million squares keeping apart looks in are empty; a bit a square in a block of 8 × 8 (`u64` by block) would skip their hash lookups, the squares and their order unchanged.
-- `paint` (0.32 s self), `lie_of` (0.2 s), `leaves_in` (0.26 s: `shutToday` and the evening's `painted_of` walk each region's box from the 20 roots), the rooms' `clear_in` (0.2 s), `place_apart`'s spiral (0.25 s self), `Held::of` (0.17 s), the allocator (dlmalloc, about 0.35 s over many callers: Vec growth, new hash tables per call).
+**Timings** (2026-12-09, at `a40450199`; stepping CPU and stepping wall time of `eq.mjs`, hashes on, side by side at the same time; per-day hashes equal on every pair):
+
+| Run | other | this branch | |
+|---|---:|---:|---:|
+| Mexico, 30 days, against `9b0c0f769` (before these steps), pair 1 | 18.8 s CPU, 11.6 s wall | 17.5 s CPU, 10.8 s wall | 1.07× CPU, 1.07× wall |
+| Mexico, 30 days, against `9b0c0f769`, pair 2 | 17.8 s, 11.1 s | 17.1 s, 10.5 s | 1.04×, 1.06× |
+| Mexico, 30 days, against fix-all's JavaScript, pair 1 | 22.6 s, 14.8 s | 16.0 s, 9.4 s | 1.41×, 1.57× |
+| Mexico, 30 days, against fix-all's JavaScript, pair 2 | 23.8 s, 15.7 s | 16.0 s, 9.7 s | 1.49×, 1.62× |
+| World at war, 6 days, against `9b0c0f769` | 64.0 s, 34.4 s | 63.7 s, 33.3 s | 1.00×, 1.03× |
+| World at war, 6 days, against fix-all's JavaScript | 70.9 s, 50.2 s | 65.4 s, 35.1 s | 1.08×, 1.43× |
+
+The profiles side by side put the core's own work of a Mexico run about 0.7 s lower than at `9b0c0f769` (wasm self time about 7.4 s to 6.7 s on the same loaded machine), which is what the whole run shows (0.7 to 1.3 s of stepping). The world at war is the commander's copies (stage 6) and moves little.
+
+**Native** (`fc-replay bench`, the recordings' claims and evenings only, best of three, `9b0c0f769` against `a40450199`): Mexico 29.1 to 25.8 µs a claim, the world 16.5 to 15.1 µs. The recordings hold only the ground's claims and evenings, so the narrow reading, keeping apart and the locate changes do not show there. **A recorder that no longer records:** `record.mjs` now writes no claims (`"claims": 0`): since the day's taking moved into the core, `ground.claim` is not asked through the door, so the recordings can no longer be made again; `rust2/rec` (made at the kernel's update, `c5e23f577`) still replays equal. A native profile of the whole day needs the day itself in Rust (step 8) or a recorder inside the core.
+
+**Next candidates** (by the profile at `a40450199`, Mexico, about 6.7 s of wasm self time):
+
+- `locate_near` is still the largest (0.55 to 0.6 s self, 2.1 million calls, 11 choices a call made afresh, about 12 ns a choice). The chart did not pay through a hash table; a chart as a flat array indexed by square (no hashing), consulted only where the way's reuse stops shallow, might.
+- `paint` (0.3 s self) and `lie_of` (0.2 s): 5.3 million nodes walked by 14,000 paints. The cost is the walk; no exact skip found yet.
+- Keeping apart (0.9 s): `place_apart`'s 4.7 million spiral places (0.25 s self) and 849,000 looks of the sheet, each costing its own sums (the pads, a cosine by series), not its lookups.
+- The rooms' `clear_in` (0.2 s), `Held::of` (0.17 s self; its filing by squares can join a pair two squares apart where rounding puts them so, so a different filing is not exact), `merge_all` (0.28 s), the allocator (dlmalloc, about 0.35 s over many callers).
+- The evening's `painted_of` keeps a leaf by `hold_in`: walking past nodes of other regions with no border through them (as shutToday now does) would be exact only if no such leaf ever held ground of another region, which old.rs's conversion of old worlds does not promise.
+- Beyond the core's own sums: the JavaScript left in a turn (3.3 s) and the commander's copies (stage 6).
 
 ### How to check a step
 
