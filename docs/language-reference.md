@@ -71,7 +71,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
   statement made — when a public statement is made. Details: country (country), audience (domestic|foreign-public|worldwide|institution), to (text), isPlayer (yes/no)
-  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), lender (country), isPlayer (yes/no)
+  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), kind (market|recorded|project), lender (country), isPlayer (yes/no)
   achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
 
 VALUES (read the world; usable in conditions and arguments):
@@ -142,6 +142,7 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  loanKind: market, recorded, project
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
@@ -232,7 +233,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
   statement made — when a public statement is made. Details: country (country), audience (domestic|foreign-public|worldwide|institution), to (text), isPlayer (yes/no)
-  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), lender (country), isPlayer (yes/no)
+  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), kind (market|recorded|project), lender (country), isPlayer (yes/no)
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   called — when this event is called (only this program hears it). Details: caller (scriptedEvent name)
 
@@ -346,11 +347,12 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  loanKind: market, recorded, project
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
   stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
-  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.
+  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none, and so is every one in a shared game, and on a sprite while the newest time skip's events are still being shown (as the Treasury card hides them). A loan taken's kind is market (borrowed from a market), recorded (a loan of the historical record: its years count from its contract) or project (a lender financing projects). A statement made is heard once it is final, taken in by a time skip: until then the player may withdraw it, and one withdrawn is never heard or counted.
 
 EXAMPLE:
 // The crisis: a war, then the player chooses.
@@ -440,7 +442,7 @@ TRIGGERS (when <words> / wait for <words>), each with its details:
   group ended — when a group ends. Details: group (group name), foughtPlayer (yes/no)
   message sent — when the player sends a message. Details: to (list), group (yes/no)
   statement made — when a public statement is made. Details: country (country), audience (domestic|foreign-public|worldwide|institution), to (text), isPlayer (yes/no)
-  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), lender (country), isPlayer (yes/no)
+  loan taken — when a loan is taken. Details: country (country), amount (number), interest (number), years (number), fromMarket (yes/no), kind (market|recorded|project), lender (country), isPlayer (yes/no)
   achievement unlocked — when an achievement is unlocked. Details: achievement (achievement name), global (yes/no)
   scripted event — when a scripted event happens. Details: event (scriptedEvent name), outcome (text), byProgram (yes/no)
   panel button — when a button of this mod is pressed (only this program hears it). Details: panel (panel name), button (panelButton name)
@@ -563,11 +565,12 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  loanKind: market, recorded, project
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
   stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
-  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.
+  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none, and so is every one in a shared game, and on a sprite while the newest time skip's events are still being shown (as the Treasury card hides them). A loan taken's kind is market (borrowed from a market), recorded (a loan of the historical record: its years count from its contract) or project (a lender financing projects). A statement made is heard once it is final, taken in by a time skip: until then the player may withdraw it, and one withdrawn is never heard or counted.
 
 EXAMPLE:
 // Faith: every country's faith rises in peace and falls in war.
@@ -598,7 +601,7 @@ BUDGET: at most 64 scripts, 64 variables, 4000 values and steps in all, nesting 
 
 ```text
 LANGUAGE REFERENCE — STAGE PROGRAMS
-A SPRITE program runs a mod's sprites on the game's own screen, frame by frame. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does, in a frame the player clicked or pressed a key in (once a frame). The game menu, its button and the Exit Game button are the player's: they cannot be changed, given scripts, pressed or covered. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may. To put a mod's own page inside one of the game's panels: attachTo("myself", "Country: contents") makes the sprite follow that sprite or game part from the place it has now (it moves with it, is drawn only while it is on the screen, and is cut to its box); scrollWith does the same and also follows the part's scrolling; detach undoes it. 'when sprite appeared (s)' and 'when sprite gone (s)' fire when a sprite, or a game part named in the scripts as a plain text, comes onto the screen or leaves it (s.sprite is its name). sendToMods(text) tells the game's other mods ('when mod message (m)': m.from, m.text). A sprite may be ON THE MAP in place of the screen: goToPlace("myself", lat, lon) (north and east positive), goToCountry, goToRegion, setAltitude("myself", km) (kilometres above the ground). It then pans, zooms and turns with the map, flat or globe; on the globe it is hidden behind the Earth and its altitude lifts it off the ground, so a satellite is: when green flag { goToPlace("myself", 0, 0) setAltitude("myself", 20000) forever { changeLongitude("myself", 2) } }. On the flat map altitude shows nothing. leaveMap puts it back on the screen. 'when map clicked (c)' gives c.lat, c.lon, c.country, c.region (names, "" over the sea). flyTo(lat, lon, zoom) flies the player's view (the script waits), lookAt puts it there at once; a mod moves the view at most twice a second, and never while the player is moving the map. drawLine, drawCircle, paintRegion and paintCountry draw on the map under a name (colours are "#RRGGBB"; a painted region is tinted, never given away); eraseDrawing(name) and eraseAllDrawings rub them out. strike(fromLat, fromLon, toLat, toLon, seconds, colour) flies a strike across the map and the script waits until it lands: what it does there is the mod's own, e.g. sendToGame("hit 48 16") for the mod's game side to answer.
+A SPRITE program runs a mod's sprites on the game's own screen, frame by frame. Each sprite has its own program; in it "myself" is that sprite. x goes right and y up, 0 0 is the middle of the screen, one unit a pixel; a direction is a compass bearing (90 is right). It moves, turns, sizes, shows and hides sprites, changes their costumes and effects, makes copies (cloneMyself, heard as "clone started"), writes text, broadcasts messages, and reads keys (keyDown), the mouse, collisions (touching, touchingColor) and the timer. forever { } and repeat until <condition> { } take one round a frame; wait <number> seconds waits on its own clock. A button or a menu is a sprite: when this sprite clicked { show("Menu") }. The game's own buttons are sprites too, by their names ("Diplomacy button"): they can be moved, hidden, sized, re-dressed, and given scripts; doNormalJob("myself") makes one do what it always does, in a frame the player clicked or pressed a key in (once a frame). The game menu, its button and the Exit Game button are the player's: they cannot be changed, given scripts, pressed or covered. A sprite takes the pointer only where it is opaque: through its see-through parts the player clicks, drags, scrolls and hovers the game under it as if it were not there, and where two mods' sprites lie one over the other the top one is clicked. askAndWait shows its question in a box that names the mod and never takes the keyboard: the player clicks into it to answer. It may read the world but never changes it: sendToGame(text) tells the mod's game side, whose programs may. To put a mod's own page inside one of the game's panels: attachTo("myself", "Country: contents") makes the sprite follow that sprite or game part from the place it has now (it moves with it, is drawn only while it is on the screen, and is cut to its box); scrollWith does the same and also follows the part's scrolling; detach undoes it. 'when sprite appeared (s)' and 'when sprite gone (s)' fire when a sprite, or a game part named in the scripts as a plain text, comes onto the screen or leaves it (s.sprite is its name). sendToMods(text) tells the game's other mods ('when mod message (m)': m.from, m.text). A sprite may be ON THE MAP in place of the screen: goToPlace("myself", lat, lon) (north and east positive), goToCountry, goToRegion, setAltitude("myself", km) (kilometres above the ground). It then pans, zooms and turns with the map, flat or globe; on the globe it is hidden behind the Earth and its altitude lifts it off the ground, so a satellite is: when green flag { goToPlace("myself", 0, 0) setAltitude("myself", 20000) forever { changeLongitude("myself", 2) } }. On the flat map altitude shows nothing. leaveMap puts it back on the screen. 'when map clicked (c)' gives c.lat, c.lon, c.country, c.region (names, "" over the sea). flyTo(lat, lon, zoom) flies the player's view (the script waits), lookAt puts it there at once; a mod moves the view at most twice a second, never while the player is moving the map nor for 4 seconds after the player last touched it, and never cuts off a move the game itself makes (a search's go to). drawLine, drawCircle, paintRegion and paintCountry draw on the map under a name (colours are "#RRGGBB"; a painted region is tinted, never given away); eraseDrawing(name) and eraseAllDrawings rub them out. strike(fromLat, fromLon, toLat, toLon, seconds, colour) flies a strike across the map and the script waits until it lands: what it does there is the mod's own, e.g. sendToGame("hit 48 16") for the mod's game side to answer.
 
 TEXT FORM (a small scripting language with a JavaScript feel; nothing else is accepted):
   // a comment (kept)
@@ -843,11 +846,12 @@ CLOSED WORDS (compare details and pass arguments with exactly these):
   projectStatus: any, open, complete, failed, cancelled, planning, active, stalled, paused
   eventImportance: minor, major
   statementAudience: domestic, foreign-public, worldwide, institution
+  loanKind: market, recorded, project
   treatyType: any, alliance, mutual_defense, guarantee, non_aggression, friendship_consultation, trade_economic, military_cooperation, military_access, neutrality, peace_settlement, other
   structureFamily: any, settlement, military, resource, infrastructure, industry-science, diplomatic, landmark
   unitType: any, infantry, armor, air, naval, artillery, garrison
   stat (figure): reputation, intelligence, warWeariness, warResources, stability, and the sheet's own paths such as economy.gdp, military.land, population.total, indices.<name>, and a scenario's own statistics as customStats.<name>
-  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none.
+  Money (treasury, revenue, spending, revenueLine, spendingLine, debt, arrears) is in millions of 2026 US dollars, revenue, spending and budget lines per 30 days; loanInterest is a percentage a year. They read the player's own country's books only (the game shows no other's): another country's are none, and so is every one in a shared game, and on a sprite while the newest time skip's events are still being shown (as the Treasury card hides them). A loan taken's kind is market (borrowed from a market), recorded (a loan of the historical record: its years count from its contract) or project (a lender financing projects). A statement made is heard once it is final, taken in by a time skip: until then the player may withdraw it, and one withdrawn is never heard or counted.
 
 EXAMPLE:
 // A button of the mod's own: clicked, it opens or closes a menu (another sprite).

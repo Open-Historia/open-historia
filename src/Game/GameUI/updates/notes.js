@@ -54,6 +54,26 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The fixes from the review of the mods' sprites, editors and new reads (2026-12-08): what a player would notice of them.
+    id: "2026-12-mod-fixes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mod fixes",
+        items: [
+          "A mod's sprite only takes the mouse where its picture is solid: through its see-through parts you drag, scroll and click the map and menus underneath.",
+          "Exit Game and the game menu always take your click, whatever a mod puts over them.",
+          "After you move the map, mods leave it alone for a few seconds, and never cut off the game's own moves such as a search's go to.",
+          "A mod's question says which mod is asking and never takes your keyboard: click into it to answer.",
+          "Text you have not finished in the mod editor is kept when you switch section, and renaming a sprite or a sound renames it in every script.",
+          "Mods no longer read government finances in shared games, or before a time skip's events have been shown.",
+        ],
+      },
+    ],
+  },
+  {
     // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
     id: "2026-12-war-engine-fixes",
     kind: "minor",
