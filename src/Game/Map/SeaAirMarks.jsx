@@ -21,9 +21,9 @@ const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 const TONE = ["match", ["get", "tone"], "own", TRANSPORT_TONES.own, "enemy", TRANSPORT_TONES.enemy, TRANSPORT_TONES.other];
 const RESULT = ["match", ["get", "result"], "hit", "#ff6b6b", "lost", "#ffd24a", "turned back", "#ffd24a", "#d4d4d8"];
 
-// A base's square, by zoom: an airfield's small, its wings' counter over it; a harbour's the plinth its fleets' counter
-// stands on, a little wider than the counter (ForcesLayers.jsx FLEET_RADIUS), so its corners show round it. (The image
-// is 6 px a side at 1.)
+// A base's square, by zoom: an airfield's small, its wings' counter over it; a harbour's, shown only while none of its
+// fleets lies in it (seaAirFeatures.js baseMarkFeatures), about a fleet's counter in size (ForcesLayers.jsx
+// FLEET_RADIUS). (The image is 6 px a side at 1.)
 const BASE_SIZE = ["interpolate", ["linear"], ["zoom"], 2.5, ["case", ["==", ["get", "kind"], "harbour"], 1.75, 0.8], 4.75, ["case", ["==", ["get", "kind"], "harbour"], 2.4, 1.1], 7, ["case", ["==", ["get", "kind"], "harbour"], 3.6, 1.5], 10, ["case", ["==", ["get", "kind"], "harbour"], 5, 1.8]];
 // A square, drawn once, white, for the map to tint (an SDF image).
 const squareImage = () => {
