@@ -247,6 +247,8 @@ const homeOf = (box, layout) => ({ x: box[0] + box[2] / 2 - layout.width / 2, y:
 const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprite, onMovePart, trying, onLog, tall }) => {
   const boxRef = useRef(null);
   const drag = useRef(null);
+  // While the sprites run: a press on one of the game's buttons drawn here is that button's click, as in a game.
+  const clickSink = useRef(null);
   const [moved, setMoved] = useState([]);
   const [width, setWidth] = useState(0);
   const scale = width ? width / layout.width : 0.4;
@@ -297,6 +299,12 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
   const endDrag = () => {
     drag.current = null;
   };
+  // A press on one of the game's buttons while the sprites run: its click, where it was pressed (0 0 the middle, y up).
+  const pressPart = (id) => (event) => {
+    const box = boxRef.current?.getBoundingClientRect();
+    if (!box || !scale) return;
+    clickSink.current?.({ part: id, x: (event.clientX - box.left) / scale - layout.width / 2, y: layout.height / 2 - (event.clientY - box.top) / scale });
+  };
   // The board shows one of the game's screens at a time: the main screen, or the menu being worked on.
   // Of a screen the game has shown, only what it showed is drawn in place: the rest has no place yet, and is in the list.
   const known = layout.parts.some((part) => part.group === shownGroup && part.seen);
@@ -331,7 +339,8 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
             <div
               data-no-translate=""
               key={part.id}
-              onPointerDown={startDrag("part", part.id, { x: row?.x ?? 0, y: row?.y ?? 0 })}
+              data-oh-board-part={part.id}
+              onPointerDown={trying ? pressPart(part.id) : startDrag("part", part.id, { x: row?.x ?? 0, y: row?.y ?? 0 })}
               style={{
                 alignItems: "center",
                 ...dressStyle,
@@ -368,7 +377,7 @@ const Board = ({ mod, stage, layout, selected, shownGroup, onSelect, onMoveSprit
         {/* The mod's sprites: where they start, or running. */}
         {trying && preview ? (
           <Suspense fallback={null}>
-            <ModSprites keysFrom="self" live={false} mod={preview} onLog={(lines) => onLog(lines.at(-1) ?? "")} onMessage={(text) => onLog(`Message: ${text}`)} onParts={(_id, parts) => setMoved(parts)} onToGame={(text) => onLog(`To the mod's programs: ${text}`)} onToMods={(text) => onLog(`To the other mods: ${text}`)} map={flatMap} parts={partsForEngine} screen={{ width: layout.width, height: layout.height }} />
+            <ModSprites clickSink={clickSink} keysFrom="self" live={false} mod={preview} onLog={(lines) => onLog(lines.at(-1) ?? "")} onMessage={(text) => onLog(`Message: ${text}`)} onParts={(_id, parts) => setMoved(parts)} onToGame={(text) => onLog(`To the mod's programs: ${text}`)} onToMods={(text) => onLog(`To the other mods: ${text}`)} map={flatMap} parts={partsForEngine} screen={{ width: layout.width, height: layout.height }} />
           </Suspense>
         ) : (stage.sprites ?? []).map((sprite, index) => {
           // One on the map is shown where the flat world puts its place; another, from its anchor.

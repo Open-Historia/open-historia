@@ -439,8 +439,9 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
       input.current.mouse = { ...at, down: true };
       // A press where the player's way out of the game lies is the game's, never a sprite's.
       if (live && reservedAt(event.clientX, event.clientY)) return;
-      // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead.
-      if (!event.target?.closest?.("[data-oh-part]")) input.current.clicks.push(at);
+      // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead (on the
+      // editor's stage, through the board's stand-in for the button: StageEditor.jsx Board).
+      if (!event.target?.closest?.("[data-oh-part], [data-oh-board-part]")) input.current.clicks.push(at);
     };
     const blur = () => input.current.keysDown.clear();
     target.addEventListener("keydown", keyDown);
