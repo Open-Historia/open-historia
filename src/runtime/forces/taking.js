@@ -126,7 +126,7 @@ const rulesOf = (run) => {
   if (!kept) {
     const rules = forcesCore().rules();
     const count = atlas.regions.length;
-    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, barredOf: null, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), barred: new Uint8Array(count), rows: null, foes: null, lets: null, leave: null };
+    kept = { rules, owners: -1, regions: count, relations: null, stamp: NaN, holders: NaN, driven: null, drivenSize: -1, barredOf: null, holder: new Uint32Array(count), land: new Uint32Array(count), sovereign: new Uint32Array(count), said: new Uint8Array(count), saidTo: new Uint32Array(count), barred: new Uint8Array(count), rows: null, foes: null, lets: null, leave: null, kin: null };
     rulesKept.set(run, kept);
     if (letRulesGo) letRulesGo.register(run, rules.free, kept);
   }
@@ -174,6 +174,7 @@ const rulesOf = (run) => {
     kept.foes = new Uint8Array(owners);
     kept.lets = new Uint8Array(owners);
     kept.leave = new Map();
+    kept.kin = null;
     kept.owners = owners;
     kept.relations = relations;
     kept.stamp = stamp;
@@ -207,6 +208,26 @@ const togetherRowOf = (run, kept, owner) => {
   const names = run.ground.ownerNames();
   const { relations } = run;
   const together = kept.rules.row(0, owner, kept.owners);
+  // (By the keys the relations give, where they give them, as the hostile rows are: itself, its kin and its partners,
+  // those whose kin it is, less its enemies in the wars. parties.js togetherOf; asking every pair was 0.85 s of the world.)
+  if (typeof relations.togetherKeys === "function" && typeof relations.kinKey === "function") {
+    const { ground } = run;
+    if (!kept.kin) {
+      kept.kin = new Int32Array(kept.owners);
+      for (let other = 1; other < kept.owners; other += 1) kept.kin[other] = ground.ownerOfKey(relations.kinKey(names[other]));
+    }
+    together.fill(0);
+    for (const key of relations.togetherKeys(names[owner])) {
+      const other = ground.ownerOfKey(key);
+      if (other > 0 && other < kept.owners) together[other] = 1;
+    }
+    for (let other = 1; other < kept.owners; other += 1) if (kept.kin[other] === owner) together[other] = 1;
+    for (const key of relations.enemiesOf(names[owner])) {
+      const other = ground.ownerOfKey(key);
+      if (other > 0 && other < kept.owners && other !== owner) together[other] = 0;
+    }
+    return;
+  }
   for (let other = 1; other < kept.owners; other += 1) together[other] = relations.together(names[owner], names[other]) ? 1 : 0;
 };
 const hostileRowOf = (run, kept, owner) => {

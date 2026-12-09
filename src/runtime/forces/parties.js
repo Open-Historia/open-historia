@@ -22,6 +22,9 @@
 //                       (taking.js, the engine's core): the keys of the names
 //                       hostile(name, ·) says yes to, and whether host has
 //                       given a's troops leave (what feeds asks besides)
+//     togetherKeys(name), kinKey(name)   together's table the same way: the
+//                       keys of itself, its kin and its partners, and the key
+//                       of its kin (whose kin it is is asked of the others)
 //     mayEnter(a, host) whether a's troops may go onto host's ground: its own,
 //                       its kin's, an enemy's (that is what an invasion is), a
 //                       co-belligerent's, or one that has given it leave
@@ -250,7 +253,21 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     keys.delete("");
     return [...keys];
   };
-  return { hostile, hostileTo, hostileKeys, leaves: leave, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
+  // The keys of the names together(name, ·) says yes to as far as its own name tells them (itself, its kin, its
+  // partners in an open war), its enemies in the wars not yet taken out; and the key of its kin. Those whose kin it is
+  // are found by asking each other name's kinKey, and its enemies (enemiesOf) are taken out last: togetherOf, as a
+  // table by owner told at once.
+  const togetherKeys = (name) => {
+    const one = nameKey(name);
+    if (!one) return [];
+    const keys = new Set(partners.get(one) ?? []);
+    keys.add(one);
+    keys.add(kin(name));
+    keys.delete("");
+    return [...keys];
+  };
+  const kinKey = (name) => kin(name);
+  return { hostile, hostileTo, hostileKeys, togetherKeys, kinKey, leaves: leave, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
 };
 
 // THE RULE. What troops do on the ground is set by their mode (state.js), not by the order they are under: a
