@@ -1543,13 +1543,14 @@ impl Ground {
         }
         let [west, south, east, north] = world.region_box(region as usize);
         let mut leaves = Vec::new();
-        self.tree.leaves_in(west, south, east, north, &mut leaves);
-        for n in leaves {
+        let mut codes = Vec::new();
+        self.tree.leaves_coded_in(west, south, east, north, &mut leaves, &mut codes);
+        for (n, code) in leaves.into_iter().zip(codes) {
             let hold = self.tree.hold_in(n, region);
             if hold == 0 {
                 continue;
             }
-            out.codes.push(self.tree.code_of(n));
+            out.codes.push(code);
             out.depths.push(self.tree.depth[n as usize]);
             out.holds.push(hold);
         }
@@ -1563,14 +1564,15 @@ impl Ground {
         let mut side = Painted::default();
         let [west, south, east, north] = world.region_box(region as usize);
         let mut leaves = Vec::new();
-        self.tree.leaves_in(west, south, east, north, &mut leaves);
-        for n in leaves {
+        let mut codes = Vec::new();
+        self.tree.leaves_coded_in(west, south, east, north, &mut leaves, &mut codes);
+        for (n, code) in leaves.into_iter().zip(codes) {
             let hold = self.tree.hold_in(n, region);
             if hold == 0 {
                 continue;
             }
             let into = if self.tree.reg[n as usize] == region { &mut own } else { &mut side };
-            into.codes.push(self.tree.code_of(n));
+            into.codes.push(code);
             into.depths.push(self.tree.depth[n as usize]);
             into.holds.push(hold);
         }
@@ -2257,6 +2259,15 @@ mod tests {
             ground.tick(&mut world);
         }
         assert!(asked > 90000);
+        // (Each leaf's code worked out on the way down is code_of's.)
+        let (mut leaves, mut codes) = (Vec::new(), Vec::new());
+        ground.tree.leaves_coded_in(to_x(10.4), to_y(50.1), to_x(11.6), to_y(50.9), &mut leaves, &mut codes);
+        let mut every = Vec::new();
+        ground.tree.leaves_in(to_x(10.4), to_y(50.1), to_x(11.6), to_y(50.9), &mut every);
+        assert_eq!(leaves, every);
+        for (n, code) in leaves.iter().zip(&codes) {
+            assert_eq!(code.to_bits(), ground.tree.code_of(*n).to_bits());
+        }
         // (And a region's leaves, walked past the nodes of other regions no border runs through, are leaves_in's
         // leaves less those, in the same order.)
         for region in [0u16, 1] {

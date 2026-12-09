@@ -1572,6 +1572,53 @@ impl Tree {
         }
     }
 
+    /// The leaves leaves_in finds, each with its code (code_of), worked out on the way down: a node's place below its
+    /// root is its parent's, and its second half's is that and its own cells more (the same whole numbers code_of adds
+    /// up on the way up).
+    pub fn leaves_coded_in(&self, west: f64, south: f64, east: f64, north: f64, out: &mut Vec<i32>, codes: &mut Vec<f64>) {
+        out.clear();
+        codes.clear();
+        // (The box is one or two stretches of x in the world's one turn, the second where it reaches past an edge of
+        // it; the walk goes down the tree once, so each leaf is told once.)
+        let mut from0 = west;
+        let mut to0 = east;
+        let mut from1 = 1.0;
+        let mut to1 = 0.0;
+        if east - west >= X_MOST {
+            from0 = 0.0;
+            to0 = X_MOST;
+        } else if west < 0.0 {
+            from0 = 0.0;
+            from1 = west + X_MOST;
+            to1 = X_MOST;
+        } else if east > X_MOST {
+            to0 = east - X_MOST;
+            from1 = west;
+            to1 = X_MOST;
+            from0 = 0.0;
+        }
+        let mut stack: Vec<(i32, i32, i64)> = (0..ROOTS as i32).rev().map(|n| (n, n, 0)).collect();
+        while let Some((n, root, pos)) = stack.pop() {
+            let v = self.corners_of(n);
+            let left = min3(v[0], v[2], v[4]);
+            let right = max3(v[0], v[2], v[4]);
+            if max3(v[1], v[3], v[5]) < south || min3(v[1], v[3], v[5]) > north {
+                continue;
+            }
+            if (right < from0 || left > to0) && (from1 > to1 || right < from1 || left > to1) {
+                continue;
+            }
+            let c = self.kid[n as usize];
+            if c < 0 {
+                out.push(n);
+                codes.push(root as f64 * TOP + pos as f64);
+            } else {
+                stack.push((c + 1, root, pos + cells(self.depth[(c + 1) as usize])));
+                stack.push((c, root, pos));
+            }
+        }
+    }
+
 
     /// A fresh round of marks, one a node (what the JavaScript keeps a Set for).
     pub fn begin_seen(&mut self) {
