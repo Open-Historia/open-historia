@@ -98,7 +98,7 @@ export const PICKS = Object.freeze([
   "country", "region", "stat", "unitType", "treatyType", "relationStatus", "spyStatus",
   "projectStatus", "structureFamily", "difficulty", "group", "achievement", "warResult",
   "eventTag", "eventImportance", "puppetStatus", "puppetKind", "treatyAnswer", "peaceAnswer",
-  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date", "statementAudience",
+  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date", "statementAudience", "loanKind",
   // The events, mods and their words.
   "scriptedEvent", "modStat", "panel", "panelButton",
   // A mod's stage and interface: its sprites (and "edge", "mouse"), their

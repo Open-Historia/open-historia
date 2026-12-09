@@ -427,3 +427,20 @@ test("M5: a turn undone takes the programs' place back with it", () => {
   session.rolledBack(docsAt("1900-02-01", 2, first.world));
   assert.deepEqual(session.state().seen, { round: 2, date: "1900-02-01" });
 });
+
+// Review of 2026-12-08: the finances were read as in a game of one player in a shared game.
+test("a shared game's programs, and a stage while the newest skip is shown, read no finances", () => {
+  const books = () => ({
+    ...baseWorld(),
+    nationalTreasury: { version: 1, accountingUnit: "USD_2026_CENTS", settlement: { version: 1, receipts: [] }, accounts: [{ owner: "France", cashAsOfDate: "1900-01-01", liquidCashMinor: 125_000_000_000, source: { kind: "scenario", id: "fixture" }, monthlyCashFlows: { revenueMinor: 1, ordinaryExpenditureMinor: 1 } }] },
+  });
+  const read = (game, options) => {
+    const session = createProgramSession({ game, mods: [faith] });
+    session.begin(docsAt("1900-01-01", 1, books()), { catalog });
+    const context = session.stageContext(docsAt("1900-01-01", 1, books()), "faith", options);
+    return [context.reader.read("treasury", { country: "France" }), context.game.shared];
+  };
+  assert.deepEqual(read({ id: "alone" }), [1250, false]);
+  assert.deepEqual(read({ id: "together", shared: true }), [null, true]);
+  assert.deepEqual(read({ id: "alone" }, { financeHidden: true }), [null, false]);
+});
