@@ -832,6 +832,26 @@ export const createGround = (atlas, holders, stored = {}) => {
       return known;
     };
     const tree = s.t;
+    // (Who holds a leaf's ground of a region as a number: its hold, or for its region's holder in the records the region
+    // told apart, -1 less it. And whether the one is hostile to the other, by those numbers: each pair once, the names
+    // read only then.)
+    const whoIn = (n, region) => holdIn(tree, n, region) || -1 - region;
+    const nameOfWho = (who) => (who > 0 ? s.names[who] : baseName(-1 - who));
+    const foesByWho = new Map();
+    const foeByWho = (one, other) => {
+      let each = foesByWho.get(one);
+      if (!each) {
+        each = new Map();
+        foesByWho.set(one, each);
+      }
+      let known = each.get(other);
+      if (known === undefined) {
+        const name = nameOfWho(other);
+        known = Boolean(name) && foe(nameOfWho(one), name);
+        each.set(other, known);
+      }
+      return known;
+    };
     for (const region of [...near].sort((one, other) => one - other)) {
       if (!has(region)) continue;
       // (Its leaves as small as a speck's, and those of others its border runs through: a leaf's ground of a region is
@@ -845,17 +865,17 @@ export const createGround = (atlas, holders, stored = {}) => {
       });
       for (const n of leaves) {
         if (tried.has(n, region)) continue;
-        const side = nameIn(n, region);
-        if (!side) continue;
+        const side = whoIn(n, region);
+        if (!nameOfWho(side)) continue;
         // (Shut in by whom: one hostile to it beside it.)
         let by = "";
         for (let across = 0; across < 3 && !by; across += 1) {
-          const next = s.t.nb[n * 3 + across];
+          const next = tree.nb[n * 3 + across];
           if (next < 0) continue;
           for (const other of regionsOf(next)) {
-            const name = nameIn(next, other);
-            if (name && foe(side, name)) {
-              by = name;
+            const who = whoIn(next, other);
+            if (foeByWho(side, who)) {
+              by = nameOfWho(who);
               break;
             }
           }
