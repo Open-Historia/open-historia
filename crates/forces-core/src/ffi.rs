@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    21
+    22
 }
 
 #[unsafe(no_mangle)]
@@ -2295,6 +2295,43 @@ pub unsafe extern "C" fn fc_keep_apart(taking: *mut Taking, world: *mut WorldHan
     out.push(moved.len() as f64);
     for (at, place, region) in moved {
         out.extend_from_slice(&[at as f64, place[0], place[1], region as f64]);
+    }
+    out.len()
+}
+
+/// The run's formations kept apart (separation.js keepRunApart), as the run's store holds them (`forces`: where each
+/// stands, whose it is): `rows` their places in the run's list in the order they are kept apart, `bits` each one's (1
+/// falling back, 2 trespassing); at sea only at sea, ashore as apart.rs Kind::Ashore. Those moved are moved in the store.
+/// fc_taking_numbers is [moved, then each (its place in the run's list, lng, lat, region)]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_keep_run_apart(taking: *mut Taking, world: *mut WorldHandle, session: *mut Session, rules: *mut Rules, forces: *mut Forces, rows: *const u32, bits: *const u8, count: usize, apart_km: f64, steps: *const f64, steps_length: usize) -> usize {
+    let taking = unsafe { &mut *taking };
+    let world = &mut unsafe { &mut *world }.world;
+    let forces = unsafe { &mut *forces };
+    let rules = unsafe { &*rules };
+    let (rows, bits) = unsafe { (list(rows, count), list(bits, count)) };
+    let things: Vec<crate::apart::Thing> = rows
+        .iter()
+        .zip(bits)
+        .map(|(&row, &bits)| {
+            let at = row as usize;
+            let region = forces.region[at];
+            let kind = if region < 0 { crate::apart::Kind::Sea } else { crate::apart::Kind::Ashore { region, owner: forces.owner[at], back: bits & 1 != 0, trespass: bits & 2 != 0 } };
+            crate::apart::Thing { at: [forces.lng[at], forces.lat[at]], kind }
+        })
+        .collect();
+    let mut reads = crate::apart::Reads { world, ground: Some(&mut unsafe { &mut *session }.ground), rules: Some(rules), table: &[], measure: &taking.measure };
+    let metric = taking.metric.as_ref().map(|(kx, m, step)| (kx.as_slice(), m.as_slice(), *step));
+    let moved = crate::apart::keep_apart(&mut reads, metric, &things, apart_km, unsafe { list(steps, steps_length) });
+    let out = &mut taking.numbers;
+    out.clear();
+    out.push(moved.len() as f64);
+    for (at, place, region) in moved {
+        let row = rows[at as usize] as usize;
+        forces.lng[row] = place[0];
+        forces.lat[row] = place[1];
+        forces.region[row] = region;
+        out.extend_from_slice(&[row as f64, place[0], place[1], region as f64]);
     }
     out.len()
 }

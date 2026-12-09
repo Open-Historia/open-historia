@@ -55,10 +55,10 @@ export const SEPARATION_SHARE = 1 / 8;
 export const separationKm = (era) => SPREAD_KM[Math.max(0, Math.min(SPREAD_KM.length - 1, Math.round(Number(era) || 0)))] * SEPARATION_SHARE;
 // One that went no further than this today stood still (run.js evening).
 const STILL_KM = 2;
-// The kinds of ground a thing may be put on, as the core reads them (apart.rs things_of).
+// The kinds of ground a thing may be put on, as the core reads them (apart.rs things_of; 2, a run's formation ashore, is
+// told by the run's store: keepRunApart).
 const AT_SEA = 0;
 const ON_LAND = 1;
-const ASHORE = 2;
 const SEATED_KIND = 3;
 
 // Things in the order given kept apart in the core: `told(thing)` its [kind, region, owner, falling back, trespassing],
@@ -99,31 +99,37 @@ export const keepRunApart = (run, { fresh = null } = {}) => {
   const still = there.filter((troop) => !(troop.moved > STILL_KM));
   const went = there.filter((troop) => troop.moved > STILL_KM);
   const apartKm = separationKm(era);
-  // (Each owner by the run's number for him, and every owner's rows of the rules told: where one may stand turns on
-  // whose it is, whether it is falling back, and whether its order lets it trespass.)
-  const numbers = new Map();
-  for (const troop of live) if (!numbers.has(troop.key)) numbers.set(troop.key, run.ground.ownerOf(troop.owner));
-  const { taking, rules } = rulesFor(run, [...new Set(numbers.values())]);
-  return apartIn([...still, ...went, ...come], {
-    atlas,
-    taking,
-    ground: run.ground.core(),
-    rules,
-    apartKm,
-    steps: [apartKm],
-    told: (troop) => (troop.region < 0 ? [AT_SEA] : [ASHORE, troop.region, numbers.get(troop.key), troop.task?.kind === "back" ? 1 : 0, troop.task?.trespass ? 1 : 0]),
-    move: (troop, place, region) => {
-      troop.lng = place[0];
-      troop.lat = place[1];
-      if (region !== troop.region) {
-        if (region >= 0 && troop.region >= 0 && typeof run.entered === "function") run.entered(troop, region);
-        troop.region = region;
-        troop.route = null;
-      }
-      // (The run's store of its formations kept as they stand: store.js.)
-      run.store.place(troop);
-    },
+  // (Where each stands and whose it is are the run's store's, as the day has kept it: store.js. Every owner's rows of
+  // the rules told: where one may stand turns on whose it is, whether it is falling back, and whether its order lets it
+  // trespass.)
+  const { store } = run;
+  store.sync(run);
+  const order = [...still, ...went, ...come];
+  const rows = new Uint32Array(order.length);
+  const bits = new Uint8Array(order.length);
+  order.forEach((troop, at) => {
+    rows[at] = troop.at;
+    bits[at] = (troop.task?.kind === "back" ? 1 : 0) | (troop.task?.trespass ? 2 : 0);
   });
+  const state = store.view();
+  const owners = new Set();
+  for (const troop of live) owners.add(state.owner[troop.at]);
+  const { taking, rules } = rulesFor(run, [...owners]);
+  // (Those moved are moved in the store by the core, and here.)
+  const out = taking.keepRunApart(worldOf(atlas), run.ground.core(), rules, store.forces, rows, bits, apartKm, [apartKm]);
+  const { troops } = run;
+  for (let k = 1; k < out.length; k += 4) {
+    const troop = troops[out[k]];
+    const region = out[k + 3];
+    troop.lng = out[k + 1];
+    troop.lat = out[k + 2];
+    if (region !== troop.region) {
+      if (region >= 0 && troop.region >= 0 && typeof run.entered === "function") run.entered(troop, region);
+      troop.region = region;
+      troop.route = null;
+    }
+  }
+  return out[0];
 };
 
 // A world's forces kept apart (keepApart), as a game first has them: its bases raised, the old engine's troops

@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 21;
+export const FORCES_CORE_VERSION = 22;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -786,6 +786,20 @@ const coreOf = (x) => {
           const tableAt = at + things.length * 8 + steps.length * 8;
           if (table) u32(tableAt, tableLength).set(table);
           return out(x.fc_keep_apart(handle, world.handle, ground ? ground.handle : 0, rules ? rules.handle : 0, tableAt, tableLength, at, things.length, apartKm, at + things.length * 8, steps.length));
+        },
+        // The run's formations kept apart (separation.js keepRunApart) as the run's store holds them (`forces`): `rows`
+        // their places in the run's list in the order they are kept apart, `bits` each one's (1 falling back, 2
+        // trespassing); those moved are moved in the store. [moved, then each (its place in the list, lng, lat, region)].
+        keepRunApart: (world, ground, rules, forces, rows, bits, apartKm, steps) => {
+          const count = rows.length;
+          const at = roomFor(count * 4 + count + steps.length * 8 + 16);
+          const stepsAt = at;
+          const rowsAt = at + steps.length * 8;
+          const bitsAt = rowsAt + count * 4;
+          f64(stepsAt, steps.length).set(steps);
+          u32(rowsAt, count).set(rows);
+          u8(bitsAt, count).set(bits);
+          return out(x.fc_keep_run_apart(handle, world.handle, ground.handle, rules.handle, forces.handle, rowsAt, bitsAt, count, apartKm, stepsAt, steps.length));
         },
         // Where each move ends, held apart (apart.rs stand_apart; tasks.js standApart): `endings` [end lng, lat, kept (1
         // or 0), kept lng, lat, owner, falling back, trespassing] each; `others` [lng, lat, passed over] each, found near
