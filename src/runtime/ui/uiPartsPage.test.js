@@ -143,6 +143,42 @@ test("on the page: the way out is never hidden, pressed or intercepted, and a mo
   holder.remove();
 });
 
+// Review of 2026-12-08: the scripts' click capture was added before the guard,
+// ran first and took a click on a scripted button a mod had moved over the
+// game menu button. (The test above stopped the capture before adding the guard.)
+test("a scripted button moved over the way out never takes its click, whichever listener was added first", () => {
+  for (const order of ["watch first", "guard first"]) {
+    const holder = make(`
+      <button data-oh-part="hud.gameMenu" id="menu">menu</button>
+      <button data-oh-part="hud.date" id="date">date</button>`);
+    const menu = holder.querySelector("#menu");
+    const date = holder.querySelector("#date");
+    let menuClicks = 0;
+    let dateClicks = 0;
+    menu.addEventListener("click", () => { menuClicks += 1; });
+    date.addEventListener("click", () => { dateClicks += 1; });
+    // The date button, given a script and moved on top of the game menu button.
+    applyParts([{ part: "hud.date", x: -400, y: 0 }]);
+    const heard = [];
+    const stops = [];
+    const watch = () => stops.push(watchPartClicks(["hud.date"], (id) => heard.push(id)));
+    const guard = () => stops.push(guardReservedParts());
+    if (order === "watch first") { watch(); guard(); } else { guard(); watch(); }
+    document.elementsFromPoint = (x) => (x < 100 ? [date, menu, document.body] : [date, document.body]);
+    date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    assert.deepEqual(heard, [], `${order}: the mod's script did not hear it`);
+    assert.equal(menuClicks, 1, `${order}: the game menu button got it`);
+    // Away from the way out, the script hears its button as before.
+    date.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 300, clientY: 20 }));
+    assert.deepEqual(heard, ["hud.date"], order);
+    assert.equal(dateClicks, 0, `${order}: the script took it in place of the button`);
+    for (const stop of stops) stop();
+    delete document.elementsFromPoint;
+    applyParts([]);
+    holder.remove();
+  }
+});
+
 test("a click handed on is the pointer's own: pressed, let go and clicked, at the point", () => {
   const holder = make('<svg><path id="shape"></path></svg>');
   const shape = holder.querySelector("#shape");

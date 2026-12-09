@@ -1125,13 +1125,16 @@ export const applyParts = (parts = []) => {
 };
 
 // Clicks on the parts in `ids` go to `onClick(id, { x, y })` instead of the button; never a click
-// on one of the player's way out, nor one inside it. Returns the function that stops it.
+// on one of the player's way out, nor one inside it, nor one at a point where one of them lies
+// (a part a mod moved over it: guardReservedParts hands that click to the way out). Returns the
+// function that stops it.
 export const watchPartClicks = (ids, onClick) => {
   if (typeof document === "undefined") return () => {};
   const watched = new Set((Array.isArray(ids) ? ids : []).filter((id) => modMayChange(id)));
   if (!watched.size) return () => {};
   const listener = (event) => {
     if (pressing || event.target?.closest?.(RESERVED_SELECTOR)) return;
+    if (reservedAt(event.clientX, event.clientY)) return;
     const element = event.target?.closest?.(`[${ATTRIBUTE}]`);
     const id = element?.getAttribute(ATTRIBUTE);
     if (!id || !watched.has(id)) return;
@@ -1158,9 +1161,12 @@ export const reservedAt = (x, y) => {
   return document.elementsFromPoint(x, y).find((element) => element.closest?.(RESERVED_SELECTOR)) ?? null;
 };
 // The player's way out is never covered by a mod: a press on a mod's sprite, or on a part a mod
-// moved, where one of those parts lies under it goes to that part instead. Returns the function that stops it.
+// moved, where one of those parts lies under it goes to that part instead. It listens on the
+// window, in the capture phase, so it hears a press before any listener of the document (a
+// mod's scripted buttons' among them, whatever order they were added in) can take it.
+// Returns the function that stops it.
 export const guardReservedParts = () => {
-  if (typeof document === "undefined") return () => {};
+  if (typeof document === "undefined" || typeof window === "undefined") return () => {};
   const guard = (event) => {
     if (handedOn(event)) return;
     const target = event.target;
@@ -1172,9 +1178,9 @@ export const guardReservedParts = () => {
     if (event.type === "click") pressAt(under, event.clientX, event.clientY);
   };
   const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
-  for (const type of types) document.addEventListener(type, guard, true);
+  for (const type of types) window.addEventListener(type, guard, true);
   return () => {
-    for (const type of types) document.removeEventListener(type, guard, true);
+    for (const type of types) window.removeEventListener(type, guard, true);
   };
 };
 
