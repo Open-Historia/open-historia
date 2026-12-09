@@ -899,7 +899,7 @@ const closeRings = (run) => {
     const known = run.capitalRegionOf(room.holder);
     const town = known >= 0 ? run.townsIn(known).find((entry) => entry.capital) ?? null : null;
     const seated = known >= 0 && relations.together(holders.holder(known), room.holder) && (!town || relations.together(ground.holderAt(town.lng, town.lat, known), room.holder));
-    if (seated && (town ? inRoom.has(ground.leafAt(town.lng, town.lat)) : room.leaves.some((n) => ground.tree().reg[n] === known))) continue;
+    if (seated && (town ? inRoom.has(ground.leafAt(town.lng, town.lat)) : room.leaves.some((n) => ground.leafRegion(n) === known))) continue;
     if (!seated) {
       const ours = (name) => Boolean(name) && relations.together(name, room.holder);
       let all = 0;
@@ -907,7 +907,7 @@ const closeRings = (run) => {
       if (room.km2 >= 0.5 * all) continue;
     }
     // Its own land given back needs nobody to march for it; anything else needs one of his conquering near it.
-    const homecoming = room.leaves.every((n) => relations.together(room.to, holders.sovereign(ground.tree().reg[n])));
+    const homecoming = room.leaves.every((n) => relations.together(room.to, holders.sovereign(ground.leafRegion(n))));
     const reach = LINK_KM[era] + TAKE_KM[era];
     const [west, south, east, north] = room.box;
     const near = (troop) => {
@@ -1566,16 +1566,22 @@ const narrowReader = (run) => {
     return found;
   };
   // Whether a place lies within ground a look found: a point of its net within NARROW_WITHIN_STEPS steps of it is.
-  const within = (found) => (lng, lat) => {
-    const { grid } = found;
-    const col = Math.floor(lng / grid.stepX);
-    const row = Math.floor(lat / grid.stepY);
-    for (let dc = -NARROW_WITHIN_STEPS; dc <= NARROW_WITHIN_STEPS + 1; dc += 1) {
-      for (let dr = -NARROW_WITHIN_STEPS; dr <= NARROW_WITHIN_STEPS + 1; dr += 1) {
-        if (grid.of.get(pointKey(grid, col + dc, row + dr)) === found.index) return true;
+  // (As data too, `net`, for the ground's fill to read in the engine's core: the points of the net it found, ground.js
+  // fill.)
+  const within = (found) => {
+    const inside = (lng, lat) => {
+      const { grid } = found;
+      const col = Math.floor(lng / grid.stepX);
+      const row = Math.floor(lat / grid.stepY);
+      for (let dc = -NARROW_WITHIN_STEPS; dc <= NARROW_WITHIN_STEPS + 1; dc += 1) {
+        for (let dr = -NARROW_WITHIN_STEPS; dr <= NARROW_WITHIN_STEPS + 1; dr += 1) {
+          if (grid.of.get(pointKey(grid, col + dc, row + dr)) === found.index) return true;
+        }
       }
-    }
-    return false;
+      return false;
+    };
+    inside.net = { lng0: 0, lat0: 0, stepX: found.grid.stepX, stepY: found.grid.stepY, rounded: false, from: -NARROW_WITHIN_STEPS, to: NARROW_WITHIN_STEPS + 1, points: found.cells.flatMap((cell) => (found.grid.of.get(cell.key) === found.index ? [cell.col, cell.row] : [])) };
+    return inside;
   };
   // Whoever ground shut in falls to (the enemy most of what lies round it is), by the rule pockets fall by: nobody
   // of its side stands on it; it is the taker's own land given back, which needs nobody to march for it, or what
@@ -1762,6 +1768,7 @@ const narrowReader = (run) => {
       for (let dc = -1; dc <= 1; dc += 1) for (let dr = -1; dr <= 1; dr += 1) if (seen.get(keyOf(col + dc, row + dr))) return true;
       return false;
     };
+    inside.net = { lng0: lng, lat0: lat, stepX, stepY, rounded: true, from: -1, to: 1, points: cells.flatMap((cell) => [cell.col, cell.row]) };
     const regions = [...new Set(cells.map((cell) => cell.region))];
     const to = fallsAs(side, round, regions, [lng, lat], Math.sqrt(cells.length) * step, inside, owner);
     if (!to) return;

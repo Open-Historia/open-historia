@@ -29,6 +29,17 @@ const withArms = (input, era) => {
 };
 export const armsOfEra = (era, year = null) => carriedOverSet(era, year);
 
+// What a ring closed round, as a box of the map ([west, south, east, north] in degrees) given as two triangles: a fill's
+// `within`, as the ground is told it (data, ground.js fill), and the same as a test of a place.
+export const withinBox = (west, south, east, north) => {
+  const tris = [
+    [west, south, east, south, east, north],
+    [west, south, east, north, west, north],
+  ];
+  const inside = (lng, lat) => lng >= west && lng <= east && lat >= south && lat <= north;
+  inside.tris = tris;
+  return inside;
+};
 export const war = (sideA, sideB, extra = {}) => ({ id: `war-${[sideA, sideB].flat().join("-")}`, status: "active", sideA: [sideA].flat(), sideB: [sideB].flat(), ...extra });
 
 export const worldOf = ({ layout, legend, map: given = null, step = 0.5, west = 20, north = 52, gap = 0, wars = [], era = 2, seed = "test", cities = [], control = {}, sovereign = {}, groups = {}, groupOwners = {}, access = null, fortifications = [], terrainAreas = [], stock = 10, ...extra } = {}) => {

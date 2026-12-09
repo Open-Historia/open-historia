@@ -261,6 +261,78 @@ const coreOf = (x) => {
         }
         return out;
       },
+      handOver: (region, from, code) => x.fc_hand_over(session, region, from, code) === 1,
+      // (`keep`: a 1 or 0 by owner, or null for nothing kept.)
+      drop: (region, keep) => {
+        if (!keep) return x.fc_drop(session, region, 0, 0);
+        const at = roomFor(keep.length);
+        u8(at, keep.length).set(keep);
+        return x.fc_drop(session, region, at, keep.length);
+      },
+      pin: (region, code) => x.fc_pin(session, region, code),
+      settle: (region) => x.fc_settle(session, region),
+      regionsRound: (leaves) => {
+        const at = roomFor(leaves.length * 4);
+        i32(at, leaves.length).set(leaves);
+        const count = x.fc_regions_round(session, at, leaves.length);
+        return Array.from(i32(x.fc_out(session), count));
+      },
+      // A room's leaves given: `may` a 1 or 0 by region, `fromSide` by owner. [[region, [code, depth, ...]], ...].
+      fillRoom: (code, leaves, may, fromSide) => {
+        const at = roomFor(leaves.length * 4 + may.length + fromSide.length);
+        i32(at, leaves.length).set(leaves);
+        u8(at + leaves.length * 4, may.length).set(may);
+        u8(at + leaves.length * 4 + may.length, fromSide.length).set(fromSide);
+        const length = x.fc_fill_room(session, code, at, leaves.length, at + leaves.length * 4, may.length, at + leaves.length * 4 + may.length, fromSide.length);
+        const raw = f64(x.fc_numbers(session), length);
+        const out = [];
+        let k = 0;
+        while (k < length) {
+          const count = raw[k + 1];
+          out.push([raw[k], Array.from(raw.subarray(k + 2, k + 2 + count * 2))]);
+          k += 2 + count * 2;
+        }
+        return out;
+      },
+      // Ground a ring closed round falls: `places` the region's [lng, lat, ...], `taken` the places it took, `from`
+      // owners, `starts` [lng, lat, ...], `within` numbers as ffi.rs within_of reads them. [code, depth, ...].
+      fill: (owner, region, places, areaKm2, kx, ky, taken, from, starts, within) => {
+        const sizes = [places.length * 8, taken.length * 4, from.length * 4, starts.length * 8, within.length * 8];
+        const room = sizes.map((size) => Math.ceil(size / 8) * 8);
+        const at = roomFor(room.reduce((sum, size) => sum + size, 0));
+        let k = at;
+        const where = room.map((size) => {
+          const here = k;
+          k += size;
+          return here;
+        });
+        f64(where[0], places.length).set(places);
+        i32(where[1], taken.length).set(taken);
+        u32(where[2], from.length).set(from);
+        f64(where[3], starts.length).set(starts);
+        f64(where[4], within.length).set(within);
+        const length = x.fc_fill(session, owner, region, where[0], places.length, areaKm2, kx, ky, where[1], taken.length, where[2], from.length, where[3], starts.length, where[4], within.length);
+        return Array.from(f64(x.fc_numbers(session), length));
+      },
+      // The small ground a place lies in, shut in by an owner's ground: `takes` a 1 or 0 by owner. null, or { took,
+      // speck: [[leaf, region, who, lng, lat x 3], ...] }.
+      shutAt: (owner, region, lng, lat, takes) => {
+        const at = roomFor(takes.length);
+        u8(at, takes.length).set(takes);
+        const length = x.fc_shut_at(session, owner, region, lng, lat, at, takes.length);
+        if (length === 0) return null;
+        const raw = f64(x.fc_numbers(session), length);
+        const speck = [];
+        for (let k = 1; k < length; k += 9) speck.push(Array.from(raw.subarray(k, k + 9)));
+        return { took: raw[0] === 1, speck };
+      },
+      namesCount: () => x.fc_names_count(session),
+      // A region's kept leaves read into the tree: `cells` [code, depth, hold, ...].
+      readRow: (region, cells) => {
+        const at = roomFor(cells.length * 8);
+        f64(at, cells.length).set(cells);
+        x.fc_read_row(session, region, at, cells.length / 3);
+      },
       // A region's painted leaves as a world keeps them: [own, side], each { codes, depths, holds } in the tree's order.
       rows: (region) => {
         const length = x.fc_rows(session, region);

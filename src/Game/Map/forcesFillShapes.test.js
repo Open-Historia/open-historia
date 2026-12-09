@@ -5,7 +5,7 @@ import polygonClipping from "polygon-clipping";
 import { samplesOf } from "../../runtime/forces/atlas.js";
 import { createGround } from "../../runtime/forces/ground.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
-import { worldOf } from "../../runtime/forces/testKit.js";
+import { withinBox, worldOf } from "../../runtime/forces/testKit.js";
 import { drawPockets } from "./forcesFillShapes.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
 import { drawRegion } from "./forcesGroundTree.js";
@@ -151,7 +151,7 @@ test("a pocket's leaves the region's border runs through close in cut by that bo
   const [border] = kit.place(0, 1, -0.5, 0);
   const [east, north] = kit.place(0, 1, -0.3, 0.2);
   const [, south] = kit.place(0, 1, -0.3, -0.2);
-  const made = ground.fill("Aland", region, [], ["Borduria"], { starts: [kit.place(0, 1, -0.4, 0)], within: (lng, lat) => lng < east && lat > south && lat < north });
+  const made = ground.fill("Aland", region, [], ["Borduria"], { starts: [kit.place(0, 1, -0.4, 0)], within: withinBox(east - 10, south, east, north) });
   assert.ok(made && made.cells.length > 0);
   const result = { forces: normalizeForces({ filled: [{ at: "d1", from: "Borduria", to: "Aland", regions: [id], whole: [] }] }), fillsMade: [{ pocket: 0, region: id, cells: made.cells }] };
   drawPockets(polygonClipping, { result, atlas: kit.atlas });

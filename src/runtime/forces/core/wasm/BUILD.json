@@ -3,8 +3,8 @@
   "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
   "files": {
     "forces_core.wasm": {
-      "bytes": 387381,
-      "sha256": "f4750dbfff09e680e6376489915dbb84b8549ace345cd15a26f8a43268b717f8"
+      "bytes": 439620,
+      "sha256": "2eded59750a2fdd390ac1530e312784f89c42d5f308f75f7ae5417fcf8be1c8d"
     }
   }
 }

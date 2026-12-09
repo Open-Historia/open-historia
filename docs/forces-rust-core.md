@@ -268,13 +268,44 @@ When `ground.js` has no logic of its own left, it is deleted (rule 3 above).
 
 ## Stage 2: progress
 
-A running record, so that a successor can take over.
+A running record, so that a successor can take over. Commits on `rust-core`, newest last.
 
-- **2026-12-08: the kernel brought up to alpha 9d84e09b9** (`fix-all` merged into `rust-core`). The twins follow every change alpha made to the ground since `c369c7a50`:
+### Done
+
+- **The kernel brought up to alpha 9d84e09b9** (`fix-all` merged into `rust-core`; commit `c5e23f577`). The twins follow every change alpha made to the ground since `c369c7a50`:
   - `globe.rs`: `kmBetween` sums its sines by `sineNear`, the latitudes' cosines by `cosineOfLatitude` and short arcs by the arcsine series; `localKm` and `offsetBy` take `cosineOfLatitude`.
   - `project.rs`: `km_per_unit_on`, the map's own measure (bands are sized by it, not by the globe).
   - `places.rs`: each shape's area (`area_km2`, as `atlas.js` measures it) and `in_region`.
   - `bintree.rs`: each edge's sides (`left_a`, `left_b`, `inner`); a region's shares counted in the tree's own units (`parts_of`, `part_in`, `count_regions`, `measure_parts`: Green's theorem over the outline clipped by the leaf, rounded once to whole cells); the stamps (`stamp_of`); `region_box` round its largest shape across the 180th meridian; `leaves_in` in one walk.
   - `ground.rs`: a band is a way and a breadth only (no shape of corners), sized by the map's measure; specks run over region borders, kept as (leaf, region) pairs in typed marks (`PairMarks`).
-  - The door is version 2: `fc_claim` takes no corners. A recording keeps a 0 where the corners' count was.
   - Re-recorded and equal, wasm and native: the Mexico save, 30 days (23,248 claims), and the default map's world at war, 6 days (15,298 claims); the made-up run (900 claims, 23 evenings).
+- **The ground's tree lives in the core** (`b038ae226`). `createGround` (ground.js) is now the door: it makes the core's map once an atlas (`worldOf`, `packWorld`), a core ground per ground, and turns names into owners' numbers (`ownerOf`: each name as `nameKey` compares it; `s.owners` keeps each number's name as first met; `s.names` keeps each hold's name as first written, so the strings written are the JavaScript's). Who holds each region in the records is pushed to the core when `holders.version()` changes (new in `parties.js`; holders without a version are read before every call). Tests by names cross as **tables by owner** (`tableOf`, kept per test function and lengthened when owners are added): `relations.hostileTo(owner)` (new) gives one test an owner while the incursions stand, so a day's claims make a table once an owner.
+  - In the core: `claim` (with the quiet-ground test that skips a band with nothing to take, exactly as `paintBand`), the evening's joining (`tick`), the quiet squares (`quiet.rs`: `noneHeld`, `quietLook`, `quietStats`), `holderAt`/`leafAt` (`hold_at`, `leaf_near`), `reaches`, `shutToday` (hostility as an owners × owners table), and the ground as bytes (`Ground::write`/`read`, `fc_ground_write`/`fc_ground_read`): checkpoints carry `core` bytes; a copy of a war is made on `snapshot()`'s bytes (`treeOnly`).
+  - The wasm ships committed in `src/runtime/forces/core/wasm/` with `BUILD.json` (bytes, sha256, rustc), as the flag creator's does; `node scripts/forces-core/build.mjs` writes both. `forcesCoreReady.js` loads it: `readyForcesCore()` fetches it in a page or worker (`new URL("./wasm/forces_core.wasm", import.meta.url)`, which Vite emits) and reads it synchronously in node (`process.getBuiltinModule`); `forcesCore()` returns it, loading in node on first use. Awaited at every entry: `answerTurn` (page workers and node `worker_threads`, so the turn's worker and the theatre pool), `runTurnForces` (a turn fought on the page's thread), `treeWorldForces` (old saves converted on the page). The arena and tests are node, loaded on first use. `server/` is untouched (no forces there).
+- **The evening's days and the ground as a world keeps it** (`e96cf3e1d`): `evening_of` (the leaves whose holder changed since the morning; each region's painted ground as the evening before left it is kept by the core and in its bytes), `evening_begin`, `rows_of` (writeTree's leaf walk). The door puts the names back and keeps `days` (history only grows; checkpoints point at it).
+- **Rings all but closed** (`0d89365de`): `roomsClosed` in `rooms.rs`; together, hostile and lets as three owners × owners tables, made once an evening.
+- **Pockets, specks, and region-wide changes** (this commit): `fill` (with `Within`: what was closed round crosses as data, the points of the net taking.js found it at, `inside.net`, or the triangles of a speck, `inside.tris`; the region's places, area and measure handed over), `shutAt`, `has`, `handOver`, `drop` (keep as a table), `pin`, `settle`, `fillRoom` (may as a table by region, asked only of the regions round the room: `regions_round`), `readTree` (`read_row`). `planner.js trialOf` lets a copy's ground go at once (`ground.release()`); others are let go by a `FinalizationRegistry`.
+
+Every step: per-day state hashes of `eq.mjs` equal fix-all's pure JavaScript on Mexico (30 days, result `4ca214040488`) and the world at war (6 days, result `c0d61944a0b4`), and the forces suites pass.
+
+### What is left in ground.js (JavaScript)
+
+- **Door work, by design:** names ↔ owners, tables by owner, `noteLaid`/`noteWay`/`laidSince`/`waysOf` (bookkeeping by name), `touch`/`versionOf`/`changed`/`touchedEver` (versions of what JavaScript caches by region), `sharesOf`/`shareOf`/`presentIn` (the core's `held` and `regionCells` turned into shares by name), `namesOf`/`openPlaces`/`nearestHeld` (the core's `holderAt` at each of a region's places), `spotsOf`, `writeGroundDays`, the `days` history and `fallen` (the cells of today's pockets, for the map).
+- **`convertRecords`** (old saves from before the tree, once at load): still JavaScript, reading the core's tree through `core/coreTree.js` and asking `oldGround.js` of each leaf. To move it, the old records' geometry (bands, outlines, fills' lines) must be handed to the core as data.
+- **`core/coreTree.js`**: the core's tree as JavaScript reads it (typed-array views of the core's arrays). Left for `convertRecords`, `ground.tree()` (tests) and `leafRegion`.
+- `tree/bintree.js`, `tree/painted.js` and `tree/saved.js` stay: the map and the reports read kept ground with them, in the page.
+
+### Not started: the taking.js loops
+
+`claimGround`, `settleGround` and `closeNarrow` as single calls per day. They read the formations (positions, modes, strength, brush), relations, holders, towns and the run's day; `closeNarrow` keeps its own nets (`narrowReader`). They are entangled with stage 3's state (formations as arrays): the natural order is to move them with stage 3, the formation state handed to the core as a struct of arrays, relations as tables per day. The ground calls they make are all in the core now; what remains is the JavaScript loop round them.
+
+### How to check a step
+
+```bash
+node scripts/forces-core/build.mjs                       # wasm (shipped) and fc-replay
+node --test "src/runtime/forces/**/*.test.js" src/Game/AI/forces*.test.js src/Game/Map/forces*.test.js
+node --max-old-space-size=8000 <scratchpad>/speed/eq.mjs <repo> mexico 30   # per-day hashes against a fix-all copy
+node --max-old-space-size=8000 <scratchpad>/speed/eq.mjs <repo> world 6
+```
+
+Keep a frozen copy of the reference (`git archive fix-all src server package.json`) and run eq.mjs on it once for the reference hashes.

@@ -18,7 +18,7 @@
 use crate::bintree::{FRONT_DEPTH, MIXED, ROOTS, SEA, Tree, World};
 use crate::quiet::Quiet;
 use crate::globe::{Measure, home_lng};
-use crate::num::{max, max3, min, min3, sqrt};
+use crate::num::{floor, max, max3, min, min3, round, sqrt};
 use crate::project::{X_TURN, km_per_unit_on, to_lat, to_lng, to_x, to_y};
 use std::collections::{HashMap, HashSet};
 
@@ -1016,7 +1016,7 @@ impl Ground {
         if bytes.len() < 8 || r.u32() != WRITTEN_MARK {
             return Err("not a ground the core wrote".into());
         }
-        let mut t = world.base_tree();
+        let mut t = Tree::empty(world.count);
         let size = r.u32() as usize;
         t.size = size;
         t.kid = r.i32s();
@@ -1427,5 +1427,531 @@ impl Ground {
             }
         }
         out
+    }
+}
+
+// ---- a region's painted ground handed on, let go, pinned and settled; rooms given ----------------------------------
+
+impl Ground {
+    /// Every leaf of a region whose ground of it is painted, its own and those across its border, in that order
+    /// (ground.js eachPainted).
+    pub fn each_painted(&mut self, world: &mut World, region: u16) -> Vec<i32> {
+        let mut out = Vec::new();
+        if !self.tree.held[region as usize].is_empty() {
+            let [west, south, east, north] = world.region_box(region as usize);
+            let mut leaves = Vec::new();
+            self.tree.leaves_in(west, south, east, north, &mut leaves);
+            for n in leaves {
+                if self.tree.reg[n as usize] == region && self.tree.hold[n as usize] != 0 {
+                    out.push(n);
+                }
+            }
+        }
+        let mut sides = Vec::new();
+        self.sides_of(world, region, &mut sides);
+        out.extend_from_slice(&sides);
+        out
+    }
+
+    /// One owner's ground of a region handed to a hold (ground.js handOver): whether any changed.
+    pub fn hand_over(&mut self, world: &mut World, region: u16, from: u32, code: u16) -> bool {
+        let hold = self.hold_for(region, code);
+        let handed: Vec<i32> = self.each_painted(world, region).into_iter().filter(|n| self.owner_in(*n, region) == from).collect();
+        let mut any = false;
+        for n in handed {
+            any = self.give(world, n, region, hold) || any;
+        }
+        any
+    }
+
+    /// Of a region's painted ground, what `keep` (a 1 or 0 by owner; none: nothing) does not keep is its holder's in
+    /// the records again (ground.js drop).
+    pub fn drop_region(&mut self, world: &mut World, region: u16, keep: Option<&[u8]>) {
+        let dropped: Vec<i32> = self
+            .each_painted(world, region)
+            .into_iter()
+            .filter(|n| match keep {
+                Some(keep) => keep.get(self.owner_in(*n, region) as usize).copied().unwrap_or(0) == 0,
+                None => true,
+            })
+            .collect();
+        for n in dropped {
+            self.give(world, n, region, 0);
+        }
+    }
+
+    /// A region's ground its holder in the records holds by being so painted as that holder's, `code` (ground.js pin).
+    pub fn pin(&mut self, world: &mut World, region: u16, code: u16) {
+        self.ready(world, region as i32);
+        let [west, south, east, north] = world.region_box(region as usize);
+        let mut leaves = Vec::new();
+        self.tree.leaves_in(west, south, east, north, &mut leaves);
+        let mut base = Vec::new();
+        for n in leaves {
+            if self.reaches_into(world, n, region) && self.tree.hold_in(n, region) == 0 {
+                base.push(n);
+            }
+        }
+        for n in base {
+            self.give(world, n, region, code);
+        }
+    }
+
+    /// A region settled (ground.js settle): ground of its holder in the records is its own again (0).
+    pub fn settle(&mut self, world: &mut World, region: u16) {
+        let base = self.base_of(region);
+        let mine: Vec<i32> = self.each_painted(world, region).into_iter().filter(|n| self.owner_in(*n, region) == base).collect();
+        for n in mine {
+            self.give(world, n, region, 0);
+        }
+    }
+
+    /// The regions the nodes of a room reach, and those of the leaves beside them a border runs through: what a room
+    /// given may be asked of (`may`), each once, in the order met.
+    pub fn regions_round(&mut self, world: &mut World, leaves: &[i32]) -> Vec<u16> {
+        let mut out: Vec<u16> = Vec::new();
+        let mut regions = Vec::new();
+        let mut under = Vec::new();
+        for &first in leaves {
+            self.regions_of(world, first, &mut regions);
+            for region in &regions {
+                if !out.contains(region) {
+                    out.push(*region);
+                }
+            }
+            under.clear();
+            self.leaves_below(first, &mut under);
+            for &n in &under {
+                self.regions_of(world, n, &mut regions);
+                for region in &regions {
+                    if !out.contains(region) {
+                        out.push(*region);
+                    }
+                }
+                for edge in 0..3 {
+                    let next = self.tree.nb[n as usize * 3 + edge];
+                    if next < 0 {
+                        continue;
+                    }
+                    self.regions_of(world, next, &mut regions);
+                    for region in &regions {
+                        if !out.contains(region) {
+                            out.push(*region);
+                        }
+                    }
+                }
+            }
+            for edge in 0..3 {
+                let next = self.tree.nb[first as usize * 3 + edge];
+                if next < 0 {
+                    continue;
+                }
+                self.regions_of(world, next, &mut regions);
+                for region in &regions {
+                    if !out.contains(region) {
+                        out.push(*region);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn leaves_below(&self, n: i32, out: &mut Vec<i32>) {
+        let kid = self.tree.kid[n as usize];
+        if kid >= 0 {
+            self.leaves_below(kid, out);
+            self.leaves_below(kid + 1, out);
+        } else {
+            out.push(n);
+        }
+    }
+
+    /// A room's leaves given to the one who closed it, `code` (ground.js fillRoom), in the regions `may` (a 1 or 0 by
+    /// region) lets him take: of a leaf a border runs through, its ground across it that was the room's holder's side's
+    /// (`from_side`, a 1 or 0 by owner); and of the leaves beside them a border runs through, the same. Of each region
+    /// given ground, in the order first given, the leaves given: [(region, [(code, depth), ...])].
+    pub fn fill_room(&mut self, world: &mut World, code: u16, leaves: &[i32], may: &[u8], from_side: &[u8]) -> Vec<(u16, Vec<(f64, u8)>)> {
+        let may_of = |region: u16| may.get(region as usize).copied().unwrap_or(0) != 0;
+        let side_of = |owner: u32| from_side.get(owner as usize).copied().unwrap_or(0) != 0;
+        let mut cells: Vec<(u16, Vec<(f64, u8)>)> = Vec::new();
+        let mut regions = Vec::new();
+        let mut reached: Vec<u16> = Vec::new();
+        for &n in leaves {
+            self.regions_of(world, n, &mut regions);
+            for region in &regions {
+                if may_of(*region) && !reached.contains(region) {
+                    reached.push(*region);
+                }
+            }
+        }
+        reached.sort_unstable();
+        for region in reached {
+            self.ready(world, region as i32);
+        }
+        let give_to = |ground: &mut Ground, world: &mut World, n: i32, region: u16, cells: &mut Vec<(u16, Vec<(f64, u8)>)>| {
+            let hold = ground.hold_for(region, code);
+            if !ground.give(world, n, region, hold) {
+                return;
+            }
+            let at = match cells.iter().position(|entry| entry.0 == region) {
+                Some(at) => at,
+                None => {
+                    cells.push((region, Vec::new()));
+                    cells.len() - 1
+                }
+            };
+            cells[at].1.push((ground.tree.code_of(n), ground.tree.depth[n as usize]));
+        };
+        let mut under = Vec::new();
+        for &first in leaves {
+            under.clear();
+            self.leaves_below(first, &mut under);
+            for &n in &under {
+                self.regions_of(world, n, &mut regions);
+                for at in 0..regions.len() {
+                    let region = regions[at];
+                    if !may_of(region) || (region != self.tree.reg[n as usize] && !side_of(self.owner_in(n, region))) {
+                        continue;
+                    }
+                    give_to(self, world, n, region, &mut cells);
+                }
+            }
+        }
+        let in_room: HashSet<i32> = leaves.iter().copied().collect();
+        for &n in leaves {
+            for edge in 0..3 {
+                let next = self.tree.nb[n as usize * 3 + edge];
+                if next < 0 || in_room.contains(&next) || self.tree.flag[next as usize] & MIXED == 0 || self.tree.uncut(next) {
+                    continue;
+                }
+                self.regions_of(world, next, &mut regions);
+                for at in 0..regions.len() {
+                    let region = regions[at];
+                    if region == self.tree.reg[next as usize] || !cells.iter().any(|entry| entry.0 == region) || !side_of(self.owner_in(next, region)) {
+                        continue;
+                    }
+                    give_to(self, world, next, region, &mut cells);
+                }
+            }
+        }
+        cells
+    }
+}
+
+// ---- pockets: ground a ring closed round falls -------------------------------------------------------------------------
+
+/// What was closed round, as data (taking.js hands it over): points of a net, or triangles.
+pub enum Within {
+    /// A place is within where a point of the net no more than `from`..=`to` steps from its own (each way) is one
+    /// of `points`: its own point `floor` (or, `rounded`, the nearest) of its steps from the net's origin.
+    Net { lng0: f64, lat0: f64, step_x: f64, step_y: f64, rounded: bool, from: i64, to: i64, points: HashSet<(i64, i64)> },
+    /// A place is within where it lies in one of these triangles, [lng, lat] x 3 each (ground.js shutAt inside).
+    Tris(Vec<[f64; 6]>),
+}
+
+impl Within {
+    pub fn holds(&self, lng: f64, lat: f64) -> bool {
+        match self {
+            Within::Net { lng0, lat0, step_x, step_y, rounded, from, to, points } => {
+                let x = (lng - lng0) / step_x;
+                let y = (lat - lat0) / step_y;
+                let (col, row) = if *rounded { (round(x) as i64, round(y) as i64) } else { (floor(x) as i64, floor(y) as i64) };
+                for dc in *from..=*to {
+                    for dr in *from..=*to {
+                        if points.contains(&(col + dc, row + dr)) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Within::Tris(tris) => {
+                let x = home_lng(lng);
+                tris.iter().any(|tri| {
+                    let mut sign = 0.0;
+                    for at in [0usize, 2, 4] {
+                        let (ax, ay, bx, by) = (tri[at], tri[at + 1], tri[(at + 2) % 6], tri[(at + 3) % 6]);
+                        let cross = (bx - ax) * (lat - ay) - (by - ay) * (x - ax);
+                        if cross == 0.0 {
+                            continue;
+                        }
+                        let own = if cross > 0.0 { 1.0 } else { -1.0 };
+                        if sign == 0.0 {
+                            sign = own;
+                        } else if own != sign {
+                            return false;
+                        }
+                    }
+                    true
+                })
+            }
+        }
+    }
+}
+
+/// A region as a fill asks of it: its places (atlas.js samplesOf, [lng, lat, ...]), its area and its kilometres a
+/// degree across and up.
+pub struct Measured<'a> {
+    pub places: &'a [f64],
+    pub area_km2: f64,
+    pub kx: f64,
+    pub ky: f64,
+}
+
+const PLACE_NEAR_STEPS: i64 = 8;
+
+impl Measured<'_> {
+    /// The place nearest a point that `wanted` says yes to, or -1 (ground.js placeNear, its places filed by squares).
+    fn place_near<F: Fn(usize) -> bool>(&self, filed: &HashMap<(i64, i64), Vec<usize>>, spacing: f64, lng: f64, lat: f64, wanted: F) -> i64 {
+        let places = self.places;
+        let px = home_lng(lng - places[0]) * self.kx;
+        let py = (lat - places[1]) * self.ky;
+        let cx = floor(px / spacing) as i64;
+        let cy = floor(py / spacing) as i64;
+        let mut best: i64 = -1;
+        let mut least = f64::INFINITY;
+        for ring in 0..=PLACE_NEAR_STEPS {
+            for dx in -ring..=ring {
+                for dy in -ring..=ring {
+                    if dx.abs().max(dy.abs()) != ring {
+                        continue;
+                    }
+                    let Some(bucket) = filed.get(&(cx + dx, cy + dy)) else { continue };
+                    for &at in bucket {
+                        if !wanted(at) {
+                            continue;
+                        }
+                        let x = home_lng(places[at * 2] - places[0]) * self.kx - px;
+                        let y = (places[at * 2 + 1] - places[1]) * self.ky - py;
+                        let far = x * x + y * y;
+                        if far < least || (far == least && (at as i64) < best) {
+                            least = far;
+                            best = at as i64;
+                        }
+                    }
+                }
+            }
+            if best >= 0 && ring as f64 * spacing >= sqrt(least) {
+                break;
+            }
+        }
+        best
+    }
+
+    fn filed(&self) -> (HashMap<(i64, i64), Vec<usize>>, f64) {
+        let places = self.places;
+        let count = places.len() / 2;
+        let spacing = sqrt(self.area_km2 / max(1.0, count as f64));
+        let spacing = if spacing == 0.0 || spacing.is_nan() { 1.0 } else { spacing };
+        let mut filed: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for at in 0..count {
+            let key = (floor((home_lng(places[at * 2] - places[0]) * self.kx) / spacing) as i64, floor(((places[at * 2 + 1] - places[1]) * self.ky) / spacing) as i64);
+            filed.entry(key).or_default().push(at);
+        }
+        (filed, spacing)
+    }
+}
+
+impl Ground {
+    /// Ground a ring closed round falls (ground.js fill): in a region, from the places it took (`taken`, in order) and
+    /// the `starts` of narrow ground ([lng, lat, ...], with `within`), flooding leaf to leaf through what `from` (owners)
+    /// held of it, never past what `within` says was closed round, nor to ground nearer a place of theirs the ring left
+    /// out. Given to `owner`: the leaves taken [(code, depth), ...], none where nothing fell.
+    pub fn fill(&mut self, world: &mut World, owner: u32, region: u16, measured: &Measured, taken: &[usize], from: &[u32], starts: &[f64], within: Option<&Within>) -> Vec<(f64, u8)> {
+        let all = measured.places;
+        let narrow = within.is_some() && !starts.is_empty();
+        // (Who holds each of its places, as namesOf tells them.)
+        let count = all.len() / 2;
+        let mut owners = Vec::with_capacity(count);
+        for place in 0..count {
+            let hold = self.hold_at(all[place * 2], all[place * 2 + 1], region as i32);
+            owners.push(if hold < 0 { 0 } else if hold == 0 { self.base_of(region) } else { self.names[hold as usize] });
+        }
+        let is_taken: HashSet<usize> = taken.iter().copied().collect();
+        let mut rivals: Vec<usize> = Vec::new();
+        for place in 0..count {
+            if !is_taken.contains(&place) && from.contains(&owners[place]) {
+                rivals.push(place);
+            }
+        }
+        let is_rival: HashSet<usize> = rivals.iter().copied().collect();
+        let mut sorted = taken.to_vec();
+        sorted.sort_unstable();
+        let mut seeds: Vec<[f64; 2]> = sorted.iter().map(|place| [all[place * 2], all[place * 2 + 1]]).collect();
+        if narrow {
+            let mut at = 0;
+            while at + 1 < starts.len() {
+                seeds.push([starts[at], starts[at + 1]]);
+                at += 2;
+            }
+        }
+        let mut bounded = narrow || !rivals.is_empty();
+        let (filed, spacing) = if narrow { (HashMap::new(), 1.0) } else { measured.filed() };
+        let closed = |lng: f64, lat: f64| -> bool {
+            match within {
+                Some(within) if narrow => within.holds(lng, lat),
+                _ => {
+                    let near = measured.place_near(&filed, spacing, lng, lat, |place| is_taken.contains(&place) || is_rival.contains(&place));
+                    !(near >= 0 && is_rival.contains(&(near as usize)))
+                }
+            }
+        };
+        let paint_depth = self.paint_depth;
+        let middle_in = |ground: &Ground, n: i32| -> bool {
+            let v = ground.tree.corners_of(n);
+            closed(to_lng((v[0] + v[2] + v[4]) / 3.0), to_lat((v[1] + v[3] + v[5]) / 3.0))
+        };
+        let doubtful = |ground: &Ground, bounded: bool, n: i32| -> bool {
+            if !bounded || ground.tree.depth[n as usize] >= paint_depth {
+                return false;
+            }
+            let v = ground.tree.corners_of(n);
+            let first = closed(to_lng((v[0] + v[2] + v[4]) / 3.0), to_lat((v[1] + v[3] + v[5]) / 3.0));
+            let mut at = 0;
+            while at < 6 {
+                if closed(to_lng(v[at]), to_lat(v[at + 1])) != first {
+                    return true;
+                }
+                at += 2;
+            }
+            false
+        };
+        let mut reaches: HashMap<i32, bool> = HashMap::new();
+        let flood_from = |ground: &mut Ground, world: &mut World, bounded: bool, reaches: &mut HashMap<i32, bool>| -> Vec<i32> {
+            let mut seen: HashSet<i32> = HashSet::new();
+            let mut out: Vec<i32> = Vec::new();
+            let mut consider = |ground: &mut Ground, world: &mut World, n: i32, out: &mut Vec<i32>| {
+                if n < 0 || !seen.insert(n) {
+                    return;
+                }
+                let into = match reaches.get(&n) {
+                    Some(known) => *known,
+                    None => {
+                        let known = ground.reaches_into(world, n, region);
+                        reaches.insert(n, known);
+                        known
+                    }
+                };
+                let theirs = into && from.contains(&ground.owner_in(n, region));
+                if theirs && (!bounded || doubtful(ground, bounded, n) || middle_in(ground, n)) {
+                    out.push(n);
+                }
+            };
+            for seed in &seeds {
+                let n = ground.leaf_near(seed[0], seed[1]);
+                consider(ground, world, n, &mut out);
+            }
+            let mut at = 0;
+            while at < out.len() {
+                let n = out[at];
+                at += 1;
+                for edge in 0..3 {
+                    let next = ground.tree.nb[n as usize * 3 + edge];
+                    consider(ground, world, next, &mut out);
+                }
+            }
+            out
+        };
+        if bounded && !narrow {
+            let reached: HashSet<i32> = flood_from(self, world, false, &mut reaches).into_iter().collect();
+            bounded = rivals.iter().any(|place| {
+                let n = self.leaf_near(all[place * 2], all[place * 2 + 1]);
+                reached.contains(&n)
+            });
+        }
+        for _ in 0..16 {
+            let coarse: Vec<i32> = flood_from(self, world, bounded, &mut reaches).into_iter().filter(|n| self.tree.kid[*n as usize] < 0 && doubtful(self, bounded, *n)).collect();
+            if coarse.is_empty() {
+                break;
+            }
+            for n in coarse {
+                if self.tree.kid[n as usize] < 0 {
+                    self.split_pending(world, n);
+                }
+            }
+            reaches.clear();
+        }
+        let leaves: Vec<i32> = flood_from(self, world, bounded, &mut reaches).into_iter().filter(|n| !bounded || middle_in(self, *n)).collect();
+        if leaves.is_empty() {
+            return Vec::new();
+        }
+        let code = self.code_for(owner);
+        let hold = self.hold_for(region, code);
+        let mut cells = Vec::with_capacity(leaves.len());
+        for n in leaves {
+            self.give(world, n, region, hold);
+            cells.push((self.tree.code_of(n), self.tree.depth[n as usize]));
+        }
+        cells
+    }
+
+    /// The small ground a place lies in, shut in on every side by `owner`'s ground, where it is ground `takes` (a 1 or
+    /// 0 by owner) says he may take (ground.js shutAt): its leaves [(leaf, region, who holds it as who_in tells it,
+    /// its corners [lng, lat] x 3)] and whether ground he took shuts it in; None where it is not.
+    pub fn shut_at(&mut self, world: &mut World, owner: u32, region: u16, lng: f64, lat: f64, takes: &[u8]) -> Option<(Vec<(i32, u16, i32, [f64; 6])>, bool)> {
+        let first = self.leaf_near(lng, lat);
+        if first < 0 || !self.reaches_into(world, first, region) {
+            return None;
+        }
+        let may = |ground: &Ground, n: i32, at: u16| {
+            let other = ground.owner_in(n, at);
+            other != 0 && other != owner && takes.get(other as usize).copied().unwrap_or(0) != 0
+        };
+        if !may(self, first, region) {
+            return None;
+        }
+        let mine = |ground: &Ground, n: i32, at: u16| at != SEA && ground.owner_in(n, at) == owner;
+        let (shut, _) = self.speck_from(world, first, region, may, mine, None::<fn(&Ground, i32) -> bool>);
+        if !shut {
+            return None;
+        }
+        let speck = self.speck.clone();
+        let mut took = false;
+        let mut regions = Vec::new();
+        for &(n, _) in &speck {
+            let mut across = 0;
+            while across < 3 && !took {
+                let next = self.tree.nb[n as usize * 3 + across];
+                across += 1;
+                if next < 0 {
+                    continue;
+                }
+                self.regions_of(world, next, &mut regions);
+                for &at in &regions {
+                    if mine(self, next, at) && self.base_of(at) != owner {
+                        took = true;
+                    }
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(speck.len());
+        for &(n, at) in &speck {
+            let v = self.tree.corners_of(n);
+            out.push((n, at, self.who_in(n, at), [to_lng(v[0]), to_lat(v[1]), to_lng(v[2]), to_lat(v[3]), to_lng(v[4]), to_lat(v[5])]));
+        }
+        Some((out, took))
+    }
+}
+
+// ---- a world's kept ground read back -----------------------------------------------------------------------------------
+
+impl Ground {
+    /// A region's kept leaves read into the tree (ground.js readTree): the region cut as the map's borders ask, each
+    /// leaf made where the tree is coarser (its halvings waiting to be joined) and given its hold (0: the region's
+    /// holder in the records).
+    pub fn read_row(&mut self, world: &mut World, region: u16, codes: &[f64], depths: &[u8], holds: &[u16]) {
+        self.tree.cut_region(world, region as i32);
+        let mut under = Vec::new();
+        for at in 0..codes.len() {
+            let n = self.ensure_pending(world, codes[at], depths[at]);
+            under.clear();
+            self.leaves_below(n, &mut under);
+            for &k in &under {
+                if self.tree.reg[k as usize] == region || self.tree.flag[k as usize] & MIXED != 0 {
+                    self.tree.set_hold_in(world, k, region, holds[at]);
+                }
+            }
+        }
     }
 }

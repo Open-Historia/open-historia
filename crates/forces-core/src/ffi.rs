@@ -562,6 +562,118 @@ pub unsafe extern "C" fn fc_rooms_closed(session: *mut Session, together: *const
     out.len()
 }
 
+/// One owner's ground of a region handed to a hold (ground.rs hand_over): 1 where any changed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_hand_over(session: *mut Session, region: u32, from: u32, code: u32) -> i32 {
+    let (session, world) = parts!(session);
+    session.ground.hand_over(world, region as u16, from, code as u16) as i32
+}
+
+/// Of a region's painted ground, what `keep` (a 1 or 0 by owner; null: nothing) does not keep let go (ground.rs drop_region).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_drop(session: *mut Session, region: u32, keep: *const u8, length: usize) {
+    let (session, world) = parts!(session);
+    let keep = if keep.is_null() { None } else { Some(unsafe { list(keep, length) }) };
+    session.ground.drop_region(world, region as u16, keep);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_pin(session: *mut Session, region: u32, code: u32) {
+    let (session, world) = parts!(session);
+    session.ground.pin(world, region as u16, code as u16);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_settle(session: *mut Session, region: u32) {
+    let (session, world) = parts!(session);
+    session.ground.settle(world, region as u16);
+}
+
+/// The regions a room's nodes reach and those beside them (ground.rs regions_round): fc_out. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_regions_round(session: *mut Session, leaves: *const i32, count: usize) -> usize {
+    let (session, world) = parts!(session);
+    let found = session.ground.regions_round(world, unsafe { list(leaves, count) });
+    session.out.clear();
+    session.out.extend(found.iter().map(|region| *region as i32));
+    session.out.len()
+}
+
+/// A room's leaves given (ground.rs fill_room): `may` a 1 or 0 by region, `from_side` by owner. fc_numbers is, of each
+/// region given ground, [region, leaves, then (code, depth) each]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_fill_room(session: *mut Session, code: u32, leaves: *const i32, count: usize, may: *const u8, regions: usize, from_side: *const u8, owners: usize) -> usize {
+    let (session, world) = parts!(session);
+    let given = session.ground.fill_room(world, code as u16, unsafe { list(leaves, count) }, unsafe { list(may, regions) }, unsafe { list(from_side, owners) });
+    let out = &mut session.numbers;
+    out.clear();
+    for (region, cells) in &given {
+        out.extend_from_slice(&[*region as f64, cells.len() as f64]);
+        for (code, depth) in cells {
+            out.extend_from_slice(&[*code, *depth as f64]);
+        }
+    }
+    out.len()
+}
+
+/// What was closed round, from its numbers: [] none; [1, lng0, lat0, stepX, stepY, rounded, from, to, then points
+/// (col, row) each] a net; [2, then triangles (lng, lat) x 3 each].
+fn within_of(numbers: &[f64]) -> Option<crate::ground::Within> {
+    match numbers.first().copied() {
+        Some(kind) if kind == 1.0 => {
+            let points = numbers[8..].chunks_exact(2).map(|each| (each[0] as i64, each[1] as i64)).collect();
+            Some(crate::ground::Within::Net { lng0: numbers[1], lat0: numbers[2], step_x: numbers[3], step_y: numbers[4], rounded: numbers[5] != 0.0, from: numbers[6] as i64, to: numbers[7] as i64, points })
+        }
+        Some(kind) if kind == 2.0 => Some(crate::ground::Within::Tris(numbers[1..].chunks_exact(6).map(|each| [each[0], each[1], each[2], each[3], each[4], each[5]]).collect())),
+        _ => None,
+    }
+}
+
+/// Ground a ring closed round falls (ground.rs fill). `places` the region's places [lng, lat, ...]; `taken` the
+/// places it took, in order; `from` the owners whose ground falls; `starts` [lng, lat, ...]; `within` as within_of
+/// reads it. fc_numbers is the leaves taken, [code, depth, ...]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_fill(session: *mut Session, owner: u32, region: u32, places: *const f64, places_length: usize, area_km2: f64, kx: f64, ky: f64, taken: *const i32, taken_count: usize, from: *const u32, from_count: usize, starts: *const f64, starts_length: usize, within: *const f64, within_length: usize) -> usize {
+    let (session, world) = parts!(session);
+    let measured = crate::ground::Measured { places: unsafe { list(places, places_length) }, area_km2, kx, ky };
+    let taken: Vec<usize> = unsafe { list(taken, taken_count) }.iter().map(|place| *place as usize).collect();
+    let within = within_of(unsafe { list(within, within_length) });
+    let cells = session.ground.fill(world, owner, region as u16, &measured, &taken, unsafe { list(from, from_count) }, unsafe { list(starts, starts_length) }, within.as_ref());
+    session.numbers.clear();
+    for (code, depth) in &cells {
+        session.numbers.extend_from_slice(&[*code, *depth as f64]);
+    }
+    session.numbers.len()
+}
+
+/// The small ground a place lies in, shut in by an owner's ground (ground.rs shut_at): `takes` a 1 or 0 by owner.
+/// fc_numbers is [took, then (leaf, region, who, lng, lat x 3) each]; returns how many numbers, 0 where none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_shut_at(session: *mut Session, owner: u32, region: u32, lng: f64, lat: f64, takes: *const u8, length: usize) -> usize {
+    let (session, world) = parts!(session);
+    let found = session.ground.shut_at(world, owner, region as u16, lng, lat, unsafe { list(takes, length) });
+    session.numbers.clear();
+    if let Some((speck, took)) = found {
+        session.numbers.push(took as u8 as f64);
+        for (n, at, who, tri) in &speck {
+            session.numbers.extend_from_slice(&[*n as f64, *at as f64, *who as f64]);
+            session.numbers.extend_from_slice(tri);
+        }
+    }
+    session.numbers.len()
+}
+
+/// A region's kept leaves read into the tree (ground.rs read_row): `cells` [code, depth, hold, ...].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_read_row(session: *mut Session, region: u32, cells: *const f64, count: usize) {
+    let (session, world) = parts!(session);
+    let cells = unsafe { list(cells, count * 3) };
+    let codes: Vec<f64> = cells.chunks_exact(3).map(|each| each[0]).collect();
+    let depths: Vec<u8> = cells.chunks_exact(3).map(|each| each[1] as u8).collect();
+    let holds: Vec<u16> = cells.chunks_exact(3).map(|each| each[2] as u16).collect();
+    session.ground.read_row(world, region as u16, &codes, &depths, &holds);
+}
+
 /// How long the tree's arrays are (at least its size).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_tree_room(session: *mut Session) -> usize {

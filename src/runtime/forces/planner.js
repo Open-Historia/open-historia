@@ -670,9 +670,14 @@ export const trialOf = (atlas, packet, job) => {
   const plan = PLANS.find((entry) => entry.name === job.plan);
   const staff = createStaff({ players: [job.owner], ...(job.reply && HABITS[job.reply] ? { command: HABITS[job.reply] } : {}) });
   const copy = copyFromPacket(atlas, packet, { staff, seed: job.seed });
-  plan?.give(copy, job.owner, readWar(copy, job.owner), job.posture);
-  for (let day = 0; day < job.days; day += 1) copy.step();
-  return standingOf(copy, job.owner);
+  try {
+    plan?.give(copy, job.owner, readWar(copy, job.owner), job.posture);
+    for (let day = 0; day < job.days; day += 1) copy.step();
+    return standingOf(copy, job.owner);
+  } finally {
+    // (Its ground, in the engine's core, let go now: a look tries many plans.)
+    copy.ground.release?.();
+  }
 };
 
 // ---- reading the situation ---------------------------------------------------------------

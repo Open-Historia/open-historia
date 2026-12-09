@@ -637,7 +637,7 @@ pub struct Tree {
 }
 
 impl Tree {
-    fn empty(count: usize) -> Tree {
+    pub(crate) fn empty(count: usize) -> Tree {
         Tree {
             size: 0,
             free: Vec::new(),
@@ -845,10 +845,17 @@ impl Tree {
             }
             return;
         }
-        let parts = self.parts_of(world, n, list);
-        for (region, cells) in parts {
+        let key = (self.dir[at], self.depth[at], self.ax[at], self.ay[at]);
+        if !world.parts.contains_key(&key) {
+            let parts = world.measure_parts(&self.corners_of(n), self.depth[at], self.reg[at], list);
+            if world.parts.len() >= PARTS_KEPT_MOST {
+                world.parts.clear();
+            }
+            world.parts.insert(key, parts);
+        }
+        for &(region, cells) in &world.parts[&key] {
             self.region_cells[region as usize] += sign * cells;
-            self.stamp(region);
+            self.stamps[region as usize] += 1;
         }
     }
 
@@ -883,10 +890,14 @@ impl Tree {
             return if self.reg[at] == region { cells(self.depth[at]) } else { 0 };
         }
         let key = (self.dir[at], self.depth[at], self.ax[at], self.ay[at]);
-        if let Some(known) = world.parts.get(&key) {
-            return known.iter().find(|entry| entry.0 == region).map(|entry| entry.1).unwrap_or(0);
+        if !world.parts.contains_key(&key) {
+            let parts = world.measure_parts(&self.corners_of(n), self.depth[at], self.reg[at], None);
+            if world.parts.len() >= PARTS_KEPT_MOST {
+                world.parts.clear();
+            }
+            world.parts.insert(key, parts);
         }
-        self.parts_of(world, n, None).iter().find(|entry| entry.0 == region).map(|entry| entry.1).unwrap_or(0)
+        world.parts[&key].iter().find(|entry| entry.0 == region).map(|entry| entry.1).unwrap_or(0)
     }
 
     #[inline]

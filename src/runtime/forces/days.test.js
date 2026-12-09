@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { createGround } from "./ground.js";
 import { holdersOf } from "./parties.js";
 import { normalizeForces } from "./state.js";
-import { war, worldOf } from "./testKit.js";
+import { war, withinBox, worldOf } from "./testKit.js";
 import { cellAt, codeOfPlace, groundOfDay, readDays } from "./tree/painted.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -131,7 +131,7 @@ test("a region across the 180th meridian is one piece of ground: painted on both
   // A ring round ground on the line: Borduria's inside it falls whole, on both sides.
   const corners = [[179.8, 10.65], [-179.8, 10.65], [-179.8, 10.95], [179.8, 10.95]];
   for (let at = 0; at < 4; at += 1) run.ground.claim("Aland", corners[at], corners[(at + 1) % 4], 3, [region]);
-  const made = run.ground.fill("Aland", region, [], ["Borduria"], { starts: [[179.95, 10.8]], within: () => true });
+  const made = run.ground.fill("Aland", region, [], ["Borduria"], { starts: [[179.95, 10.8]], within: withinBox(-180, -90, 180, 90) });
   assert.ok(made && made.cells.length > 0);
   for (const lng of [179.9, 179.99, -179.99, -179.9]) assert.equal(run.ground.holderAt(lng, 10.8), "Aland", `fallen at ${lng}`);
   assert.equal(run.ground.holderAt(179.6, 10.2), "Borduria", "outside the ring");

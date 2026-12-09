@@ -57,9 +57,9 @@ import { DAYS_NUMBERS_MOST } from "./constants.js";
 import { homeLng } from "./globe.js";
 import { readOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
-import { CELLS, FRONT_DEPTH, MIXED, ROOTS, SEA, bordersIn, mapOf, codeOf, cornersOf, forEachLeafIn, forEachLeafOf, locate, nodeHolding, regionBox as regionBoxOf, regionsIn, uncut } from "./tree/bintree.js";
+import { CELLS, FRONT_DEPTH, MIXED, SEA, mapOf, cornersOf, forEachLeafIn, locate, regionBox as regionBoxOf, regionsIn } from "./tree/bintree.js";
 import { laidOver, outlineOfCells, readCells, rowsInForce, writeCells, writeFlags } from "./tree/painted.js";
-import { SIDE, UNIT_KM, X_TURN, kmPerUnitOn, toLat, toLng, toX, toY } from "./tree/project.js";
+import { UNIT_KM, toLat, toLng, toX, toY } from "./tree/project.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { coreTreeOf, holdIn as treeHoldIn } from "./core/coreTree.js";
 import { packWorld } from "./core/recording.js";
@@ -69,55 +69,9 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const round = (value, places) => Math.round(value * places) / places;
 // Of a region held in parts, so many places deep inside each holder's ground are written (`spots`).
 export const SPOTS_MOST = 4;
-// How many spacings of a region's places out a place is looked for round a point.
-const PLACE_NEAR_STEPS = 8;
-// The finest triangle's area, in square units of the flat world.
-const CELL_UNITS2 = (SIDE * SIDE) / 2 / CELLS[0];
 // Of the ways painted along, a place is kept for every square this many kilometres across (supply.js: carts go the way
 // troops went).
 const WAY_KM = 5;
-// Small ground shut in (speckFrom: closeSpecks, shutToday): no more leaves than this, and none coarser than this many
-// halvings above the depth fronts are painted to (four: a leaf a quarter as broad again as a front's finest, some 3.5 km).
-const SPECK_LEAVES_MOST = 64;
-const SPECK_DEPTH_UNDER = 4;
-// A set of leaves' ground of regions, (leaf, region) pairs, kept by leaf in typed arrays as long as the tree's, each
-// marked with the round it was kept in (`begin` starts a round, empty): a leaf's first region there, any more by it.
-// Made once and used round after round, while the tree is not halved within a round: nothing is made to ask or keep a
-// pair. (`size()`: the tree's room, which it is made for.)
-const pairMarks = (size) => {
-  let marked = new Int32Array(0);
-  let first = new Int32Array(0);
-  const more = new Map();
-  let round = 0;
-  return {
-    begin: () => {
-      if (marked.length < size()) {
-        marked = new Int32Array(size());
-        first = new Int32Array(size());
-      }
-      round += 1;
-      if (more.size > 0) more.clear();
-    },
-    has: (n, region) => {
-      if (marked[n] !== round) return false;
-      if (first[n] === region) return true;
-      const others = more.get(n);
-      return others !== undefined && others.includes(region);
-    },
-    add: (n, region) => {
-      if (marked[n] !== round) {
-        marked[n] = round;
-        first[n] = region;
-        return;
-      }
-      if (first[n] === region) return;
-      const others = more.get(n);
-      if (!others) more.set(n, [region]);
-      else if (!others.includes(region)) others.push(region);
-    },
-  };
-};
-
 // ---- sums of the flat world ----------------------------------------------------------------------------------------
 
 const offStretch = (px, py, ax, ay, bx, by) => {
@@ -269,17 +223,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     return table;
   };
 
-  const v = new Float64Array(6);
-  // Kilometres a unit of the flat world east and north at a latitude, and a leaf's area in square kilometres, as the
-  // map measures them (tree/project.js kmPerUnitOn): what every breadth and size the engine gives the ground is in.
-  const { measure } = atlas;
-  const kmPerUnit = (lat) => kmPerUnitOn(measure, lat);
-  const leafKm2 = (n) => {
-    cornersOf(s.t, n, v);
-    const [sx, sy] = kmPerUnit(toLat((v[1] + v[3] + v[5]) / 3));
-    return CELLS[s.t.depth[n]] * CELL_UNITS2 * sx * sy;
-  };
-
   // The hold a holder's ground is kept under, made (and its name kept as it is given) the first time he holds any.
   const codes = new Map(s.names.map((name, code) => [nameKey(name), code]));
   codes.delete("");
@@ -297,36 +240,10 @@ export const createGround = (atlas, holders, stored = {}) => {
   const holdIn = (tree, n, region) => treeHoldIn(tree, g, n, region);
   // A region's base: who holds it in the records ("" for none).
   const baseName = (region) => (region === SEA || region < 0 ? "" : holders.holder(region));
-  // Who holds a leaf's ground of a region, by name.
-  const nameIn = (n, region) => {
-    const hold = holdIn(s.t, n, region);
-    return hold ? s.names[hold] : baseName(region);
-  };
-  // Whether a leaf's ground of a region is held by the holder of a name as it is compared (`key`), `code` its code in
-  // the ground's list (-1 where it has none): a leaf's hold is its code (each name is in the list once), else the
-  // region's holder in the records holds it, by name. (Asked of every leaf round a speck: no name read where a code
-  // tells it.)
-  const heldBy = (n, region, key, code) => {
-    if (region === SEA) return false;
-    const hold = holdIn(s.t, n, region);
-    return hold ? hold === code : nameKey(baseName(region)) === key;
-  };
-  // The hold a leaf's ground of a region is given for a holder: 0 where that is the region's holder in the records.
-  const holdFor = (region, code) => (code && nameKey(s.names[code]) === nameKey(baseName(region)) ? 0 : code);
-  // Of a leaf the regions it holds ground of: its own, and where a border runs through it, those across the border.
-  // (Kept by the map: the list is not to be changed.)
-  const regionsOf = (n) => regionsIn(s.t, map, n);
-  // Whether a leaf holds ground of a region.
-  // (A leaf coarser than the borders through it meets no region the tree is cut for: bintree.js uncut.)
-  const reachesInto = (n, region) => s.t.reg[n] === region || ((s.t.flag[n] & MIXED) !== 0 && !(uncut(s.t, n) && s.t.cut.has(region)) && regionsIn(s.t, map, n).includes(region));
   // A region's leaves cut as the map's borders ask, before its ground is first painted or written (the core's ready:
   // the squares over it are read again).
   const ready = (region) => {
     g.ready(region);
-    s.t.changed();
-  };
-  const split = (n) => {
-    g.splitPending(n);
     s.t.changed();
   };
 
@@ -374,7 +291,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     const kept = measured.get(region);
     if (kept && kept.version === version && kept.base === holder) return kept.shares;
     const shares = new Map();
-    const each = s.t.held.get(region);
+    const each = g.tree.held(region);
     // (Ground is painted only in a region cut as the map's borders ask: its ground in the tree is all told.)
     const whole = g.anyPainted(region) ? g.tree.regionCells(region) : 0;
     let painted = 0;
@@ -401,25 +318,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     for (const entry of sharesOf(region).values()) if (wanted(entry.owner)) total += entry.share;
     return total;
   };
-  // Every leaf of a region whose ground of it is painted, told to `visit(n)`: its own and those across its border.
-  const eachPainted = (region, visit) => {
-    if (s.t.held.has(region)) {
-      forEachLeafOf(s.t, map, region, (n) => {
-        if (s.t.hold[n]) visit(n);
-      });
-    }
-    forEachSideOf(region, visit);
-  };
-  // Every leaf another region's that reaches into a region and has ground of it painted (its side), in the tree's
-  // order (bintree.js forEachSideOf).
-  const forEachSideOf = (region, visit) => {
-    if (!s.t.sides.has(region)) return;
-    const [west, south, east, north] = regionBoxOf(map, region);
-    forEachLeafIn(s.t, west, south, east, north, (n) => {
-      if (s.t.reg[n] !== region && g.tree.holdIn(n, region) !== 0) visit(n);
-    });
-  };
-  // Whether anybody but its holder in the records holds any of a region.
+  // Whether anybody but its holder in the records holds any of a region (the core's has).
   const hasKept = new Map();
   // (Asked very often: kept while the region's ground and its holder in the records are as they were.)
   const has = (region) => {
@@ -428,14 +327,8 @@ export const createGround = (atlas, holders, stored = {}) => {
     const version = versionOf(region);
     const kept = hasKept.get(region);
     if (kept && kept.version === version && kept.holder === holder) return kept.any;
-    const base = nameKey(holder);
-    let any = false;
-    for (const code of s.t.held.get(region)?.keys() ?? []) if (nameKey(s.names[code]) !== base) any = true;
-    if (!any && s.t.sides.has(region)) {
-      forEachSideOf(region, (n) => {
-        if (!any && nameKey(nameIn(n, region)) !== base) any = true;
-      });
-    }
+    syncBase();
+    const any = g.has(region);
     hasKept.set(region, { version, holder, any });
     return any;
   };
@@ -480,48 +373,6 @@ export const createGround = (atlas, holders, stored = {}) => {
   // Whether a band may cover any of a region: their boxes meet (what it covers of it is found leaf by leaf: claim).
   const reaches = (region, from, to, breadth) => world.reaches(region, from, to, breadth);
 
-  // (What a speck search has seen, and what the evening's look for ground shut in has tried: speckFrom, shutToday.)
-  const speckSeen = pairMarks(() => s.t.cap);
-  // (The small ground shut in round a leaf's ground of a region, by `mine`: { shut, edged, speck }, the speck its leaves'
-  // ground, each { n, region }: it runs on over a region's border into ground of the next region that is as much his to
-  // take. `takes(n, region)`: whether the leaf's ground of the region is his to take. `edge(n)`: whether it lay under a
-  // band's edge today, or null.)
-  const speckFrom = (first, region, takes, mine, edge) => {
-    const least = paintDepth - SPECK_DEPTH_UNDER;
-    const speck = [{ n: first, region }];
-    const seen = speckSeen;
-    seen.begin();
-    seen.add(first, region);
-    let shut = true;
-    // (Every leaf of it under a band's edge today.)
-    let edged = Boolean(edge) && edge(first);
-    const small = (n) => s.t.kid[n] < 0 && s.t.depth[n] >= least && speck.length < SPECK_LEAVES_MOST;
-    const join = (next, at) => {
-      if (seen.has(next, at) || mine(next, at)) return;
-      if (!takes(next, at) || !small(next)) {
-        shut = false;
-        return;
-      }
-      seen.add(next, at);
-      speck.push({ n: next, region: at });
-      if (!edge || !edge(next)) edged = false;
-    };
-    for (let at = 0; at < speck.length && shut; at += 1) {
-      const { n, region: here } = speck[at];
-      for (let across = 0; across < 3 && shut; across += 1) {
-        const next = s.t.nb[n * 3 + across];
-        if (next < 0) shut = false;
-        else if (reachesInto(next, here)) join(next, here);
-        else {
-          // (The sea beside it: it is the coast, open.)
-          const others = regionsOf(next);
-          if (others.length === 0) shut = false;
-          for (const other of others) if (shut) join(next, other);
-        }
-      }
-    }
-    return { shut, edged, speck };
-  };
   // The small ground of anybody's that is shut in on every side by the ground of one hostile to him (`hostile(a, b)`),
   // in the regions changed today and those beside them, as the tree now stands: small as a speck is (no more than
   // SPECK_LEAVES_MOST leaves, none coarser than SPECK_DEPTH_UNDER halvings above the depth fronts are painted to), and
@@ -554,35 +405,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   // took, inside }, the names it is held in, the middles of its leaves in each region, whether ground he took shuts it in
   // (not his own land alone), and whether a place lies in it; null where it is not.
   const shutAt = (owner, region, lng, lat, takes) => {
-    const key = nameKey(owner);
-    const first = leafAt(lng, lat);
-    if (first < 0 || !reachesInto(first, region)) return null;
-    const may = (n, at) => {
-      const name = nameIn(n, at);
-      return Boolean(name) && nameKey(name) !== key && takes(name);
-    };
-    if (!may(first, region)) return null;
-    const code = codes.get(key) ?? -1;
-    const mine = (n, at) => heldBy(n, at, key, code);
-    const { shut, speck } = speckFrom(first, region, may, mine, null);
-    if (!shut) return null;
+    syncBase();
+    // (In the core: ground.rs shut_at.)
+    const found = g.shutAt(ownerOf(owner), region, Number(lng), Number(lat), tableOf(takes));
+    if (!found) return null;
     const tris = [];
     const regions = new Map();
     const sides = new Set();
-    // (Whether what shut it in is ground he took, beside it: not his own land in the records.)
-    let took = false;
-    for (const { n } of speck) {
-      for (let across = 0; across < 3 && !took; across += 1) {
-        const next = s.t.nb[n * 3 + across];
-        if (next >= 0) for (const at of regionsOf(next)) if (mine(next, at) && nameKey(baseName(at)) !== key) took = true;
-      }
-    }
-    for (const { n, region: at } of speck) {
-      cornersOf(s.t, n, v);
-      const tri = [toLng(v[0]), toLat(v[1]), toLng(v[2]), toLat(v[3]), toLng(v[4]), toLat(v[5])];
+    for (const [, at, who, ...tri] of found.speck) {
       tris.push(tri);
       (regions.get(at) ?? regions.set(at, []).get(at)).push([(tri[0] + tri[2] + tri[4]) / 3, (tri[1] + tri[3] + tri[5]) / 3]);
-      sides.add(nameIn(n, at));
+      sides.add(who > 0 ? s.names[who] : baseName(-1 - who));
     }
     // (A place in one of its leaves: on the same side of each of a leaf's edges, as they run round it, or on them.)
     const inTri = (tri, x, y) => {
@@ -596,7 +429,10 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
       return true;
     };
-    return { sides: [...sides], regions, took, inside: (x, y) => tris.some((tri) => inTri(tri, homeLng(x), y)) };
+    const inside = (x, y) => tris.some((tri) => inTri(tri, homeLng(x), y));
+    // (As data too, for a fill made by it to read in the core.)
+    inside.tris = tris;
+    return { sides: [...sides], regions, took: found.took, inside };
   };
   // What was painted where, for laidSince and waysOf.
   const noteLaid = (region, name) => {
@@ -650,53 +486,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     return painted.length;
   };
 
-  // The places of a region filed by squares, for the place nearest a point.
-  const placesFiled = (region) => {
-    const record = atlas.regions[region];
-    if (record.groundPlaces) return record.groundPlaces;
-    const places = samplesOf(atlas, region);
-    const count = places.length / 2;
-    const spacing = Math.sqrt(record.areaKm2 / Math.max(1, count)) || 1;
-    const filed = new Map();
-    for (let at = 0; at < count; at += 1) {
-      const key = `${Math.floor((homeLng(places[at * 2] - places[0]) * record.kx) / spacing)}|${Math.floor(((places[at * 2 + 1] - places[1]) * record.ky) / spacing)}`;
-      const bucket = filed.get(key);
-      if (bucket) bucket.push(at);
-      else filed.set(key, [at]);
-    }
-    record.groundPlaces = { places, spacing, filed };
-    return record.groundPlaces;
-  };
-  const placeNear = (region, lng, lat, wanted) => {
-    const { places, spacing, filed } = placesFiled(region);
-    const { kx, ky } = atlas.regions[region];
-    const px = homeLng(lng - places[0]) * kx;
-    const py = (lat - places[1]) * ky;
-    const cx = Math.floor(px / spacing);
-    const cy = Math.floor(py / spacing);
-    let best = -1;
-    let least = Infinity;
-    for (let ring = 0; ring <= PLACE_NEAR_STEPS; ring += 1) {
-      for (let dx = -ring; dx <= ring; dx += 1) {
-        for (let dy = -ring; dy <= ring; dy += 1) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
-          for (const at of filed.get(`${cx + dx}|${cy + dy}`) ?? []) {
-            if (wanted && !wanted(at)) continue;
-            const x = homeLng(places[at * 2] - places[0]) * kx - px;
-            const y = (places[at * 2 + 1] - places[1]) * ky - py;
-            const far = x * x + y * y;
-            if (far < least || (far === least && at < best)) {
-              least = far;
-              best = at;
-            }
-          }
-        }
-      }
-      if (best >= 0 && ring * spacing >= Math.sqrt(least)) break;
-    }
-    return best;
-  };
-
   // Ground a ring closed round falls: in a region, from the places it took (indices into samplesOf; and `starts`,
   // narrow ground: taking.js), flooding leaf to leaf through what those named held of the region, never past what
   // `within` says was closed round, nor to ground nearer a place of theirs the ring left out. A leaf larger than the edge
@@ -711,75 +500,26 @@ export const createGround = (atlas, holders, stored = {}) => {
     const taken = new Set(list(places).filter((place) => Number.isInteger(place) && place >= 0 && place < all.length / 2));
     const narrow = typeof within === "function" && Array.isArray(starts) && starts.length > 0;
     if (!name || fromList.length === 0 || (taken.size === 0 && !narrow)) return null;
-    const from = new Set(fromList.map(nameKey));
-    const names = namesOf(region);
-    const rivals = new Set();
-    for (let place = 0; place < names.length; place += 1) if (!taken.has(place) && from.has(nameKey(names[place]))) rivals.add(place);
-    const seeds = [];
-    for (const place of [...taken].sort((one, other) => one - other)) seeds.push([all[place * 2], all[place * 2 + 1]]);
-    for (const start of narrow ? starts : []) seeds.push([Number(start[0]), Number(start[1])]);
-    // (Where the leaves of their ground joined to the places taken reach none of theirs the ring left out, the ring is
-    // closed round all of them, leaf by leaf: all of it falls, with no line drawn between the places. Only where it is
-    // not, nor narrow ground, is it bounded by its places.)
-    let bounded = narrow || rivals.size > 0;
-    // Whether a place lies in what was closed round: within it (narrow ground), or nearer a place taken than a place
-    // of theirs the ring left out.
-    const closed = (lng, lat) => (narrow ? within(lng, lat) : !rivals.has(placeNear(region, lng, lat, (place) => taken.has(place) || rivals.has(place))));
-    const middleIn = (n) => {
-      cornersOf(s.t, n, v);
-      return closed(toLng((v[0] + v[2] + v[4]) / 3), toLat((v[1] + v[3] + v[5]) / 3));
-    };
-    // (Partly in what was closed round: its corners told apart.)
-    const doubtful = (n) => {
-      if (!bounded || s.t.depth[n] >= paintDepth) return false;
-      cornersOf(s.t, n, v);
-      const corners = [v[0], v[1], v[2], v[3], v[4], v[5]];
-      const first = closed(toLng((corners[0] + corners[2] + corners[4]) / 3), toLat((corners[1] + corners[3] + corners[5]) / 3));
-      for (let at = 0; at < 6; at += 2) if (closed(toLng(corners[at]), toLat(corners[at + 1])) !== first) return true;
-      return false;
-    };
-    const reaches = new Map();
-    const into = (n) => {
-      let known = reaches.get(n);
-      if (known === undefined) {
-        known = reachesInto(n, region);
-        reaches.set(n, known);
-      }
-      return known;
-    };
-    const ofTheirs = (n) => into(n) && from.has(nameKey(nameIn(n, region)));
-    const floodFrom = () => {
-      const seen = new Set();
-      const out = [];
-      const consider = (n) => {
-        if (n < 0 || seen.has(n)) return;
-        seen.add(n);
-        if (ofTheirs(n) && (!bounded || doubtful(n) || middleIn(n))) out.push(n);
-      };
-      for (const [lng, lat] of seeds) consider(leafAt(lng, lat));
-      for (let at = 0; at < out.length; at += 1) for (let edge = 0; edge < 3; edge += 1) consider(s.t.nb[out[at] * 3 + edge]);
-      return out;
-    };
-    if (bounded && !narrow) {
-      bounded = false;
-      const reached = new Set(floodFrom());
-      bounded = [...rivals].some((place) => reached.has(leafAt(all[place * 2], all[place * 2 + 1])));
+    syncBase();
+    // (What was closed round crosses as data: the points of a net it was found at, or the triangles of a speck.)
+    let closedRound = [];
+    if (narrow) {
+      if (within.net) {
+        const { lng0, lat0, stepX, stepY, rounded, from, to, points } = within.net;
+        closedRound = [1, lng0, lat0, stepX, stepY, rounded ? 1 : 0, from, to, ...points];
+      } else if (within.tris) closedRound = [2, ...within.tris.flat()];
+      else throw new Error("What a ring closed round is told to the ground as data (a net's points or triangles), never as a test.");
     }
-    // The leaves partly in what was closed round halved where the flood meets them (over and over, as halving them
-    // reaches new ground), then the flood made through what lies in it.
-    for (let pass = 0; pass < 16; pass += 1) {
-      const coarse = floodFrom().filter((n) => s.t.kid[n] < 0 && doubtful(n));
-      if (coarse.length === 0) break;
-      for (const n of coarse) if (s.t.kid[n] < 0) split(n);
-      reaches.clear();
-    }
-    const leaves = floodFrom().filter((n) => !bounded || middleIn(n));
-    if (leaves.length === 0) return null;
-    const hold = holdFor(region, codeFor(name));
-    const cells = [];
-    for (const n of leaves) {
-      give(n, region, hold);
-      cells.push(codeOf(s.t, n), s.t.depth[n]);
+    const record = atlas.regions[region];
+    const startsFlat = narrow ? starts.flatMap((start) => [Number(start[0]), Number(start[1])]) : [];
+    const holds = g.namesCount();
+    // (In the core: ground.rs fill.)
+    const cells = g.fill(ownerOf(name), region, all, record.areaKm2, record.kx, record.ky, [...taken], [...new Set(fromList.map(ownerOf))], startsFlat, closedRound);
+    s.t.changed();
+    if (cells.length === 0) return null;
+    if (g.namesCount() > holds) {
+      s.names.push(name);
+      codes.set(nameKey(name), holds);
     }
     if (s.days) {
       const each = s.fallen.get(region) ?? s.fallen.set(region, []).get(region);
@@ -833,46 +573,15 @@ export const createGround = (atlas, holders, stored = {}) => {
     const name = clean(to);
     if (!name) return null;
     const code = codeFor(name);
-    const cells = new Map();
-    const giveTo = (n, region) => {
-      if (!give(n, region, holdFor(region, code))) return;
-      const each = cells.get(region) ?? cells.set(region, []).get(region);
-      each.push(codeOf(s.t, n), s.t.depth[n]);
-    };
-    // (Each leaf of the room gives every region's ground it holds: its own region's, and of a leaf a border runs through,
-    // the region's across it that was the room's holder's side's. The regions it reaches cut first, as every region
-    // given ground is: what of them is whose is measured on their own leaves.)
-    const reached = new Set();
-    for (const n of leaves) for (const region of regionsOf(n)) if (may(region)) reached.add(region);
-    for (const region of [...reached].sort((one, other) => one - other)) ready(region);
-    const leavesUnder = (n, out) => {
-      if (s.t.kid[n] < 0) out.push(n);
-      else {
-        leavesUnder(s.t.kid[n], out);
-        leavesUnder(s.t.kid[n] + 1, out);
-      }
-      return out;
-    };
-    for (const first of leaves) {
-      for (const n of leavesUnder(first, [])) {
-        for (const region of regionsOf(n)) {
-          if (!may(region) || (region !== s.t.reg[n] && !fromSide(nameIn(n, region)))) continue;
-          giveTo(n, region);
-        }
-      }
-    }
-    const inRoom = new Set(leaves);
-    for (const n of leaves) {
-      for (let edge = 0; edge < 3; edge += 1) {
-        const next = s.t.nb[n * 3 + edge];
-        if (next < 0 || inRoom.has(next) || !(s.t.flag[next] & MIXED) || uncut(s.t, next)) continue;
-        for (const region of regionsOf(next)) {
-          if (region === s.t.reg[next] || !cells.has(region) || !fromSide(nameIn(next, region))) continue;
-          giveTo(next, region);
-        }
-      }
-    }
-    if (cells.size === 0) return null;
+    syncBase();
+    // (What it may take is asked of the regions the room's leaves reach and those beside them, each once; whose side
+    // each owner is on, as a table by owner. The giving is the core's: ground.rs fill_room.)
+    const mayTable = new Uint8Array(atlas.regions.length);
+    for (const region of g.regionsRound(leaves)) mayTable[region] = may(region) ? 1 : 0;
+    const given = g.fillRoom(code, leaves, mayTable, tableOf(fromSide));
+    s.t.changed();
+    if (given.length === 0) return null;
+    const cells = new Map(given);
     for (const [region, each] of cells) {
       if (s.days) {
         const fallen = s.fallen.get(region) ?? s.fallen.set(region, []).get(region);
@@ -892,23 +601,16 @@ export const createGround = (atlas, holders, stored = {}) => {
     const fromKey = nameKey(fromName);
     const name = clean(to);
     if (!fromKey || !name) return;
-    const hold = holdFor(region, codeFor(name));
-    let any = false;
-    const handed = [];
-    eachPainted(region, (n) => {
-      if (nameKey(nameIn(n, region)) === fromKey) handed.push(n);
-    });
-    for (const n of handed) any = give(n, region, hold) || any;
+    const code = codeFor(name);
+    syncBase();
+    const any = g.handOver(region, ownerOf(fromName), code);
     for (const entry of s.laid.get(region) ?? []) entry.names = [...new Set(entry.names.map((other) => (nameKey(other) === fromKey ? name : other)))];
     if (any) touch(region);
   };
   // Of a region's painted ground, what a test does not keep is its holder's in the records again.
   const drop = (region, keep = null) => {
-    const dropped = [];
-    eachPainted(region, (n) => {
-      if (!(keep && keep(nameIn(n, region)))) dropped.push(n);
-    });
-    for (const n of dropped) give(n, region, 0);
+    syncBase();
+    g.drop(region, keep ? tableOf(keep) : null);
     s.laid.delete(region);
     s.ways.delete(region);
     touch(region);
@@ -918,25 +620,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   const pin = (region) => {
     const holder = holders.holder(region);
     if (!holder) return;
-    const hold = codeFor(holder);
-    ready(region);
-    const base = [];
-    const [west, south, east, north] = regionBoxOf(map, region);
-    forEachLeafIn(s.t, west, south, east, north, (n) => {
-      if (reachesInto(n, region) && !holdIn(s.t, n, region)) base.push(n);
-    });
-    for (const n of base) give(n, region, hold);
+    const code = codeFor(holder);
+    syncBase();
+    g.pin(region, code);
+    s.t.changed();
     touch(region);
   };
   // A region settled (taking.js settleRegion): its ground stays as the war left it, owned. Ground of its holder in the
   // records is its own again (0), the rest is kept as it is.
   const settle = (region) => {
-    const base = nameKey(holders.holder(region));
-    const mine = [];
-    eachPainted(region, (n) => {
-      if (nameKey(nameIn(n, region)) === base) mine.push(n);
-    });
-    for (const n of mine) give(n, region, 0);
+    syncBase();
+    g.settle(region);
     s.settled.add(region);
     s.laid.delete(region);
     touch(region);
@@ -1075,7 +769,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   if (!resume) {
     const kept = stored?.tree;
     // (A copy of a war is made on the tree copied whole.)
-    const tree = { t: s.t, g, map, codeFor, holdIn };
+    const tree = { t: s.t, g, map, codeFor };
     if (given) {
       // (Made as it was copied: nothing waits to be joined.)
     } else if (kept && typeof kept === "object") readTree(tree, kept, stored?.bases, holders);
@@ -1091,6 +785,8 @@ export const createGround = (atlas, holders, stored = {}) => {
   const door = {
     tree: () => s.t,
     map,
+    // The region a leaf of the tree lies in (its middle's).
+    leafRegion: (n) => s.t.reg[n],
     names: () => s.names,
     // (The days are history that only grows, each day's record and each region's first evening made once and never
     // changed: pointed at with how far they had come, as the run's log is, and not copied. Copied, a checkpoint on day k
@@ -1189,7 +885,16 @@ export const createGround = (atlas, holders, stored = {}) => {
     // What the tree is: its leaves and nodes, and the room its arrays take.
     stats: () => ({ leaves: g.tree.leaves(), nodes: g.tree.size() - 2 * g.tree.free().length, bytes: s.t.cap * 35, holders: s.names.length - 1 }),
   };
-  if (letGo) letGo.register(door, g.free);
+  // (The core's ground let go at once, where whoever made it is done with it: a copy of a war that tried a plan. Else
+  // when nothing points at it any more.)
+  let released = false;
+  door.release = () => {
+    if (released) return;
+    released = true;
+    if (letGo) letGo.unregister(door);
+    g.free();
+  };
+  if (letGo) letGo.register(door, g.free, door);
   return door;
 };
 
@@ -1272,23 +977,14 @@ export const writeTree = (g, map, names, ids) => {
 export const readTree = ({ t, g, map, codeFor }, kept, bases, holders) => {
   const names = list(kept?.names).map(clean);
   for (const [region, row] of rowsInForce(map.atlas, holders, kept?.regions, bases)) {
-    g.tree.cutRegion(region);
-    t.changed();
     const base = nameKey(holders.holder(region));
-    for (const cells of [readCells(row, names), readCells(row?.s, names)]) {
-      for (let at = 0; at < cells.codes.length; at += 1) {
-        const n = g.ensurePending(cells.codes[at], cells.depths[at]);
-        t.changed();
-        const hold = nameKey(cells.names[at]) === base ? 0 : codeFor(cells.names[at]);
-        const mark = (k) => {
-          if (t.kid[k] >= 0) {
-            mark(t.kid[k]);
-            mark(t.kid[k] + 1);
-          } else if (t.reg[k] === region || (t.flag[k] & MIXED)) g.tree.setHoldIn(k, region, hold);
-        };
-        mark(n);
-      }
+    const cells = [];
+    for (const each of [readCells(row, names), readCells(row?.s, names)]) {
+      for (let at = 0; at < each.codes.length; at += 1) cells.push(each.codes[at], each.depths[at], nameKey(each.names[at]) === base ? 0 : codeFor(each.names[at]));
     }
+    // (In the core: ground.rs read_row.)
+    g.readRow(region, cells);
+    t.changed();
   }
 };
 // A world's ground from before the tree (oldGround.js) read into it, once, from the records' own geometry: in each region
