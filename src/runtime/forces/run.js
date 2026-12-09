@@ -65,7 +65,7 @@ import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relat
 import { keepRunApart } from "./separation.js";
 import { hiddenSeen, seeDay } from "./sight.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
-import { consume, feedTroops, readLevels, writeLevels } from "./supply.js";
+import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
@@ -241,7 +241,6 @@ export const createForcesRun = (input = {}, from = null) => {
     openPlaces: new Map(),
     networks: new Map(),
     networksStale: false,
-    railheads: new Map(),
     // (The blockades the world records as the period begins: read with the fleets' command of the sea, naval.js commandSea.)
     seaOpen: typeof input.seaOpen === "function" ? input.seaOpen : null,
     danger: new Map(),
@@ -1431,6 +1430,8 @@ export const createForcesRun = (input = {}, from = null) => {
       grown,
       holders: copy(run.holders.kept()),
       nearby: run.nearby ? copy(run.nearby.kept()) : null,
+      // (Each side's supply net, kept in the engine's core: supply.js networkOf.)
+      nets: copy(keptNets(run)),
       tracker: run.tracker ? ways : null,
       director: copy(direct.kept()),
       staff: typeof input.staff?.kept === "function" ? copy(input.staff.kept(run)) : null,
@@ -1471,6 +1472,7 @@ export const createForcesRun = (input = {}, from = null) => {
     if (was.own.admiralty === "current") run.admiraltyRead = run.relations;
     else if (was.own.admiralty === "stale") run.admiraltyRead = {};
     run.nearby = was.nearby ? fileForces(run, was.nearby) : null;
+    resumeNets(run, was.nets);
     run.tracker = input.recordTracks === true
       ? createTrackRecorder(new Map((was.tracker ?? []).map(([id, way, length]) => [id, { days: way.days.slice(0, length), lngs: way.lngs.slice(0, length), lats: way.lats.slice(0, length), back: way.back.slice(0, length) }])))
       : null;

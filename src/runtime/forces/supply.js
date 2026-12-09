@@ -44,24 +44,11 @@
 //
 // Pure, and runs in bare node.
 
-import { acrossLink, heapPop, heapPush, linkPlace } from "./atlas.js";
 import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM, HAUL_KM, HOME_RELINK, TAKE_KM, LOW_STOCK_DAYS, RAILHEAD_KM, REFILL_PER_DAY, STARVING_LOSS, STOCK_DAYS, SUPPLY_FAR, SUPPLY_FULL_KM, SUPPLY_LEAST, SURRENDER_DAYS, TRIAL_FIDELITY, USE_FIGHT, USE_MARCH, USE_REST } from "./constants.js";
-import { kmBetween, pointBetween } from "./globe.js";
+import { forcesCore } from "./core/forcesCoreReady.js";
+import { takingFor, worldOf } from "./core/worlds.js";
 import { nameKey } from "./parties.js";
-import { rulesFor } from "./taking.js";
-
-// What bringing a line across the sea counts as, in kilometres of line, each end.
-const SEA_END_KM = 150;
-// A region with this much coast has somewhere to land supplies.
-const PORT_COAST_KM = 3;
-// A region counts as at least this far across when a line is laid through it (a city state is not linked in an hour).
-const SPAN_LEAST_KM = 20;
-// A part of a country's laid ground with no capital in it still lives on itself when it has at least this
-// share of the country's home towns, and no fewer than this many.
-const LIVES_ON_SHARE = 0.25;
-const LIVES_ON_LEAST = 3;
-// How many borders out a formation's carts look for laid ground.
-const HAUL_STEPS_MOST = 6;
+import { linesOf, rulesFor, runTaking } from "./taking.js";
 
 // ---- corridors: supply carried within reach of the enemy's ground -------------------------------------------------
 // A road the enemy's ground lies near is a road under his guns (the old engine's, with its supply mechanic:
@@ -109,7 +96,8 @@ const tellLive = (run, supply) => {
     live[at * 3 + 2] = thing.gone ? 1 : 0;
   }
 };
-// The core told what supply is read with, these owners' rows of the rules among it: { supply, rules, ground, sheet }.
+// The core told what supply is read with, these owners' rows of the rules among it: { taking, supply, rules, ground,
+// sheet }.
 const tellSupply = (run, owners) => {
   const kept = keptOf(run);
   const { taking, rules } = rulesFor(run, owners);
@@ -136,12 +124,15 @@ const tellSupply = (run, owners) => {
       }
     }
   }
-  return { supply, rules, ground: run.ground.core(), sheet: run.nearby?.core?.() ?? 0 };
+  return { taking, supply, rules, ground: run.ground.core(), sheet: run.nearby?.core?.() ?? 0 };
 };
-// What the guns of `side`'s enemies are read by: { at(lng, lat, kind, a, b), carried(from, to, km) }; null on a morning
-// read without a run (the war room's shading: forcesShade.js), where nobody stands and nothing is under them.
+// Whether a run has anybody standing for the enemy's guns to be read by: not a morning read without one (the war room's
+// shading: forcesShade.js), where nobody stands and nothing is under them.
+const anyGuns = (run) => Boolean(run.nearby || run.danger || Array.isArray(run.troops));
+// What the guns of `side`'s enemies are read by: { at(lng, lat, kind, a, b), carried(from, to, km) }; null where nothing
+// is under them.
 const gunsOf = (run, side) => {
-  if (!run.nearby && !run.danger && !Array.isArray(run.troops)) return null;
+  if (!anyGuns(run)) return null;
   const owner = run.ground.ownerOf(side);
   const { supply, rules, ground, sheet } = tellSupply(run, [owner]);
   return {
@@ -159,13 +150,6 @@ export const carriedKm = (run, side, from, to, km) => {
   const guns = gunsOf(run, side);
   return guns ? guns.carried(endOf(from), endOf(to), km) : km;
 };
-// A region's inside place, and a place of a border on one of its sides, as carriedKm's ends.
-const insideEnd = (atlas, region) => [atlas.regions[region].at[0], atlas.regions[region].at[1], KEPT_INSIDE, region, 0];
-const crossingEnd = (link, region) => {
-  const place = linkPlace(link, region);
-  return [place[0], place[1], KEPT_CROSSING, link.index, region === link.a ? 0 : 1];
-};
-
 // The levels of every region as a run begins: 1 for all but those the world kept as less.
 export const readLevels = (atlas, lines) => {
   const level = new Float64Array(atlas.regions.length).fill(1);
@@ -182,20 +166,6 @@ export const writeLevels = (atlas, level) => {
   return out;
 };
 
-// How far a region's own inside place is from one of its crossings.
-const spokeOf = (atlas, region, link) => {
-  if (!link.spokes) link.spokes = [-1, -1];
-  const side = link.a === region ? 0 : 1;
-  if (link.spokes[side] < 0) {
-    const place = linkPlace(link, region);
-    const inside = atlas.regions[region].at;
-    link.spokes[side] = kmBetween(inside[0], inside[1], place[0], place[1], atlas.measure);
-  }
-  return link.spokes[side];
-};
-
-const coastal = (atlas, region) => atlas.regions[region].coastKm >= PORT_COAST_KM;
-
 // What arrives at a place of a line that far from its source, 0 to 1.
 export const arrivesAt = (far, era) => {
   const full = SUPPLY_FULL_KM[era];
@@ -205,254 +175,229 @@ export const arrivesAt = (far, era) => {
   return far >= most ? SUPPLY_LEAST : 1 - ((1 - SUPPLY_LEAST) * (far - full)) / (most - full);
 };
 
-// The places a border may be crossed at (a strait's one crossing has an end on each shore).
-const crossingsOf = (link) => (link.kind === "land" && Array.isArray(link.places) && link.places.length > 0 ? link.places : null);
-// Whether a place of a border is held, on both sides of it, by those a test says yes to.
-// (Who holds the ground at a border's place, on either side, is asked once a morning: run.placeHolders, feedTroops.)
-const holderOn = (run, place, region) => {
-  const kept = run.placeHolders;
-  if (!kept) return run.ground.holderAt(place[0], place[1], region);
-  let here = kept.get(place);
-  if (!here) {
-    here = new Map();
-    kept.set(place, here);
-  }
-  let holder = here.get(region);
-  if (holder === undefined) {
-    holder = run.ground.holderAt(place[0], place[1], region);
-    here.set(region, holder);
-  }
-  return holder;
-};
-const heldAt = (run, link, place, friend) => friend(holderOn(run, place, link.a)) && friend(holderOn(run, place, link.b));
-
-// Whether the border between two regions can be crossed over ground held, on
-// both sides of it, by those a test says yes to: at any one place along it.
-// (Where nothing has been taken of either region it is their holders' in the
-// records, whom the caller has already asked about.)
-export const crossingHeld = (run, link, friend) => {
-  const { ground } = run;
-  if (!ground.has(link.a) && !ground.has(link.b)) return true;
-  const places = crossingsOf(link);
-  if (places) return places.some((place) => heldAt(run, link, place, friend));
-  return friend(ground.holderAt(link.from[0], link.from[1], link.a)) && friend(ground.holderAt(link.to[0], link.to[1], link.b));
-};
-
-// A country's supply net today: how far every region it can use is from a
-// source along laid ground (Infinity where none reaches: a pocket), and which
-// of them are fed across the sea. Kept for the day; made again when ground or a line changes, or when a coast it
-// read as open or shut reads otherwise under the day's command of the sea (seaMoved).
-//   { far, sea, seaFar, ports, usable, owner, seaAsked }
+// A country's supply net today: how far every region it can use is from a source along laid ground (none where none
+// reaches: a pocket), and which of them are fed across the sea. Kept for the day; made again when ground or a line
+// changes, or when a coast it read as open or shut reads otherwise under the day's command of the sea (seaMoved).
+//
+// Worked out in the engine's core (crates/forces-core nets.rs, the twin of what was here sum for sum), which keeps the
+// net by owner where supply's feed reads it:
+//   the parts   its laid ground (regions it can use whose line is laid in full) falls into: each a stretch joined by
+//               crossings its side holds, or by the sea, through a coast its side keeps open (one whose water its
+//               enemies' fleets command brings nothing in and sends nothing out: naval.js commandSea)
+//   supplied    the parts with a capital of its own or of one beside it in them, or with a good share of its home
+//               towns (LIVES_ON_SHARE, LIVES_ON_LEAST); with neither, the part with the most of its home soil
+//   sources     the towns of its home soil in a supplied part (all its home soil there, on a map with no towns of its)
+//   the search  outward from them over held crossings, each region's way in to its crossing and out from it the dearer
+//               under the enemy's guns (carriedKm), and across the sea for SEA_END_KM each end
+// What the door asks itself, as the JavaScript did: whether each coast is open (run.seaOpenAt, which naval.js keeps for
+// the day the first time it is asked: the core is told every coast the net may ask as it stands, keeping none, and
+// hands back those it asked, in the order asked, which are kept as the JavaScript kept them) and the seats of the owner
+// and the friends its reading met (run.capitalRegionOf, kept by name the first time asked).
+//   { owner, number, seaAsked, ports }
+//   number     the owner's number in the core
 //   seaAsked   Map region -> whether its coast was open to the owner's shipping as the net was made (run.seaOpenAt,
 //              naval.js commandSea); null where there was no command of the sea to ask
+//   ports      how many of its coasts are fed by sea
+const doors = new WeakMap();
+const doorOf = (taking) => {
+  let door = doors.get(taking);
+  if (!door) {
+    door = { cities: null, laying: false };
+    doors.set(taking, door);
+  }
+  return door;
+};
+// A net made in the core, on the run's ground or (`ground` null) on the war room's morning's borders as told.
+const makeNet = (morning, owner, number, { taking, rules, ground, sheet, guns, names, laying }) => {
+  const { atlas, holders } = morning;
+  const count = atlas.regions.length;
+  const { supplyNets: nets } = taking;
+  const world = worldOf(atlas);
+  const door = doorOf(taking);
+  if (!laying) nets.level(count).set(morning.level);
+  if (door.cities !== morning.cityRegions) {
+    door.cities = morning.cityRegions;
+    nets.city(count, morning.anyCity).set(morning.cityRegions);
+  }
+  // (Home soil, for a group: its own area, each region's group as an owner's number.)
+  const isGroup = holders.isGroup(owner) === true;
+  if (isGroup) {
+    const keys = Array.from({ length: count }, (_, region) => names.key(nameKey(holders.group(region))));
+    nets.group(count).set(keys);
+  }
+  const sea = typeof morning.seaOpenAt === "function";
+  const begun = nets.begin(world, rules, number, isGroup, sea);
+  const peek = morning.seaOpenPeek ?? morning.seaOpenAt;
+  const open = sea ? Array.from(begun.coasts, (region) => (peek(owner, region) === true ? 1 : 0)) : [];
+  const seats = Array.from(begun.seats, (other) => morning.capitalRegionOf(other === number ? owner : names.of(other)));
+  const made = nets.finish(world, rules, ground, sheet, morning.day ?? 0, number, guns, open, seats);
+  const seaAsked = sea ? new Map() : null;
+  for (let at = 0; at < made.asked.length; at += 2) {
+    const region = made.asked[at];
+    const said = made.asked[at + 1] === 1;
+    morning.seaOpenKeep?.(owner, region, said);
+    seaAsked.set(region, said);
+  }
+  return { owner, number, seaAsked, ports: made.ports };
+};
 export const networkOf = (run, owner) => {
   const key = nameKey(owner);
   const kept = run.networks.get(key);
   if (kept) return kept;
-  const { atlas, holders, relations, level } = run;
-  const count = atlas.regions.length;
-  const friends = new Map();
-  const friend = (name) => {
-    if (!name) return false;
-    let known = friends.get(name);
-    if (known === undefined) {
-      known = relations.feeds(owner, name);
-      friends.set(name, known);
-    }
-    return known;
-  };
-  const usable = new Uint8Array(count);
-  const laid = new Uint8Array(count);
-  const home = new Uint8Array(count);
-  const isGroup = holders.isGroup(owner);
-  for (let region = 0; region < count; region += 1) {
-    if (!friend(holders.holder(region))) continue;
-    usable[region] = 1;
-    if (level[region] < 1) continue;
-    laid[region] = 1;
-    // Home soil: its own or a partner's lawful land; for a group, its own area.
-    if (friend(holders.sovereign(region)) || (isGroup && nameKey(holders.group(region)) === key)) home[region] = 1;
-  }
-  // (By sea only through a coast its side keeps open: one whose water its enemies' fleets command brings nothing in
-  // and sends nothing out. naval.js commandSea)
-  // (Each coast asked once, and what it said kept with the net: seaMoved.)
-  const seaAsked = typeof run.seaOpenAt === "function" ? new Map() : null;
-  const open = (region) => {
-    if (!seaAsked) return true;
-    let answer = seaAsked.get(region);
-    if (answer === undefined) {
-      answer = run.seaOpenAt(owner, region) === true;
-      seaAsked.set(region, answer);
-    }
-    return answer;
-  };
-  const SEA = count;
-  const joined = (region, link, next) => laid[next] === 1 && crossingHeld(run, link, friend);
-  // (The road the dearer under the enemy's guns: carriedKm, asked of the core for the side.)
-  const guns = run.fidelity === TRIAL_FIDELITY ? null : gunsOf(run, owner);
-  const carried = (from, to, km) => (!(km > 0) || !guns ? km : guns.carried(from, to, km));
-
-  // The parts its laid ground falls into: each a stretch joined by held crossings, or by the sea.
-  const part = new Int32Array(count + 1).fill(-1);
-  let parts = 0;
-  for (let first = 0; first < count; first += 1) {
-    if (!laid[first] || part[first] >= 0) continue;
-    const stack = [first];
-    part[first] = parts;
-    while (stack.length > 0) {
-      const node = stack.pop();
-      if (node === SEA) {
-        for (let region = 0; region < count; region += 1) {
-          if (laid[region] && part[region] < 0 && coastal(atlas, region) && open(region)) {
-            part[region] = parts;
-            stack.push(region);
-          }
-        }
-        continue;
-      }
-      if (part[SEA] < 0 && coastal(atlas, node) && open(node)) {
-        part[SEA] = parts;
-        stack.push(SEA);
-      }
-      for (const at of atlas.regions[node].links) {
-        const link = atlas.links[at];
-        const next = acrossLink(link, node);
-        if (part[next] >= 0 || !joined(node, link, next)) continue;
-        part[next] = parts;
-        stack.push(next);
-      }
-    }
-    parts += 1;
-  }
-  // The parts with a capital of its own or of one beside it in them are supplied. With no capital on laid
-  // ground (lost, or none known), the part with the most of its home soil is.
-  const core = new Uint8Array(Math.max(1, parts));
-  let any = false;
-  for (const name of new Set([owner, ...friends.keys()])) {
-    if (!friend(name) && nameKey(name) !== key) continue;
-    const seat = run.capitalRegionOf(name);
-    if (seat >= 0 && laid[seat] && part[seat] >= 0) {
-      core[part[seat]] = 1;
-      any = true;
-    }
-  }
-  if (parts > 0) {
-    // How much of its home soil each part has: its home towns (its home regions, on a map with no towns),
-    // and its home regions in all.
-    const weight = new Float64Array(parts);
-    const soil = new Float64Array(parts);
-    let all = 0;
-    for (let region = 0; region < count; region += 1) {
-      if (!home[region] || part[region] < 0) continue;
-      soil[part[region]] += 1;
-      if (run.anyCity && run.cityRegions[region] !== 1) continue;
-      weight[part[region]] += 1;
-      all += 1;
-    }
-    let best = 0;
-    for (let index = 0; index < parts; index += 1) {
-      if (weight[index] >= LIVES_ON_LEAST && weight[index] >= all * LIVES_ON_SHARE) core[index] = 1;
-      if (weight[index] > weight[best] || (weight[index] === weight[best] && soil[index] > soil[best])) best = index;
-    }
-    // With no capital on laid ground (lost, or none known) and no part that large, the part with the most of
-    // its home soil: a country of one region lives on that region.
-    if (!any && !core.some((value) => value === 1) && soil[best] > 0) core[best] = 1;
-  }
-  // Its sources: the towns of its home soil in a supplied part (all its home soil there, on a map with no towns of its).
-  const inCore = [];
-  for (let region = 0; region < count; region += 1) if (home[region] && part[region] >= 0 && core[part[region]]) inCore.push(region);
-  let sources = run.anyCity ? inCore.filter((region) => run.cityRegions[region] === 1) : inCore;
-  if (sources.length === 0) sources = inCore;
-
-  const far = new Float64Array(count + 1).fill(Infinity);
-  const sea = new Uint8Array(count + 1);
-  const heap = [];
-  for (const region of sources) {
-    far[region] = 0;
-    heapPush(heap, 0, region);
-  }
-  while (heap.length > 0) {
-    const [d, node] = heapPop(heap);
-    if (d > far[node]) continue;
-    if (node === SEA) {
-      for (let region = 0; region < count; region += 1) {
-        if (!laid[region] || !coastal(atlas, region) || d + SEA_END_KM >= far[region] || !open(region)) continue;
-        far[region] = d + SEA_END_KM;
-        sea[region] = 1;
-        heapPush(heap, far[region], region);
-      }
-      continue;
-    }
-    if (coastal(atlas, node) && d + SEA_END_KM < far[SEA] && open(node)) {
-      far[SEA] = d + SEA_END_KM;
-      heapPush(heap, far[SEA], SEA);
-    }
-    for (const at of atlas.regions[node].links) {
-      const link = atlas.links[at];
-      const next = acrossLink(link, node);
-      if (!joined(node, link, next)) continue;
-      // (Each region's way in to its crossing and out from it, the dearer under the enemy's guns: carriedKm.)
-      const total = d
-        + carried(insideEnd(atlas, node), crossingEnd(link, node), spokeOf(atlas, node, link))
-        + carried(crossingEnd(link, next), insideEnd(atlas, next), spokeOf(atlas, next, link))
-        + link.gapKm;
-      if (total >= far[next]) continue;
-      far[next] = total;
-      sea[next] = sea[node];
-      heapPush(heap, total, next);
-    }
-  }
-  let ports = 0;
-  for (let region = 0; region < count; region += 1) if (sea[region] && coastal(atlas, region)) ports += 1;
-  const net = { far, sea, seaFar: far[SEA], ports, usable, owner, seaAsked };
+  // (A morning read without a run, nobody standing: the war room's.)
+  if (!Array.isArray(run.troops)) return morningNet(run, owner, key);
+  const number = run.ground.ownerOf(owner);
+  // (The roads under the enemy's guns, asked of the core for the side: carriedKm. A copy of the war trying a plan reads
+  // none.)
+  const guns = run.fidelity !== TRIAL_FIDELITY && anyGuns(run);
+  const told = guns ? tellSupply(run, [number]) : rulesFor(run, [number]);
+  const ownerNames = run.ground.ownerNames();
+  const names = { key: (name) => Math.max(0, run.ground.ownerOfKey(name)), of: (other) => ownerNames[other] };
+  const net = makeNet(run, owner, number, { taking: told.taking, rules: told.rules, ground: run.ground.core(), sheet: run.nearby?.core?.() ?? 0, guns, names, laying: doorOf(told.taking).laying });
   run.networks.set(key, net);
   return net;
 };
 
-// A day's laying of lines: every region not laid in full, whose holder has
-// laid ground next to it across a crossing it holds (or a port to bring the
-// line in by), is laid a day's work further. The end of each such line, its
-// railhead, is where troops are fed from until it is done.
-export const layLines = (run) => {
-  const { atlas, holders, relations, level, era } = run;
-  run.railheads.clear();
-  for (let region = 0; region < level.length; region += 1) {
-    if (level[region] >= 1) continue;
-    const holder = holders.holder(region);
-    if (!holder) continue;
-    const net = networkOf(run, holder);
-    const friend = (name) => Boolean(name) && relations.together(holder, name);
-    let best = Infinity;
-    let entry = null;
-    let bySea = false;
-    for (const at of atlas.regions[region].links) {
-      const link = atlas.links[at];
-      const next = acrossLink(link, region);
-      if (!(net.far[next] < Infinity) || level[next] < 1 || !crossingHeld(run, link, friend)) continue;
-      const total = net.far[next] + spokeOf(atlas, next, link) + link.gapKm;
-      if (total < best) {
-        best = total;
-        entry = linkPlace(link, region);
-        bySea = net.sea[next] === 1;
-      }
+// The war room's morning (Game/Map/forcesShade.js supplyShade): no run, and its ground read from the world (tree/saved.js)
+// or one of a run's not fought on. Its nets are made
+// on a taking of the map's measure, who holds each place of the borders of regions with anything taken told as a table
+// (`ground.holderAt`, tree/saved.js), owners numbered by the morning, the relations' feeds rows told as asked. Let go by
+// releaseMorning.
+const mornings = new WeakMap();
+const morningOf = (morning) => {
+  let kept = mornings.get(morning);
+  if (kept) return kept;
+  const { atlas, holders, ground, relations } = morning;
+  const count = atlas.regions.length;
+  const numbers = new Map();
+  const names = [""];
+  const numberOf = (name) => {
+    const key = nameKey(name);
+    if (!key) return 0;
+    let number = numbers.get(key);
+    if (number === undefined) {
+      number = names.length;
+      numbers.set(key, number);
+      names.push(name);
     }
-    if (coastal(atlas, region) && net.seaFar + SEA_END_KM < best) {
-      best = net.seaFar + SEA_END_KM;
-      entry = atlas.regions[region].coast[0] ?? atlas.regions[region].at;
-      bySea = true;
-    }
-    if (!entry) continue;
-    const record = atlas.regions[region];
-    const rate = (RAILHEAD_KM[era] * (relations.together(holder, holders.sovereign(region)) ? HOME_RELINK : 1)) / Math.max(SPAN_LEAST_KM, record.spanKm);
-    level[region] = Math.min(1, level[region] + rate);
-    if (level[region] >= 1) {
-      run.networksStale = true;
-      continue;
-    }
-    const share = Math.min(1, level[region] * 2);
-    const at = pointBetween(entry[0], entry[1], record.at[0], record.at[1], share, atlas.measure);
-    run.railheads.set(region, { at, far: best + kmBetween(entry[0], entry[1], at[0], at[1], atlas.measure), sea: bySea });
+    return number;
+  };
+  const holder = new Uint32Array(count);
+  const sovereign = new Uint32Array(count);
+  for (let region = 0; region < count; region += 1) {
+    holder[region] = numberOf(holders.holder(region));
+    sovereign[region] = numberOf(holders.sovereign(region));
   }
+  const has = new Uint8Array(count);
+  for (let region = 0; region < count; region += 1) has[region] = ground.has(region) ? 1 : 0;
+  const entries = [];
+  atlas.links.forEach((link, index) => {
+    if (!has[link.a] && !has[link.b]) return;
+    if (link.kind === "land" && Array.isArray(link.places) && link.places.length > 0) {
+      link.places.forEach((place, k) => entries.push(index, 2 + k, link.a, numberOf(ground.holderAt(place[0], place[1], link.a)), index, 2 + k, link.b, numberOf(ground.holderAt(place[0], place[1], link.b))));
+    } else entries.push(index, 0, link.a, numberOf(ground.holderAt(link.from[0], link.from[1], link.a)), index, 1, link.b, numberOf(ground.holderAt(link.to[0], link.to[1], link.b)));
+  });
+  const taking = takingFor(atlas.measure);
+  taking.supplyNets.clear();
+  taking.supplyNets.told(has, entries);
+  const rules = forcesCore().rules();
+  kept = { taking, rules, numbers, names, numberOf, holder, sovereign, owners: 0, rows: new Set() };
+  mornings.set(morning, kept);
+  return kept;
+};
+const morningNet = (morning, owner, key) => {
+  const kept = morningOf(morning);
+  const number = kept.numberOf(owner);
+  const count = morning.atlas.regions.length;
+  if (kept.owners !== kept.names.length) {
+    kept.owners = kept.names.length;
+    const tables = kept.rules.tables(kept.owners, count);
+    tables.holder.set(kept.holder);
+    tables.sovereign.set(kept.sovereign);
+    kept.rows.clear();
+  }
+  if (!kept.rows.has(number)) {
+    kept.rows.add(number);
+    const row = kept.rules.row(7, number, kept.owners);
+    for (let other = 1; other < kept.owners; other += 1) row[other] = morning.relations.feeds(owner, kept.names[other]) ? 1 : 0;
+  }
+  const names = { key: (name) => kept.numbers.get(name) ?? 0, of: (other) => kept.names[other] };
+  const net = makeNet(morning, owner, number, { taking: kept.taking, rules: kept.rules, ground: null, sheet: 0, guns: false, names, laying: false });
+  net.far = kept.taking.supplyNets.far(number, count);
+  morning.networks.set(key, net);
+  return net;
+};
+// What the war room's morning kept in the core, let go.
+export const releaseMorning = (morning) => {
+  const kept = mornings.get(morning);
+  if (!kept) return;
+  mornings.delete(morning);
+  kept.taking.supplyNets.clear();
+  kept.rules.free();
+};
+
+// A day's laying of lines: every region not laid in full, whose holder has laid ground next to it across a crossing it
+// holds (or a port to bring the line in by), is laid a day's work further (RAILHEAD_KM, HOME_RELINK times that on its
+// lawful owner's side's land). The end of each such line, its railhead, is where troops are fed from until it is done.
+// Worked out in the engine's core (nets.rs lay_lines), which keeps the railheads for supply's feed; it stops where a
+// holder's net is to be made first, and the door makes it (networkOf) before it goes on.
+export const layLines = (run) => {
+  const { atlas, holders, level, era } = run;
+  const count = atlas.regions.length;
+  // (Whom each holder of a line being laid is together with: whose crossings it is laid across.)
+  const owners = [];
+  for (let region = 0; region < count; region += 1) if (level[region] < 1 && holders.holder(region)) owners.push(run.ground.ownerOf(holders.holder(region)));
+  const { taking } = linesOf(run, owners);
+  const { supplyNets: nets } = taking;
+  const world = worldOf(atlas);
+  const door = doorOf(taking);
+  nets.level(count).set(level);
+  door.laying = true;
+  try {
+    let start = 0;
+    for (;;) {
+      // (The rows told again before each call: a net made may have made the tables anew.)
+      const { rules } = linesOf(run, owners);
+      start = nets.lay(world, rules, run.ground.core(), start, RAILHEAD_KM[era], HOME_RELINK);
+      if (start < 0) break;
+      const holder = holders.holder(start);
+      if (run.networks.has(nameKey(holder))) throw new Error(`The forces core has no supply net for ${holder}, and the run keeps one.`);
+      networkOf(run, holder);
+    }
+  } finally {
+    door.laying = false;
+  }
+  level.set(nets.level(count));
+  if (nets.stale()) run.networksStale = true;
+};
+
+// Whether a region is joined to its holder's country: reached by its laid lines, or joined to ground of its side's
+// that is, through regions its side holds and across crossings it holds (nets.rs joined; taking.js joinedToCountry).
+export const joinedOf = (run, holder, region) => {
+  const net = networkOf(run, holder);
+  const { taking, rules } = rulesFor(run, [net.number]);
+  return taking.supplyNets.joined(worldOf(run.atlas), rules, run.ground.core(), net.number, region);
+};
+
+// The nets the run keeps in the core, for a checkpoint (run.js): [{ owner, seaFar, ports, far, sea, usable }], owners by
+// the run's ground's numbers (which a run gone on with keeps); and told back to a run gone on with from it.
+export const keptNets = (run) => runTaking(run)?.supplyNets.kept(run.atlas.regions.length) ?? [];
+export const resumeNets = (run, nets) => {
+  if (!Array.isArray(nets) || nets.length === 0) return;
+  runTaking(run, true).supplyNets.put(run.atlas.regions.length, nets);
+};
+
+// Every net the run keeps let go, or one (`key`), in the core with the run's.
+const dropNets = (run, key = null) => {
+  const taking = runTaking(run);
+  if (key === null) {
+    run.networks.clear();
+    taking?.supplyNets.clear();
+    return;
+  }
+  const net = run.networks.get(key);
+  run.networks.delete(key);
+  if (taking && net && Number.isInteger(net.number)) taking.supplyNets.drop(net.number);
 };
 
 // The nets kept from an earlier day that the day's command of the sea (naval.js commandSea, made again each morning)
@@ -463,12 +408,12 @@ export const seaMoved = (run) => {
   if (typeof run.seaOpenAt !== "function") return;
   for (const [key, net] of run.networks) {
     if (!net.seaAsked) {
-      run.networks.delete(key);
+      dropNets(run, key);
       continue;
     }
     for (const [region, was] of net.seaAsked) {
       if ((run.seaOpenAt(net.owner, region) === true) !== was) {
-        run.networks.delete(key);
+        dropNets(run, key);
         break;
       }
     }
@@ -482,16 +427,14 @@ export const seaMoved = (run) => {
 // the nearest laid ground, or the railhead of ground being laid, crossing by crossing over ground its side holds and
 // along the straight way to each crossing, or along the pieces of held ground its side's troops took (held.rs), the
 // dearer under the enemy's guns; one standing on ground its side does not hold is reached from the nearest such ground
-// while it is close behind it (FORWARD_KM). The core is told each side's net (networkOf: far, sea and usable by region),
-// the lines' levels, the railheads, the ways each region's troops went (as they change: ground.js waysChanged), and the
-// rules' rows of the sides (whose ground feeds whom, who is whose enemy).
+// while it is close behind it (FORWARD_KM). It reads each side's net and the railheads where the core keeps them
+// (networkOf, layLines), and is told the lines' levels, the ways each region's troops went (as they change: ground.js
+// waysChanged), and the rules' rows of the sides (whose ground feeds whom, who is whose enemy).
 export const feedTroops = (run) => {
   if (run.networksStale) {
-    run.networks.clear();
+    dropNets(run);
     run.networksStale = false;
   } else seaMoved(run);
-  // (Who holds the ground at a border's place, asked once a morning: holderOn.)
-  run.placeHolders = new Map();
   const kept = keptOf(run);
   const count = run.atlas.regions.length;
   // (Where the run's filed formations stand, told once: nothing moves while the morning's supply is worked out.)
@@ -499,40 +442,24 @@ export const feedTroops = (run) => {
   kept.still = true;
   try {
     layLines(run);
-    const nets = [];
-    const netIds = new Map();
     const owners = new Map();
     const asked = [];
     const fed = [];
     for (const troop of run.troops) {
       if (troop.gone) continue;
       const net = networkOf(run, troop.owner);
-      let id = netIds.get(net);
-      if (id === undefined) {
-        id = nets.length;
-        nets.push(net);
-        netIds.set(net, id);
-      }
       let owner = owners.get(troop.key);
       if (owner === undefined) {
         owner = run.ground.ownerOf(troop.owner);
         owners.set(troop.key, owner);
       }
-      asked.push(troop.region, troop.lng, troop.lat, owner, id);
+      if (owner !== net.number) throw new Error(`The supply net of ${troop.owner} is kept under another owner's number.`);
+      asked.push(troop.region, troop.lng, troop.lat, owner);
       fed.push([troop, net]);
     }
-    const { supply, rules, ground, sheet } = tellSupply(run, [...new Set(owners.values())]);
+    const { taking, supply, rules, ground, sheet } = tellSupply(run, [...new Set(owners.values())]);
     for (const [region, ways] of run.ground.waysChanged()) supply.ways(region, ways);
-    const columns = supply.nets(nets.length, count);
-    nets.forEach((net, id) => {
-      columns.far(id).set(net.far);
-      columns.sea(id).set(net.sea);
-      columns.usable(id).set(net.usable);
-    });
-    supply.level(count).set(run.level);
-    const heads = [];
-    for (const [region, head] of run.railheads) heads.push(region, head.at[0], head.at[1], head.far, head.sea ? 1 : 0);
-    supply.railheads(count, heads);
+    taking.supplyNets.level(count).set(run.level);
     const { feeds, seas } = supply.feed(rules, ground, sheet, run.day, asked);
     const bySea = new Map();
     fed.forEach(([troop, net], at) => {
@@ -550,8 +477,6 @@ export const feedTroops = (run) => {
     }
   } finally {
     kept.still = false;
-    // (The ground changes after the morning: asked again, at the places, the next time.)
-    run.placeHolders = null;
   }
 };
 

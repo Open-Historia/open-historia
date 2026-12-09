@@ -47,6 +47,17 @@ export const linkFacts = (atlas) => {
   return out;
 };
 
+// Each region's coast and size as supply's nets read them (nets.rs Coast): its place inside, its coast in kilometres, how
+// far across it is, and where a line brought in by sea lands (its coast's first place, else its inside).
+export const coastFacts = (atlas) => {
+  const out = [];
+  for (const record of atlas.regions) {
+    const landing = record.coast?.[0] ?? record.at;
+    out.push(record.at[0], record.at[1], record.coastKm, record.spanKm, landing[0], landing[1]);
+  }
+  return out;
+};
+
 const worlds = new WeakMap();
 export const worldOf = (atlas) => {
   let made = worlds.get(atlas);
@@ -54,6 +65,7 @@ export const worldOf = (atlas) => {
     made = forcesCore().world(packWorld(atlas));
     made.tellRegions(regionFacts(atlas));
     made.tellLinks(linkFacts(atlas));
+    made.tellCoasts(coastFacts(atlas));
     worlds.set(atlas, made);
   }
   return made;

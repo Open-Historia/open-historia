@@ -350,13 +350,15 @@ export const commandSea = (run) => {
   const sea = any ? harboursOf(run.atlas) : null;
   const known = new Map();
   const recorded = typeof run.seaOpen === "function" ? run.seaOpen : null;
-  run.seaOpenAt = (owner, region) => {
+  // (The answer kept or known without working it out, else undefined.)
+  const keptAnswer = (owner, region) => {
     if (recorded && recorded(owner) === false) return false;
     if (!any) return true;
+    if (!sea.byRegion.get(region)) return true;
+    return known.get(`${nameKey(owner)}|${region}`);
+  };
+  const workOut = (owner, region) => {
     const nodes = sea.byRegion.get(region);
-    if (!nodes) return true;
-    const key = `${nameKey(owner)}|${region}`;
-    if (known.has(key)) return known.get(key);
     let open = false;
     for (const at of nodes) {
       const node = sea.nodes[at];
@@ -372,8 +374,21 @@ export const commandSea = (run) => {
         break;
       }
     }
-    known.set(key, open);
     return open;
+  };
+  run.seaOpenAt = (owner, region) => {
+    const kept = keptAnswer(owner, region);
+    if (kept !== undefined) return kept;
+    const open = workOut(owner, region);
+    known.set(`${nameKey(owner)}|${region}`, open);
+    return open;
+  };
+  // (What seaOpenAt would answer now, kept nowhere; and an answer kept as seaOpenAt keeps its own, where it would. The
+  // supply nets are worked out in the engine's core, told every coast a net may ask as it stands, and keep only those it
+  // asked: supply.js networkOf.)
+  run.seaOpenPeek = (owner, region) => keptAnswer(owner, region) ?? workOut(owner, region);
+  run.seaOpenKeep = (owner, region, open) => {
+    if (keptAnswer(owner, region) === undefined) known.set(`${nameKey(owner)}|${region}`, open === true);
   };
 };
 

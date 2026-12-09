@@ -100,6 +100,8 @@ pub struct World {
     pub regions: crate::surround::Regions,
     /// The map's links, as supply reads them (supply.rs).
     pub links: crate::supply::Links,
+    /// Each region's coast and size, as supply's nets read them (nets.rs; worlds.js coastFacts).
+    pub coasts: Vec<crate::nets::Coast>,
     /// The regions the places of spirals drawn round places lie in, as far as asked (-2 not yet), by the place and the
     /// spacing (apart.rs): a spiral drawn again round the same place at the same spacing lies in the same regions.
     pub spirals: HashMap<(u64, u64, u64), Vec<i32>>,
@@ -203,7 +205,7 @@ impl World {
                 gy += 1.0;
             }
         }
-        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::default(), corners: HashMap::default(), pieces: Vec::new(), regions: Default::default(), links: Default::default(), spirals: HashMap::default(), kept: Default::default() }
+        World { places, count, flat, x0, y0, x1, y1, a: side_a, b: side_b, left_a, left_b, inner, edge_count, grid, boxes: vec![None; count], by_region: None, met: vec![0; edge_count], looks: 0, base: None, parts: HashMap::default(), corners: HashMap::default(), pieces: Vec::new(), regions: Default::default(), links: Default::default(), coasts: Vec::new(), spirals: HashMap::default(), kept: Default::default() }
     }
 
     #[inline]

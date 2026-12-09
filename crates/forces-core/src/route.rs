@@ -81,7 +81,7 @@ fn bits(value: f64) -> u64 {
 
 /// A heap entry: the least cost first, and the lower node first of equals (atlas.js heapPush, heapPop).
 #[derive(PartialEq)]
-struct Entry(f64, i64);
+pub(crate) struct Entry(pub f64, pub i64);
 
 impl Eq for Entry {}
 

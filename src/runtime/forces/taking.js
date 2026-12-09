@@ -103,12 +103,12 @@
 // Pure, and runs in bare node.
 
 import { forceGroupName } from "../groups.js";
-import { acrossLink, samplesOf } from "./atlas.js";
+import { samplesOf } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, FINISH_SHARE, LINK_KM, MOP_UP_DAYS, TAKE_KM, TERRAIN_BARRED_LEVEL, TRIAL_FIDELITY, TRIAL_FRONT_OF_BRUSH } from "./constants.js";
 import { homeLng, kmBetween, offsetBy } from "./globe.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { nameKey } from "./parties.js";
-import { crossingHeld, networkOf } from "./supply.js";
+import { joinedOf } from "./supply.js";
 
 const PI = 3.141592653589793;
 
@@ -457,33 +457,11 @@ const settleRegion = (run, region, present) => {
 };
 
 // Whether a region is joined to its holder's country: reached by its laid lines (supply.js networkOf), or joined
-// to ground of its side's that is, through regions its side holds and across crossings it holds. Cut off is
-// cut off from the country, not short of a line: a region just taken has none laid through it yet, and is not
-// for that given back (it was, and changed hands to and fro every few days).
-const JOIN_STEPS_MOST = 8;
-const joinedToCountry = (run, holder, region) => {
-  const { atlas, holders, relations } = run;
-  const net = networkOf(run, holder);
-  if (net.far[region] < Infinity) return true;
-  const friend = (name) => Boolean(name) && relations.feeds(holder, name);
-  const seen = new Set([region]);
-  let edge = [region];
-  for (let step = 0; step < JOIN_STEPS_MOST && edge.length > 0; step += 1) {
-    const next = [];
-    for (const from of edge) {
-      for (const at of atlas.regions[from].links) {
-        const link = atlas.links[at];
-        const other = acrossLink(link, from);
-        if (seen.has(other) || !friend(holders.holder(other)) || !crossingHeld(run, link, friend)) continue;
-        if (net.far[other] < Infinity) return true;
-        seen.add(other);
-        next.push(other);
-      }
-    }
-    edge = next;
-  }
-  return false;
-};
+// to ground of its side's that is, through regions its side holds and across crossings it holds, within eight
+// borders (the engine's core: nets.rs joined, by supply.js joinedOf). Cut off is cut off from the country, not short
+// of a line: a region just taken has none laid through it yet, and is not for that given back (it was, and changed
+// hands to and fro every few days).
+const joinedToCountry = (run, holder, region) => joinedOf(run, holder, region);
 
 // Whether a formation takes any ground at all: one of a troop type that takes none (its brush 0: troopTypes.js) does not.
 const paints = (troop) => !((troop.brush ?? 1) <= 0);
@@ -571,6 +549,8 @@ const idNumber = (kept, id) => {
   }
   return number;
 };
+// The run's taking in the core: if it has one yet (supply.js lets its nets go there), or (`make`) made if not.
+export const runTaking = (run, make = false) => (make ? takingOf(run).taking : takingKept.get(run)?.taking ?? null);
 // How many nets the run's evenings laid to read narrow ground on (narrow.rs): none in a copy of the war trying a plan.
 export const netsLaid = (run) => takingKept.get(run)?.taking.nets() ?? 0;
 const releaseTaking = (run) => {

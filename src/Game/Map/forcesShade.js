@@ -16,7 +16,7 @@
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { acrossLink } from "../../runtime/forces/atlas.js";
-import { arrivesAt, networkOf, readLevels } from "../../runtime/forces/supply.js";
+import { arrivesAt, networkOf, readLevels, releaseMorning } from "../../runtime/forces/supply.js";
 import { armsReader } from "../../runtime/forces/arms.js";
 import { commandSea } from "../../runtime/forces/naval.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
@@ -191,6 +191,15 @@ export const supplyShade = ({ atlas, holders, ground, relations, lines = null, c
   };
   const features = [];
   const km2 = {};
+  try {
+    shadeRegions(atlas, holders, morning, own, enemies, netOf, era, features, km2);
+  } finally {
+    // (Its nets were made in the engine's core: let go.)
+    releaseMorning(morning);
+  }
+  return { shade: features.length > 0 ? { type: "FeatureCollection", features } : EMPTY, km2 };
+};
+const shadeRegions = (atlas, holders, morning, own, enemies, netOf, era, features, km2) => {
   for (let region = 0; region < atlas.regions.length; region += 1) {
     const holder = holders.holder(region);
     const key = nameKey(holder);
@@ -214,7 +223,6 @@ export const supplyShade = ({ atlas, holders, ground, relations, lines = null, c
     features.push({ type: "Feature", properties: { kind, region: id }, geometry: { type: "MultiPolygon", coordinates: polygons } });
     km2[kind] = (km2[kind] ?? 0) + Math.round(Number(atlas.regions[region].areaKm2) || 0);
   }
-  return { shade: features.length > 0 ? { type: "FeatureCollection", features } : EMPTY, km2 };
 };
 
 // A rehearsal's gains and losses for the player. { shade: FeatureCollection of { kind: "gained" | "lost" }, km2:

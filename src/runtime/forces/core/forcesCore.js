@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 12;
+export const FORCES_CORE_VERSION = 13;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -649,21 +649,6 @@ const coreOf = (x) => {
           // (`told` false: the run marks none. Else an owner's row, `count` long, to be written in place.)
           danger: (told, owner = 0, count = 0) => (told ? u8(x.fc_supply_danger(handle, 1, owner, count), count) : x.fc_supply_danger(handle, 0, 0, 0)),
           dangerClear: () => x.fc_supply_danger_clear(handle),
-          // (Room for `nets` nets of a map of `count` regions; each net's columns, and the levels, to be written in place.)
-          nets: (nets, count) => {
-            x.fc_supply_nets(handle, nets, count);
-            return {
-              far: (net) => f64(x.fc_supply_column(handle, 0, net, count), count + 1),
-              sea: (net) => u8(x.fc_supply_column(handle, 1, net, count), count + 1),
-              usable: (net) => u8(x.fc_supply_column(handle, 2, net, count), count),
-            };
-          },
-          level: (count) => f64(x.fc_supply_column(handle, 3, 0, count), count),
-          railheads: (count, numbers) => {
-            const at = roomFor(numbers.length * 8 + 8);
-            f64(at, numbers.length).set(numbers);
-            x.fc_supply_railheads(handle, count, at, numbers.length);
-          },
           ways: (region, numbers) => {
             const at = roomFor(numbers.length * 8 + 8);
             f64(at, numbers.length).set(numbers);
@@ -673,13 +658,80 @@ const coreOf = (x) => {
           // railhead, 3 the place itself. `sheet` the run's core sheet, or 0.)
           guns: (rules, ground, sheet, day, side, lng, lat, kind, a, b) => x.fc_supply_guns(handle, rules.handle, ground.handle, sheet, day, side, lng, lat, kind, a, b) === 1,
           carried: (rules, ground, sheet, day, side, km, from, to) => x.fc_supply_carried(handle, rules.handle, ground.handle, sheet, day, side, km, from[0], from[1], from[2], from[3], from[4], to[0], to[1], to[2], to[3], to[4]),
-          // The morning's supply of each formation (`asked` [region, lng, lat, owner, net] each): { feeds, seas }.
+          // The morning's supply of each formation (`asked` [region, lng, lat, owner] each, on its owner's net): { feeds,
+          // seas }.
           feed: (rules, ground, sheet, day, asked) => {
             const at = roomFor(asked.length * 8 + 8);
             f64(at, asked.length).set(asked);
             x.fc_supply_feed(handle, rules.handle, ground.handle, sheet, day, at, asked.length);
-            const count = asked.length / 5;
+            const count = asked.length / 4;
             return { feeds: f64(x.fc_supply_feeds(handle), count).slice(), seas: u8(x.fc_supply_seas(handle), count).slice() };
+          },
+        },
+        // Each side's supply net, the lines laid and the regions cut off (nets.rs; supply.js networkOf, layLines; taking.js
+        // joinedToCountry). `ground` the run's (or null: the war room's morning, its borders' holders `told`), `world` the
+        // map's. `level(count)`, `city(count, any)` and `group(count)` room to be written in place. `begin(...)` a net
+        // begun: { coasts, seats } it may ask of; `finish(...)` it made with their answers: { ports, asked: [region,
+        // open, ...] }. `lay(...)` the region whose holder's net is to be made first, or -1 when done.
+        supplyNets: {
+          level: (count) => f64(x.fc_nets_level(handle, count), count),
+          city: (count, any) => u8(x.fc_nets_city(handle, count, any ? 1 : 0), count),
+          group: (count) => u32(x.fc_nets_group(handle, count), count),
+          begin: (world, rules, owner, isGroup, sea) => {
+            const count = x.fc_nets_begin(handle, world.handle, rules.handle, owner, isGroup ? 1 : 0, sea ? 1 : 0);
+            const numbers = f64(x.fc_nets_out(handle), count).slice();
+            const coasts = numbers.subarray(1, 1 + numbers[0]);
+            return { coasts, seats: numbers.subarray(2 + numbers[0]) };
+          },
+          finish: (world, rules, ground, sheet, day, owner, guns, open, seats) => {
+            const length = 2 + open.length + seats.length;
+            const at = roomFor(length * 8 + 8);
+            const numbers = f64(at, length);
+            numbers[0] = open.length;
+            numbers.set(open, 1);
+            numbers[1 + open.length] = seats.length;
+            numbers.set(seats, 2 + open.length);
+            const count = x.fc_nets_finish(handle, world.handle, rules.handle, ground ? ground.handle : 0, sheet || 0, day, owner, guns ? 1 : 0, at, length);
+            const back = f64(x.fc_nets_out(handle), count).slice();
+            return { ports: back[0], asked: back.subarray(2) };
+          },
+          lay: (world, rules, ground, start, railheadKm, homeRelink) => x.fc_nets_lay(handle, world.handle, rules.handle, ground.handle, start, railheadKm, homeRelink),
+          joined: (world, rules, ground, holder, region) => x.fc_nets_joined(handle, world.handle, rules.handle, ground ? ground.handle : 0, holder, region) === 1,
+          // (How far each region of an owner's net is from a source, `count` + 1 long: the sea last.)
+          far: (owner, count) => {
+            const at = x.fc_nets_far(handle, owner, count);
+            return f64(at, count + 1).slice();
+          },
+          // (The nets kept, for a checkpoint: [{ owner, seaFar, ports, far, sea, usable }]; and put back from one.)
+          kept: (count) => {
+            const length = x.fc_nets_list(handle);
+            const listed = f64(x.fc_nets_out(handle), length).slice();
+            const nets = [];
+            for (let at = 0; at < listed.length; at += 3) {
+              const owner = listed[at];
+              nets.push({ owner, seaFar: listed[at + 1], ports: listed[at + 2], far: f64(x.fc_nets_column(handle, owner, 0, count), count + 1).slice(), sea: u8(x.fc_nets_column(handle, owner, 1, count), count + 1).slice(), usable: u8(x.fc_nets_column(handle, owner, 2, count), count).slice() });
+            }
+            return nets;
+          },
+          put: (count, nets) => {
+            for (const net of nets) {
+              f64(x.fc_nets_column(handle, net.owner, 0, count), count + 1).set(net.far);
+              u8(x.fc_nets_column(handle, net.owner, 1, count), count + 1).set(net.sea);
+              u8(x.fc_nets_column(handle, net.owner, 2, count), count).set(net.usable);
+              x.fc_nets_put(handle, net.owner, net.seaFar, net.ports);
+            }
+          },
+          drop: (owner) => x.fc_nets_drop(handle, owner, 0),
+          clear: () => x.fc_nets_drop(handle, 0, 1),
+          stale: () => x.fc_nets_stale(handle) === 1,
+          // (`has` 1 by region where anything has been taken of it; `entries` [link, which, region, holder] each: which
+          // 0 the link's first end, 1 its other, 2 and on its places along it.)
+          told: (has, entries) => {
+            const at = roomFor(has.length + entries.length * 8 + 16);
+            const entriesAt = at + Math.ceil(has.length / 8) * 8;
+            u8(at, has.length).set(has);
+            f64(entriesAt, entries.length).set(entries);
+            x.fc_nets_told(handle, has.length, at, entriesAt, entries.length);
           },
         },
         // The links among places (lines.rs; lines.js linksAmong): `table` whether two owners may be linked, `owners` ×
@@ -1059,6 +1111,12 @@ const coreOf = (x) => {
         // Whether a place lies in one given region.
         inRegion: (region, lng, lat) => x.fc_in_region(handle, region, lng, lat) === 1,
         // The map's links as supply reads them (worlds.js linkFacts), once.
+        tellCoasts: (numbers) => {
+          const at = x.fc_alloc(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          x.fc_world_coasts(handle, at, numbers.length);
+          x.fc_free(at, numbers.length * 8 + 8);
+        },
         tellLinks: (numbers) => {
           const at = x.fc_alloc(numbers.length * 8);
           f64(at, numbers.length).set(numbers);

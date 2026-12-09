@@ -13,8 +13,8 @@
 //   the run's formations       of those it files by place (run.nearby: its core sheet), where each now stands and
 //                              whether it is gone; or, where the map is measured its own way, the regions each side has
 //                              the enemy about in (march.js markDanger)
-//   a morning's supply         the nets (far, sea and usable by region) of the owners asked of, the levels of the
-//                              lines, the railheads, and the ways each region's troops went (ground.js waysChanged)
+//   a morning's supply         the levels of the lines, and the ways each region's troops went (ground.js waysChanged);
+//                              the nets and the railheads are made here (nets.rs), where the feed reads them
 // and the rules' rows: who is hostile to whom (underGuns), whose ground feeds whom (feedOf).
 //
 // What lies under the enemy's guns is kept for the day by side and place (the day it was first asked: a place asked
@@ -27,6 +27,7 @@ use crate::fast::HashMap;
 use crate::globe::{home_lng, km_between, offset_by, Measure};
 use crate::ground::Ground;
 use crate::held::Held;
+use crate::nets::{Holds, Net, Nets};
 use crate::num::{ceil, max, min, sqrt};
 use crate::rules::Rules;
 use crate::sheet::Sheet;
@@ -172,22 +173,6 @@ impl Key {
     }
 }
 
-/// A side's supply net as the door made it (supply.js networkOf): far, sea and usable by region (far and sea one longer:
-/// the sea).
-#[derive(Default)]
-pub struct Net {
-    pub far: Vec<f64>,
-    pub sea: Vec<u8>,
-    pub usable: Vec<u8>,
-}
-
-#[derive(Clone, Copy)]
-struct Railhead {
-    at: [f64; 2],
-    far: f64,
-    sea: bool,
-}
-
 #[derive(Default)]
 pub struct Supply {
     pub era: Era,
@@ -203,10 +188,8 @@ pub struct Supply {
     pub live: Vec<f64>,
     /// Where nothing is filed by place: the regions each side has the enemy about in (run.danger), if told.
     pub danger: Option<HashMap<u32, Vec<u8>>>,
-    // (The morning's.)
-    pub nets: Vec<Net>,
-    pub level: Vec<f64>,
-    rails: Vec<Option<Railhead>>,
+    /// Each side's net, the lines' levels and the railheads (nets.rs).
+    pub nets: Nets,
     /// Each region's ways its troops went, [lng, lat, owner, ...] (ground.js waysChanged), told as they change.
     pub ways: Vec<Vec<f64>>,
     held: HashMap<(u32, u32), Held>,
@@ -221,7 +204,7 @@ pub struct Supply {
 /// Who holds a place of a region, as an owner's number (ground.js holderAt): its painted ground, else the region's
 /// holder in the records; nobody (0) in the sea.
 #[inline]
-fn owner_at(ground: &mut Ground, lng: f64, lat: f64, region: i32) -> u32 {
+pub(crate) fn owner_at(ground: &mut Ground, lng: f64, lat: f64, region: i32) -> u32 {
     let hold = ground.hold_at(lng, lat, region);
     if hold < 0 {
         0
@@ -241,18 +224,50 @@ pub struct Reads<'a> {
     pub measure: &'a Measure,
 }
 
+/// What a net reads on a run's ground (nets.rs Holds): whether anything has been taken of a region (kept for the call),
+/// who holds a place (ground.js holderAt), and the roads under the enemy's guns (`guns`: else a kilometre is a
+/// kilometre). The supply's own nets taken out while it reads.
+pub struct OnGround<'a, 'b> {
+    pub supply: &'a mut Supply,
+    pub reads: &'a mut Reads<'b>,
+    pub day: f64,
+    pub side: u32,
+    pub guns: bool,
+    has: Vec<i8>,
+}
+
+impl<'a, 'b> OnGround<'a, 'b> {
+    pub fn new(supply: &'a mut Supply, reads: &'a mut Reads<'b>, day: f64, side: u32, guns: bool) -> Self {
+        OnGround { supply, reads, day, side, guns, has: Vec::new() }
+    }
+}
+
+impl Holds for OnGround<'_, '_> {
+    fn has(&mut self, region: u32) -> bool {
+        let at = region as usize;
+        if self.has.len() <= at {
+            self.has.resize(at + 1, -1);
+        }
+        if self.has[at] < 0 {
+            self.has[at] = self.reads.ground.has(self.reads.world, region as u16) as i8;
+        }
+        self.has[at] == 1
+    }
+    fn at(&mut self, _link: u32, _which: u32, place: [f64; 2], region: u32) -> u32 {
+        owner_at(self.reads.ground, place[0], place[1], region as i32)
+    }
+    fn carried(&mut self, from: ([f64; 2], Key), to: ([f64; 2], Key), km: f64) -> f64 {
+        if !(km > 0.0) || !self.guns {
+            return km;
+        }
+        self.supply.carried_km(self.reads, self.day, self.side, from, to, km)
+    }
+}
+
 impl Supply {
     /// Something told: each side's view of its enemies is made sure of again before it is next read.
     pub fn told(&mut self) {
         self.epoch += 1;
-    }
-
-    pub fn set_rails(&mut self, count: usize, numbers: &[f64]) {
-        self.rails.clear();
-        self.rails.resize(count, None);
-        for each in numbers.chunks_exact(5) {
-            self.rails[each[0] as usize] = Some(Railhead { at: [each[1], each[2]], far: each[3], sea: each[4] == 1.0 });
-        }
     }
 
     pub fn set_ways(&mut self, region: usize, numbers: &[f64]) {
@@ -460,8 +475,9 @@ impl Supply {
         self.held[&(region, side)].joined(from, to)
     }
 
-    /// The morning's: what each formation `asked` ([region, lng, lat, owner, net] each) is reached by (supply.js
-    /// feedOf), into `feeds` and `seas`. The nets, levels, railheads and ways told before.
+    /// The morning's: what each formation `asked` ([region, lng, lat, owner] each) is reached by (supply.js feedOf), into
+    /// `feeds` and `seas`, on its owner's net (made already: nets.rs). The levels and ways told before, the railheads
+    /// laid.
     pub fn feed(&mut self, reads: &mut Reads, day: f64, asked: &[f64]) {
         self.held.clear();
         self.names.clear();
@@ -469,8 +485,8 @@ impl Supply {
         self.ways_held.clear();
         self.feeds.clear();
         self.seas.clear();
-        for each in asked.chunks_exact(5) {
-            let (feed, sea) = self.feed_of(reads, day, each[0] as i32, [each[1], each[2]], each[3] as u32, each[4] as usize);
+        for each in asked.chunks_exact(4) {
+            let (feed, sea) = self.feed_of(reads, day, each[0] as i32, [each[1], each[2]], each[3] as u32);
             self.feeds.push(feed);
             self.seas.push(sea as u8);
         }
@@ -482,7 +498,7 @@ impl Supply {
     }
 
     /// What reaches one formation today, 0 to 1, and whether it comes by sea (supply.js feedOf).
-    fn feed_of(&mut self, reads: &mut Reads, day: f64, start: i32, place: [f64; 2], owner: u32, net: usize) -> (f64, bool) {
+    fn feed_of(&mut self, reads: &mut Reads, day: f64, start: i32, place: [f64; 2], owner: u32) -> (f64, bool) {
         if start < 0 {
             return (1.0, false);
         }
@@ -490,10 +506,11 @@ impl Supply {
         let rules = reads.rules;
         let friend = move |name: u32| name != 0 && rules.feeds(owner, name);
         let here = friend(owner_at(reads.ground, place[0], place[1], start));
-        let laid = |supply: &Supply, region: usize| supply.nets[net].usable[region] == 1 && supply.level[region] >= 1.0 && supply.nets[net].far[region] < f64::INFINITY;
+        let Some(net) = self.nets.kept.get(&owner) else { return (0.0, false) };
+        let laid = |net: &Net, level: &[f64], region: usize| net.usable[region] == 1 && level[region] >= 1.0 && net.far[region] < f64::INFINITY;
         // On laid ground its own side holds, the line itself feeds it.
-        if here && laid(self, start as usize) {
-            return (era.arrives_at(self.nets[net].far[start as usize]), self.nets[net].sea[start as usize] == 1);
+        if here && laid(net, &self.nets.level, start as usize) {
+            return (era.arrives_at(net.far[start as usize]), net.sea[start as usize] == 1);
         }
         // Not standing on ground its side holds: it is reached from the nearest such ground, in the region it is in or
         // the next, while that is close behind it. Past that, nothing reaches it.
@@ -534,10 +551,11 @@ impl Supply {
             for &(region, at, km, key) in &edge {
                 let start_end = (at, if key == Key::None { Key::place(at[0], at[1]) } else { key });
                 let r = region as usize;
-                if laid(self, r) {
-                    let (far, by_sea) = (self.nets[net].far[r], self.nets[net].sea[r] == 1);
+                let net = &self.nets.kept[&owner];
+                if laid(net, &self.nets.level, r) {
+                    let (far, by_sea) = (net.far[r], net.sea[r] == 1);
                     offer(far, km, by_sea);
-                } else if let Some(head) = self.rails.get(r).copied().flatten() {
+                } else if let Some(head) = self.nets.rails.get(r).copied().flatten() {
                     if friend(reads.ground.base_of(region as u16)) {
                         let straight = km_between(at[0], at[1], head.at[0], head.at[1], reads.measure);
                         let carried = self.carried_km(reads, day, owner, start_end, (head.at, Key::Railhead(region)), straight);

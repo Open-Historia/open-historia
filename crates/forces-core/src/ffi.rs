@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    12
+    13
 }
 
 #[unsafe(no_mangle)]
@@ -1778,41 +1778,6 @@ pub unsafe extern "C" fn fc_supply_danger_clear(taking: *mut Taking) {
     supply.told();
 }
 
-/// A morning's net of a side (supply.js networkOf), the `net`th: room for far (`count` + 1), sea (`count` + 1) and usable
-/// (`count`), at the places fc_supply_net_column gives.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_supply_nets(taking: *mut Taking, nets: usize, count: usize) {
-    let supply = &mut unsafe { &mut *taking }.supply;
-    supply.nets.resize_with(nets, Default::default);
-    for net in &mut supply.nets {
-        net.far.resize(count + 1, 0.0);
-        net.sea.resize(count + 1, 0);
-        net.usable.resize(count, 0);
-    }
-}
-
-/// A column of a net, or of the morning: 0 its far, 1 its sea, 2 its usable; 3 the levels (`net` unread).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_supply_column(taking: *mut Taking, which: u32, net: usize, count: usize) -> *mut u8 {
-    let supply = &mut unsafe { &mut *taking }.supply;
-    match which {
-        0 => supply.nets[net].far.as_mut_ptr() as *mut u8,
-        1 => supply.nets[net].sea.as_mut_ptr(),
-        2 => supply.nets[net].usable.as_mut_ptr(),
-        _ => {
-            supply.level.clear();
-            supply.level.resize(count, 1.0);
-            supply.level.as_mut_ptr() as *mut u8
-        }
-    }
-}
-
-/// The morning's railheads: [region, lng, lat, far, sea] each, of a map of `count` regions.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn fc_supply_railheads(taking: *mut Taking, count: usize, numbers: *const f64, length: usize) {
-    unsafe { &mut *taking }.supply.set_rails(count, unsafe { list(numbers, length) });
-}
-
 /// The ways a region's troops went, [lng, lat, owner, ...] (ground.js waysChanged), as they now are.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_supply_ways(taking: *mut Taking, region: u32, numbers: *const f64, length: usize) {
@@ -1840,7 +1805,7 @@ pub unsafe extern "C" fn fc_supply_carried(taking: *mut Taking, rules: *mut Rule
     taking.supply.carried_km(&mut reads, day, side, from, to, km)
 }
 
-/// The morning's supply of each formation asked of (supply.js feedOf): `asked` [region, lng, lat, owner, net] each. Its
+/// The morning's supply of each formation asked of (supply.js feedOf): `asked` [region, lng, lat, owner] each, on its owner's net. Its
 /// feed at fc_supply_feeds, and 1 where it came by sea at fc_supply_seas.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_supply_feed(taking: *mut Taking, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, day: f64, asked: *const f64, length: usize) {
@@ -1858,6 +1823,195 @@ pub unsafe extern "C" fn fc_supply_feeds(taking: *mut Taking) -> *const f64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_supply_seas(taking: *mut Taking) -> *const u8 {
     unsafe { &*taking }.supply.seas.as_ptr()
+}
+
+// ---- the supply nets (nets.rs) ---------------------------------------------------------------------------------------
+
+/// Each region's coast and size (worlds.js coastFacts; nets.rs Coast::read): [lng, lat, coastKm, spanKm, landing lng,
+/// landing lat] each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_world_coasts(world: *mut WorldHandle, numbers: *const f64, length: usize) {
+    unsafe { &mut *world }.world.coasts = crate::nets::Coast::read(unsafe { list(numbers, length) });
+}
+
+/// A run's nets (or a taking's of its own measure, the war room's), read with what they read: the run's ground (`session`)
+/// and the roads under `side`'s enemies' guns where `guns`, or, where `session` is null, the holders of the borders'
+/// places as told (fc_nets_told) on the map `world`.
+#[allow(clippy::too_many_arguments)]
+unsafe fn with_nets<R>(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, day: f64, side: u32, guns: bool, run: impl FnOnce(&mut crate::nets::Nets, &crate::supply::Links, &[crate::nets::Coast], &crate::globe::Measure, &mut dyn crate::nets::Holds, &Rules) -> R) -> R {
+    let taking = unsafe { &mut *taking };
+    let rules = unsafe { &*rules };
+    let mut nets = std::mem::take(&mut taking.supply.nets);
+    let result = if session.is_null() {
+        let world = &unsafe { &*world }.world;
+        let mut told = nets.told.take().unwrap_or_default();
+        let result = run(&mut nets, &world.links, &world.coasts, &taking.measure, &mut told, rules);
+        nets.told = Some(told);
+        result
+    } else {
+        let (session, world) = parts!(session);
+        // (The links and coasts taken out while the ground and the guns read the map.)
+        let links = std::mem::take(&mut world.links);
+        let coasts = std::mem::take(&mut world.coasts);
+        let result = {
+            let mut reads = crate::supply::Reads { world: &mut *world, ground: &mut session.ground, rules, sheet: if sheet.is_null() { None } else { Some(unsafe { &mut *sheet }) }, measure: &taking.measure };
+            let mut holds = crate::supply::OnGround::new(&mut taking.supply, &mut reads, day, side, guns);
+            run(&mut nets, &links, &coasts, &taking.measure, &mut holds, rules)
+        };
+        world.links = links;
+        world.coasts = coasts;
+        result
+    };
+    taking.supply.nets = nets;
+    result
+}
+
+/// Room for the lines' levels (run.level), `count` long, to be written in place; read back after fc_nets_lay.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_level(taking: *mut Taking, count: usize) -> *mut f64 {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    nets.level.resize(count, 1.0);
+    nets.level.as_mut_ptr()
+}
+
+/// Room for where the towns are (run.cityRegions), `count` long, to be written in place; `any` whether there are any.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_city(taking: *mut Taking, count: usize, any: i32) -> *mut u8 {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    nets.city.clear();
+    nets.city.resize(count, 0);
+    nets.any_city = any == 1;
+    nets.city.as_mut_ptr()
+}
+
+/// Room for each region's group as an owner's number, `count` long, to be written in place (a group's net reads it).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_group(taking: *mut Taking, count: usize) -> *mut u32 {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    nets.group.clear();
+    nets.group.resize(count, 0);
+    nets.group.as_mut_ptr()
+}
+
+/// A net begun (nets.rs begin): fc_nets_out is [coasts, then each region whose coast it may ask, seats, then each owner
+/// whose seat it asks]. Returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_begin(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, owner: u32, is_group: i32, sea: i32) -> usize {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    let world = &unsafe { &*world }.world;
+    nets.begin(&world.coasts, unsafe { &*rules }, owner, is_group == 1, sea == 1);
+    nets.out.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_out(taking: *mut Taking) -> *const f64 {
+    unsafe { &*taking }.supply.nets.out.as_ptr()
+}
+
+/// The net begun, made (nets.rs finish): `numbers` [coasts, then whether each is open (1) or shut, seats, then each one's
+/// region (-1 none)], in fc_nets_begin's orders; `guns` 1 where the roads under the enemy's guns count dearer (the
+/// run's supply told: supply.js tellSupply). fc_nets_out is [ports, asked, then each (region, 1 open or 0 shut)]. Returns
+/// how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_finish(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, session: *mut Session, sheet: *mut Sheet, day: f64, owner: u32, guns: i32, numbers: *const f64, length: usize) -> usize {
+    let numbers = unsafe { list(numbers, length) };
+    let coasts = numbers[0] as usize;
+    let open: Vec<u8> = numbers[1..1 + coasts].iter().map(|said| *said as u8).collect();
+    let seats = &numbers[2 + coasts..];
+    unsafe {
+        with_nets(taking, world, rules, session, sheet, day, owner, guns == 1, |nets, links, coast, measure, holds, rules| {
+            nets.finish(links, coast, measure, holds, rules, &open, seats);
+            nets.out.len()
+        })
+    }
+}
+
+/// A day's laying of lines (nets.rs lay_lines) from region `start` on: the region whose holder's net is to be made
+/// before it goes on, or -1 when done.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_lay(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, session: *mut Session, start: u32, railhead_km: f64, home_relink: f64) -> i32 {
+    unsafe { with_nets(taking, world, rules, session, std::ptr::null_mut(), 0.0, 0, false, |nets, links, coasts, measure, holds, rules| nets.lay_lines(links, coasts, measure, holds, rules, start as usize, railhead_km, home_relink)) }
+}
+
+/// Whether a region is joined to its holder's country (nets.rs joined; taking.js joinedToCountry), its net made: 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_joined(taking: *mut Taking, world: *mut WorldHandle, rules: *mut Rules, session: *mut Session, holder: u32, region: u32) -> i32 {
+    unsafe { with_nets(taking, world, rules, session, std::ptr::null_mut(), 0.0, 0, false, |nets, links, _coasts, _measure, holds, rules| nets.joined(links, holds, rules, holder, region) as i32) }
+}
+
+/// How far each region of an owner's net is from a source (`count` + 1 long, the sea last): none reached where it has no
+/// net.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_far(taking: *mut Taking, owner: u32, count: usize) -> *const f64 {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    nets.kept.entry(owner).or_insert_with(|| crate::nets::Net { far: vec![f64::INFINITY; count + 1], ..Default::default() }).far.as_ptr()
+}
+
+/// The nets kept, for a checkpoint: fc_nets_out is [owner, how far the sea is, ports] each, by owner. Returns how many
+/// numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_list(taking: *mut Taking) -> usize {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    let mut owners: Vec<u32> = nets.kept.keys().copied().collect();
+    owners.sort_unstable();
+    nets.out.clear();
+    for owner in owners {
+        let net = &nets.kept[&owner];
+        nets.out.extend_from_slice(&[owner as f64, net.sea_far, net.ports as f64]);
+    }
+    nets.out.len()
+}
+
+/// A net's column, kept or (from a checkpoint) to be written in place: 0 far (`count` + 1, f64), 1 sea (`count` + 1),
+/// 2 usable (`count`). A net not kept is made, reaching nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_column(taking: *mut Taking, owner: u32, which: u32, count: usize) -> *mut u8 {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    let net = nets.kept.entry(owner).or_insert_with(|| crate::nets::Net { far: vec![f64::INFINITY; count + 1], sea: vec![0; count + 1], usable: vec![0; count], sea_far: f64::INFINITY, ports: 0 });
+    match which {
+        0 => net.far.as_mut_ptr() as *mut u8,
+        1 => net.sea.as_mut_ptr(),
+        _ => net.usable.as_mut_ptr(),
+    }
+}
+
+/// A net from a checkpoint: how far the sea is, and its ports (its columns written by fc_nets_column).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_put(taking: *mut Taking, owner: u32, sea_far: f64, ports: u32) {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    if let Some(net) = nets.kept.get_mut(&owner) {
+        net.sea_far = sea_far;
+        net.ports = ports;
+    }
+}
+
+/// A net let go (`all` 0: the owner's; 1 every one, and the holders told).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_drop(taking: *mut Taking, owner: u32, all: i32) {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    if all == 1 {
+        nets.clear();
+        nets.told = None;
+    } else {
+        nets.drop_net(owner);
+    }
+}
+
+/// Whether a line was laid in full since last asked (run.networksStale): 1 or 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_stale(taking: *mut Taking) -> i32 {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    let stale = nets.stale;
+    nets.stale = false;
+    stale as i32
+}
+
+/// The holders of the borders' places as told, where there is no ground of the core's (the war room's morning): `has` 1
+/// by region where anything has been taken of it, `entries` [link, which, region, holder] each (nets.rs Told).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_nets_told(taking: *mut Taking, count: usize, has: *const u8, entries: *const f64, length: usize) {
+    let nets = &mut unsafe { &mut *taking }.supply.nets;
+    nets.told = Some(crate::nets::Told::read(count, unsafe { list(has, count) }, unsafe { list(entries, length) }));
 }
 
 // ---- no two formations on one place (apart.rs) ----------------------------------------------------------------------
