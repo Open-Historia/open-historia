@@ -9,7 +9,7 @@
 
 import { ALL_TRIGGERS as TRIGGERS, ALL_TRIGGER_IDS as TRIGGER_IDS, KINDS, STATEMENT_OPS, VALUE_OPS } from "../../runtime/language/vocabulary.js";
 import { statementBlock, valueBlock } from "./astBlocks.js";
-import { IF_ELSE_BLOCK, PICKER_KINDS, TOOLBOX_TEXT, familyOfStatement, familyOfValue, hatBlockType, pickBlockType } from "./blockDefinitions.js";
+import { DEFINE_BLOCK, IF_ELSE_BLOCK, PICKER_KINDS, TOOLBOX_TEXT, familyOfStatement, familyOfValue, hatBlockType, pickBlockType } from "./blockDefinitions.js";
 import { TOOLBOX_CATEGORIES, categoryStyleName } from "./blocklyTheme.js";
 
 const TOOLBOX_VALUES = Object.freeze({
@@ -21,10 +21,10 @@ const TOOLBOX_VALUES = Object.freeze({
 const HIDDEN_VALUES = new Set(["sharedGame"]);
 // The pickers a kind has no use for.
 const KIND_PICKERS = Object.freeze({
-  achievement: (pick) => !["scriptedEvent", "modStat", "panel", "panelButton"].includes(pick),
-  event: (pick) => !["achievement", "modStat", "panel", "panelButton"].includes(pick),
-  mod: (pick) => !["achievement", "sprite", "costume", "backdrop", "key"].includes(pick),
-  stage: (pick) => ["sprite", "costume", "backdrop", "key", "country", "region", "stat"].includes(pick),
+  achievement: (pick) => !["scriptedEvent", "modStat", "panel", "panelButton", "sprite", "costume", "key", "rotationStyle", "effect", "sound", "themeColor"].includes(pick),
+  event: (pick) => !["achievement", "modStat", "panel", "panelButton", "sprite", "costume", "key", "rotationStyle", "effect", "sound", "themeColor"].includes(pick),
+  mod: (pick) => !["sprite", "costume", "key", "rotationStyle", "effect", "sound", "themeColor"].includes(pick),
+  stage: (pick) => ["sprite", "costume", "key", "rotationStyle", "effect", "sound", "themeColor", "country", "region", "stat", "achievement"].includes(pick),
 });
 
 const toolboxBlock = (json) => ({ kind: "block", ...json });
@@ -115,6 +115,8 @@ export const toolboxDefinition = (translate = (text) => text, { kind = "achievem
     const family = STATEMENT_OPS[op].writes ? "actions" : (byCategory.has(own) && own !== "notes" ? own : "control");
     byCategory.get(family).push(statement(op));
   }
+  // Blocks of the author's own: the hat that defines one first.
+  if (hasStatement("runBlock")) byCategory.get("myBlocks").unshift(toolboxBlock({ type: DEFINE_BLOCK }));
   return {
     kind: "categoryToolbox",
     contents: TOOLBOX_CATEGORIES

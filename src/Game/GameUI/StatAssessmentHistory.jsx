@@ -67,7 +67,7 @@ function ReceiptHistory({ receipts, definition, displayCurrency }) {
       const sources = resolveStatAssessmentEvidence(receipt, events);
       const direct = receipt.kind === "dated-event";
       const { established, changed } = assessmentChangeGroups(receipt.changes);
-      return <details className="oh-stat-history-receipt" key={receipt.id}>
+      return <details data-oh-part="stats.change" className="oh-stat-history-receipt" key={receipt.id}>
         <summary><span><strong>{direct ? uiString("Applied event effect") : receipt.kind.startsWith("manual-") ? uiString("Manual assessment") : uiString("Background assessment")}</strong><ReceiptCounts receipt={receipt}/></span><time data-no-translate>{receipt.date} / #{receipt.round}</time></summary>
         {[changed,established].filter(group=>group.length>0).map(group=><div key={group===changed?"changed":"established"} className="oh-stat-history-group">
           <h4>{group===changed?uiString("{{count}} readings changed",{count:group.length}):uiString("{{count}} readings established",{count:group.length})}</h4>
@@ -83,7 +83,7 @@ function ReceiptHistory({ receipts, definition, displayCurrency }) {
                 {change.evidenceIndexes.map(index => {
                   const ref = receipt.evidenceRefs[index];
                   const source = sources.find(item => item.id === ref?.id);
-                  return source ? <button type="button" className="oh-stat-history-evidence oh-tap-row" key={index} onClick={() => showEventOnTimeline(source.id)}><span data-no-translate>{source.date} - {source.title}</span></button>
+                  return source ? <button data-oh-part="stats.changeSource" type="button" className="oh-stat-history-evidence oh-tap-row" key={index} onClick={() => showEventOnTimeline(source.id)}><span data-no-translate>{source.date} - {source.title}</span></button>
                     : <p key={index} className="oh-stat-history-muted">{uiString("Some source references are no longer available or visible.")}</p>;
                 })}
               </div>}
@@ -91,10 +91,10 @@ function ReceiptHistory({ receipts, definition, displayCurrency }) {
           </React.Fragment>})}
           </dl>
         </div>)}
-        {receipt.shownCount > 0 ? <details className="oh-stat-history-sources">
+        {receipt.shownCount > 0 ? <details data-oh-part="stats.changeSources" className="oh-stat-history-sources">
           <summary>{direct ? uiString("Source event") : uiString("Evidence considered")}</summary>
           <p className="oh-stat-history-muted">{direct ? uiString("Readings changed by the accepted event patch, before later elapsed progression.") : uiString("This evidence was considered together; no individual cause is asserted.")}</p>
-          {sources.map(source => <button type="button" className="oh-stat-history-evidence oh-tap-row" key={source.id} onClick={() => showEventOnTimeline(source.id)}><span data-no-translate>{source.date} - {source.title}</span></button>)}
+          {sources.map(source => <button data-oh-part="stats.changeSource" type="button" className="oh-stat-history-evidence oh-tap-row" key={source.id} onClick={() => showEventOnTimeline(source.id)}><span data-no-translate>{source.date} - {source.title}</span></button>)}
           {sources.length < receipt.shownCount && <p className="oh-stat-history-muted">{uiString("Some source references are no longer available or visible.")}</p>}
         </details> : <p className="oh-stat-history-muted">{uiString("No new event references.")}</p>}
       </details>;
@@ -109,8 +109,8 @@ export default function StatAssessmentHistory({ sheet, own, shared, definition, 
   const [open, setOpen] = useState(false);
   const receipts = visibleStatAssessmentReceipts(sheet, definition, hiddenKeys);
   if (!own || shared || unseen.size) return null;
-  if(!receipts?.length)return layoutWidget?<div className="oh-swg-reading oh-swg-system"><strong>{uiString("What changed?")}</strong><div className="oh-swg-note">{uiString("No recorded changes yet")}</div></div>:null;
-  return <details className="oh-stat-history" data-oh-stat-assessment-history onToggle={event => setOpen(event.currentTarget.open)}>
+  if(!receipts?.length)return layoutWidget?<div data-oh-part="stats.changesEmpty" className="oh-swg-reading oh-swg-system"><strong>{uiString("What changed?")}</strong><div className="oh-swg-note">{uiString("No recorded changes yet")}</div></div>:null;
+  return <details data-oh-part="stats.changes" className="oh-stat-history" data-oh-stat-assessment-history onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><span>{uiString("What changed?")}</span><ReceiptCounts receipt={receipts.at(-1)}/></summary>
     {open && <div className="oh-stat-history-body"><ReceiptHistory receipts={receipts} definition={definition} displayCurrency={displayCurrency} /></div>}
   </details>;

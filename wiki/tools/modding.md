@@ -17,24 +17,101 @@ world** or only shows and counts (see below).
 file someone sent you. **Find mods in the Community tab** opens the **Mods** of the
 [Community tab](/wiki/community-hub/), where mods other players shared are installed and updated.
 
-## A stage, and buttons of its own
+## Sprites, buttons and menus of its own
 
-A mod can have a **stage**: a window of sprites it plays frame by frame, with the keys and the mouse,
-like a Scratch project. In the mod editor, **Stage** gives the mod one: add sprites with costumes
-(your own PNG, JPEG, GIF or WebP pictures, or quick squares and circles), backdrops, and the stage's
-programs, in blocks or text. **Try it** plays the stage right there: press ▶, click the stage and use
-the keys.
+A mod can put **sprites** on the game's own screen: pictures with their own scripts, played
+frame by frame. In the mod editor, **Sprites** is laid out as a sprite project: on the left are the chosen sprite's
+**Code**, **Costumes** and **Sounds**. On the right is the stage: the game's screen scaled down, with
+the game's own buttons where the game puts them. Under it are the chosen sprite's name, x, y, show,
+size and direction, and every sprite as a tile. **Add a sprite**, give it costumes (your own PNG,
+JPEG, GIF or WebP pictures, or quick shapes) and sounds (MP3, WAV or Ogg), drag it to where it
+starts, and write its scripts in blocks or text. The **flag** runs the sprites right on the stage.
 
-A stage's programs move, turn, size, show and hide sprites, change their costumes, copy them, write
-on the stage, and check what touches what, which colour a sprite stands on, the keys, the mouse and
-a timer. `forever` and `repeat until` take one round a frame; `wait 2 seconds` waits on the stage's
-own clock. A stage can read the game, but changes nothing itself: **tell the game** sends the mod a
-message, and the mod's programs may change the world from it.
+A button is a sprite: "when this sprite is clicked" can show another sprite, which is how a menu or a
+mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
+play sounds, ask a question, and check keys, the mouse, what they touch and a timer. A sprite can
+read the game, but changes nothing itself: **tell the game** sends the mod a message, and the mod's
+programs may change the world from it.
 
-**Interface** gives the mod buttons and menus on the game's screen. Pressing one runs the mod's
-"when this mod's button on the game's screen is pressed" scripts, or opens the stage. The mod's
-programs can open the stage, send it messages, and show, hide or relabel the buttons. On a phone the
-stage shows arrow and space keys to hold.
+**Everything of the game is a sprite too.** Every button, window, list and text box of the main screen
+and of Diplomacy, Actions, Projects, Government Finances, the Treasury, Rostra, the Advisor (its
+questions, public statements and autopilot menu too), the time skip, events, the country panel with
+its statistics, politics and charts, Campaign Lore, Cheats and the game
+menu is a tile in the same list as your own sprites: pick the screen or menu from the list above the
+tiles, or find one by name. Move it, size it, turn it, hide it or change its scripts like any sprite.
+To change its look, open **Costumes** and **Replace the picture**: its first costume, "original", is
+the look the game gave it, and the costume you leave chosen is the one it starts in. Its script
+starts as "when this sprite is clicked, it does its normal job", so anything you leave alone works as
+it always has. (The War Room is not included. The game menu and the Exit Game button can be read and
+attached to, but never changed.)
+
+In the editor, the game's buttons and menus are drawn exactly as your game shows them. The game notes
+how each one looks while you play, so a menu you have opened in a game appears in the editor as it
+really is; until then the editor shows the game's usual look for it.
+
+**Themes.** The game's own buttons and menus follow your theme as always. Your sprites can too:
+"the theme's accent colour" (also background, surface and text) gives the colour of the theme that is
+on, "set the colour of this sprite to …" tints the sprite with it, and "when the theme changes" runs
+when the player picks another theme.
+
+**Attach a sprite to a panel.** "attach this sprite to …" makes a sprite follow another sprite or one
+of the game's own menus: it moves with it, hides when it is closed, and never shows outside its
+edges. That is how a mod adds its own tab and page to a menu such as the country panel: place the
+sprites where you want them while the menu is open, attach them, and they stay there. "attach … and
+scroll with it" also moves the sprite when the menu's list is scrolled, and "detach" lets it go.
+"when a sprite appears" and "when a sprite goes away" run when a sprite is shown or hidden, or when
+one of the game's menus opens or closes. For a menu of the game, name it in the block itself (pick
+it from the list) so the game knows to watch it.
+
+**Mods can talk to each other.** "tell the other mods …" sends a short text to every other mod in
+the game, and "when another mod sends a message" hears it, with the sending mod's name. A message
+changes nothing by itself, so it does not affect achievements.
+
+**Sprites on the map.** A sprite can stand on the map instead of the screen. In the sprite's
+**Stays by** list choose **On the map** and give it a latitude, a longitude and an altitude in
+kilometres, or use the blocks in **On the map**: "put … on the map at latitude … longitude …", "put
+… on the map at" a country or a region, "set the altitude of … to … km", "change the longitude of …
+by …". It then moves with the map as you pan, zoom and turn it, on the flat map and on the globe. On
+the globe it hides when it goes behind the Earth, and its altitude lifts it off the ground. The
+height is drawn eased towards a ceiling of about 1,600 km: a low orbit is drawn at about its true
+height, every higher one a little higher than the one below it, none above that ceiling, so every
+orbit stays in view; scripts still read the true altitude. So a satellite is three blocks: put it on the map, set its altitude to 20000, and forever change its
+longitude by 2. On the flat map altitude shows nothing. "take … off the map" makes it a sprite of
+the screen again. The editor has no map, so there the world is laid flat over the stage.
+
+**Clicks and the camera.** "when the map is clicked" runs with the latitude and longitude of the
+click and the names of the country and region there (empty over the sea); the game still answers
+the click as usual. "fly the map to …" moves your view there and the script waits until it
+arrives; "look at …" jumps there at once.
+
+**Drawing on the map.** "draw the line …" and "draw the circle …" put a line or a circle on the map
+under a name; draw it again under the same name to change it. "paint the region …" and "paint …"
+(a country) tint land in a colour. Colours are written like `#2BC1F3`. "rub out the drawing …"
+takes one away by its name (a painted region or country by its own name), and "rub out every
+drawing" takes them all. Drawings are only a picture: painting a region never changes who owns it,
+so it does not affect achievements.
+
+**Strikes.** "fly a strike from … to … in … seconds" sends a bright dot with a trail across the
+map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
+to your mod: the usual way is "tell the game …" right after it, and in the mod's own program "when
+this mod's sprites send a message" with actions such as "air wings within … km of latitude …
+longitude … lose … strength" (found under **Actions**; a wing left with no strength is destroyed;
+armies and fleets are not reached), a change of a figure, or an event. Those actions change the
+world, so they count for achievements like any other.
+
+**Copy and paste.** Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
+inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
+and Cut on a block, Paste on the empty space), and the **Copy** and **Paste** buttons above the
+blocks do it on a phone. You can paste into another script, another sprite, another program or
+another mod, even after closing the game. Blocks that a kind of program cannot use (a sprite's
+blocks in an achievement) are not pasted, and the editor says so.
+
+**Make a block**: in any program of an event, a mod or a sprite, the **My blocks** menu has a "define
+the block" hat. Give the block a name and inputs, put steps under it, and use "run my block" wherever
+you need them. **Save to my blocks** keeps it on this device for your other programs.
+
+Mods can also react to achievements: "when an achievement is unlocked", and "the achievement … is
+unlocked".
 
 ## Mods in scenarios
 
@@ -69,6 +146,14 @@ made with, the game says so and carries on: without the missing one, and with th
   treaty signed, a region changing hands, a button pressed, a date…), reads the world, waits, rolls
   chances, asks the player questions, shows messages, and can change the world: figures, regions,
   wars, treaties, relations and units, an event written into the history, a line the AI is told.
+* **Government finances**: a program can read your government's books as the Government Finances
+  page shows them: the cash in the Treasury, revenue and ordinary spending per 30 days, a line of the
+  budget by its name, what you owe on loans, how many loans and their interest, and what is left
+  unpaid. Money is in millions of 2026 US dollars. Only your own country's books can be read, as only
+  yours are shown to you. "when a loan is taken" and "when a public statement is made" run when they
+  happen, and a program can count the public statements a country has made.
+* **Statistics**: the figures of a scenario's own statistics sheet are in the figure menu by their
+  names.
 
 Everything a program does to the world goes through the same rules the game uses for its own
 changes. The AI is told what happened and writes what follows; it never decides whether it happens.

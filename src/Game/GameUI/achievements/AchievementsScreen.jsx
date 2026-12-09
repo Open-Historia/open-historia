@@ -62,7 +62,7 @@ const unlockDay = (at) => {
 };
 
 // One achievement's card. `own`: a scenario author's text, shown as written.
-const AchievementCard = ({ def, unlock, progress, own = false, gameProgressHere = true }) => {
+const AchievementCard = ({ def, unlock, progress, own = false, gameProgressHere = true, tier = 0 }) => {
   const unlocked = Boolean(unlock);
   const secret = def.hidden && !unlocked;
   const target = Number(def.progress?.target ?? def.target) || 0;
@@ -103,6 +103,7 @@ const AchievementCard = ({ def, unlock, progress, own = false, gameProgressHere 
       <div style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.3rem", minWidth: 0 }}>
         <div style={{ color: unlocked ? "#fff" : "rgba(244,244,245,0.86)", fontSize: "0.92rem", fontWeight: 800, letterSpacing: "-0.01em", overflowWrap: "anywhere" }} {...(secret ? {} : authored)}>
           {secret ? "???" : def.title}
+          {tier ? <span style={{ background: "rgba(43,193,243,0.1)", border: "1px solid rgba(43,193,243,0.35)", borderRadius: "999px", color: "#bdeafb", fontSize: "0.62rem", fontWeight: 700, marginLeft: "0.4rem", padding: "0.05rem 0.4rem", verticalAlign: "middle" }}>{`Tier ${tier}`}</span> : null}
         </div>
         <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.8rem", lineHeight: 1.45, overflowWrap: "anywhere" }} {...(secret ? {} : authored)}>
           {secret ? "A hidden achievement. Keep playing to find it." : def.description}
@@ -178,7 +179,17 @@ export const AchievementsScreen = ({ place = "game", scenario = null }) => {
     return { key, def, unlock: profile.unlocked[key] ?? null, progress: scope === "profile" ? profileProgress(profile, key) : status.programs?.[key]?.progress ?? 0 };
   }), [scenarioList, scenarioKey, profile, status.programs]);
 
-  const rows = tab === "global" ? globalRows : scenarioRows;
+  // Tiers: one that follows another opens once that one is unlocked, and says which tier it is.
+  const allRows = tab === "global" ? globalRows : scenarioRows;
+  const rowOf = new Map(allRows.map((row) => [row.def.id, row]));
+  const tierOf = (def) => {
+    let tier = 1;
+    for (let at = def; at?.after && rowOf.has(at.after) && tier < 50; at = rowOf.get(at.after).def) tier += 1;
+    return tier;
+  };
+  const rows = allRows
+    .filter((row) => !row.def.after || !rowOf.has(row.def.after) || Boolean(rowOf.get(row.def.after).unlock))
+    .map((row) => ({ ...row, tier: row.def.after || allRows.some((other) => other.def.after === row.def.id) ? tierOf(row.def) : 0 }));
   const shown = rows
     .filter((row) => tab !== "global" || category === "all" || row.def.category === category)
     .filter((row) => show === "all" || (show === "unlocked" ? Boolean(row.unlock) : !row.unlock));
@@ -233,6 +244,7 @@ export const AchievementsScreen = ({ place = "game", scenario = null }) => {
             progress={row.progress}
             own={tab === "scenario"}
             gameProgressHere={inGame}
+            tier={row.tier}
           />
         ))}
       </div>

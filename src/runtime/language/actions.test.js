@@ -44,7 +44,7 @@ const run = (actions, world = baseWorld(), source = eventSource) => applyProgram
 
 test("every action the language has is carried out here", () => {
   // (A stage's own statements are carried out by the stage, language/stageEngine.js.)
-  const actions = Object.keys(EXTRA_STATEMENT_OPS).filter((op) => !["note", "ask"].includes(op) && EXTRA_STATEMENT_OPS[op].kinds?.join() !== "stage");
+  const actions = Object.keys(EXTRA_STATEMENT_OPS).filter((op) => !["note", "ask", "runBlock"].includes(op) && EXTRA_STATEMENT_OPS[op].kinds?.join() !== "stage");
   assert.deepEqual([...actions].sort(), [...ACTION_OPS].sort());
 });
 
@@ -118,6 +118,31 @@ test("forces: units raised through the event door, beside the country's own", ()
   assert.equal(result.world.units.some((unit) => unit.type === "artillery"), false, "no unit of the world's beside them");
   // Spain has no place on the map to raise them yet.
   assert.deepEqual(result.refused.map((entry) => entry.reason), ["no-place"]);
+});
+
+test("a strike's blast: the air wings near a place lose strength through the event door, and one left with none is destroyed", () => {
+  // (An army or a fleet is the forces engine's, never in the world's list of units: a strike reaches the air wings.)
+  const world = { ...baseWorld(), units: [
+    { id: "u1", name: "1st Wing", type: "air", ownerCode: "France", lng: 2.3, lat: 48.8, strength: 100, status: "idle" },
+    { id: "u2", name: "2nd Wing", type: "air", ownerCode: "Spain", lng: 2.6, lat: 48.9, strength: 30, status: "idle" },
+    { id: "u3", name: "Far Wing", type: "air", ownerCode: "Spain", lng: -3.7, lat: 40.4, strength: 80, status: "idle" },
+  ] };
+  const result = run([{ op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 100, by: 40 } }], world);
+  assert.deepEqual(result.refused, []);
+  const after = new Map(result.world.units.map((unit) => [unit.id, unit.strength]));
+  assert.equal(after.get("u1"), 60);
+  // Thirty less forty is none: destroyed, whoever owned it.
+  assert.equal(after.has("u2"), false);
+  // Madrid is a thousand kilometres off.
+  assert.equal(after.get("u3"), 80);
+  // Nothing there, nothing asked, or no place: refused with its reason.
+  assert.deepEqual(run([
+    { op: "damageUnitsNear", args: { lat: 0, lon: -140, km: 100, by: 40 } },
+    { op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 100, by: 0 } },
+    { op: "damageUnitsNear", args: { lat: 120, lon: 2.35, km: 100, by: 10 } },
+  ], world).refused.map((entry) => entry.reason), ["no-units", "no-change", "no-place"]);
+  // The reach is held to 500 km however far a mod asks.
+  assert.equal(run([{ op: "damageUnitsNear", args: { lat: 48.85, lon: 2.35, km: 99999, by: 10 } }], world).world.units.find((unit) => unit.id === "u3").strength, 80);
 });
 
 test("a country dissolved through its one door, its land to an heir", () => {
@@ -228,7 +253,7 @@ test("I2: a hundred thousand words or refusals are bounded as they are made, wit
     context: { ...context, said },
     actions: [
       ...Array.from({ length: many }, (_, at) => ({ key: "mod:loud:main", source: modSource, op: "message", args: { text: `word ${at}` } })),
-      ...Array.from({ length: many }, () => ({ key: "mod:loud:main", source: modSource, op: "showButton", args: { button: "b" } })),
+      ...Array.from({ length: many }, () => ({ key: "mod:loud:main", source: modSource, op: "sendToStage", args: { text: "b" } })),
       ...Array.from({ length: many }, () => ({ key: "mod:loud:main", source: modSource, op: "changeStat", args: { country: "Atlantis", stat: "stability", by: 1 } })),
     ],
   });

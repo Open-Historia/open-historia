@@ -17,7 +17,7 @@
 import { nameKey, sameName } from "../../../server/nameKey.js";
 import { gameDateDayNumber, gameDateYear } from "../gameDates.js";
 import { LIMITS, WAIT_OPS } from "./programFormat.js";
-import { STATEMENT_OPS } from "../language/vocabulary.js";
+import { BLOCK_ARG_NAMES, STATEMENT_OPS } from "../language/vocabulary.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -175,6 +175,40 @@ export const evaluate = (node, env) => {
     }
     case "join": return `${toText(evaluate(node.a, env))}${toText(evaluate(node.b, env))}`.slice(0, LIMITS.text * 2);
     case "answer": return typeof env.answer === "string" ? env.answer : "";
+    // An input of the author's own block this step is in.
+    case "param": {
+      const value = env.args?.[node.name];
+      return value === undefined ? "" : value;
+    }
+    // More arithmetic and text (angles in degrees, as Scratch has them).
+    case "mod": {
+      const b = toNumber(evaluate(node.b, env)) ?? 0;
+      const a = toNumber(evaluate(node.a, env)) ?? 0;
+      return b === 0 ? 0 : ((a % b) + b) % b;
+    }
+    case "power": {
+      const value = (toNumber(evaluate(node.a, env)) ?? 0) ** (toNumber(evaluate(node.b, env)) ?? 0);
+      return Number.isFinite(value) ? value : 0;
+    }
+    case "sqrt": return Math.sqrt(Math.max(0, toNumber(evaluate(node.a, env)) ?? 0));
+    case "floor": return Math.floor(toNumber(evaluate(node.a, env)) ?? 0);
+    case "ceiling": return Math.ceil(toNumber(evaluate(node.a, env)) ?? 0);
+    case "sin": return Math.sin(((toNumber(evaluate(node.a, env)) ?? 0) * Math.PI) / 180);
+    case "cos": return Math.cos(((toNumber(evaluate(node.a, env)) ?? 0) * Math.PI) / 180);
+    case "tan": {
+      const value = Math.tan(((toNumber(evaluate(node.a, env)) ?? 0) * Math.PI) / 180);
+      return Number.isFinite(value) ? Math.max(-1e9, Math.min(1e9, value)) : 0;
+    }
+    case "ln": {
+      const a = toNumber(evaluate(node.a, env)) ?? 0;
+      return a > 0 ? Math.log(a) : 0;
+    }
+    case "letterOf": return [...toText(evaluate(node.text, env))][Math.round(toNumber(evaluate(node.index, env)) ?? 0) - 1] ?? "";
+    case "textLength": return [...toText(evaluate(node.text, env))].length;
+    case "textContains": {
+      const part = toText(evaluate(node.part, env)).toLocaleLowerCase();
+      return part !== "" && toText(evaluate(node.text, env)).toLocaleLowerCase().includes(part);
+    }
     default: {
       if (!env.reader?.has(node.op)) return null;
       // A world read: its arguments, read first, in the order the format lists them.
@@ -195,14 +229,24 @@ export const truthy = (node, env) => toBool(evaluate(node, env));
 
 // The statement list a path names: [scriptIndex, "do"], then [.., index, listName] for each step in.
 const listAt = (program, path) => {
-  const [scriptIndex, first, ...rest] = path;
-  let current = program.scripts?.[scriptIndex]?.[first];
+  // A block of the author's own: ["blocks", its place, "do", ...].
+  const own = path[0] === "blocks";
+  const [scriptIndex, first, ...rest] = own ? path.slice(1) : path;
+  let current = (own ? program.blocks : program.scripts)?.[scriptIndex]?.[first];
   for (let index = 0; index < rest.length; index += 2) {
     current = current?.[rest[index]]?.[rest[index + 1]];
   }
   return Array.isArray(current) ? current : null;
 };
 const statementAt = (program, at) => listAt(program, at.slice(0, -1))?.[at[at.length - 1]] ?? null;
+
+// How deep blocks of an author's own may run one another (one that runs itself stops here).
+const MAX_CALL_DEPTH = 48;
+// The inputs of the block a thread is in now (its innermost), or none.
+const argsOf = (thread) => {
+  for (let at = (thread?.stack?.length ?? 0) - 1; at >= 0; at -= 1) if (thread.stack[at].args) return thread.stack[at].args;
+  return undefined;
+};
 
 // A thread just begun by its script's trigger.
 export const startThread = (scriptIndex, trigger, payload) => ({
@@ -228,6 +272,7 @@ const clampDays = (value) => Math.max(0, Math.min(LIMITS.days, Math.round(Number
 export const runThread = (program, thread, env, effects) => {
   const day = today(env);
   while (thread.stack.length > 0) {
+    env.args = argsOf(thread);
     const frame = thread.stack[thread.stack.length - 1];
     const list = listAt(program, frame.path);
     if (!list || frame.i >= list.length) {
@@ -253,6 +298,7 @@ export const runThread = (program, thread, env, effects) => {
     const statement = list[index];
     frame.i += 1;
     env.spend();
+    env.args = argsOf(thread);
     const at = [...frame.path, index];
     switch (statement.op) {
       case "unlock": effects.unlock(); break;
@@ -288,6 +334,21 @@ export const runThread = (program, thread, env, effects) => {
       case "stop":
         thread.stack = [];
         return null;
+      // A block of the author's own: its inputs read now, its steps run in its place.
+      case "runBlock": {
+        const at0 = (program.blocks ?? []).findIndex((block) => block.name === statement.name);
+        if (at0 < 0 || thread.stack.length >= MAX_CALL_DEPTH) break;
+        const block = program.blocks[at0];
+        // No prototype: an input reads only what the call gave it.
+        const args = Object.create(null);
+        block.params.forEach((name, place) => {
+          const node = statement[BLOCK_ARG_NAMES[place]];
+          const value = node ? evaluate(node, env) : "";
+          args[name] = value === null || value === undefined ? "" : value;
+        });
+        if (block.do.length) thread.stack.push({ path: ["blocks", at0, "do"], i: 0, args });
+        break;
+      }
       // A stage's waits: seconds of its own clock, and frames.
       case "waitSeconds": {
         const seconds = Math.max(0, Math.min(3600, Number(evaluate(statement.seconds, env)) || 0));
@@ -344,7 +405,20 @@ export const runThread = (program, thread, env, effects) => {
           const value = evaluate(statement[name], env);
           args[name] = value === null || value === undefined ? "" : value;
         }
-        effects.act(statement.op, args);
+        // A step that waits in a way of its host's own (a stage's glide, say for, ask...).
+        if (spec.wait && typeof effects.wait === "function") {
+          const wait = effects.wait(statement.op, args);
+          if (wait) {
+            thread.wait = { ...wait, kind: "host", at };
+            return thread;
+          }
+          break;
+        }
+        // "stop": the host ended this script (a stage's stop all).
+        if (effects.act(statement.op, args) === "stop") {
+          thread.stack = [];
+          return null;
+        }
         break;
       }
     }
@@ -376,6 +450,7 @@ export const waitMatches = (program, thread, event, env) => {
 export const reviewWait = (program, thread, env) => {
   const wait = thread?.wait;
   if (!wait) return "resume";
+  env.args = argsOf(thread);
   const statement = statementAt(program, wait.at);
   if (!statement || !WAIT_OPS.has(statement.op)) return "broken";
   const day = today(env);
@@ -404,6 +479,8 @@ export const reviewWait = (program, thread, env) => {
       return (Number(env.clock) || 0) >= wait.until ? "resume" : "wait";
     case "frame":
       return (Number(env.frame) || 0) > wait.frame ? "resume" : "wait";
+    case "host":
+      return typeof env.waitOver === "function" && !env.waitOver(wait) ? "wait" : "resume";
     default:
       return "broken";
   }
@@ -427,15 +504,18 @@ export const releaseWait = (program, thread, outcome) => {
 // `depth`: how deep a program of its kind may be (an achievement's by
 // default; a mod's is deeper). A thread deeper than its kind allows is none
 // the program left: it is dropped whole, never cut short, which would carry it
-// on somewhere else.
+// on somewhere else. Blocks of the author's own run one another up to
+// MAX_CALL_DEPTH deep (runBlock), with the nesting of the innermost inside it,
+// so a thread waiting inside them may stand that much deeper still.
 export const readThread = (program, raw, { depth = LIMITS.depth } = {}) => {
   if (!isRecord(raw) || !Array.isArray(raw.stack) || !Number.isInteger(raw.script)) return null;
   if (!program.scripts?.[raw.script]) return null;
-  if (raw.stack.length > depth + 2) return null;
+  const inOwnBlocks = raw.stack.some((frame) => Array.isArray(frame?.path) && frame.path[0] === "blocks");
+  if (raw.stack.length > depth + 2 + (inOwnBlocks ? MAX_CALL_DEPTH : 0)) return null;
   const stack = [];
   for (const frame of raw.stack) {
     if (!isRecord(frame) || !Array.isArray(frame.path) || !listAt(program, frame.path)) return null;
-    stack.push({ path: [...frame.path], i: Math.max(0, Math.trunc(Number(frame.i) || 0)), ...(frame.left > 1 ? { left: Math.min(LIMITS.repeat, Math.trunc(frame.left)) } : {}) });
+    stack.push({ path: [...frame.path], i: Math.max(0, Math.trunc(Number(frame.i) || 0)), ...(frame.left > 1 ? { left: Math.min(LIMITS.repeat, Math.trunc(frame.left)) } : {}), ...(isRecord(frame.args) ? { args: Object.assign(Object.create(null), frame.args) } : {}) });
   }
   let wait = null;
   if (raw.wait !== null && raw.wait !== undefined) {

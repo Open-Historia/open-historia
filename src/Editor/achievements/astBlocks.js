@@ -36,6 +36,7 @@
 import { ALL_TRIGGERS as TRIGGERS, ALL_TRIGGER_IDS as TRIGGER_IDS, KIND_FORMATS, PROGRAM_VERSION, STATEMENT_OPS, VALUE_OPS } from "../../runtime/language/vocabulary.js";
 import {
   ANY_VALUE,
+  DEFINE_BLOCK,
   IF_ELSE_BLOCK,
   PLAYER_VALUE,
   PICKER_KINDS,
@@ -209,6 +210,16 @@ export const programToBlocks = (program) => {
     blocks.push({ ...block, x: 24, y });
     y += 96 + statementCount(script.do) * 56;
   }
+  // Blocks of the author's own, each under its "define" hat.
+  for (const own of Array.isArray(program?.blocks) ? program.blocks : []) {
+    if (!isRecord(own)) continue;
+    const block = { type: DEFINE_BLOCK, fields: { NAME: String(own.name ?? ""), PARAMS: (own.params ?? []).join(", ") }, x: 24, y };
+    const first = chain(own.do);
+    if (first) block.next = { block: first };
+    if (own.note) Object.assign(block, commentIcon(own.note));
+    blocks.push(block);
+    y += 96 + statementCount(own.do) * 56;
+  }
   return { blocks: { languageVersion: 0, blocks } };
 };
 
@@ -331,7 +342,19 @@ export const blocksToProgram = (workspace, { variables = [], note = "", kind = "
   // Read top to bottom, as the author laid the scripts out.
   const ordered = [...top].sort((a, b) => (Number(a?.y) || 0) - (Number(b?.y) || 0) || (Number(a?.x) || 0) - (Number(b?.x) || 0));
   const scripts = [];
+  const ownBlocks = [];
   for (const block of ordered) {
+    if (block?.type === DEFINE_BLOCK) {
+      const own = {
+        name: String(block.fields?.NAME ?? "").trim(),
+        params: String(block.fields?.PARAMS ?? "").split(",").map((param) => param.trim()).filter(Boolean),
+        do: chainOf(block.next, counts),
+      };
+      const comment = commentOf(block);
+      if (comment) own.note = comment;
+      ownBlocks.push(own);
+      continue;
+    }
     const trigger = TRIGGER_OF_HAT.get(block?.type);
     if (!trigger) {
       counts.loose += 1;
@@ -358,6 +381,7 @@ export const blocksToProgram = (workspace, { variables = [], note = "", kind = "
       ...(note ? { note } : {}),
       variables: Array.isArray(variables) ? variables : [],
       scripts,
+      ...(ownBlocks.length ? { blocks: ownBlocks } : {}),
     },
     loose: counts.loose,
     unknown: counts.unknown,

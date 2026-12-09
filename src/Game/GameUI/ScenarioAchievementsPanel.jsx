@@ -308,7 +308,7 @@ const TestPanel = ({ achievement, world, country, gameDate, catalog, scenarioNam
 };
 
 // One achievement being edited.
-const AchievementEditor = ({ achievement, problems, onChange, pickerData, world, country, gameDate, catalog, scenarioName, touch, isMobile }) => {
+const AchievementEditor = ({ achievement, problems, onChange, pickerData, world, country, gameDate, catalog, scenarioName, touch, isMobile, others = [] }) => {
   const [testing, setTesting] = useState(false);
   const [view, setView] = useState("blocks");
   const variables = Array.isArray(achievement.program?.variables) ? achievement.program.variables : [];
@@ -362,6 +362,21 @@ const AchievementEditor = ({ achievement, problems, onChange, pickerData, world,
         <label style={{ alignItems: "center", display: "inline-flex", fontSize: "0.8rem", gap: "0.45rem" }}>
           <input checked={achievement.hidden === true} onChange={(event) => set({ hidden: event.target.checked })} type="checkbox" />
           Hidden until unlocked
+        </label>
+        {/* A tier: this achievement opens once the one chosen here is unlocked (the same thing, harder). */}
+        <label style={{ alignItems: "center", display: "inline-flex", fontSize: "0.8rem", gap: "0.45rem" }}>
+          Opens after
+          <select
+            onChange={(event) => {
+              const { after: _before, ...rest } = achievement;
+              onChange(event.target.value ? { ...rest, after: event.target.value } : rest);
+            }}
+            style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "8px", color: "#f4f4f5", fontFamily: "inherit", fontSize: "0.78rem", minHeight: "2rem", padding: "0 0.4rem" }}
+            value={achievement.after ?? ""}
+          >
+            <option value="">nothing: it is open from the start</option>
+            {others.map((other) => (other.title ? <option data-no-translate="" key={other.id} value={other.id}>{other.title}</option> : <option key={other.id} value={other.id}>(untitled)</option>))}
+          </select>
         </label>
         <label style={{ alignItems: "center", display: "inline-flex", fontSize: "0.8rem", gap: "0.45rem" }}>
           <input checked={hasProgress} onChange={(event) => set({ progress: event.target.checked ? { target: 10, scope: "game" } : null })} type="checkbox" />
@@ -532,6 +547,7 @@ const ScenarioAchievementsPanel = ({ value, onChange, details, formState = {}, c
               <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", marginTop: "0.75rem", paddingTop: "0.75rem" }}>
                 <AchievementEditor
                   achievement={achievement}
+                  others={list.filter((other, at) => at !== index && other?.id)}
                   catalog={catalog}
                   country={formState.country ?? ""}
                   gameDate={formState.gameDate ?? ""}

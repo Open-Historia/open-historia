@@ -112,7 +112,7 @@
     <h1>Modding</h1>
     <p class="tagline">Mods for every game you start: their figures, AI rules, panels and programs, written as blocks or text, Describe it, and how they touch achievements and shared games.</p>
     
-    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#the-modding-tab">The Modding tab</a></li><li class="d2"><a href="#a-stage-and-buttons-of-its-own">A stage, and buttons of its own</a></li><li class="d2"><a href="#mods-in-scenarios">Mods in scenarios</a></li><li class="d2"><a href="#starting-a-game-with-mods">Starting a game with mods</a></li><li class="d2"><a href="#what-a-mod-can-do">What a mod can do</a></li><li class="d2"><a href="#mods-and-achievements">Mods and achievements</a></li><li class="d2"><a href="#writing-a-program">Writing a program</a></li><li class="d2"><a href="#describe-it">Describe it</a></li><li class="d2"><a href="#sharing-mods">Sharing mods</a></li><li class="d2"><a href="#mods-in-shared-games">Mods in shared games</a></li></ul></nav>
+    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#the-modding-tab">The Modding tab</a></li><li class="d2"><a href="#sprites-buttons-and-menus-of-its-own">Sprites, buttons and menus of its own</a></li><li class="d2"><a href="#mods-in-scenarios">Mods in scenarios</a></li><li class="d2"><a href="#starting-a-game-with-mods">Starting a game with mods</a></li><li class="d2"><a href="#what-a-mod-can-do">What a mod can do</a></li><li class="d2"><a href="#mods-and-achievements">Mods and achievements</a></li><li class="d2"><a href="#writing-a-program">Writing a program</a></li><li class="d2"><a href="#describe-it">Describe it</a></li><li class="d2"><a href="#sharing-mods">Sharing mods</a></li><li class="d2"><a href="#mods-in-shared-games">Mods in shared games</a></li></ul></nav>
     <p>Mods add rules, figures, panels and events to every game you start with them turned on. They are
 written in the game&#39;s own small language, as <strong>blocks</strong> or as <strong>text</strong>: never as code, so a mod
 can never run anything on your device. The same language writes scenario
@@ -126,21 +126,87 @@ world</strong> or only shows and counts (see below).</p>
 <p><strong>New mod</strong> opens the mod editor on a fresh mod; <strong>Import a mod file</strong> installs a <code>.ohmod.json</code>
 file someone sent you. <strong>Find mods in the Community tab</strong> opens the <strong>Mods</strong> of the
 <a href="/wiki/community-hub/">Community tab</a>, where mods other players shared are installed and updated.</p>
-<h2 id="a-stage-and-buttons-of-its-own">A stage, and buttons of its own</h2>
-<p>A mod can have a <strong>stage</strong>: a window of sprites it plays frame by frame, with the keys and the mouse,
-like a Scratch project. In the mod editor, <strong>Stage</strong> gives the mod one: add sprites with costumes
-(your own PNG, JPEG, GIF or WebP pictures, or quick squares and circles), backdrops, and the stage&#39;s
-programs, in blocks or text. <strong>Try it</strong> plays the stage right there: press ▶, click the stage and use
-the keys.</p>
-<p>A stage&#39;s programs move, turn, size, show and hide sprites, change their costumes, copy them, write
-on the stage, and check what touches what, which colour a sprite stands on, the keys, the mouse and
-a timer. <code>forever</code> and <code>repeat until</code> take one round a frame; <code>wait 2 seconds</code> waits on the stage&#39;s
-own clock. A stage can read the game, but changes nothing itself: <strong>tell the game</strong> sends the mod a
-message, and the mod&#39;s programs may change the world from it.</p>
-<p><strong>Interface</strong> gives the mod buttons and menus on the game&#39;s screen. Pressing one runs the mod&#39;s
-&quot;when this mod&#39;s button on the game&#39;s screen is pressed&quot; scripts, or opens the stage. The mod&#39;s
-programs can open the stage, send it messages, and show, hide or relabel the buttons. On a phone the
-stage shows arrow and space keys to hold.</p>
+<h2 id="sprites-buttons-and-menus-of-its-own">Sprites, buttons and menus of its own</h2>
+<p>A mod can put <strong>sprites</strong> on the game&#39;s own screen: pictures with their own scripts, played
+frame by frame. In the mod editor, <strong>Sprites</strong> is laid out as a sprite project: on the left are the chosen sprite&#39;s
+<strong>Code</strong>, <strong>Costumes</strong> and <strong>Sounds</strong>. On the right is the stage: the game&#39;s screen scaled down, with
+the game&#39;s own buttons where the game puts them. Under it are the chosen sprite&#39;s name, x, y, show,
+size and direction, and every sprite as a tile. <strong>Add a sprite</strong>, give it costumes (your own PNG,
+JPEG, GIF or WebP pictures, or quick shapes) and sounds (MP3, WAV or Ogg), drag it to where it
+starts, and write its scripts in blocks or text. The <strong>flag</strong> runs the sprites right on the stage.</p>
+<p>A button is a sprite: &quot;when this sprite is clicked&quot; can show another sprite, which is how a menu or a
+mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
+play sounds, ask a question, and check keys, the mouse, what they touch and a timer. A sprite can
+read the game, but changes nothing itself: <strong>tell the game</strong> sends the mod a message, and the mod&#39;s
+programs may change the world from it.</p>
+<p><strong>Everything of the game is a sprite too.</strong> Every button, window, list and text box of the main screen
+and of Diplomacy, Actions, Projects, Government Finances, the Treasury, Rostra, the Advisor (its
+questions, public statements and autopilot menu too), the time skip, events, the country panel with
+its statistics, politics and charts, Campaign Lore, Cheats and the game
+menu is a tile in the same list as your own sprites: pick the screen or menu from the list above the
+tiles, or find one by name. Move it, size it, turn it, hide it or change its scripts like any sprite.
+To change its look, open <strong>Costumes</strong> and <strong>Replace the picture</strong>: its first costume, &quot;original&quot;, is
+the look the game gave it, and the costume you leave chosen is the one it starts in. Its script
+starts as &quot;when this sprite is clicked, it does its normal job&quot;, so anything you leave alone works as
+it always has. (The War Room is not included. The game menu and the Exit Game button can be read and
+attached to, but never changed.)</p>
+<p>In the editor, the game&#39;s buttons and menus are drawn exactly as your game shows them. The game notes
+how each one looks while you play, so a menu you have opened in a game appears in the editor as it
+really is; until then the editor shows the game&#39;s usual look for it.</p>
+<p><strong>Themes.</strong> The game&#39;s own buttons and menus follow your theme as always. Your sprites can too:
+&quot;the theme&#39;s accent colour&quot; (also background, surface and text) gives the colour of the theme that is
+on, &quot;set the colour of this sprite to …&quot; tints the sprite with it, and &quot;when the theme changes&quot; runs
+when the player picks another theme.</p>
+<p><strong>Attach a sprite to a panel.</strong> &quot;attach this sprite to …&quot; makes a sprite follow another sprite or one
+of the game&#39;s own menus: it moves with it, hides when it is closed, and never shows outside its
+edges. That is how a mod adds its own tab and page to a menu such as the country panel: place the
+sprites where you want them while the menu is open, attach them, and they stay there. &quot;attach … and
+scroll with it&quot; also moves the sprite when the menu&#39;s list is scrolled, and &quot;detach&quot; lets it go.
+&quot;when a sprite appears&quot; and &quot;when a sprite goes away&quot; run when a sprite is shown or hidden, or when
+one of the game&#39;s menus opens or closes. For a menu of the game, name it in the block itself (pick
+it from the list) so the game knows to watch it.</p>
+<p><strong>Mods can talk to each other.</strong> &quot;tell the other mods …&quot; sends a short text to every other mod in
+the game, and &quot;when another mod sends a message&quot; hears it, with the sending mod&#39;s name. A message
+changes nothing by itself, so it does not affect achievements.</p>
+<p><strong>Sprites on the map.</strong> A sprite can stand on the map instead of the screen. In the sprite&#39;s
+<strong>Stays by</strong> list choose <strong>On the map</strong> and give it a latitude, a longitude and an altitude in
+kilometres, or use the blocks in <strong>On the map</strong>: &quot;put … on the map at latitude … longitude …&quot;, &quot;put
+… on the map at&quot; a country or a region, &quot;set the altitude of … to … km&quot;, &quot;change the longitude of …
+by …&quot;. It then moves with the map as you pan, zoom and turn it, on the flat map and on the globe. On
+the globe it hides when it goes behind the Earth, and its altitude lifts it off the ground. The
+height is drawn eased towards a ceiling of about 1,600 km: a low orbit is drawn at about its true
+height, every higher one a little higher than the one below it, none above that ceiling, so every
+orbit stays in view; scripts still read the true altitude. So a satellite is three blocks: put it on the map, set its altitude to 20000, and forever change its
+longitude by 2. On the flat map altitude shows nothing. &quot;take … off the map&quot; makes it a sprite of
+the screen again. The editor has no map, so there the world is laid flat over the stage.</p>
+<p><strong>Clicks and the camera.</strong> &quot;when the map is clicked&quot; runs with the latitude and longitude of the
+click and the names of the country and region there (empty over the sea); the game still answers
+the click as usual. &quot;fly the map to …&quot; moves your view there and the script waits until it
+arrives; &quot;look at …&quot; jumps there at once.</p>
+<p><strong>Drawing on the map.</strong> &quot;draw the line …&quot; and &quot;draw the circle …&quot; put a line or a circle on the map
+under a name; draw it again under the same name to change it. &quot;paint the region …&quot; and &quot;paint …&quot;
+(a country) tint land in a colour. Colours are written like <code>#2BC1F3</code>. &quot;rub out the drawing …&quot;
+takes one away by its name (a painted region or country by its own name), and &quot;rub out every
+drawing&quot; takes them all. Drawings are only a picture: painting a region never changes who owns it,
+so it does not affect achievements.</p>
+<p><strong>Strikes.</strong> &quot;fly a strike from … to … in … seconds&quot; sends a bright dot with a trail across the
+map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
+to your mod: the usual way is &quot;tell the game …&quot; right after it, and in the mod&#39;s own program &quot;when
+this mod&#39;s sprites send a message&quot; with actions such as &quot;air wings within … km of latitude …
+longitude … lose … strength&quot; (found under <strong>Actions</strong>; a wing left with no strength is destroyed;
+armies and fleets are not reached), a change of a figure, or an event. Those actions change the
+world, so they count for achievements like any other.</p>
+<p><strong>Copy and paste.</strong> Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
+inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
+and Cut on a block, Paste on the empty space), and the <strong>Copy</strong> and <strong>Paste</strong> buttons above the
+blocks do it on a phone. You can paste into another script, another sprite, another program or
+another mod, even after closing the game. Blocks that a kind of program cannot use (a sprite&#39;s
+blocks in an achievement) are not pasted, and the editor says so.</p>
+<p><strong>Make a block</strong>: in any program of an event, a mod or a sprite, the <strong>My blocks</strong> menu has a &quot;define
+the block&quot; hat. Give the block a name and inputs, put steps under it, and use &quot;run my block&quot; wherever
+you need them. <strong>Save to my blocks</strong> keeps it on this device for your other programs.</p>
+<p>Mods can also react to achievements: &quot;when an achievement is unlocked&quot;, and &quot;the achievement … is
+unlocked&quot;.</p>
 <h2 id="mods-in-scenarios">Mods in scenarios</h2>
 <p>A scenario can come with mods of its own. In the Workshop, a scenario&#39;s <strong>Mods</strong> tab (in <strong>Rules and
 AI</strong>, beside <strong>Achievements</strong>) lists them: <strong>Add a mod</strong> makes one, <strong>Import a mod file</strong> adds one,
@@ -168,6 +234,14 @@ the mod, counts its programs keep, and <strong>buttons</strong> that run the mod
 treaty signed, a region changing hands, a button pressed, a date…), reads the world, waits, rolls
 chances, asks the player questions, shows messages, and can change the world: figures, regions,
 wars, treaties, relations and units, an event written into the history, a line the AI is told.</li>
+<li><strong>Government finances</strong>: a program can read your government&#39;s books as the Government Finances
+page shows them: the cash in the Treasury, revenue and ordinary spending per 30 days, a line of the
+budget by its name, what you owe on loans, how many loans and their interest, and what is left
+unpaid. Money is in millions of 2026 US dollars. Only your own country&#39;s books can be read, as only
+yours are shown to you. &quot;when a loan is taken&quot; and &quot;when a public statement is made&quot; run when they
+happen, and a program can count the public statements a country has made.</li>
+<li><strong>Statistics</strong>: the figures of a scenario&#39;s own statistics sheet are in the figure menu by their
+names.</li>
 </ul>
 <p>Everything a program does to the world goes through the same rules the game uses for its own
 changes. The AI is told what happened and writes what follows; it never decides whether it happens.

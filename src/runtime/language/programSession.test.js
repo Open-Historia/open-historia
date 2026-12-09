@@ -9,8 +9,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { CASCADE_MOST, MOST_MESSAGES_PER_BATCH, MOST_QUEUED_PER_MOD, checkSaveMods, createProgramSession } from "./programSession.js";
-import { blankMod, modSaveRecord, normalizeMod } from "./mods.js";
+import { CASCADE_MOST, CASCADE_ROUNDS, MOST_MESSAGES_PER_BATCH, MOST_QUEUED_PER_MOD, checkSaveMods, createProgramSession } from "./programSession.js";
+import { MOST_MOD_MESSAGES_PER_BATCH } from "./actions.js";
+import { blankMod, modSaveRecord, modWorldChanges, normalizeMod } from "./mods.js";
 import { parseProgramText } from "./text.js";
 
 const program = (text, kind) => {
@@ -185,6 +186,53 @@ test("a stage's messages to its game side are bounded while they wait to be hear
   assert.ok(reading.triggers.filter((trigger) => trigger.type === "stage_message").length <= MOST_QUEUED_PER_MOD);
 });
 
+test("a mod tells the other mods: every other mod hears it in the next round, never the sender, and it changes nothing", () => {
+  const mod = (name, text) => normalizeMod({ ...blankMod({ name }), programs: [{ id: "main", name: "Main", program: program(text, "mod") }] }).mod;
+  const herald = mod("Herald", 'when game start {\n  sendToMods("the game began")\n}\nwhen mod message (m) {\n  message(join("herald heard ", m.text))\n}');
+  const scribe = mod("Scribe", 'when mod message (m) {\n  message(join(m.from, join(" says ", m.text)))\n  sendToMods("noted")\n}');
+  const crier = mod("Crier", 'when mod message (m) if m.from == "Herald" {\n  message("crier heard the herald")\n}');
+  assert.equal(modWorldChanges(herald).blocksGlobal, false, "a message between mods is no change of the world");
+  const session = createProgramSession({ game: { id: "g11" }, mods: [herald, scribe, crier] });
+  assert.deepEqual(session.rejected(), []);
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const reading = session.read(docsAt("1900-01-01", 1, world));
+  const plan = session.apply(world, reading, { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  const words = plan.messages.filter((message) => message.kind !== "ui").map((message) => message.text);
+  assert.deepEqual(words, ["Herald says the game began", "crier heard the herald", "herald heard noted"]);
+  // The page hands each to the other mods' sprites: who sent it, by id (to leave out) and by name (to say).
+  const face = plan.messages.filter((message) => message.kind === "ui");
+  assert.deepEqual(face.map((message) => [message.action, message.modId, message.from, message.text]), [["modMessage", herald.id, "Herald", "the game began"], ["modMessage", scribe.id, "Scribe", "noted"]]);
+  assert.deepEqual(plan.world.countryStats, world.countryStats);
+});
+
+test("mods answering each other stop at the batch's rounds; a flood from one is cut at its share; sprites' messages wait bounded", () => {
+  const mod = (name, text) => normalizeMod({ ...blankMod({ name }), programs: [{ id: "main", name: "Main", program: program(text, "mod") }] }).mod;
+  const ping = mod("Ping", 'when game start {\n  sendToMods("go")\n}\nwhen mod message {\n  sendToMods("ping")\n}');
+  const pong = mod("Pong", 'when mod message {\n  sendToMods("pong")\n}');
+  const session = createProgramSession({ game: { id: "g12" }, mods: [ping, pong] });
+  const world = baseWorld();
+  session.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const plan = session.apply(world, session.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  assert.equal(plan.messages.filter((message) => message.action === "modMessage").length, CASCADE_ROUNDS);
+
+  const flood = mod("Flood", 'when game start {\n  repeat 500 {\n    sendToMods("again")\n  }\n}');
+  const quiet = mod("Quiet", 'when mod message {\n  stop\n}');
+  const other = createProgramSession({ game: { id: "g13" }, mods: [flood, quiet] });
+  other.begin(docsAt("1900-01-01", 1, world), { catalog });
+  const flooded = other.apply(world, other.read(docsAt("1900-01-01", 1, world)), { date: "1900-01-01", round: 1, regionCatalog: catalog });
+  assert.equal(flooded.messages.filter((message) => message.action === "modMessage").length, MOST_MOD_MESSAGES_PER_BATCH);
+  // (The batch lists its first refusals and counts the rest.)
+  assert.ok(flooded.refused.every((entry) => entry.reason === "too-many-messages"));
+  assert.equal(flooded.refused.length + flooded.refusedMore, 500 - MOST_MOD_MESSAGES_PER_BATCH);
+
+  // From a mod's sprites: the other mods' game sides hear it at the next reading, a bounded few.
+  for (let index = 0; index < 5000; index += 1) other.modMessage(flood.id, "Flood", `m${index}`);
+  const heard = other.read(docsAt("1900-01-01", 1, world)).triggers.filter((trigger) => trigger.type === "mod_message");
+  assert.equal(heard.length, MOST_QUEUED_PER_MOD);
+  assert.deepEqual([heard[0].fromMod, heard[0].payload], [flood.id, { from: "Flood", text: "m0" }]);
+});
+
 // --- Review of 2026-12-07, C1: an undone turn is never heard in reverse -------------
 
 const stabiliser = () => normalizeMod({
@@ -244,8 +292,7 @@ test("C1: a reading taken before a rollback is never carried out after it", () =
 
 const presser = () => normalizeMod({
   ...blankMod({ name: "News" }),
-  interface: { buttons: [{ id: "tell", label: "Tell" }] },
-  programs: [{ id: "main", name: "Main", program: program('when interface button {\n  addEvent("News", "It happened.")\n}', "mod") }],
+  programs: [{ id: "main", name: "Main", program: program('when panel button {\n  addEvent("News", "It happened.")\n}', "mod") }],
 }).mod;
 
 test("I4: two presses in one round write two events with two ids, and a reopened game goes on from them", () => {
@@ -255,7 +302,7 @@ test("I4: two presses in one round write two events with two ids, and a reopened
   session.begin(docsAt("1900-01-01", 3, world), { catalog });
   const ids = [];
   for (let press = 0; press < 2; press += 1) {
-    session.pressInterfaceButton(mod.id, "tell");
+    session.pressButton(mod.id, "news", "Tell");
     const plan = session.apply(world, session.read(docsAt("1900-01-01", 3, world), { ownWrite: press > 0 }), { date: "1900-01-01", round: 3, regionCatalog: catalog });
     world = plan.world;
     ids.push(...plan.history.map((event) => event.id));
@@ -265,7 +312,7 @@ test("I4: two presses in one round write two events with two ids, and a reopened
   // The serial is the world's: the game reopened in the same round does not start again at one.
   const reopened = createProgramSession({ game: { id: "i4" }, mods: [mod] });
   reopened.begin(docsAt("1900-01-01", 3, world), { catalog });
-  reopened.pressInterfaceButton(mod.id, "tell");
+  reopened.pressButton(mod.id, "news", "Tell");
   const third = reopened.apply(world, reopened.read(docsAt("1900-01-01", 3, world)), { date: "1900-01-01", round: 3, regionCatalog: catalog });
   assert.equal(new Set([...ids, ...third.history.map((event) => event.id)]).size, 3);
 });

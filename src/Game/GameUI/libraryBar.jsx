@@ -4805,7 +4805,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           either covers it instead of the other way around, and below the
           desktop advisor drawer (9997) so a wide drawer covers it too. */}
       {!menuOpen && !isMobile && (
-        <div
+        <div data-oh-part="hud.topBar"
           style={{
             alignItems: "center",
             display: "flex",
@@ -4817,7 +4817,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             zIndex: 9996,
           }}
         >
-          <div
+          <div data-oh-part="hud.session"
             style={{
               ...surfaceStyle,
               alignItems: "center",
@@ -4840,7 +4840,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               <div style={{ color: "rgba(226,226,229,0.42)", fontSize: "0.6rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summaryText}</div>
             </div>
           </div>
-          <button
+          <button data-oh-part="hud.exit"
             onClick={exitToMenu}
             title="Leave this game and return to the main menu"
             type="button"
@@ -4864,7 +4864,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           in the left gutter under the ⋮ settings button instead, clear of the
           status bar and of a notch at the side. */}
       {!menuOpen && isMobile && (
-        <div
+        <div data-oh-part="hud.topBar"
           style={{
             display: "flex",
             flexDirection: "column",
@@ -4876,7 +4876,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             zIndex: 9997,
           }}
         >
-          <button
+          <button data-oh-part="hud.exit"
             aria-label="Exit to the main menu"
             className="oh-tap"
             onClick={exitToMenu}

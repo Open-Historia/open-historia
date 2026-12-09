@@ -17,7 +17,9 @@
 //                 window of sprites run frame by frame, with the keyboard and
 //                 the mouse, collisions, clones, timers and messages. It reads
 //                 the world and never writes it: it sends the mod's game side
-//                 a message (sendToGame), whose programs may.
+//                 a message (sendToGame), whose programs may. A mod and its
+//                 sprites may also send the game's other mods a text
+//                 (sendToMods), which changes nothing by itself.
 //
 // This file holds the words: every value (VALUE_OPS) and statement
 // (STATEMENT_OPS) of the language, the triggers beyond the world's own
@@ -47,6 +49,18 @@ export const KIND_FORMATS = Object.freeze({
 
 // An achievement's budget (unchanged since achievements shipped: a scenario's
 // file that breaks one is refused, not trimmed).
+// Blocks of an author's own in one program, and the inputs of one.
+export const MAX_OWN_BLOCKS = 32;
+export const MAX_BLOCK_PARAMS = 4;
+export const BLOCK_ARG_NAMES = Object.freeze(["a", "b", "c", "d"]);
+// The words the text form (language/text.js) gives a meaning of its own: a variable or a name with
+// one of these is written in `back quotes`, and a block of the author's own, or one of its inputs,
+// is never named one (check.js), so every checked program prints and reads back. Kept here, where
+// the checker and the text form both read them.
+export const RESERVED_WORDS = Object.freeze([
+  "when", "if", "else", "repeat", "wait", "until", "for", "days", "within", "otherwise", "hold", "stop",
+  "var", "profile", "and", "or", "not", "in", "is", "true", "false", "player", "progress", "none", "trigger", "define",
+]);
 export const LIMITS = Object.freeze({
   scripts: 16,
   nodes: 600,
@@ -84,12 +98,12 @@ export const PICKS = Object.freeze([
   "country", "region", "stat", "unitType", "treatyType", "relationStatus", "spyStatus",
   "projectStatus", "structureFamily", "difficulty", "group", "achievement", "warResult",
   "eventTag", "eventImportance", "puppetStatus", "puppetKind", "treatyAnswer", "peaceAnswer",
-  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date",
+  "spyChange", "treatyEnd", "playerRole", "polityEnd", "date", "statementAudience",
   // The events, mods and their words.
   "scriptedEvent", "modStat", "panel", "panelButton",
   // A mod's stage and interface: its sprites (and "edge", "mouse"), their
   // costumes, its backdrops, the keyboard's keys, colours, its buttons.
-  "sprite", "costume", "backdrop", "key", "button",
+  "sprite", "costume", "key", "rotationStyle", "effect", "sound",
 ]);
 
 const arg = (type, extra = {}) => Object.freeze({ type, ...extra });
@@ -103,6 +117,7 @@ const OPTIONAL_TXT = arg("text", { optional: true });
 const SPRITE = arg("text", { pick: "sprite" });
 const STAGE_ONLY = Object.freeze(["stage"]);
 const MOD_ONLY = Object.freeze(["mod"]);
+const MODS_AND_STAGES = Object.freeze(["mod", "stage"]);
 
 // --- The values the language began with (an achievement's) -----------------------
 
@@ -241,6 +256,23 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   rulesHold: { args: {}, returns: "bool", kinds: Object.freeze(["event"]) },
   // A figure of the mod's own, for a country (the mod's custom stats).
   modStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }) }, returns: "number", kinds: Object.freeze(["mod"]) },
+  // Government finances, as the player's Government Finances page shows them (language/financeReads.js):
+  // the player's own country's only (the game shows no other's), none where the game keeps no books.
+  // Money in millions of 2026 US dollars; revenue, spending and budget lines per 30 days.
+  treasury: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  revenue: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  spending: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // A line of its assessed budget, by the name the budget gives it.
+  revenueLine: { args: { country: COUNTRY, line: TXT }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  spendingLine: { args: { country: COUNTRY, line: TXT }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // What it still owes on its loans, how many it owes on, what they cost a year (percent), and what is
+  // left unpaid (ordinary bills and loan payments overdue).
+  debt: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  loanCount: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  loanInterest: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  arrears: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  // The public statements a government has made in this game.
+  statementCount: { args: { country: COUNTRY }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
   // --- A stage's (x to the right, y up, 0 0 the middle; directions as a compass: 90 is right) ---
   spriteX: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
   spriteY: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
@@ -261,7 +293,53 @@ export const EXTRA_VALUE_OPS = Object.freeze({
   mouseDown: { args: {}, returns: "bool", kinds: STAGE_ONLY },
   // Seconds since the stage started, or since resetTimer().
   timer: { args: {}, returns: "number", kinds: STAGE_ONLY },
-  backdropName: { args: {}, returns: "text", kinds: STAGE_ONLY },
+  costumeNumber: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  // How loud the sprites' sounds play, from 0 to 100.
+  volume: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // An input of the block of the author's own that this step is in ("make a block").
+  param: { args: {}, returns: "any", named: "param", kinds: EVENTS_MODS_AND_STAGES },
+  // The width and height of the game's screen, in the sprites' own measure.
+  screenWidth: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  screenHeight: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // The colours of the theme the player has on ("accent", "background", "surface" or "text"), as
+  // "#RRGGBB", and the theme's name: so a sprite can dress to match (setColor).
+  themeColor: { args: { colour: arg("text", { pick: "themeColor" }) }, returns: "text", kinds: STAGE_ONLY },
+  themeName: { args: {}, returns: "text", kinds: STAGE_ONLY },
+  // The name of what a sprite is attached to (attachTo, scrollWith), or "" for a sprite that follows nothing.
+  attachedTo: { args: { sprite: SPRITE }, returns: "text", kinds: STAGE_ONLY },
+  // --- A sprite on the map (a place by latitude and longitude, north and east positive, and a height
+  // above the ground in kilometres) ---
+  // Where a sprite is on the map; one on the screen reads the place under it (0 where there is none).
+  spriteLatitude: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteLongitude: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  spriteAltitude: { args: { sprite: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  // Whether the sprite is on the map (goToPlace) and not on the screen.
+  onMap: { args: { sprite: SPRITE }, returns: "bool", kinds: STAGE_ONLY },
+  // Kilometres between two sprites' places, the short way round the Earth; `other` may be "mouse".
+  distanceKm: { args: { sprite: SPRITE, other: SPRITE }, returns: "number", kinds: STAGE_ONLY },
+  // The map as the player sees it now: a globe or flat, how far in, and the place in its middle.
+  mapIsGlobe: { args: {}, returns: "bool", kinds: STAGE_ONLY },
+  mapZoom: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mapLatitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mapLongitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // The place under the pointer (0 off the map).
+  mouseLatitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  mouseLongitude: { args: {}, returns: "number", kinds: STAGE_ONLY },
+  // What the player typed for the last askAndWait.
+  typedAnswer: { args: {}, returns: "text", kinds: STAGE_ONLY },
+  // More arithmetic and text, as Scratch has them.
+  mod: { args: { a: NUM, b: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  power: { args: { a: NUM, b: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  sqrt: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  floor: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  ceiling: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  sin: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  cos: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  tan: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  ln: { args: { a: NUM }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  letterOf: { args: { index: NUM, text: TXT }, returns: "text", kinds: EVENTS_MODS_AND_STAGES },
+  textLength: { args: { text: TXT }, returns: "number", kinds: EVENTS_MODS_AND_STAGES },
+  textContains: { args: { text: TXT, part: TXT }, returns: "bool", kinds: EVENTS_MODS_AND_STAGES },
 });
 
 // Statements. `writes`: it changes the world (language/writes.js). `wait`: the
@@ -301,17 +379,20 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   changeRelation: { args: { a: COUNTRY, b: COUNTRY, by: NUM }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
   // Forces.
   addUnits: { args: { country: COUNTRY, unitType: arg("text", { pick: "unitType" }), count: NUM, region: arg("text", { pick: "region", optional: true }) }, lists: [], kinds: EVENTS_AND_MODS, writes: true },
+  // Every air wing within `km` of a place (500 at most; the twelve nearest) loses `by` points of its
+  // strength (1 to 100); one left with none is destroyed. What a mod's strike does where it lands.
+  // Armies and fleets are the forces engine's, which has no such door: they are not reached.
+  damageUnitsNear: { args: { lat: NUM, lon: NUM, km: NUM, by: NUM }, lists: [], kinds: MOD_ONLY, writes: true },
   // The mod's own figures: shown in the country panel, read by nothing else.
   setModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), to: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
   changeModStat: { args: { country: COUNTRY, stat: arg("text", { pick: "modStat" }), by: NUM }, lists: [], kinds: Object.freeze(["mod"]) },
-  // --- A mod's interface and stage, from its game side (change nothing in the world) ---
-  openStage: { args: {}, lists: [], kinds: MOD_ONLY },
-  closeStage: { args: {}, lists: [], kinds: MOD_ONLY },
-  // A message the stage hears ("when game message").
+  // A message the mod's sprites hear ("when game message").
   sendToStage: { args: { text: TXT }, lists: [], kinds: MOD_ONLY },
-  showButton: { args: { button: arg("text", { pick: "button" }) }, lists: [], kinds: MOD_ONLY },
-  hideButton: { args: { button: arg("text", { pick: "button" }) }, lists: [], kinds: MOD_ONLY },
-  setButtonLabel: { args: { button: arg("text", { pick: "button" }), text: TXT }, lists: [], kinds: MOD_ONLY },
+  // A text every OTHER mod of the game hears ("when mod message"), on its game side and in its
+  // sprites; never the sender. It only carries text: it changes nothing by itself.
+  sendToMods: { args: { text: TXT }, lists: [], kinds: MODS_AND_STAGES },
+  // A block of the author's own ("make a block": the program's \`blocks\`), run with up to four inputs.
+  runBlock: { args: { a: arg("any", { optional: true }), b: arg("any", { optional: true }), c: arg("any", { optional: true }), d: arg("any", { optional: true }) }, lists: [], kinds: EVENTS_MODS_AND_STAGES, named: "block" },
   // --- A stage's ---
   goTo: { args: { sprite: SPRITE, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
   moveBy: { args: { sprite: SPRITE, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
@@ -332,7 +413,6 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   // Words on the stage itself, kept under a label (a score, a title), until hideText.
   showText: { args: { label: TXT, text: TXT, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY },
   hideText: { args: { label: TXT }, lists: [], kinds: STAGE_ONLY },
-  setBackdrop: { args: { backdrop: arg("text", { pick: "backdrop" }) }, lists: [], kinds: STAGE_ONLY },
   // Every "when message received" script of the stage runs.
   broadcast: { args: { message: TXT }, lists: [], kinds: STAGE_ONLY },
   // A copy of a sprite under a new name, which "when clone started" scripts hear.
@@ -340,6 +420,81 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
   // A copy taken away (a sprite of the mod's own stays).
   deleteSprite: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   resetTimer: { args: {}, lists: [], kinds: STAGE_ONLY },
+  setX: { args: { sprite: SPRITE, x: NUM }, lists: [], kinds: STAGE_ONLY },
+  setY: { args: { sprite: SPRITE, y: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeX: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeY: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  // To another sprite, "mouse", or "random" (anywhere on the screen).
+  goToSprite: { args: { sprite: SPRITE, other: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // Over some seconds, a little each frame; the script waits until it arrives.
+  glide: { args: { sprite: SPRITE, seconds: NUM, x: NUM, y: NUM }, lists: [], kinds: STAGE_ONLY, wait: true },
+  bounceOnEdge: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // "all around", "left-right" or "don't rotate".
+  setRotationStyle: { args: { sprite: SPRITE, style: arg("text", { pick: "rotationStyle" }) }, lists: [], kinds: STAGE_ONLY },
+  sayFor: { args: { sprite: SPRITE, text: TXT, seconds: NUM }, lists: [], kinds: STAGE_ONLY, wait: true },
+  // "ghost" (see-through) or "brightness", each from 0 to 100 (brightness from -100).
+  setEffect: { args: { sprite: SPRITE, effect: arg("text", { pick: "effect" }), to: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeEffect: { args: { sprite: SPRITE, effect: arg("text", { pick: "effect" }), by: NUM }, lists: [], kinds: STAGE_ONLY },
+  clearEffects: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // The sprite's picture tinted with a colour ("#RRGGBB", as themeColor gives): white becomes the
+  // colour, shades keep their shading. One of the game's own takes it as its ground. clearColor undoes it.
+  setColor: { args: { sprite: SPRITE, colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  clearColor: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // The sprite follows `to` (a sprite, or one of the game's own parts by its name) from the place it
+  // has now: it moves with it, is drawn only while it is on the screen, and is cut to its box.
+  attachTo: { args: { sprite: SPRITE, to: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // As attachTo, and the sprite also moves as the game part `to` is scrolled.
+  scrollWith: { args: { sprite: SPRITE, to: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  // The sprite follows nothing any more, and stays where it is on the screen.
+  detach: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  goToBack: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  changeLayer: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  // A copy of the sprite whose script this is, under a name the game gives it.
+  cloneMyself: { args: {}, lists: [], kinds: STAGE_ONLY },
+  // The broadcast's scripts run, and this one waits until they have all ended.
+  broadcastAndWait: { args: { message: TXT }, lists: [], kinds: STAGE_ONLY, wait: true },
+  // A box for the player to type in; typedAnswer() then reads it.
+  askAndWait: { args: { question: TXT }, lists: [], kinds: STAGE_ONLY, wait: true },
+  stopAll: { args: {}, lists: [], kinds: STAGE_ONLY },
+  stopOtherScripts: { args: {}, lists: [], kinds: STAGE_ONLY },
+  // Sounds (a sprite's own, by name): started and left playing, or played to their end.
+  playSound: { args: { sound: arg("text", { pick: "sound" }) }, lists: [], kinds: STAGE_ONLY },
+  playSoundUntilDone: { args: { sound: arg("text", { pick: "sound" }) }, lists: [], kinds: STAGE_ONLY, wait: true },
+  stopAllSounds: { args: {}, lists: [], kinds: STAGE_ONLY },
+  setVolume: { args: { to: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeVolume: { args: { by: NUM }, lists: [], kinds: STAGE_ONLY },
+  // --- A sprite on the map: it pans, zooms and turns with the map, flat or globe; on the globe it is
+  // not drawn behind the Earth, and its altitude lifts it off the ground. ---
+  goToPlace: { args: { sprite: SPRITE, lat: NUM, lon: NUM }, lists: [], kinds: STAGE_ONLY },
+  // Kilometres above the ground (0 to 400000). A sprite on the screen is put on the map where it is.
+  setAltitude: { args: { sprite: SPRITE, km: NUM }, lists: [], kinds: STAGE_ONLY },
+  // Degrees east (round the world and on) and north (held at the poles).
+  changeLongitude: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  changeLatitude: { args: { sprite: SPRITE, by: NUM }, lists: [], kinds: STAGE_ONLY },
+  // To where the map writes a country's name, or to a region's middle.
+  goToCountry: { args: { sprite: SPRITE, country: COUNTRY }, lists: [], kinds: STAGE_ONLY },
+  goToRegion: { args: { sprite: SPRITE, region: arg("text", { pick: "region" }) }, lists: [], kinds: STAGE_ONLY },
+  // Back to a sprite of the screen, where it now appears.
+  leaveMap: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
+  pointTowardsPlace: { args: { sprite: SPRITE, lat: NUM, lon: NUM }, lists: [], kinds: STAGE_ONLY },
+  // The player's view of the map: flown there (the script waits until it arrives, five seconds at
+  // most), or put there at once.
+  flyTo: { args: { lat: NUM, lon: NUM, zoom: NUM }, lists: [], kinds: STAGE_ONLY, wait: true },
+  lookAt: { args: { lat: NUM, lon: NUM }, lists: [], kinds: STAGE_ONLY },
+  // Drawings on the map, each under a name (drawn again under its name, it is replaced). Colours are
+  // "#RRGGBB". They change nothing of the world: a painted region is tinted, never given away.
+  drawLine: { args: { name: TXT, lat1: NUM, lon1: NUM, lat2: NUM, lon2: NUM, colour: TXT, width: NUM }, lists: [], kinds: STAGE_ONLY },
+  drawCircle: { args: { name: TXT, lat: NUM, lon: NUM, km: NUM, colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  paintRegion: { args: { region: arg("text", { pick: "region" }), colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  paintCountry: { args: { country: COUNTRY, colour: TXT }, lists: [], kinds: STAGE_ONLY },
+  // A drawing by its name; a painted region or country by its own name.
+  eraseDrawing: { args: { name: TXT }, lists: [], kinds: STAGE_ONLY },
+  eraseAllDrawings: { args: {}, lists: [], kinds: STAGE_ONLY },
+  // A strike flown across the map from one place to another, with a blast where it lands. The script
+  // waits until it lands (0.2 to 20 seconds); what it does there is the mod's own (sendToGame).
+  strike: { args: { fromLat: NUM, fromLon: NUM, toLat: NUM, toLon: NUM, seconds: NUM, colour: TXT }, lists: [], kinds: STAGE_ONLY, wait: true },
+  // One of the game's own buttons does what it always does (its default script is just this).
+  doNormalJob: { args: { sprite: SPRITE }, lists: [], kinds: STAGE_ONLY },
   // A message the mod's game side hears ("when stage message"): its programs may change the world.
   sendToGame: { args: { text: TXT }, lists: [], kinds: STAGE_ONLY },
   // Waits in a stage pass in seconds and frames, not in game days.
@@ -354,12 +509,12 @@ export const EXTRA_STATEMENT_OPS = Object.freeze({
 export const VALUE_OPS = Object.freeze({ ...BASE_VALUE_OPS, ...EXTRA_VALUE_OPS });
 export const STATEMENT_OPS = Object.freeze({ ...BASE_STATEMENT_OPS, ...EXTRA_STATEMENT_OPS });
 // The statements after which a script is waiting.
-export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil"]));
+export const WAIT_OPS = Object.freeze(new Set(["waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "ask", "waitSeconds", "forever", "repeatUntil", "glide", "sayFor", "broadcastAndWait", "askAndWait", "playSoundUntilDone", "flyTo", "strike"]));
 // The statements that change the world.
 export const WRITE_OPS = Object.freeze(new Set(Object.entries(STATEMENT_OPS).filter(([, spec]) => spec.writes).map(([op]) => op)));
 // The statements a scripted event or mod may use to talk to the player, which change nothing.
 export const DISPLAY_OPS = Object.freeze(new Set(["toast", "message", "notice", "setModStat", "changeModStat", "note",
-  "openStage", "closeStage", "sendToStage", "showButton", "hideButton", "setButtonLabel"]));
+  "sendToStage", "sendToMods"]));
 
 // --- Triggers beyond the world's own -----------------------------------------------
 
@@ -372,25 +527,35 @@ export const EXTRA_TRIGGERS = Object.freeze({
   called: { fields: { caller: tf("text", "scriptedEvent") }, targeted: true },
   // A button on one of the mod's panels was pressed: only that mod hears it.
   panel_button: { fields: { panel: tf("text", "panel"), button: tf("text", "panelButton") }, targeted: true },
-  // One of the mod's buttons or menu items on the game's interface was pressed: only that mod hears it.
-  interface_button: { fields: { button: tf("text", "button") }, targeted: true },
   // The mod's stage sent its game side a message (sendToGame): only that mod hears it.
   stage_message: { fields: { text: tf("text") }, targeted: true },
+  // Another mod of the game sent a text (sendToMods): its name, and the text. Never the mod's own.
+  mod_message: { fields: { from: tf("text"), text: tf("text") } },
   // --- A stage's ---
   // The stage started (its green flag).
   green_flag: { fields: {} },
+  // The player put on another theme, or changed a colour of their own one.
+  theme_changed: { fields: {} },
   // Every frame (some 30 a second): how many so far, and the seconds since the last.
   frame: { fields: { frame: tf("number"), seconds: tf("number") } },
   key_pressed: { fields: { key: tf("text", "key") } },
   sprite_clicked: { fields: { sprite: tf("text", "sprite"), x: tf("number"), y: tf("number") } },
+  // The sprite whose script this is was clicked (a game button's default script starts here).
+  this_sprite_clicked: { fields: { x: tf("number"), y: tf("number") } },
   stage_clicked: { fields: { x: tf("number"), y: tf("number") } },
   message_received: { fields: { message: tf("text") } },
   clone_started: { fields: { sprite: tf("text", "sprite"), original: tf("text", "sprite") } },
+  // A sprite, or one of the game's own parts the stage names, came onto the screen or left it.
+  sprite_appeared: { fields: { sprite: tf("text", "sprite") } },
+  sprite_gone: { fields: { sprite: tf("text", "sprite") } },
+  // The player clicked the map (and no sprite): the place, and the country and region there by
+  // their names ("" over the sea). The game's own answer to the click goes on as ever.
+  map_clicked: { fields: { lat: tf("number"), lon: tf("number"), country: tf("text", "country"), region: tf("text", "region") } },
   // The mod's game side sent the stage a message (sendToStage).
   game_message: { fields: { text: tf("text") } },
 });
 // The triggers only a stage hears.
-export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message"]);
+export const STAGE_TRIGGERS = Object.freeze(["green_flag", "frame", "key_pressed", "sprite_clicked", "this_sprite_clicked", "stage_clicked", "message_received", "clone_started", "game_message", "theme_changed", "sprite_appeared", "sprite_gone", "map_clicked"]);
 export const ALL_TRIGGERS = Object.freeze({ ...TRIGGERS, ...EXTRA_TRIGGERS });
 export const ALL_TRIGGER_IDS = Object.freeze(Object.keys(ALL_TRIGGERS));
 export const triggerFieldType = (trigger, name) => ALL_TRIGGERS[trigger]?.fields?.[name]?.type ?? "any";
@@ -437,19 +602,20 @@ export const KINDS = Object.freeze({
   mod: freezeKind({
     kind: "mod",
     format: KIND_FORMATS.mod,
-    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "mod")],
+    // A mod reads the device's achievements too ("if the achievement is unlocked, something happens": the owner, 2026-12-07).
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => op !== "progress"), ...kindOf(EXTRA_VALUE_OPS, "mod")],
     statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op)), ...kindOf(EXTRA_STATEMENT_OPS, "mod")],
-    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "scripted_event", "panel_button", "interface_button", "stage_message"],
+    triggers: [...WORLD_TRIGGERS_FOR_ACTS, "achievement_unlocked", "scripted_event", "panel_button", "stage_message", "mod_message"],
     variableScopes: ["game"],
     limits: MOD_LIMITS,
   }),
   stage: freezeKind({
     kind: "stage",
     format: KIND_FORMATS.stage,
-    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => !ACHIEVEMENT_ONLY_VALUES.has(op)), ...kindOf(EXTRA_VALUE_OPS, "stage")],
+    values: [...Object.keys(BASE_VALUE_OPS).filter((op) => op !== "progress"), ...kindOf(EXTRA_VALUE_OPS, "stage")],
     // A stage's own flow: its waits are seconds and frames, never game days.
     statements: [...Object.keys(BASE_STATEMENT_OPS).filter((op) => !ACHIEVEMENT_ONLY_STATEMENTS.has(op) && !["waitHeld", "waitDays", "waitFor", "hold"].includes(op)), ...kindOf(EXTRA_STATEMENT_OPS, "stage")],
-    triggers: STAGE_TRIGGERS,
+    triggers: [...STAGE_TRIGGERS, "achievement_unlocked", "mod_message"],
     variableScopes: ["game"],
     limits: STAGE_LIMITS,
   }),

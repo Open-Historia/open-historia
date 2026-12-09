@@ -86,7 +86,7 @@ test("player-facing reconciliation uses automatic preparation and named fallback
  const game=fs.readFileSync(new URL("./gameplay.js",import.meta.url),"utf8");
  assert.match(game,/return prepareNativeScopeAssessment\(\{initial,propose,signal,/);
  assert.match(game,/scopeDraftBasis:draft\?\.basis,scopeDraftPrevious:draft\?\.expectedPrevious/);
- assert.match(ui,/<details>\s*<summary>\{uiString\("Review manually"\)\}/);
+ assert.match(ui,/<details(?: data-oh-part="[^"]+")?>\s*<summary>\{uiString\("Review manually"\)\}/);
  assert.doesNotMatch(ui,/<textarea|<datalist|Stable region ID|parseIds\(/);
  assert.match(ui,/region\.name\}\{region\.baseOwner/);
  assert.match(ui,/review\.basis\.scopeReview && <ScopeChanges review=\{review\}\/>/);

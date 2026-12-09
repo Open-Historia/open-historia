@@ -218,7 +218,7 @@ test("legislature detail is a public read-only dialog with independent support b
   assert.match(politics,/countryParliament\(profile\)/);
   assert.match(politics,/countrySupportSegments\(entries\)/);
   assert.match(politics,/onClick=\{\(\)=>setOpen\(true\)\}>View parliament/);
-  assert.match(politics,/<dialog ref=\{ref\} className="oh-country-parliament-dialog"/);
+  assert.match(politics,/<dialog(?: data-oh-part="[^"]+")? ref=\{ref\} className="oh-country-parliament-dialog"/);
   assert.match(politics,/chamber\.dots\.map/);
   assert.match(politics,/chamber\.groups\.map/);
   assert.match(politics,/useBackToClose\(true,close\)/);

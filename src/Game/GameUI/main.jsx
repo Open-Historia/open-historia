@@ -244,7 +244,7 @@ const AdvisorDockIcon = () => (
 );
 
 const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
-  <button
+  <button data-oh-part="hud.advisor"
     type="button"
     title="Advisor"
     aria-label="Advisor"

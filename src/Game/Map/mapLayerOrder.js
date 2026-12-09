@@ -50,6 +50,10 @@ export const MAP_LAYER_ORDER = [
   "forces-taking",
   // Ground that fell for being surrounded, in the colour it had for a moment over its new one (forcesFilling.js)...
   "forces-filling",
+  // The regions a mod's sprites painted (ModMapLayers.jsx): a tint over the land, changing whose it is not at all.
+  "mod-paint-far",
+  "mod-paint-stock",
+  "mod-paint",
   // The ground a battlefield's troops have taken, painted in their colour
   // over the bare map put back under it: one picture a battlefield. (The
   // "under" layers clear the ground to a pale grey instead, and are drawn only
@@ -286,6 +290,10 @@ export const MAP_LAYER_ORDER = [
   "warroom-fleets-course",
   "warroom-fleets-head",
   "warroom-fleets-ring",
+
+  // What a mod's sprites drew on the map (ModMapLayers.jsx): its circles and lines, under the counters.
+  "mod-drawings-fill",
+  "mod-drawings-line",
 
   // Unit counters are interactive operational objects and remain topmost.
   "units-fill",

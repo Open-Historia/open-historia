@@ -150,7 +150,7 @@ const commitActions = async (change, options) => {
 const FailureReportButton = ({ buildIncident }) => {
     const { busy, label, loggingOn, onClick } = useFailureReportButton({ buildIncident, copyIdleLabel: "Copy for a bug report" });
     return (
-        <button
+        <button data-oh-part="actions.report"
         type="button"
         className="oh-tap-row"
         disabled={busy}
@@ -168,7 +168,7 @@ const FailureReportButton = ({ buildIncident }) => {
 // An amber line saying an AI answer is not the model's, with the report button
 // when there is something to report.
 const AiFailureNote = ({ children, incident }) => (
-    <div role="status" style={{ alignItems: "center", color: "rgba(253,186,116,0.9)", display: "flex", flexWrap: "wrap", fontSize: "0.72rem", gap: "0.4rem", lineHeight: "1.45" }}>
+    <div data-oh-part="actions.failureNote" role="status" style={{ alignItems: "center", color: "rgba(253,186,116,0.9)", display: "flex", flexWrap: "wrap", fontSize: "0.72rem", gap: "0.4rem", lineHeight: "1.45" }}>
     <span style={{ flex: "1 1 12rem", minWidth: 0 }}>{children}</span>
     {incident && <FailureReportButton buildIncident={() => incident} />}
     </div>
@@ -324,7 +324,7 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
         return (
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
             {(hasTitle || hasOpening) && <span style={EDIT_LABEL_STYLE}>{label}</span>}
-            <Tag
+            <Tag data-oh-part="actions.editField"
             ref={ref}
             className={multiline ? "actions-composer" : undefined}
             aria-label={label}
@@ -344,7 +344,7 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
 
     const note = error || blocked;
     return (
-        <div
+        <div data-oh-part="actions.editor"
         data-action-editing="true"
         style={{
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))",
@@ -360,10 +360,10 @@ const ActionEditor = ({ action, blocked, sharedGame, onSave, onCancel }) => {
         {field("text", "Order", { ref: textRef, maxLength: sharedGame ? ORDER_MAX_CHARS : undefined })}
         {hasOpening && field("chatStarter", "Opening line", { rows: 2, maxLength: sharedGame ? ORDER_MAX_CHARS : undefined })}
         <div style={{ alignItems: "center", display: "flex", gap: "0.4rem", justifyContent: "flex-end" }}>
-        <button type="button" className="oh-tap-row" onClick={cancel} style={goalButtonStyle(true)}>
+        <button data-oh-part="actions.editCancel" type="button" className="oh-tap-row" onClick={cancel} style={goalButtonStyle(true)}>
         Cancel
         </button>
-        <button type="button" className="oh-tap-row" disabled={!canSave} onClick={() => void save()} style={goalButtonStyle(canSave, "primary")}>
+        <button data-oh-part="actions.editSave" type="button" className="oh-tap-row" disabled={!canSave} onClick={() => void save()} style={goalButtonStyle(canSave, "primary")}>
         {saving ? "Saving…" : "Save"}
         </button>
         </div>
@@ -423,7 +423,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
     };
 
     return (
-        <article className="oh-order-card"
+        <article data-oh-part="actions.item" className="oh-order-card"
         // Submitted by the advisor on its own (AI/advisorCarryOut.js): the
         // advisor's colour, and a line saying so; it is deleted like any other.
         data-by-advisor={normalized.byAdvisor ? "" : undefined}
@@ -439,7 +439,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             <span style={{ flex: 1, fontSize: "0.66rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))" }}>
                 {normalized.kind} • {normalized.status}
             </span>
-            <button
+            <button data-oh-part="actions.itemEdit"
             type="button" className="oh-tap" data-action-edit="true"
             onClick={() => { if (!editBlock) setEditing(true); }}
             disabled={Boolean(editBlock)}
@@ -448,7 +448,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             >
             <PencilIcon />
             </button>
-            <button
+            <button data-oh-part="actions.itemDelete"
             type="button" className="oh-tap" onClick={onDelete} disabled={locked}
             title={locked ? TURN_RUNNING_NOTE : "Delete action"} aria-label="Delete action"
             style={{ ...controlStyle, color: locked ? "rgba(255,255,255,0.3)" : "#fca5a5", cursor: locked ? "not-allowed" : "pointer", fontSize: "1rem" }}
@@ -465,17 +465,17 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
         <div data-no-translate className="oh-order-body" data-expanded={expanded}>
             {label}
         </div>
-        <button type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={expanded}
+        <button data-oh-part="actions.itemExpand" type="button" className="oh-tap-row oh-order-disclosure" aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}>
             {expanded ? uiString("Collapse") : uiString("Read full action")} <SectionCaret open={expanded} />
         </button>
         {/* Carried over unanswered: keep the refusal and priority visible even
             when the full text is collapsed. */}
         {normalized.byAdvisor && (
-            <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.68rem", fontWeight: 600, marginTop: "0.15rem" }}>Submitted by your advisor</div>
+            <div data-oh-part="actions.itemByAdvisor" style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.68rem", fontWeight: 600, marginTop: "0.15rem" }}>Submitted by your advisor</div>
         )}
         {normalized.overdue && (
-            <div role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
+            <div data-oh-part="actions.itemOverdue" role="status" style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", paddingTop: "0.5rem", color: "rgba(253,186,116,0.95)", fontSize: "0.73rem", lineHeight: "1.45" }}>
             <div>Overdue: the last time skip gave this order no outcome. The next one answers it first.</div>
             {refusal?.note && <div>{`${filedFateLabel(refusal.fate)}: ${refusal.note}`}</div>}
             </div>
@@ -493,7 +493,7 @@ const SectionCaret = ({ open }) => (
 const SECTION_TITLE_STYLE = { fontSize: "0.78rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase" };
 
 const SectionHeader = ({ title, count, open, onToggle }) => (
-    <button
+    <button data-oh-part="actions.sectionHeader"
     type="button"
     className="oh-tap-row"
     aria-expanded={open}
@@ -519,7 +519,7 @@ const SectionHeader = ({ title, count, open, onToggle }) => (
 );
 
 const SuggestionCard = ({ topic, onQueue, queuedIds }) => (
-    <div
+    <div data-oh-part="actions.suggestionCard"
     style={{
         background: "rgba(255,255,255,0.04)",
                                                 border: "1px solid rgba(255,255,255,0.08)",
@@ -543,7 +543,7 @@ const SuggestionCard = ({ topic, onQueue, queuedIds }) => (
         // seatAdviceTopic) is its own title: said once.
         const title = action.title && action.title !== action.text ? action.title : "";
         return (
-            <button
+            <button data-oh-part="actions.suggestion"
             key={action.id}
             type="button"
             className="oh-tap-row"
@@ -631,7 +631,7 @@ const GoalProgress = ({ country, round, turnRunning }) => {
         return (
             <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
             <span style={muted}>{error || "How far has it come?"}</span>
-            <button type="button" className="oh-tap-row" disabled={busy || turnRunning} onClick={() => void assess()} style={goalButtonStyle(!busy && !turnRunning)}>
+            <button data-oh-part="actions.goalAssess" type="button" className="oh-tap-row" disabled={busy || turnRunning} onClick={() => void assess()} style={goalButtonStyle(!busy && !turnRunning)}>
             {busy ? "Assessing…" : "Assess progress"}
             </button>
             </div>
@@ -651,13 +651,13 @@ const GoalProgress = ({ country, round, turnRunning }) => {
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
         <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
-        <div role="progressbar" aria-label="Goal progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.progress}
+        <div data-oh-part="actions.goalProgress" role="progressbar" aria-label="Goal progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.progress}
         style={{ background: "rgba(255,255,255,0.1)", borderRadius: "999px", flex: 1, height: "6px", overflow: "hidden" }}>
         <div style={{ background: "var(--oh-ui-accent, #7dd3fc)", height: "100%", width: `${progress.progress}%` }} />
         </div>
         <span style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.76rem", fontWeight: 700 }}>{progress.progress}%</span>
         {change !== 0 && <span style={{ color: change > 0 ? "#86efac" : "#fca5a5", fontSize: "0.72rem" }}>{change > 0 ? `+${change}` : change}</span>}
-        <button type="button" className="oh-tap" disabled={busy || turnRunning} onClick={() => void assess()}
+        <button data-oh-part="actions.goalAssessAgain" type="button" className="oh-tap" disabled={busy || turnRunning} onClick={() => void assess()}
         title={turnRunning ? "A turn is running." : "Assess again"} aria-label="Assess progress again"
         style={{ background: "none", border: "none", color: "rgba(255,255,255,0.45)", cursor: busy || turnRunning ? "not-allowed" : "pointer", fontSize: "0.8rem", padding: 0 }}>
         {busy ? "…" : "↻"}
@@ -665,7 +665,7 @@ const GoalProgress = ({ country, round, turnRunning }) => {
         </div>
         <div data-goal-scroll="summary" style={{ ...GOAL_SCROLL_STYLE, display: "flex", flexDirection: "column", gap: "0.35rem", maxHeight: open ? "min(16em, 40vh)" : GOAL_SCROLL_STYLE.maxHeight }}>
         <div className="oh-goal-summary" data-expanded={open}>{progress.summary}</div>
-        <button type="button" className="oh-tap-row oh-order-disclosure" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <button data-oh-part="actions.goalSummary" type="button" className="oh-tap-row oh-order-disclosure" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
             {open ? uiString("Collapse") : uiString("View assessment")} <SectionCaret open={open} />
         </button>
         {open && (
@@ -784,9 +784,9 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
 
     if (editing) {
         return (
-            <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.18))", borderRadius: "10px", display: "flex", flexDirection: "column", gap: "0.45rem", padding: "0.6rem 0.75rem" }}>
+            <div data-oh-part="actions.goalEditor" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.18))", borderRadius: "10px", display: "flex", flexDirection: "column", gap: "0.45rem", padding: "0.6rem 0.75rem" }}>
             {label}
-            <textarea
+            <textarea data-oh-part="actions.goalBox"
             ref={draftRef}
             className="actions-composer"
             aria-label="Standing goal"
@@ -814,14 +814,14 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
             />
             <div style={{ alignItems: "center", display: "flex", gap: "0.4rem", justifyContent: "flex-end" }}>
             {goal && (
-                <button type="button" className="oh-tap-row" disabled={saving || turnRunning} onClick={() => void save("")} style={{ ...goalButtonStyle(!saving && !turnRunning), marginRight: "auto" }}>
+                <button data-oh-part="actions.goalClear" type="button" className="oh-tap-row" disabled={saving || turnRunning} onClick={() => void save("")} style={{ ...goalButtonStyle(!saving && !turnRunning), marginRight: "auto" }}>
                 Clear goal
                 </button>
             )}
-            <button type="button" className="oh-tap-row" onClick={() => { setEditing(false); setError(""); }} style={goalButtonStyle(true)}>
+            <button data-oh-part="actions.goalCancel" type="button" className="oh-tap-row" onClick={() => { setEditing(false); setError(""); }} style={goalButtonStyle(true)}>
             Cancel
             </button>
-            <button type="button" className="oh-tap-row" disabled={!canSave} onClick={() => void save(draft)} style={goalButtonStyle(canSave, "primary")}>
+            <button data-oh-part="actions.goalSave" type="button" className="oh-tap-row" disabled={!canSave} onClick={() => void save(draft)} style={goalButtonStyle(canSave, "primary")}>
             {saving ? "Saving…" : "Save"}
             </button>
             </div>
@@ -834,7 +834,7 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
 
     if (!goal) {
         return (
-            <button
+            <button data-oh-part="actions.goalSet"
             type="button"
             className="oh-tap-row"
             disabled={turnRunning}
@@ -859,10 +859,10 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
     }
 
     return (
-        <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "10px", display: "flex", flexDirection: "column", flexShrink: 0, gap: "0.3rem", padding: open ? "0.55rem 0.75rem" : "0.35rem 0.75rem" }}>
+        <div data-oh-part="actions.goal" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "10px", display: "flex", flexDirection: "column", flexShrink: 0, gap: "0.3rem", padding: open ? "0.55rem 0.75rem" : "0.35rem 0.75rem" }}>
         <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
         {/* The header row, the whole of the card when it is minimized. */}
-        <button
+        <button data-oh-part="actions.goalToggle"
         type="button"
         className="oh-tap-row"
         aria-expanded={open}
@@ -879,7 +879,7 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
             <span data-no-translate style={{ color: "rgba(255,255,255,0.6)", flexShrink: 0, fontSize: "0.72rem", fontWeight: 700, marginLeft: "auto" }}>{`${percent}%`}</span>
         )}
         </button>
-        <button
+        <button data-oh-part="actions.goalEdit"
         type="button"
         className="oh-tap"
         disabled={turnRunning}
@@ -1433,7 +1433,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const suggestionButtonLabel = "AI Suggestions";
 
     return (
-        <div
+        <div data-oh-part="actions.window"
         ref={panelRef}
         className="oh-government-portfolio"
         inert={!isOpen || undefined}
@@ -1470,7 +1470,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         }}
         >
         <PanelResizeHandle panelRef={panelRef} height={panelHeight} onCommit={commitPanelHeight} touch={isTouch} shown={isOpen} />
-        <div
+        <div data-oh-part="actions.header"
         style={{
             alignItems: "center",
             borderBottom: "1px solid rgba(255,255,255,0.07)",
@@ -1480,11 +1480,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             padding: isTouch ? "0.6rem 0.9rem 0.55rem" : "0.8rem 1rem 0.65rem",
         }}
         >
-        <div role="tablist" style={{ display: "flex", gap: ".35rem", minWidth: 0, overflowX: "auto", scrollbarWidth: "none" }}>
+        <div data-oh-part="actions.tabs" role="tablist" style={{ display: "flex", gap: ".35rem", minWidth: 0, overflowX: "auto", scrollbarWidth: "none" }}>
         {ACTIONS_TABS.map(([key, label]) => {
             const active = tab === key;
             return (
-                <button
+                <button data-oh-part="actions.tab"
                 key={key}
                 type="button"
                 role="tab"
@@ -1502,7 +1502,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             );
         })}
         </div>
-        <button
+        <button data-oh-part="actions.close"
         type="button"
         className="oh-tap"
         onClick={onClose}
@@ -1540,14 +1540,14 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
 
         {tab === "actions" && (
         <>
-        <div className="oh-government-scroll" style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem clamp(0.7rem, 2vw, 1.25rem)", flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <div data-oh-part="actions.body" className="oh-government-scroll" style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem clamp(0.7rem, 2vw, 1.25rem)", flex: 1, minHeight: 0, overflowY: "auto" }}>
 
         <StandingGoal country={game.country} round={game.round} gameDate={game.gameDate} isOpen={isOpen} open={layout.goalOpen} onToggle={() => dispatchLayout({ type: "goal" })} />
 
         {/* Brainstorm and AI Suggestions side by side, to leave the room to the
             submitted actions (the owner, 2026-10-14). */}
         <div style={{ display: "flex", flexShrink: 0, gap: "0.5rem" }}>
-        <button
+        <button data-oh-part="actions.askAdvisor"
         type="button"
         className="oh-tap-row"
         // Opens the Advisor primed with a starter message (in its input box, not
@@ -1582,7 +1582,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         Brainstorm
         </button>
 
-        <button
+        <button data-oh-part="actions.refresh"
         type="button"
         className="oh-tap-row"
         onClick={refreshSuggestions}
@@ -1629,7 +1629,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             return (
                 <>
                 {showSuggested && (
-                    <div style={sectionStyle(suggestedOpen)}>
+                    <div data-oh-part="actions.suggested" style={sectionStyle(suggestedOpen)}>
                     <SectionHeader title="Suggested Actions" count={shownSuggestions.length} open={suggestedOpen} onToggle={() => dispatchLayout({ type: "toggle", showSuggested })} />
                     {suggestedOpen && (
                         <div style={{ ...listStyle, gap: "0.5rem" }}>
@@ -1656,7 +1656,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                     </div>
                 )}
 
-                <div style={sectionStyle(submittedOpen)}>
+                <div data-oh-part="actions.submitted" style={sectionStyle(submittedOpen)}>
                 {showSuggested ? (
                     <SectionHeader title="Your Submitted Actions" count={submittedActions.length} open={submittedOpen} onToggle={() => dispatchLayout({ type: "toggle", showSuggested })} />
                 ) : (
@@ -1711,14 +1711,14 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             </div>
         )}
 
-        {fiscalDraft&&<div role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
+        {fiscalDraft&&<div data-oh-part="actions.moneyNote" role="status" style={{padding:"0 1.25rem 0.4rem",fontSize:"0.72rem",color:"var(--oh-ui-text)"}}>{fiscalTermsLabel(fiscalDraft.intent,game.economicDisplayCurrency)}</div>}
         {saveError && (
             <div role="alert" style={{ color: "rgba(253,186,116,0.9)", fontSize: "0.72rem", lineHeight: "1.45", padding: "0 1.25rem 0.5rem" }}>
             {saveError}
             </div>
         )}
 
-        <div
+        <div data-oh-part="actions.composer"
         style={{
             alignItems: "center",
             backgroundColor: "var(--oh-ui-header, rgba(0,0,0,0.2))",
@@ -1729,7 +1729,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         }}
         >
         <div style={{ alignItems: "stretch", display: "flex", flex: 1, position: "relative" }}>
-        <textarea
+        <textarea data-oh-part="actions.textBox"
         ref={inputRef}
         className="actions-composer"
         // A phone's keyboard has no Shift+Enter to speak of.
@@ -1767,7 +1767,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             event.target.style.borderColor = "var(--oh-ui-line, rgba(255,255,255,0.12))";
         }}
         />
-        <button
+        <button data-oh-part="actions.improve"
         type="button"
         className="oh-tap"
         onClick={isImproving ? handleStopImprove : handleImprove}
@@ -1795,13 +1795,13 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {isImproving ? <StopIcon /> : <SparkleIcon />}
         </button>
         {sharedGame && inputValue.length > ORDER_MAX_CHARS * 0.8 ? (
-            <span aria-live="polite" style={{ bottom: "0.2rem", color: inputValue.length > ORDER_MAX_CHARS ? "#fca5a5" : "rgba(255,255,255,0.45)", fontSize: "0.55rem", pointerEvents: "none", position: "absolute", right: "0.4rem" }}>
+            <span data-oh-part="actions.counter" aria-live="polite" style={{ bottom: "0.2rem", color: inputValue.length > ORDER_MAX_CHARS ? "#fca5a5" : "rgba(255,255,255,0.45)", fontSize: "0.55rem", pointerEvents: "none", position: "absolute", right: "0.4rem" }}>
             {`${inputValue.length}/${ORDER_MAX_CHARS}`}
             </span>
         ) : null}
         </div>
 
-        <button
+        <button data-oh-part="actions.submit"
         type="button"
         className="oh-tap"
         onClick={handleSubmit}
@@ -1864,7 +1864,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
             requestedTab={requestedTab}
             />
         )}
-        <button
+        <button data-oh-part="hud.actions"
         type="button"
         title="Actions and Projects"
         style={{

@@ -93,8 +93,8 @@ const ParliamentDetail = ({ chamber, legislature, onClose }) => {
   const dotGroup = dot => dot.partyIndex!==null ? chamber.groups[dot.partyIndex] : chamber.groups.find(g=>g.key===(dot.seatKind||"unspecified"));
   const toggle = key => setSelected(value=>value===key?"":key);
   const radius = Math.min(4.5, 50/Math.sqrt(chamber.capacity));
-  return createPortal(<dialog ref={ref} className="oh-country-parliament-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();e.stopPropagation();close();}} onKeyDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()}>
-    <header className="oh-country-parliament-heading"><div><div className="oh-country-politics-kicker">Legislature</div><h2 id={titleId}>{legislature || uiString("Parliament")}</h2><p>{uiString("{{count}} seats",{count:chamber.capacity})}</p></div><button autoFocus type="button" className="oh-country-politics-button" onClick={close} aria-label={uiString("Close")}>Close</button></header>
+  return createPortal(<dialog data-oh-part="country.parliamentWindow" ref={ref} className="oh-country-parliament-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();e.stopPropagation();close();}} onKeyDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()}>
+    <header data-oh-part="country.parliamentHeader" className="oh-country-parliament-heading"><div><div className="oh-country-politics-kicker">Legislature</div><h2 id={titleId}>{legislature || uiString("Parliament")}</h2><p>{uiString("{{count}} seats",{count:chamber.capacity})}</p></div><button data-oh-part="country.parliamentClose" autoFocus type="button" className="oh-country-politics-button" onClick={close} aria-label={uiString("Close")}>Close</button></header>
     <div className="oh-country-parliament-scroll">
       <div className="oh-country-parliament-summary">
         {chamber.electoral && <><div><small>Governing coalition</small><strong data-no-translate>{chamber.coalitionSeats==null?"\u2014":(chamber.coalitionPartial?"\u2265 ":"")+chamber.coalitionSeats}</strong></div><div><small>Opposition</small><strong data-no-translate>{chamber.oppositionPartial?(chamber.opposition>0?"\u2265 "+chamber.opposition:"\u2014"):chamber.opposition}</strong></div><div><small>Majority threshold</small><strong data-no-translate>{chamber.majority}</strong></div></>}
@@ -108,7 +108,7 @@ const ParliamentDetail = ({ chamber, legislature, onClose }) => {
       {chamber.electoral && <div className="oh-country-majority-note" data-majority={chamber.majorityStatus}>{majorityLabel(chamber.majorityStatus)}</div>}
       <div className="oh-country-parliament-table">
         <div className="oh-country-parliament-row oh-country-parliament-table-head"><span>Political group</span><span>Seats</span></div>
-        {chamber.groups.map(group=><button type="button" key={group.key} aria-pressed={selected===group.key} onClick={()=>toggle(group.key)} onMouseEnter={()=>setHovered(group.key)} onMouseLeave={()=>setHovered("")} className="oh-country-parliament-row"><span><i style={{backgroundColor:groupColor(group)}} data-kind={group.alignment}/><span><strong>{groupName(group)}</strong>{group.party && chamber.electoral && <small style={{color:group.alignment==="government"?GOVERNMENT_TONE:group.alignment==="opposition"?OPPOSITION_TONE:undefined}}>{parliamentLabels[group.alignment]}</small>}</span></span><strong data-no-translate>{group.seats}</strong></button>)}
+        {chamber.groups.map(group=><button data-oh-part="country.parliamentGroup" type="button" key={group.key} aria-pressed={selected===group.key} onClick={()=>toggle(group.key)} onMouseEnter={()=>setHovered(group.key)} onMouseLeave={()=>setHovered("")} className="oh-country-parliament-row"><span><i style={{backgroundColor:groupColor(group)}} data-kind={group.alignment}/><span><strong>{groupName(group)}</strong>{group.party && chamber.electoral && <small style={{color:group.alignment==="government"?GOVERNMENT_TONE:group.alignment==="opposition"?OPPOSITION_TONE:undefined}}>{parliamentLabels[group.alignment]}</small>}</span></span><strong data-no-translate>{group.seats}</strong></button>)}
       </div>
       {selectedGroup?.party && <div className="oh-country-parliament-party-detail"><h3 data-no-translate>{selectedGroup.party.name}</h3><PartyMore party={selectedGroup.party}/></div>}
     </div>
@@ -120,7 +120,7 @@ const LegislatureOverview = ({ profile }) => {
   const [open,setOpen]=useState(false);
   const legislature=clean(profile?.government?.legislature);
   if(!legislature && !chamber.capacity)return null;
-  return <section className="oh-country-legislature">
+  return <section data-oh-part="country.legislature" className="oh-country-legislature">
     <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Legislature</span><span>{legislature}{chamber.capacity? " \u00b7 "+uiString("{{count}} seats",{count:chamber.capacity}):""}</span></div>
     <div className="oh-country-legislature-body">
       {chamber.valid ? <>
@@ -131,7 +131,7 @@ const LegislatureOverview = ({ profile }) => {
         <LegislativeStrip chamber={chamber}/>
         <div className="oh-country-legislature-footer">
           {chamber.electoral&&<div><span>Opposition</span> <strong data-no-translate>{chamber.oppositionPartial?(chamber.opposition>0?"\u2265 "+chamber.opposition:"\u2014"):chamber.opposition}</strong></div>}
-          <button type="button" className="oh-country-politics-button" onClick={()=>setOpen(true)}>View parliament <span aria-hidden="true">{"\u203a"}</span></button>
+          <button data-oh-part="country.viewParliament" type="button" className="oh-country-politics-button" onClick={()=>setOpen(true)}>View parliament <span aria-hidden="true">{"\u203a"}</span></button>
         </div>
         {open&&<ParliamentDetail chamber={chamber} legislature={legislature} onClose={()=>setOpen(false)}/>}
       </>:<p>Parliamentary composition unavailable.</p>}
@@ -143,10 +143,10 @@ const PopularSupportBar = ({ entries, selectedId, hoveredId, onSelect, onHover }
   const segments = countrySupportSegments(entries);
   if(!segments)return <div className="oh-country-support-unavailable">Support estimates are inconsistent.</div>;
   const active = segments.find(p=>p.id===(hoveredId||selectedId));
-  return <div className="oh-country-support-chart">
+  return <div data-oh-part="country.supportChart" className="oh-country-support-chart">
     <div className="oh-country-support-heading"><span>Popular support</span>{active&&<strong data-no-translate>{active.shortName||active.name} {"\u00b7"} {formatSupport(active.support)}</strong>}</div>
     <div className="oh-country-support-track" role="group" aria-label="Political party support">
-      {segments.map(party=><button type="button" key={party.id} aria-label={party.name+", "+formatSupport(party.support)} aria-pressed={selectedId===party.id} title={party.name+": "+formatSupport(party.support)} onMouseEnter={()=>onHover(party.id)} onMouseLeave={()=>onHover("")} onClick={()=>onSelect(party.id)} style={{flex:"0 0 "+party.chartPercent+"%",backgroundColor:partyColor(party)}}/>)}
+      {segments.map(party=><button data-oh-part="country.supportParty" type="button" key={party.id} aria-label={party.name+", "+formatSupport(party.support)} aria-pressed={selectedId===party.id} title={party.name+": "+formatSupport(party.support)} onMouseEnter={()=>onHover(party.id)} onMouseLeave={()=>onHover("")} onClick={()=>onSelect(party.id)} style={{flex:"0 0 "+party.chartPercent+"%",backgroundColor:partyColor(party)}}/>)}
     </div>
   </div>;
 };
@@ -246,8 +246,8 @@ const PartyRow = ({ party, open, onToggle, onHover = () => {} }) => {
   const role = roleOf(party);
   const seats = Number.isFinite(party.seats) ? party.seats : null;
   return (
-    <div className="oh-country-party-row" style={{ borderLeft: `3px solid ${partyColor(party)}` }}>
-      <button
+    <div data-oh-part="country.partyRow" className="oh-country-party-row" style={{ borderLeft: `3px solid ${partyColor(party)}` }}>
+      <button data-oh-part="country.partyToggle"
         type="button"
         aria-expanded={open}
         onClick={onToggle}
@@ -277,7 +277,7 @@ const PowerBlocDetail = ({ bloc, onClose }) => {
   const ideology = list(bloc.ideology);
   const hasDetail = bloc.leader || bloc.kind || bloc.status || ideology.length || bloc.publicDescription || bloc.goals?.length || bloc.publicPriorities?.length || bloc.publicForeignPolicy?.length;
   return (
-    <div style={{ ...card, marginTop: "0.7rem", padding: "0.76rem 0.8rem" }}>
+    <div data-oh-part="country.blocDetail" style={{ ...card, marginTop: "0.7rem", padding: "0.76rem 0.8rem" }}>
       <div style={{ alignItems: "flex-start", display: "flex", gap: "0.55rem", justifyContent: "space-between" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.3rem" }}>
@@ -290,7 +290,7 @@ const PowerBlocDetail = ({ bloc, onClose }) => {
             {bloc.influenceApproximate && <span style={{ color: "rgba(253,230,138,0.62)", fontSize: "0.56rem", marginLeft: "0.35rem", textTransform: "uppercase" }}>Approximate</span>}
           </div>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close power bloc details" style={{ background: "none", border: 0, color: "rgba(255,255,255,0.42)", cursor: "pointer", fontSize: "0.9rem", padding: 0 }}>×</button>
+        <button data-oh-part="country.blocClose" type="button" onClick={onClose} aria-label="Close power bloc details" style={{ background: "none", border: 0, color: "rgba(255,255,255,0.42)", cursor: "pointer", fontSize: "0.9rem", padding: 0 }}>×</button>
       </div>
 
       {bloc.publicDescription && <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.67rem", lineHeight: 1.46, marginTop: "0.55rem" }}>{bloc.publicDescription}</div>}
@@ -322,7 +322,7 @@ const PowerBlocLedger = ({ entries, selectedId, onSelect, onHover }) => (
       const quantified = Number.isFinite(bloc.influence);
       return (
         <div key={bloc.id} className="oh-country-bloc-entry" role="listitem" data-expanded={selectedId === bloc.id ? "true" : undefined}>
-          <button
+          <button data-oh-part="country.bloc"
             type="button"
             className="oh-country-bloc-button"
             aria-expanded={selectedId === bloc.id}
@@ -366,7 +366,7 @@ const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => 
   const governmentParties = buildGovernmentPartyPresentation(profile);
   const nextElection = electionScheduleLabel(government.nextElection);
   if(!form&&!headOfState&&!headOfGovernment&&!leader&&!governmentParties.names.length&&!nextElection)return null;
-  return <section className="oh-country-executive">
+  return <section data-oh-part="country.government" className="oh-country-executive">
     <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Government</span><span>{form}</span></div>
     <div className="oh-country-executive-body">
       <div className="oh-country-executive-offices">
@@ -399,7 +399,7 @@ const PartiesCompile = ({ profile, onCompile, compiling = false, error = "", onc
         </div>
       )}
       {!compiling && (
-        <button
+        <button data-oh-part="country.partiesCompile"
           type="button"
           className="oh-tap-row"
           onClick={onCompile}
@@ -441,7 +441,7 @@ const InstitutionPortfolio = ({ rows = [] }) => {
     return last.action || "historical";
   };
   return (
-    <section className="oh-country-institution-ledger">
+    <section data-oh-part="country.institutionLedger" className="oh-country-institution-ledger">
       <div className="oh-country-institution-heading">
         <div style={{ minWidth: 0 }}>
           <div style={sectionLabel}>Institutions</div>
@@ -472,7 +472,7 @@ const InstitutionPortfolio = ({ rows = [] }) => {
         })}
       </div>
       {items.length > INSTITUTIONS_SHOWN && (
-        <button onClick={() => setShowAll((open) => !open)} className="oh-country-institution-more" type="button">
+        <button data-oh-part="country.institutionsMore" onClick={() => setShowAll((open) => !open)} className="oh-country-institution-more" type="button">
           {showAll ? "Show fewer" : `Show all (${items.length})`}
         </button>
       )}
@@ -486,7 +486,7 @@ const IntelligenceAssessment = ({ intelligence }) => {
   const allFindings = Array.isArray(intelligence.findings) ? intelligence.findings : [];
   const findings = showAllFindings ? allFindings : allFindings.slice(0, FINDINGS_SHOWN);
   return (
-    <div className="oh-country-politics-secondary" style={{ ...card, background: "rgba(255,255,255,0.025)", borderColor: "var(--oh-grey-border)", marginTop: "0.85rem", padding: "0.72rem 0.78rem" }}>
+    <div data-oh-part="country.intelligenceReport" className="oh-country-politics-secondary" style={{ ...card, background: "rgba(255,255,255,0.025)", borderColor: "var(--oh-grey-border)", marginTop: "0.85rem", padding: "0.72rem 0.78rem" }}>
       <div style={{ alignItems: "center", display: "flex", gap: "0.35rem", justifyContent: "space-between" }}>
         <div style={{ ...sectionLabel, color: "var(--oh-grey-text)" }}>🕵 Intelligence assessment</div>
         {intelligence.confidence && <Badge>{intelligence.confidence} confidence</Badge>}
@@ -501,7 +501,7 @@ const IntelligenceAssessment = ({ intelligence }) => {
             </div>
           ))}
           {allFindings.length > FINDINGS_SHOWN && (
-            <button onClick={() => setShowAllFindings((open) => !open)} style={moreToggleStyle} type="button">
+            <button data-oh-part="country.findingsMore" onClick={() => setShowAllFindings((open) => !open)} style={moreToggleStyle} type="button">
               {showAllFindings ? "Show fewer" : `Show all findings (${allFindings.length})`}
             </button>
           )}
@@ -546,7 +546,7 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
       <PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />
 
       {landscape?.entries.length > 0 && (
-        <section className="oh-country-landscape" style={{ ...card, marginTop: "1.05rem", padding: "0.72rem 0.78rem" }}>
+        <section data-oh-part="country.landscape" className="oh-country-landscape" style={{ ...card, marginTop: "1.05rem", padding: "0.72rem 0.78rem" }}>
           <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between" }}>
             <div>
               <div style={sectionLabel}>{landscape.title}</div>
@@ -576,8 +576,8 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
 
           {views.canSwitch && (
             <div className="oh-country-landscape-switch" role="group" aria-label="Political structure view">
-              <button type="button" aria-pressed={activeView === "parties"} onClick={() => chooseView("parties")}>Political parties</button>
-              <button type="button" aria-pressed={activeView === "blocs"} onClick={() => chooseView("blocs")}>Power blocs</button>
+              <button data-oh-part="country.landscapeView" type="button" aria-pressed={activeView === "parties"} onClick={() => chooseView("parties")}>Political parties</button>
+              <button data-oh-part="country.landscapeView" type="button" aria-pressed={activeView === "blocs"} onClick={() => chooseView("blocs")}>Power blocs</button>
             </div>
           )}
 

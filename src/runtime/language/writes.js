@@ -19,7 +19,8 @@ import { STATEMENT_OPS, WRITE_OPS } from "./vocabulary.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-// Every write step of a program (checked or not), each op once, in order of appearance.
+// Every write step of a program (checked or not), each op once, in order of appearance: in its
+// scripts and in the blocks of its own (a script runs them; a block nobody runs counts all the same).
 export const programWrites = (program) => {
   const found = new Set();
   const walk = (list) => {
@@ -31,5 +32,6 @@ export const programWrites = (program) => {
     }
   };
   for (const script of Array.isArray(program?.scripts) ? program.scripts : []) walk(script?.do);
+  for (const block of Array.isArray(program?.blocks) ? program.blocks : []) walk(block?.do);
   return [...found];
 };

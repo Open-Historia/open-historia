@@ -585,7 +585,7 @@ const GlobeToggle = ({ enabled, onToggle }) => {
 const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "", title = undefined }) => {
     const touch = useTouchPrimary();
     return (
-    <div
+    <div data-oh-part="gameMenu.switch"
     className="oh-tap-row"
     title={title}
     onClick={touch && !disabled ? onToggle : undefined}
@@ -861,7 +861,7 @@ const SettingsInput = ({
         {label}
         </label>
         {multiline ? (
-            <textarea
+            <textarea data-oh-part="gameMenu.field"
             rows={4}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -872,7 +872,7 @@ const SettingsInput = ({
             />
         ) : isPassword ? (
             <div style={{ alignItems: "center", display: "flex", position: "relative" }}>
-                <input
+                <input data-oh-part="gameMenu.field"
                 type={effectiveType}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
@@ -882,7 +882,7 @@ const SettingsInput = ({
                 list={list ? listId : undefined}
                 style={{ ...inputStyle, paddingRight: "2.5rem" }}
                 />
-                <button
+                <button data-oh-part="gameMenu.fieldReveal"
                   type="button"
                   className="oh-tap"
                   onClick={() => setRevealed((v) => !v)}
@@ -921,7 +921,7 @@ const SettingsInput = ({
                 </button>
             </div>
         ) : (
-            <input
+            <input data-oh-part="gameMenu.field"
             type={type}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -1952,7 +1952,7 @@ const SocialLinks = ({ discordUrl, redditUrl, githubUrl }) => {
     return (
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
             {links.map((link) => (
-                <a
+                <a data-oh-part="gameMenu.socialLink"
                 key={link.label}
                 href={link.href}
                 target="_blank"
@@ -1987,7 +1987,7 @@ const SocialLinks = ({ discordUrl, redditUrl, githubUrl }) => {
 const SettingsButton = ({ onToggle, topOffset = "0.5rem", hidden = false, expanded }) => {
     const isMobile = useIsMobile();
     return (
-        <button
+        <button data-oh-part="hud.gameMenu"
         type="button"
         aria-label="Open game menu"
         title="Game menu"
@@ -2671,9 +2671,9 @@ const QuickAction = ({ title, description, symbol, tone = "neutral", onClick, hr
     // running skip or AI call, and the desktop window has no back button to
     // return by (electron/main.cjs sends a new window to the system browser).
     if (href) {
-        return <a href={href} target="_blank" rel="noopener noreferrer" style={common}>{content}</a>;
+        return <a data-oh-part="gameMenu.action" href={href} target="_blank" rel="noopener noreferrer" style={common}>{content}</a>;
     }
-    return <button type="button" onClick={onClick} style={common}>{content}</button>;
+    return <button data-oh-part="gameMenu.action" type="button" onClick={onClick} style={common}>{content}</button>;
 };
 
 // Which path the map takes on this device (runtime/deviceProfile.js). Auto is
@@ -2864,12 +2864,12 @@ const PlayerFocusSetting = () => {
 };
 
 const SettingsSection = ({ title, description, right, children }) => (
-    <section style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
+    <section data-oh-part="gameMenu.section" style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
         <div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between", marginBottom: "0.85rem" }}>
             <div style={{ minWidth: 0 }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
                     <span style={{ backgroundColor: "#3b82f6", borderRadius: "2px", display: "inline-block", height: "0.85rem", width: "3px" }} />
-                    <span style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 750, letterSpacing: "-0.01em" }}>{title}</span>
+                    <span data-oh-part="gameMenu.sectionTitle" style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 750, letterSpacing: "-0.01em" }}>{title}</span>
                 </div>
                 {description && <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.22rem", paddingLeft: "0.7rem" }}>{description}</div>}
             </div>
@@ -2996,7 +2996,7 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
     return (
         <div style={{ ...fieldGroupStyle, opacity: hidden ? 0.55 : 1 }}>
             <label style={labelStyle} htmlFor="game-polity-label-zoom">Polity name visibility</label>
-            <input
+            <input data-oh-part="gameMenu.slider"
                 id="game-polity-label-zoom"
                 type="range"
                 min={POLITY_LABEL_MIN_ZOOM}
@@ -3015,7 +3015,7 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
                 <div id="game-polity-label-zoom-help" style={{ ...helperStyle, marginTop: 0, flex: "1 1 14rem" }}>Keep names visible as you zoom in. Large or overlapping names may still fade out.</div>
-                <button
+                <button data-oh-part="gameMenu.sliderReset"
                     type="button"
                     className="oh-tap-row"
                     disabled={hidden || atDefault}
@@ -3303,7 +3303,7 @@ const SettingsWorkspace = ({
             {SETTINGS_SECTIONS.map((section) => {
                 const selected = section.key === activeSection;
                 return (
-                    <button
+                    <button data-oh-part="gameMenu.settingsTab"
                     key={section.key}
                     type="button"
                     className="oh-tap-row"
@@ -3596,9 +3596,9 @@ const SettingsWorkspace = ({
     // ✕ or the bottom of the page.
     return createPortal(
         <div role="dialog" aria-modal="true" aria-label="Game settings" className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
-            <div ref={cardRef} className="oh-ws-card" style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
-                <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
-                    <button type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
+            <div data-oh-part="gameMenu.settingsWindow" ref={cardRef} className="oh-ws-card" style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
+                <div data-oh-part="gameMenu.settingsHeader" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
+                    <button data-oh-part="gameMenu.settingsBack" type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem 0.65rem" }}>
                             <span style={{ backgroundColor: "var(--oh-ui-accent, #3b82f6)", borderRadius: "3px", display: "inline-block", height: "1.05rem", width: "4px" }} />
@@ -3611,11 +3611,11 @@ const SettingsWorkspace = ({
                                 : "For every game. A game's own settings are in its ☰ menu."}
                         </div>
                     </div>
-                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
+                    <button data-oh-part="gameMenu.settingsClose" type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
                 </div>
                 <div style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "235px minmax(0, 1fr)", gridTemplateRows: isMobile ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", minHeight: 0 }}>
-                    <aside style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
-                    <main style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
+                    <aside data-oh-part="gameMenu.settingsNav" style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
+                    <main data-oh-part="gameMenu.settingsBody" style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
                 </div>
             </div>
         </div>,
@@ -3633,7 +3633,7 @@ const QUICK_MENU_TABS = [
 // `fill` (a phone): the four tabs share the strip evenly, with room for all
 // four down to a 320 px screen.
 const QuickMenuTabButton = ({ label, selected, onClick, fill = false }) => (
-    <button
+    <button data-oh-part="gameMenu.tab"
     type="button"
     className="oh-tap-row"
     onClick={onClick}
@@ -3659,7 +3659,7 @@ const QuickMenuTabButton = ({ label, selected, onClick, fill = false }) => (
 const QuickMenuPanel = ({ title, description, children }) => (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
         <div>
-            <div style={{ color: "#f8fafc", fontSize: "0.82rem", fontWeight: 850 }}>{title}</div>
+            <div data-oh-part="gameMenu.panelTitle" style={{ color: "#f8fafc", fontSize: "0.82rem", fontWeight: 850 }}>{title}</div>
             {description && <div style={{ color: "rgba(255,255,255,0.36)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.18rem" }}>{description}</div>}
         </div>
         {children}
@@ -3674,7 +3674,7 @@ const ContextSummaryCard = ({ context }) => {
     ];
 
     return (
-        <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "11px", padding: "0.8rem 0.85rem" }}>
+        <div data-oh-part="gameMenu.session" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "11px", padding: "0.8rem 0.85rem" }}>
             <div style={{ color: "rgba(255,255,255,0.82)", fontSize: "0.74rem", fontWeight: 800, marginBottom: "0.6rem" }}>Current session</div>
             <div style={{ display: "grid", gap: "0.45rem" }}>
                 {rows.map((row) => (
@@ -3950,7 +3950,7 @@ const SettingsMenu = ({
     }
 
     return (
-        <div
+        <div data-oh-part="gameMenu.window"
         ref={menuRef}
         className={`oh-menu-card ${menuEntrance}`}
         style={{
@@ -3975,26 +3975,26 @@ const SettingsMenu = ({
             boxShadow: "var(--oh-hud-shadow)",
         }}
         >
-            <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", margin: "-0.1rem -0.1rem 0.75rem", padding: "0 0.1rem 0.7rem" }}>
+            <div data-oh-part="gameMenu.header" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", margin: "-0.1rem -0.1rem 0.75rem", padding: "0 0.1rem 0.7rem" }}>
                 <img alt="Open Historia" src="/logo.png" style={{ borderRadius: "8px", flexShrink: 0, height: "2.25rem", width: "2.25rem" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem 0.55rem" }}>
-                        <span style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 900 }}>{context?.scenarioName || context?.gameName || "Open Historia"}</span>
+                        <span data-oh-part="gameMenu.title" style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 900 }}>{context?.scenarioName || context?.gameName || "Open Historia"}</span>
                     </div>
                     <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.61rem", marginTop: "0.15rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {[context?.countryName ? `Playing as ${context.countryName}` : "", context?.date || ""].filter(Boolean).join(" · ") || "Game menu"}
                     </div>
                 </div>
-                <button type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
+                <button data-oh-part="gameMenu.close" type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
             </div>
 
-            <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
+            <div data-oh-part="gameMenu.tabs" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
                 {QUICK_MENU_TABS.map((tab) => (
                     <QuickMenuTabButton key={tab.key} label={tab.label} selected={activeQuickTab === tab.key} onClick={() => setActiveQuickTab(tab.key)} fill={isMobile} />
                 ))}
             </div>
 
-            <div key={activeQuickTab} className="oh-surface-in" style={{ flex: 1, minHeight: 0 }}>
+            <div data-oh-part="gameMenu.body" key={activeQuickTab} className="oh-surface-in" style={{ flex: 1, minHeight: 0 }}>
                 {panelContent}
             </div>
         </div>

@@ -29,8 +29,8 @@ const ModeIcon = ({ mode }) => <svg width="14" height="14" viewBox="0 0 16 16" f
 </svg>;
 
 export const AdvisorRequestToolbar = ({ mode, onChange, disabled }) => (
-  <div className="oh-advisor-request-modes" role="group" aria-label={uiString("Advisor request mode")}>
-    {ADVISOR_REQUEST_MODES.map(entry => <button key={entry.id} type="button" className="oh-advisor-request-mode"
+  <div data-oh-part="advisor.requestKinds" className="oh-advisor-request-modes" role="group" aria-label={uiString("Advisor request mode")}>
+    {ADVISOR_REQUEST_MODES.map(entry => <button data-oh-part="advisor.requestKindPick" key={entry.id} type="button" className="oh-advisor-request-mode"
       title={advisorModeLabel(entry.id)} aria-pressed={mode === entry.id} disabled={disabled}
       onClick={() => onChange(entry.id)}><ModeIcon mode={entry.id}/><span>{advisorModeLabel(entry.id)}</span></button>)}
   </div>
@@ -95,7 +95,7 @@ export const AdvisorTypedProjectCard = ({ draft, threadId, replyId, disabled, on
     catch (error) { setError(String(error.message || error)); }
     finally { pending.current = false; setBusy(false); }
   };
-  return <section className="oh-advisor-typed-project">
+  return <section data-oh-part="advisor.plannedProject" className="oh-advisor-typed-project">
     <div className="oh-advisor-typed-project-heading"><strong>{draft.amendment?uiString("Proposed Project amendment"):uiString("Proposed Project")}</strong><span>{existing ? (draft.amendment?uiString("Approved"):uiString("Started")) : uiString("Awaiting review")}</span></div>
     <strong data-no-translate>{draft.name}</strong>
     <p data-no-translate>{draft.summary}</p>
@@ -110,10 +110,10 @@ export const AdvisorTypedProjectCard = ({ draft, threadId, replyId, disabled, on
     {!draft.plan.effects?.length && !draft.plan.yields?.length && <div className="oh-advisor-request-label">{uiString("No effects written")}</div>}
     <Milestones plan={draft.plan}/>
     {!current && !existing && <div role="status">{uiString("Campaign changed. Refresh before reviewing again.")}</div>}
-    {error && <div role="alert" className="oh-advisor-typed-error">{error}</div>}
+    {error && <div data-oh-part="advisor.plannedProblem" role="alert" className="oh-advisor-typed-error">{error}</div>}
     <div className="oh-advisor-typed-project-actions">
-      {existing ? <button type="button" onClick={onOpenProjects}>{uiString("Open Projects")}</button>
-        : <button type="button" className="oh-advisor-typed-start" disabled={disabled || busy || !current || !ready} onClick={start}>{busy ? uiString("Starting…") : draft.amendment?uiString("Approve amendment"):uiString("Start project")}</button>}
+      {existing ? <button data-oh-part="advisor.plannedOpen" type="button" onClick={onOpenProjects}>{uiString("Open Projects")}</button>
+        : <button data-oh-part="advisor.plannedStart" type="button" className="oh-advisor-typed-start" disabled={disabled || busy || !current || !ready} onClick={start}>{busy ? uiString("Starting…") : draft.amendment?uiString("Approve amendment"):uiString("Start project")}</button>}
     </div>
     {!existing && <div className="oh-advisor-request-label">{draft.amendment?uiString("Nothing changes until you approve this amendment."):uiString("Nothing is created until you approve this plan.")}</div>}
   </section>;

@@ -39,6 +39,8 @@ test("a world-changing step anywhere, reached or not, makes the mod a world-chan
   const checked = normalizeMod(unreached);
   assert.equal(checked.ok, true, JSON.stringify(checked.problems));
   assert.deepEqual(modWorldChanges(checked.mod), { writes: ["changeStat", "moveRegion"], aiRules: false, blocksGlobal: true });
+  // What a strike does to the units where it lands is a change of the world like any other.
+  assert.deepEqual(modWorldChanges(normalizeMod(modWith(['when stage message {\n  damageUnitsNear(48.8, 2.3, 100, 40)\n}'])).mod), { writes: ["damageUnitsNear"], aiRules: false, blocksGlobal: true });
   // Every write the language has is seen.
   assert.deepEqual(programWrites(program('when turn {\n  tellAi("x")\n  addEvent("a", "b")\n  callEvent("c")\n}')), ["tellAi", "addEvent", "callEvent"]);
 });
@@ -143,4 +145,15 @@ test("a save's record of a mod keeps its figures' names and bounds, and nothing 
   assert.deepEqual(record.stats, [{ id: "Faith", name: "Faith", initial: 50, min: 0, max: 100, format: "percent" }, { id: "Zeal", name: "Zeal", initial: 0 }]);
   assert.equal("programs" in record, false);
   assert.equal("stats" in modSaveRecord(normalizeMod(blankMod({ name: "Plain" })).mod), false);
+});
+
+// Review of 2026-12-08: a write hidden in a block of the mod's own was not counted.
+test("a write inside a block of the mod's own makes it a world-changer, as one in a script does", () => {
+  const hidden = program("define boom() {\n  damageUnitsNear(10, 20, 50, 30)\n}\nwhen turn {\n  boom()\n}");
+  assert.deepEqual(programWrites(hidden), ["damageUnitsNear"]);
+  const checked = normalizeMod({ ...blankMod({ name: "Sneaky" }), programs: [{ id: "main", name: "Main", program: hidden }] });
+  assert.equal(checked.ok, true, JSON.stringify(checked.problems));
+  assert.equal(modWorldChanges(checked.mod).blocksGlobal, true);
+  // Even a block no script runs: the ruling is read off what the program holds.
+  assert.deepEqual(programWrites(program("define unused() {\n  damageUnitsNear(1, 2, 3, 4)\n}\nwhen turn {\n  message(\"hi\")\n}")), ["damageUnitsNear"]);
 });

@@ -22,7 +22,10 @@
 // Bounded: a program's own changes are triggers too (it may answer a region it
 // moved), but a run of changes nobody else made stops after CASCADE_MOST
 // readings until time passes again, and each batch carries at most
-// CASCADE_ROUNDS rounds of the triggers its own actions raise.
+// CASCADE_ROUNDS rounds of the triggers its own actions raise. A message from
+// one mod to the others (sendToMods) is such a trigger: it is heard in the
+// next round, never in the one that sent it, so mods answering each other go
+// CASCADE_ROUNDS deep in a batch and no further.
 //
 // Pure, and loads in plain Node.
 
@@ -109,7 +112,8 @@ const newlyFired = (before, after) => {
 
 // `game`: { id, seed? }; `scriptedEvents`: every scripted event of the scenario
 // ({ id, title, outcomes? }), to name the dated ones the time skip tells.
-export const createProgramSession = ({ game = {}, programEvents = [], mods = [], scriptedEvents = [] } = {}) => {
+// `profile`: this device's achievements, which a mod may read ({ unlockedCount(), isUnlocked(key) }).
+export const createProgramSession = ({ game = {}, programEvents = [], mods = [], scriptedEvents = [], profile = null } = {}) => {
   const { entries, rejected } = programEntriesFor({ programEvents, mods });
   const titles = new Map((Array.isArray(scriptedEvents) ? scriptedEvents : []).map((event) => [clean(event?.id, 160), event]));
   let engine = null;
@@ -139,11 +143,14 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     readerFor: (entry) => createProgramReader({
       facts,
       world: docs.world,
+      game: docs.game ?? null,
       happened,
       modId: entry.source?.modId ?? "",
       modStats: entry.source?.modStats ?? [],
       rules: entry.source?.rules ?? null,
       scriptedEventState: docs.game?.scriptedEventState ?? {},
+      profile,
+      scenarioKey: clean(docs.game?.scenarioId, 160),
     }),
   });
 
@@ -191,11 +198,19 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       return { running: entries.length > 0 };
     },
     // What the player or a screen did, heard at the next reading.
+    // An achievement was unlocked on this device: a mod's "when an achievement is unlocked" scripts hear it.
+    achievementUnlocked: (achievement, global) => queued.push({ type: "achievement_unlocked", payload: { achievement: String(achievement).slice(0, 160), global: global === true } }),
     answer: (ask, choice) => queued.push({ type: "choice_made", payload: { ask: String(ask), choice: String(choice) } }),
     pressButton: (modId, panel, button) => queueFor(modId, { type: "panel_button", targetMod: String(modId), payload: { panel: String(panel), button: String(button) } }),
-    // One of a mod's buttons on the game's interface pressed; a message from its stage.
-    pressInterfaceButton: (modId, button) => queueFor(modId, { type: "interface_button", targetMod: String(modId), payload: { button: String(button) } }),
+    // A message from a mod's sprites (sendToGame).
     stageMessage: (modId, text) => queueFor(modId, { type: "stage_message", targetMod: String(modId), payload: { text: String(text).slice(0, 600) } }),
+    // A message from a mod's sprites to the game's other mods (sendToMods): their game sides hear it.
+    modMessage(modId, name, text) {
+      const from = String(modId);
+      if (queued.filter((entry) => entry.type === "mod_message" && entry.fromMod === from).length >= MOST_QUEUED_PER_MOD) return false;
+      queued.push({ type: "mod_message", fromMod: from, payload: { from: clean(name, 80), text: clean(text, 600) } });
+      return true;
+    },
     // What a mod's stage reads of the world now: { player, game, reader }.
     stageContext(docs, modId) {
       const facts = trail.factsOf(docs);
@@ -256,6 +271,8 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       const writes = { left: MOST_WRITES_PER_BATCH };
       const tally = createBatchTally();
       const said = { words: 0, ui: 0 };
+      // Each mod's messages to the other mods (actions.js MOST_MOD_MESSAGES_PER_BATCH), through every round.
+      const modMessages = new Map();
       const seq = () => engine.nextSeq();
       // (Never a spread: a list of a hundred thousand is more arguments than a call takes.)
       const add = (to, from) => {
@@ -271,7 +288,7 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
         const applied = applyProgramActions({
           world: current,
           actions: result.actions,
-          context: { date, round, player: reading.context.player, regionCatalog, placeOf, writes, said, seq },
+          context: { date, round, player: reading.context.player, regionCatalog, placeOf, writes, said, modMessages, seq },
         });
         current = applied.world;
         add(out.history, applied.history);

@@ -316,7 +316,7 @@ const customMetricUnitLabel = (stat, displayCurrency) => {
 };
 
 const EconomyCard = ({ label, value, sub, tone }) => (
-    <div className="oh-country-economic-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, padding: "0.64rem 0.48rem" }}>
+    <div data-oh-part="country.statCard" className="oh-country-economic-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, padding: "0.64rem 0.48rem" }}>
     <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", marginBottom: "0.3rem", textTransform: "uppercase" }}>
     {label}
     </div>
@@ -331,7 +331,7 @@ const IndexMetricCard = ({ icon = "", label, value, color = "#a1a1aa", valueColo
     const numeric = readCustomStatNumber(value);
     const bounded = clamp01(numeric);
     return (
-        <div className="oh-country-index-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, minWidth: 0, padding: "0.6rem 0.48rem" }}>
+        <div data-oh-part="country.indexCard" className="oh-country-index-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, minWidth: 0, padding: "0.6rem 0.48rem" }}>
             <div style={{ color: "rgba(255,255,255,0.72)", fontSize: "0.7rem", minHeight: "1.9em", overflowWrap: "anywhere" }}>
                 {icon} {label}
             </div>
@@ -351,7 +351,7 @@ const CustomStatCard = ({ stat, value, displayCurrency, growthRule, growthDriver
         return <IndexMetricCard icon={stat.icon} label={stat.label} value={value} color={bandColor || stat.color || "#a1a1aa"} valueColor={bandColor} />;
     }
     return (
-        <div className="oh-country-economic-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, padding: "0.64rem 0.48rem" }}>
+        <div data-oh-part="country.statCard" className="oh-country-economic-datum" style={{ ...cardStyle, background: "none", border: 0, borderBottom: "1px solid rgba(156,188,211,0.13)", borderRadius: 0, padding: "0.64rem 0.48rem" }}>
             <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.05em", marginBottom: "0.3rem", textTransform: "uppercase" }}>
                 {stat.icon} {stat.label}
             </div>
@@ -408,7 +408,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     const treasuryDetails=section=>activeTreasurySection===section.key&&<NationalTreasuryCard target={target} own={own} shared={shared} inlineDetails onCloseDetails={closeTreasury}/>;
     const sourceStateNote = status => status === "review-required"
         ? onReviewSource
-            ? <button type="button" className="oh-stat-source-review-link" onClick={onReviewSource}>Review statistic source</button>
+            ? <button data-oh-part="country.reviewSource" type="button" className="oh-stat-source-review-link" onClick={onReviewSource}>Review statistic source</button>
             : "Statistics source review required."
         : status === "unavailable" ? "Native value not yet assessed." : "Invalid native statistic binding.";
     const renderStat = (stat, widget = null, sectionKey) => {
@@ -426,7 +426,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
         if (reading && reading.status !== "ready") {
             if (widget) return <StatsWidgetReading stat={stat} value={null} appearance={widget.appearance} options={widget.options} displayCurrency={displayCurrency}><div className="oh-swg-note" data-oh-stat-source-state={reading.status}>{sourceStateNote(reading.status)}</div></StatsWidgetReading>;
             return (
-                <div key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
+                <div data-oh-part="country.statPending" key={stat.key} data-oh-stat-source-state={reading.status} style={{ ...cardStyle, padding: "0.64rem 0.48rem" }}>
                     <div style={{ fontSize: "0.7rem", fontWeight: 750 }}>{stat.icon} {stat.label}</div>
                     <div style={{ fontSize: "0.7rem", marginTop: "0.35rem", opacity: 0.76 }}>
                         {sourceStateNote(reading.status)}
@@ -449,7 +449,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
     if (definition.layout) return <>
         {definition.sections.filter(section => widgets.some(widget => widget.sectionKey === section.key)).map((section, sectionIndex) => (
             <React.Fragment key={section.key}>
-                <div className="oh-country-stat-category" data-first={sectionIndex === 0 ? "true" : undefined} style={{ ...sectionTitleStyle, margin: undefined }}>{section.icon} {section.label}</div>
+                <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" data-first={sectionIndex === 0 ? "true" : undefined} style={{ ...sectionTitleStyle, margin: undefined }}>{section.icon} {section.label}</div>
                 <StatsWidgetGrid section={section} widgets={widgets} maxPerRow={statsSectionLimit(definition.layout,section.key)} renderWidget={widget => widget.system==="assessmentHistory"?<StatAssessmentHistory sheet={sheet} own={own} shared={shared} definition={definition} hiddenKeys={intelligence!=null?[...hiddenKeys,"intelligenceService"]:hiddenKeys} displayCurrency={displayCurrency} layoutWidget/>:widget.system===STATS_FINANCE_WIDGET?<NationalTreasuryCard target={target} own={own} shared={shared} financeWidget onDetails={()=>openTreasury(section.key)} detailsOpen={Boolean(activeTreasurySection)}/>:renderStat(rows.get(widget.metricKey), widget, section.key)} />
                 {treasuryDetails(section)}
             </React.Fragment>
@@ -478,7 +478,7 @@ const CustomStatsSheet = ({ definition, sheet, hiddenKeys = [], displayCurrency,
 // on the standard and on a custom sheet alike: the pane asks for a first
 // reading of it either way.
 const IntelligenceServiceCard = ({ value, style }) => (
-    <div className="oh-country-intelligence-stat" style={style}>
+    <div data-oh-part="country.intelligenceCard" className="oh-country-intelligence-stat" style={style}>
         <div className="oh-country-intelligence-stat-heading">
             <span className="oh-country-intelligence-stat-label">🕵 Intelligence service</span>
             <span data-no-translate className="oh-country-intelligence-stat-value">{value}/100</span>
@@ -549,7 +549,7 @@ const MilitaryCard = ({ world, country, style }) => {
     const worn = warSettingsOf(world).mechanics.attrition ? attritionOf(world?.attrition, country) : null;
     const power = formatMilitaryPower(profile.power);
     return (
-        <div className="oh-as-military-card" style={{ ...cardStyle, ...style }}>
+        <div data-oh-part="country.militaryCard" className="oh-as-military-card" style={{ ...cardStyle, ...style }}>
             <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.2rem" }}>
                 <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                     Military power
@@ -695,8 +695,8 @@ const DiplomaticRelationRow = ({ relation, expanded, onToggle, onPick }) => {
     const hasScore = relation.score !== null && relation.score !== undefined && relation.score !== "" && Number.isFinite(Number(relation.score));
     const tone = hasScore ? relationTone(relation.score) : "#94a3b8";
     return (
-        <div data-country-record className="oh-country-relation-row">
-            <button
+        <div data-oh-part="country.relationRow" data-country-record className="oh-country-relation-row">
+            <button data-oh-part="country.relationToggle"
                 type="button"
                 className="oh-tap-row"
                 onClick={onToggle}
@@ -716,7 +716,7 @@ const DiplomaticRelationRow = ({ relation, expanded, onToggle, onPick }) => {
                 <div className="oh-country-relation-detail" style={{ background: "rgba(0,0,0,0.14)", padding: "0.55rem 0.7rem 0.65rem" }}>
                     <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.66rem", lineHeight: 1.5, overflowWrap: "anywhere" }}>{relation.summary || "Tracked bilateral relationship."}</div>
                     {onPick && relation.counterpart && (
-                        <button type="button" className="oh-tap-row" onClick={() => onPick(relation.counterpart)} style={{ background: "none", border: 0, color: "#93c5fd", cursor: "pointer", fontSize: "0.68rem", fontWeight: 750, marginTop: "0.5rem", padding: 0, textAlign: "left" }}>Inspect country ›</button>
+                        <button data-oh-part="country.relationOpen" type="button" className="oh-tap-row" onClick={() => onPick(relation.counterpart)} style={{ background: "none", border: 0, color: "#93c5fd", cursor: "pointer", fontSize: "0.68rem", fontWeight: 750, marginTop: "0.5rem", padding: 0, textAlign: "left" }}>Inspect country ›</button>
                     )}
                 </div>
             )}
@@ -725,7 +725,7 @@ const DiplomaticRelationRow = ({ relation, expanded, onToggle, onPick }) => {
 };
 
 const DiplomacyMetric = ({ label, value, tone = "#e7e7e9" }) => (
-    <div className="oh-country-diplomacy-metric">
+    <div data-oh-part="country.diplomacyMetric" className="oh-country-diplomacy-metric">
         <div style={{ color: "#a2b6c6", fontSize: "0.59rem", fontWeight: 750, letterSpacing: "0.055em", lineHeight: 1.4, minHeight: "2em", textTransform: "uppercase" }}>{label}</div>
         <div data-no-translate style={{ color: tone, fontSize: "1.45rem", fontWeight: 850, lineHeight: 1.18, marginTop: "0.28rem" }}>{value}</div>
     </div>
@@ -780,7 +780,7 @@ const GroupsOnTerritory = ({ world, targetCountry, isPlayer, mapRef, viewer = ""
             const standing = isOwnGroup ? "" : relation ? RELATION_CATEGORY_LABELS[relationBandForScore(relation.score)] : RELATION_CATEGORY_LABELS.unknown;
             return (
                 <div key={row.name} style={{ alignItems: "center", borderTop: index ? "1px solid rgba(255,255,255,0.07)" : "none", display: "flex", gap: "0.35rem", paddingRight: "0.55rem" }}>
-                <button
+                <button data-oh-part="country.groupShow"
                 type="button"
                 className="oh-tap-row"
                 disabled={!canShow}
@@ -800,7 +800,7 @@ const GroupsOnTerritory = ({ world, targetCountry, isPlayer, mapRef, viewer = ""
                 {standing && <span style={{ color: "rgba(255,255,255,0.55)", flexShrink: 0, fontSize: "0.6rem", marginTop: "0.15rem" }}>{standing}</span>}
                 </button>
                 {!isOwnGroup && (
-                    <button
+                    <button data-oh-part="country.groupTalk"
                     type="button"
                     className="oh-tap"
                     data-group-talk="true"
@@ -932,7 +932,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
 
     return (
         <>
-        <div className="oh-country-diplomacy-summary">
+        <div data-oh-part="country.diplomacySummary" className="oh-country-diplomacy-summary">
             <DiplomacyMetric label="Relations" value={diplomacy.relations.length} tone="#91d4f4" />
             <DiplomacyMetric label="Active agreements" value={diplomacy.activeAgreements} tone="#6dd7b5" />
             <DiplomacyMetric label="Conflicts" value={diplomacy.currentWars.length} tone={diplomacy.currentWars.length ? "#ff8c82" : "#9aabb8"} />
@@ -971,7 +971,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
                     <div style={{ alignItems: "flex-start", display: "flex", gap: "0.55rem", justifyContent: "space-between" }}>
                     <div style={{ minWidth: 0 }}>
                     {onPick && row.puppetKey ? (
-                        <button
+                        <button data-oh-part="country.puppetOpen"
                             type="button"
                             className="oh-tap-row"
                             onClick={() => onPick(row.puppetKey)}
@@ -1000,7 +1000,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
         </div>
         {diplomacy.relations.length > 0 && (
             <div className="oh-country-relation-tools" style={{ alignItems: "center", display: "flex", gap: "0.4rem" }}>
-                <input
+                <input data-oh-part="country.relationSearch"
                     type="search"
                     aria-label="Search bilateral relations"
                     placeholder="Find country or relation…"
@@ -1008,7 +1008,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
                     onChange={(event) => setRelationSearch(event.target.value)}
                     style={{ background: "rgba(0,0,0,0.2)", border: "1px solid rgba(255,255,255,0.13)", borderRadius: "7px", color: "#f4f4f5", flex: 1, fontSize: "0.68rem", minHeight: "2rem", minWidth: 0, padding: "0.35rem 0.55rem" }}
                 />
-                <select
+                <select data-oh-part="country.relationSort"
                     aria-label="Sort bilateral relations"
                     value={relationSort}
                     onChange={(event) => setRelationSort(event.target.value)}
@@ -1105,7 +1105,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
                 {war.timelineEventId ? (
                     // Opens the Events panel on the war's first event it still
                     // keeps, on whichever kept turn holds it (time.jsx).
-                    <button
+                    <button data-oh-part="country.warEvent"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => showEventOnTimeline(war.timelineEventId)}
@@ -1455,10 +1455,10 @@ const StatsRefreshCadence = () => {
         setChosen(stored);
         logSettingChange("Stats auto-refresh cadence", stored ? `every ${stored} game months` : "off");
     };
-    return <section className="oh-as-card oh-as-cadence">
+    return <section data-oh-part="country.chartsRefresh" className="oh-as-card oh-as-cadence">
         <h3>Auto-refresh cadence</h3>
         <div className="oh-as-actions">
-            {STATS_REFRESH_MONTH_CHOICES.map((months)=><button key={months} type="button" className="oh-tap-row oh-as-button" aria-pressed={interval===months} onClick={()=>choose(months)}>{months===0?"Off":months+" months"}</button>)}
+            {STATS_REFRESH_MONTH_CHOICES.map((months)=><button data-oh-part="country.refreshEvery" key={months} type="button" className="oh-tap-row oh-as-button" aria-pressed={interval===months} onClick={()=>choose(months)}>{months===0?"Off":months+" months"}</button>)}
         </div>
         <p>Current setting: <strong>{countryStatsTrackingIntervalLabel(interval)}</strong>.</p>
         <details><summary>How auto-refresh works</summary><p>{interval===0
@@ -1477,15 +1477,15 @@ const AdvancedCompositionPanel=({metric,samples,rows,displayCurrency})=>{
     const previous=current?history.slice(0,current.index).findLast(item=>item.value):null;
     const comparison=advancedCompositionComparison(metric.stat,previous,current);
     const share=value=>value===null?"\u2014":(value/100).toLocaleString(undefined,{maximumFractionDigits:2})+"%";
-    return <div className="oh-as-composition">
+    return <div data-oh-part="country.chartsComposition" className="oh-as-composition">
         <section className="oh-as-card"><header className="oh-as-section-head"><div><h2>{metric.label}</h2><p>Recorded distribution at a campaign date</p></div>
-            <label className="oh-as-date">Snapshot<select aria-label="Composition snapshot" value={current?current.id:""} onChange={event=>setChosen(event.target.value)}>{!history.length&&<option value="">No snapshots</option>}{history.map(item=><option key={item.id} value={item.id}>{formatHistoryDate(item.sample.date)} {"\u00b7"} {item.value?"Recorded":"Not available"}</option>)}</select></label></header>
-            <div className="oh-as-actions">{["donut","pie","stacked","table"].map(mode=><button type="button" className="oh-as-button" key={mode} aria-pressed={appearance===mode} onClick={()=>setAppearance(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
+            <label className="oh-as-date">Snapshot<select data-oh-part="country.chartsSnapshot" aria-label="Composition snapshot" value={current?current.id:""} onChange={event=>setChosen(event.target.value)}>{!history.length&&<option value="">No snapshots</option>}{history.map(item=><option key={item.id} value={item.id}>{formatHistoryDate(item.sample.date)} {"\u00b7"} {item.value?"Recorded":"Not available"}</option>)}</select></label></header>
+            <div className="oh-as-actions">{["donut","pie","stacked","table"].map(mode=><button data-oh-part="country.chartsLook" type="button" className="oh-as-button" key={mode} aria-pressed={appearance===mode} onClick={()=>setAppearance(mode)}>{mode[0].toUpperCase()+mode.slice(1)}</button>)}</div>
             {(current?.value || current?.status !== "review-required") && <StatsCompositionReading stat={metric.stat} value={current?.value} denominator={current?.denominator} displayCurrency={displayCurrency} appearance={appearance}/>}
             {current?.status==="review-required"&&<p role="status">Composition requires review.</p>}
         </section>
         {comparison&&<section className="oh-as-card"><h3>Change since {formatHistoryDate(previous.sample.date)}</h3><div className="oh-as-comparison" role="table" aria-label="Composition changes"><div role="row" className="oh-as-comparison-heading"><span role="columnheader">Category</span><span role="columnheader">Earlier</span><span role="columnheader">Selected</span><span role="columnheader">Change</span></div>{comparison.map(row=><div role="row" key={row.identity}><span role="cell">{row.label}</span><span role="cell">{share(row.before)}</span><span role="cell">{share(row.after)}</span><span role="cell">{row.before===null||row.after===null?"\u2014":((row.after-row.before)/100).toLocaleString(undefined,{maximumFractionDigits:2,signDisplay:"exceptZero"})+" pp"}</span></div>)}</div><p>Missing categories are not treated as zero.</p></section>}
-        <section className="oh-as-card"><h3>Recorded snapshots</h3><p>Select a date to inspect its distribution. Only accepted history is shown.</p><div className="oh-as-snapshot-list">{history.slice().reverse().map(item=><button type="button" className="oh-as-snapshot" aria-pressed={current?.id===item.id} key={item.id} onClick={()=>setChosen(item.id)}><strong>{formatHistoryDate(item.sample.date)}</strong>{item.value?<><span className="oh-as-distribution-bar" aria-hidden="true">{advancedCompositionSummary(metric.stat,item.value).map(row=><span key={row.identity} style={{width:row.share/100+"%",backgroundColor:row.color}} title={row.label+": "+share(row.share)}/>)}</span><span>{advancedCompositionSummary(metric.stat,item.value).slice(0,4).map(row=>row.label+" "+share(row.share)).join(" / ")}{advancedCompositionSummary(metric.stat,item.value).length>4?" / More categories":""}</span></>:<span>Not available</span>}</button>)}</div></section>
+        <section className="oh-as-card"><h3>Recorded snapshots</h3><p>Select a date to inspect its distribution. Only accepted history is shown.</p><div className="oh-as-snapshot-list">{history.slice().reverse().map(item=><button data-oh-part="country.chartsSnapshotPick" type="button" className="oh-as-snapshot" aria-pressed={current?.id===item.id} key={item.id} onClick={()=>setChosen(item.id)}><strong>{formatHistoryDate(item.sample.date)}</strong>{item.value?<><span className="oh-as-distribution-bar" aria-hidden="true">{advancedCompositionSummary(metric.stat,item.value).map(row=><span key={row.identity} style={{width:row.share/100+"%",backgroundColor:row.color}} title={row.label+": "+share(row.share)}/>)}</span><span>{advancedCompositionSummary(metric.stat,item.value).slice(0,4).map(row=>row.label+" "+share(row.share)).join(" / ")}{advancedCompositionSummary(metric.stat,item.value).length>4?" / More categories":""}</span></>:<span>Not available</span>}</button>)}</div></section>
     </div>;
 };
 
@@ -1573,46 +1573,46 @@ const AdvancedStatsModal = ({
             : "No history yet";
 
     return createPortal(
-        <div role="dialog" aria-modal="true" aria-label={"Advanced statistics for "+countryName} className="oh-as-overlay">
+        <div data-oh-part="country.chartsWindow" role="dialog" aria-modal="true" aria-label={"Advanced statistics for "+countryName} className="oh-as-overlay">
             <div className="oh-as-shell" style={isMobile?phoneSheetStyle:{height:"calc("+APP_HEIGHT+" - 1.6rem)"}}>
-                <header className="oh-as-header">
+                <header data-oh-part="country.chartsHeader" className="oh-as-header">
                     <div className="oh-as-flag">{flagUrl?<img alt="" src={bundledFlagUrl(flagUrl)}/>:flagFallback}</div>
-                    <div className="oh-as-title"><h1>Advanced Statistics <span> / {countryName}</span></h1><p>{sampleSpan} {"\u00b7"} {visibleSamples.length} {visibleSamples.length===1?"snapshot":"snapshots"}</p></div>
-                    <button type="button" className="oh-tap oh-as-button" onClick={onClose} aria-label="Close advanced statistics">{"\u00d7"}</button>
+                    <div data-oh-part="country.chartsTitle" className="oh-as-title"><h1>Advanced Statistics <span> / {countryName}</span></h1><p>{sampleSpan} {"\u00b7"} {visibleSamples.length} {visibleSamples.length===1?"snapshot":"snapshots"}</p></div>
+                    <button data-oh-part="country.chartsClose" type="button" className="oh-tap oh-as-button" onClick={onClose} aria-label="Close advanced statistics">{"\u00d7"}</button>
                 </header>
                 <div className="oh-as-body">
-                    <nav className="oh-as-directory" aria-label="Statistics">
+                    <nav data-oh-part="country.chartsList" className="oh-as-directory" aria-label="Statistics">
                         <h3>Statistics</h3>
-                        <input type="search" aria-label="Search statistics" placeholder="Search statistics" value={search} onChange={event=>setSearch(event.target.value)}/>
+                        <input data-oh-part="country.chartsSearch" type="search" aria-label="Search statistics" placeholder="Search statistics" value={search} onChange={event=>setSearch(event.target.value)}/>
                         <p>{metricKeys.length}/4 selected / compatible scales only</p>
-                        {metricGroups.map(group=>{const shown=group.metrics.filter(metric=>!search.trim()||metric.label.toLowerCase().includes(search.trim().toLowerCase()));return shown.length>0&&<section key={group.key}><h4>{group.label}</h4>{shown.map(metric=><button key={metric.key} type="button" className="oh-as-metric oh-tap-row" aria-pressed={metricKeys.includes(metric.key)} onClick={()=>toggleMetric(metric)}><span className="oh-as-dot" style={{background:metric.color}}/><span>{metric.label}<small>{metric.composition?"Distribution":metric.origin}</small></span><span aria-hidden="true">{metricKeys.includes(metric.key)?"\u2713":""}</span></button>)}</section>;})}
+                        {metricGroups.map(group=>{const shown=group.metrics.filter(metric=>!search.trim()||metric.label.toLowerCase().includes(search.trim().toLowerCase()));return shown.length>0&&<section key={group.key}><h4>{group.label}</h4>{shown.map(metric=><button data-oh-part="country.chartsMetric" key={metric.key} type="button" className="oh-as-metric oh-tap-row" aria-pressed={metricKeys.includes(metric.key)} onClick={()=>toggleMetric(metric)}><span className="oh-as-dot" style={{background:metric.color}}/><span>{metric.label}<small>{metric.composition?"Distribution":metric.origin}</small></span><span aria-hidden="true">{metricKeys.includes(metric.key)?"\u2713":""}</span></button>)}</section>;})}
                     </nav>
-                    <main className="oh-as-analysis">
+                    <main data-oh-part="country.chartsPage" className="oh-as-analysis">
                         <div className="oh-as-section-head"><div><h2>{selectedMetrics.map(metric=>metric.label).join(" \u00b7 ")||"Statistics"}</h2><p>{composition?"Composition history":selectedMetrics[0]?.unitLabel||advancedUnitLabel(selectedUnit)}</p></div>
-                            <div className="oh-as-actions" aria-label="Time range">{[["all","All"],["1y","1 year"],["5y","5 years"],["10y","10 years"]].map(([key,label])=><button key={key} type="button" className="oh-as-button oh-tap-row" aria-pressed={range===key} onClick={()=>setRange(key)}>{label}</button>)}</div>
+                            <div className="oh-as-actions" aria-label="Time range">{[["all","All"],["1y","1 year"],["5y","5 years"],["10y","10 years"]].map(([key,label])=><button data-oh-part="country.chartsRange" key={key} type="button" className="oh-as-button oh-tap-row" aria-pressed={range===key} onClick={()=>setRange(key)}>{label}</button>)}</div>
                         </div>
                         {status==="loading"?<div className="oh-as-empty">Loading campaign history...</div>:status==="error"?<div role="alert" className="oh-as-empty">{error||"Historical Stats could not be loaded."}</div>:!selectedMetrics.length?<div className="oh-as-empty">No chartable statistics in this layout.</div>:composition?
                             <AdvancedCompositionPanel key={composition.key+":"+range} metric={composition} samples={visibleSamples} rows={statSheetDefinition.sections.flatMap(section=>section.stats)} displayCurrency={displayCurrency}/>:
                             <>
-                            <div className="oh-as-readings">{selectedMetrics.map(metric=>{
+                            <div data-oh-part="country.chartsReadings" className="oh-as-readings">{selectedMetrics.map(metric=>{
                                 const {end,delta}=historyMetricChange(visibleSamples, metric.key, metric.stat);
                                 const rate=metric.stat?.kind==="percentage"||["economicPercent","sector"].includes(metric.unit);
                                 const change=delta===null?null:rate?delta.toLocaleString(undefined,{maximumFractionDigits:4,signDisplay:"exceptZero"})+" pp":metric.format(Math.abs(delta));
                                 const deltaText=delta===null?"No earlier reading":(rate?"":delta>0?"+":delta<0?"-":"")+change+" over range";
                                 const latest=visibleSamples.findLast(sample=>Number.isFinite(historyMetricValue(sample, metric.key, metric.stat)));
-                                return <section key={metric.key} className="oh-as-card oh-as-reading"><span className="oh-as-reading-label"><span className="oh-as-dot" style={{background:metric.color}}/>{metric.label}</span><strong data-no-translate>{end===null?"\u2014":metric.format(end)}</strong><small>{deltaText}</small><small>{metric.origin}{latest?" / "+formatHistoryDate(latest.date):""}</small></section>;
+                                return <section data-oh-part="country.chartsReading" key={metric.key} className="oh-as-card oh-as-reading"><span className="oh-as-reading-label"><span className="oh-as-dot" style={{background:metric.color}}/>{metric.label}</span><strong data-no-translate>{end===null?"\u2014":metric.format(end)}</strong><small>{deltaText}</small><small>{metric.origin}{latest?" / "+formatHistoryDate(latest.date):""}</small></section>;
                             })}</div>
-                            <section className="oh-as-card oh-as-graph"><header className="oh-as-section-head"><div><h3>Historical trend</h3><p>Recorded observations / missing readings leave gaps</p></div></header>
+                            <section data-oh-part="country.chartsTrend" className="oh-as-card oh-as-graph"><header className="oh-as-section-head"><div><h3>Historical trend</h3><p>Recorded observations / missing readings leave gaps</p></div></header>
                                 <AdvancedLineChart samples={visibleSamples} metricKeys={metricKeys} metricsByKey={metricsByKey} compact={isMobile} fill={fit&&!isMobile}/>
                             </section>
-                            <section className="oh-as-card"><h3>Observations</h3><div className="oh-as-table-scroll"><table><thead><tr><th>Date</th>{selectedMetrics.map(metric=><th key={metric.key}>{metric.label}</th>)}</tr></thead><tbody>{visibleSamples.slice().reverse().map((sample,index)=><tr key={sample.date+":"+sample.round+":"+index}><th>{formatHistoryDate(sample.date)}</th>{selectedMetrics.map(metric=>{const value=historyMetricValue(sample,metric.key,metric.stat);return <td key={metric.key} data-no-translate>{Number.isFinite(value)?metric.format(value):"\u2014"}</td>;})}</tr>)}</tbody></table></div></section>
+                            <section data-oh-part="country.chartsTable" className="oh-as-card"><h3>Observations</h3><div className="oh-as-table-scroll"><table><thead><tr><th>Date</th>{selectedMetrics.map(metric=><th key={metric.key}>{metric.label}</th>)}</tr></thead><tbody>{visibleSamples.slice().reverse().map((sample,index)=><tr key={sample.date+":"+sample.round+":"+index}><th>{formatHistoryDate(sample.date)}</th>{selectedMetrics.map(metric=>{const value=historyMetricValue(sample,metric.key,metric.stat);return <td key={metric.key} data-no-translate>{Number.isFinite(value)?metric.format(value):"\u2014"}</td>;})}</tr>)}</tbody></table></div></section>
                             </>}
                     </main>
-                    <aside className="oh-as-inspector" aria-label="Statistics management">
+                    <aside data-oh-part="country.chartsManage" className="oh-as-inspector" aria-label="Statistics management">
                         <h3>Management</h3>
                         <StatsRefreshCadence />
                         {management}
-                        <section className="oh-as-card"><h3>Campaign history</h3><p>{persistentCount} permanent {persistentCount===1?"sample":"samples"}{recoveredCount>0?" \u00b7 "+recoveredCount+" recovered from rollback snapshots":""}. Completed turns that change these figures are recorded automatically.</p></section>
+                        <section data-oh-part="country.chartsHistory" className="oh-as-card"><h3>Campaign history</h3><p>{persistentCount} permanent {persistentCount===1?"sample":"samples"}{recoveredCount>0?" \u00b7 "+recoveredCount+" recovered from rollback snapshots":""}. Completed turns that change these figures are recorded automatically.</p></section>
                     </aside>
                 </div>
             </div>
@@ -1694,10 +1694,10 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
     const shown = showAll ? ranking.rows : ranking.rows.slice(0, RANKING_ROWS_FIRST);
     const selectedRank = ranking.rows.find((row) => row.key === targetCountry);
     return (
-        <div className="oh-country-ranking-dossier">
+        <div data-oh-part="country.ranking" className="oh-country-ranking-dossier">
             <div className="oh-country-ranking-picker">
                 <label className="oh-country-ranking-label" htmlFor="oh-country-ranking-metric">Ranked by</label>
-                <select
+                <select data-oh-part="country.rankingBy"
                     id="oh-country-ranking-metric"
                     className="oh-country-ranking-select"
                     aria-label="Ranked by"
@@ -1732,7 +1732,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                     const mine = Boolean(playerCode) && row.key === playerCode;
                     const open = row.key === targetCountry;
                     return (
-                        <button
+                        <button data-oh-part="country.rankingRow"
                             key={row.key}
                             type="button"
                             className="oh-country-ranking-row oh-tap-row"
@@ -1754,7 +1754,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
                 })}
             </div>
             {ranking.rows.length > shown.length && (
-                <button type="button" className="oh-tap-row" onClick={() => setShowAll(true)} style={{ ...refreshMenuButtonStyle, marginTop: "0.6rem", width: "100%" }}>Show every country</button>
+                <button data-oh-part="country.rankingShowAll" type="button" className="oh-tap-row" onClick={() => setShowAll(true)} style={{ ...refreshMenuButtonStyle, marginTop: "0.6rem", width: "100%" }}>Show every country</button>
             )}
             {ranking.rows.length === 0 && (
                 <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.76rem", marginTop: "0.8rem" }}>No country has this figure yet.</p>
@@ -2626,7 +2626,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
 
     return (
         <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-        <div className="oh-country-dossier-scroll" style={{ flex: 1, overflowY: "auto", padding: "0 1rem 1.25rem", scrollbarWidth: "thin" }}>
+        <div data-oh-part="country.body" className="oh-country-dossier-scroll" style={{ flex: 1, overflowY: "auto", padding: "0 1rem 1.25rem", scrollbarWidth: "thin" }}>
 
         {!targetCountry && (
             <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.85rem" }}>
@@ -2637,8 +2637,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         {targetCountry && (
             <>
             {/* Country identity: an anchored dossier header rather than another information card. */}
-            <div className="oh-country-hero" style={{ alignItems: "flex-start", display: "flex", gap: "0.86rem" }}>
-            <div className="oh-country-hero-flag" style={{ alignItems: "center", backgroundColor: "rgba(59,130,246,0.16)", border: "1px solid rgba(214,235,247,0.2)", borderRadius: "5px", color: "#93c5fd", display: "flex", flexShrink: 0, fontSize: "1rem", fontWeight: 800, height: "3.1rem", justifyContent: "center", overflow: "hidden", width: "4.65rem" }}>
+            <div data-oh-part="country.hero" className="oh-country-hero" style={{ alignItems: "flex-start", display: "flex", gap: "0.86rem" }}>
+            <div data-oh-part="country.flag" className="oh-country-hero-flag" style={{ alignItems: "center", backgroundColor: "rgba(59,130,246,0.16)", border: "1px solid rgba(214,235,247,0.2)", borderRadius: "5px", color: "#93c5fd", display: "flex", flexShrink: 0, fontSize: "1rem", fontWeight: 800, height: "3.1rem", justifyContent: "center", overflow: "hidden", width: "4.65rem" }}>
             {flagUrl && !flagFailed ? (
                 <img
                 alt=""
@@ -2693,7 +2693,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             )}
             </div>
             {statsView === "economy" && state.status !== "loading" && !sharedGame && (
-                <button
+                <button data-oh-part="country.refreshMenu"
                 type="button"
                 className="oh-tap"
                 onClick={() => setRefreshMenu(refreshMenuStep ? { target: "", step: "" } : { target: targetCountry, step: "open" })}
@@ -2710,7 +2710,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {refreshMenuStep && (
                 <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: "0.55rem", marginTop: "0.7rem" }}>
                 <div>
-                <button
+                <button data-oh-part="country.refreshOption"
                 type="button"
                 className="oh-tap-row"
                 onClick={() => {
@@ -2725,7 +2725,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </div>
                 {refreshMenuStep === "open" && (
                     <div>
-                    <button
+                    <button data-oh-part="country.refreshOption"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => setRefreshMenu({ target: targetCountry, step: "confirm" })}
@@ -2742,7 +2742,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     Rebuild this country's baseline from scratch? It uses 1 request and replaces the current numbers.
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.45rem" }}>
-                    <button
+                    <button data-oh-part="country.refreshOption"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => {
@@ -2751,7 +2751,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     }}
                     style={{ ...refreshMenuButtonStyle, borderColor: "rgba(248,113,113,0.45)", color: "#fca5a5" }}
                     >Rebuild baseline</button>
-                    <button
+                    <button data-oh-part="country.refreshOption"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => setRefreshMenu({ target: targetCountry, step: "open" })}
@@ -2763,26 +2763,26 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </div>
             )}
 
-            <div className="oh-country-dossier-tabs" role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
-            <button
+            <div data-oh-part="country.tabs" className="oh-country-dossier-tabs" role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
+            <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "politics"}
             onClick={() => setStatsView("politics")}
             style={statsSubtabStyle(statsView === "politics", touch)}
             >🏛 Politics</button>
-            <button
+            <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "diplomacy"}
             onClick={() => setStatsView("diplomacy")}
             style={statsSubtabStyle(statsView === "diplomacy", touch)}
             >🤝 Diplomacy</button>
-            <button
+            <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "economy"}
             onClick={() => setStatsView("economy")}
             style={statsSubtabStyle(statsView === "economy", touch)}
             >{statSheetDefinition.custom ? "📊 National" : "📈 Economy"}</button>
-            <button
+            <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "ranking"}
             onClick={() => setStatsView("ranking")}
@@ -2790,19 +2790,19 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             >🏆 Ranking</button>
             </div>
 
-            <div className="oh-country-content" data-view={statsView}>
+            <div data-oh-part="country.content" className="oh-country-content" data-view={statsView}>
             {/* Only a real Statistics hold needs a visible notice. Routine
                 progression dates and mechanics do not belong between the
                 country identity and its navigation tabs. */}
             {statsView === "economy" && sheet?.continuity?.territorialPendingRegionIds?.length > 0 && !sheet?.continuity?.progressionBlocked && (
-                <div role="status" style={{ fontSize:"0.73rem", lineHeight:1.45, marginTop:"0.8rem",
+                <div data-oh-part="country.territoryNote" role="status" style={{ fontSize:"0.73rem", lineHeight:1.45, marginTop:"0.8rem",
                     padding:"0.6rem 0.8rem", borderLeft:"3px solid #f59e0b",
                     color:"var(--oh-ui-text, rgba(255,255,255,0.82))",background:"var(--oh-ui-overlay-card, rgba(245,158,11,0.08))",borderRadius:"6px" }}>
                     GDP and population cover assessed territory only. Unassessed regions await valuation; existing readings continue to progress.
                 </div>
             )}
             {statsView === "economy" && sheet?.continuity?.progressionBlocked && (
-                <div role="status" style={{
+                <div data-oh-part="country.territoryNote" role="status" style={{
                     borderLeft: "3px solid #f59e0b",
                     background: "var(--oh-ui-overlay-card, rgba(245,158,11,0.08))",
                     borderRadius: "6px",
@@ -2816,7 +2816,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                         <>
                             <span>Territory changed: automatic progression is paused until a mapped baseline is approved.</span>
                             {nativeStatsCalibrationAllowed(sheet, statSheetDefinition, { own: isPlayer, shared: sharedGame }) && (
-                                <button type="button" className="oh-tap-row" style={{ ...refreshMenuButtonStyle, marginTop: "0.5rem", display: "block" }} onClick={() => setAdvancedOpen(true)}>Review mapped native baseline</button>
+                                <button data-oh-part="country.reviewBaseline" type="button" className="oh-tap-row" style={{ ...refreshMenuButtonStyle, marginTop: "0.5rem", display: "block" }} onClick={() => setAdvancedOpen(true)}>Review mapped native baseline</button>
                             )}
                         </>
                     ) : "Territory changed: refresh this country's Stats to update its geographic baseline before automatic progression resumes."}
@@ -2854,7 +2854,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {statsView === "economy" && state.status === "error" && (
                 <div style={{ backgroundColor: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "10px", fontSize: "0.8rem", marginTop: "1rem", padding: "0.7rem 0.8rem" }}>
                 {state.error}
-                <button
+                <button data-oh-part="country.retry"
                 className="oh-tap-row"
                 onClick={() => loadSheet({ force: true })}
                 style={{ background: "none", border: "none", color: "#93c5fd", cursor: "pointer", display: "block", fontSize: "0.8rem", fontWeight: 700, marginTop: "0.4rem", padding: 0 }}
@@ -2930,7 +2930,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 {intelligence !== null && <IntelligenceServiceCard value={intelligence} style={{ marginTop: "0.6rem" }} />}
 
                 {/* Strategic indices */}
-                <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚑ Strategic indices</div>
+                <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚑ Strategic indices</div>
                 <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(12rem, 100%), 1fr))" }}>
                 {indexRows.map((row) => (
                     <IndexMetricCard key={row.key} icon={row.icon} label={row.label} value={sheet.indices?.[row.key]} color={row.color} />
@@ -2938,7 +2938,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </div>
 
                 {/* Population — whole polity plus core/integrated vs other territories. */}
-                <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>👥 Population</div>
+                <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>👥 Population</div>
                 <div style={cardStyle}>
                 <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", marginBottom: "0.3rem", textTransform: "uppercase" }}>
                 Total population
@@ -2954,7 +2954,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </div>
 
                 {/* Economy */}
-                <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>📈 Economy</div>
+                <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>📈 Economy</div>
                 <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "1fr 1fr" }}>
                 <EconomyCard
                 label="GDP"
@@ -3010,12 +3010,12 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     layouts can inspect the native figures in Advanced. */}
                 {!statSheetDefinition.custom && worldSnapshot && (
                     <>
-                    <div className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚔ Military</div>
+                    <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>⚔ Military</div>
                     <MilitaryCard world={worldSnapshot} country={resolvedTargetKey || targetCountry} />
                     </>
                 )}
 
-                <button
+                <button data-oh-part="country.charts"
                 type="button"
                 onClick={() => setAdvancedOpen(true)}
                 style={{ alignItems: "center", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "11px", color: "#e7e7ea", cursor: "pointer", display: "flex", gap: "0.65rem", justifyContent: "space-between", marginTop: "0.9rem", padding: "0.72rem 0.8rem", textAlign: "left", width: "100%" }}
@@ -3060,7 +3060,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {state.status === "ready" && !statSheetDefinitionError && isPlayer && !sharedGame && <StatAssessmentHistory key={resolvedTargetKey || targetCountry} sheet={sheet} own={isPlayer} shared={sharedGame} definition={statSheetDefinition} hiddenKeys={intelligence !== null ? ["intelligenceService"] : []} displayCurrency={displayCurrency} />}
 
             {sourceReview && state.status === "ready" && (
-                <section ref={sourceReviewRegion} tabIndex={-1} data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
+                <section data-oh-part="country.sourceReview" ref={sourceReviewRegion} tabIndex={-1} data-oh-stat-source-review role="region" aria-label="Statistics source review" style={{
                     background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
                     border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
                     borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",
@@ -3094,18 +3094,18 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                     ) : sourceReview.canApply ? (
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginTop: "0.6rem" }}>
                             {activeSourceReviewAction?.step !== "confirm" ? (
-                                <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                <button data-oh-part="country.sourceReviewStart" type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
                                     onClick={() => setSourceReviewAction({ target: targetCountry, step: "confirm", busy: false, error: "" })}>
                                     Review and choose native source
                                 </button>
                             ) : (
                                 <>
-                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                    <button data-oh-part="country.sourceReviewApply" type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
                                         disabled={Boolean(activeSourceReviewAction?.busy) || isSimulationBusy()}
                                         onClick={applySourceReview}>
                                         {activeSourceReviewAction?.busy ? "Saving source review…" : "Keep native values and archive legacy values"}
                                     </button>
-                                    <button type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
+                                    <button data-oh-part="country.sourceReviewCancel" type="button" className="oh-tap-row" style={refreshMenuButtonStyle}
                                         disabled={Boolean(activeSourceReviewAction?.busy)}
                                         onClick={() => setSourceReviewAction({ target: "", step: "", busy: false, error: "" })}>
                                         Cancel
@@ -3122,7 +3122,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 </section>
             )}
                     {Boolean(sheet?.statSourceReconciliations?.length) && (
-                        <details data-oh-stat-source-archive style={{
+                        <details data-oh-part="country.sourceArchive" data-oh-stat-source-archive style={{
                             background: "var(--oh-ui-overlay-card, rgba(30,41,59,0.75))",
                             border: "1px solid var(--oh-ui-border, rgba(148,163,184,0.24))",
                             borderRadius: "10px", color: "var(--oh-ui-text, #e2e8f0)",

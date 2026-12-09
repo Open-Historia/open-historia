@@ -162,7 +162,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
     const flagEmoji = landless ? null : flagEmojiFromGid(country);
 
     return (
-        <button
+        <button data-oh-part="hud.country"
         type="button"
         title={`${displayName} · Open country panel`}
         aria-label={`Open ${displayName} country panel`}

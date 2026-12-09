@@ -50,7 +50,8 @@ Added the same day:
 | `src/runtime/language/problems.js` | The checker's problems in words, for every editor and the repair request. |
 | `src/runtime/language/actions.js` | `applyProgramActions`: each action through its engine door. |
 | `src/runtime/language/programEngine.js` | Runs events' and mods' programs: seeded chance, questions, targeted triggers; state kept in the world. |
-| `src/runtime/language/programReader.js` | The achievements' reads plus `happened`, `rulesHold`, `modStat`. |
+| `src/runtime/language/programReader.js` | The achievements' reads plus `happened`, `rulesHold`, `modStat`, the finances' and `statementCount`. |
+| `src/runtime/language/financeReads.js` | Government finances as the player's page shows them (`nationalTreasuryView`, the loans' `projectFinanceSnapshot`): `treasury`, `revenue`, `spending`, `revenueLine`, `spendingLine`, `debt`, `loanCount`, `loanInterest`, `arrears`. |
 | `src/runtime/language/programSession.js` | One game's programs from reading to reading (pure): what runs, what triggers it, one plan per batch, the cascade bound; `checkSaveMods`. |
 | `src/runtime/language/programRuntime.js` | The page's side: the runtime store, never while a turn is resolving, one world write, the mod mark, messages and questions. |
 | `src/runtime/language/ledgers.js` | `world.modStats` (a mod's own figures) and `world.programLog` (what programs made happen, for the next skip). |
@@ -96,12 +97,41 @@ list is a `note` statement, a grey block). `as` is the name the text form gives 
 | `chance`, `random`, `join`, `answer` | | yes | yes |
 | `happened`; `rulesHold` | | yes; yes | yes; |
 | `modStat`, `setModStat`, `changeModStat` | | | yes |
+| Finances (`treasury` … `arrears`), `statementCount` | | yes | yes (and its sprites) |
 | Actions on the world | | yes | yes |
 | `happen` (this event happens) | | yes | |
 | Extra triggers | | `scripted_event`, `called` | `scripted_event`, `panel_button` |
 | Budget (nodes / scripts / variables) | 600 / 16 / 24 | 1200 / 24 / 32 | 4000 / 64 / 64 |
 
 `achievement_unlocked` is an achievement's alone: what one device unlocked cannot move a world.
+
+### What alpha's new systems give the language (2026-12-08)
+
+- **Government finances** (`financeReads.js`), read through `nationalTreasuryView` and the loans'
+  `projectFinanceSnapshot`, exactly as the Government Finances page and the Treasury card show them:
+  `treasury(country)` (cash), `revenue`, `spending` (ordinary, per 30 days), `revenueLine(country,
+  line)` and `spendingLine` (a line of the reviewed budget, by its name), `debt` (principal still
+  owed on loans), `loanCount`, `loanInterest` (percent a year, each loan by what is owed on it) and
+  `arrears` (ordinary bills unpaid plus loan payments overdue). Money in millions of 2026 US dollars
+  (the ledger's cents, to the hundredth). Only the player's own country: the game shows no other
+  government's books (classified on the card) and none in a shared game, so another country's, a
+  game without money and a Treasury not opened yet read none (null), as a figure a sheet lacks
+  does. `stat(country, "economy.publicDebt")` was already there.
+- **Public statements** are events the game writes with `source: "player-publication"`
+  (`publicCommunications.js`); `worldFacts.js` keeps them as `facts.statements` by record (who, the
+  audience, to whom by name), never their words. `statementCount(country)` counts them, and the
+  world trigger `statement_made` (`country`, `audience`: domestic | foreign-public | worldwide |
+  institution, `to`, `isPlayer`) fires once for each new one.
+- **Loans**: `facts.loans` from `world.projectFinance` (an `authorize` receipt per agreement: a market
+  loan or a recorded one), and the world trigger `loan_taken` (`country`, `amount` in millions,
+  `interest`, `years`, `fromMarket`, `lender` by name, `isPlayer`).
+- **Statistics V1.5**: a scenario's own statistics are `customStats.<key>` paths `stat` already read;
+  the mod editor's figure menu now lists them by the names the scenario's sheet gives them
+  (`statPathsOf`), as the Workshop's achievements did. A breakdown (a composition, shares of a
+  whole) is not a number and is not read.
+- **No new writes**: borrowing, recording a loan, a budget review and a public statement each need the
+  player's own confirmation on their page, and Campaign Lore only reads and exports the record. No
+  program may do them in the player's place.
 
 ## The text form
 
@@ -190,44 +220,245 @@ rule, makes the mod a world-changer. When a game using one opens, `programRuntim
 the achievements file) ends the game's own achievements and keeps its scenario's
 (`eligibility.js globalVoidMarkOf`, `session.js`). The cheats' mark still ends everything.
 
-## Stages and interfaces
+## Sprites on the game's screen
 
-A stage is a fourth kind of program, `stage` (format `oh-stage-program`, budget `STAGE_LIMITS`: 128
-scripts, 8000 nodes, 20,000 steps a run), and a mod's optional `stage` and `interface`
-(`language/mods.js`):
+The owner's model (2026-12-04, replacing the stage window of the day before): a mod's sprites live on
+the game's own screen; each has its own scripts; a button or a menu is a sprite; and the game's own
+buttons are sprites a mod may move, hide, re-dress and reprogram. Nothing opens "a stage".
 
 ```text
-stage:     { width, height, backdrops: [{ name, picture }],
-             sprites: [{ name, x, y, size, direction, shown, costumes: [{ name, picture }] }],
-             programs: [{ id, name, program }] }          at most 64 sprites, 24 costumes each, 16 backdrops
-interface: { buttons: [{ id, label, icon, menu, opens: "stage" | "", shown }], menus: [{ id, label, icon }] }
+stage: { sprites:  [{ name, anchor, x, y, size, direction, shown,
+                      costumes: [{ name, picture }], costume, sounds: [{ name, sound }], program? }],
+         parts:    [{ part, x, y, size, direction, shown, costumes, costume, sounds, program? }],   the game's own, changed
+         programs: [{ id, name, program }] }                                    scripts of no sprite
 ```
 
-A picture is a PNG, JPEG, GIF or WebP data URL whose bytes say so (`modPictureOf`); the editor redraws
-every picture a player adds through a canvas into a PNG. Never an SVG. A mod file may be 8 MB with its
-pictures (the hub checks every picture in it).
+- **The language**: kind `stage` (`oh-stage-program`). In a sprite's own program `"myself"` is that
+  sprite. Triggers: green flag (the game opened), frame, key pressed, sprite clicked, **this sprite
+  clicked**, stage clicked, message received, clone started, game message, achievement unlocked.
+  The usual sprite steps: go to, set/change x and y, glide, go to a sprite / the mouse / a random place, move
+  steps, point, turn, bounce on edge, rotation style; costumes, size, show, hide, say (for seconds),
+  ghost and brightness, layers; broadcast (and wait), copy of myself, delete this copy, ask and wait,
+  stop all / other scripts; sounds (start, play until done, stop all, volume); keys, mouse, touching,
+  touching a colour (of the sprites under it), timer; `mod`, `power`, `sqrt`, `floor`, `ceiling`,
+  `sin`, `cos`, `tan`, `ln`, `letterOf`, `textLength`, `textContains`.
+- **Make a block** (events, mods, sprites): a program's `blocks: [{ name, params, do }]`, written
+  `define hop(times, height) { ... }`, run as `hop(3, 20)` (`runBlock`), its inputs read by name
+  (`param`). At most 32, four inputs each, 48 deep. `runtime/language/myBlocks.js` keeps blocks on the
+  device ("My blocks", the program editor's bar) and puts one into another program.
+- **Coordinates**: the real screen, 0 0 its middle, y up, one unit a CSS pixel. A sprite starts at its
+  `anchor` (a corner, an edge or the middle) plus `x`, `y`, so it sits right on every screen.
+- **The game's buttons** (`runtime/ui/uiParts.js`): each carries `data-oh-part` where the game draws
+  it (940 of them, 2026-12-08: "every button, and thing inside of menus ... fully sprites": the main
+  screen and every window, header, tab, button, text box, list and repeated row of Diplomacy,
+  Intelligence, Institutions, Actions, Projects, Rostra, the Advisor, the time skip, events, the country
+  panel and cards, forces, interactive events and the game menu; then, the same day, "integrate
+  everything new into the modding fully": alpha's Government Finances page, the Treasury card and its
+  reviews and budget, the laid-out statistics sheet, its what-changed history and the economic baseline
+  reviews, the politics page and parliament, the charts window's panes, the new-project page and
+  spending limits, the advisor's questions, autopilot menu, request kinds and public statements,
+  Campaign Lore, the Cheats window (its frame by name, its tools' buttons, fields, lists and fold-outs
+  by kind), the events' index, reading modes and earlier events, Rostra comments and the interactive
+  event's transcript; a repeated row shares one id per kind; the War Room and the forces engine's
+  panels are left out; the forces list now sits in the Cheats window, with no close of its own). A part is a sprite like any other: its first costume (`original`)
+  is the look the game gave it, the mod's pictures come after, and `costume` (counted from 1) is the
+  one it starts in, as for a sprite. A mod's `parts` entry moves one from where the game puts it
+  (`x`, `y`), sizes, turns, hides or re-dresses it (one style sheet, `applyParts`; empty with no mod;
+  a re-dressed window keeps the parts inside it), and may give it
+  scripts: a click then goes to the script (`watchPartClicks`), whose `doNormalJob("myself")` presses
+  the button for real. The default script is exactly that, so an untouched button is untouched code.
+  Only parts of the list (`UI_PARTS`) are ever written into the style sheet or looked up on the page.
+- **The player's way out is reserved** (`RESERVED_PART_IDS`: the game menu button, its drop-down,
+  window and settings, every part of the "Game menu" group, the leave-the-game button and the bar it
+  sits in). A mod stays valid when it names one, and its sprites may read where it is and attach to
+  it, but what they say of it is ignored: it is never hidden, moved, sized, turned, faded,
+  re-dressed or given scripts (`modMayChange`, used by `applyParts` and `watchPartClicks`; a part
+  that holds one on the page is left alone too), and `doNormalJob` never presses it. It is never
+  covered: those parts are drawn above the sprites' layer (z 9996 and up against 66), and a press on
+  a mod's sprite (`data-oh-mod-layer`) or on a part a mod moved, where one of them lies, goes to it
+  (`guardReservedParts`). The editor says so in one line when such a part is chosen. The map's
+  camera: one mod moves it (`lookAt`, `flyTo`) at most once every `CAMERA_GAP_MS` (500 ms), and no
+  mod moves it while the player has the map in hand (a drag, a wheel, a pinch or a turn, until the
+  map stands still: `mapBridge.js`); a move refused is nothing, and `flyTo` then waits no time. So a
+  script that looks somewhere every frame cannot hold the map.
+- **The engine** (`language/stageEngine.js`, plain Node): `start`, `tick({ seconds, keysDown, pressed,
+  clicks, mouse })`, `receive`, `hear`, `asking`/`answer`, `hitAt`, `snapshot` (`sprites`, `parts`,
+  `texts`). Budgets: a script's run; 60,000 steps a frame (`FRAME_STEPS`; 120,000 took 44 to 60 ms of
+  a frame's 33), and a frame that has run past `FRAME_MS` (12 ms by the page's clock, `now`) lets the
+  rest wait for the next, stopping none; collisions paid for by their pixels (every point sampled,
+  whether or not it lies inside the box an attached sprite is cut to, and every sprite looked under
+  for a colour) and a change of the sprites' order by the sprites it passes (nothing when a sprite
+  is in front already); deferred busy frames. Within one look (a touching or colour test, the
+  clicks, a hit test, a snapshot, who is on the screen) nothing moves, so each sprite's place, the
+  box it is cut to and whether it is on the screen are worked out once (`steady`); outside a look a
+  chain of attached sprites is walked once a level, never once a coordinate. `stopAll` ends the
+  frame's round: the rest of its trigger's scripts and what was queued do not start. A game
+  button's `doNormalJob` presses it only in a frame in which the player clicked or pressed a key
+  (a player gesture, as a browser asks for one), and each button once a frame at most; a press
+  refused is one line of the log a frame, so a loop never presses the time skip on its own. A sprite, a game part's sprite, a sprite's copies and a sound are each found by name through
+  a map kept as sprites come and go (two map reads, hit or miss), never by a pass over the sprites. A
+  sprite cannot be named `edge`, `mouse`, `myself` or `random` (`reserved-sprite-name`). It reads the
+  world and never writes it: `sendToGame` reaches the mod's game side; sprites whose scripts read
+  nothing of the world (`stageReadsWorld`) are never handed it, and the world they are handed is read
+  again only once a document has changed (`programRuntime.js` `stageContext`).
+- **The page** (`programs/SpriteLayer.jsx`): sprites as pictures over the game, a click on a
+  see-through pixel passed on to what is under it as the pointer's own (`pressAt`: pointer and
+  mouse down and up, then the click, at the point, so the map's canvas and an icon's shape hear it),
+  sounds through `Audio`, the ask box, `rememberLayout` (where this device's game puts its buttons,
+  for the editor's board: only on a device whose player has opened the Sprites tab, `noteBoardOpened`,
+  only while the page is idle, `requestIdleCallback`, every four seconds, and written only when it
+  changed; on any other device a game with no mod pays nothing for it).
+- **The editor** (`mods/StageEditor.jsx`, the Sprites tab), laid out as a sprite-and-blocks project is
+  (the owner, 2026-12-07): Code, Costumes and Sounds as tabs on the left for the chosen sprite; the
+  stage top right (the game's screen scaled down, one screen or menu of the game at a time, everything
+  dragged into place, the flag runs it there); under it the chosen sprite's name, x, y, show, size and
+  direction, and every sprite as a tile, the mod's and the game's in one list (found by name or by
+  menu); beside them the Screen, for scripts of no sprite. No panel is special to the game's parts.
+- **The parts' real looks** (`runtime/ui/partLooks.js`, drawn by `programs/PartLook.jsx`; the owner,
+  2026-12-07: "the default sprites be the same as the ones in game ... the exact same opacity and
+  everything"). Nothing of the game is drawn a second time: while a game is open each part on the
+  screen is noted as what the browser computed for it (every box inside it with its place, colours,
+  borders, corners, shadow, opacity and lettering; its words, pictures and icon shapes; a part inside
+  it left out), a few each four seconds, only on the screen and once it has stopped moving or fading,
+  kept on the device per theme (`oh:ui-part-looks:2`, 300 KB at most, the largest notes dropped first;
+  the first version's key is wiped unread, since it could hold typed words). What the player typed is
+  never noted: a text box is noted with its placeholder or nothing, a password box with nothing.
+  `readLook` lets through only boxes, words, raster pictures (by their bytes, or a raster file of
+  this site), the game's own bundled flags (`/flags/<code>.svg`, the one SVG it draws, as the game
+  itself does everywhere; no other SVG), plain icon shapes, and as a background one gradient and
+  nothing else (no `url(`, `image-set`, `image(`, `cross-fade`, `element(` or backslash anywhere). The stage, the tiles and a part's `original` costume draw that
+  note. `runtime/ui/defaultPartLooks.json` is the same note made from a real game (default theme,
+  1280 by 720) and shipped, for what this device has not shown yet; a part in neither is a plate
+  with its name. Blurred glass is noted too, but in the editor it has the stage behind it, not the map.
+- **Themes**: `themeColor("accent" | "background" | "surface" | "text")` and `themeName()` read the
+  theme the player has on (`uiThemeForMods`); `setColor(sprite, "#RRGGBB")` tints a sprite (its
+  picture multiplied by the colour within its own outline; one of the game's own takes it as its
+  ground) and `clearColor` undoes it; the trigger `theme changed` fires when the player changes theme.
+  The game's own parts follow the theme by themselves: they are the game's elements.
+- **Attached sprites** (the owner, 2026-12-08: a mod's own tab and page inside the country panel,
+  without placing them every frame). `attachTo(sprite, to)` makes a sprite follow `to`, one of the
+  stage's sprites or one of the game's parts by its name: its x and y are kept as an offset from
+  `to`'s middle (the offset it has when attached), it is not drawn while `to` is off the screen (a
+  part with no box; a sprite hidden, deleted or itself following something that is away), and the
+  page cuts it to `to`'s box, so a page inside a panel never spills out of it. `scrollWith(sprite,
+  to)` is the same and also moves the sprite as the part `to` is scrolled (`partRect` gives each
+  part's `scrollX` and `scrollY`; the scroll at the moment of attaching is the zero). `detach`
+  undoes both and leaves the sprite where it is on the screen; `attachedTo(sprite)` reads the name
+  ("" for none). Positions, collisions, colour tests and clicks all use the followed place and the
+  cut box. Chains go eight deep and a ring is refused. One of the game's own parts is not attached:
+  it already sits in its panel. `snapshot()` gives each sprite its place on the screen and
+  `clip: { x, y, width, height } | null` (the box's middle and size, in the sprites' measure), which
+  `SpriteLayer.jsx` draws as a box that hides what is outside it (speech bubbles too).
+- **Coming and going**: the triggers `sprite appeared` and `sprite gone` (field `sprite`, a name)
+  fire when a sprite of the mod is shown or hidden, a copy is made or taken away, or one of the
+  game's parts comes onto the screen or leaves it (its box is there one frame and not the next).
+  Work per frame is bounded: the parts watched are those in the mod's `stage.parts` and those a
+  script names as a plain text anywhere in the stage's programs (walked once when the stage starts,
+  `WATCHED_PARTS` at most). A part whose name is only worked out as the script runs is not watched.
+  What is on the screen when the stage starts counts as already there. Scripts choose with
+  `when sprite appeared (s) if s.sprite == "Country: window"`.
+- **Messages between mods**: `sendToMods(text)` (a mod's programs and its sprites) is heard by every
+  OTHER mod of the game as `mod message`, with `from` (the sending mod's name) and `text`, on its
+  game side and in its sprites; never by the sender. It carries text only, so it is no change of the
+  world (`modWorldChanges` does not count it). Bounds: the text is 600 characters; a mod's game side
+  sends at most `MOST_MOD_MESSAGES_PER_BATCH` (40) a batch, every round together, and the rest are refused
+  ("too-many-messages", logged with the other refusals); its sprites send at most 40 a frame and the
+  stage's log says the rest were dropped. A message is heard in the batch's NEXT round, never in the
+  round that sent it, so mods answering each other stop after `CASCADE_ROUNDS`; sprites hear one in
+  their next frame. Routing: game side to game sides as a trigger of the same batch
+  (`actions.js`), game side to sprites through `PROGRAM_UI_EVENT` (`action: "modMessage"`), sprites
+  to sprites on the page (`SpriteLayer.jsx`) and to game sides through `sendStageMessageToMods`
+  (queued per sender like `stage_message`). In a shared game the mod programs run on the host as
+  before; nothing new goes over the network.
+- **Copy and paste of blocks** (`Editor/achievements/blockClipboard.js`; the owner, 2026-12-08): Ctrl
+  or Cmd with C, X and V in the block editor, Copy and Cut in a block's menu, Paste in the
+  workspace's, and Copy and Paste buttons beside Tidy up. A copy is the block with everything inside
+  and under it, as Blockly's JSON, kept in `localStorage` (`oh:block-clipboard`, 400 KB at most), so
+  it survives another sprite, program or mod being opened and the game being closed. A paste is
+  checked first: every block must be one the target program's kind may use, or it is refused whole
+  with a line saying why. Blockly's own copy shortcuts are unregistered so only one answers.
+- **Sprites on the map** (the owner, 2026-12-08: "would it be possible to get it so people can mod
+  with the map too? ... satellites orbiting the earth?"). A sprite may be on the map in place of the
+  screen: `map: { lat, lon, altitude }` in the mod's file (held to -90..90, -180..180 and
+  0..`MAX_ALTITUDE_KM`; absent, it is a sprite of the screen exactly as before), or `goToPlace`,
+  `goToCountry` (where the map writes the country's name, else a region of its own), `goToRegion`
+  (the region's middle), `setAltitude` (kilometres above the ground), `changeLongitude` (round the
+  world and on), `changeLatitude` (held at the poles), `leaveMap`, `pointTowardsPlace`. Read with
+  `spriteLatitude`, `spriteLongitude`, `spriteAltitude`, `onMap`, `distanceKm` (great circle),
+  `mapIsGlobe`, `mapZoom`, `mapLatitude`, `mapLongitude`, `mouseLatitude`, `mouseLongitude`.
+  The engine stays pure: the page hands it a `map` as it hands it `parts` (`project(lat, lon,
+  altitudeKm)` → `{ x, y, visible }`, `unproject`, `camera`, `placeOf`, `flyTo`, `lookAt`), and a
+  map sprite's screen place is asked of it once a look (every frame, every snapshot, every hit
+  test), so touching, clicks, `distanceTo` and sprites attached to it go on in the screen's measure
+  unchanged; where the page says it is not visible it is not drawn and not hit. The screen's own
+  moves (`goTo`, `glide`, `moveSteps`) carry a map sprite to the place under that point of the
+  screen, on the ground. A game part is never on the map. The page's side is
+  `runtime/ui/mapBridge.js` (the header says how the globe is worked out: the ground's place is
+  MapLibre's own, the altitude is a model of its camera, a place is hidden when the line from the
+  camera to it passes through the Earth; a sphere, no roll) and `Game/Map/ModMapLayers.jsx`, which
+  hands the map in. Map sprites are drawn in a box inside the map's own, so they lie under the
+  game's panels, and are placed again whenever the map moves. Altitude is DRAWN eased
+  (`drawnAltitudeKm`: true height eased towards a ceiling of a quarter of the Earth's radius, order
+  kept), because MapLibre's camera is close (about 7,500 km up at zoom 3.5): drawn true, any orbit
+  above that would be behind the camera. Scripts read the true altitude. On the flat map altitude
+  shows nothing, and a sprite keeps its size at every zoom.
+- **The map clicked, and the camera**: the trigger `map clicked` (`lat`, `lon`, `country`, `region`:
+  names, "" over the sea) is a second listener on the map's click beside the game's own, which goes
+  on as ever. `flyTo(lat, lon, zoom)` flies the player's view and is a host wait (the page says
+  how long, `MAX_FLY_SECONDS` at most; none with Reduce motion); `lookAt` puts it there at once.
+  Both move this player's view only, and the globe's idle spin waits after them as after the
+  player's own move (`MOD_CAMERA` in the move's events, `Game/Map/GlobeEffects.jsx`).
+- **Drawings on the map**: `drawLine`, `drawCircle`, `paintRegion`, `paintCountry`, `eraseDrawing`,
+  `eraseAllDrawings`. The engine keeps them by name (`snapshot().drawings`; `MAX_DRAWN_SHAPES` 200
+  lines and circles, `MAX_PAINTED` 400 regions and countries, the log noting the rest once) and they
+  go when the stage stops. Colours are `colourOf`'s "#RRGGBB" and nothing else. The map draws every
+  mod's lines and circles from one GeoJSON source (`mod-drawings-source`; lines densified along
+  the great circle) and tints painted regions on the regions' own sources by id
+  (`mod-paint-far`, `mod-paint-stock`, `mod-paint`, all in `mapLayerOrder.js`). A painted country
+  is the regions it holds now. It is a picture: `modWorldChanges` does not count it.
+- **Strikes** are a mod's own: `strike(fromLat, fromLon, toLat, toLon, seconds, colour)` flies a head
+  with a short trail along the great circle (lifted in the middle on the globe) and leaves a ring
+  where it lands; it is a host wait (0.2 to 20 seconds, `MAX_STRIKES` 40 in flight, the rest not
+  flown and the script carrying straight on). What it does is whatever the script does next,
+  usually `sendToGame`, for the mod's game side to answer with the world-changing actions. One was
+  added for it: `damageUnitsNear(lat, lon, km, by)` (a mod's programs only; `writes: true`; its
+  block reads "air wings within … lose … strength"), which takes `by` points of strength off the up
+  to twelve nearest air wings within `km` (500 at most) through the event door's own `strength` op,
+  where a wing left with none is destroyed. Since the forces engine (2026-12), `world.units` holds
+  only air wings (`gameState.js` `isWorldUnit`): armies and fleets are the forces engine's, and a
+  strike does not reach them. The engine has no door that takes strength off formations or fleets at
+  a place from outside its turn's run: the story's `lose` order (`forceOrders.js`, carried out by
+  `forces/storyOrders.js`) loses whole formations, and an event's aircraft strikes are flown by the
+  striker's own wings (`forces/air.js` `storyBomb`), both only inside the time skip's forces run for
+  that turn's own events (`Game/AI/forcesTurn.js forcesMoments`). Reaching armies and fleets would
+  need such a door made in the forces engine (a pure `withLossesNear(forces, { lng, lat, km, most,
+  by })` in `forces/state.js` that lowers formations' and fleets' `strength`, drops those left with
+  none and is told in the war log), then called here. Nothing of the war engine or the War Room is
+  touched or needed. These are not the game's own strikes (`Game/Map/StrikeLayers.jsx`, what an
+  event told of), which a mod cannot make.
+- The editor has no map: a map sprite is shown, dragged and run on the world laid flat over the
+  stage (`boardMap`), "Stays by" offers **On the map**, and drawings show only in a game.
+- Pictures are PNG, JPEG, GIF or WebP by their bytes; sounds MP3, WAV or Ogg by theirs. Never SVG.
+- A mod may read the device's achievements (`achievementUnlocked`, `achievementsUnlocked`) and hear
+  `achievement unlocked`.
 
-`language/stageEngine.js` runs a stage in plain Node: `start()` (the green flag), `tick({ seconds,
-keysDown, pressed, clicks, mouse })` once a frame, `receive(text)`, `snapshot()` for the window to
-draw. Coordinates are the usual sprite stage's (0 0 the middle, y up, direction 90 is right). The interpreter gained
-`forever`, `repeat until` (one round a frame: a wait of kind `frame`) and `wait N seconds` (kind
-`seconds`, on the stage's clock). Triggers: green flag, frame, key pressed, sprite clicked, stage
-clicked, message received, clone started, game message. Senses: `touching` (opaque pixels sampled
-over the overlap; `"edge"`, `"mouse"`), `touchingColor` (what is drawn under the sprite, within 8 a
-channel), `keyDown`, the mouse, `timer`. Clones are named copies (`cloneSprite`, `deleteSprite`).
-Budgets: per run of a script, 120,000 steps a frame, 300 sprites, 600 threads, 64 texts; a script past
-its budget is stopped and the stage goes on. `stageEngine.test.js` plays a platformer start to flag.
+Not done yet: a map sprite sized by the zoom or the altitude; a strike that is one of the game's own
+strikes (missiles, aircraft); a country's capital as a place (goToCountry goes to its name on the
+map); drawings on the editor's stage; pen drawing, video sensing, text-to-speech and music/instrument blocks;
+removing one item from a list variable; the War Room button and the panels' lesser buttons as parts;
+a phone's country button (it is the date bar's name there).
 
-A stage reads the world (`programRuntime.js stageWorldContext`) and never writes it: it has no writing
-action, and `sendToGame(text)` is heard by the mod's game side as `when stage message`, whose programs
-may act. The game side has `openStage`, `closeStage`, `sendToStage` (heard as `when game message`),
-`showButton`, `hideButton`, `setButtonLabel`: display actions, which do not touch the achievements
-ruling. They reach the page as `PROGRAM_UI_EVENT`; `programs/ModInterface.jsx` puts the buttons and
-menus beside the Mods button (`when interface button`) and opens the stage in a window
-(`programs/StageView.jsx`: a canvas at 30 frames a second, keys, mouse, touch keys on a phone). In a
-shared game a mod runs on the host, so its buttons and stage are the host's. The mod editor's Stage tab
-(`mods/StageEditor.jsx`) has Try it, sprites, costumes, backdrops and the stage's programs; its
-Interface tab the buttons and menus.
+## Achievement tiers
+
+A scenario achievement may name another of the same list as `after`: it is closed (its program does
+not run, the Achievements screen does not list it) until that one is unlocked, and opens from the
+next batch (`achievements/engine.js opened`). The Workshop's editor has "Opens after"; the screen
+shows "Tier N". A tier must name an achievement kept in the list, and no chain of tiers may lead back
+to itself (`normalizeScenarioAchievements`: `tier-unknown`, `tier-ring`, shown in the editor); a
+tier after a refused one is refused too. A tier hears `game start` once, when it opens: open from the
+start of a game (the one before it unlocked in an earlier game) it hears that game's own; opened
+during the game, the engine hands it one as it opens (marked `started` in its state), so a tier's
+script that starts on the game start begins when the tier does.
 
 ## Scenario mods
 

@@ -35,6 +35,10 @@ export const BLOCK_FAMILIES = Object.freeze({
   motion: Object.freeze({ primary: "#3d7fd1", secondary: "#3369ab", tertiary: "#264f80" }),
   looks: Object.freeze({ primary: "#3a9d84", secondary: "#30826d", tertiary: "#236152" }),
   sensing: Object.freeze({ primary: "#2e9bb8", secondary: "#268098", tertiary: "#1c5f71" }),
+  sound: Object.freeze({ primary: "#7f9146", secondary: "#69783a", tertiary: "#4d582b" }),
+  myBlocks: Object.freeze({ primary: "#c4505f", secondary: "#a2424f", tertiary: "#77313a" }),
+  // A stage's sprites on the map, its drawings there, the camera and strikes.
+  onMap: Object.freeze({ primary: "#8c8758", secondary: "#736f48", tertiary: "#555235" }),
 });
 
 // The toolbox's categories, in order, each with the family that colours it.
@@ -56,6 +60,9 @@ export const TOOLBOX_CATEGORIES = Object.freeze([
   Object.freeze({ id: "motion", family: "motion" }),
   Object.freeze({ id: "looks", family: "looks" }),
   Object.freeze({ id: "sensing", family: "sensing" }),
+  Object.freeze({ id: "onMap", family: "onMap" }),
+  Object.freeze({ id: "sound", family: "sound" }),
+  Object.freeze({ id: "myBlocks", family: "myBlocks" }),
 ]);
 
 export const WORKSPACE_COLOURS = Object.freeze({

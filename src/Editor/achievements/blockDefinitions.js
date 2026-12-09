@@ -145,6 +145,16 @@ export const BLOCK_TEXT = Object.freeze({
   happened: { blockLabel: "the event {{event}} has happened" },
   rulesHold: { blockLabel: "this event's conditions hold" },
   modStat: { blockLabel: "{{stat}} of {{country}} (this mod's)" },
+  treasury: { blockLabel: "cash in the Treasury of {{country}} (millions)" },
+  revenue: { blockLabel: "revenue of {{country}} per 30 days (millions)" },
+  spending: { blockLabel: "ordinary spending of {{country}} per 30 days (millions)" },
+  revenueLine: { blockLabel: "the revenue line {{line}} of {{country}} (millions)" },
+  spendingLine: { blockLabel: "the spending line {{line}} of {{country}} (millions)" },
+  debt: { blockLabel: "what {{country}} owes on its loans (millions)" },
+  loanCount: { blockLabel: "loans {{country}} owes on" },
+  loanInterest: { blockLabel: "interest on the loans of {{country}} (percent a year)" },
+  arrears: { blockLabel: "what {{country}} has left unpaid (millions)" },
+  statementCount: { blockLabel: "public statements made by {{country}}" },
   // A stage's values.
   spriteX: { blockLabel: "x of {{sprite}}" },
   spriteY: { blockLabel: "y of {{sprite}}" },
@@ -161,7 +171,38 @@ export const BLOCK_TEXT = Object.freeze({
   mouseY: { blockLabel: "mouse y" },
   mouseDown: { blockLabel: "the mouse is down" },
   timer: { blockLabel: "timer" },
-  backdropName: { blockLabel: "the backdrop" },
+  costumeNumber: { blockLabel: "costume number of {{sprite}}" },
+  volume: { blockLabel: "the volume" },
+  param: { blockLabel: "my block's input {{name}}" },
+  screenWidth: { blockLabel: "the screen's width" },
+  themeColor: { blockLabel: "the theme's {{colour}} colour" },
+  themeName: { blockLabel: "the theme's name" },
+  attachedTo: { blockLabel: "what {{sprite}} is attached to" },
+  screenHeight: { blockLabel: "the screen's height" },
+  typedAnswer: { blockLabel: "what the player typed" },
+  spriteLatitude: { blockLabel: "latitude of {{sprite}}" },
+  spriteLongitude: { blockLabel: "longitude of {{sprite}}" },
+  spriteAltitude: { blockLabel: "altitude of {{sprite}} in km" },
+  onMap: { blockLabel: "{{sprite}} is on the map" },
+  distanceKm: { blockLabel: "km from {{sprite}} to {{other}}" },
+  mapIsGlobe: { blockLabel: "the map is a globe" },
+  mapZoom: { blockLabel: "the map's zoom" },
+  mapLatitude: { blockLabel: "latitude the map looks at" },
+  mapLongitude: { blockLabel: "longitude the map looks at" },
+  mouseLatitude: { blockLabel: "mouse latitude" },
+  mouseLongitude: { blockLabel: "mouse longitude" },
+  mod: { blockLabel: "{{a}} mod {{b}}" },
+  power: { blockLabel: "{{a}} to the power {{b}}" },
+  sqrt: { blockLabel: "square root of {{a}}" },
+  floor: { blockLabel: "{{a}} rounded down" },
+  ceiling: { blockLabel: "{{a}} rounded up" },
+  sin: { blockLabel: "sin of {{a}}" },
+  cos: { blockLabel: "cos of {{a}}" },
+  tan: { blockLabel: "tan of {{a}}" },
+  ln: { blockLabel: "ln of {{a}}" },
+  letterOf: { blockLabel: "letter {{index}} of {{text}}" },
+  textLength: { blockLabel: "length of {{text}}" },
+  textContains: { blockLabel: "{{text}} contains {{part}}" },
   // Statements.
   unlock: { blockLabel: "unlock this achievement" },
   setProgress: { blockLabel: "set progress to {{value}}" },
@@ -203,13 +244,8 @@ export const BLOCK_TEXT = Object.freeze({
   addUnits: { blockLabel: "raise {{count}} {{unitType}} units for {{country}} in {{region}}" },
   setModStat: { blockLabel: "set this mod's {{stat}} of {{country}} to {{to}}" },
   changeModStat: { blockLabel: "change this mod's {{stat}} of {{country}} by {{by}}" },
-  // A mod's stage and interface, from its game side.
-  openStage: { blockLabel: "open this mod's stage" },
-  closeStage: { blockLabel: "close this mod's stage" },
-  sendToStage: { blockLabel: "send the stage {{text}}" },
-  showButton: { blockLabel: "show the button {{button}}" },
-  hideButton: { blockLabel: "hide the button {{button}}" },
-  setButtonLabel: { blockLabel: "label the button {{button}} {{text}}" },
+  sendToStage: { blockLabel: "tell this mod's sprites {{text}}" },
+  sendToMods: { blockLabel: "tell the other mods {{text}}" },
   // A stage's.
   goTo: { blockLabel: "move {{sprite}} to x {{x}} y {{y}}" },
   moveBy: { blockLabel: "move {{sprite}} by x {{x}} y {{y}}" },
@@ -227,15 +263,66 @@ export const BLOCK_TEXT = Object.freeze({
   say: { blockLabel: "{{sprite}} says {{text}}" },
   showText: { blockLabel: "write {{text}} as {{label}} at x {{x}} y {{y}}" },
   hideText: { blockLabel: "rub out {{label}}" },
-  setBackdrop: { blockLabel: "switch the backdrop to {{backdrop}}" },
   broadcast: { blockLabel: "broadcast {{message}}" },
   cloneSprite: { blockLabel: "copy {{sprite}} as {{name}}" },
   deleteSprite: { blockLabel: "take away the copy {{sprite}}" },
   resetTimer: { blockLabel: "reset the timer" },
+  setX: { blockLabel: "set x of {{sprite}} to {{x}}" },
+  setY: { blockLabel: "set y of {{sprite}} to {{y}}" },
+  changeX: { blockLabel: "change x of {{sprite}} by {{by}}" },
+  changeY: { blockLabel: "change y of {{sprite}} by {{by}}" },
+  goToSprite: { blockLabel: "move {{sprite}} to {{other}}" },
+  glide: { blockLabel: "glide {{sprite}} for {{seconds}} seconds to x {{x}} y {{y}}" },
+  bounceOnEdge: { blockLabel: "if {{sprite}} is on the edge, bounce" },
+  setRotationStyle: { blockLabel: "set how {{sprite}} turns to {{style}}" },
+  sayFor: { blockLabel: "{{sprite}} says {{text}} for {{seconds}} seconds" },
+  setEffect: { blockLabel: "set the {{effect}} effect of {{sprite}} to {{to}}" },
+  changeEffect: { blockLabel: "change the {{effect}} effect of {{sprite}} by {{by}}" },
+  clearEffects: { blockLabel: "clear the effects of {{sprite}}" },
+  setColor: { blockLabel: "set the colour of {{sprite}} to {{colour}}" },
+  clearColor: { blockLabel: "clear the colour of {{sprite}}" },
+  attachTo: { blockLabel: "attach {{sprite}} to {{to}}" },
+  scrollWith: { blockLabel: "attach {{sprite}} to {{to}} and scroll with it" },
+  detach: { blockLabel: "detach {{sprite}}" },
+  goToBack: { blockLabel: "send {{sprite}} to the back" },
+  changeLayer: { blockLabel: "move {{sprite}} forward {{by}} layers" },
+  cloneMyself: { blockLabel: "make a copy of myself" },
+  broadcastAndWait: { blockLabel: "broadcast {{message}} and wait" },
+  askAndWait: { blockLabel: "ask {{question}} and wait" },
+  stopAll: { blockLabel: "stop every script" },
+  stopOtherScripts: { blockLabel: "stop this sprite's other scripts" },
+  doNormalJob: { blockLabel: "{{sprite}} does its normal job" },
   sendToGame: { blockLabel: "tell the game {{text}}" },
   waitSeconds: { blockLabel: "wait {{seconds}} seconds" },
   forever: { blockLabel: "forever" },
   repeatUntil: { blockLabel: "repeat until {{cond}}" },
+  // A stage's, on the map.
+  goToPlace: { blockLabel: "put {{sprite}} on the map at latitude {{lat}} longitude {{lon}}" },
+  setAltitude: { blockLabel: "set the altitude of {{sprite}} to {{km}} km" },
+  changeLongitude: { blockLabel: "change the longitude of {{sprite}} by {{by}}" },
+  changeLatitude: { blockLabel: "change the latitude of {{sprite}} by {{by}}" },
+  goToCountry: { blockLabel: "put {{sprite}} on the map at {{country}}" },
+  goToRegion: { blockLabel: "put {{sprite}} on the map at the region {{region}}" },
+  leaveMap: { blockLabel: "take {{sprite}} off the map" },
+  pointTowardsPlace: { blockLabel: "point {{sprite}} towards latitude {{lat}} longitude {{lon}}" },
+  flyTo: { blockLabel: "fly the map to latitude {{lat}} longitude {{lon}} zoom {{zoom}}" },
+  lookAt: { blockLabel: "look at latitude {{lat}} longitude {{lon}}" },
+  drawLine: { blockLabel: "draw the line {{name}} from latitude {{lat1}} longitude {{lon1}} to latitude {{lat2}} longitude {{lon2}} in {{colour}} width {{width}}" },
+  drawCircle: { blockLabel: "draw the circle {{name}} at latitude {{lat}} longitude {{lon}} of {{km}} km in {{colour}}" },
+  paintRegion: { blockLabel: "paint the region {{region}} {{colour}}" },
+  paintCountry: { blockLabel: "paint {{country}} {{colour}}" },
+  eraseDrawing: { blockLabel: "rub out the drawing {{name}}" },
+  eraseAllDrawings: { blockLabel: "rub out every drawing" },
+  strike: { blockLabel: "fly a strike from latitude {{fromLat}} longitude {{fromLon}} to latitude {{toLat}} longitude {{toLon}} in {{seconds}} seconds in {{colour}}" },
+  damageUnitsNear: { blockLabel: "air wings within {{km}} km of latitude {{lat}} longitude {{lon}} lose {{by}} strength" },
+  // Blocks of the author's own.
+  define: { blockLabel: "define the block {{name}} with the inputs {{params}}" },
+  runBlock: { blockLabel: "run my block {{name}} with {{a}} {{b}} {{c}} {{d}}" },
+  playSound: { blockLabel: "start the sound {{sound}}" },
+  playSoundUntilDone: { blockLabel: "play the sound {{sound}} until it ends" },
+  stopAllSounds: { blockLabel: "stop every sound" },
+  setVolume: { blockLabel: "set the volume to {{to}} percent" },
+  changeVolume: { blockLabel: "change the volume by {{by}}" },
   // The second lines.
   onlyIf: { blockLabel: "only if {{filter}}" },
   otherwise: { blockLabel: "otherwise" },
@@ -277,17 +364,24 @@ export const TRIGGER_TEXT = Object.freeze({
   group_formed: { hatLabel: "when a group forms", optionLabel: "a group to form" },
   group_ended: { hatLabel: "when a group ends", optionLabel: "a group to end" },
   message_sent: { hatLabel: "when the player sends a message", optionLabel: "the player to send a message" },
+  statement_made: { hatLabel: "when a public statement is made", optionLabel: "a public statement to be made" },
+  loan_taken: { hatLabel: "when a loan is taken", optionLabel: "a loan to be taken" },
   achievement_unlocked: { hatLabel: "when an achievement is unlocked", optionLabel: "an achievement to be unlocked" },
   scripted_event: { hatLabel: "when a scripted event happens", optionLabel: "a scripted event to happen" },
   called: { hatLabel: "when this event is called", optionLabel: "this event to be called" },
   panel_button: { hatLabel: "when a button of this mod is pressed", optionLabel: "a button to be pressed" },
-  interface_button: { hatLabel: "when this mod's button on the game's screen is pressed", optionLabel: "this mod's button to be pressed" },
-  stage_message: { hatLabel: "when the stage sends a message", optionLabel: "the stage to send a message" },
-  green_flag: { hatLabel: "when the stage starts", optionLabel: "the stage to start" },
+  stage_message: { hatLabel: "when this mod's sprites send a message", optionLabel: "the sprites to send a message" },
+  mod_message: { hatLabel: "when another mod sends a message", optionLabel: "another mod to send a message" },
+  sprite_appeared: { hatLabel: "when a sprite appears", optionLabel: "a sprite to appear" },
+  sprite_gone: { hatLabel: "when a sprite goes away", optionLabel: "a sprite to go away" },
+  green_flag: { hatLabel: "when the game opens", optionLabel: "the game to open" },
+  theme_changed: { hatLabel: "when the theme changes", optionLabel: "the theme to change" },
+  map_clicked: { hatLabel: "when the map is clicked", optionLabel: "the map to be clicked" },
+  this_sprite_clicked: { hatLabel: "when this sprite is clicked", optionLabel: "this sprite to be clicked" },
   frame: { hatLabel: "every frame", optionLabel: "the next frame" },
   key_pressed: { hatLabel: "when a key is pressed", optionLabel: "a key to be pressed" },
   sprite_clicked: { hatLabel: "when a sprite is clicked", optionLabel: "a sprite to be clicked" },
-  stage_clicked: { hatLabel: "when the stage is clicked", optionLabel: "the stage to be clicked" },
+  stage_clicked: { hatLabel: "when the screen is clicked", optionLabel: "the screen to be clicked" },
   message_received: { hatLabel: "when a broadcast is heard", optionLabel: "a broadcast" },
   clone_started: { hatLabel: "when a copy starts", optionLabel: "a copy to start" },
   game_message: { hatLabel: "when the game sends a message", optionLabel: "the game to send a message" },
@@ -368,6 +462,14 @@ export const FIELD_TEXT = Object.freeze({
   button: { optionLabel: "button" },
   choice: { optionLabel: "the player's answer" },
   question: { optionLabel: "question" },
+  lat: { optionLabel: "latitude" },
+  lon: { optionLabel: "longitude" },
+  audience: { optionLabel: "audience" },
+  amount: { optionLabel: "amount (millions)" },
+  interest: { optionLabel: "interest (percent a year)" },
+  years: { optionLabel: "years to repay" },
+  fromMarket: { optionLabel: "from a capital market" },
+  lender: { optionLabel: "lender" },
 });
 
 // The closed words of the game's ledgers, as the menus show them. `value` is
@@ -388,6 +490,9 @@ export const OPTION_TEXT = Object.freeze({
   relationStatus: [ANY_OPTION, { value: "friendly", optionLabel: "friendly" }, { value: "cordial", optionLabel: "cordial" }, { value: "neutral", optionLabel: "neutral" }, { value: "cautious", optionLabel: "cautious" }, { value: "strained", optionLabel: "strained" }, { value: "hostile", optionLabel: "hostile" }, { value: "rival", optionLabel: "rival" }, { value: "unknown", optionLabel: "unknown" }],
   projectStatus: [ANY_OPTION, { value: "open", optionLabel: "under way" }, { value: "complete", optionLabel: "complete" }, { value: "failed", optionLabel: "failed" }, { value: "cancelled", optionLabel: "cancelled" }, { value: "planning", optionLabel: "planning" }, { value: "active", optionLabel: "active" }, { value: "stalled", optionLabel: "stalled" }, { value: "paused", optionLabel: "paused" }],
   eventImportance: [{ value: "minor", optionLabel: "minor" }, { value: "major", optionLabel: "major" }],
+  // Who a public statement is made to (runtime/publicCommunications.js PUBLIC_AUDIENCES).
+  statementAudience: [{ value: "domestic", optionLabel: "its own people" }, { value: "foreign-public", optionLabel: "another country's people" },
+    { value: "worldwide", optionLabel: "the whole world" }, { value: "institution", optionLabel: "an institution" }],
   // The treaty types (Game/AI/nativeDiplomaticDirector.js AGREEMENT_TYPE_VALUES; the test holds them alike).
   treatyType: [ANY_OPTION, { value: "alliance", optionLabel: "alliance" }, { value: "mutual_defense", optionLabel: "mutual defence" }, { value: "guarantee", optionLabel: "guarantee" },
     { value: "non_aggression", optionLabel: "non-aggression pact" }, { value: "friendship_consultation", optionLabel: "friendship and consultation" },
@@ -412,8 +517,12 @@ export const OPTION_TEXT = Object.freeze({
     { value: "any", optionLabel: "any key" },
     ..."abcdefghijklmnopqrstuvwxyz0123456789".split("").map((key) => ({ value: key, optionLabel: key })),
   ],
-  // Besides a stage's sprites: its edge, and the mouse pointer.
-  spriteExtra: [{ value: "edge", optionLabel: "the edge" }, { value: "mouse", optionLabel: "the mouse pointer" }],
+  // Besides the mod's sprites and the game's buttons: the sprite whose script it is, the screen's edge, the pointer, anywhere.
+  spriteFirst: [{ value: "myself", optionLabel: "this sprite" }],
+  spriteExtra: [{ value: "edge", optionLabel: "the edge" }, { value: "mouse", optionLabel: "the mouse pointer" }, { value: "random", optionLabel: "a random place" }],
+  rotationStyle: [{ value: "all around", optionLabel: "all around" }, { value: "left-right", optionLabel: "left and right" }, { value: "don't rotate", optionLabel: "not at all" }],
+  effect: [{ value: "ghost", optionLabel: "ghost" }, { value: "brightness", optionLabel: "brightness" }],
+  themeColor: [{ value: "accent", optionLabel: "accent" }, { value: "background", optionLabel: "background" }, { value: "surface", optionLabel: "surface" }, { value: "text", optionLabel: "text" }],
 });
 
 // The editor's own few words.
@@ -441,6 +550,9 @@ export const TOOLBOX_TEXT = Object.freeze({
   motion: { categoryLabel: "Motion" },
   looks: { categoryLabel: "Looks" },
   sensing: { categoryLabel: "Sensing" },
+  onMap: { categoryLabel: "On the map" },
+  sound: { categoryLabel: "Sound" },
+  myBlocks: { categoryLabel: "My blocks" },
 });
 
 // --- Which family colours each block --------------------------------------------
@@ -458,9 +570,16 @@ const FAMILY_OF_VALUE = Object.freeze({
   spyCount: "forces", projectCount: "forces", groupExists: "forces", isGroup: "forces", groupCount: "forces", groupRegions: "forces",
   achievementsUnlocked: "game", achievementUnlocked: "game",
   chance: "math", random: "math", join: "values", answer: "game", happened: "game", rulesHold: "game", modStat: "figures",
+  treasury: "figures", revenue: "figures", spending: "figures", revenueLine: "figures", spendingLine: "figures", debt: "figures",
+  loanCount: "figures", loanInterest: "figures", arrears: "figures", statementCount: "diplomacy",
   spriteX: "motion", spriteY: "motion", spriteDirection: "motion", distanceTo: "sensing",
-  spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks", backdropName: "looks",
+  spriteSize: "looks", spriteCostume: "looks", spriteShown: "looks", spriteExists: "looks",
   touching: "sensing", touchingColor: "sensing", keyDown: "sensing", mouseX: "sensing", mouseY: "sensing", mouseDown: "sensing", timer: "sensing",
+  volume: "sound", param: "myBlocks", costumeNumber: "looks", screenWidth: "sensing", screenHeight: "sensing", themeColor: "looks", themeName: "looks", attachedTo: "motion", typedAnswer: "sensing",
+  mod: "math", power: "math", sqrt: "math", floor: "math", ceiling: "math", sin: "math", cos: "math", tan: "math", ln: "math",
+  letterOf: "values", textLength: "math", textContains: "logic",
+  spriteLatitude: "onMap", spriteLongitude: "onMap", spriteAltitude: "onMap", onMap: "onMap", distanceKm: "onMap", mapIsGlobe: "onMap",
+  mapZoom: "onMap", mapLatitude: "onMap", mapLongitude: "onMap", mouseLatitude: "onMap", mouseLongitude: "onMap",
 });
 const FAMILY_OF_STATEMENT = Object.freeze({
   unlock: "actions", setProgress: "variables", addProgress: "variables", setVar: "variables", changeVar: "variables",
@@ -470,12 +589,20 @@ const FAMILY_OF_STATEMENT = Object.freeze({
   happen: "actions", callEvent: "actions", addEvent: "actions", changeStat: "actions", setStat: "actions",
   moveRegion: "actions", dissolveCountry: "actions", startWar: "actions", endWar: "actions", signTreaty: "actions",
   endTreaty: "actions", changeRelation: "actions", addUnits: "actions", setModStat: "figures", changeModStat: "figures",
-  openStage: "messages", closeStage: "messages", sendToStage: "messages", showButton: "messages", hideButton: "messages", setButtonLabel: "messages",
+  sendToStage: "messages", sendToMods: "messages", runBlock: "myBlocks",
+  attachTo: "motion", scrollWith: "motion", detach: "motion",
+  playSound: "sound", playSoundUntilDone: "sound", stopAllSounds: "sound", setVolume: "sound", changeVolume: "sound",
+  setX: "motion", setY: "motion", changeX: "motion", changeY: "motion", goToSprite: "motion", glide: "motion", bounceOnEdge: "motion", setRotationStyle: "motion",
+  sayFor: "looks", setEffect: "looks", changeEffect: "looks", clearEffects: "looks", setColor: "looks", clearColor: "looks", goToBack: "looks", changeLayer: "looks",
+  cloneMyself: "control", broadcastAndWait: "control", askAndWait: "sensing", stopAll: "control", stopOtherScripts: "control", doNormalJob: "actions",
   goTo: "motion", moveBy: "motion", moveSteps: "motion", pointIn: "motion", turn: "motion", pointTowards: "motion",
   setCostume: "looks", nextCostume: "looks", setSpriteSize: "looks", changeSpriteSize: "looks", show: "looks", hide: "looks",
-  goToFront: "looks", say: "looks", showText: "looks", hideText: "looks", setBackdrop: "looks",
+  goToFront: "looks", say: "looks", showText: "looks", hideText: "looks",
   broadcast: "control", cloneSprite: "control", deleteSprite: "control", resetTimer: "sensing", sendToGame: "messages",
   waitSeconds: "control", forever: "control", repeatUntil: "control",
+  goToPlace: "onMap", setAltitude: "onMap", changeLongitude: "onMap", changeLatitude: "onMap", goToCountry: "onMap", goToRegion: "onMap",
+  leaveMap: "onMap", pointTowardsPlace: "onMap", flyTo: "onMap", lookAt: "onMap", drawLine: "onMap", drawCircle: "onMap",
+  paintRegion: "onMap", paintCountry: "onMap", eraseDrawing: "onMap", eraseAllDrawings: "onMap", strike: "onMap", damageUnitsNear: "actions",
 });
 export const familyOfValue = (op) => FAMILY_OF_VALUE[op] ?? "values";
 export const familyOfStatement = (op) => FAMILY_OF_STATEMENT[op] ?? "control";
@@ -499,7 +626,7 @@ export const countryPickerNames = (options) => [...new Set((Array.isArray(option
   .map((option) => String(option?.name || option?.code || "").trim())
   .filter(Boolean))];
 
-const EMPTY_PICKER_DATA = Object.freeze({ kind: "achievement", countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [], scriptedEvents: [], modStats: [], panels: [], panelButtons: [], sprites: [], costumes: [], backdrops: [], buttons: [] });
+const EMPTY_PICKER_DATA = Object.freeze({ kind: "achievement", countries: [], regions: [], groups: [], stats: [], unitTypes: [], achievements: [], variables: [], scriptedEvents: [], modStats: [], panels: [], panelButtons: [], sprites: [], costumes: [], sounds: [] });
 let pickerData = EMPTY_PICKER_DATA;
 export const setPickerData = (data = {}) => {
   const names = (value) => [...new Set((Array.isArray(value) ? value : []).map((entry) => String(entry ?? "").trim()).filter(Boolean))];
@@ -521,8 +648,7 @@ export const setPickerData = (data = {}) => {
     panelButtons: names(data.panelButtons),
     sprites: names(data.sprites),
     costumes: names(data.costumes),
-    backdrops: names(data.backdrops),
-    buttons: names(data.buttons),
+    sounds: names(data.sounds),
   };
 };
 export const getPickerData = () => pickerData;
@@ -567,17 +693,15 @@ export const pickerOptions = (pick, { optional = false, current = "" } = {}) => 
       out = pickerData.panelButtons.map((name) => [name, name]);
       break;
     case "sprite":
-      out = [...pickerData.sprites.map((name) => [name, name]), ...enumOptions(OPTION_TEXT.spriteExtra)];
+      out = [...enumOptions(OPTION_TEXT.spriteFirst), ...pickerData.sprites.map((name) => [name, name]), ...enumOptions(OPTION_TEXT.spriteExtra)];
       break;
     case "costume":
       out = pickerData.costumes.map((name) => [name, name]);
       break;
-    case "backdrop":
-      out = pickerData.backdrops.map((name) => [name, name]);
+    case "sound":
+      out = pickerData.sounds.map((name) => [name, name]);
       break;
-    case "button":
-      out = pickerData.buttons.map((name) => [name, name]);
-      break;
+
     case "difficulty":
       out = DIFFICULTY_LEVELS.map((level) => [t(level.label), level.id]);
       break;
@@ -673,6 +797,8 @@ const valueBlockJson = (op) => {
   if (spec.literal === "bool") args.value = { type: "field_oh_choice", name: "VALUE", choice: "literal", value: "TRUE" };
   if (spec.named === "field") args.name = { type: "field_oh_choice", name: "NAME", choice: "field", value: ALL_FIELDS[0] };
   if (spec.named === "variable") args.name = { type: "field_oh_choice", name: "NAME", choice: "variable", value: "" };
+  // An input of a block of the author's own, by its name.
+  if (spec.named === "param") args.name = { type: "field_input", name: "NAME", text: "input" };
   for (const [name, argSpec] of Object.entries(spec.args)) args[name] = valueArg(name, argSpec);
   const { message, args: ordered } = blocklyMessage(textOf(BLOCK_TEXT[op]) || op, args);
   return {
@@ -705,6 +831,8 @@ const statementBlocksJson = () => {
   for (const [op, spec] of Object.entries(STATEMENT_OPS)) {
     const args = {};
     if (spec.named === "variable") args.name = { type: "field_oh_choice", name: "NAME", choice: "variable", value: "" };
+    // A block of the author's own, by its name.
+    if (spec.named === "block") args.name = { type: "field_input", name: "NAME", text: "myBlock" };
     if (spec.message || spec.noteText) args.text = { type: "field_input", name: "TEXT", text: "" };
     for (const [name, argSpec] of Object.entries(spec.args)) args[name] = valueArg(name, argSpec);
     if (op === "if") {
@@ -763,6 +891,17 @@ const hatBlocksJson = () => TRIGGER_IDS.map((trigger) => {
   };
 });
 
+// "Make a block": the hat that defines a block of the author's own, its name
+// and its inputs' names (up to four, with commas between), its steps under it.
+export const DEFINE_BLOCK = "oh_define";
+const defineBlockJson = () => {
+  const { message, args } = blocklyMessage(textOf(BLOCK_TEXT.define), {
+    name: { type: "field_input", name: "NAME", text: "myBlock" },
+    params: { type: "field_input", name: "PARAMS", text: "" },
+  });
+  return { type: DEFINE_BLOCK, message0: message, args0: args, nextStatement: null, inputsInline: true, style: blockStyleName("myBlocks") };
+};
+
 // Every picker kind any argument of the format names, plus the event tags.
 export const PICKER_KINDS = Object.freeze([...new Set([
   ...Object.values(VALUE_OPS).flatMap((spec) => Object.values(spec.args).map((argSpec) => argSpec.pick).filter(Boolean)),
@@ -802,6 +941,7 @@ export const allBlockJson = () => [
   ...Object.keys(VALUE_OPS).map(valueBlockJson),
   ...statementBlocksJson(),
   ...hatBlocksJson(),
+  defineBlockJson(),
   ...pickerBlocksJson(),
 ].map(withRowBreaks);
 

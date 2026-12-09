@@ -28,6 +28,9 @@ import {
   STATEMENT_OPS,
   VALUE_OPS,
   VARIABLE_TYPES,
+  MAX_BLOCK_PARAMS,
+  MAX_OWN_BLOCKS,
+  RESERVED_WORDS,
   isProgramKind,
   triggerFieldType,
 } from "./vocabulary.js";
@@ -39,9 +42,16 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const VARIABLE_NAME = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,39}$/u;
 export const isVariableName = (value) => typeof value === "string" && VARIABLE_NAME.test(value) && value === value.trim();
 
-// The name the text form gives a trigger's details: a plain word.
-const BINDING_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,31}$/;
+// The name the text form gives a trigger's details, a block of one's own and its inputs: a plain word, NAME_MOST letters at most.
+export const NAME_MOST = 32;
+const BINDING_NAME = new RegExp(`^[A-Za-z_][A-Za-z0-9_]{0,${NAME_MOST - 1}}$`);
 export const isBindingName = (value) => typeof value === "string" && BINDING_NAME.test(value);
+
+// What a block of the author's own, or one of its inputs, is never called: a word the text form
+// reads as its own (it could not be written and read back), or a name every object already has.
+const TEXT_WORDS = new Set(RESERVED_WORDS);
+const OBJECT_WORDS = new Set(["__proto__", "constructor", "prototype"]);
+export const isOwnBlockName = (name) => isBindingName(name) && !TEXT_WORDS.has(name) && !OBJECT_WORDS.has(name.toLowerCase());
 
 // A game date as the game writes them: YYYY-MM-DD, a minus sign before a year BC.
 const DATE = /^-?\d{4,6}-\d{2}-\d{2}$/;
@@ -136,6 +146,30 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
   const variableOf = (name) => (typeof name === "string" ? byName.get(name.trim().toLowerCase()) : undefined);
   const variableType = (variable) => (variable.type === "set" ? "list" : variable.type);
 
+  // Blocks of the author's own ("make a block"): their names and inputs first,
+  // so a script, and a block, may run any of them.
+  const ownBlocks = new Map();
+  const rawBlocks = raw.blocks === undefined ? [] : raw.blocks;
+  if (!Array.isArray(rawBlocks)) problems.push(problem(["blocks"], "not-a-list"));
+  else if (rawBlocks.length && !vocabulary.statements.has("runBlock")) problems.push(problem(["blocks"], "not-in-kind", "runBlock"));
+  else {
+    if (rawBlocks.length > MAX_OWN_BLOCKS) problems.push(problem(["blocks"], "too-many-blocks", rawBlocks.length));
+    rawBlocks.slice(0, MAX_OWN_BLOCKS).forEach((entry, index) => {
+      const path = ["blocks", index];
+      const name = typeof entry?.name === "string" ? entry.name.trim() : "";
+      // A plain word that is no step or value of the language's own (the text form calls it by name).
+      if (!isRecord(entry) || !isOwnBlockName(name) || has(STATEMENT_OPS, name) || has(VALUE_OPS, name)) return void problems.push(problem([...path, "name"], "bad-block-name", name));
+      if (ownBlocks.has(name.toLowerCase())) return void problems.push(problem([...path, "name"], "duplicate-block", name));
+      const params = Array.isArray(entry.params) ? entry.params.map((param) => (typeof param === "string" ? param.trim() : "")) : [];
+      if (params.length > MAX_BLOCK_PARAMS || params.some((param) => !isOwnBlockName(param)) || new Set(params.map((param) => param.toLowerCase())).size !== params.length) {
+        return void problems.push(problem([...path, "params"], "bad-block-inputs", name));
+      }
+      ownBlocks.set(name.toLowerCase(), { name, params, raw: entry, index });
+    });
+  }
+  // The inputs of the block whose steps are being checked (none in a script).
+  let inputs = null;
+
   const knownValue = (op) => typeof op === "string" && has(VALUE_OPS, op);
   const knownStatement = (op) => typeof op === "string" && has(STATEMENT_OPS, op);
 
@@ -167,6 +201,12 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
     } else if (spec.literal === "bool") {
       if (typeof node.value !== "boolean") problems.push(problem(path, "bad-bool"));
       out.value = node.value === true;
+    }
+    if (spec.named === "param") {
+      const name = typeof node.name === "string" ? node.name.trim() : "";
+      const known = inputs?.find((param) => param.toLowerCase() === name.toLowerCase());
+      if (!known) problems.push(problem([...path, "name"], "unknown-input", name));
+      out.name = known ?? name;
     }
     if (spec.named === "field") {
       const name = typeof node.name === "string" ? node.name : "";
@@ -267,6 +307,11 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
         if (node.op === "setVar" && variable.type === "set") problems.push(problem([...path, "name"], "set-not-settable", variable.name));
       }
     }
+    if (spec.named === "block") {
+      const block = ownBlocks.get(typeof node.name === "string" ? node.name.trim().toLowerCase() : "");
+      if (!block) problems.push(problem([...path, "name"], "unknown-block", node.name));
+      else out.name = block.name;
+    }
     if (spec.message) {
       const text = typeof node.text === "string" ? node.text.trim() : "";
       if (!text || text.length > budget.toast) problems.push(problem([...path, "text"], "bad-toast"));
@@ -345,6 +390,18 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
       scripts.push(out);
     });
   }
+  // The blocks' own steps: they hear no trigger, and read their inputs.
+  const blocks = [];
+  for (const block of ownBlocks.values()) {
+    inputs = block.params;
+    const out = { name: block.name, params: [...block.params], do: checkList(block.raw.do, ["blocks", block.index, "do"], 1, new Map()) };
+    if (block.raw.note !== undefined && block.raw.note !== null) {
+      const note = noteText(block.raw.note, budget.note);
+      if (note) out.note = note;
+    }
+    blocks.push(out);
+  }
+  inputs = null;
   if (nodes > budget.nodes) problems.push(problem([], "too-many-nodes", nodes));
 
   let programNote = null;
@@ -356,7 +413,7 @@ export const checkProgram = (raw, { kind = "achievement", limits = null } = {}) 
   const ok = problems.length === 0;
   return {
     ok,
-    program: ok ? { format: vocabulary.format, version: 1, variables, scripts, ...(programNote ? { note: programNote } : {}) } : null,
+    program: ok ? { format: vocabulary.format, version: 1, variables, scripts, ...(blocks.length ? { blocks } : {}), ...(programNote ? { note: programNote } : {}) } : null,
     problems,
     nodes,
   };
@@ -398,12 +455,16 @@ export const programHash = (program) => {
   return hash.toString(36);
 };
 
-// Every trigger a checked program listens for: its scripts' and the ones it waits for.
+// Every trigger a checked program listens for: its scripts' and the ones it waits for, in a script
+// or in a block of its own (a script may run it).
 export const programTriggers = (program) => {
   const out = new Set();
   for (const script of program?.scripts ?? []) {
     if (script?.when?.trigger) out.add(script.when.trigger);
     for (const trigger of collectWaitTriggers(script?.do)) out.add(trigger);
+  }
+  for (const block of Array.isArray(program?.blocks) ? program.blocks : []) {
+    for (const trigger of collectWaitTriggers(block?.do)) out.add(trigger);
   }
   return out;
 };

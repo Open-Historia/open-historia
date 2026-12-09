@@ -427,7 +427,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
     finally{committingRef.current=false;if(mountedRef.current)setBusy(false);}
   };
   const renderInput = (key, placeholder = "", props = {}) => (
-    <input
+    <input data-oh-part="finance.field"
       style={fieldStyle}
       value={form[key]}
       placeholder={placeholder}
@@ -438,7 +438,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
   );
 
   const renderSelect = (key, choices, emptyLabel) => (
-    <select
+    <select data-oh-part="finance.choice"
       style={fieldStyle}
       value={form[key]}
       disabled={busy || aiBusy}
@@ -479,7 +479,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
   };
   useBackToClose(true, closeView);
   return (
-    <section
+    <section data-oh-part="finance.window"
       ref={viewRef}
       className="oh-finance-view oh-government-scroll"
       tabIndex={-1}
@@ -496,7 +496,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
         minWidth: 0, minHeight: 0, overflowY: "auto",
       }}
     >
-      <header
+      <header data-oh-part="finance.header"
         style={{
           ...flexStyle,
           position: "sticky",
@@ -509,63 +509,63 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <strong style={{ fontSize: "1.1rem" }}>{uiString("Government Finances")}</strong>
+          <strong data-oh-part="finance.title" style={{ fontSize: "1.1rem" }}>{uiString("Government Finances")}</strong>
           <div style={mutedStyle}>{uiString("Your government cash, spending and funding")}</div>
         </div>
-        <button style={buttonStyle} disabled={busy} onClick={closeView}>Back to projects</button>
+        <button data-oh-part="finance.back" style={buttonStyle} disabled={busy} onClick={closeView}>Back to projects</button>
       </header>
 
       <main style={{ padding: "1rem 1.1rem", display: "grid", gap: "0.85rem", fontSize: "0.88rem" }}>
         {busy && !review && <div role="status">Loading financing record...</div>}
         {status && (
-          <div role="status" style={{ ...mutedStyle, border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 8, padding: "0.65rem" }}>
+          <div data-oh-part="finance.status" role="status" style={{ ...mutedStyle, border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 8, padding: "0.65rem" }}>
             {status}
           </div>
         )}
         {stale && (
-          <div style={cardStyle}>
+          <div data-oh-part="finance.changed" style={cardStyle}>
             <strong>Campaign changed</strong>
             <span style={mutedStyle}>Refresh before confirming any financial record.</span>
-            <button style={buttonStyle} disabled={busy || aiBusy} onClick={async () => { switchMode("list"); await refresh(); }}>
+            <button data-oh-part="finance.refresh" style={buttonStyle} disabled={busy || aiBusy} onClick={async () => { switchMode("list"); await refresh(); }}>
               Refresh record
             </button>
           </div>
         )}
-        {!review && !busy && <button style={buttonStyle} onClick={refresh}>Refresh record</button>}
+        {!review && !busy && <button data-oh-part="finance.refresh" style={buttonStyle} onClick={refresh}>Refresh record</button>}
 
         {review && mode === "list" && (
-          <div role="group" aria-label="Financing views" className="oh-finance-tabs">
-            {["overview","agreements","history"].map((key) => <button type="button" key={key} aria-pressed={tab === key} className="oh-tap-row" onClick={() => setTab(key)}>{uiString(TAB_LABELS[key])}</button>)}
+          <div data-oh-part="finance.tabs" role="group" aria-label="Financing views" className="oh-finance-tabs">
+            {["overview","agreements","history"].map((key) => <button data-oh-part="finance.tab" type="button" key={key} aria-pressed={tab === key} className="oh-tap-row" onClick={() => setTab(key)}>{uiString(TAB_LABELS[key])}</button>)}
           </div>
         )}
         {review && mode === "list" && tab === "overview" && (
           <>
             <div style={gridStyle}>
-              <button type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit||treasuryView?.status!=="settled"} onClick={()=>setMode("market")}>{uiString("Borrow money")}</button>
-              <button type="button" style={buttonStyle} disabled={!mayEdit||treasuryView?.status!=="settled"} onClick={()=>{setStatus("");setMode("recorded");}}>{uiString("Review recorded loan")}</button>
+              <button data-oh-part="finance.borrow" type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit||treasuryView?.status!=="settled"} onClick={()=>setMode("market")}>{uiString("Borrow money")}</button>
+              <button data-oh-part="finance.reviewLoan" type="button" style={buttonStyle} disabled={!mayEdit||treasuryView?.status!=="settled"} onClick={()=>{setStatus("");setMode("recorded");}}>{uiString("Review recorded loan")}</button>
             </div>
             <NationalTreasuryCard target={review.actor} shared={false} own financeOverview />
-            {runway&&<div style={cardStyle}><small style={mutedStyle}>{uiString("Projected monthly cash flow")}</small><strong data-no-translate>{formatFiscalMinor(runway.monthlyNetMinor,displayCurrency)}</strong>
+            {runway&&<div data-oh-part="finance.cashFlow" style={cardStyle}><small style={mutedStyle}>{uiString("Projected monthly cash flow")}</small><strong data-no-translate>{formatFiscalMinor(runway.monthlyNetMinor,displayCurrency)}</strong>
               {runway.warning&&<strong role="status" style={{color:"#fbbf24"}}>{runway.exhausted?uiString("Treasury cash exhausted"):runway.arrears?uiString("Outstanding ordinary arrears"):uiString("Estimated cash runway: {{days}} days",{days:runway.days})}</strong>}
               <span style={mutedStyle}>{uiString("Estimate at current rates and planned Project costs, before debt service and other transfers.")}</span>
             </div>}
-            <div style={cardStyle}>
+            <div data-oh-part="finance.capacity" style={cardStyle}>
               <span style={mutedStyle}>{uiString("Estimated monthly project spending capacity")}</span>
               <strong data-no-translate>{means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
               <span style={mutedStyle}>{uiString("An estimate, not additional cash in your Treasury.")}</span>
               {means?.committed>0&&<span style={mutedStyle}>{uiString("Planned monthly project costs")}: <span data-no-translate>{formatEconomicDisplayValue(means.committed,displayCurrency)}</span></span>}
             </div>
-            {onAskAdvisor&&<button style={buttonStyle} onClick={()=>onAskAdvisor(uiString("Review our government finances and suggest practical ways to improve them."))}>{uiString("Discuss finances with adviser")}</button>}
-            {!snapshotError&&!stale&&facilities.length===0&&<div style={mutedStyle}>{uiString("No recorded financial agreements.")}</div>}
-            {facilities.length>0&&<details style={cardStyle}>
+            {onAskAdvisor&&<button data-oh-part="finance.askAdvisor" style={buttonStyle} onClick={()=>onAskAdvisor(uiString("Review our government finances and suggest practical ways to improve them."))}>{uiString("Discuss finances with adviser")}</button>}
+            {!snapshotError&&!stale&&facilities.length===0&&<div data-oh-part="finance.empty" style={mutedStyle}>{uiString("No recorded financial agreements.")}</div>}
+            {facilities.length>0&&<details data-oh-part="finance.obligations" style={cardStyle}>
               <summary>{uiString("Financial agreements and obligations")}</summary>
               <div style={gridStyle}>
                 {[[uiString("Outstanding loans"),totalDisplay(entry=>entry.outstandingMinor)],[uiString("Restricted project funds"),totalDisplay(entry=>entry.remainingMinor)],[uiString("Undrawn credit"),totalDisplay(entry=>entry.undrawnMinor)],[uiString("Overdue debt payments"),totalDisplay(entry=>BigInt(entry.arrearsPrincipalMinor)+BigInt(entry.arrearsInterestMinor))]].map(([label,value])=><div key={label}><div style={mutedStyle}>{label}</div><strong data-no-translate>{value}</strong></div>)}
               </div>
             </details>}
-            {nextMaturity && <div style={cardStyle}><span style={mutedStyle}>{uiString("Next recorded maturity")}</span><strong>{lenderLabelOf(nextMaturity.terms)}</strong><span data-no-translate>{nextMaturity.terms.maturity} · {amountDisplay(nextMaturity.outstandingMinor)} {economicDisplayUnitLabel(displayCurrency)}</span><span style={mutedStyle}>{uiString("Outstanding principal, excluding future accrued interest")}</span></div>}
-            <button style={buttonStyle} onClick={() => setTab("agreements")}>{uiString("View agreements")}</button>
-            <details style={mutedStyle}>
+            {nextMaturity && <div data-oh-part="finance.nextMaturity" style={cardStyle}><span style={mutedStyle}>{uiString("Next recorded maturity")}</span><strong>{lenderLabelOf(nextMaturity.terms)}</strong><span data-no-translate>{nextMaturity.terms.maturity} · {amountDisplay(nextMaturity.outstandingMinor)} {economicDisplayUnitLabel(displayCurrency)}</span><span style={mutedStyle}>{uiString("Outstanding principal, excluding future accrued interest")}</span></div>}
+            <button data-oh-part="finance.viewAgreements" style={buttonStyle} onClick={() => setTab("agreements")}>{uiString("View agreements")}</button>
+            <details data-oh-part="finance.howItWorks" style={mutedStyle}>
               <summary>{uiString("How funding works")}</summary>
               <p>Restricted Project loans fund eligible work and service from the Project allowance. Sovereign loans service from Treasury cash; only unrestricted proceeds enter liquid cash. Shortfalls remain arrears. Completion estimates are withheld while finite funding or debt service can change the pace. Campaigns with finance records cannot be hosted as shared games yet.</p>
             </details>
@@ -574,7 +574,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
         {review && mode === "list" && tab === "agreements" && (
           <>
             {facilities.map((facility) => (
-              <section style={cardStyle} key={facility.terms.facilityId} data-finance-facility={facility.terms.facilityId}>
+              <section data-oh-part="finance.agreement" style={cardStyle} key={facility.terms.facilityId} data-finance-facility={facility.terms.facilityId}>
                 <div style={{ ...flexStyle, justifyContent: "space-between" }}>
                   <strong>{lenderLabelOf(facility.terms)}</strong>
                   <span style={mutedStyle}>{facility.drawnMinor ? "Disbursed" : "Signed, undrawn"}</span>
@@ -608,9 +608,9 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                 </div>
                 {facility.terms.repaymentSource==="treasury"&&!facility.terms.earmark?<div style={mutedStyle}>{uiString("Unrestricted government borrowing")}</div>:<div style={mutedStyle}>Eligible projects: {facility.terms.projectIds.map(projectName).join(", ")}</div>}
                 {facility.terms.contractDate&&<div style={mutedStyle}><span data-no-translate>{facility.terms.contractDate}</span> · {review.events.find(event=>event.id===facility.terms.sourceEventId)?.title||facility.terms.sourceEventId}{facility.terms.earmark&&<p data-no-translate>{facility.terms.earmark}</p>}</div>}
-                {facility.terms.earmark&&projects.some(p=>!facility.terms.projectIds.includes(p.id))&&<button style={buttonStyle} disabled={!mayEdit} onClick={()=>switchMode("extendEligibility",facility)}>{uiString("Add eligible Project")}</button>}
+                {facility.terms.earmark&&projects.some(p=>!facility.terms.projectIds.includes(p.id))&&<button data-oh-part="finance.addEligible" style={buttonStyle} disabled={!mayEdit} onClick={()=>switchMode("extendEligibility",facility)}>{uiString("Add eligible Project")}</button>}
                 {facility.buckets.filter((bucket) => bucket.remainingMinor > 0).map((bucket) => (
-                  <div key={bucket.id} style={{ ...cardStyle, padding: "0.6rem" }}>
+                  <div data-oh-part="finance.funds" key={bucket.id} style={{ ...cardStyle, padding: "0.6rem" }}>
                     <div style={flexStyle}>
                       <strong>{amountDisplay(bucket.remainingMinor)}</strong>
                       <span style={mutedStyle}>
@@ -623,12 +623,12 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                     {!bucket.supplierId && (
                       <div style={flexStyle}>
                         {bucket.projectId
-                          ? <button style={buttonStyle} disabled={!mayEdit} onClick={() => switchMode("release", facility, bucket)}>Release earmark</button>
+                          ? <button data-oh-part="finance.release" style={buttonStyle} disabled={!mayEdit} onClick={() => switchMode("release", facility, bucket)}>Release earmark</button>
                           : (
                             <>
-                              <button style={buttonStyle} disabled={!mayEdit||!projects.some(p=>facility.terms.projectIds.includes(p.id))} onClick={() => switchMode("allocate", facility, bucket)}>Allocate funds</button>
-                              {facility.terms.repaymentSource!=="treasury"&&<button style={buttonStyle} disabled={!mayEdit} onClick={() => switchMode("return", facility, bucket)}>Record returned funds</button>}
-                              {facility.terms.earmark&&<button style={buttonStyle} disabled={!mayEdit} onClick={()=>switchMode("restrictedExpense",facility,bucket)}>{uiString("Record restricted expenditure")}</button>}
+                              <button data-oh-part="finance.allocate" style={buttonStyle} disabled={!mayEdit||!projects.some(p=>facility.terms.projectIds.includes(p.id))} onClick={() => switchMode("allocate", facility, bucket)}>Allocate funds</button>
+                              {facility.terms.repaymentSource!=="treasury"&&<button data-oh-part="finance.returnFunds" style={buttonStyle} disabled={!mayEdit} onClick={() => switchMode("return", facility, bucket)}>Record returned funds</button>}
+                              {facility.terms.earmark&&<button data-oh-part="finance.restrictedSpend" style={buttonStyle} disabled={!mayEdit} onClick={()=>switchMode("restrictedExpense",facility,bucket)}>{uiString("Record restricted expenditure")}</button>}
                             </>
                           )}
                       </div>
@@ -637,12 +637,12 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                 ))}
                 {facility.undrawnMinor > 0 && compareGameDates(review.game.gameDate, facility.terms.maturity) < 0 && (
                   <div>
-                    <button style={buttonStyle} disabled={!mayEdit} onClick={() => switchMode("draw", facility)}>
+                    <button data-oh-part="finance.disburse" style={buttonStyle} disabled={!mayEdit} onClick={() => switchMode("draw", facility)}>
                       Review disbursement
                     </button>
                   </div>
                 )}
-                <details style={mutedStyle}>
+                <details data-oh-part="finance.receipts" style={mutedStyle}>
                   <summary>Accounting basis and receipt history</summary>
                   <span data-no-translate>USD 2026</span>
                   <p>{facility.terms.equivalenceBasis}</p>
@@ -663,12 +663,12 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
               </section>
             ))}
             {!facilities.length && (
-              <div style={cardStyle}>
+              <div data-oh-part="finance.empty" style={cardStyle}>
                 <strong>No recorded facilities</strong>
                 <span style={mutedStyle}>Select a completed loan agreement from your campaign's events and review its exact terms. Unknown amounts must remain unbooked.</span>
               </div>
             )}
-            <button style={buttonStyle} disabled={!mayEdit || !projects.length} onClick={() => switchMode("authorize")}>
+            <button data-oh-part="finance.reviewSigned" style={buttonStyle} disabled={!mayEdit || !projects.length} onClick={() => switchMode("authorize")}>
               Review signed agreement
             </button>
           </>
@@ -683,7 +683,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
               const name=row.projectId?projectName(row.projectId):row.counterparty??null;
               const projectExists=row.projectId&&review.world.projects?.some(project=>project.id===row.projectId&&projectOwnerOf(project,review.actor)===review.actor);
               const source=row.sourceEventId&&review.events.find(event=>event.id===row.sourceEventId);
-              return <div key={row.id} style={{...cardStyle,gap:".35rem"}}>
+              return <div data-oh-part="finance.historyRow" key={row.id} style={{...cardStyle,gap:".35rem"}}>
                 <div style={{...flexStyle,justifyContent:"space-between"}}>
                   <strong>{uiString(historyLabels[row.kind]||row.kind)}</strong>
                   {row.amountMinor!==null&&<strong data-no-translate>{formatFiscalMinor(row.amountMinor,displayCurrency)}</strong>}
@@ -694,16 +694,16 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                 {row.scope==="financing"&&<span style={mutedStyle}>{uiString("Financing record; not a recorded Treasury cash movement.")}</span>}
                 {row.restrictedMinor&&BigInt(row.restrictedMinor)>0n&&<span style={mutedStyle}>{uiString("Restricted loan-funded portion")}: <span data-no-translate>{formatFiscalMinor(row.restrictedMinor,displayCurrency)}</span> · {uiString("Change in liquid cash")}: <span data-no-translate>{formatFiscalMinor(row.cashDeltaMinor,displayCurrency)}</span></span>}
                 <div style={flexStyle}>
-                  {projectExists&&onOpenProject&&<button style={buttonStyle} onClick={()=>onOpenProject(row.projectId)}>{uiString("View project")}</button>}
+                  {projectExists&&onOpenProject&&<button data-oh-part="finance.historyProject" style={buttonStyle} onClick={()=>onOpenProject(row.projectId)}>{uiString("View project")}</button>}
                   {row.facilityIds?.map(id=>{
                     const facility=facilities.find(entry=>entry.terms.facilityId===id);
-                    return facility&&<button key={id} style={buttonStyle} onClick={()=>{setFocusFacility(id);setTab("agreements");}}>{uiString("View agreements")} · <span data-no-translate>{lenderLabelOf(facility.terms)}</span></button>;
+                    return facility&&<button data-oh-part="finance.historyAgreement" key={id} style={buttonStyle} onClick={()=>{setFocusFacility(id);setTab("agreements");}}>{uiString("View agreements")} · <span data-no-translate>{lenderLabelOf(facility.terms)}</span></button>;
                   })}
-                  {source&&<button style={buttonStyle} onClick={()=>showEventOnTimeline(source.id)}>{uiString("Source event")}</button>}
+                  {source&&<button data-oh-part="finance.historySource" style={buttonStyle} onClick={()=>showEventOnTimeline(source.id)}>{uiString("Source event")}</button>}
                 </div>
               </div>;
             })}
-            {history?.length>historyLimit&&<button style={buttonStyle} onClick={()=>setHistoryLimit(value=>value+30)}>{uiString("Show more")}</button>}
+            {history?.length>historyLimit&&<button data-oh-part="finance.showMore" style={buttonStyle} onClick={()=>setHistoryLimit(value=>value+30)}>{uiString("Show more")}</button>}
 
           </>
         )}
@@ -712,8 +712,8 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
         {review && mode !== "list" && mode!=="market" && mode!=="recorded" && (
           <>
             <div style={flexStyle}>
-              <button style={buttonStyle} disabled={busy || aiBusy} onClick={() => switchMode("list")}>Back to financing</button>
-              <strong>
+              <button data-oh-part="finance.backToFinancing" style={buttonStyle} disabled={busy || aiBusy} onClick={() => switchMode("list")}>Back to financing</button>
+              <strong data-oh-part="finance.formTitle">
                 {({
                   authorize: "Signed agreement",
                   draw: "Actual disbursement",
@@ -727,9 +727,9 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             </div>
 
             {needsSource && (
-              <section style={cardStyle}>
+              <section data-oh-part="finance.form" style={cardStyle}>
                 <FieldLabel name="Find recorded source">
-                  <input
+                  <input data-oh-part="finance.sourceSearch"
                     style={fieldStyle}
                     value={query}
                     disabled={busy || aiBusy}
@@ -756,8 +756,8 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                 )}
                 {sourceEvent && ["authorize","draw"].includes(mode) && (
                   <div style={flexStyle}>
-                    <button style={buttonStyle} disabled={!mayEdit} onClick={extractTerms}>Extract recorded terms with AI</button>
-                    {aiBusy && <button style={buttonStyle} onClick={() => abortRef.current?.abort()}>Cancel</button>}
+                    <button data-oh-part="finance.extract" style={buttonStyle} disabled={!mayEdit} onClick={extractTerms}>Extract recorded terms with AI</button>
+                    {aiBusy && <button data-oh-part="finance.extractCancel" style={buttonStyle} onClick={() => abortRef.current?.abort()}>Cancel</button>}
                     <span style={mutedStyle}>Optional provider request. Draft only; no money is booked.</span>
                   </div>
                 )}
@@ -781,7 +781,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             )}
 
             {mode === "authorize" && (
-              <section style={cardStyle}>
+              <section data-oh-part="finance.form" style={cardStyle}>
                 <div style={gridStyle}>
                   <FieldLabel name="Registered lender">
                     {renderSelect("lenderKey", lenderOptions.map((entry) => [entry.key, entry.label]), "Select foreign lender")}
@@ -794,7 +794,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                   <FieldLabel name="Maturity (game date)">{renderInput("maturity", "YYYY-MM-DD")}</FieldLabel>
                 </div>
                 <FieldLabel name="Basis of the agreed accounting equivalent">
-                  <textarea
+                  <textarea data-oh-part="finance.textBox"
                     style={{ ...fieldStyle, minHeight: 64 }}
                     value={form.basis}
                     disabled={busy || aiBusy}
@@ -805,7 +805,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                 <div style={mutedStyle}>Restricted eligible projects</div>
                 {projects.map((project) => (
                   <label key={project.id} style={flexStyle}>
-                    <input
+                    <input data-oh-part="finance.projectTick"
                       type="checkbox"
                       checked={form.projectIds.includes(project.id)}
                       disabled={busy || aiBusy}
@@ -826,7 +826,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             )}
 
             {mode === "draw" && activeFacility && (
-              <section style={cardStyle}>
+              <section data-oh-part="finance.form" style={cardStyle}>
                 <div style={mutedStyle}>
                   Undrawn credit: {amountDisplay(activeFacility.undrawnMinor)} · Contract denomination: {activeFacility.terms.currency}
                 </div>
@@ -865,12 +865,12 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
               </section>
             )}
 
-            {mode==="extendEligibility"&&activeFacility&&<section style={cardStyle}>
+            {mode==="extendEligibility"&&activeFacility&&<section data-oh-part="finance.form" style={cardStyle}>
               <div style={mutedStyle} data-no-translate>{activeFacility.terms.earmark}</div>
               <FieldLabel name="Eligible project">{renderSelect("projectId",projects.filter(p=>!activeFacility.terms.projectIds.includes(p.id)).map(p=>[p.id,p.name]),"Select project")}</FieldLabel>
             </section>}
             {["allocate", "release", "return","restrictedExpense"].includes(mode) && activeFacility && (
-              <section style={cardStyle}>
+              <section data-oh-part="finance.form" style={cardStyle}>
                 <div style={mutedStyle}>
                   Available in selected bucket: {amountDisplay(activeFacility.buckets.find((bucket) => bucket.id === form.bucketId)?.remainingMinor || 0)}
                 </div>
@@ -880,7 +880,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                 </FieldLabel>
                 {mode==="restrictedExpense"&&<>
                   <div data-no-translate style={mutedStyle}>{activeFacility.terms.earmark}</div>
-                  <FieldLabel name="Recorded evidence"><textarea style={fieldStyle} disabled={!mayEdit} value={form.expensePurpose} onChange={event=>updateField("expensePurpose",event.target.value)}/></FieldLabel>
+                  <FieldLabel name="Recorded evidence"><textarea data-oh-part="finance.textBox" style={fieldStyle} disabled={!mayEdit} value={form.expensePurpose} onChange={event=>updateField("expensePurpose",event.target.value)}/></FieldLabel>
                 </>}
                 {mode === "allocate" && (
                   <FieldLabel name="Eligible project">
@@ -900,7 +900,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             )}
 
             <label style={{ ...flexStyle, alignItems: "flex-start" }}>
-              <input type="checkbox" disabled={!mayEdit} checked={confirmed} aria-invalid={!confirmed||undefined} onChange={(event) => setConfirmed(event.target.checked)} />
+              <input data-oh-part="finance.confirmTick" type="checkbox" disabled={!mayEdit} checked={confirmed} aria-invalid={!confirmed||undefined} onChange={(event) => setConfirmed(event.target.checked)} />
               <span style={{ flex: 1 }}>
                 {mode==="restrictedExpense"?uiString("Confirm this recorded expenditure fits the earmark and has not been accounted for elsewhere."):
                   mode==="extendEligibility"?uiString("Confirm this Project fits the original recorded earmark."):
@@ -909,9 +909,9 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
                   : "I authorize this exact allocation change for my government."}
               </span>
             </label>
-            {(!confirmed||(needsSource&&!sourceEvent))&&<div role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{uiString("Required or invalid:")} {needsSource&&!sourceEvent&&uiString("Select source event")} {!confirmed&&<span> {uiString(mode==="restrictedExpense"?"Confirm this recorded expenditure fits the earmark and has not been accounted for elsewhere.":mode==="extendEligibility"?"Confirm this Project fits the original recorded earmark.":needsSource?"I confirm the recorded source establishes consent and the exact terms or actual payment specified here. I authorize this accounting record for my government.":"I authorize this exact allocation change for my government.")}</span>}</div>}
-            {blockedReason&&<div role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{blockedReason}{stale&&!busy&&!aiBusy&&<button type="button" style={buttonStyle} onClick={async()=>{switchMode("list");await refresh();}}>{uiString("Refresh record")}</button>}</div>}
-            <button
+            {(!confirmed||(needsSource&&!sourceEvent))&&<div data-oh-part="finance.problem" role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{uiString("Required or invalid:")} {needsSource&&!sourceEvent&&uiString("Select source event")} {!confirmed&&<span> {uiString(mode==="restrictedExpense"?"Confirm this recorded expenditure fits the earmark and has not been accounted for elsewhere.":mode==="extendEligibility"?"Confirm this Project fits the original recorded earmark.":needsSource?"I confirm the recorded source establishes consent and the exact terms or actual payment specified here. I authorize this accounting record for my government.":"I authorize this exact allocation change for my government.")}</span>}</div>}
+            {blockedReason&&<div data-oh-part="finance.problem" role="status" style={{...mutedStyle,color:"var(--oh-ui-danger, #f87171)"}}>{blockedReason}{stale&&!busy&&!aiBusy&&<button data-oh-part="finance.refresh" type="button" style={buttonStyle} onClick={async()=>{switchMode("list");await refresh();}}>{uiString("Refresh record")}</button>}</div>}
+            <button data-oh-part="finance.save"
               style={{ ...buttonStyle, fontWeight: 800 }}
               disabled={!mayEdit || !confirmed || (needsSource && !sourceEvent)}
               onClick={commit}

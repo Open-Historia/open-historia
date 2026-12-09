@@ -14,6 +14,10 @@
 //                           laid down in its owner's yards nearest it; in a game still on
 //                           an older save's battlefields, the list the engine carries
 //                           over once (world.formerUnits)
+//   damageUnitsNear         air wings' strength lowered (an army or a fleet is the forces
+//                           engine's, never in world.units), the same door (its "strength" op,
+//                           which destroys a unit left with none): what a mod's strike
+//                           does where it lands
 //   dissolveCountry         gameState.js dissolvePolity (the one door a country falls by)
 //   startWar, endWar        the war ledger: nativeWarLedger.js applyWarUpdates, and the
 //                           war's outcome: warEndings.js recordWarEndings
@@ -27,6 +31,8 @@
 //   setModStat, changeModStat   the mod's own figures (ledgers.js)
 //   callEvent               a "called" trigger for the event named
 //   toast, message, notice  words for the player (the caller shows them)
+//   sendToMods              a "mod_message" trigger for the game's other mods, and
+//                           the same for their sprites (the caller hands it on)
 //
 // An action that cannot be carried out (a country or region nobody has, a
 // figure the sheet lacks) is refused with its reason and the rest go on: a
@@ -73,11 +79,23 @@ export const SIGNABLE_TREATY_TYPES = Object.freeze([
 ]);
 const UNIT_KINDS = new Set(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
 export const MOST_UNITS_PER_ACTION = 6;
+// The units one damageUnitsNear reaches (the nearest first), and how far from its place, in km.
+export const MOST_UNITS_DAMAGED = 12;
+export const MOST_DAMAGE_KM = 500;
+const kmBetween = (a, b) => {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+};
 // The world-changing actions one batch carries out (every round of what its
 // actions set off together): each goes through a door that reads the whole
 // world again, so a loop of a thousand would hold the game for minutes. Past
 // it, an action is refused ("too-many-actions") and the rest go on.
 export const MOST_WRITES_PER_BATCH = 48;
+// The messages one mod sends the other mods in one batch, every round together (the caller's
+// count, carried through its rounds, or one call's own): past it they are refused
+// ("too-many-messages"), which the game's log notes as it notes every refusal.
+export const MOST_MOD_MESSAGES_PER_BATCH = 40;
 // The refusals a batch lists; the rest are counted (`refusedMore`).
 export const MOST_REFUSED_PER_BATCH = 200;
 
@@ -228,6 +246,25 @@ const ACTIONS = {
     // of units as it does.)
     const made = new Set(raised.map((unit) => unit.id));
     return list(next.units).some((unit) => made.has(unit?.id)) ? { world: next } : refuse("not-raised");
+  },
+
+  // Every unit within `km` of the place loses `by` points of strength; one left with none is
+  // destroyed (the door's own rule). Whose they are is no matter: a blast asks nobody.
+  damageUnitsNear: (world, { lat, lon, km, by }, context) => {
+    const at = { lat: finite(lat), lng: finite(lon) };
+    const loss = Math.max(0, Math.min(100, Math.round(finite(by) ?? 0)));
+    const reach = Math.max(0, Math.min(MOST_DAMAGE_KM, finite(km) ?? 0));
+    if (at.lat === null || at.lng === null || Math.abs(at.lat) > 90 || Math.abs(at.lng) > 180) return refuse("no-place");
+    if (!loss || !reach) return refuse("no-change");
+    const hit = list(world.units)
+      .filter((unit) => unit?.id && Number.isFinite(Number(unit.lng)) && Number.isFinite(Number(unit.lat)) && Number(unit.strength) > 0)
+      .map((unit) => ({ unit, km: kmBetween(at, { lat: Number(unit.lat), lng: Number(unit.lng) }) }))
+      .filter((entry) => entry.km <= reach)
+      .sort((a, b) => a.km - b.km || String(a.unit.id).localeCompare(String(b.unit.id)))
+      .slice(0, MOST_UNITS_DAMAGED);
+    if (!hit.length) return refuse("no-units");
+    const unitOps = hit.map(({ unit }) => ({ op: "strength", unitId: String(unit.id), strength: Math.max(0, Number(unit.strength) - loss), note: clean(context.sourceName) }));
+    return { world: throughEventDoor(world, { unitOps }, context) };
   },
 
   dissolveCountry: (world, { country, heir }, context) => {
@@ -383,13 +420,19 @@ const ACTIONS = {
 
   message: (world, { text }, context) => say(world, context, { kind: "toast", text }),
   notice: (world, { title, text }, context) => say(world, context, { kind: "notice", title, text }),
-  // A mod's stage and interface (the page carries them out: programRuntime.js PROGRAM_UI_EVENT).
-  openStage: (world, args, context) => face(world, context, { action: "openStage" }),
-  closeStage: (world, args, context) => face(world, context, { action: "closeStage" }),
+  // A message to the mod's sprites (the page hands it on: programRuntime.js PROGRAM_UI_EVENT).
   sendToStage: (world, { text }, context) => face(world, context, { action: "sendToStage", text: clean(text, 600) }),
-  showButton: (world, { button }, context) => face(world, context, { action: "showButton", button: clean(button, 60) }),
-  hideButton: (world, { button }, context) => face(world, context, { action: "hideButton", button: clean(button, 60) }),
-  setButtonLabel: (world, { button, text }, context) => face(world, context, { action: "setButtonLabel", button: clean(button, 60), text: clean(text, 40) }),
+  // A text for every other mod of the game: their game sides hear it in the batch's next round
+  // (the trigger below), their sprites through the page. It changes nothing of the world.
+  sendToMods: (world, { text }, context) => {
+    if (context.sourceKind !== "mod" || !context.modId) return refuse("not-a-mod");
+    const sent = context.modMessages.get(context.modId) ?? 0;
+    if (sent >= MOST_MOD_MESSAGES_PER_BATCH) return refuse("too-many-messages");
+    context.modMessages.set(context.modId, sent + 1);
+    const body = clean(text, 600);
+    context.triggers.push({ type: "mod_message", fromMod: context.modId, payload: { from: clean(context.sourceName, 80), text: body } });
+    return face(world, context, { action: "modMessage", from: clean(context.sourceName, 80), text: body });
+  },
 };
 
 // Words and the interface's requests are held to the batch's bound as they
@@ -476,6 +519,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
   // The batch's share of world-changing actions: the caller's, shared by its rounds, or this call's own.
   const writes = isRecord(context.writes) && Number.isFinite(context.writes.left) ? context.writes : { left: MOST_WRITES_PER_BATCH };
   const said = isRecord(context.said) && Number.isFinite(context.said.words) && Number.isFinite(context.said.ui) ? context.said : { words: 0, ui: 0 };
+  const modMessages = context.modMessages instanceof Map ? context.modMessages : new Map();
   // With no serial of the caller's (a test of one call), this call's own.
   let sequence = 0;
   const seq = typeof context.seq === "function" ? context.seq : () => (sequence += 1);
@@ -514,6 +558,7 @@ export const applyProgramActions = ({ world, actions = [], context = {} }) => {
       triggers: out.triggers,
       messages: out.messages,
       said,
+      modMessages,
       seq,
       carrierId: () => `program-carrier-${clean(context.round)}-${seq()}`,
     };

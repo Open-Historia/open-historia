@@ -105,6 +105,14 @@ export const TRIGGERS = Object.freeze({
   group_ended: { fields: { group: f("text", "group"), foughtPlayer: BOOL } },
   // The player wrote to another government.
   message_sent: { fields: { to: NAMES, group: BOOL } },
+  // A government made a public statement (as the player does from the advisor): who made it, the
+  // audience (its own people, another country's, the whole world, an institution) and, for another
+  // country's people or an institution, its name. Never its words.
+  statement_made: { fields: { country: NAME, audience: f("text", "statementAudience"), to: f("text"), isPlayer: BOOL } },
+  // A government took a loan (borrowed on a capital market, or a loan agreement recorded): how much,
+  // in millions of 2026 US dollars, its interest in percent a year, for how many years, and from whom
+  // (a country or an institution by its name; none for a market).
+  loan_taken: { fields: { country: NAME, amount: NUM, interest: NUM, years: NUM, fromMarket: BOOL, lender: NAME, isPlayer: BOOL } },
   // An achievement of this device was unlocked (the game's own, by its id).
   achievement_unlocked: { fields: { achievement: f("text", "achievement"), global: BOOL } },
 });

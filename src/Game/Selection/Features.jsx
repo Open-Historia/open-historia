@@ -300,7 +300,7 @@ const FeaturePopup = () => {
           color: "white",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "9px", padding: "10px 12px 8px" }}>
+        <div data-oh-part="mapCard.featureHeader" style={{ display: "flex", alignItems: "center", gap: "9px", padding: "10px 12px 8px" }}>
           <span style={{ fontSize: "1.5rem", lineHeight: 1 }}>
             {isCity ? (feature.capital === "primary" ? "⭐" : "🏙") : emojiForStructure(feature)}
           </span>
@@ -326,7 +326,7 @@ const FeaturePopup = () => {
               ) : null}
             </div>
           </div>
-          <button
+          <button data-oh-part="mapCard.featureClose"
             className="oh-tap"
             aria-label="Close feature card"
             onClick={() => _dismiss?.()}
@@ -377,7 +377,7 @@ const FeaturePopup = () => {
             <DetailRow
               label="Region"
               value={feature.hostRegion ? (
-                <button
+                <button data-oh-part="mapCard.featureRegion"
                   className="oh-tap-row"
                   onClick={openHostRegion}
                   title="Open the region's card"
@@ -409,7 +409,7 @@ const FeaturePopup = () => {
           ) : null}
           {!isCity && settleable ? (
             <div style={{ display: "flex", gap: "6px", marginTop: "8px" }}>
-              <button
+              <button data-oh-part="mapCard.featureAccept"
                 className="oh-tap"
                 onClick={() => {
                   // In a shared game the host may refuse, and the card says why.
@@ -424,7 +424,7 @@ const FeaturePopup = () => {
               >
                 Accept
               </button>
-              <button
+              <button data-oh-part="mapCard.featureMove"
                 className="oh-tap"
                 onClick={() => {
                   setInteractionMode({ kind: "structure-place", markerId: feature.id });

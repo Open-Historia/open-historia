@@ -180,7 +180,7 @@ export const ProposeDealButton = ({ open = false, onToggle, disabled = false }) 
   const [hover, setHover] = useState(false);
   const lit = open || hover;
   return (
-    <button
+    <button data-oh-part="diplomacy.proposeDeal"
       type="button"
       className="oh-tap"
       data-propose-deal="true"
@@ -238,12 +238,12 @@ export const ProposalBox = ({ counterpart = "", busy = false, onSend, onCancel }
     else setText("");
   };
   return (
-    <div data-proposal-box="true" style={{ marginBottom: ".5rem", padding: ".6rem .65rem", border: "1px solid var(--oh-ui-line, rgba(255,255,255,.1))", borderRadius: 10, background: "var(--oh-ui-overlay-card, rgba(255,255,255,.03))", display: "flex", flexDirection: "column", gap: ".42rem" }}>
+    <div data-oh-part="diplomacy.dealForm" data-proposal-box="true" style={{ marginBottom: ".5rem", padding: ".6rem .65rem", border: "1px solid var(--oh-ui-line, rgba(255,255,255,.1))", borderRadius: 10, background: "var(--oh-ui-overlay-card, rgba(255,255,255,.03))", display: "flex", flexDirection: "column", gap: ".42rem" }}>
       <div style={{ fontSize: ".62rem", fontWeight: 820, color: "var(--oh-ui-text, #e7e9ea)" }}>
         Propose a deal to <span data-no-translate>{counterpart}</span>
       </div>
       <div style={{ fontSize: ".6rem", lineHeight: 1.4, color: "var(--oh-ui-muted, rgba(255,255,255,.5))" }}>Write it out in your own words: what each side gives, gets and does, and for how long. Their answer writes the treaty and what it does.</div>
-      <textarea
+      <textarea data-oh-part="diplomacy.dealBox"
         aria-label="Your proposal"
         placeholder="We pay 2bn a year for exclusive port access at Tartus for 10 years, and they close their airspace to Israel."
         rows={4}
@@ -254,8 +254,8 @@ export const ProposalBox = ({ counterpart = "", busy = false, onSend, onCancel }
       />
       {said ? <div role="status" style={{ color: "#fca5a5", fontSize: ".6rem" }}>{said}</div> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem", flexWrap: "wrap" }}>
-        <button type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ ...buttonStyle(false), flex: "0 0 auto" }}>Cancel</button>
-        <button type="button" className="oh-tap-row" data-proposal-send="true" disabled={sending || busy || !text.trim()} onClick={send} style={{ ...buttonStyle(true, sending || busy), flex: "0 0 auto" }}>Send proposal</button>
+        <button data-oh-part="diplomacy.dealCancel" type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ ...buttonStyle(false), flex: "0 0 auto" }}>Cancel</button>
+        <button data-oh-part="diplomacy.dealSend" type="button" className="oh-tap-row" data-proposal-send="true" disabled={sending || busy || !text.trim()} onClick={send} style={{ ...buttonStyle(true, sending || busy), flex: "0 0 auto" }}>Send proposal</button>
       </div>
     </div>
   );
@@ -287,7 +287,7 @@ export const TreatyCard = ({ offer, viewer, onAnswer }) => {
   };
   const state = open ? (mine ? "Waiting for their answer" : "") : TREATY_STATUS_LABELS[offer?.status] ?? "";
   return (
-    <div role="group" data-treaty-card={offer?.id} style={{ ...cardStyle(open && toMe), opacity: open || offer?.status === "signed" ? 1 : 0.8 }}>
+    <div data-oh-part="diplomacy.treatyOffer" role="group" data-treaty-card={offer?.id} style={{ ...cardStyle(open && toMe), opacity: open || offer?.status === "signed" ? 1 : 0.8 }}>
       <span style={kickerStyle}>
         {mine ? <>Your proposal · <span data-no-translate>{offer?.to}</span></> : <>Counter-offer · <span data-no-translate>{offer?.from}</span></>}
         {state ? <> · {state}</> : null}
@@ -303,13 +303,13 @@ export const TreatyCard = ({ offer, viewer, onAnswer }) => {
       {error ? <div role="alert" style={{ color: "#fca5a5" }}>{error}</div> : null}
       {open && toMe ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("sign")} style={buttonStyle(true, busy)}>Sign</button>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false, busy)}>Decline</button>
+          <button data-oh-part="diplomacy.treatySign" type="button" className="oh-tap" disabled={busy} onClick={() => act("sign")} style={buttonStyle(true, busy)}>Sign</button>
+          <button data-oh-part="diplomacy.treatyDecline" type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false, busy)}>Decline</button>
         </div>
       ) : null}
       {open && mine ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("withdraw")} style={buttonStyle(false, busy)}>Withdraw</button>
+          <button data-oh-part="diplomacy.treatyWithdraw" type="button" className="oh-tap" disabled={busy} onClick={() => act("withdraw")} style={buttonStyle(false, busy)}>Withdraw</button>
         </div>
       ) : null}
     </div>
@@ -342,12 +342,12 @@ export const AgreementsInForce = ({ agreements = [], onEnd }) => {
     if (why) setError(why);
   };
   return (
-    <div data-agreements-in-force="true" style={{ ...cardStyle(false), gap: "0.55rem" }}>
+    <div data-oh-part="diplomacy.agreements" data-agreements-in-force="true" style={{ ...cardStyle(false), gap: "0.55rem" }}>
       <span style={kickerStyle}>Deals in force</span>
       {agreements.map((agreement) => {
         const ending = armed === agreement.id;
         return (
-          <div key={agreement.id} style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div data-oh-part="diplomacy.agreement" key={agreement.id} style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 12rem", minWidth: 0, display: "flex", flexDirection: "column", gap: "0.25rem" }}>
               <div style={{ fontWeight: 780, fontSize: "0.74rem" }}>
                 {kindOf(agreement.type)}
@@ -355,7 +355,7 @@ export const AgreementsInForce = ({ agreements = [], onEnd }) => {
               </div>
               <EffectList compact effects={agreement.effects} />
             </div>
-            <button
+            <button data-oh-part="diplomacy.agreementEnd"
               type="button"
               className="oh-tap"
               disabled={busy === agreement.id}

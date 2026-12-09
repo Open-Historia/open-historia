@@ -314,13 +314,13 @@ const postDate = (date) => formatGameDateReadable(date, "D MMM YYYY") || "";
 const QuotedPost = ({ post, gone, flags }) => {
   if (gone || !post) {
     return (
-      <div style={{ border: `1px solid ${LINE}`, borderRadius: "10px", color: INK_FAINT, fontSize: "0.74rem", fontStyle: "italic", marginTop: "0.55rem", padding: "0.55rem 0.7rem" }}>
+      <div data-oh-part="rostra.quotedPost" style={{ border: `1px solid ${LINE}`, borderRadius: "10px", color: INK_FAINT, fontSize: "0.74rem", fontStyle: "italic", marginTop: "0.55rem", padding: "0.55rem 0.7rem" }}>
         This post is no longer available.
       </div>
     );
   }
   return (
-    <div style={{ border: `1px solid ${EDGE}`, borderRadius: "10px", marginTop: "0.55rem", padding: "0.55rem 0.7rem" }}>
+    <div data-oh-part="rostra.quotedPost" style={{ border: `1px solid ${EDGE}`, borderRadius: "10px", marginTop: "0.55rem", padding: "0.55rem 0.7rem" }}>
       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", minWidth: 0 }}>
         <Avatar name={post.author} flagUrl={flagFor(post.country, flags.custom)} mine={post.kind === "player"} size={1.3} />
         <span data-no-translate style={{ color: INK, fontSize: "0.76rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.author}</span>
@@ -343,13 +343,13 @@ const PollCard = ({ poll }) => {
   const winner = pollWinner(poll);
   const votes = results?.votes ? Number(results.votes).toLocaleString() : "";
   return (
-    <div style={{ background: WASH_FAINT, border: `1px solid ${EDGE}`, borderRadius: "12px", marginTop: "0.6rem", padding: "0.6rem 0.65rem 0.55rem" }}>
+    <div data-oh-part="rostra.poll" style={{ background: WASH_FAINT, border: `1px solid ${EDGE}`, borderRadius: "12px", marginTop: "0.6rem", padding: "0.6rem 0.65rem 0.55rem" }}>
       <div style={{ display: "grid", gap: "0.38rem" }}>
         {poll.choices.map((choice, index) => {
           const share = results ? results.shares[index] ?? 0 : null;
           const won = index === winner;
           return results ? (
-            <div key={choice} style={{ background: WASH, borderRadius: "8px", overflow: "hidden", position: "relative" }}>
+            <div data-oh-part="rostra.pollChoice" key={choice} style={{ background: WASH, borderRadius: "8px", overflow: "hidden", position: "relative" }}>
               <div aria-hidden="true" style={{ background: won ? ACCENT_BAR : EDGE, bottom: 0, left: 0, position: "absolute", top: 0, width: `${share}%` }} />
               <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between", padding: "0.42rem 0.6rem", position: "relative" }}>
                 <span data-no-translate style={{ color: INK, fontSize: "0.8rem", fontWeight: won ? 800 : 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -359,7 +359,7 @@ const PollCard = ({ poll }) => {
               </div>
             </div>
           ) : (
-            <div key={choice} data-no-translate style={{ border: `1px solid ${ACCENT_EDGE}`, borderRadius: "8px", color: INK, fontSize: "0.8rem", fontWeight: 650, padding: "0.4rem 0.6rem" }}>
+            <div data-oh-part="rostra.pollChoice" key={choice} data-no-translate style={{ border: `1px solid ${ACCENT_EDGE}`, borderRadius: "8px", color: INK, fontSize: "0.8rem", fontWeight: 650, padding: "0.4rem 0.6rem" }}>
               {choice}
             </div>
           );
@@ -398,11 +398,11 @@ const PostCard = memo(({ post, feed, round, flags, mine, onQuote, canPost }) => 
   const comments = useRostraComments(post);
   const waiting = post.kind === "player" && Number(round) <= Number(post.round);
   return (
-    <article className="rostra-post" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.8rem 1rem" }}>
+    <article data-oh-part="rostra.postCard" className="rostra-post" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.8rem 1rem" }}>
       <Avatar name={post.author} flagUrl={flagFor(post.country, flags.custom)} mine={mine} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ alignItems: "baseline", display: "flex", gap: "0.4rem", minWidth: 0 }}>
-          <span data-no-translate className="rostra-author" style={{ color: INK, fontSize: "0.84rem", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.author}</span>
+          <span data-oh-part="rostra.postAuthor" data-no-translate className="rostra-author" style={{ color: INK, fontSize: "0.84rem", fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.author}</span>
           {mine && (
             <span style={{ background: ACCENT_SOFT, border: `1px solid ${ACCENT_EDGE}`, borderRadius: "999px", color: ACCENT, flexShrink: 0, fontSize: "0.58rem", fontWeight: 800, letterSpacing: "0.06em", padding: "0.05rem 0.4rem", textTransform: "uppercase" }}>
               You
@@ -423,13 +423,13 @@ const PostCard = memo(({ post, feed, round, flags, mine, onQuote, canPost }) => 
             </span>
           </div>
         )}
-        <div data-no-translate className="rostra-text" style={{ color: INK, fontSize: "0.84rem", lineHeight: 1.5, marginTop: "0.35rem", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+        <div data-oh-part="rostra.postText" data-no-translate className="rostra-text" style={{ color: INK, fontSize: "0.84rem", lineHeight: 1.5, marginTop: "0.35rem", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
           {post.text}
         </div>
         {post.poll && <PollCard poll={post.poll} />}
         {post.quote && <QuotedPost post={post.quoted} gone={post.quoteGone || !post.quoted} flags={flags} />}
         <div style={{ alignItems: "center", display: "flex", gap: "1.1rem", marginTop: "0.55rem" }}>
-          <button
+          <button data-oh-part="rostra.quote"
             type="button"
             className="oh-tap rostra-action"
             disabled={!canPost}
@@ -698,7 +698,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
   const headerButtons = (
     <>
     {/* The pen: write a post (and put the box away again). */}
-    <button
+    <button data-oh-part="rostra.compose"
       type="button"
       className="oh-tap rostra-btn"
       onClick={composing ? closeComposer : openComposer}
@@ -710,7 +710,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
     >
       <PenIcon />
     </button>
-    <button
+    <button data-oh-part="rostra.close"
       type="button"
       className="oh-tap rostra-btn"
       onClick={onClose}
@@ -723,7 +723,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
   );
 
   return (
-    <div role="dialog" aria-label="Rostra" data-rostra-look={look} style={{ ...rostraLookVars(look), ...frameStyle }}>
+    <div data-oh-part="rostra.window" role="dialog" aria-label="Rostra" data-rostra-look={look} style={{ ...rostraLookVars(look), ...frameStyle }}>
       {/* What the look is made of (rostraDress.jsx), and a scroll's two rolls. */}
       {!phone && <LookMaterial look={look} frame={frame} />}
       {frame?.rolls && ["top", "bottom"].map((end) => <ScrollRoll key={end} end={end} />)}
@@ -740,10 +740,10 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
 
         {/* The app's header: the mark, the name, and put away; a newspaper's masthead. */}
         {look === "newspaper" ? <NewspaperMasthead date={postDate(game.gameDate)} round={game.round} actions={headerButtons} /> : (
-        <div style={{ alignItems: "center", borderBottom: phone ? `1px solid ${LINE}` : "none", display: "flex", flexShrink: 0, gap: "0.6rem", padding: framed ? "0.25rem 0.95rem 0.6rem" : isTouch ? "0.6rem 0.9rem 0.55rem" : "0.85rem 1.1rem 0.65rem" }}>
+        <div data-oh-part="rostra.header" style={{ alignItems: "center", borderBottom: phone ? `1px solid ${LINE}` : "none", display: "flex", flexShrink: 0, gap: "0.6rem", padding: framed ? "0.25rem 0.95rem 0.6rem" : isTouch ? "0.6rem 0.9rem 0.55rem" : "0.85rem 1.1rem 0.65rem" }}>
           {phone ? <RostraMark /> : <LookMark look={look} />}
           <div style={{ minWidth: 0 }}>
-            <div data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: phone ? "1.05rem" : look === "scroll" ? "1.55rem" : "1.35rem", fontWeight: phone ? 900 : look === "scroll" ? 400 : 700, letterSpacing: "0.04em", lineHeight: 1.05, textTransform: look === "tablet" ? "uppercase" : undefined }}>Rostra</div>
+            <div data-oh-part="rostra.title" data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: phone ? "1.05rem" : look === "scroll" ? "1.55rem" : "1.35rem", fontWeight: phone ? 900 : look === "scroll" ? 400 : 700, letterSpacing: "0.04em", lineHeight: 1.05, textTransform: look === "tablet" ? "uppercase" : undefined }}>Rostra</div>
             <div style={{ color: INK_FAINT, fontSize: "0.62rem", marginTop: "0.1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>What the world is saying</div>
           </div>
           {/* In the frame the day is on the status bar. */}
@@ -753,10 +753,10 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
         )}
         {look !== "newspaper" && <LookRule look={look} />}
 
-        <div ref={scrollRef} className="rostra-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
+        <div data-oh-part="rostra.feed" ref={scrollRef} className="rostra-scroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
           {/* The box, when the pen opened it: the player posts as their country's leader. */}
           {composing && (
-          <div style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.85rem 1rem" }}>
+          <div data-oh-part="rostra.composer" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.85rem 1rem" }}>
             <Avatar name={author} flagUrl={playerFlag} mine />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ color: INK_FAINT, fontSize: "0.68rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -764,7 +764,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                 {" "}
                 <span data-no-translate style={{ color: INK_SOFT, fontWeight: 700 }}>{[author, role].filter(Boolean).join(", ")}</span>
               </div>
-              <textarea
+              <textarea data-oh-part="rostra.textBox"
                 ref={boxRef}
                 className="rostra-composer"
                 value={draft}
@@ -794,7 +794,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                 <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.4rem" }}>
                   {choices.map((choice, index) => (
                     <div key={index} style={{ alignItems: "center", display: "flex", gap: "0.35rem" }}>
-                      <input
+                      <input data-oh-part="rostra.pollChoiceBox"
                         className="rostra-composer"
                         value={choice}
                         maxLength={POLL_CHOICE_MAX_CHARS}
@@ -805,7 +805,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                         style={{ background: WASH_FAINT, border: `1px solid ${ACCENT_EDGE}`, borderRadius: "8px", boxSizing: "border-box", color: INK, flex: 1, fontFamily: FONT, fontSize: "0.8rem", minWidth: 0, outline: "none", padding: "0.38rem 0.55rem" }}
                       />
                       {choices.length > POLL_CHOICES_MIN && (
-                        <button
+                        <button data-oh-part="rostra.pollChoiceRemove"
                           type="button"
                           className="oh-tap"
                           onClick={() => setChoices((all) => all.filter((_, at) => at !== index))}
@@ -819,7 +819,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   ))}
                   <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", justifyContent: "space-between" }}>
                     {choices.length < POLL_CHOICES_MAX ? (
-                      <button type="button" className="oh-tap-row" onClick={() => setChoices((all) => [...all, ""])} style={{ background: "none", border: "none", color: ACCENT, cursor: "pointer", fontFamily: FONT, fontSize: "0.72rem", fontWeight: 700, padding: "0.2rem 0", whiteSpace: "nowrap" }}>
+                      <button data-oh-part="rostra.pollChoiceAdd" type="button" className="oh-tap-row" onClick={() => setChoices((all) => [...all, ""])} style={{ background: "none", border: "none", color: ACCENT, cursor: "pointer", fontFamily: FONT, fontSize: "0.72rem", fontWeight: 700, padding: "0.2rem 0", whiteSpace: "nowrap" }}>
                         Add a choice
                       </button>
                     ) : <span />}
@@ -830,7 +830,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
               {quoting && (
                 <div style={{ position: "relative" }}>
                   <QuotedPost post={quoting} gone={false} flags={flags} />
-                  <button
+                  <button data-oh-part="rostra.quoteRemove"
                     type="button"
                     className="oh-tap"
                     onClick={() => setQuoting(null)}
@@ -845,7 +845,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
               {error && <div role="alert" style={{ color: WARN, fontSize: "0.72rem", marginTop: "0.45rem" }}>{error}</div>}
               <div style={{ alignItems: "center", borderTop: `1px solid ${LINE}`, display: "flex", gap: "0.6rem", justifyContent: "flex-end", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
                 {/* A poll, or a plain post again. */}
-                <button
+                <button data-oh-part="rostra.pollToggle"
                   type="button"
                   className="oh-tap"
                   onClick={() => setChoices((all) => (all ? null : [...NEW_CHOICES]))}
@@ -858,8 +858,8 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
                   <PollIcon />
                   <span>Poll</span>
                 </button>
-                <CharacterLimitCounter length={length} limit={SOCIAL_POST_MAX_CHARS} warningColor={WARN} mutedColor={INK_FAINT}/>
-                <button
+                <CharacterLimitCounter length={length} limit={SOCIAL_POST_MAX_CHARS} warningColor={WARN} mutedColor={INK_FAINT} part="rostra.counter"/>
+                <button data-oh-part="rostra.post"
                   type="button"
                   className="oh-tap-row"
                   onClick={() => void submit()}
@@ -883,7 +883,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
           </div>
           )}
           {posted && !composing && (
-            <div role="status" style={{ borderBottom: `1px solid ${LINE}`, color: ACCENT, fontSize: "0.74rem", padding: "0.6rem 1rem" }}>
+            <div data-oh-part="rostra.postedNote" role="status" style={{ borderBottom: `1px solid ${LINE}`, color: ACCENT, fontSize: "0.74rem", padding: "0.6rem 1rem" }}>
               Posted. The world answers with the next time skip.
             </div>
           )}
@@ -910,7 +910,7 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
           ) : posts.length === 0 && tab === "all" ? (
             <EmptyFeedRefresh canPost={canPost} />
           ) : posts.length === 0 ? (
-            <p style={{ color: INK_FAINT, fontSize: "0.78rem", fontStyle: "italic", lineHeight: 1.5, margin: 0, padding: "1.2rem 1.1rem" }}>
+            <p data-oh-part="rostra.empty" style={{ color: INK_FAINT, fontSize: "0.78rem", fontStyle: "italic", lineHeight: 1.5, margin: 0, padding: "1.2rem 1.1rem" }}>
               {EMPTY_TEXTS[tab]}
             </p>
           ) : posts.map((post) => (
@@ -930,12 +930,12 @@ const SocialPanel = ({ isOpen, onClose, onSeen }) => {
         {/* The tab bar: everything, a search for any place, what answers or
             names them, and their own posts. */}
         <LookRule look={look} flip />
-        <div role="tablist" style={{ borderTop: phone ? `1px solid ${LINE}` : "none", display: "flex", flexShrink: 0, padding: framed ? "0.3rem 0.35rem 0.05rem" : "0.3rem 0.35rem 0.35rem" }}>
+        <div data-oh-part="rostra.tabs" role="tablist" style={{ borderTop: phone ? `1px solid ${LINE}` : "none", display: "flex", flexShrink: 0, padding: framed ? "0.3rem 0.35rem 0.05rem" : "0.3rem 0.35rem 0.35rem" }}>
           {TABS.map(([key, label, Icon]) => {
             const active = tab === key;
             const count = key === "mentions" ? mentionCount : 0;
             return (
-              <button
+              <button data-oh-part="rostra.tab"
                 key={key}
                 type="button"
                 role="tab"
@@ -1047,7 +1047,7 @@ const Social = ({ hovered, isOpen, onToggle, setHovered }) => {
   return (
     <>
       {hasOpened && <SocialPanel isOpen={isOpen} onClose={onToggle} onSeen={markSeen} />}
-      <button
+      <button data-oh-part="hud.rostra"
         type="button"
         title="Rostra"
         aria-label={unseen > 0 ? `Rostra, ${unseen} new post${unseen === 1 ? "" : "s"}` : "Rostra"}

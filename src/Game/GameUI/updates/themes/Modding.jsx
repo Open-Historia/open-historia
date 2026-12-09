@@ -303,7 +303,7 @@ const Stage = ({ still, narrow }) => {
   const wallX = frame.x + unit * 3.2;
   const flagX = frame.x + unit * 6.6;
   return (
-    <svg aria-label="A mod's stage: a square runs, jumps a wall and reaches a flag" className="oh-upd-svg" preserveAspectRatio="xMidYMid slice" role="img" style={{ display: "block", height: "100%", width: "100%" }} viewBox={`0 0 ${width} 240`}>
+    <svg aria-label="A mini-game on the game's screen: a square runs, jumps a wall and reaches a flag" className="oh-upd-svg" preserveAspectRatio="xMidYMid slice" role="img" style={{ display: "block", height: "100%", width: "100%" }} viewBox={`0 0 ${width} 240`}>
       <rect fill={BENCH_GROUND} height="240" width={width} />
       {/* The mod's button on the game's screen. */}
       <g style={{ transform: `translate(${frame.x}px, 12px)` }}>

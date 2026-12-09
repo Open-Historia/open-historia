@@ -203,3 +203,28 @@ test("I6: a program nested 20,000 deep is refused, never thrown", () => {
     assert.equal(scenario.rejected.length, 1);
   }
 });
+
+// Review of 2026-12-08: "a after b" and "b after a" were both accepted, and both stayed closed forever.
+test("a tier names an achievement of its own list, and no tier leads back to itself", () => {
+  const tier = (id, after) => ({ ...good({ id, title: id }), category: undefined, ...(after ? { after } : {}) });
+  const read = normalizeScenarioAchievements(scenarioAchievementsRecord([
+    tier("first"),
+    tier("second", "first"),
+    tier("ring-a", "ring-b"),
+    tier("ring-b", "ring-a"),
+    tier("after-ring", "ring-a"),
+    tier("after-nothing", "no-such-one"),
+    tier("third", "second"),
+  ]));
+  assert.deepEqual(read.list.map((def) => def.id), ["first", "second", "third"]);
+  assert.deepEqual(read.rejected.map((entry) => [entry.index, entry.id, entry.problems[0].code]), [
+    [2, "ring-a", "tier-ring"],
+    [3, "ring-b", "tier-ring"],
+    [4, "after-ring", "tier-unknown"],
+    [5, "after-nothing", "tier-unknown"],
+  ]);
+  // Every problem has words for the editor.
+  return import("../language/problems.js").then(({ PROBLEM_TEXT }) => {
+    for (const code of ["tier-ring", "tier-unknown"]) assert.ok(PROBLEM_TEXT[code], code);
+  });
+});

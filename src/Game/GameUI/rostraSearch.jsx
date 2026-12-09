@@ -117,7 +117,7 @@ const PersonAvatar = ({ author }) => {
 // One post by someone who lives there. The words are the model's and already in
 // the player's language, so the page's translator leaves the post alone.
 const PersonPost = ({ post, language, liked, onLike }) => (
-  <article data-no-translate className="rostra-post" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.8rem 1rem" }}>
+  <article data-oh-part="rostra.placePost" data-no-translate className="rostra-post" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", gap: "0.65rem", padding: "0.8rem 1rem" }}>
     <PersonAvatar author={post.author} />
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ alignItems: "baseline", display: "flex", gap: "0.3rem", minWidth: 0 }}>
@@ -130,7 +130,7 @@ const PersonPost = ({ post, language, liked, onLike }) => (
       <div style={{ alignItems: "center", display: "flex", gap: "1.1rem", marginTop: "0.5rem" }}>
         <span style={actionStyle}><ReplyIcon />{placeFeedCountLabel(post.replies, language)}</span>
         <span style={actionStyle}><RepostIcon />{placeFeedCountLabel(post.reposts, language)}</span>
-        <button
+        <button data-oh-part="rostra.like"
           type="button"
           // The one that answers a tap: finger-sized on a touch screen.
           className="oh-tap-row"
@@ -393,12 +393,12 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
   const dateLong = formatGameDateReadable(session?.gameDate) || "";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", minHeight: "100%" }}>
+    <div data-oh-part="rostra.search" style={{ display: "flex", flexDirection: "column", minHeight: "100%" }}>
       {/* The search box: a country or a region. */}
       <div style={{ borderBottom: `1px solid ${LINE}`, padding: "0.65rem 0.85rem" }}>
-        <label style={{ alignItems: "center", background: WASH, border: `1px solid ${EDGE}`, borderRadius: "999px", color: INK_SOFT, display: "flex", gap: "0.45rem", padding: "0.38rem 0.75rem" }}>
+        <label data-oh-part="rostra.searchBar" style={{ alignItems: "center", background: WASH, border: `1px solid ${EDGE}`, borderRadius: "999px", color: INK_SOFT, display: "flex", gap: "0.45rem", padding: "0.38rem 0.75rem" }}>
           <SearchGlyph />
-          <input
+          <input data-oh-part="rostra.searchBox"
             ref={inputRef}
             className="rostra-search-input"
             type="search"
@@ -417,7 +417,7 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
             style={{ background: "transparent", border: "none", color: INK, flex: 1, fontFamily: "inherit", fontSize: "0.84rem", minWidth: 0, outline: "none", padding: 0 }}
           />
           {query && (
-            <button type="button" className="oh-tap" aria-label="Clear the search" onClick={() => { setQuery(""); inputRef.current?.focus(); }} style={{ alignItems: "center", background: "none", border: "none", color: INK_SOFT, cursor: "pointer", display: "inline-flex", padding: 0 }}>
+            <button data-oh-part="rostra.searchClear" type="button" className="oh-tap" aria-label="Clear the search" onClick={() => { setQuery(""); inputRef.current?.focus(); }} style={{ alignItems: "center", background: "none", border: "none", color: INK_SOFT, cursor: "pointer", display: "inline-flex", padding: 0 }}>
               <ClearGlyph />
             </button>
           )}
@@ -425,11 +425,11 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
       </div>
 
       {searching ? (
-        <div role="listbox" aria-label="Places">
+        <div data-oh-part="rostra.searchResults" role="listbox" aria-label="Places">
           {catalog === null && <div style={{ color: INK_SOFT, fontSize: "0.76rem", padding: "0.8rem 1rem" }}>Reading the map…</div>}
           {catalog !== null && hits.length === 0 && <div style={{ color: INK_SOFT, fontSize: "0.78rem", padding: "0.9rem 1rem" }}>No country or region by that name.</div>}
           {hits.map((hit) => (
-            <button
+            <button data-oh-part="rostra.searchResult"
               key={placeFeedPlaceKey(hit)}
               type="button"
               role="option"
@@ -451,17 +451,17 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
       ) : (
         <>
           {/* Where and when, and new posts (one AI request). */}
-          <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", padding: "0.6rem 1rem 0.45rem" }}>
+          <div data-oh-part="rostra.placeHeader" style={{ alignItems: "center", display: "flex", gap: "0.6rem", padding: "0.6rem 1rem 0.45rem" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div data-no-translate style={{ fontSize: "0.98rem", fontWeight: 850, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</div>
               <div style={{ color: INK_SOFT, fontSize: "0.68rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dateLong}</div>
             </div>
             {picked && (
-              <button type="button" className="oh-tap-row" onClick={() => { setPicked(null); setNationwide(false); }} style={{ background: WASH, border: "none", borderRadius: "999px", color: INK_SOFT, cursor: "pointer", fontFamily: "inherit", fontSize: "0.68rem", fontWeight: 700, padding: "0.32rem 0.7rem" }}>
+              <button data-oh-part="rostra.placeBack" type="button" className="oh-tap-row" onClick={() => { setPicked(null); setNationwide(false); }} style={{ background: WASH, border: "none", borderRadius: "999px", color: INK_SOFT, cursor: "pointer", fontFamily: "inherit", fontSize: "0.68rem", fontWeight: 700, padding: "0.32rem 0.7rem" }}>
                 Your country
               </button>
             )}
-            <button
+            <button data-oh-part="rostra.placeRefresh"
               type="button"
               className="oh-tap"
               aria-label="Load new posts"
@@ -476,18 +476,18 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
 
           {/* A region turns to the whole of its country and back. */}
           {countryOfTarget && (
-            <div role="tablist" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", flex: "0 0 auto" }}>
-              <button type="button" role="tab" aria-selected={!nationwide} className="oh-tap-row" onClick={() => setNationwide(false)} style={tabStyle(!nationwide)}><span data-no-translate>{target.regionName}</span></button>
-              <button type="button" role="tab" aria-selected={nationwide} className="oh-tap-row" onClick={() => setNationwide(true)} style={tabStyle(nationwide)}><span data-no-translate>{countryOfTarget.polity}</span></button>
+            <div data-oh-part="rostra.placeTabs" role="tablist" style={{ borderBottom: `1px solid ${LINE}`, display: "flex", flex: "0 0 auto" }}>
+              <button data-oh-part="rostra.placeTab" type="button" role="tab" aria-selected={!nationwide} className="oh-tap-row" onClick={() => setNationwide(false)} style={tabStyle(!nationwide)}><span data-no-translate>{target.regionName}</span></button>
+              <button data-oh-part="rostra.placeTab" type="button" role="tab" aria-selected={nationwide} className="oh-tap-row" onClick={() => setNationwide(true)} style={tabStyle(nationwide)}><span data-no-translate>{countryOfTarget.polity}</span></button>
             </div>
           )}
 
           {trends.length > 0 && (
-            <div style={{ borderBottom: `1px solid ${LINE}`, padding: "0.6rem 1rem 0.65rem" }}>
+            <div data-oh-part="rostra.trending" style={{ borderBottom: `1px solid ${LINE}`, padding: "0.6rem 1rem 0.65rem" }}>
               <div style={{ ...sectionLabel, padding: "0 0 0.4rem" }}>Trending</div>
               <div data-no-translate style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
                 {trends.map((trend) => (
-                  <span key={trend} style={{ background: WASH, borderRadius: "999px", color: INK, fontSize: "0.74rem", fontWeight: 650, padding: "0.22rem 0.6rem" }}>{trend}</span>
+                  <span data-oh-part="rostra.trend" key={trend} style={{ background: WASH, borderRadius: "999px", color: INK, fontSize: "0.74rem", fontWeight: 650, padding: "0.22rem 0.6rem" }}>{trend}</span>
                 ))}
               </div>
             </div>
@@ -514,7 +514,7 @@ const RostraSearch = ({ shown, opened = null, country, feed, renderPost }) => {
               <div role="alert" style={{ borderBottom: `1px solid ${LINE}`, padding: "1rem", textAlign: "center" }}>
                 <div style={{ fontSize: "0.86rem", fontWeight: 700 }}>The posts could not be loaded.</div>
                 {failure && <div data-no-translate style={{ color: INK_SOFT, fontSize: "0.72rem", lineHeight: 1.4, marginTop: "0.3rem", overflowWrap: "anywhere" }}>{failure}</div>}
-                <button type="button" className="oh-tap-row" onClick={ask} style={pillButtonStyle}>Try again</button>
+                <button data-oh-part="rostra.retry" type="button" className="oh-tap-row" onClick={ask} style={pillButtonStyle}>Try again</button>
               </div>
             )}
             {/* Nothing kept for today: one press asks. */}

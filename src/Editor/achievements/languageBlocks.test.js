@@ -84,8 +84,9 @@ for (const kind of Object.keys(KINDS)) {
       { name: "count", scope: "game", type: "number", initial: 0, note: "how many" },
       { name: "seen", scope: "game", type: "set", initial: [] },
     ];
-    const values = [...vocabulary.values].map((op) => ({ op: "if", cond: { op: "=", a: valueNode(op, kind), b: { op: "text", value: "x" } }, then: [], else: [{ op: "note", text: op }] }));
-    const statements = [...vocabulary.statements].map((op) => statementNode(op, kind));
+    // (Blocks of the author's own go through in a test of their own, below.)
+    const values = [...vocabulary.values].filter((op) => op !== "param").map((op) => ({ op: "if", cond: { op: "=", a: valueNode(op, kind), b: { op: "text", value: "x" } }, then: [], else: [{ op: "note", text: op }] }));
+    const statements = [...vocabulary.statements].filter((op) => op !== "runBlock").map((op) => statementNode(op, kind));
     const hats = [...vocabulary.triggers].map((trigger, at) => ({
       when: { trigger, ...(ALL_TRIGGERS[trigger].date ? { date: "1871-01-18" } : {}), ...(at % 3 === 0 ? { as: "it" } : {}) },
       ...(at % 4 === 0 ? { note: `the ${trigger} script\nsecond line` } : {}),
@@ -158,4 +159,27 @@ test("an optional slot left empty in the text is still empty after the blocks", 
   }
   const happen = checkProgram(parseProgramText("when game start {\n  happen()\n}\n", { kind: "event" }).program, { kind: "event" }).program;
   assert.deepEqual(throughBlockly(happen, "event").back.program.scripts, happen.scripts);
+});
+
+test("a block of the author's own goes through Blockly and comes back the same", () => {
+  const parsed = parseProgramText(`var total = 0
+
+when turn {
+  add(3, 4)
+}
+
+// Adds to the total.
+define add(first, second) {
+  total += first + second
+  if first > 5 {
+    add(1, none)
+  }
+}
+`, { kind: "mod" });
+  assert.equal(parsed.ok, true, parsed.error?.message);
+  const program = checkProgram(parsed.program, { kind: "mod" }).program;
+  const { back } = throughBlockly(program, "mod");
+  assert.equal(back.loose, 0);
+  assert.equal(back.unknown, 0);
+  assert.deepEqual(checkProgram(back.program, { kind: "mod" }).program, program);
 });

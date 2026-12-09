@@ -84,6 +84,8 @@ export const createAchievementSession = ({ game = {}, profile, globals = GLOBAL_
       round: facts.round,
       difficulty: facts.difficulty,
       scenarioName: String(game.scenarioName ?? ""),
+      // (What a tier hears as the game start when it opens: engine.js process.)
+      fromCommunity: game.fromCommunity === true,
       shared: false,
     },
     reader: createReader({ facts, world: docs.world, profile, scenarioKey: game.scenarioKey }),

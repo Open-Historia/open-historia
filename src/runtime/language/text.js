@@ -59,27 +59,24 @@
 //
 // Pure, and loads in plain Node.
 
-import { ALL_TRIGGERS, KIND_FORMATS, STATEMENT_OPS, VALUE_OPS, isProgramKind } from "./vocabulary.js";
+import { ALL_TRIGGERS, KIND_FORMATS, RESERVED_WORDS, STATEMENT_OPS, VALUE_OPS, isProgramKind } from "./vocabulary.js";
 import { isBindingName } from "./check.js";
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
-// Words with a meaning of their own: a variable or a name with one of these is
+// Words with a meaning of their own (vocabulary.js): a variable or a name with one of these is
 // written in `back quotes`.
-export const RESERVED_WORDS = Object.freeze([
-  "when", "if", "else", "repeat", "wait", "until", "for", "days", "within", "otherwise", "hold", "stop",
-  "var", "profile", "and", "or", "not", "in", "is", "true", "false", "player", "progress", "none", "trigger",
-]);
+export { RESERVED_WORDS };
 const RESERVED = new Set(RESERVED_WORDS);
 
 // Values and statements written with signs or words of their own, not called by name.
 const SYNTAX_VALUES = new Set(["num", "text", "bool", "player", "field", "var", "progress", "setHas", "setSize", "contains",
-  "+", "-", "*", "/", "=", "!=", "<", "<=", ">", ">=", "and", "or", "not"]);
+  "+", "-", "*", "/", "=", "!=", "<", "<=", ">", ">=", "and", "or", "not", "param"]);
 const SYNTAX_STATEMENTS = new Set(["if", "repeat", "waitUntil", "waitHeld", "waitDays", "waitFor", "hold", "stop",
   "setVar", "changeVar", "addToSet", "clearSet", "setProgress", "addProgress", "note",
   // A stage's: "forever { }", "repeat until cond { }", "wait 2 seconds".
-  "forever", "repeatUntil", "waitSeconds"]);
+  "forever", "repeatUntil", "waitSeconds", "runBlock"]);
 // The names a script calls: values ("regionCount(player)") and actions ("unlock()").
 export const CALLABLE_VALUES = Object.freeze(Object.keys(VALUE_OPS).filter((op) => !SYNTAX_VALUES.has(op)));
 export const CALLABLE_STATEMENTS = Object.freeze(Object.keys(STATEMENT_OPS).filter((op) => !SYNTAX_STATEMENTS.has(op)));
@@ -111,6 +108,7 @@ export const PARSE_ERROR_TEXT = Object.freeze({
   "literal-message": "The message of {{name}} must be written as a \"text\" in quotes.",
   "bad-declaration": "A variable starts as a number, a \"text\", true, false, or [] (a list of names).",
   "bad-binding": "A trigger's details are named with one plain word, such as (war).",
+  "bad-block-name": "A block of your own needs a name of one plain word that the language does not already use.",
   "unknown-method": "A list variable can do .has(…), .size, .add(…) and .clear(); {{name}} is none of them.",
   "unknown-details": "{{name}} is not a name given to a trigger's details. Name them after the trigger, as in: when war started ({{name}}), or write trigger.{{field}}.",
   "date-expected": "This trigger needs a date in quotes, such as \"1914-06-28\".",
@@ -306,6 +304,7 @@ export const parseProgramText = (text, { kind = "achievement" } = {}) => {
       ...(body.note ? { note: body.note } : {}),
       variables: body.variables,
       scripts: body.scripts,
+      ...(body.blocks.length ? { blocks: body.blocks } : {}),
     };
     ranges.set(program, { from: 0, to: String(text ?? "").length });
     return { ok: true, program, ranges };
@@ -325,6 +324,9 @@ const createParser = (tokens, ranges) => {
   let stray = [];
   // The names a script gave its triggers' details.
   let bindings = new Set();
+  // The blocks of the author's own in this text, and the inputs of the one being read.
+  const ownBlocks = new Set();
+  let inputs = new Set();
 
   const skip = () => {
     while (tokens[index]?.type === "comment") {
@@ -554,6 +556,11 @@ const createParser = (tokens, ranges) => {
         // i18n-ignore: the English message is the AI's; the editors say it in the player's words.
         fail("unknown-function", { name: token.value, hint: hint ? ` Did you mean ${hint}?` : "", suggestion: hint }, token);
       }
+      // An input of the block of the author's own being written.
+      if (token.type === "ident" && inputs.has(token.value) && !isSign(after, ".")) {
+        next();
+        return mark({ op: "param", name: token.value }, token, token);
+      }
       if (token.type === "ident" && bindings.has(token.value) && isSign(after, ".")) return fieldAccess(token);
       if (isSign(after, ".")) {
         // A list variable: .has(…) or .size.
@@ -736,6 +743,12 @@ const createParser = (tokens, ranges) => {
   const callStatement = (token) => {
     next();
     const name = token.value;
+    // A block of the author's own, run with its inputs.
+    if (ownBlocks.has(name)) {
+      const node = callArguments("runBlock", STATEMENT_OPS.runBlock, token);
+      node.name = name;
+      return node;
+    }
     if (!CALLABLE_STATEMENT_SET.has(name)) {
       if (CALLABLE_VALUE_SET.has(name)) fail("not-an-action", { name }, token);
       const hint = closestName(name, CALLABLE_STATEMENTS);
@@ -888,10 +901,38 @@ const createParser = (tokens, ranges) => {
     return mark(node, first, lastToken());
   };
 
+  // define name(input, input) { steps }: a block of the author's own.
+  const definition = (notes) => {
+    const first = next();
+    const name = next();
+    if (name.type !== "ident" || RESERVED.has(name.value) || CALLABLE_STATEMENT_SET.has(name.value) || CALLABLE_VALUE_SET.has(name.value)) fail("bad-block-name", {}, name);
+    expectSign("(");
+    const params = [];
+    while (!isSign(peek(), ")")) {
+      const param = next();
+      if (param.type !== "ident" || RESERVED.has(param.value) || !isBindingName(param.value)) fail("bad-binding", {}, param);
+      params.push(param.value);
+      if (!isSign(peek(), ",")) break;
+      next();
+    }
+    expectSign(")");
+    inputs = new Set(params);
+    const body = block();
+    inputs = new Set();
+    const node = { name: name.value, params, do: body };
+    if (notes.length) node.note = notes.join("\n");
+    return mark(node, first, lastToken());
+  };
+
   return {
     program() {
       const variables = [];
       const scripts = [];
+      const blocks = [];
+      // The blocks' names first: a script above a block may run it.
+      for (let at = 0; at + 1 < tokens.length; at += 1) {
+        if (tokens[at].type === "ident" && tokens[at].value === "define" && tokens[at + 1].type === "ident") ownBlocks.add(tokens[at + 1].value);
+      }
       let pending = [];
       for (;;) {
         while (tokens[index]?.type === "comment") {
@@ -914,10 +955,15 @@ const createParser = (tokens, ranges) => {
           pending = [...takeStray().map((comment) => comment.value)];
           continue;
         }
+        if (isWord(token, "define")) {
+          blocks.push(definition(pending));
+          pending = [...takeStray().map((comment) => comment.value)];
+          continue;
+        }
         fail("expected-top", { found: describe(token) });
       }
       pending.push(...takeStray().map((comment) => comment.value));
-      return { variables, scripts, note: pending.length ? pending.join("\n") : "" };
+      return { variables, scripts, blocks, note: pending.length ? pending.join("\n") : "" };
     },
   };
 };
@@ -974,6 +1020,7 @@ const valueText = (node, context, least = 0) => {
     case "progress": return "progress";
     case "field": return `${context.binding}.${String(node.name ?? "")}`;
     case "var": return nameText(node.name);
+    case "param": return String(node.name ?? "");
     case "setSize": return `${nameText(node.name)}.size`;
     case "setHas": return `${nameText(node.name)}.has(${valueText(node.item, context)})`;
     case "not": return wrap(`not ${operand(node.a, PRECEDENCE.not)}`);
@@ -990,13 +1037,15 @@ const valueText = (node, context, least = 0) => {
 // before the last given, nothing after it.
 const callText = (node, spec, context) => {
   const names = Object.keys(spec.args);
+  // A block of the author's own is called by its own name.
+  const called = node.op === "runBlock" ? String(node.name ?? "") : node.op;
   let last = -1;
   names.forEach((name, at) => {
     if (node[name] !== undefined && node[name] !== null) last = at;
     else if (!spec.args[name].optional) last = Math.max(last, at);
   });
   const parts = names.slice(0, last + 1).map((name) => valueText(node[name], context));
-  return `${node.op}(${parts.join(", ")})`;
+  return `${called}(${parts.join(", ")})`;
 };
 
 const daysText = (node, context) => `${valueText(node, context)} days`;
@@ -1111,12 +1160,20 @@ export const printProgramText = (program) => {
     lines.push(`${header} ${blockText(script.do, context, 0)}`);
     parts.push(lines.join("\n"));
   }
+  for (const block of Array.isArray(program?.blocks) ? program.blocks : []) {
+    if (!isRecord(block)) continue;
+    const lines = [];
+    if (block.note) lines.push(...commentLines(block.note, 0));
+    lines.push(`define ${block.name}(${(block.params ?? []).join(", ")}) ${blockText(block.do, { binding: "trigger" }, 0)}`);
+    parts.push(lines.join("\n"));
+  }
   if (program?.note) parts.push(commentLines(program.note, 0).join("\n"));
   return parts.length ? `${parts.join("\n\n")}\n` : "";
 };
 
 // Whether a program can be written as text and read back the same: every node
-// one the language knows (a program from a newer game may not be).
+// one the language knows (a program from a newer game may not be), in its
+// scripts and in the blocks of its own.
 export const printableProgram = (program) => {
   const valueOk = (node) => node === undefined || node === null || (isRecord(node) && has(VALUE_OPS, node.op)
     && Object.keys(VALUE_OPS[node.op].args).every((name) => valueOk(node[name])));
@@ -1126,5 +1183,6 @@ export const printableProgram = (program) => {
     && (node.op !== "waitFor" || has(ALL_TRIGGERS, node.trigger))
     && STATEMENT_OPS[node.op].lists.every((name) => listOk(node[name]))));
   return isRecord(program) && (program.scripts ?? []).every((script) => isRecord(script) && isRecord(script.when)
-    && has(ALL_TRIGGERS, script.when.trigger) && (script.when.filter === undefined || valueOk(script.when.filter)) && listOk(script.do));
+    && has(ALL_TRIGGERS, script.when.trigger) && (script.when.filter === undefined || valueOk(script.when.filter)) && listOk(script.do))
+    && (program.blocks === undefined || (Array.isArray(program.blocks) && program.blocks.every((block) => isRecord(block) && listOk(block.do))));
 };

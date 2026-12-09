@@ -119,6 +119,9 @@ const GlobeEffects = ({ active }) => {
     // should wait out the grace after it, not set off the moment it ends.
     const interactionEvents = ["dragstart", "zoomstart", "rotatestart", "pitchstart", "rotateend", "pitchend", "wheel"];
     for (const event of interactionEvents) mapInstance.on(event, markInteraction);
+    // A mod's sprites moved the camera (runtime/ui/mapBridge.js): held still after it as after the player's move.
+    const markModCamera = (event) => { if (event?.ohModCamera) markInteraction(); };
+    mapInstance.on("movestart", markModCamera);
     const interruptAutoRotation = () => {
       markInteraction();
       const wasMoving = mapInstance.isMoving();
@@ -321,6 +324,7 @@ const GlobeEffects = ({ active }) => {
       mapInstance.off("render", handleRender);
       mapInstance.off("moveend", handleMovementEnd);
       for (const event of interactionEvents) mapInstance.off(event, markInteraction);
+      mapInstance.off("movestart", markModCamera);
       mapCanvas.removeEventListener("pointerdown", interruptAutoRotation, true);
       mapCanvas.removeEventListener("webglcontextlost", handleContextLost);
       mapCanvas.removeEventListener("webglcontextrestored", handleContextRestored);

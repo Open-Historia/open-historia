@@ -189,6 +189,12 @@ export function setCustomUiThemeColor(name, value) {
   update({ preset: "custom", custom });
   return "";
 }
+// The theme as a mod's sprites may read it (themeColor, themeName): its name and its
+// colours. The default theme is the game's own grey with its blue accent.
+export function uiThemeForMods(theme = current) {
+  if (theme.preset === DEFAULT_UI_THEME) return { id: DEFAULT_UI_THEME, name: "Default", accent: "#2BC1F3", background: "#0E0E10", surface: "#1F1F23", text: "#F4F4F5" };
+  return { id: theme.preset, name: theme.preset === "custom" ? "Custom" : preset(theme.preset)?.name ?? "", ...uiThemeColors(theme), text: textColor };
+}
 export function resetUiTheme() {
   update({ preset: DEFAULT_UI_THEME, custom: defaultCustom() });
 }

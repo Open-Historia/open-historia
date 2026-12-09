@@ -40,6 +40,7 @@ export const createProgramTest = ({ entries = [], world = {}, country = "", game
       readerFor: (entry) => createProgramReader({
         facts,
         world: current,
+        game: { country, gameDate: date, startDate, round },
         happened: (name) => engine.happened(name),
         modId: entry.source?.modId ?? "",
         modStats: entry.source?.modStats ?? [],

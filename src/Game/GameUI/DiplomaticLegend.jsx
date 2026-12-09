@@ -133,7 +133,7 @@ const GroupEntryRow = ({ entry, names }) => (
 );
 
 const EntryRow = ({ entry, picked, dimmed, onPick }) => (
-  <button
+  <button data-oh-part="hud.legendEntry"
     type="button"
     onClick={onPick}
     aria-pressed={picked}
@@ -165,7 +165,7 @@ const EntryRow = ({ entry, picked, dimmed, onPick }) => (
 // One war: its name (click to pick it out) and its sides, each in its colour.
 const WarRow = ({ war, focused, dimmed, onPick }) => (
   <div style={{ display: "flex", flexDirection: "column", gap: "0.1rem", opacity: dimmed ? 0.45 : 1 }}>
-    <button
+    <button data-oh-part="hud.legendWar"
       type="button"
       onClick={onPick}
       aria-pressed={focused}
@@ -209,7 +209,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
   const focusName = view.view === "relations" ? view.focusName : "";
   const focusIsMine = !settings.focus || settings.focus === player;
   return (
-    <div
+    <div data-oh-part="hud.legend"
       data-oh-diplomatic-legend=""
       style={{
         background: "var(--oh-ui-glass-pill, var(--oh-hud-bg))",
@@ -233,7 +233,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
         {view.view === "relations" && (
           <span title={PRECEDENCE_TOOLTIP} aria-label={PRECEDENCE_TOOLTIP} role="img" style={{ cursor: "help", fontSize: "0.72rem", textTransform: "none", color: "rgba(255,255,255,0.6)" }}>ⓘ</span>
         )}
-        <button
+        <button data-oh-part="hud.legendHide"
           type="button"
           onClick={() => setDiplomaticMapState({ legendOpen: false })}
           title={LEGEND_TEXTS.collapse}
@@ -246,7 +246,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
 
       <div role="tablist" style={{ display: "flex", gap: "0.15rem", background: "rgba(0,0,0,0.18)", borderRadius: "9px", padding: "0.15rem" }}>
         {DIPLOMATIC_VIEWS.map((id) => (
-          <button
+          <button data-oh-part="hud.legendView"
             key={id}
             type="button"
             role="tab"
@@ -268,7 +268,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
             <CountryName name={focusName} />
           </strong>
           {!focusIsMine && player && (
-            <button type="button" style={smallButton} onClick={() => setDiplomaticMapState({ focus: "" })}>{LEGEND_TEXTS.backToMine}</button>
+            <button data-oh-part="hud.legendClearFocus" type="button" style={smallButton} onClick={() => setDiplomaticMapState({ focus: "" })}>{LEGEND_TEXTS.backToMine}</button>
           )}
           {focusName && (
             <button
@@ -286,7 +286,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
         view.noInstitutions
           ? <div style={{ fontSize: "0.68rem", color: "rgba(255,255,255,0.7)" }}>{LEGEND_TEXTS.noInstitutions}</div>
           : (
-            <select
+            <select data-oh-part="hud.legendInstitution"
               aria-label={LEGEND_TEXTS.institution}
               value={view.institutionId}
               onChange={(event) => setDiplomaticMapState({ institution: event.target.value || "" })}
@@ -303,7 +303,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
       {view.view === "government" && (
         <div role="tablist" style={{ display: "flex", gap: "0.15rem" }}>
           {GOVERNMENT_AXES.map((axis) => (
-            <button key={axis} type="button" role="tab" aria-selected={view.axis === axis} onClick={() => setDiplomaticMapState({ axis })} style={chip(view.axis === axis)}>
+            <button data-oh-part="hud.legendAxis" key={axis} type="button" role="tab" aria-selected={view.axis === axis} onClick={() => setDiplomaticMapState({ axis })} style={chip(view.axis === axis)}>
               {GOVERNMENT_AXIS_LABELS[axis]}
             </button>
           ))}
@@ -357,7 +357,7 @@ export const DiplomaticTooltip = memo(function DiplomaticTooltip() {
   const tie = diplomaticTieOf(view, hover.owner);
   const left = Math.min(hover.x + 14, (typeof window !== "undefined" ? window.innerWidth : 1200) - 230);
   return (
-    <div
+    <div data-oh-part="hud.mapTooltip"
       role="tooltip"
       data-oh-diplomatic-tooltip=""
       style={{

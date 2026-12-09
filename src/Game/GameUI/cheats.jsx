@@ -365,7 +365,7 @@ const loadPolities = async () => {
 };
 
 const PolitySelect = ({ polities, value, onChange, placeholder = "Pick a country…" }) => (
-    <select value={value} onChange={(event) => onChange(event.target.value)} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
+    <select data-oh-part="cheats.countryPick" value={value} onChange={(event) => onChange(event.target.value)} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
     <option value="">{placeholder}</option>
     {polities.map((polity) => (
         <option key={polity.code} value={polity.code} style={{ background: "#18181b", color: "var(--oh-ui-text, #fff)" }}>
@@ -495,9 +495,9 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
         setStatus("");
     };
     const header = (title, subtitle) => (
-        <div className="oh-cheats-tool-heading">
+        <div data-oh-part="cheats.heading" className="oh-cheats-tool-heading">
             <div style={{display:"flex",alignItems:"center",gap:"0.65rem"}}>
-                {tool && <button type="button" className="oh-tap" aria-label="Back to the cheat tools" disabled={busy} onClick={() => chooseCategory(category)} style={{ ...buttonStyle, padding:"0.25rem 0.55rem" }}>←</button>}
+                {tool && <button data-oh-part="cheats.back" type="button" className="oh-tap" aria-label="Back to the cheat tools" disabled={busy} onClick={() => chooseCategory(category)} style={{ ...buttonStyle, padding:"0.25rem 0.55rem" }}>←</button>}
                 <h2>{title}</h2>
             </div>
             {subtitle && <p>{subtitle}</p>}
@@ -512,11 +512,11 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
             .filter(entry=>!query || [entry.title, entry.subtitle, group.title,uiString(entry.title),uiString(entry.subtitle),uiString(group.title)].join(" ").toLocaleLowerCase().includes(query))}))
         .filter(group=>group.entries.length);
     const navigation = (
-        <nav className="oh-cheats-nav" aria-label="Cheats">
-            <input className="oh-cheats-search" type="search" placeholder="Search tools" aria-label="Search tools" disabled={busy} value={toolQuery}
+        <nav data-oh-part="cheats.nav" className="oh-cheats-nav" aria-label="Cheats">
+            <input data-oh-part="cheats.search" className="oh-cheats-search" type="search" placeholder="Search tools" aria-label="Search tools" disabled={busy} value={toolQuery}
                 onChange={event=>{setToolQuery(event.target.value);setTool(null);setStatus("");}} />
             {[{id:"overview",title:"Overview",icon:"▦"},...TOOL_GROUPS].map(group=>(
-                <button key={group.id} type="button" className="oh-cheats-nav-button" aria-current={!query && category===group.id} disabled={busy} onClick={()=>chooseCategory(group.id)}>
+                <button data-oh-part="cheats.section" key={group.id} type="button" className="oh-cheats-nav-button" aria-current={!query && category===group.id} disabled={busy} onClick={()=>chooseCategory(group.id)}>
                     <span aria-hidden="true">{group.icon}</span><span>{uiString(group.title)}</span>
                 </button>
             ))}
@@ -527,24 +527,24 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
     return (
         <>
         {clickMode && (
-            <div className="oh-hud-popover" style={{ alignItems: "center", display: "flex", gap: "0.6rem", background: "var(--oh-ui-overlay)", border: "1px solid var(--oh-ui-line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.35)", color: "var(--oh-ui-text)", fontFamily: "sans-serif", fontSize: "0.85rem", left: "50%", padding: "0.6rem 0.9rem", position: "fixed", top: PANEL_TOP, transform: "translateX(-50%)", zIndex: 10070, ...(isMobile ? { boxSizing: "border-box", maxWidth: "calc(100vw - 1rem)", width: "max-content" } : null) }}>
+            <div data-oh-part="cheats.clickNote" className="oh-hud-popover" style={{ alignItems: "center", display: "flex", gap: "0.6rem", background: "var(--oh-ui-overlay)", border: "1px solid var(--oh-ui-line)", borderRadius: 12, boxShadow: "0 8px 24px rgba(0,0,0,0.35)", color: "var(--oh-ui-text)", fontFamily: "sans-serif", fontSize: "0.85rem", left: "50%", padding: "0.6rem 0.9rem", position: "fixed", top: PANEL_TOP, transform: "translateX(-50%)", zIndex: 10070, ...(isMobile ? { boxSizing: "border-box", maxWidth: "calc(100vw - 1rem)", width: "max-content" } : null) }}>
                 <span>{clickMode.label}</span>
-                <button type="button" className="oh-tap-row" onClick={endClickMode} style={{ ...primaryButtonStyle, padding: "0.3rem 0.6rem" }}>Done</button>
+                <button data-oh-part="cheats.clickDone" type="button" className="oh-tap-row" onClick={endClickMode} style={{ ...primaryButtonStyle, padding: "0.3rem 0.6rem" }}>Done</button>
             </div>
         )}
         <CheatsWorkspace mobile={isMobile} hidden={Boolean(clickMode) || forcePicking} onClose={onClose} navigation={navigation}>
             {!tool && <>
                 {header(query ? "Search results" : category==="overview" ? "Overview" : TOOL_GROUPS.find(group=>group.id===category)?.title,
                     query ? "" : category==="overview" ? "Game Master, world editing, and simulation administration" : TOOL_GROUPS.find(group=>group.id===category)?.subtitle)}
-                <div className="oh-cheats-directory">
+                <div data-oh-part="cheats.directory" className="oh-cheats-directory">
                     {category==="overview" && !query && <div className="oh-cheats-info"><strong>Canonical world tools</strong>
                         Edits become the current canonical state, not permanent locks. Normal simulation remains free to evolve them afterward.
                     </div>}
                     {directory.map(group=>(
-                        <section key={group.id} className="oh-cheats-directory-group">
+                        <section data-oh-part="cheats.toolGroup" key={group.id} className="oh-cheats-directory-group">
                             {(query || category==="overview") && <><h3>{group.title}</h3><p>{group.subtitle}</p></>}
                             <div className="oh-cheats-directory-grid">{group.entries.map(entry=>(
-                                <button key={entry.id} type="button" className="oh-cheats-card" disabled={busy} onClick={()=>chooseTool(entry.id)}>
+                                <button data-oh-part="cheats.tool" key={entry.id} type="button" className="oh-cheats-card" disabled={busy} onClick={()=>chooseTool(entry.id)}>
                                     <span className="oh-cheats-card-icon" aria-hidden="true">{entry.icon}</span>
                                     <span className="oh-cheats-card-copy"><strong>{uiString(entry.title)}</strong><small>{uiString(entry.subtitle)}</small></span>
                                     <span className="oh-cheats-card-arrow" aria-hidden="true">›</span>
@@ -555,13 +555,13 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
                     {!directory.length && <div className="oh-cheats-info">No matching tools.</div>}
                 </div>
             </>}
-            {visitedCountry && <div className="oh-cheats-tool" hidden={tool!=="edit-country"}><ToolView tool="edit-country" {...toolProps}/></div>}
-            {tool==="forces" && <div className="oh-cheats-tool">
+            {visitedCountry && <div data-oh-part="cheats.toolPage" className="oh-cheats-tool" hidden={tool!=="edit-country"}><ToolView tool="edit-country" {...toolProps}/></div>}
+            {tool==="forces" && <div data-oh-part="cheats.toolPage" className="oh-cheats-tool">
                 {header(forceEntry.title,forceEntry.subtitle)}
                 <div className="oh-cheats-forces-host" ref={onForceHost}/>
             </div>}
-            {tool && tool!=="edit-country" && tool!=="forces" && <div key={tool} className="oh-cheats-tool"><ToolView tool={tool} {...toolProps}/></div>}
-            {status && !tool && <div role="status" style={{ color: statusFailed ? "#fca5a5" : "var(--oh-ui-text, #f4f4f5)",fontSize:"0.76rem",marginTop:"0.6rem" }}>{status}</div>}
+            {tool && tool!=="edit-country" && tool!=="forces" && <div data-oh-part="cheats.toolPage" key={tool} className="oh-cheats-tool"><ToolView tool={tool} {...toolProps}/></div>}
+            {status && !tool && <div data-oh-part="cheats.status" role="status" style={{ color: statusFailed ? "#fca5a5" : "var(--oh-ui-text, #f4f4f5)",fontSize:"0.76rem",marginTop:"0.6rem" }}>{status}</div>}
         </CheatsWorkspace>
         </>
     );
@@ -1051,7 +1051,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     const pairedField = (label, key, props = {}) => (
         <div style={{ minWidth: 0 }}>
             <label style={{ ...labelStyle, marginTop: 0 }}>{label}</label>
-            <input
+            <input data-oh-part="cheats.field"
                 {...props}
                 style={{ ...inputStyle, ...(props.style || {}) }}
                 value={form[key] ?? ""}
@@ -1062,7 +1062,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     const politicsPairedField = (label, key, props = {}) => (
         <div style={{ minWidth: 0 }}>
             <label style={{ ...labelStyle, marginTop: 0 }}>{label}</label>
-            <input
+            <input data-oh-part="cheats.field"
                 {...props}
                 style={{ ...inputStyle, ...(props.style || {}) }}
                 value={politicsForm[key] ?? ""}
@@ -1073,7 +1073,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     const politicsTextarea = (label, key, placeholder = "") => (
         <div style={{ marginTop: "0.55rem" }}>
             <label style={{ ...labelStyle, marginTop: 0 }}>{label}</label>
-            <textarea
+            <textarea data-oh-part="cheats.textBox"
                 rows={4}
                 placeholder={placeholder}
                 style={{ ...inputStyle, lineHeight: 1.42, minHeight: "5.5rem", resize: "vertical" }}
@@ -1102,7 +1102,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 </div>
             </div>
 
-            <button
+            <button data-oh-part="cheats.button"
                 type="button"
                 className="oh-tap-row"
                 disabled={busy}
@@ -1151,7 +1151,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 Click any owned region. The editor resolves the region's current live owner, not the map's historical provenance.
             </div>
 
-            <details style={{ ...editorFieldStyle, marginTop: "0.6rem", padding: "0.5rem 0.6rem" }}>
+            <details data-oh-part="cheats.fold" style={{ ...editorFieldStyle, marginTop: "0.6rem", padding: "0.5rem 0.6rem" }}>
                 <summary style={{ cursor: "pointer", fontSize: "0.7rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>
                     Advanced · choose from country list
                 </summary>
@@ -1177,7 +1177,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             {target && !loading && (
                 <>
                     <div className="oh-cheats-country-tabs" role="group" aria-label="Country Editor">
-                        {[["identity","Identity"],["politics","Politics"],["economy","Economy & Treasury"],["stats","Stats"],["military","Military"]].map(([id,label])=><button type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
+                        {[["identity","Identity"],["politics","Politics"],["economy","Economy & Treasury"],["stats","Stats"],["military","Military"]].map(([id,label])=><button data-oh-part="cheats.button" type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
                     </div>
                     <div hidden={page!=="identity"} data-country-page="identity">
                     <div style={{ ...editorFieldStyle, marginTop: "0.75rem" }}>
@@ -1186,14 +1186,14 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             Stable key: <code>{target}</code>
                         </div>
                         <label style={{ ...labelStyle, marginTop: 0 }}>Display name</label>
-                        <input
+                        <input data-oh-part="cheats.field"
                             style={inputStyle}
                             value={form.name ?? ""}
                             onChange={(event) => change("name", event.target.value)}
                         />
                         <label style={labelStyle}>Color</label>
                         <div style={{ alignItems: "center", display: "flex", gap: "0.45rem" }}>
-                            <input
+                            <input data-oh-part="cheats.field"
                                 style={{ ...inputStyle, flex: 1 }}
                                 value={form.color ?? ""}
                                 onChange={(event) => change("color", event.target.value)}
@@ -1223,7 +1223,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             </span>
                         </div>
 
-                        <details open style={{ marginTop: "0.65rem" }}>
+                        <details data-oh-part="cheats.fold" open style={{ marginTop: "0.65rem" }}>
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Government & political system</summary>
                             <div style={{ display: "grid", gap: "0.48rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.58rem" }}>
                                 {politicsPairedField("Government form", "governmentForm")}
@@ -1241,7 +1241,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 {politicsPairedField("Political system type", "politicalSystemType" )}
                                 <div style={{ minWidth: 0 }}>
                                     <label style={{ ...labelStyle, marginTop: 0 }}>Representation model</label>
-                                    <select style={inputStyle} value={politicsForm.politicalRepresentation ?? ""} onChange={(event) => changePolitics("politicalRepresentation", event.target.value)}>
+                                    <select data-oh-part="cheats.choice" style={inputStyle} value={politicsForm.politicalRepresentation ?? ""} onChange={(event) => changePolitics("politicalRepresentation", event.target.value)}>
                                         <option value="">Auto / unspecified</option>
                                         <option value="electoral">Electoral</option>
                                         <option value="court_factions">Court factions</option>
@@ -1255,7 +1255,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 </div>
                                 <div style={{ minWidth: 0 }}>
                                     <label style={{ ...labelStyle, marginTop: 0 }}>Regime character</label>
-                                    <select style={inputStyle} value={politicsForm.regimeCharacter ?? ""} onChange={(event) => changePolitics("regimeCharacter", event.target.value)}>
+                                    <select data-oh-part="cheats.choice" style={inputStyle} value={politicsForm.regimeCharacter ?? ""} onChange={(event) => changePolitics("regimeCharacter", event.target.value)}>
                                         <option value="">Unspecified</option>
                                         <option value="democratic">Democratic</option>
                                         <option value="hybrid">Hybrid</option>
@@ -1276,7 +1276,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             {politicsTextarea("Political-system notes", "politicalSystemNotes")}
                         </details>
 
-                        <details open style={{ marginTop: "0.7rem" }}>
+                        <details data-oh-part="cheats.fold" open style={{ marginTop: "0.7rem" }}>
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Strategic outlook · goals, fears, ambitions, pressure</summary>
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.61rem", lineHeight: 1.4, marginTop: "0.35rem" }}>One item per line. These are canonical causal inputs, not flavor text.</div>
                             {politicsTextarea("Goals", "goalsText", "One goal per line")}
@@ -1285,7 +1285,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             {politicsTextarea("Domestic pressure notes", "domesticPressuresText", "One pressure per line")}
                         </details>
 
-                        <details open style={{ marginTop: "0.7rem" }}>
+                        <details data-oh-part="cheats.fold" open style={{ marginTop: "0.7rem" }}>
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Parties / political entities ({politicsForm.parties?.length || 0})</summary>
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.61rem", lineHeight: 1.4, marginTop: "0.35rem" }}>Party roles update the government's actual party IDs. Support (%) and legislature seats are separate measures; blank seats mean unknown, while 0 means no seats.</div>
                             <div role={composition.error ? "alert" : "status"} style={{ color: composition.error ? "#fca5a5" : "rgba(255,255,255,0.55)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.38rem" }}>
@@ -1303,63 +1303,63 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             </div>
                             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.55rem" }}>
                                 {(politicsForm.parties || []).map((party, index) => (
-                                    <details key={party._editorKey || party.id || index} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: 9, padding: "0.5rem" }}>
+                                    <details data-oh-part="cheats.fold" key={party._editorKey || party.id || index} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: 9, padding: "0.5rem" }}>
                                         <summary style={{ cursor: "pointer", fontSize: "0.7rem", fontWeight: 800 }}>
                                             {party.name || `Political entity ${index + 1}`}{party.ruling ? " · Government" : party.coalition ? " · Coalition" : ""}
                                         </summary>
                                         <div style={{ display: "grid", gap: "0.44rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.55rem" }}>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Name</label><input style={inputStyle} value={party.name ?? ""} onChange={(event) => changeParty(index, "name", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Short name</label><input style={inputStyle} value={party.shortName ?? ""} onChange={(event) => changeParty(index, "shortName", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Native name</label><input style={inputStyle} value={party.nameNative ?? ""} onChange={(event) => changeParty(index, "nameNative", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Native abbreviation</label><input style={inputStyle} value={party.shortNameNative ?? ""} onChange={(event) => changeParty(index, "shortNameNative", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Leader</label><input style={inputStyle} value={party.leader ?? ""} onChange={(event) => changeParty(index, "leader", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Ideology</label><input style={inputStyle} value={party.ideology ?? ""} onChange={(event) => changeParty(index, "ideology", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Political position</label><input style={inputStyle} value={party.politicalPosition ?? ""} onChange={(event) => changeParty(index, "politicalPosition", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Seats held</label><input type="number" min="0" max="100000" step="1" style={inputStyle} value={party.seats ?? ""} onChange={(event) => changeParty(index, "seats", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Founded</label><input style={inputStyle} value={party.founded ?? ""} onChange={(event) => changeParty(index, "founded", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Party colour (hex)</label><input style={inputStyle} value={party.color ?? ""} onChange={(event) => changeParty(index, "color", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Support (%)</label><input type="number" min="0" max="100" step="0.1" style={inputStyle} value={party.supportPercent ?? ""} onChange={(event) => changeParty(index, "supportPercent", event.target.value)} /></div>
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Influence (%)</label><input type="number" min="0" max="100" step="0.1" style={inputStyle} value={party.influencePercent ?? ""} onChange={(event) => changeParty(index, "influencePercent", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Name</label><input data-oh-part="cheats.field" style={inputStyle} value={party.name ?? ""} onChange={(event) => changeParty(index, "name", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Short name</label><input data-oh-part="cheats.field" style={inputStyle} value={party.shortName ?? ""} onChange={(event) => changeParty(index, "shortName", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Native name</label><input data-oh-part="cheats.field" style={inputStyle} value={party.nameNative ?? ""} onChange={(event) => changeParty(index, "nameNative", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Native abbreviation</label><input data-oh-part="cheats.field" style={inputStyle} value={party.shortNameNative ?? ""} onChange={(event) => changeParty(index, "shortNameNative", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Leader</label><input data-oh-part="cheats.field" style={inputStyle} value={party.leader ?? ""} onChange={(event) => changeParty(index, "leader", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Ideology</label><input data-oh-part="cheats.field" style={inputStyle} value={party.ideology ?? ""} onChange={(event) => changeParty(index, "ideology", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Political position</label><input data-oh-part="cheats.field" style={inputStyle} value={party.politicalPosition ?? ""} onChange={(event) => changeParty(index, "politicalPosition", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Seats held</label><input data-oh-part="cheats.field" type="number" min="0" max="100000" step="1" style={inputStyle} value={party.seats ?? ""} onChange={(event) => changeParty(index, "seats", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Founded</label><input data-oh-part="cheats.field" style={inputStyle} value={party.founded ?? ""} onChange={(event) => changeParty(index, "founded", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Party colour (hex)</label><input data-oh-part="cheats.field" style={inputStyle} value={party.color ?? ""} onChange={(event) => changeParty(index, "color", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Support (%)</label><input data-oh-part="cheats.field" type="number" min="0" max="100" step="0.1" style={inputStyle} value={party.supportPercent ?? ""} onChange={(event) => changeParty(index, "supportPercent", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Influence (%)</label><input data-oh-part="cheats.field" type="number" min="0" max="100" step="0.1" style={inputStyle} value={party.influencePercent ?? ""} onChange={(event) => changeParty(index, "influencePercent", event.target.value)} /></div>
                                         </div>
                                         <div style={{ marginTop: "0.5rem" }}>
                                             <label style={{ ...labelStyle, marginTop: 0 }}>Party role</label>
-                                            <select style={inputStyle} value={party.ruling ? "governing" : party.coalition ? "coalition" : party.role || "opposition"} onChange={(event) => changeParty(index, "role", event.target.value)}>
+                                            <select data-oh-part="cheats.choice" style={inputStyle} value={party.ruling ? "governing" : party.coalition ? "coalition" : party.role || "opposition"} onChange={(event) => changeParty(index, "role", event.target.value)}>
                                                 {Object.entries(PARTY_ROLE_LABELS).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
                                             </select>
                                         </div>
-                                        <label style={labelStyle}>Public description</label><textarea rows={3} style={{ ...inputStyle, resize: "vertical" }} value={party.publicDescription ?? ""} onChange={(event) => changeParty(index, "publicDescription", event.target.value)} />
-                                        <label style={labelStyle}>Public priorities · one per line</label><textarea rows={3} style={{ ...inputStyle, resize: "vertical" }} value={party.publicPrioritiesText ?? ""} onChange={(event) => changeParty(index, "publicPrioritiesText", event.target.value)} />
-                                        <label style={labelStyle}>Foreign-policy outlook · one per line</label><textarea rows={3} style={{ ...inputStyle, resize: "vertical" }} value={party.publicForeignPolicyText ?? ""} onChange={(event) => changeParty(index, "publicForeignPolicyText", event.target.value)} />
-                                        <button type="button" onClick={() => removeParty(index)} style={{ ...buttonStyle, color: "#fca5a5", marginTop: "0.5rem", width: "100%" }}>Remove political entity</button>
+                                        <label style={labelStyle}>Public description</label><textarea data-oh-part="cheats.textBox" rows={3} style={{ ...inputStyle, resize: "vertical" }} value={party.publicDescription ?? ""} onChange={(event) => changeParty(index, "publicDescription", event.target.value)} />
+                                        <label style={labelStyle}>Public priorities · one per line</label><textarea data-oh-part="cheats.textBox" rows={3} style={{ ...inputStyle, resize: "vertical" }} value={party.publicPrioritiesText ?? ""} onChange={(event) => changeParty(index, "publicPrioritiesText", event.target.value)} />
+                                        <label style={labelStyle}>Foreign-policy outlook · one per line</label><textarea data-oh-part="cheats.textBox" rows={3} style={{ ...inputStyle, resize: "vertical" }} value={party.publicForeignPolicyText ?? ""} onChange={(event) => changeParty(index, "publicForeignPolicyText", event.target.value)} />
+                                        <button data-oh-part="cheats.button" type="button" onClick={() => removeParty(index)} style={{ ...buttonStyle, color: "#fca5a5", marginTop: "0.5rem", width: "100%" }}>Remove political entity</button>
                                     </details>
                                 ))}
                             </div>
-                            <button type="button" onClick={addParty} style={{ ...buttonStyle, marginTop: "0.5rem", width: "100%" }}>+ Add political entity</button>
+                            <button data-oh-part="cheats.button" type="button" onClick={addParty} style={{ ...buttonStyle, marginTop: "0.5rem", width: "100%" }}>+ Add political entity</button>
                         </details>
 
-                        <details style={{ marginTop: "0.7rem" }}>
+                        <details data-oh-part="cheats.fold" style={{ marginTop: "0.7rem" }}>
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Power blocs / non-party actors ({politicsForm.powerBlocs?.length || 0})</summary>
                             <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.55rem" }}>
                                 {(politicsForm.powerBlocs || []).map((bloc, index) => (
-                                    <details key={bloc.id || index} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: 9, padding: "0.5rem" }}>
+                                    <details data-oh-part="cheats.fold" key={bloc.id || index} style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: 9, padding: "0.5rem" }}>
                                         <summary style={{ cursor: "pointer", fontSize: "0.7rem", fontWeight: 800 }}>{bloc.name || `Power bloc ${index + 1}`}</summary>
                                         <div style={{ display: "grid", gap: "0.44rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.55rem" }}>
                                             {[["Name", "name"], ["Short name", "shortName"], ["Kind", "kind"], ["Status", "status"], ["Leader", "leader"], ["Ideology", "ideology"], ["Influence label", "influenceLabel"]].map(([label, key]) => (
-                                                <div key={key}><label style={{ ...labelStyle, marginTop: 0 }}>{label}</label><input style={inputStyle} value={bloc[key] ?? ""} onChange={(event) => changeBloc(index, key, event.target.value)} /></div>
+                                                <div key={key}><label style={{ ...labelStyle, marginTop: 0 }}>{label}</label><input data-oh-part="cheats.field" style={inputStyle} value={bloc[key] ?? ""} onChange={(event) => changeBloc(index, key, event.target.value)} /></div>
                                             ))}
-                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Influence (%)</label><input type="number" min="0" max="100" step="0.1" style={inputStyle} value={bloc.influencePercent ?? ""} onChange={(event) => changeBloc(index, "influencePercent", event.target.value)} /></div>
+                                            <div><label style={{ ...labelStyle, marginTop: 0 }}>Influence (%)</label><input data-oh-part="cheats.field" type="number" min="0" max="100" step="0.1" style={inputStyle} value={bloc.influencePercent ?? ""} onChange={(event) => changeBloc(index, "influencePercent", event.target.value)} /></div>
                                         </div>
-                                        <label style={labelStyle}>Public description</label><textarea rows={3} style={{ ...inputStyle, resize: "vertical" }} value={bloc.publicDescription ?? ""} onChange={(event) => changeBloc(index, "publicDescription", event.target.value)} />
-                                        <label style={labelStyle}>Public priorities · one per line</label><textarea rows={3} style={{ ...inputStyle, resize: "vertical" }} value={bloc.publicPrioritiesText ?? ""} onChange={(event) => changeBloc(index, "publicPrioritiesText", event.target.value)} />
-                                        <label style={labelStyle}>Foreign-policy outlook · one per line</label><textarea rows={3} style={{ ...inputStyle, resize: "vertical" }} value={bloc.publicForeignPolicyText ?? ""} onChange={(event) => changeBloc(index, "publicForeignPolicyText", event.target.value)} />
-                                        <button type="button" onClick={() => removeBloc(index)} style={{ ...buttonStyle, color: "#fca5a5", marginTop: "0.5rem", width: "100%" }}>Remove power bloc</button>
+                                        <label style={labelStyle}>Public description</label><textarea data-oh-part="cheats.textBox" rows={3} style={{ ...inputStyle, resize: "vertical" }} value={bloc.publicDescription ?? ""} onChange={(event) => changeBloc(index, "publicDescription", event.target.value)} />
+                                        <label style={labelStyle}>Public priorities · one per line</label><textarea data-oh-part="cheats.textBox" rows={3} style={{ ...inputStyle, resize: "vertical" }} value={bloc.publicPrioritiesText ?? ""} onChange={(event) => changeBloc(index, "publicPrioritiesText", event.target.value)} />
+                                        <label style={labelStyle}>Foreign-policy outlook · one per line</label><textarea data-oh-part="cheats.textBox" rows={3} style={{ ...inputStyle, resize: "vertical" }} value={bloc.publicForeignPolicyText ?? ""} onChange={(event) => changeBloc(index, "publicForeignPolicyText", event.target.value)} />
+                                        <button data-oh-part="cheats.button" type="button" onClick={() => removeBloc(index)} style={{ ...buttonStyle, color: "#fca5a5", marginTop: "0.5rem", width: "100%" }}>Remove power bloc</button>
                                     </details>
                                 ))}
                             </div>
-                            <button type="button" onClick={addBloc} style={{ ...buttonStyle, marginTop: "0.5rem", width: "100%" }}>+ Add power bloc</button>
+                            <button data-oh-part="cheats.button" type="button" onClick={addBloc} style={{ ...buttonStyle, marginTop: "0.5rem", width: "100%" }}>+ Add power bloc</button>
                         </details>
 
-                        <details open style={{ marginTop: "0.75rem" }} data-political-trait-catalog="true">
+                        <details data-oh-part="cheats.fold" open style={{ marginTop: "0.75rem" }} data-political-trait-catalog="true">
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Political traits · full supported catalog ({POLITICAL_TRAIT_REGISTRY.length})</summary>
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
                                 Every supported Political World trait is listed here. Blank means <strong>not specified</strong>, not 0. Values run from 0 to 100 and shape how this government behaves.
@@ -1374,7 +1374,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                                 <label style={{ ...labelStyle, margin: 0 }}>{trait.label}</label>
                                                 <span style={{ color: isSet ? "#86efac" : "rgba(255,255,255,0.35)", fontSize: "0.56rem", fontWeight: 800, textTransform: "uppercase" }}>{isSet ? "set" : "unset"}</span>
                                             </div>
-                                            <input
+                                            <input data-oh-part="cheats.field"
                                                 type="number"
                                                 min={trait.min}
                                                 max={trait.max}
@@ -1392,13 +1392,13 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             </div>
                         </details>
 
-                        <details style={{ marginTop: "0.75rem" }} data-political-structured-json="true">
+                        <details data-oh-part="cheats.fold" style={{ marginTop: "0.75rem" }} data-political-structured-json="true">
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Advanced structured traits & perceptions</summary>
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.61rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
                                 Raw JSON remains available for power users and legacy extension traits. Registered canonical trait keys stay synchronized with the controls above whenever this JSON is valid.
                             </div>
                             <label style={labelStyle}>Traits JSON</label>
-                            <textarea
+                            <textarea data-oh-part="cheats.textBox"
                                 rows={10}
                                 spellCheck={false}
                                 style={{ ...inputStyle, fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.65rem", lineHeight: 1.4, resize: "vertical" }}
@@ -1406,7 +1406,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 onChange={(event) => changeTraitsJson(event.target.value)}
                             />
                             <label style={labelStyle}>Perceptions JSON</label>
-                            <textarea
+                            <textarea data-oh-part="cheats.textBox"
                                 rows={12}
                                 spellCheck={false}
                                 style={{ ...inputStyle, fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", fontSize: "0.65rem", lineHeight: 1.4, resize: "vertical" }}
@@ -1415,21 +1415,21 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             />
                         </details>
 
-                        <details style={{ marginTop: "0.75rem" }} data-political-debug="true">
+                        <details data-oh-part="cheats.fold" style={{ marginTop: "0.75rem" }} data-political-debug="true">
                             <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 850 }}>Political Debug · prove what the simulator sees</summary>
                             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.61rem", lineHeight: 1.45, marginTop: "0.35rem" }}>
                                 Read-only canonical and derived state. This includes values the editor cannot directly modify, plus the complete supported trait catalog with unset dimensions preserved.
                             </div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.42rem", marginTop: "0.55rem" }}>
-                                <button type="button" style={buttonStyle} onClick={async () => {
+                                <button data-oh-part="cheats.button" type="button" style={buttonStyle} onClick={async () => {
                                     const ok = await copyToClipboard(JSON.stringify(politicsDebug?.actor ?? null, null, 2));
                                     setStatus(ok ? "Copied full Political World JSON." : "Failed to copy Political World JSON.", ok ? "ok" : "error");
                                 }}>Copy full Political World JSON</button>
-                                <button type="button" style={buttonStyle} onClick={async () => {
+                                <button data-oh-part="cheats.button" type="button" style={buttonStyle} onClick={async () => {
                                     const ok = await copyToClipboard(decisionContextText || "");
                                     setStatus(ok ? "Copied Political Decision Context capsule." : "Failed to copy decision capsule.", ok ? "ok" : "error");
                                 }}>Copy decision capsule</button>
-                                <button type="button" style={buttonStyle} onClick={async () => {
+                                <button data-oh-part="cheats.button" type="button" style={buttonStyle} onClick={async () => {
                                     const ok = await copyToClipboard(JSON.stringify(politicsDebug ?? null, null, 2));
                                     setStatus(ok ? "Copied political numeric/debug snapshot." : "Failed to copy political debug snapshot.", ok ? "ok" : "error");
                                 }}>Copy numeric/debug snapshot</button>
@@ -1454,7 +1454,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             <label style={labelStyle}>Full Political World JSON</label>
                             <pre style={{ ...debugPreStyle, maxHeight: "22rem" }}>{JSON.stringify(politicsDebug?.actor ?? null, null, 2)}</pre>
                             <label style={labelStyle}>Political decision context · debug</label>
-                            <textarea
+                            <textarea data-oh-part="cheats.textBox"
                                 readOnly
                                 rows={18}
                                 spellCheck={false}
@@ -1480,7 +1480,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                         <label style={{ ...labelStyle, fontSize: "0.64rem", marginTop: 0 }} htmlFor={`country-capability-${field.key}`}>
                                             {field.label}
                                         </label>
-                                        <input
+                                        <input data-oh-part="cheats.field"
                                             id={`country-capability-${field.key}`}
                                             aria-label={field.label}
                                             type="number"
@@ -1533,8 +1533,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                             <div key={stat.key} style={{gridColumn:"1/-1",minWidth:0}}>
                                                 <strong>{stat.label}</strong>
                                                 <div style={{fontSize:"0.65rem",opacity:0.7}}>{uiString("Enter every category share; total must be 100%.")}</div>
-                                                {stat.composition.mode==="dynamic"?<label style={{display:"block",fontSize:"0.7rem"}}>{uiString("One category: percentage per line, including Other")}<textarea rows={Math.min(8,stat.composition.maxCategories)} maxLength={5000} style={{...inputStyle,width:"100%"}} value={customStatForm[compositionEditorKey(stat.key,"dynamic")]??""} onChange={event=>changeCustomStat(compositionEditorKey(stat.key,"dynamic"),event.target.value)}/></label>:<div style={{display:"grid",gap:"0.4rem",gridTemplateColumns:"repeat(auto-fit,minmax(9rem,1fr))"}}>
-                                                    {stat.composition.categories.map(category=>{const field=compositionEditorKey(stat.key,category.key);return <label key={category.key} style={{fontSize:"0.7rem"}}>{category.label} (%)<input type="number" min={0} max={100} step={0.01} style={{...inputStyle,width:"100%"}} value={customStatForm[field]??""} onChange={event=>changeCustomStat(field,event.target.value)}/></label>;})}
+                                                {stat.composition.mode==="dynamic"?<label style={{display:"block",fontSize:"0.7rem"}}>{uiString("One category: percentage per line, including Other")}<textarea data-oh-part="cheats.textBox" rows={Math.min(8,stat.composition.maxCategories)} maxLength={5000} style={{...inputStyle,width:"100%"}} value={customStatForm[compositionEditorKey(stat.key,"dynamic")]??""} onChange={event=>changeCustomStat(compositionEditorKey(stat.key,"dynamic"),event.target.value)}/></label>:<div style={{display:"grid",gap:"0.4rem",gridTemplateColumns:"repeat(auto-fit,minmax(9rem,1fr))"}}>
+                                                    {stat.composition.categories.map(category=>{const field=compositionEditorKey(stat.key,category.key);return <label key={category.key} style={{fontSize:"0.7rem"}}>{category.label} (%)<input data-oh-part="cheats.field" type="number" min={0} max={100} step={0.01} style={{...inputStyle,width:"100%"}} value={customStatForm[field]??""} onChange={event=>changeCustomStat(field,event.target.value)}/></label>;})}
                                                 </div>}
                                             </div>
                                         ) : (
@@ -1544,7 +1544,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                                     {stat.nativeMetric && stat.kind === "currency" ? " (2026 USD)" : ""}
                                                     {stat.key === "intelligenceService" && Number.isFinite(baseline?.liveIntelligence) ? " (live intelligence)" : ""}
                                                 </label>
-                                                <input
+                                                <input data-oh-part="cheats.field"
                                                     id={`country-stat-${stat.key}`}
                                                     aria-label={stat.label}
                                                     type="number"
@@ -1631,7 +1631,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 </div>
                             </div>
 
-                            <details hidden={page!=="stats"} style={{ ...editorFieldStyle, marginTop: "0.65rem" }}>
+                            <details data-oh-part="cheats.fold" hidden={page!=="stats"} style={{ ...editorFieldStyle, marginTop: "0.65rem" }}>
                                 <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>
                                     Strategic indices
                                 </summary>
@@ -1645,7 +1645,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 </div>
                             </details>
 
-                            <details hidden={page!=="economy"} style={{ ...editorFieldStyle, marginTop: "0.65rem" }}>
+                            <details data-oh-part="cheats.fold" hidden={page!=="economy"} style={{ ...editorFieldStyle, marginTop: "0.65rem" }}>
                                 <summary style={{ cursor: "pointer", fontSize: "0.72rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>
                                     GDP sector breakdown
                                 </summary>
@@ -1662,7 +1662,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                                     <span style={{ ...labelStyle, margin: 0 }}>{label}</span>
                                                     <span data-no-translate style={{ color: tone, fontSize: "0.72rem", fontWeight: 900 }}>{value}%</span>
                                                 </div>
-                                                <input
+                                                <input data-oh-part="cheats.field"
                                                     aria-label={`${label} share`}
                                                     type="range"
                                                     min="0"
@@ -1697,10 +1697,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
 
                     </div>
                     <div className="oh-cheats-country-save" style={{ display: "flex", gap: "0.45rem", marginTop: "0.72rem" }}>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={save} style={{ ...primaryButtonStyle, flex: 1 }}>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={save} style={{ ...primaryButtonStyle, flex: 1 }}>
                             Save present-state edit
                         </button>
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
@@ -1883,7 +1883,7 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
 
             <div style={editorFieldStyle}>
                 <div style={editorSectionLabelStyle}>Issue a reminder</div>
-                <textarea
+                <textarea data-oh-part="cheats.textBox"
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     placeholder="The Kerch bridge is destroyed and cannot be crossed until it is rebuilt."
@@ -1891,7 +1891,7 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                     maxLength={REMINDER_MAX_CHARS}
                     style={{ ...inputStyle, fontFamily: "inherit", resize: "vertical", width: "100%" }}
                 />
-                <button type="button" className="oh-tap-row" disabled={busy || !draft.trim()} onClick={issue} style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || !draft.trim()} onClick={issue} style={{ ...primaryButtonStyle, marginTop: "0.45rem", width: "100%" }}>
                     Issue reminder
                 </button>
             </div>
@@ -1905,7 +1905,7 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                         <div key={entry.id} style={cardStyle}>
                             {editingId === entry.id ? (
                                 <>
-                                <textarea
+                                <textarea data-oh-part="cheats.textBox"
                                     value={editText}
                                     onChange={(event) => setEditText(event.target.value)}
                                     rows={3}
@@ -1913,8 +1913,8 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                                     style={{ ...inputStyle, fontFamily: "inherit", resize: "vertical", width: "100%" }}
                                 />
                                 <div style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem" }}>
-                                    <button type="button" className="oh-tap-row" disabled={busy} onClick={() => saveEdit(entry.id)} style={{ ...primaryButtonStyle, flex: 1 }}>Save</button>
-                                    <button type="button" className="oh-tap-row" disabled={busy} onClick={() => setEditingId(null)} style={{ ...buttonStyle, flex: 1 }}>Cancel</button>
+                                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={() => saveEdit(entry.id)} style={{ ...primaryButtonStyle, flex: 1 }}>Save</button>
+                                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={() => setEditingId(null)} style={{ ...buttonStyle, flex: 1 }}>Cancel</button>
                                 </div>
                                 </>
                             ) : (
@@ -1925,8 +1925,8 @@ const RemindersView = ({ meta, header, busy, status, statusFailed, game, runBusy
                                         {entry.date ? `since ${readable(entry.date)}` : ""}{entry.round ? ` · round ${entry.round}` : ""}
                                     </span>
                                     <span style={{ display: "flex", gap: "0.3rem" }}>
-                                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => { setEditingId(entry.id); setEditText(entry.text); }} style={{ ...buttonStyle, fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Edit</button>
-                                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => withdraw(entry.id)} style={{ ...buttonStyle, borderColor: "rgba(244,63,94,0.32)", color: "#fda4af", fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Withdraw</button>
+                                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={() => { setEditingId(entry.id); setEditText(entry.text); }} style={{ ...buttonStyle, fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Edit</button>
+                                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={() => withdraw(entry.id)} style={{ ...buttonStyle, borderColor: "rgba(244,63,94,0.32)", color: "#fda4af", fontSize: "0.64rem", padding: "0.22rem 0.45rem" }}>Withdraw</button>
                                     </span>
                                 </div>
                                 </>
@@ -2033,7 +2033,7 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
             {sceneInProgress && (
                 <div style={warnStyle}>
                     A scene is already in progress. End it or set it aside before opening another.
-                    <button type="button" className="oh-tap-row" onClick={openScene} style={{ ...buttonStyle, display: "block", marginTop: "0.4rem" }}>Open the scene</button>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={openScene} style={{ ...buttonStyle, display: "block", marginTop: "0.4rem" }}>Open the scene</button>
                 </div>
             )}
 
@@ -2041,13 +2041,13 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
                 <div style={warnStyle}>
                     <span data-no-translate>&quot;{offeredTitle || cleanEventText(offer.eventId)}&quot;</span> is offered now.
                     <div style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem" }}>
-                        <button type="button" className="oh-tap-row" onClick={openScene} style={{ ...primaryButtonStyle, flex: 1 }}>Play it out</button>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={clearOffer} style={{ ...buttonStyle, flex: 1 }}>Clear the offer</button>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={openScene} style={{ ...primaryButtonStyle, flex: 1 }}>Play it out</button>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={clearOffer} style={{ ...buttonStyle, flex: 1 }}>Clear the offer</button>
                     </div>
                 </div>
             )}
 
-            <input
+            <input data-oh-part="cheats.field"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search the record…"
@@ -2071,7 +2071,7 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
                                     {wouldBeOffered ? "a skip could offer this" : "a skip never would"}
                                 </span>
                             </div>
-                            <button
+                            <button data-oh-part="cheats.button"
                                 type="button"
                                 className="oh-tap-row"
                                 disabled={busy || revealing || sceneInProgress}
@@ -2089,7 +2089,7 @@ const InteractiveEventView = ({ meta, header, busy, status, statusFailed, game, 
             </div>
 
             {listed.length > limit && (
-                <button type="button" className="oh-tap-row" onClick={() => setLimit((value) => value + 30)} style={buttonStyle}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={() => setLimit((value) => value + 30)} style={buttonStyle}>
                     Show {Math.min(30, listed.length - limit)} more of {listed.length}
                 </button>
             )}
@@ -2379,14 +2379,14 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
     };
 
     const renderQuoteEditor = (form, setForm) => (
-        <details style={{ ...editorFieldStyle, marginTop: "0.5rem", padding: "0.45rem 0.55rem" }}>
+        <details data-oh-part="cheats.fold" style={{ ...editorFieldStyle, marginTop: "0.5rem", padding: "0.45rem 0.55rem" }}>
             <summary style={{ cursor: "pointer", fontSize: "0.68rem", fontWeight: 750, ...(touch ? TOUCH_SUMMARY : null) }}>Optional quotation</summary>
             <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.6rem", lineHeight: 1.4, marginTop: "0.45rem" }}>
                 Quotes are occasional presentation metadata, not a mechanical impact. Leave blank for ordinary events.
             </div>
             <label style={{ display: "block", marginTop: "0.5rem" }}>
                 <span style={labelStyle}>Quote text</span>
-                <textarea
+                <textarea data-oh-part="cheats.textBox"
                     rows={3}
                     style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }}
                     value={form.quoteText ?? ""}
@@ -2397,11 +2397,11 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
             <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.5rem" }}>
                 <label>
                     <span style={labelStyle}>Speaker</span>
-                    <input style={inputStyle} value={form.quoteSpeaker ?? ""} onChange={(e) => setForm({ ...form, quoteSpeaker: e.target.value })} placeholder="Optional attribution" />
+                    <input data-oh-part="cheats.field" style={inputStyle} value={form.quoteSpeaker ?? ""} onChange={(e) => setForm({ ...form, quoteSpeaker: e.target.value })} placeholder="Optional attribution" />
                 </label>
                 <label>
                     <span style={labelStyle}>Role / title</span>
-                    <input style={inputStyle} value={form.quoteRole ?? ""} onChange={(e) => setForm({ ...form, quoteRole: e.target.value })} placeholder="Optional office or role" />
+                    <input data-oh-part="cheats.field" style={inputStyle} value={form.quoteRole ?? ""} onChange={(e) => setForm({ ...form, quoteRole: e.target.value })} placeholder="Optional office or role" />
                 </label>
             </div>
         </details>
@@ -2421,13 +2421,13 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
     });
 
     const renderMetadataEditor = (form, setForm) => (
-        <details style={{ ...editorFieldStyle, marginTop: "0.5rem", padding: "0.45rem 0.55rem" }}>
+        <details data-oh-part="cheats.fold" style={{ ...editorFieldStyle, marginTop: "0.5rem", padding: "0.45rem 0.55rem" }}>
             <summary style={{ cursor: "pointer", fontSize: "0.68rem", fontWeight: 750, ...(touch ? TOUCH_SUMMARY : null) }}>Advanced event metadata</summary>
             <div style={{ marginTop: "0.55rem" }}>
                 <span style={labelStyle}>Importance</span>
                 <div style={{ display: "grid", gap: "0.35rem", gridTemplateColumns: `repeat(${Math.max(1, Math.min(importanceOptions.length, 4))}, minmax(0, 1fr))` }}>
                     {importanceOptions.map((value) => (
-                        <button
+                        <button data-oh-part="cheats.button"
                             key={value}
                             type="button"
                             onClick={() => setForm({ ...form, importance: value })}
@@ -2444,7 +2444,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                     record uses, and a long one did not fit a third of it. */}
                 <div style={{ display: "grid", gap: "0.35rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))" }}>
                     {kindOptions.map((value) => (
-                        <button
+                        <button data-oh-part="cheats.button"
                             key={value}
                             type="button"
                             onClick={() => setForm({ ...form, kind: value })}
@@ -2457,11 +2457,11 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem 1rem", marginTop: "0.55rem" }}>
                 <label className="oh-tap-row" style={{ alignItems: "center", cursor: "pointer", display: "flex", fontSize: "0.7rem", gap: "0.38rem" }}>
-                    <input type="checkbox" checked={Boolean(form.notable)} onChange={(e) => setForm({ ...form, notable: e.target.checked })} />
+                    <input data-oh-part="cheats.field" type="checkbox" checked={Boolean(form.notable)} onChange={(e) => setForm({ ...form, notable: e.target.checked })} />
                     Notable
                 </label>
                 <label className="oh-tap-row" style={{ alignItems: "center", cursor: "pointer", display: "flex", fontSize: "0.7rem", gap: "0.38rem" }}>
-                    <input type="checkbox" checked={Boolean(form.playerRelated)} onChange={(e) => setForm({ ...form, playerRelated: e.target.checked })} />
+                    <input data-oh-part="cheats.field" type="checkbox" checked={Boolean(form.playerRelated)} onChange={(e) => setForm({ ...form, playerRelated: e.target.checked })} />
                     Player-related
                 </label>
             </div>
@@ -2477,7 +2477,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
             padding: "0.55rem 0.62rem",
         }}>
             <label style={{ alignItems: "flex-start", cursor: "pointer", display: "flex", gap: "0.5rem" }}>
-                <input
+                <input data-oh-part="cheats.field"
                     type="checkbox"
                     checked={Boolean(form.allowNpcReactions)}
                     onChange={(e) => setForm({ ...form, allowNpcReactions: e.target.checked })}
@@ -2531,7 +2531,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                 ))}
             </div>
 
-            <button type="button" className="oh-tap-row" disabled={busy} onClick={beginCreate} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
+            <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={beginCreate} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
                 + Add exact event
             </button>
 
@@ -2543,21 +2543,21 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                     </div>
                     <label style={{ display: "block", marginTop: "0.55rem" }}>
                         <span style={labelStyle}>Date</span>
-                        <input type="date" style={{ ...inputStyle, colorScheme: "dark" }} value={createForm.date ?? ""} onChange={(e) => setCreateForm({ ...createForm, date: e.target.value })} />
+                        <input data-oh-part="cheats.field" type="date" style={{ ...inputStyle, colorScheme: "dark" }} value={createForm.date ?? ""} onChange={(e) => setCreateForm({ ...createForm, date: e.target.value })} />
                     </label>
                     <label style={{ display: "block", marginTop: "0.45rem" }}>
                         <span style={labelStyle}>Title</span>
-                        <input style={inputStyle} value={createForm.title ?? ""} onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })} placeholder="Exact event title" />
+                        <input data-oh-part="cheats.field" style={inputStyle} value={createForm.title ?? ""} onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })} placeholder="Exact event title" />
                     </label>
                     <label style={{ display: "block", marginTop: "0.45rem" }}>
                         <span style={labelStyle}>Description</span>
-                        <textarea rows={4} style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }} value={createForm.description ?? ""} onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })} placeholder="What canonically happened?" />
+                        <textarea data-oh-part="cheats.textBox" rows={4} style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }} value={createForm.description ?? ""} onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })} placeholder="What canonically happened?" />
                     </label>
                     {renderQuoteEditor(createForm, setCreateForm)}
                     {renderMetadataEditor(createForm, setCreateForm)}
                     {renderNpcReactionEditor(createForm, setCreateForm)}
                     <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.55rem" }}>
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
@@ -2602,7 +2602,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                         >
                             Add to canonical history
                         </button>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => { setCreating(false); setCreateForm({}); }} style={buttonStyle}>Cancel</button>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={() => { setCreating(false); setCreateForm({}); }} style={buttonStyle}>Cancel</button>
                     </div>
                 </div>
             )}
@@ -2610,15 +2610,15 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
             {/* On a phone the search has the whole row and the sort goes under
                 it: beside a 9rem sort, the field was too short to read. */}
             <div style={{ display: "flex", flexWrap: isMobile ? "wrap" : undefined, gap: "0.4rem", marginTop: "0.55rem" }}>
-                <input
+                <input data-oh-part="cheats.field"
                     style={{ ...inputStyle, flex: 1, minWidth: 0 }}
                     value={search}
                     onChange={(event) => { setSearch(event.target.value); setLimit(80); }}
                     placeholder="Search title, description, date, kind…"
                 />
                 <div style={{ display: "grid", flexShrink: 0, gap: "0.25rem", gridTemplateColumns: "1fr 1fr", width: isMobile ? "100%" : "9rem" }}>
-                    <button type="button" onClick={() => setSort("newest")} style={choiceButton(sort === "newest")}>Newest</button>
-                    <button type="button" onClick={() => setSort("oldest")} style={choiceButton(sort === "oldest")}>Oldest</button>
+                    <button data-oh-part="cheats.button" type="button" onClick={() => setSort("newest")} style={choiceButton(sort === "newest")}>Newest</button>
+                    <button data-oh-part="cheats.button" type="button" onClick={() => setSort("oldest")} style={choiceButton(sort === "oldest")}>Oldest</button>
                 </div>
             </div>
 
@@ -2630,7 +2630,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                     ["player", "Player"],
                     ["manual", "Manual"],
                 ].map(([value, label]) => (
-                    <button key={value} type="button" className="oh-tap-row" onClick={() => { setFilter(value); setLimit(80); }} style={eventFilterButtonStyle(filter === value)}>{label}</button>
+                    <button data-oh-part="cheats.button" key={value} type="button" className="oh-tap-row" onClick={() => { setFilter(value); setLimit(80); }} style={eventFilterButtonStyle(filter === value)}>{label}</button>
                 ))}
                 <span style={{ alignSelf: "center", color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", marginLeft: "auto" }}>
                     {filtered.length} match{filtered.length === 1 ? "" : "es"}
@@ -2668,8 +2668,8 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                     <div style={{ fontSize: "0.78rem", fontWeight: 780, lineHeight: 1.28, marginTop: "0.08rem" }}>{event.title || "(untitled)"}</div>
                                 </div>
                                 <div style={{ display: "flex", flexShrink: 0, gap: "0.3rem" }}>
-                                    <button type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, padding: "0.28rem 0.5rem" }} onClick={() => isEditing ? setEditingKey(null) : beginEdit(event, editorKey)}>{isEditing ? "Close" : "Edit"}</button>
-                                    <button
+                                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, padding: "0.28rem 0.5rem" }} onClick={() => isEditing ? setEditingKey(null) : beginEdit(event, editorKey)}>{isEditing ? "Close" : "Edit"}</button>
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap"
                                         disabled={busy}
@@ -2728,7 +2728,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                             NPCs may react after the grace window. Editing this event before delivery changes what they evaluate. Delivery check in {pendingReactionSeconds}s.
                                         </div>
                                     )}
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         disabled={busy}
@@ -2758,7 +2758,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                         </div>
                                         {failedReactionError && <div style={{ marginTop: "0.15rem" }}>{`Last error: ${failedReactionError}`}</div>}
                                     </div>
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         disabled={busy}
@@ -2806,15 +2806,15 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                 <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", marginTop: "0.55rem", paddingTop: "0.5rem" }}>
                                     <label>
                                         <span style={labelStyle}>Date</span>
-                                        <input type="date" style={{ ...inputStyle, colorScheme: "dark" }} value={editForm.date ?? ""} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })} />
+                                        <input data-oh-part="cheats.field" type="date" style={{ ...inputStyle, colorScheme: "dark" }} value={editForm.date ?? ""} onChange={(e) => setEditForm({ ...editForm, date: e.target.value })} />
                                     </label>
                                     <label style={{ display: "block", marginTop: "0.45rem" }}>
                                         <span style={labelStyle}>Title</span>
-                                        <input style={inputStyle} value={editForm.title ?? ""} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
+                                        <input data-oh-part="cheats.field" style={inputStyle} value={editForm.title ?? ""} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })} />
                                     </label>
                                     <label style={{ display: "block", marginTop: "0.45rem" }}>
                                         <span style={labelStyle}>Description</span>
-                                        <textarea rows={5} style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }} value={editForm.description ?? ""} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
+                                        <textarea data-oh-part="cheats.textBox" rows={5} style={{ ...inputStyle, lineHeight: 1.4, resize: "vertical" }} value={editForm.description ?? ""} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
                                     </label>
                                     {renderQuoteEditor(editForm, setEditForm)}
                                     {renderMetadataEditor(editForm, setEditForm)}
@@ -2833,7 +2833,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                         ID {event.id} · source {source}
                                     </div>
                                     <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.55rem" }}>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy}
@@ -2897,7 +2897,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                                         >
                                             Save canonical edit
                                         </button>
-                                        <button type="button" className="oh-tap-row" disabled={busy} onClick={() => { setEditingKey(null); setEditForm({}); }} style={buttonStyle}>Cancel</button>
+                                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={() => { setEditingKey(null); setEditForm({}); }} style={buttonStyle}>Cancel</button>
                                     </div>
                                 </div>
                             )}
@@ -2906,7 +2906,7 @@ const EventEditorView = ({ meta, header, busy, status, statusFailed, game, runBu
                 })}
 
                 {filtered.length > limit && (
-                    <button type="button" className="oh-tap-row" onClick={() => setLimit((value) => value + 80)} style={{ ...buttonStyle, width: "100%" }}>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={() => setLimit((value) => value + 80)} style={{ ...buttonStyle, width: "100%" }}>
                         Show 80 more · {filtered.length - limit} remaining
                     </button>
                 )}
@@ -3088,7 +3088,7 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                     ) : names.length === 0 ? (
                         <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.7rem" }}>No groups yet.</div>
                     ) : names.map((name) => (
-                        <button
+                        <button data-oh-part="cheats.button"
                             key={name}
                             type="button"
                             className="oh-tap-row"
@@ -3103,7 +3103,7 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                         </button>
                     ))}
                 </div>
-                <button type="button" className="oh-tap-row" disabled={busy || world === null} onClick={startNew} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || world === null} onClick={startNew} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
                     New group
                 </button>
                 </>
@@ -3111,15 +3111,15 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
 
             {editing && (
                 <>
-                <button type="button" className="oh-tap-row" onClick={() => { setSelected(null); setStatus(""); }} style={{ ...buttonStyle, marginTop: "0.55rem" }}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={() => { setSelected(null); setStatus(""); }} style={{ ...buttonStyle, marginTop: "0.55rem" }}>
                     ← All groups
                 </button>
                 <div style={{ ...editorFieldStyle, marginTop: "0.55rem" }}>
                     <div style={editorSectionLabelStyle}>{selected ? "Group" : "New group"}</div>
                     <label style={labelStyle}>Name</label>
-                    <input style={inputStyle} value={form.name} maxLength={GROUP_NAME_MAX} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Cartel del Norte" />
+                    <input data-oh-part="cheats.field" style={inputStyle} value={form.name} maxLength={GROUP_NAME_MAX} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Cartel del Norte" />
                     <label style={labelStyle}>What it is (the AI is told this)</label>
-                    <textarea
+                    <textarea data-oh-part="cheats.textBox"
                         style={{ ...inputStyle, minHeight: "5.5rem", resize: "vertical" }}
                         value={form.description}
                         maxLength={GROUP_DESCRIPTION_MAX}
@@ -3129,7 +3129,7 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                     <label style={labelStyle}>Tint colour</label>
                     <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
                         {GROUP_PALETTE.map((color) => (
-                            <button
+                            <button data-oh-part="cheats.button"
                                 key={color}
                                 type="button"
                                 className="oh-tap"
@@ -3146,7 +3146,7 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                             style={{ background: "none", border: "none", cursor: "pointer", height: "1.7rem", padding: 0, width: "2.2rem" }}
                         />
                     </div>
-                    <button type="button" className="oh-tap-row" disabled={busy || !form.name.trim()} onClick={save} style={{ ...primaryButtonStyle, marginTop: "0.6rem", width: "100%" }}>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || !form.name.trim()} onClick={save} style={{ ...primaryButtonStyle, marginTop: "0.6rem", width: "100%" }}>
                         {selected ? "Save group" : "Create group"}
                     </button>
                 </div>
@@ -3159,11 +3159,11 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                                 ? `${currentArea.length === 1 ? "1 region" : `${currentArea.length} regions`}: ${currentArea.slice(0, 24).map((id) => regionNames.get(id) || id).join(", ")}${currentArea.length > 24 ? ` and ${currentArea.length - 24} more` : ""}`
                                 : "It controls no area yet."}
                         </div>
-                        <button type="button" className="oh-tap-row" disabled={busy} onClick={editArea} style={{ ...primaryButtonStyle, marginTop: "0.5rem", width: "100%" }}>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={editArea} style={{ ...primaryButtonStyle, marginTop: "0.5rem", width: "100%" }}>
                             Edit the area on the map →
                         </button>
                         {currentArea.length > 0 && (
-                            <button type="button" className="oh-tap-row" disabled={busy} onClick={clearArea} style={{ ...buttonStyle, marginTop: "0.4rem", width: "100%" }}>
+                            <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={clearArea} style={{ ...buttonStyle, marginTop: "0.4rem", width: "100%" }}>
                                 Clear the whole area
                             </button>
                         )}
@@ -3171,7 +3171,7 @@ const GroupsView = ({ meta, header, busy, status, statusFailed, game, runBusy, b
                 )}
 
                 {selected && current && (
-                    <button
+                    <button data-oh-part="cheats.button"
                         type="button"
                         className="oh-tap-row"
                         disabled={busy}
@@ -3309,7 +3309,7 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
 
     const loyalty = loyaltyNumber(form.loyalty);
     const rowButton = (row) => (
-        <button
+        <button data-oh-part="cheats.button"
             key={keyOf(row)}
             type="button"
             className="oh-tap-row"
@@ -3340,11 +3340,11 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
                         <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.7rem" }}>No country is anyone's puppet now.</div>
                     ) : rows.live.map(rowButton)}
                 </div>
-                <button type="button" className="oh-tap-row" disabled={busy || world === null} onClick={startNew} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || world === null} onClick={startNew} style={{ ...primaryButtonStyle, marginTop: "0.55rem", width: "100%" }}>
                     New puppet state
                 </button>
                 {rows.ended.length > 0 && (
-                    <details style={{ marginTop: "0.55rem" }}>
+                    <details data-oh-part="cheats.fold" style={{ marginTop: "0.55rem" }}>
                         <summary style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", cursor: "pointer", fontSize: "0.7rem" }}>{`Ended arrangements (${rows.ended.length})`}</summary>
                         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", marginTop: "0.4rem" }}>
                             {rows.ended.map((row, index) => (
@@ -3360,7 +3360,7 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
 
             {editing !== null && (
                 <>
-                <button type="button" className="oh-tap-row" onClick={backToList} style={{ ...buttonStyle, marginTop: "0.55rem" }}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={backToList} style={{ ...buttonStyle, marginTop: "0.55rem" }}>
                     ← All puppet states
                 </button>
                 <div style={{ ...editorFieldStyle, marginTop: "0.55rem" }}>
@@ -3374,20 +3374,20 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
                         </>
                     )}
                     <label style={labelStyle}>Kind</label>
-                    <select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
+                    <select data-oh-part="cheats.choice" value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
                         {PUPPET_KIND_OPTIONS.map((option) => <option key={option.id} value={option.id} style={{ background: "#18181b", color: "var(--oh-ui-text, #fff)" }}>{option.label}</option>)}
                     </select>
                     {editing === "" && (
                         <>
                         <label style={labelStyle}>Known</label>
-                        <select value={form.secrecy} onChange={(event) => setForm({ ...form, secrecy: event.target.value })} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
+                        <select data-oh-part="cheats.choice" value={form.secrecy} onChange={(event) => setForm({ ...form, secrecy: event.target.value })} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
                             {PUPPET_SECRECY_OPTIONS.map((option) => <option key={option.id} value={option.id} style={{ background: "#18181b", color: "var(--oh-ui-text, #fff)" }}>{option.label}</option>)}
                         </select>
                         </>
                     )}
                     <label style={labelStyle}>Loyalty</label>
                     <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
-                        <input type="range" min="0" max="100" value={loyalty} onChange={(event) => setForm({ ...form, loyalty: Number(event.target.value) })} style={{ flex: 1 }} aria-label="Loyalty" />
+                        <input data-oh-part="cheats.field" type="range" min="0" max="100" value={loyalty} onChange={(event) => setForm({ ...form, loyalty: Number(event.target.value) })} style={{ flex: 1 }} aria-label="Loyalty" />
                         <span style={{ fontSize: "0.76rem", textAlign: "right", width: "2rem" }}>{loyalty}</span>
                     </div>
                     {loyalty < PUPPET_COUP_LOYALTY && (
@@ -3400,7 +3400,7 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
                             Covert: only the two of them know, until someone's spies find out.
                         </div>
                     )}
-                    <button type="button" className="oh-tap-row" disabled={busy || (editing === "" && (!form.overlord || !form.puppet))} onClick={save} style={{ ...primaryButtonStyle, marginTop: "0.6rem", width: "100%" }}>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || (editing === "" && (!form.overlord || !form.puppet))} onClick={save} style={{ ...primaryButtonStyle, marginTop: "0.6rem", width: "100%" }}>
                         {editing === "" ? "Make it a puppet state" : "Save"}
                     </button>
                 </div>
@@ -3408,11 +3408,11 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
                 {current && (
                     <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.55rem" }}>
                         {current.secrecy === "covert" && (
-                            <button type="button" className="oh-tap-row" disabled={busy} onClick={reveal} style={{ ...buttonStyle, width: "100%" }}>
+                            <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={reveal} style={{ ...buttonStyle, width: "100%" }}>
                                 Make it public
                             </button>
                         )}
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
@@ -3421,7 +3421,7 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
                         >
                             {armed === "release" ? `Release ${current.puppet} — click again to confirm` : "Release"}
                         </button>
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
@@ -3795,7 +3795,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             const expanded = Boolean(gmExpandedSections[sectionId]);
             const hidden = Math.max(0, count - GM_COLLAPSED_OPERATION_LIMIT);
             return (
-                <button
+                <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => setGmExpandedSections((current) => ({ ...current, [sectionId]: !expanded }))}
@@ -3879,7 +3879,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     {modeOptions.map((option) => {
                         const active = gmMode === option.id;
                         return (
-                            <button
+                            <button data-oh-part="cheats.button"
                                 key={option.id}
                                 type="button"
                                 disabled={busy}
@@ -3905,7 +3905,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 </div>
 
                 <label style={labelStyle}>GM request</label>
-                <textarea
+                <textarea data-oh-part="cheats.textBox"
                     value={text}
                     onChange={(event) => { setText(event.target.value); setGmPreview(null); setGmEditOpen(false); setGmEditText(""); setGmApplyResult(null); setGmExpandedSections({}); }}
                     placeholder={gmMode === "auto"
@@ -3918,7 +3918,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     rows={5}
                     style={{ ...inputStyle, resize: "vertical" }}
                 />
-                <button
+                <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap-row"
                     disabled={busy || !text.trim()}
@@ -3975,7 +3975,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         {!gmApplied && (
                             <div style={{ marginTop: "0.65rem" }}>
                                 <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem", justifyContent: "space-between" }}>
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         disabled={busy}
@@ -3993,7 +3993,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 {gmEditOpen && (
                                     <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.035))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", borderRadius: 8, marginTop: "0.5rem", padding: "0.55rem" }}>
                                         <label style={labelStyle} htmlFor="gm-preview-revision">What should change?</label>
-                                        <textarea
+                                        <textarea data-oh-part="cheats.textBox"
                                             id="gm-preview-revision"
                                             aria-label="GM preview revision instructions"
                                             value={gmEditText}
@@ -4005,7 +4005,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", lineHeight: 1.35, marginTop: "0.35rem" }}>
                                             Unmentioned operations stay in the preview. Nothing is applied until you approve the full revised transaction.
                                         </div>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy || !gmEditText.trim()}
@@ -4403,7 +4403,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             )}
                         </div>
 
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy || gmApplied}
@@ -4525,11 +4525,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.45rem" }}>
                 {confirmingReset ? (
                     <>
-                    <button type="button" className="oh-tap-row" disabled={busy} style={{ ...primaryButtonStyle, padding: "0.3rem 0.6rem" }} onClick={() => runBusy(resetCompression)}>Confirm reset</button>
-                    <button type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, padding: "0.3rem 0.6rem" }} onClick={() => setEditingId(null)}>Keep</button>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} style={{ ...primaryButtonStyle, padding: "0.3rem 0.6rem" }} onClick={() => runBusy(resetCompression)}>Confirm reset</button>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, padding: "0.3rem 0.6rem" }} onClick={() => setEditingId(null)}>Keep</button>
                     </>
                 ) : (
-                    <button
+                    <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap-row"
                     disabled={busy || (!doc && passes.length === 0)}
@@ -4546,7 +4546,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             {data !== null && (
                 <>
                 <div style={editorSectionLabelStyle}>The document{doc || draft ? ` · ${draftWords} words${dirty ? " · unsaved changes" : ""}` : ""}</div>
-                <textarea
+                <textarea data-oh-part="cheats.textBox"
                 value={draft}
                 onChange={(event) => setFields({ document: event.target.value })}
                 rows={16}
@@ -4554,7 +4554,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 style={{ ...inputStyle, fontFamily: "inherit", lineHeight: 1.45, resize: "vertical", width: "100%" }}
                 />
                 <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.4rem" }}>
-                <button
+                <button data-oh-part="cheats.button"
                 type="button"
                 className="oh-tap-row"
                 disabled={busy || !dirty}
@@ -4563,12 +4563,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 >
                 Save document
                 </button>
-                <button type="button" className="oh-tap-row" disabled={busy || !dirty} style={{ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1, padding: "0.3rem 0.6rem" }} onClick={() => setFields({ document: savedText })}>Revert</button>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || !dirty} style={{ ...buttonStyle, opacity: busy || !dirty ? 0.55 : 1, padding: "0.3rem 0.6rem" }} onClick={() => setFields({ document: savedText })}>Revert</button>
                 </div>
                 </>
             )}
             {canon.length > 0 && (
-                <details style={{ marginTop: "0.6rem" }}>
+                <details data-oh-part="cheats.fold" style={{ marginTop: "0.6rem" }}>
                 <summary style={{ cursor: "pointer", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.74rem", ...(touch ? TOUCH_SUMMARY : null) }}>{canon.length} standing fact{canon.length === 1 ? "" : "s"} the AI is always shown</summary>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", marginTop: "0.4rem", maxHeight: "14rem", overflowY: "auto" }}>
                 {canon.map((fact, index) => (
@@ -4580,7 +4580,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 </details>
             )}
             {passes.length > 0 && (
-                <details style={{ marginTop: "0.6rem" }}>
+                <details data-oh-part="cheats.fold" style={{ marginTop: "0.6rem" }}>
                 <summary style={{ cursor: "pointer", color: "var(--oh-ui-muted, rgba(255,255,255,0.6))", fontSize: "0.74rem", ...(touch ? TOUCH_SUMMARY : null) }}>{passes.length} pass{passes.length === 1 ? "" : "es"} so far — what each one folded</summary>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.4rem", maxHeight: "18rem", overflowY: "auto" }}>
                 {passes.map((entry, index) => {
@@ -4641,7 +4641,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     </div>
                     {confirming ? (
                         <div style={{ display: "flex", flexShrink: 0, gap: "0.3rem" }}>
-                        <button
+                        <button data-oh-part="cheats.button"
                         type="button"
                         className="oh-tap-row"
                         disabled={busy}
@@ -4663,10 +4663,10 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         >
                         Confirm
                         </button>
-                        <button type="button" className="oh-tap-row" style={{ ...buttonStyle, padding: "0.25rem 0.55rem" }} onClick={() => setEditingId(null)}>Cancel</button>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" style={{ ...buttonStyle, padding: "0.25rem 0.55rem" }} onClick={() => setEditingId(null)}>Cancel</button>
                         </div>
                     ) : (
-                        <button type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, flexShrink: 0, padding: "0.25rem 0.55rem" }} onClick={() => setEditingId(snap.id)}>Roll back</button>
+                        <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} style={{ ...buttonStyle, flexShrink: 0, padding: "0.25rem 0.55rem" }} onClick={() => setEditingId(snap.id)}>Roll back</button>
                     )}
                     </div>
                     </div>
@@ -4689,7 +4689,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             </div>
             <label style={labelStyle}>New country</label>
             <PolitySelect polities={polities} value={target} onChange={setTarget} />
-            <button
+            <button data-oh-part="cheats.button"
             type="button"
             className="oh-tap-row"
             disabled={busy || !target}
@@ -4748,7 +4748,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     {DIFFICULTY_LEVELS.map((level) => {
                         const active = current === level.id;
                         return (
-                            <button
+                            <button data-oh-part="cheats.button"
                                 key={level.id}
                                 type="button"
                                 disabled={busy}
@@ -4858,7 +4858,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             <div>
             <label style={labelStyle}>Annex into</label>
             <PolitySelect polities={polities} value={target} onChange={setTarget} placeholder="Pick the new owner…" />
-            <button
+            <button data-oh-part="cheats.button"
             type="button"
             className="oh-tap-row"
             disabled={!target}
@@ -4975,10 +4975,10 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             {header(meta.title, meta.subtitle)}
             <div style={{ overflowY: "auto" }}>
             <label style={labelStyle}>Name</label>
-            <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} placeholder="Atlantis" />
+            <input data-oh-part="cheats.field" style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} placeholder="Atlantis" />
             <label style={labelStyle}>Color (hex)</label>
             <div style={{ alignItems: "center", display: "flex", gap: "0.45rem" }}>
-            <input style={{ ...inputStyle, width: "8rem" }} value={fields.color ?? ""} onChange={(event) => setFields({ ...fields, color: event.target.value })} placeholder="#a1a1aa" />
+            <input data-oh-part="cheats.field" style={{ ...inputStyle, width: "8rem" }} value={fields.color ?? ""} onChange={(event) => setFields({ ...fields, color: event.target.value })} placeholder="#a1a1aa" />
             <ColorPicker
             className="oh-tap"
             value={hexToRgb(fields.color) ? (fields.color.startsWith("#") ? fields.color : `#${fields.color}`) : "#a1a1aa"}
@@ -4986,7 +4986,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             style={{ background: "none", border: "none", cursor: "pointer", height: "2.1rem", padding: 0, width: "2.6rem" }}
             />
             </div>
-            <button type="button" className="oh-tap-row" disabled={busy} onClick={createCountry} style={{ ...primaryButtonStyle, marginTop: "0.7rem", width: "100%" }}>
+            <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy} onClick={createCountry} style={{ ...primaryButtonStyle, marginTop: "0.7rem", width: "100%" }}>
             Create country
             </button>
             {statusLine}
@@ -5148,7 +5148,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     <strong style={{ color: "#f4f4f5" }}>Canonical now · evolvable later.</strong> Region edits change the present territorial state only. Future wars, treaties and simulated events remain free to move it again.
                 </div>
 
-                <button
+                <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap-row"
                     disabled={busy}
@@ -5194,7 +5194,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             Changes who physically administers the region. This uses the same canonical control semantics as occupation/liberation: legal sovereignty stays put and displaced parties may remain claimants.
                         </div>
                         <PolitySelect polities={polities} value={fields.controllerTarget ?? controller} onChange={(value) => setFields({ ...fields, controllerTarget: value })} placeholder="Unclaimed / no controller" />
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy || !fields.controllerTarget || fields.controllerTarget === controller}
@@ -5213,7 +5213,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             Apply controller change
                         </button>
                         {isOccupied && (
-                            <button
+                            <button data-oh-part="cheats.button"
                                 type="button"
                                 className="oh-tap-row"
                                 disabled={busy || !sovereign}
@@ -5251,7 +5251,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             Formal title only. A legal transfer also moves administration when the old sovereign still controls the ground; a genuine third-party occupier is preserved.
                         </div>
                         <PolitySelect polities={polities} value={fields.sovereignTarget ?? sovereign} onChange={(value) => setFields({ ...fields, sovereignTarget: value })} placeholder="Pick legal sovereign…" />
-                        <button
+                        <button data-oh-part="cheats.button"
                             type="button"
                             className="oh-tap-row"
                             disabled={busy || !fields.sovereignTarget || fields.sovereignTarget === sovereign}
@@ -5281,7 +5281,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                 {claimants.map((claimant) => (
                                     <div key={claimant} style={{ alignItems: "center", background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.08))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.1))", borderRadius: 8, display: "flex", gap: "0.5rem", justifyContent: "space-between", padding: "0.38rem 0.5rem" }}>
                                         <span style={{ color: "#f4f4f5", fontSize: "0.73rem", fontWeight: 700, minWidth: 0, overflowWrap: "anywhere" }}>{nameOf(claimant)}</span>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy}
@@ -5309,7 +5309,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <PolitySelect polities={polities} value={fields.claimantTarget ?? ""} onChange={(value) => setFields({ ...fields, claimantTarget: value })} placeholder="Add a claimant…" />
                             </div>
-                            <button
+                            <button data-oh-part="cheats.button"
                                 type="button"
                                 className="oh-tap-row"
                                 disabled={busy || !fields.claimantTarget || fields.claimantTarget === owner || claimants.includes(fields.claimantTarget)}
@@ -5328,7 +5328,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         </div>
 
                         {claimants.length > 0 && (
-                            <button
+                            <button data-oh-part="cheats.button"
                                 type="button"
                                 className="oh-tap-row"
                                 disabled={busy}
@@ -5360,7 +5360,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     <span aria-hidden="true" style={{ background: fields.groupRegistry?.[fields.group]?.color, borderRadius: 3, flexShrink: 0, height: "0.75rem", width: "0.75rem" }} />
                                     <span style={{ color: "#f4f4f5", fontSize: "0.73rem", fontWeight: 700, overflowWrap: "anywhere" }}>{fields.group}</span>
                                 </span>
-                                <button
+                                <button data-oh-part="cheats.button"
                                     type="button"
                                     className="oh-tap-row"
                                     disabled={busy}
@@ -5377,7 +5377,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         )}
                         {Object.keys(fields.groupRegistry ?? {}).length > 0 && (
                             <div style={{ display: "flex", gap: "0.4rem", marginTop: "0.5rem" }}>
-                                <select
+                                <select data-oh-part="cheats.choice"
                                     style={{ ...inputStyle, flex: 1, minWidth: 0 }}
                                     value={fields.groupTarget ?? ""}
                                     onChange={(event) => setFields({ ...fields, groupTarget: event.target.value })}
@@ -5387,7 +5387,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         <option key={name} value={name}>{name}</option>
                                     ))}
                                 </select>
-                                <button
+                                <button data-oh-part="cheats.button"
                                     type="button"
                                     className="oh-tap-row"
                                     disabled={busy || !fields.groupTarget || fields.groupTarget === fields.group}
@@ -5403,11 +5403,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     </div>
                     )}
 
-                    <details style={{ ...editorFieldStyle, marginTop: "0.55rem", padding: "0.5rem 0.6rem" }}>
+                    <details data-oh-part="cheats.fold" style={{ ...editorFieldStyle, marginTop: "0.55rem", padding: "0.5rem 0.6rem" }}>
                         <summary style={{ cursor: "pointer", fontSize: "0.69rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>Advanced · region identity</summary>
                         <div style={{ marginTop: "0.5rem" }}>
                             <label style={labelStyle}>Region name</label>
-                            <input
+                            <input data-oh-part="cheats.field"
                                 style={inputStyle}
                                 value={fields.name ?? ""}
                                 disabled={!fields.canRename}
@@ -5419,7 +5419,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     : "Stock-map region names come from immutable map tiles, so this name is read-only here."}
                             </div>
                             {fields.canRename && (
-                                <button
+                                <button data-oh-part="cheats.button"
                                     type="button"
                                     className="oh-tap-row"
                                     disabled={busy || !String(fields.name ?? "").trim()}
@@ -5617,7 +5617,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     <strong style={{ color: "#f4f4f5" }}>Two native layers, one editor.</strong> Runtime features live in the canonical world and coexist with cities. Scenario cities are the authored historical city set used when this scenario has custom cities enabled.
                 </div>
 
-                <button
+                <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap-row"
                     onClick={() => navigateTool?.("add-feature")}
@@ -5627,15 +5627,15 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 </button>
 
                 <div style={{ display: "grid", gap: "0.4rem", gridTemplateColumns: "1fr 1fr", marginBottom: "0.5rem" }}>
-                    <button type="button" className="oh-tap-row" onClick={() => setFeatureTab("runtime")} style={choiceButton(activeTab === "runtime")}>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={() => setFeatureTab("runtime")} style={choiceButton(activeTab === "runtime")}>
                         World features · {markers.length}
                     </button>
-                    <button type="button" className="oh-tap-row" onClick={() => setFeatureTab("cities")} style={choiceButton(activeTab === "cities")}>
+                    <button data-oh-part="cheats.button" type="button" className="oh-tap-row" onClick={() => setFeatureTab("cities")} style={choiceButton(activeTab === "cities")}>
                         Scenario cities · {cities.length}
                     </button>
                 </div>
 
-                <input
+                <input data-oh-part="cheats.field"
                     style={inputStyle}
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
@@ -5668,7 +5668,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     </div>
                                 </div>
                                 <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         onClick={() => {
@@ -5697,7 +5697,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     >
                                         {isEditing ? "Close" : "Edit"}
                                     </button>
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         disabled={busy}
@@ -5720,25 +5720,25 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             {isEditing && (
                                 <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
                                     <label style={{ ...labelStyle, marginTop: 0 }}>Name</label>
-                                    <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
+                                    <input data-oh-part="cheats.field" style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
 
                                     <label style={labelStyle}>Feature type</label>
                                     {/* Two across on a phone, where a third of the card could
                                         not hold "Research facility" or "Industrial plant". */}
                                     <div style={{ display: "grid", gap: "0.28rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))" }}>
                                     {MAP_FEATURE_KINDS.map((kind) => (
-                                        <button key={kind.id} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, kind: kind.id })} style={choiceButton(fields.kind === kind.id)}>
+                                        <button data-oh-part="cheats.button" key={kind.id} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, kind: kind.id })} style={choiceButton(fields.kind === kind.id)}>
                                             {kind.icon} {kind.label}
                                         </button>
                                     ))}
                                     </div>
                                     {fields.kind === "other" && (
-                                        <input style={{ ...inputStyle, marginTop: "0.38rem" }} value={fields.customKind ?? ""} onChange={(event) => setFields({ ...fields, customKind: event.target.value })} placeholder="Custom type, e.g. observatory" />
+                                        <input data-oh-part="cheats.field" style={{ ...inputStyle, marginTop: "0.38rem" }} value={fields.customKind ?? ""} onChange={(event) => setFields({ ...fields, customKind: event.target.value })} placeholder="Custom type, e.g. observatory" />
                                     )}
                                     {fields.kind === "other" && (
                                         <>
                                         <label style={labelStyle}>Drawn as</label>
-                                        <select value={fields.family || "landmark"} onChange={(event) => setFields({ ...fields, family: event.target.value })} style={inputStyle}>
+                                        <select data-oh-part="cheats.choice" value={fields.family || "landmark"} onChange={(event) => setFields({ ...fields, family: event.target.value })} style={inputStyle}>
                                             {GM_MAP_FEATURE_FAMILIES.map((family) => (
                                                 <option key={family.id} value={family.id}>{family.icon} {family.label}</option>
                                             ))}
@@ -5750,7 +5750,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     <PolitySelect polities={polities} value={fields.ownerCode ?? ""} onChange={(value) => setFields({ ...fields, ownerCode: value })} placeholder="Neutral / no associated country" />
 
                                     <label style={labelStyle}>Lifecycle status</label>
-                                    <select
+                                    <select data-oh-part="cheats.choice"
                                         value={fields.status || "active"}
                                         onChange={(event) => setFields({ ...fields, status: event.target.value })}
                                         style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}
@@ -5763,13 +5763,13 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     </select>
 
                                     <label style={labelStyle}>Note (optional)</label>
-                                    <textarea style={{ ...inputStyle, minHeight: "4.2rem", resize: "vertical" }} value={fields.note ?? ""} onChange={(event) => setFields({ ...fields, note: event.target.value })} />
+                                    <textarea data-oh-part="cheats.textBox" style={{ ...inputStyle, minHeight: "4.2rem", resize: "vertical" }} value={fields.note ?? ""} onChange={(event) => setFields({ ...fields, note: event.target.value })} />
 
                                     <label style={labelStyle}>Founded / established date (optional)</label>
-                                    <input style={inputStyle} value={fields.foundedAt ?? ""} onChange={(event) => setFields({ ...fields, foundedAt: event.target.value })} placeholder={game?.gameDate || "YYYY-MM-DD"} />
+                                    <input data-oh-part="cheats.field" style={inputStyle} value={fields.foundedAt ?? ""} onChange={(event) => setFields({ ...fields, foundedAt: event.target.value })} placeholder={game?.gameDate || "YYYY-MM-DD"} />
 
                                     <div style={{ display: "grid", gap: "0.38rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.55rem" }}>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy}
@@ -5792,7 +5792,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         >
                                             Place on map →
                                         </button>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy}
@@ -5808,11 +5808,11 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         </button>
                                     </div>
 
-                                    <details style={{ marginTop: "0.45rem" }}>
+                                    <details data-oh-part="cheats.fold" style={{ marginTop: "0.45rem" }}>
                                         <summary style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", cursor: "pointer", fontSize: "0.64rem", ...(touch ? TOUCH_SUMMARY : null) }}>Manual coordinates · advanced</summary>
                                         <div style={{ display: "grid", gap: "0.38rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.38rem" }}>
-                                            <input style={inputStyle} value={fields.lng ?? ""} onChange={(event) => setFields({ ...fields, lng: event.target.value })} placeholder="Longitude" />
-                                            <input style={inputStyle} value={fields.lat ?? ""} onChange={(event) => setFields({ ...fields, lat: event.target.value })} placeholder="Latitude" />
+                                            <input data-oh-part="cheats.field" style={inputStyle} value={fields.lng ?? ""} onChange={(event) => setFields({ ...fields, lng: event.target.value })} placeholder="Longitude" />
+                                            <input data-oh-part="cheats.field" style={inputStyle} value={fields.lat ?? ""} onChange={(event) => setFields({ ...fields, lat: event.target.value })} placeholder="Latitude" />
                                         </div>
                                     </details>
                                 </div>
@@ -5852,7 +5852,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     </div>
                                 </div>
                                 <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         onClick={() => {
@@ -5873,7 +5873,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                     >
                                         {isEditing ? "Close" : "Edit"}
                                     </button>
-                                    <button
+                                    <button data-oh-part="cheats.button"
                                         type="button"
                                         className="oh-tap-row"
                                         disabled={busy}
@@ -5897,26 +5897,26 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                             {isEditing && (
                                 <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", marginTop: "0.5rem", paddingTop: "0.5rem" }}>
                                     <label style={{ ...labelStyle, marginTop: 0 }}>Name</label>
-                                    <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
+                                    <input data-oh-part="cheats.field" style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} />
 
                                     <label style={labelStyle}>Prominence</label>
                                     <div style={{ display: "grid", gap: "0.3rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))" }}>
                                     {CITY_PROMINENCE.map((entry) => (
-                                        <button key={entry.tier} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, tier: String(entry.tier) })} style={choiceButton(Number(fields.tier) === entry.tier)}>
+                                        <button data-oh-part="cheats.button" key={entry.tier} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, tier: String(entry.tier) })} style={choiceButton(Number(fields.tier) === entry.tier)}>
                                             {entry.label}
                                         </button>
                                     ))}
                                     </div>
 
                                     <label style={labelStyle}>Population</label>
-                                    <input type="number" min="0" step="1000" style={inputStyle} value={fields.population ?? ""} onChange={(event) => setFields({ ...fields, population: event.target.value })} />
+                                    <input data-oh-part="cheats.field" type="number" min="0" step="1000" style={inputStyle} value={fields.population ?? ""} onChange={(event) => setFields({ ...fields, population: event.target.value })} />
 
                                     <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
                                         Tier controls historical-map visibility: Town → City → Major city → Capital. Capital uses the renderer's canonical <code>primary</code> flag.
                                     </div>
 
                                     <div style={{ display: "grid", gap: "0.38rem", gridTemplateColumns: "1fr 1fr", marginTop: "0.55rem" }}>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy}
@@ -5940,7 +5940,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                                         >
                                             Place on map →
                                         </button>
-                                        <button
+                                        <button data-oh-part="cheats.button"
                                             type="button"
                                             className="oh-tap-row"
                                             disabled={busy}
@@ -6065,7 +6065,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
             <>
             {header(meta.title, "Create a persistent city or world feature without replacing unrelated map data")}
             <div style={{ overflowY: "auto", paddingRight: "0.08rem" }}>
-                <button
+                <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap"
                     onClick={() => navigateTool?.("edit-feature")}
@@ -6080,18 +6080,18 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 <label style={{ ...labelStyle, marginTop: 0 }}>Feature type</label>
                 <div style={{ display: "grid", gap: "0.3rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(3, minmax(0, 1fr))" }}>
                 {kindChoices.map((kind) => (
-                    <button key={kind.id} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, addType: kind.id })} style={choiceStyle(type === kind.id)}>
+                    <button data-oh-part="cheats.button" key={kind.id} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, addType: kind.id })} style={choiceStyle(type === kind.id)}>
                         {kind.icon} {kind.label}
                     </button>
                 ))}
                 </div>
                 {type === "other" && (
-                    <input style={{ ...inputStyle, marginTop: "0.38rem" }} value={fields.customKind ?? ""} onChange={(event) => setFields({ ...fields, customKind: event.target.value })} placeholder="Custom type, e.g. observatory" />
+                    <input data-oh-part="cheats.field" style={{ ...inputStyle, marginTop: "0.38rem" }} value={fields.customKind ?? ""} onChange={(event) => setFields({ ...fields, customKind: event.target.value })} placeholder="Custom type, e.g. observatory" />
                 )}
                 {type === "other" && (
                     <>
                     <label style={labelStyle}>Drawn as</label>
-                    <select value={fields.family || "landmark"} onChange={(event) => setFields({ ...fields, family: event.target.value })} style={inputStyle}>
+                    <select data-oh-part="cheats.choice" value={fields.family || "landmark"} onChange={(event) => setFields({ ...fields, family: event.target.value })} style={inputStyle}>
                         {GM_MAP_FEATURE_FAMILIES.map((entry) => (
                             <option key={entry.id} value={entry.id}>{entry.icon} {entry.label}</option>
                         ))}
@@ -6100,20 +6100,20 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 )}
 
                 <label style={labelStyle}>Name</label>
-                <input style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} placeholder={isCity ? "Alexandria" : "German Military Mission HQ"} />
+                <input data-oh-part="cheats.field" style={inputStyle} value={fields.name ?? ""} onChange={(event) => setFields({ ...fields, name: event.target.value })} placeholder={isCity ? "Alexandria" : "German Military Mission HQ"} />
 
                 {isCity && currentUsesCustomCities ? (
                     <>
                     <label style={labelStyle}>Prominence</label>
                     <div style={{ display: "grid", gap: "0.3rem", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))" }}>
                     {CITY_PROMINENCE.map((entry) => (
-                        <button key={entry.tier} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, tier: String(entry.tier) })} style={choiceStyle(Number(fields.tier || 2) === entry.tier)}>
+                        <button data-oh-part="cheats.button" key={entry.tier} type="button" className="oh-tap-row" onClick={() => setFields({ ...fields, tier: String(entry.tier) })} style={choiceStyle(Number(fields.tier || 2) === entry.tier)}>
                             {entry.label}
                         </button>
                     ))}
                     </div>
                     <label style={labelStyle}>Population (optional)</label>
-                    <input type="number" min="0" step="1000" style={inputStyle} value={fields.population ?? ""} onChange={(event) => setFields({ ...fields, population: event.target.value })} />
+                    <input data-oh-part="cheats.field" type="number" min="0" step="1000" style={inputStyle} value={fields.population ?? ""} onChange={(event) => setFields({ ...fields, population: event.target.value })} />
                     <div style={{ color: "#bfdbfe", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.4rem" }}>
                         This scenario already uses historical custom cities, so the new city will join that same authored layer with proper population and prominence metadata.
                     </div>
@@ -6128,7 +6128,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     <label style={labelStyle}>Associated country (optional)</label>
                     <PolitySelect polities={polities} value={fields.ownerCode ?? ""} onChange={(value) => setFields({ ...fields, ownerCode: value })} placeholder="Neutral / no associated country" />
                     <label style={labelStyle}>Lifecycle status</label>
-                    <select
+                    <select data-oh-part="cheats.choice"
                         value={fields.status || "active"}
                         onChange={(event) => setFields({ ...fields, status: event.target.value })}
                         style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}
@@ -6143,13 +6143,13 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         Planned and under-construction features remain canonical map objects before they become operational; damaged, abandoned, and destroyed features also remain visible historical objects.
                     </div>
                     <label style={labelStyle}>Note (optional)</label>
-                    <textarea style={{ ...inputStyle, minHeight: "4.2rem", resize: "vertical" }} value={fields.note ?? ""} onChange={(event) => setFields({ ...fields, note: event.target.value })} placeholder="Purpose, status, or short description…" />
+                    <textarea data-oh-part="cheats.textBox" style={{ ...inputStyle, minHeight: "4.2rem", resize: "vertical" }} value={fields.note ?? ""} onChange={(event) => setFields({ ...fields, note: event.target.value })} placeholder="Purpose, status, or short description…" />
                     <label style={labelStyle}>Founded / established date (optional)</label>
-                    <input style={inputStyle} value={fields.foundedAt ?? game?.gameDate ?? ""} onChange={(event) => setFields({ ...fields, foundedAt: event.target.value })} placeholder="YYYY-MM-DD" />
+                    <input data-oh-part="cheats.field" style={inputStyle} value={fields.foundedAt ?? game?.gameDate ?? ""} onChange={(event) => setFields({ ...fields, foundedAt: event.target.value })} placeholder="YYYY-MM-DD" />
                     </>
                 )}
 
-                <button type="button" className="oh-tap-row" disabled={busy || !String(fields.name ?? "").trim()} onClick={beginPlacement} style={{ ...primaryButtonStyle, marginTop: "0.72rem", width: "100%" }}>
+                <button data-oh-part="cheats.button" type="button" className="oh-tap-row" disabled={busy || !String(fields.name ?? "").trim()} onClick={beginPlacement} style={{ ...primaryButtonStyle, marginTop: "0.72rem", width: "100%" }}>
                     Place on map →
                 </button>
                 <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.62rem", lineHeight: 1.45, marginTop: "0.38rem" }}>
@@ -6182,7 +6182,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     </div>
                 </div>
 
-                <button
+                <button data-oh-part="cheats.button"
                     type="button"
                     className="oh-tap-row"
                     disabled={busy || markerCount === 0}
@@ -6199,7 +6199,7 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                 </button>
 
                 {data.customCities && (
-                    <button
+                    <button data-oh-part="cheats.button"
                         type="button"
                         className="oh-tap-row"
                         disabled={busy || cityCount === 0}
@@ -6216,12 +6216,12 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                     </button>
                 )}
 
-                <details style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: 9, marginTop: "0.55rem", padding: "0.5rem 0.58rem" }}>
+                <details data-oh-part="cheats.fold" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: 9, marginTop: "0.55rem", padding: "0.5rem 0.58rem" }}>
                     <summary style={{ cursor: "pointer", fontSize: "0.68rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>Advanced · city-layer source</summary>
                     <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.45rem" }}>
                         Turning off scenario cities restores the stock PMTiles city database. On historical scenarios this may reintroduce modern/anachronistic cities, so this is intentionally not the default cleanup action.
                     </div>
-                    <button
+                    <button data-oh-part="cheats.button"
                         type="button"
                         className="oh-tap-row"
                         disabled={busy || !data.customCities}
