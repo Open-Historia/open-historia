@@ -22,6 +22,7 @@ use crate::globe::{Measure, home_lng};
 use crate::num::{floor, max, max3, min, min3, round, sqrt};
 use crate::project::{X_TURN, km_per_unit_on, to_lat, to_lng, to_x, to_y};
 use crate::fast::{HashMap, HashSet};
+use std::cell::Cell;
 
 // ---- a band as the flat world has it ---------------------------------------------------------------------------------
 
@@ -304,6 +305,10 @@ pub struct Ground {
     /// Of each node, how many painters' edges hold it (0, or past the end, where none does): on_edge asks a painter's
     /// edges only of the nodes some edge holds.
     edged: Vec<u16>,
+    /// What close_specks has found of whether a node lies under an edge of its painter's today (its round · 2, and 1
+    /// where it does): nothing it does changes the tree's shape or the edges, so a node's answer holds for its round.
+    edge_kept: Vec<Cell<u32>>,
+    edge_round: u32,
     /// The leaves painted today, each with its painter: [leaf, hold, ...].
     pub today_laid: Vec<i32>,
     pub clock: u32,
@@ -357,6 +362,8 @@ impl Ground {
             pending: Ordered::default(),
             edges: HashMap::default(),
             edged: Vec::new(),
+            edge_kept: Vec::new(),
+            edge_round: 0,
             today_laid: Vec::new(),
             clock: 0,
             trial,
@@ -402,6 +409,8 @@ impl Ground {
             pending: Ordered::default(),
             edges: HashMap::default(),
             edged: Vec::new(),
+            edge_kept: Vec::new(),
+            edge_round: 0,
             today_laid: Vec::new(),
             clock: 0,
             trial,
@@ -636,6 +645,8 @@ impl Ground {
         }
     }
 
+    /// Whether a node or one above it lay under an edge of a painter's band today (what on_edge_kept keeps; the tests').
+    #[cfg(test)]
     fn on_edge(&self, code: u16, n: i32) -> bool {
         let Some(edge) = self.edges.get(&code) else { return false };
         let mut k = n;
@@ -646,6 +657,48 @@ impl Ground {
             k = self.tree.up[k as usize];
         }
         false
+    }
+
+    /// A new round of on_edge_kept: what it kept before is forgotten.
+    fn edge_round_begin(&mut self) {
+        if self.edge_kept.len() < self.tree.size {
+            self.edge_kept.resize(self.tree.size, Cell::new(0));
+        }
+        self.edge_round += 1;
+        if self.edge_round >= 1 << 31 {
+            for kept in &self.edge_kept {
+                kept.set(0);
+            }
+            self.edge_round = 1;
+        }
+    }
+
+    /// on_edge, its answers kept for the round (edge_round_begin) for each node its walk to the root went past: a node
+    /// past which one under an edge was found is under it too; one past which none was found, short of a node whose
+    /// answer was kept, has that node's answer.
+    fn on_edge_kept(&self, code: u16, n: i32) -> bool {
+        let Some(edge) = self.edges.get(&code) else { return false };
+        let round = self.edge_round << 1;
+        let mut k = n;
+        let mut found = false;
+        while k >= 0 {
+            let kept = self.edge_kept[k as usize].get();
+            if kept & !1 == round {
+                found = kept & 1 == 1;
+                break;
+            }
+            if self.edged.get(k as usize).is_some_and(|count| *count > 0) && edge.contains(&k) {
+                found = true;
+                break;
+            }
+            k = self.tree.up[k as usize];
+        }
+        let mut j = n;
+        while j != k {
+            self.edge_kept[j as usize].set(round | found as u32);
+            j = self.tree.up[j as usize];
+        }
+        found
     }
 
     /// The small ground shut in round a leaf's ground of a region (ground.js speckFrom): it runs on over a region's
@@ -723,7 +776,8 @@ impl Ground {
         let mut tried: HashSet<i32> = HashSet::default();
         let mut regions: Vec<u16> = Vec::new();
         let code = want.code;
-        let on_edge = |ground: &Ground, n: i32| ground.on_edge(code, n);
+        self.edge_round_begin();
+        let on_edge = |ground: &Ground, n: i32| ground.on_edge_kept(code, n);
         for index in 0..self.painted.len() {
             let n = self.painted[index];
             if self.tree.kid[n as usize] >= 0 {
@@ -731,7 +785,7 @@ impl Ground {
             }
             for side in 0..3 {
                 let first = self.tree.nb[n as usize * 3 + side];
-                if first < 0 || tried.contains(&first) || !self.on_edge(code, first) {
+                if first < 0 || tried.contains(&first) || !self.on_edge_kept(code, first) {
                     continue;
                 }
                 self.regions_of(world, first, &mut regions);
@@ -2217,9 +2271,12 @@ mod tests {
         // (Read back mid-day, the day's edges are asked as they were: every node, of every painter.)
         let again = Ground::read(&mut world, &ground.write()).unwrap();
         assert!(!ground.edges.is_empty());
+        let mut again = again;
         for code in 0..ground.names.len() as u16 {
-            for n in 0..ground.tree.size as i32 {
-                assert_eq!(again.on_edge(code, n), ground.on_edge(code, n));
+            // (And kept for a round, asked in either order, the same.)
+            again.edge_round_begin();
+            for n in (0..ground.tree.size as i32).rev().chain(0..ground.tree.size as i32) {
+                assert_eq!(again.on_edge_kept(code, n), ground.on_edge(code, n));
             }
         }
         let read = Ground::read(&mut world, &ground.write()).unwrap();
