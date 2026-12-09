@@ -263,7 +263,9 @@ const workerOf = () => {
 // worker that kept failing): on the page's own map, its tree made here, a region at a time with the page let go
 // between them.
 const workHere = async (record, atlas) => {
-  const [{ drawRegion }, module] = await Promise.all([import("./forcesGroundTree.js"), import("polygon-clipping")]);
+  const [{ drawRegion }, module, { readyForcesCore }] = await Promise.all([import("./forcesGroundTree.js"), import("polygon-clipping"), import("../../runtime/forces/core/forcesCoreReady.js")]);
+  // (The leaves are found in the engine's core, WebAssembly: loaded once.)
+  await readyForcesCore();
   const clip = module.default ?? module;
   for (const entry of record.jobs) {
     if (inFlight !== record) return;

@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildAtlas } from "../../src/runtime/forces/atlas.js";
 import { createGround } from "../../src/runtime/forces/ground.js";
 import { createForcesRun } from "../../src/runtime/forces/run.js";
-import { atlasOfWorld, createOwners, eachOp, packWorld, readRecording, replayReference, treeHash, writeClaim, writeRecording, OP_TICK } from "../../src/runtime/forces/core/recording.js";
+import { atlasOfWorld, createOwners, eachOp, packWorld, readRecording, replayReference, writeClaim, writeRecording, OP_TICK } from "../../src/runtime/forces/core/recording.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name, fallback = null) => {
@@ -140,7 +140,7 @@ const draft = readRecording(writeRecording({ world, base, takes, ops: Float64Arr
 const replayed = atlasOfWorld(draft.world, buildAtlas);
 const hashes = [];
 const from = performance.now();
-replayReference(draft, replayed, createGround, { evening: (made) => hashes.push(...treeHash(made.tree())) });
+replayReference(draft, replayed, createGround, { evening: (made) => hashes.push(...made.core().tree.hash()) });
 const replayMs = performance.now() - from;
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 fs.writeFileSync(out, writeRecording({ world, base, takes, ops: Float64Array.from(ops), points: Float64Array.from(points), hashes: Float64Array.from(hashes) }));

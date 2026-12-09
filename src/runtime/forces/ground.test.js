@@ -521,8 +521,9 @@ test("a region handed over whole in the records since its ground was painted is 
 // "A room's leaves that a region border runs through are given only their own region's ground; the old holder keeps a
 // sliver of the other region inside the closed room" (review, 2026-12-08).
 test("a room closed round a border falls whole: of its leaves a border runs through, the ground across the border falls too", async () => {
-  const { MIXED, cornersOf, forEachLeafOf, regionsIn } = await import("./tree/bintree.js");
   const { toLat, toLng } = await import("./tree/project.js");
+  const { worldOf: coreWorldOf } = await import("./core/worlds.js");
+  const { forcesCore } = await import("./core/forcesCoreReady.js");
   const kit = worldOf({ layout: ["BB"], legend, step: 1 });
   const holders = holdersOf(kit.atlas, kit.input());
   const [west, east] = [kit.region(0, 0), kit.region(0, 1)];
@@ -530,14 +531,15 @@ test("a room closed round a border falls whole: of its leaves a border runs thro
     const ground = createGround(kit.atlas, holders, { daily: true });
     // (Both regions cut as the war reaches them.)
     ground.claim("Aland", kit.place(0, 0), kit.place(0, 0), 0.001, [west, east]);
-    const t = ground.tree();
+    const { tree } = ground.core();
+    const flag = tree.field("flag").slice();
+    const depth = tree.field("depth").slice();
     // A leaf the border between them runs through, with a place of it in each region.
     let leaf = -1;
     let places = null;
-    const v = new Float64Array(6);
-    forEachLeafOf(t, ground.map, west, (n) => {
-      if (leaf >= 0 || !(t.flag[n] & MIXED) || !regionsIn(t, ground.map, n).includes(east)) return;
-      cornersOf(t, n, v);
+    for (const n of tree.leavesIn(...coreWorldOf(kit.atlas).regionBox(west))) {
+      if (leaf >= 0 || !(flag[n] & 1) || !tree.regionsIn(n).includes(east)) continue;
+      const v = forcesCore().cornersOfCode(tree.codeOf(n), depth[n]);
       const found = {};
       for (let i = 1; i < 20; i += 1) {
         for (let j = 1; i + j < 20; j += 1) {
@@ -549,9 +551,9 @@ test("a room closed round a border falls whole: of its leaves a border runs thro
         leaf = n;
         places = found;
       }
-    }, true);
+    }
     assert.ok(leaf >= 0, "(a leaf the border runs through)");
-    const own = t.reg[leaf];
+    const own = ground.leafRegion(leaf);
     const fell = ground.fillRoom("Aland", [leaf], may(own), (name) => name === "Borduria");
     return { ground, fell, own: places[own], across: places[own === west ? east : west] };
   };

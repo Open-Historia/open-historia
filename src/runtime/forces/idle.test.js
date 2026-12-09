@@ -10,7 +10,8 @@ import { fightDay } from "./combat.js";
 import { copyOf, createCommander, forgetTryouts } from "./planner.js";
 import { createStaff } from "./staff.js";
 import { war, worldOf } from "./testKit.js";
-import { FRONT_DEPTH } from "./tree/bintree.js";
+// How deep fronts are painted (crates/forces-core bintree.rs FRONT_DEPTH).
+const FRONT_DEPTH = 26;
 import { readCells } from "./tree/painted.js";
 
 const legend = { A: "Aland", B: "Borduria" };

@@ -1665,3 +1665,62 @@ pub fn code_at(x: f64, y: f64) -> f64 {
     }
     root as f64 * TOP + pos
 }
+
+// ---- what a world's kept ground is read with, with no tree -------------------------------------------------------------
+
+impl World {
+    /// A triangle named by its code's ground of one region, in the finest triangles (bintree.js partOfCode): what a
+    /// world's kept ground holds of a region.
+    pub fn part_of_code(&mut self, code: f64, depth: u8, region: u16) -> i64 {
+        let v = corners_of_code(code, depth);
+        let reg = self.region_of_corners(&v);
+        if !self.mix_of(&v, None, None) || depth < BORDER_DEPTH {
+            return if reg == region && region != SEA { cells(depth) } else { 0 };
+        }
+        let parts = self.measure_parts(&v, depth, reg, None);
+        parts.iter().find(|entry| entry.0 == region).map(|entry| entry.1).unwrap_or(0)
+    }
+
+    /// A region's whole area on the flat world in the finest triangles, from its outline, not rounded (bintree.js
+    /// regionCellsOf).
+    pub fn region_cells_of(&self, region: usize) -> f64 {
+        let mut area = 0.0;
+        let (first, last) = self.places.shapes_of[region];
+        for shape in &self.places.shapes[first as usize..last as usize] {
+            for (ring_at, ring) in shape.rings.iter().enumerate() {
+                let (xs, ys) = (&ring.xs, &ring.ys);
+                let mut twice = 0.0;
+                let mut before = xs.len() - 1;
+                for at in 0..xs.len() {
+                    twice += to_x(xs[before]) * to_y(ys[at]) - to_x(xs[at]) * to_y(ys[before]);
+                    before = at;
+                }
+                let half = twice / 2.0;
+                area += (if ring_at == 0 { 1.0 } else { -1.0 }) * (if half < 0.0 { -half } else { half });
+            }
+        }
+        max(0.0, area) / CELL_UNITS2
+    }
+}
+
+impl Tree {
+    /// Every leaf of a region, and every leaf another region's that reaches into it, in the tree's order (bintree.js
+    /// forEachLeafOf with `also`).
+    pub fn leaves_of(&mut self, world: &mut World, region: u16, out: &mut Vec<i32>) {
+        let [west, south, east, north] = world.region_box(region as usize);
+        let mut leaves = Vec::new();
+        self.leaves_in(west, south, east, north, &mut leaves);
+        out.clear();
+        let mut regions = Vec::new();
+        for n in leaves {
+            if self.reg[n as usize] == region {
+                out.push(n);
+            } else if self.flag[n as usize] & MIXED != 0 && !(self.uncut(n) && self.cut[region as usize]) {
+                self.regions_in(world, n, &mut regions);
+                if regions.contains(&region) {
+                    out.push(n);
+                }
+            }
+        }
+    }
+}

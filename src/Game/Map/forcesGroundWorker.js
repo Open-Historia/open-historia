@@ -10,6 +10,7 @@
 // deadline, and a worker that misses one is let go and another made.
 
 import { buildAtlas } from "../../runtime/forces/atlas.js";
+import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { drawRegion } from "./forcesGroundTree.js";
 
 let clipper = null;
@@ -39,6 +40,8 @@ self.onmessage = async ({ data }) => {
     const atlas = atlases.get(map);
     if (!atlas) throw new Error("the map was not sent");
     const clip = await loadClipper();
+    // (The leaves are found in the engine's core, WebAssembly: loaded once.)
+    await readyForcesCore();
     // (Ready, and at work on it.)
     self.postMessage({ requestId, started: true });
     for (const entry of Array.isArray(jobs) ? jobs : []) {

@@ -328,6 +328,20 @@ const coreOf = (x) => {
         return { took: raw[0] === 1, speck };
       },
       namesCount: () => x.fc_names_count(session),
+      // Every leaf that holds ground of a region, on a ground nobody paints (the map's drawing tree): the region cut,
+      // its painted leaves (`cells` [code, depth, ...]) made where it is coarser. [code, depth, ...] in the tree's order.
+      regionLeaves: (region, cells) => {
+        const at = roomFor(cells.length * 8);
+        f64(at, cells.length).set(cells);
+        const count = x.fc_region_leaves(session, region, at, cells.length / 2);
+        return f64(x.fc_numbers(session), count * 2).slice();
+      },
+      // A world's old ground (world.oldGround) laid into the tree; `rank` each owner's place in the names' order.
+      convert: (old, rank) => {
+        const at = roomFor(rank.length * 4);
+        u32(at, rank.length).set(rank);
+        x.fc_convert(session, old.handle, at, rank.length);
+      },
       // A region's kept leaves read into the tree: `cells` [code, depth, hold, ...].
       readRow: (region, cells) => {
         const at = roomFor(cells.length * 8);
@@ -409,6 +423,14 @@ const coreOf = (x) => {
       const out = f64(at, 2);
       return [out[0], out[1]];
     },
+    // Of many codes ([code, depth, ...]), their triangles: [ax, ay, lx, ly, rx, ry, ...].
+    cornersOfCodeBatch: (cells) => {
+      const count = Math.floor(cells.length / 2);
+      const at = roomFor(count * 64);
+      f64(at, count * 2).set(cells.length === count * 2 ? cells : cells.slice(0, count * 2));
+      x.fc_corners_of_code_batch(at, count, at + count * 16);
+      return f64(at + count * 16, count * 6).slice();
+    },
     cornersOfCode: (code, depth) => {
       const at = roomFor(48);
       x.fc_corners_of_code(code, depth, at);
@@ -453,7 +475,7 @@ const coreOf = (x) => {
           const total = x.fc_regions_near_batch(handle, at, count);
           return { regions: i32(x.fc_world_out(handle), total).slice(), offsets: i32(x.fc_world_offsets(handle), count + 1).slice() };
         },
-        // The map's borders as the tree reads them (bintree.js mapOf edges).
+        // The map's borders as the tree reads them (bintree.rs mapOf edges).
         edges: () => {
           const count = x.fc_map_edge_count(handle);
           return {
@@ -479,6 +501,33 @@ const coreOf = (x) => {
           u8(at, bytes.length).set(bytes);
           const made = x.fc_ground_read(handle, at, bytes.length, treeOnly ? 1 : 0);
           return made ? groundOf(made, world) : null;
+        },
+        // A triangle named by its code's ground of a region, and a region's whole area, in the finest triangles.
+        partOfCode: (code, depth, region) => x.fc_part_of_code(handle, code, depth, region),
+        regionCellsOf: (region) => x.fc_region_cells_of(handle, region),
+        // A region's box on the flat world, in units: [west, south, east, north].
+        regionBox: (region) => {
+          const at = roomFor(32);
+          x.fc_region_box(handle, region, at);
+          return Array.from(f64(at, 4));
+        },
+        // A world's ground from before the tree, read from its numbers (oldGround.js packOldGround): { holderAt(lng,
+        // lat, region, base), regions(), free() }, owners as numbers.
+        oldGround: (numbers) => {
+          const at = x.fc_alloc(numbers.length * 8);
+          f64(at, numbers.length).set(numbers);
+          const old = x.fc_old_new(handle, at, numbers.length);
+          x.fc_free(at, numbers.length * 8);
+          return {
+            handle: old,
+            holderAt: (lng, lat, region, base) => x.fc_old_holder_at(old, lng, lat, region, base),
+            holderOfPlace: (region, place, base) => x.fc_old_holder_of_place(old, region, place, base),
+            regions: () => {
+              const count = x.fc_old_regions(old);
+              return Array.from(i32(x.fc_old_out(old), count));
+            },
+            free: () => x.fc_old_free(old),
+          };
         },
         // Whether a band may cover any of a region: their boxes meet.
         reaches: (region, from, to, breadth) => x.fc_reaches(handle, region, from[0], from[1], to[0], to[1], breadth) === 1,

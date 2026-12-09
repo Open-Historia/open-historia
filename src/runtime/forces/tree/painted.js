@@ -1,10 +1,10 @@
 /*! Open Historia — forces: the ground tree's painted leaves as a world keeps them, read without a tree © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // A region's painted ground is a list of triangles of the ground tree, each
-// named by its code and depth (bintree.js codeOf: a leaf of depth d covers the
+// named by its code and depth (bintree.rs codeOf: a leaf of depth d covers the
 // codes [code, code + CELLS[d]) of the finest triangles), in the tree's order,
 // each with who holds it. Where no triangle lies, the region's holder in the
 // records holds it. Since the triangles of a list never overlap and lie in the
-// order of their codes, who holds a place is found by its own code (bintree.js
+// order of their codes, who holds a place is found by its own code (bintree.rs
 // codeAt) and a halving search, with no tree at all: the map, the reports and
 // the readers of a world ask so (savedGround).
 //
@@ -14,7 +14,7 @@
 //                       written seven bits a byte and the bytes as letters (a URL's Base64); `h` [name, count, ...]: who
 //                       holds them, run by run (an index into `names`); `s` the same of the triangles of another
 //                       region's leaves the region's border runs through, holding the region's ground in them
-//                       (bintree.js side). (`c` may also be told as the numbers themselves, [gap, depth, ...].)
+//                       (bintree.rs side). (`c` may also be told as the numbers themselves, [gap, depth, ...].)
 //   the run's days      world.forces.days: the ground of each region the last run changed, as it stood on the morning
 //                       of its first day kept (`from`, with the region's holder in the records then, `b`), and each day
 //                       after what that day changed (`d`, a day each: the triangles whose holder changed, a holder's
@@ -23,7 +23,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { CELLS, codeAt, cornersOfCode } from "./bintree.js";
+import { forcesCore } from "../core/forcesCoreReady.js";
 import { toLat, toLng, toX, toY } from "./project.js";
 import { homeLng } from "../globe.js";
 import { nameKey } from "../parties.js";
@@ -31,6 +31,11 @@ import { nameKey } from "../parties.js";
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+// How many of the finest triangles a leaf of each depth is (a leaf of the ground tree, crates/forces-core bintree.rs: the
+// finest at depth 30), and the hold of no region (the sea).
+export const CELLS = new Float64Array(32);
+for (let depth = 30, count = 1; depth >= 0; depth -= 1, count *= 2) CELLS[depth] = count;
+export const SEA = 0xffff;
 const TOP = CELLS[0];
 
 // ---- what of it is in force ----------------------------------------------------------------------------------------
@@ -258,8 +263,8 @@ const depthOf = (from, to) => {
   return depth;
 };
 
-// The code of the place at a longitude and latitude (bintree.js codeAt).
-export const codeOfPlace = (lng, lat) => codeAt(toX(homeLng(Number(lng))), toY(Number(lat)));
+// The code of the place at a longitude and latitude (the engine's core: bintree.rs code_at).
+export const codeOfPlace = (lng, lat) => forcesCore().codeAt(toX(homeLng(Number(lng))), toY(Number(lat)));
 
 // What a world keeps of a run's days (ground.js writeDays), read: { first, from: Map regionId -> { base, cells }, each:
 // [Map regionId -> { base, cells: [[code, depth, name], ...], fill: Uint8Array }] } (`base` null where the region's
@@ -312,8 +317,10 @@ export const groundOfDay = (read, day) => {
 export const outlineOfCells = (cells) => {
   const key = (x, y) => `${x},${y}`;
   const edges = new Map();
+  // (Each leaf's triangle, from its code: the engine's core, all at once.)
+  const all = forcesCore().cornersOfCodeBatch(cells);
   for (let at = 0; at + 1 < cells.length; at += 2) {
-    const c = cornersOfCodeCached(cells[at], cells[at + 1]);
+    const c = all.subarray(at * 3, at * 3 + 6);
     const turn = (c[2] - c[0]) * (c[5] - c[1]) - (c[3] - c[1]) * (c[4] - c[0]);
     const corners = turn >= 0 ? c : [c[0], c[1], c[4], c[5], c[2], c[3]];
     for (let side = 0; side < 3; side += 1) {
@@ -367,15 +374,4 @@ export const outlineOfCells = (cells) => {
     if (home) home.push(hole.ring);
   }
   return polygons;
-};
-const cornersKept = new Map();
-const cornersOfCodeCached = (code, depth) => {
-  const key = `${code}/${depth}`;
-  let known = cornersKept.get(key);
-  if (!known) {
-    known = cornersOfCode(code, depth);
-    if (cornersKept.size > 200000) cornersKept.clear();
-    cornersKept.set(key, known);
-  }
-  return known;
 };

@@ -21,6 +21,7 @@ import { installMotionAttributes } from "./runtime/motion.js";
 // Registers the Logging file's settings snapshot (every setting's current value).
 import "./runtime/settingsLog.js";
 import App from "./App.jsx";
+import { readyForcesCore } from "./runtime/forces/core/forcesCoreReady.js";
 import { installRemoteRuntime } from "./multiplayer/client/remoteRuntime.js";
 import { startAccounts } from "./Game/GameUI/account/startAccounts.js";
 import { settleFormerAgentEntries } from "./Game/AI/harnessConnection.js";
@@ -45,6 +46,22 @@ const registerServiceWorker = () => {
             window.addEventListener("load", register, { once: true });
         }
     }
+};
+
+// The forces engine's core (WebAssembly, runtime/forces/core/forcesCoreReady.js): the war is fought in it and the
+// map and the reports read a world's ground with it, on this page too. Loaded before the first render (a fraction of a
+// second: it ships with the page), or let go after BOOT_CORE_MS so that a page that cannot load it still opens; what
+// asks of it then says it is not loaded, as any engine failure does.
+const BOOT_CORE_MS = 5000;
+const withForcesCore = (then) => {
+    let done = false;
+    const go = () => {
+        if (done) return;
+        done = true;
+        then();
+    };
+    readyForcesCore().catch((error) => console.error("The forces engine's core could not be loaded:", error)).finally(go);
+    setTimeout(go, BOOT_CORE_MS);
 };
 
 const mount = () => {
@@ -136,9 +153,9 @@ if (import.meta.env.VITE_OH_WEB) {
         .catch((error) => console.error("Web backend failed to install:", error))
         .finally(() => {
             installRemoteRuntime();
-            mount();
+            withForcesCore(mount);
         });
 } else {
     installRemoteRuntime();
-    mount();
+    withForcesCore(mount);
 }

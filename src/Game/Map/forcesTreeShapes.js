@@ -25,7 +25,7 @@
 //
 // Pure, and runs in bare node; polygon-clipping is handed in (the worker loads it).
 
-import { cornersOfCode } from "../../runtime/forces/tree/bintree.js";
+import { forcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { X_MOST, toLat, toLng, toX } from "../../runtime/forces/tree/project.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 
@@ -120,8 +120,15 @@ const insideRings = (polygons, lng, lat) => {
 const trianglesOf = (cells, per, anchor) => {
   const count = Math.floor(cells.length / per);
   const corners = new Array(count);
+  // (Each leaf's triangle from its code, all at once: the engine's core.)
+  const pairs = new Float64Array(count * 2);
   for (let at = 0; at < count; at += 1) {
-    const v = cornersOfCode(Number(cells[at * per]), Number(cells[at * per + 1]));
+    pairs[at * 2] = Number(cells[at * per]);
+    pairs[at * 2 + 1] = Number(cells[at * per + 1]);
+  }
+  const all = forcesCore().cornersOfCodeBatch(pairs);
+  for (let at = 0; at < count; at += 1) {
+    const v = Array.from(all.subarray(at * 6, at * 6 + 6));
     if (anchor !== null) {
       const middle = (v[0] + v[2] + v[4]) / 3;
       const shift = middle - anchor > X_MOST / 2 ? -X_MOST : anchor - middle > X_MOST / 2 ? X_MOST : 0;
@@ -357,7 +364,7 @@ export const treeRegionShapes = (clip, job) => {
 // each hole within the ring round it. `anchor`: an x of the flat world, the turn of the world they are laid in.
 export const smoothOutline = (cells, anchor = null) => {
   const triangles = trianglesOf(list(cells), 2, anchor ?? (cells.length >= 2 ? (() => {
-    const v = cornersOfCode(Number(cells[0]), Number(cells[1]));
+    const v = forcesCore().cornersOfCode(Number(cells[0]), Number(cells[1]));
     return (v[0] + v[2] + v[4]) / 3;
   })() : null));
   const { parts } = ringsOf(triangles, () => "in");

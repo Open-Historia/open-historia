@@ -14,9 +14,8 @@ import { buildAtlas } from "../atlas.js";
 import { createGround } from "../ground.js";
 import { arcTan2, bearingOf, cosine, homeLng, kmBetween, measureOf, offsetBy, planeY, seededDraw, sine } from "../globe.js";
 import { toLat, toLng, toX, toY } from "../tree/project.js";
-import { codeAt, codeOf, cornersOfCode, flood, forEachLeafIn, locate, nodeHolding, regionsIn } from "../tree/bintree.js";
 import { loadForcesCoreFromFile, FORCES_CORE_FILE } from "./forcesCoreNode.js";
-import { atlasOfWorld, eachOp, packWorld, readRecording, replayReference, treeDifference, treeHash, writeClaim, writeRecording, OP_TICK } from "./recording.js";
+import { atlasOfWorld, eachOp, packWorld, readRecording, replayReference, writeClaim, writeRecording, OP_TICK } from "./recording.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const core = await loadForcesCoreFromFile();
@@ -82,7 +81,7 @@ test("the globe's sums are the JavaScript's to the last bit, one at a time and m
   for (const [y, x] of [[0, 0], [-0, 0], [0, -0], [-0, -0], [1, 0], [-1, 0], [0, -1], [1e-300, -1], [Infinity, 1], [1, Infinity]]) same(arcTan2(y, x), core.arcTan2(y, x), `arcTan2(${y}, ${x})`);
 });
 
-test("the tree's flat world and its codes are the JavaScript's to the last bit", { skip }, () => {
+test("the tree's flat world is the JavaScript's to the last bit, and a place's code the same asked one at a time or many at once", { skip }, () => {
   const places = placesOf(20000, "flat");
   const lngLat = new Float64Array((places.length / 4) * 2);
   for (let at = 0; at < places.length / 4; at += 1) {
@@ -99,12 +98,12 @@ test("the tree's flat world and its codes are the JavaScript's to the last bit",
     same(y, core.toY(lat), `toY(${lat})`);
     same(toLng(x), core.toLng(x), `toLng(${x})`);
     same(toLat(y), core.toLat(y), `toLat(${y})`);
-    same(codeAt(x, y), codes[at], `codeAt of ${lng}, ${lat}`);
+    same(core.codeAt(x, y), codes[at], `codeAt of ${lng}, ${lat}`);
     if (at % 13 === 0) {
       const depth = at % 31;
-      const ours = cornersOfCode(codes[at], depth);
-      const theirs = core.cornersOfCode(codes[at], depth);
-      for (let corner = 0; corner < 6; corner += 1) same(ours[corner], theirs[corner], `cornersOfCode(${codes[at]}, ${depth})[${corner}]`);
+      const one = core.cornersOfCode(codes[at], depth);
+      const many = core.cornersOfCodeBatch([codes[at], depth]);
+      for (let corner = 0; corner < 6; corner += 1) same(one[corner], many[corner], `cornersOfCode(${codes[at]}, ${depth})[${corner}]`);
     }
   }
 });
@@ -184,8 +183,9 @@ test("a made-up run paints the same ground through the ground's door (ground.js,
     if (op.tick) {
       ground.tick();
       theirs.tick();
-      const differs = treeDifference(ground.tree(), theirs.tree);
-      if (differs) assert.fail(`after evening ${evenings}: ${differs}`);
+      const [a, b] = ground.core().tree.hash();
+      const [ca, cb] = theirs.tree.hash();
+      if (a !== ca || b !== cb) assert.fail(`after evening ${evenings}: the trees part`);
       evenings += 1;
       return;
     }
@@ -195,15 +195,14 @@ test("a made-up run paints the same ground through the ground's door (ground.js,
     claims += 1;
     // (Claim for claim the first, then every so many: a tree's whole is read for its two numbers.)
     if (claims > 60 && claims % 20 !== 0) return;
-    const [a, b] = treeHash(ground.tree());
+    const [a, b] = ground.core().tree.hash();
     const [ca, cb] = theirs.tree.hash();
-    if (a !== ca || b !== cb) assert.fail(`after claim ${claims - 1}: ${treeDifference(ground.tree(), theirs.tree)}`);
+    if (a !== ca || b !== cb) assert.fail(`after claim ${claims - 1}: the trees part`);
   });
   assert.ok(painted > 1000, `the run painted ground (${painted} leaves)`);
   assert.ok(theirs.tree.size() > 5000, `the tree grew (${theirs.tree.size()} nodes)`);
 
   // What is asked of the ground and the map at the places the run went by.
-  const t = ground.tree();
   const { points } = recording;
   const holders = theirs.holderAtBatch(points);
   const leaves = theirs.leafAtBatch(points);
@@ -222,34 +221,17 @@ test("a made-up run paints the same ground through the ground's door (ground.js,
     const ours = replayed.regionsNear(lng, lat, near[at * 3 + 2]);
     const found = Array.from(nearBatch.regions.subarray(nearBatch.offsets[at], nearBatch.offsets[at + 1]));
     assert.deepEqual(found, ours, `regionsNear(${lng}, ${lat}, ${near[at * 3 + 2]})`);
-    const x = toX(homeLng(lng));
-    const y = toY(lat);
-    same(locate(t, x, y), theirs.tree.locate(x, y), `locate(${x}, ${y})`);
-    const span = 2000 + (at % 7) * 30000;
-    same(nodeHolding(t, x - span, y - span, x + span, y + span), theirs.tree.nodeHolding(x - span, y - span, x + span, y + span), `nodeHolding round ${x}, ${y}`);
-    const n = leaves[at];
-    if (n < 0) continue;
-    same(codeOf(t, n), theirs.tree.codeOf(n), `codeOf(${n})`);
-    assert.deepEqual(theirs.tree.regionsIn(n), [...regionsIn(t, ground.map, n)], `regionsIn(${n})`);
-    if (at % 25 === 0) {
-      const region = t.reg[n];
-      const hold = t.hold[n];
-      assert.deepEqual(Array.from(theirs.tree.flood([n], region, hold)), flood(t, [n], (k) => t.reg[k] === region && t.hold[k] === hold), `flood from ${n}`);
-      const box = [];
-      forEachLeafIn(t, x - 300000, y - 300000, x + 300000, y + 300000, (k) => box.push(k));
-      assert.deepEqual(Array.from(theirs.tree.leavesIn(x - 300000, y - 300000, x + 300000, y + 300000)), box, `leaves in a box round ${x}, ${y}`);
-    }
   }
   // (A trial's ground, painted coarser and joined never, and one run through in a single call, come out the same.)
   const trial = replayReference(recording, replayed, createGround, { trial: true });
   const trialCore = world.ground(recording.base, { trial: true });
   for (const may of recording.takes) trialCore.takes(may);
   trialCore.runOps(recording.ops);
-  same(treeDifference(trial.tree(), trialCore.tree), "", "a trial's tree");
+  same(trial.core().tree.hash().join(), trialCore.tree.hash().join(), "a trial's tree");
   const once = world.ground(recording.base);
   for (const may of recording.takes) once.takes(may);
   same(once.runOps(recording.ops), claims, "claims run in one call");
-  same(treeDifference(t, once.tree), "", "the tree of a run made in one call");
+  same(ground.core().tree.hash().join(), once.tree.hash().join(), "the tree of a run made in one call");
   theirs.free();
   trialCore.free();
   once.free();

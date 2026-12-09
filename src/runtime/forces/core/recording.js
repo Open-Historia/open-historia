@@ -160,63 +160,9 @@ export const eachOp = (ops, visit) => {
   }
 };
 
-// The two numbers of a JavaScript tree (bintree.js), the same the core makes of its own (bintree.rs hash): whole
-// numbers of 32 bits taken in one order, summed two ways.
-export const treeHash = (t) => {
-  let a = 2166136261;
-  let b = 0x9e3779b9;
-  const word = (value) => {
-    a = Math.imul(a ^ value, 16777619);
-    b = Math.imul(b ^ value, 0x9e3779b1);
-    b ^= b >>> 15;
-  };
-  const wide = (value) => {
-    word(((value % 4294967296) + 4294967296) % 4294967296 | 0);
-    word(Math.floor(value / 4294967296) | 0);
-  };
-  word(t.size);
-  const { kid, up, nb, ax, ay, dir, depth, reg, hold, flag } = t;
-  for (let n = 0; n < t.size; n += 1) {
-    word(kid[n]);
-    word(up[n]);
-    word(nb[n * 3]);
-    word(nb[n * 3 + 1]);
-    word(nb[n * 3 + 2]);
-    word(ax[n]);
-    word(ay[n]);
-    word((dir[n] << 8) | depth[n]);
-    word((reg[n] << 16) | hold[n]);
-    word(flag[n]);
-  }
-  // (Each read once: a tree in the engine's core hands them over whole, core/coreTree.js.)
-  const { free, regionCells, side } = t;
-  word(free.length);
-  for (const c of free) word(c);
-  for (let region = 0; region < regionCells.length; region += 1) {
-    if (regionCells[region] === 0) continue;
-    word(region);
-    wide(regionCells[region]);
-  }
-  for (const region of [...t.held.keys()].sort((one, other) => one - other)) {
-    for (const [code, cells] of t.held.get(region)) {
-      word(region);
-      word(code);
-      wide(cells);
-    }
-  }
-  for (const n of [...side.keys()].sort((one, other) => one - other)) {
-    for (const [region, code] of side.get(n)) {
-      word(n);
-      word(region);
-      word(code);
-    }
-  }
-  for (const region of [...t.cut].sort((one, other) => one - other)) word(region);
-  return [a >>> 0, b >>> 0];
-};
-
-// A recording's run made again through the JavaScript: the reference. `createGround` ground.js's, on `atlas`
-// (atlasOfWorld, or the atlas the recording was made of). `evening(ground, day)` is told of each evening, after it.
+// A recording's run made again through the ground's door (`createGround`, ground.js's: the engine's core since stage
+// 2; recordings made before it hold the JavaScript's hashes), on `atlas` (atlasOfWorld, or the atlas the recording was
+// made of). `evening(ground, day)` is told of each evening, after it.
 // Returns the ground.
 const ownerName = (id) => (id ? `o${id}` : "");
 export const replayReference = (recording, atlas, createGround, { evening = null, trial = false } = {}) => {
@@ -252,32 +198,4 @@ export const replayCore = (recording, world, { evening = null, trial = false } =
     ground.claim(op.owner, op.from, op.to, op.breadth, op.regions, op.takes);
   });
   return ground;
-};
-
-// Where a JavaScript tree and the core's differ, in words, or "" where they are the same array for array.
-export const treeDifference = (t, tree) => {
-  if (t.size !== tree.size()) return `size ${t.size} and ${tree.size()}`;
-  for (const [name, per] of [["kid", 1], ["up", 1], ["nb", 3], ["ax", 1], ["ay", 1], ["dir", 1], ["depth", 1], ["reg", 1], ["hold", 1], ["flag", 1]]) {
-    const theirs = tree.field(name);
-    const ours = t[name];
-    for (let at = 0; at < t.size * per; at += 1) if (ours[at] !== theirs[at]) return `${name}[${at}] ${ours[at]} and ${theirs[at]}`;
-  }
-  const free = tree.free();
-  const { free: ourFree, regionCells, side } = t;
-  if (free.length !== ourFree.length) return `free ${ourFree.length} and ${free.length}`;
-  for (let at = 0; at < free.length; at += 1) if (free[at] !== ourFree[at]) return `free[${at}] ${ourFree[at]} and ${free[at]}`;
-  for (let region = 0; region < regionCells.length; region += 1) {
-    if (regionCells[region] !== tree.regionCells(region)) return `regionCells[${region}] ${regionCells[region]} and ${tree.regionCells(region)}`;
-    const ours = JSON.stringify([...(t.held.get(region) ?? [])]);
-    const theirs = JSON.stringify(tree.held(region));
-    if (ours !== theirs) return `held[${region}] ${ours} and ${theirs}`;
-  }
-  const ours = [];
-  for (const n of [...side.keys()].sort((one, other) => one - other)) for (const [region, code] of side.get(n)) ours.push([n, region, code]);
-  const theirs = tree.sides();
-  if (JSON.stringify(ours) !== JSON.stringify(theirs)) return `sides ${JSON.stringify(ours).slice(0, 200)} and ${JSON.stringify(theirs).slice(0, 200)}`;
-  const [a, b] = treeHash(t);
-  const [ca, cb] = tree.hash();
-  if (a !== ca || b !== cb) return `hash ${a},${b} and ${ca},${cb}`;
-  return "";
 };

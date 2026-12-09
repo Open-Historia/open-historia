@@ -675,6 +675,108 @@ pub unsafe extern "C" fn fc_read_row(session: *mut Session, region: u32, cells: 
     session.ground.read_row(world, region as u16, &codes, &depths, &holds);
 }
 
+/// Of many codes ([code, depth, ...]), their triangles: `out` [ax, ay, lx, ly, rx, ry] each.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_corners_of_code_batch(cells: *const f64, count: usize, out: *mut f64) {
+    let (cells, out) = unsafe { (list(cells, count * 2), list_mut(out, count * 6)) };
+    for at in 0..count {
+        out[at * 6..at * 6 + 6].copy_from_slice(&corners_of_code(cells[at * 2], cells[at * 2 + 1] as u8));
+    }
+}
+
+/// A triangle named by its code's ground of a region, in the finest triangles (bintree.rs part_of_code).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_part_of_code(world: *mut WorldHandle, code: f64, depth: u32, region: u32) -> f64 {
+    unsafe { &mut *world }.world.part_of_code(code, depth as u8, region as u16) as f64
+}
+
+/// A region's box on the flat world, in units (bintree.rs region_box): `out` [west, south, east, north].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_region_box(world: *mut WorldHandle, region: u32, out: *mut f64) {
+    let made = unsafe { &mut *world }.world.region_box(region as usize);
+    unsafe { list_mut(out, 4) }.copy_from_slice(&made);
+}
+
+/// A region's whole area on the flat world in the finest triangles (bintree.rs region_cells_of).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_region_cells_of(world: *mut WorldHandle, region: u32) -> f64 {
+    unsafe { &*world }.world.region_cells_of(region as usize)
+}
+
+/// Every leaf that holds ground of a region, drawn on a ground nobody paints (the map's: Game/Map/forcesGroundTree.js):
+/// the region cut as the map's borders ask, its painted leaves ([code, depth, ...]) made where it is coarser. fc_numbers
+/// is [code, depth, ...] of its leaves and those of others reaching into it, in the tree's order. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_region_leaves(session: *mut Session, region: u32, cells: *const f64, count: usize) -> usize {
+    let (session, world) = parts!(session);
+    let cells = unsafe { list(cells, count * 2) };
+    let tree = &mut session.ground.tree;
+    tree.cut_region(world, region as i32);
+    for at in 0..count {
+        tree.ensure(world, cells[at * 2], cells[at * 2 + 1] as u8, false);
+    }
+    let mut leaves = Vec::new();
+    tree.leaves_of(world, region as u16, &mut leaves);
+    session.numbers.clear();
+    for n in leaves {
+        session.numbers.push(tree.code_of(n));
+        session.numbers.push(tree.depth[n as usize] as f64);
+    }
+    session.numbers.len() / 2
+}
+
+pub struct OldHandle {
+    old: crate::old::OldGround,
+    out: Vec<i32>,
+}
+
+/// A world's ground from before the tree, read (old.rs OldGround::read): its numbers as the door makes them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_old_new(world: *mut WorldHandle, numbers: *const f64, length: usize) -> *mut OldHandle {
+    let world = &unsafe { &*world }.world;
+    Box::into_raw(Box::new(OldHandle { old: crate::old::OldGround::read(world, unsafe { list(numbers, length) }), out: Vec::new() }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_old_free(old: *mut OldHandle) {
+    if !old.is_null() {
+        drop(unsafe { Box::from_raw(old) });
+    }
+}
+
+/// Who holds a place of a region by the old records: an owner (`base` where none says).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_old_holder_at(old: *mut OldHandle, lng: f64, lat: f64, region: u32, base: u32) -> u32 {
+    unsafe { &mut *old }.old.holder_at(lng, lat, region as u16, base)
+}
+
+/// Who held one of a region's own places by the old records: an owner (`base` where none says).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_old_holder_of_place(old: *mut OldHandle, region: u32, place: u32, base: u32) -> u32 {
+    unsafe { &mut *old }.old.holder_of_place(region as u16, place as usize, base)
+}
+
+/// The regions with old records, in the map's order: fc_old_out. Returns how many.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_old_regions(old: *mut OldHandle) -> usize {
+    let handle = unsafe { &mut *old };
+    handle.out = handle.old.regions.iter().map(|each| each.region as i32).collect();
+    handle.out.len()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_old_out(old: *mut OldHandle) -> *const i32 {
+    unsafe { &*old }.out.as_ptr()
+}
+
+/// A world's old ground laid into the tree (old.rs convert): `rank` each owner's place in the order of the names as
+/// compared.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_convert(session: *mut Session, old: *mut OldHandle, rank: *const u32, count: usize) {
+    let (session, world) = parts!(session);
+    session.ground.convert(world, &mut unsafe { &mut *old }.old, unsafe { list(rank, count) });
+}
+
 /// How long the tree's arrays are (at least its size).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fc_tree_room(session: *mut Session) -> usize {

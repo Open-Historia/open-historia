@@ -1,4 +1,4 @@
-// Run: node --test src/runtime/forces/tree/bintree.test.js
+// Run: node --test src/runtime/forces/tree/groundTree.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,54 +9,29 @@ import { readOldGround } from "../oldGround.js";
 import { holdersOf } from "../parties.js";
 import { createForcesRun } from "../run.js";
 import { war, worldOf } from "../testKit.js";
-import { CELLS, CELL_KM2, FRONT_DEPTH, MIXED, ROOTS, across, baseTree, cloneTree, codeOf, cornersOf, cornersOfCode, countOf, cutRegion, ensure, forEachLeaf, forEachLeafIn, forEachLeafOf, mapOf, mergeAll, regionBox, regionCellsOf, split, stampOf } from "./bintree.js";
-import { COS_TRUE, X_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
+import { worldOf as coreWorldOf } from "../core/worlds.js";
+import { CELLS } from "./painted.js";
+import { COS_TRUE, SIDE_KM, X_MOST, Y_MOST, kmPerUnitAt, toLat, toLng, toX, toY, UNIT_KM } from "./project.js";
 
 const legend = { A: "Aland", B: "Borduria", N: "Neutralia" };
 
-// Whether every edge of every leaf is the whole of an edge of the leaf across it: no corner of one leaf lies part way
-// along another's edge. The number of edges that are not.
-const unconformed = (t) => {
-  const v = new Float64Array(6);
-  const w = new Float64Array(6);
-  // (Corners on the 180th meridian are the same corners on either side of it.)
-  const key = (x, y) => `${x % X_MOST},${y}`;
-  const pairs = [[2, 4], [0, 2], [4, 0]];
-  let bad = 0;
-  forEachLeaf(t, (n) => {
-    cornersOf(t, n, v);
-    for (let edge = 0; edge < 3; edge += 1) {
-      const other = across(t, n, edge);
-      if (other < 0) continue;
-      cornersOf(t, other, w);
-      const [i, j] = pairs[edge];
-      const theirs = [key(w[0], w[1]), key(w[2], w[3]), key(w[4], w[5])];
-      if (!theirs.includes(key(v[i], v[i + 1])) || !theirs.includes(key(v[j], v[j + 1]))) bad += 1;
-    }
-  });
-  return bad;
+// The finest triangle's area in square kilometres, and the flag of a leaf a border runs through.
+const CELL_KM2 = (SIDE_KM * SIDE_KM) / 2 / CELLS[0];
+const MIXED = 1;
+// The engine's core tree (a ground's: ground.core().tree, or one made of the map) read as arrays, for a look at it.
+const viewOf = (tree) => {
+  const out = { size: tree.size() };
+  for (const name of ["kid", "up", "nb", "depth", "reg", "hold", "flag"]) out[name] = tree.field(name).slice();
+  return out;
 };
-const leavesKey = (t) => {
-  const out = [];
-  forEachLeaf(t, (n) => out.push(`${codeOf(t, n)}/${t.depth[n]}/${t.reg[n]}/${t.hold[n]}/${t.flag[n]}`));
-  return out.join(",");
-};
-// A region's border cut down to FRONT_DEPTH everywhere (as painting cuts it where it paints), and its area in the tree.
-const fineAreaOf = (t, map, region) => {
-  const [west, south, east, north] = regionBox(map, region);
-  for (let pass = 0; pass < 40; pass += 1) {
-    const coarse = [];
-    forEachLeafIn(t, west, south, east, north, (n) => {
-      if ((t.flag[n] & MIXED) && t.depth[n] < FRONT_DEPTH) coarse.push(n);
-    });
-    if (coarse.length === 0) break;
-    for (const n of coarse) if (t.kid[n] < 0) split(t, map, n);
-  }
-  let cells = 0;
-  forEachLeafIn(t, west, south, east, north, (n) => {
-    if (t.reg[n] === region) cells += CELLS[t.depth[n]];
-  });
-  return cells * CELL_KM2;
+// Every leaf of a tree, in its order.
+const leavesOf = (tree) => Array.from(tree.leavesIn(0, -1, X_MOST, Y_MOST + 1));
+// A tree's leaves as one text: each one's code, depth, region, holder and flag.
+const leavesKey = (tree) => {
+  const t = viewOf(tree);
+  const leaves = leavesOf(tree);
+  const codes = tree.codeOfBatch(leaves);
+  return leaves.map((n, at) => `${codes[at]}/${t.depth[n]}/${t.reg[n]}/${t.hold[n]}/${t.flag[n]}`).join(",");
 };
 // A few real regions of the default map, by a box.
 const realAtlas = (west, south, east, north) => {
@@ -83,78 +58,6 @@ test("the flat world: a place there and back, and a unit's area the same everywh
   const [across, up] = kmPerUnitAt((Math.acos(COS_TRUE) * 180) / Math.PI);
   assert.ok(Math.abs(across / up - 1) < 1e-9);
   assert.ok(Math.abs(toX(180) - X_MOST) < 1e-6 && toX(-180) === 0);
-});
-
-test("the tree made from a map is conforming, every place in exactly one leaf, and the same on every making", () => {
-  const map = worldOf({ layout: ["AAB~", "ABB~", "~NBA"], legend, step: 0.5, gap: 0.01 });
-  // (Its regions cut as the war reaches them: here all of them, one way round and the other.)
-  const one = cloneTree(baseTree(map.atlas).t);
-  for (let region = 0; region < map.atlas.regions.length; region += 1) cutRegion(one, mapOf(map.atlas), region);
-  assert.equal(unconformed(one), 0);
-  const { leaves, nodes } = countOf(one);
-  assert.equal(nodes, 2 * leaves - ROOTS);
-  assert.ok(leaves > 10 * ROOTS, `${leaves} leaves`);
-  // A whole other making of the same map, its regions cut in the other order: byte for byte the same leaves.
-  const again = worldOf({ layout: ["AAB~", "ABB~", "~NBA"], legend, step: 0.5, gap: 0.01 });
-  const other = cloneTree(baseTree(again.atlas).t);
-  for (let region = again.atlas.regions.length - 1; region >= 0; region -= 1) cutRegion(other, mapOf(again.atlas), region);
-  assert.equal(leavesKey(other), leavesKey(one));
-  // (And every making of the map's first triangles is the same, number for number.)
-  const first = baseTree(map.atlas).t;
-  const second = baseTree(again.atlas).t;
-  for (const name of ["kid", "ax", "ay", "dir", "depth", "reg", "hold", "flag", "nb"]) assert.deepEqual(second[name].subarray(0, second.size), first[name].subarray(0, first.size), name);
-  // A leaf's code names it, and its corners can be had from the code alone.
-  const v = new Float64Array(6);
-  let checked = 0;
-  forEachLeaf(one, (n) => {
-    if (checked++ % 97 !== 0) return;
-    const code = codeOf(one, n);
-    assert.equal(ensure(one, mapOf(map.atlas), code, one.depth[n]), n);
-    assert.deepEqual(cornersOfCode(code, one.depth[n]), [...cornersOf(one, n, v)]);
-  });
-});
-
-test("a region's area in the tree, its border cut to the front's depth, is its area on the map within half a percent", () => {
-  // Real regions of the default map (central Mexico). (A ruled border lying along the tree's own rows of corners, as
-  // the test map's squares do, is off by up to half a leaf all along it: 1.3% of a square half a degree across.)
-  for (const atlas of [realAtlas(-104, 17, -96, 23)]) {
-    const { t: base, map } = baseTree(atlas);
-    let worst = 0;
-    let checked = 0;
-    for (let region = 0; region < atlas.regions.length; region += 1) {
-      if (atlas.regions[region].areaKm2 < 1000 || checked >= 12) continue;
-      checked += 1;
-      const t = cloneTree(base);
-      const area = fineAreaOf(t, map, region);
-      const off = Math.abs(area - atlas.regions[region].areaKm2) / atlas.regions[region].areaKm2;
-      worst = Math.max(worst, off);
-    }
-    assert.ok(checked > 1);
-    assert.ok(worst < 0.005, `worst ${(worst * 100).toFixed(3)}%`);
-  }
-});
-
-test("halving and joining: a patch painted and let go again leaves the tree as it was", () => {
-  const world = worldOf({ layout: ["AB"], legend, step: 1 });
-  const { t: base, map } = baseTree(world.atlas);
-  const t = cloneTree(base);
-  for (let region = 0; region < world.atlas.regions.length; region += 1) cutRegion(t, map, region);
-  const before = leavesKey(t);
-  const cutLeaves = countOf(t).leaves;
-  const [lng, lat] = world.place(0, 1);
-  // Every leaf near the middle of B halved down to the front's depth, then given back.
-  const pending = new Set();
-  const [x, y] = [toX(lng), toY(lat)];
-  for (let pass = 0; pass < 12; pass += 1) {
-    forEachLeafIn(t, x - 20000, y - 20000, x + 20000, y + 20000, (n) => {
-      if (t.depth[n] < FRONT_DEPTH && t.kid[n] < 0) split(t, map, n, (m) => pending.add(m));
-    });
-  }
-  assert.ok(countOf(t).leaves > cutLeaves + 100);
-  assert.equal(unconformed(t), 0);
-  mergeAll(t, map, pending);
-  assert.equal(leavesKey(t), before);
-  assert.equal(unconformed(t), 0);
 });
 
 test("the ground on the tree: a place is held by its leaf, painted, else by its region's holder in the records", () => {
@@ -205,9 +108,10 @@ test("the ground on the tree: a place is held by its leaf, painted, else by its 
   ground.tick();
   assert.equal(ground.holderAt(lng, lat), "Borduria");
   assert.equal(ground.has(region), false);
-  const fresh = cloneTree(baseTree(kit.atlas).t);
-  for (const each of [...ground.tree().cut]) cutRegion(fresh, mapOf(kit.atlas), each);
-  assert.equal(leavesKey(ground.tree()), leavesKey(fresh));
+  const fresh = coreWorldOf(kit.atlas).ground(new Uint32Array(kit.atlas.regions.length));
+  for (let each = 0; each < kit.atlas.regions.length; each += 1) if (ground.core().isCut(each)) fresh.tree.cutRegion(each);
+  assert.equal(leavesKey(ground.core().tree), leavesKey(fresh.tree));
+  fresh.free();
 });
 
 test("a pocket falls by flood through its old holder's ground, stopped by the ring round it", () => {
@@ -322,12 +226,11 @@ test("whenever what is painted of a region is counted otherwise, by a stroke of 
   const [lng, lat] = kit.place(0, 1);
   const border = lng - 0.685;
   const painted = (region) => {
-    const t = ground.tree();
-    const side = [];
-    for (const [n, each] of t.side) if (each.has(region)) side.push([n, each.get(region)]);
-    return JSON.stringify([[...(t.held.get(region) ?? [])], side, t.regionCells[region]]);
+    const g = ground.core();
+    const side = g.tree.sides().filter(([, at]) => at === region).map(([n, , hold]) => [n, hold]);
+    return JSON.stringify([g.tree.held(region), side, g.tree.regionCells(region)]);
   };
-  const look = () => regions.map((region) => [painted(region), stampOf(ground.tree(), region)]);
+  const look = () => regions.map((region) => [painted(region), ground.core().stampOf(region)]);
   let moved = 0;
   const check = (before, what) => {
     look().forEach(([now, stamp], at) => {
@@ -365,19 +268,22 @@ test("a region a file cuts in two at the 180th meridian has one box across it, n
   // Ground painted far off in the same band of latitude, and over the meridian in C.
   for (let k = 0; k < 40; k += 1) ground.claim("Esland", [30.5 + k * 0.2, 61 + (k % 8)], [30.7 + k * 0.2, 61.4 + (k % 8)], 4, [R]);
   ground.claim("Esland", [178, 65], [-178, 65], 5, [C]);
-  const [west, , east] = regionBox(ground.map, C);
+  const box = coreWorldOf(atlas).regionBox(C);
+  const [west, , east] = box;
   assert.ok((east - west) / X_MOST < 0.03, `C's box is ${(((east - west) / X_MOST) * 100).toFixed(1)}% of the world across`);
-  const t = ground.tree();
+  const { tree } = ground.core();
+  const t = viewOf(tree);
   let own = 0;
-  forEachLeaf(t, (n) => {
-    if (t.reg[n] === C) own += 1;
-  });
+  for (const n of leavesOf(tree)) if (t.reg[n] === C) own += 1;
+  // (Every leaf of C, and every leaf another region's that reaches into it: the leaves of its box.)
   let walked = 0;
   let found = 0;
-  forEachLeafOf(t, ground.map, C, (n, mine) => {
-    walked += 1;
-    if (mine) found += 1;
-  }, true);
+  for (const n of tree.leavesIn(...box)) {
+    if (t.reg[n] === C) {
+      walked += 1;
+      found += 1;
+    } else if (t.flag[n] & MIXED && !(t.depth[n] < 18 && ground.core().isCut(C)) && tree.regionsIn(n).includes(C)) walked += 1;
+  }
   assert.equal(found, own, "every leaf of C is walked, both sides of the meridian");
   assert.ok(walked < own * 1.2, `${walked} leaves walked for C's ${own}`);
   assert.equal(ground.holderAt(179.5, 65), "Esland");
@@ -391,30 +297,31 @@ test("a region a file cuts in two at the 180th meridian has one box across it, n
 // borders ask (not to the front's depth), is its area.
 test("a region's ground in the tree, leaf by leaf through its border, is its area on the map, small regions too", () => {
   const atlas = realAtlas(-104, 17, -96, 23);
-  const { t: base, map } = baseTree(atlas);
-  const t = cloneTree(base);
-  for (let region = 0; region < atlas.regions.length; region += 1) cutRegion(t, map, region);
+  const world = coreWorldOf(atlas);
+  const ground = world.ground(new Uint32Array(atlas.regions.length));
+  const { tree } = ground;
+  for (let region = 0; region < atlas.regions.length; region += 1) tree.cutRegion(region);
   assert.ok(atlas.regions.length > 5);
+  const cellsNow = () => atlas.regions.map((record, region) => tree.regionCells(region));
   for (let region = 0; region < atlas.regions.length; region += 1) {
     const { areaKm2 } = atlas.regions[region];
-    const off = Math.abs(t.regionCells[region] * CELL_KM2 - areaKm2) / areaKm2;
+    const off = Math.abs(tree.regionCells(region) * CELL_KM2 - areaKm2) / areaKm2;
     assert.ok(off < 1e-4, `${atlas.regions[region].name}: ${(off * 100).toFixed(4)}% off its ${areaKm2.toFixed(0)} km2`);
-    assert.ok(Math.abs(regionCellsOf(map, region) * CELL_KM2 - areaKm2) / areaKm2 < 1e-6);
+    assert.ok(Math.abs(world.regionCellsOf(region) * CELL_KM2 - areaKm2) / areaKm2 < 1e-6);
   }
   // Halved down to the front's depth and joined again, the totals come back to the cell.
-  const before = t.regionCells.slice();
-  const pending = new Set();
-  const [west, south, east, north] = regionBox(map, 0);
+  const before = cellsNow();
+  const box = world.regionBox(0);
   for (let pass = 0; pass < 6; pass += 1) {
-    const coarse = [];
-    forEachLeafIn(t, west, south, east, north, (n) => {
-      if (t.flag[n] & MIXED && t.depth[n] < 24) coarse.push(n);
-    });
-    for (const n of coarse) if (t.kid[n] < 0) split(t, map, n, (m) => pending.add(m));
+    const t = viewOf(tree);
+    const coarse = Array.from(tree.leavesIn(...box)).filter((n) => t.flag[n] & MIXED && t.depth[n] < 24);
+    for (const n of coarse) if (tree.field("kid")[n] < 0) ground.splitPending(n);
   }
-  for (let region = 0; region < atlas.regions.length; region += 1) assert.ok(Math.abs(t.regionCells[region] - before[region]) / before[region] < 1e-4);
-  mergeAll(t, map, pending);
-  assert.deepEqual([...t.regionCells], [...before]);
+  const after = cellsNow();
+  for (let region = 0; region < atlas.regions.length; region += 1) assert.ok(Math.abs(after[region] - before[region]) / before[region] < 1e-4);
+  ground.joinPending();
+  assert.deepEqual(cellsNow(), before);
+  ground.free();
 });
 
 // "inside a large region the leaves are coarse (hundreds of km). A typical old band (a 5-12 km brush) that crosses such a

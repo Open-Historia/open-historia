@@ -1,5 +1,5 @@
 /*! Open Historia — forces: the ground tree's flat world, every square of it its true size © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The ground tree (bintree.js) lays its triangles over a flat world in which
+// The ground tree (bintree.rs) lays its triangles over a flat world in which
 // every piece has its true area: a cylindrical equal-area projection. So a
 // triangle's area, counted in the finest triangles of the tree, is its area on
 // the globe, and the shares of a region each holder has are true shares of it.
@@ -13,7 +13,7 @@
 // exactly: true to shape along the parallels φ0 north and south whose cosine
 // squared is 5 / 2π (26.8°), a turn of the world is five squares and pole to
 // pole is two. So the 180th meridian is the squares' own edge on both sides,
-// the tree's triangles meet across it as they meet anywhere (bintree.js), and
+// the tree's triangles meet across it as they meet anywhere (bintree.rs), and
 // a region across it is one piece of ground.
 //
 // The sine is the globe's own series (globe.js): + - * / and the square root only.

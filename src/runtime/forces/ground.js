@@ -1,7 +1,7 @@
 /*! Open Historia — forces: the ground, and who holds each place of it, kept in the ground tree © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // "it should be fully dynamic with how troops take territory with dynamic
 // country borders" (the owner, 2026-11-14). The ground follows the troops, and
-// it is kept as one map: the ground tree (tree/bintree.js), the whole world in
+// it is kept as one map: the ground tree (crates/forces-core bintree.rs), the whole world in
 // right triangles, small only where there is detail (along the regions'
 // borders and the coasts, and where troops have painted), big where the
 // ground is all one. Who holds a place is the leaf it lies in.
@@ -18,7 +18,7 @@
 //               halved down to FRONT_DEPTH (under a kilometre) and the halves
 //               under its middle taken. No stamp, no circle, no shape that was
 //               not walked. A leaf a region's border runs through holds each
-//               region's ground in it apart (bintree.js side): painting one
+//               region's ground in it apart (bintree.rs side): painting one
 //               region's never takes the other's
 //   specks      ground its painter may take that a day's bands left shut in
 //               by his own ground on every side, every leaf of it partly
@@ -30,8 +30,8 @@
 //               further (nor nearer another place of the old holder's the ring
 //               left out), its border the region's own exactly
 //   shares      of each region, the area each holder holds, kept as leaves
-//               change (bintree.js held), against the region's own ground in
-//               the tree (bintree.js regionCells): a leaf a border runs through
+//               change (bintree.rs held), against the region's own ground in
+//               the tree (bintree.rs regionCells): a leaf a border runs through
 //               counted to each region by what of it lies in that region, both
 //               sides of the sum in the tree's own measure. Exact, not counted
 //               at sample places, and the same on any map's projection
@@ -43,7 +43,7 @@
 //               holder changed are kept, a day each (`days`): the map plays
 //               them back day by day as the troops passed them, and a pocket's
 //               closing in from the leaves it fell by
-//   joined      each evening the halves alike are joined again (bintree.js
+//   joined      each evening the halves alike are joined again (bintree.rs
 //               mergeAll): a front that moved on leaves big triangles behind it
 //
 // Everything that asks who holds a place asks here, or of what a world keeps of
@@ -62,14 +62,11 @@
 import { samplesOf } from "./atlas.js";
 import { DAYS_NUMBERS_MOST } from "./constants.js";
 import { homeLng } from "./globe.js";
-import { readOldGround } from "./oldGround.js";
+import { packOldGround } from "./oldGround.js";
 import { nameKey } from "./parties.js";
-import { CELLS, FRONT_DEPTH, MIXED, SEA, mapOf, cornersOf, forEachLeafIn, locate, regionBox as regionBoxOf, regionsIn } from "./tree/bintree.js";
-import { laidOver, outlineOfCells, readCells, rowsInForce, writeCells, writeFlags } from "./tree/painted.js";
-import { UNIT_KM, toLat, toLng, toX, toY } from "./tree/project.js";
-import { forcesCore } from "./core/forcesCoreReady.js";
-import { coreTreeOf, holdIn as treeHoldIn } from "./core/coreTree.js";
-import { packWorld } from "./core/recording.js";
+import { CELLS, SEA, laidOver, outlineOfCells, readCells, rowsInForce, writeCells, writeFlags } from "./tree/painted.js";
+import { UNIT_KM } from "./tree/project.js";
+import { worldOf } from "./core/worlds.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -96,16 +93,6 @@ const offStretch = (px, py, ax, ay, bx, by) => {
 const QUIET_UNITS = 32768;
 // ---- the ground ----------------------------------------------------------------------------------------------------
 
-// The core's map of an atlas (crates/forces-core, through core/forcesCore.js): made once a map, as mapOf is.
-const worlds = new WeakMap();
-const worldOf = (atlas) => {
-  let made = worlds.get(atlas);
-  if (!made) {
-    made = forcesCore().world(packWorld(atlas));
-    worlds.set(atlas, made);
-  }
-  return made;
-};
 // (A ground the core keeps is let go when nothing points at its JavaScript any more.)
 const letGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
 
@@ -125,7 +112,6 @@ export const createGround = (atlas, holders, stored = {}) => {
   const resume = stored?.resume ?? null;
   const given = stored?.state?.core ? stored.state : null;
   // (The map's own tree is made once a map; a copy of a war, or a war gone on with, is made on a tree of its own.)
-  const map = mapOf(atlas);
   const world = worldOf(atlas);
   const daily = stored?.daily === true;
   // How deep a front is painted: FRONT_DEPTH; in a copy of the war trying a plan (`daily` false: constants.js
@@ -160,7 +146,6 @@ export const createGround = (atlas, holders, stored = {}) => {
   }
   // (What the days may come to, in numbers: constants.js DAYS_NUMBERS_MOST, unless said.)
   const daysMost = Number(stored?.daysMost) > 0 ? Number(stored.daysMost) : DAYS_NUMBERS_MOST;
-  const paintDepth = trial ? FRONT_DEPTH - 4 : FRONT_DEPTH;
 
   // ---- names at the door ----------------------------------------------------------------------------------------
   // Each name as it is compared, an owner's number (0: nobody); `s.owners` each number's name as first met.
@@ -196,8 +181,6 @@ export const createGround = (atlas, holders, stored = {}) => {
   if (!made) throw new Error("The ground could not be read back into the engine's core.");
   made.setTrial(trial);
   const g = made;
-  const t = coreTreeOf(forcesCore(), g, count);
-  s.t = t;
   const syncBase = () => {
     if (keepsVersion) {
       const version = holders.version();
@@ -233,6 +216,14 @@ export const createGround = (atlas, holders, stored = {}) => {
   // The hold a holder's ground is kept under, made (and its name kept as it is given) the first time he holds any.
   const codes = new Map(s.names.map((name, code) => [nameKey(name), code]));
   codes.delete("");
+  // (Holds the core made itself, for the owners it was told: named as the owners were first met.)
+  const learnHolds = () => {
+    const made = g.names();
+    for (let code = s.names.length; code < made.length; code += 1) {
+      s.names.push(s.owners[made[code]]);
+      codes.set(nameKey(s.owners[made[code]]), code);
+    }
+  };
   const codeFor = (name) => {
     const key = nameKey(name);
     let code = codes.get(key);
@@ -244,18 +235,16 @@ export const createGround = (atlas, holders, stored = {}) => {
     }
     return code;
   };
-  const holdIn = (tree, n, region) => treeHoldIn(tree, g, n, region);
   // A region's base: who holds it in the records ("" for none).
   const baseName = (region) => (region === SEA || region < 0 ? "" : holders.holder(region));
   // A region's leaves cut as the map's borders ask, before its ground is first painted or written (the core's ready:
   // the squares over it are read again).
   const ready = (region) => {
     g.ready(region);
-    s.t.changed();
   };
 
   // What is asked of a region's ground is kept while its version is what it was: changed whenever its ground is touched
-  // (touch), and whenever the tree counts its painted ground otherwise (bintree.js stampOf: a leaf its border runs
+  // (touch), and whenever the tree counts its painted ground otherwise (bintree.rs stampOf: a leaf its border runs
   // through halved or joined, its halves' ground of the region each rounded to whole cells, a stroke of paint in the
   // region beside it reaches over the border). Kept by touch alone, a share or a holder asked of a region beside the
   // fighting was the one first asked, where a run gone on with from a checkpoint (which keeps none of it) asked again.
@@ -288,7 +277,7 @@ export const createGround = (atlas, holders, stored = {}) => {
   };
   // How much of a region each holder has: Map of a holder's name as it is compared -> { owner, share }, the shares
   // adding up to 1: the ground each holds of it, against the region's ground in all, both as the tree measures them
-  // (bintree.js held and regionCells: each leaf's ground of the region, its own and its side across the border alike,
+  // (bintree.rs held and regionCells: each leaf's ground of the region, its own and its side across the border alike,
   // clipped by the region's outline). Never against the atlas's area, which a world projection's scale line or a flat
   // sheet measures otherwise.
   const measured = new Map();
@@ -468,7 +457,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     syncBase();
     // (In the core: the band painted, leaf by leaf, and the specks it left shut in, ground.rs claim.)
     const made = g.claim(ownerOf(name), [Number(from[0]), Number(from[1])], [Number(to[0]), Number(to[1])], breadth, [...allowed], takes ? g.setTakes(0, tableOf(takes)) : -1);
-    s.t.changed();
     const changed = new Set(made.changed);
     const painted = made.painted;
     // (The way it was laid along, a place every WAY_KM, in each region of it painted: where carts can go.)
@@ -522,7 +510,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     const holds = g.namesCount();
     // (In the core: ground.rs fill.)
     const cells = g.fill(ownerOf(name), region, all, record.areaKm2, record.kx, record.ky, [...taken], [...new Set(fromList.map(ownerOf))], startsFlat, closedRound);
-    s.t.changed();
     if (cells.length === 0) return null;
     if (g.namesCount() > holds) {
       s.names.push(name);
@@ -568,7 +555,6 @@ export const createGround = (atlas, holders, stored = {}) => {
       }
     }
     const found = g.roomsClosed(together, hostile, lets, owners, widthKm, mostKm2, most);
-    s.t.changed();
     return found.map((room) => ({ holder: room.holder > 0 ? s.names[room.holder] : baseName(-1 - room.holder), to: s.names[room.to], leaves: room.leaves, km2: room.km2, box: room.box }));
   };
   // A room's leaves given to the one who closed it (taking.js closeRings), in the regions `may(region)` lets him take:
@@ -586,7 +572,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     const mayTable = new Uint8Array(atlas.regions.length);
     for (const region of g.regionsRound(leaves)) mayTable[region] = may(region) ? 1 : 0;
     const given = g.fillRoom(code, leaves, mayTable, tableOf(fromSide));
-    s.t.changed();
     if (given.length === 0) return null;
     const cells = new Map(given);
     for (const [region, each] of cells) {
@@ -630,7 +615,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     const code = codeFor(holder);
     syncBase();
     g.pin(region, code);
-    s.t.changed();
     touch(region);
   };
   // A region settled (taking.js settleRegion): its ground stays as the war left it, owned. Ground of its holder in the
@@ -770,19 +754,21 @@ export const createGround = (atlas, holders, stored = {}) => {
       shares[id] = each;
     }
     const days = writeDays();
-    return { clock: s.clock, tree: writeTree(g, map, s.names, regions()), bases, shares, ...(days ? { days } : {}) };
+    return { clock: s.clock, tree: writeTree(g, atlas, s.names, regions()), bases, shares, ...(days ? { days } : {}) };
   };
 
   if (!resume) {
     const kept = stored?.tree;
     // (A copy of a war is made on the tree copied whole.)
-    const tree = { t: s.t, g, map, codeFor };
     if (given) {
       // (Made as it was copied: nothing waits to be joined.)
-    } else if (kept && typeof kept === "object") readTree(tree, kept, stored?.bases, holders);
-    else if (stored?.claims && typeof stored.claims === "object" && Object.keys(stored.claims).length > 0) convertRecords(tree, readOldGround(atlas, holders, stored), holders);
+    } else if (kept && typeof kept === "object") readTree({ g, atlas, codeFor }, kept, stored?.bases, holders);
+    else if (stored?.claims && typeof stored.claims === "object" && Object.keys(stored.claims).length > 0) {
+      syncBase();
+      convertRecords({ g, ownerOf, owners: s.owners }, atlas, holders, stored);
+      learnHolds();
+    }
     g.joinPending();
-    s.t.changed();
     if (s.days) {
       s.baseAt = basesNow();
       g.eveningBegin();
@@ -790,17 +776,17 @@ export const createGround = (atlas, holders, stored = {}) => {
   }
 
   const door = {
-    tree: () => s.t,
-    map,
+    // The core's ground (its tree's arrays, for a test or a look at it: core/forcesCore.js).
+    core: () => g,
     // The region a leaf of the tree lies in (its middle's).
-    leafRegion: (n) => s.t.reg[n],
+    leafRegion: (n) => g.tree.field("reg")[n],
     names: () => s.names,
     // (The days are history that only grows, each day's record and each region's first evening made once and never
     // changed: pointed at with how far they had come, as the run's log is, and not copied. Copied, a checkpoint on day k
     // held k days of them, and a skip's checkpoints days² of them.)
     // (The core's own state is its bytes, copied out of the module: core.)
     checkpoint: (copy) => {
-      const { t: _tree, days, ...rest } = s;
+      const { days, ...rest } = s;
       if (!days) return { shared: [], state: { ...copy(rest), core: g.write() } };
       return { shared: [days.each, days.start], state: { ...copy(rest), core: g.write(), days: { each: days.each, start: days.start, kept: [days.each.length, days.start.size] } } };
     },
@@ -877,7 +863,6 @@ export const createGround = (atlas, holders, stored = {}) => {
     tick: () => {
       // (In the core: the halves joined, and the day's edges and laid leaves let go.)
       g.tick();
-      s.t.changed();
       if (s.days) evening();
       else s.today.clear();
       s.clock += 1;
@@ -890,7 +875,7 @@ export const createGround = (atlas, holders, stored = {}) => {
     // (And how many times each was touched: the run's watch over a theatre reads what was touched each day.)
     touches: () => s.versions,
     // What the tree is: its leaves and nodes, and the room its arrays take.
-    stats: () => ({ leaves: g.tree.leaves(), nodes: g.tree.size() - 2 * g.tree.free().length, bytes: s.t.cap * 35, holders: s.names.length - 1 }),
+    stats: () => ({ leaves: g.tree.leaves(), nodes: g.tree.size() - 2 * g.tree.free().length, bytes: g.room() * 35, holders: s.names.length - 1 }),
   };
   // (The core's ground let go at once, where whoever made it is done with it: a copy of a war that tried a plan. Else
   // when nothing points at it any more.)
@@ -966,24 +951,24 @@ export const writeGroundDays = (days, { atlas, holderOf, daysMost = DAYS_NUMBERS
 // The painted leaves of each region, in the tree's order: { v: 1, names: [...], regions: { regionId: { c, h, s } } }
 // (tree/painted.js), `s` those of other regions' leaves holding its ground across its border.
 // (`g`: the core's ground, which finds each region's painted leaves; `ids`: the regions painted, in order.)
-export const writeTree = (g, map, names, ids) => {
+export const writeTree = (g, atlas, names, ids) => {
   const out = { v: 1, names: [], regions: {} };
   const table = new Map();
   for (const region of ids) {
     const [own, side] = g.rows(region).map((row) => ({ codes: row.codes, depths: row.depths, names: row.holds.map((hold) => names[hold]) }));
     const ownRow = writeCells(own, table, out.names);
     const sideRow = writeCells(side, table, out.names);
-    if (ownRow || sideRow) out.regions[map.atlas.regions[region].id] = { ...(ownRow ?? {}), ...(sideRow ? { s: sideRow } : {}) };
+    if (ownRow || sideRow) out.regions[atlas.regions[region].id] = { ...(ownRow ?? {}), ...(sideRow ? { s: sideRow } : {}) };
   }
   return out;
 };
 // A world's tree read into one made from the map: each leaf made where the tree is coarser and given its holder. Only
 // its rows in force (`bases`, the holders in the records it was written under: tree/painted.js rowsInForce).
-// (`tree`: { t, the core's tree as JavaScript reads it; g, the core's ground; map; codeFor(name) }: the halvings wait
+// (`tree`: { g, the core's ground; atlas; codeFor(name) }: the halvings wait
 // to be joined.)
-export const readTree = ({ t, g, map, codeFor }, kept, bases, holders) => {
+export const readTree = ({ g, atlas, codeFor }, kept, bases, holders) => {
   const names = list(kept?.names).map(clean);
-  for (const [region, row] of rowsInForce(map.atlas, holders, kept?.regions, bases)) {
+  for (const [region, row] of rowsInForce(atlas, holders, kept?.regions, bases)) {
     const base = nameKey(holders.holder(region));
     const cells = [];
     for (const each of [readCells(row, names), readCells(row?.s, names)]) {
@@ -991,92 +976,26 @@ export const readTree = ({ t, g, map, codeFor }, kept, bases, holders) => {
     }
     // (In the core: ground.rs read_row.)
     g.readRow(region, cells);
-    t.changed();
   }
 };
-// A world's ground from before the tree (oldGround.js) read into it, once, from the records' own geometry: in each region
-// with records, a leaf the edge of anything they hold runs through (a band's, an outline's, the line a fill with no
-// outline drew between its places and its old holders': oldGround.js edgeIn) is halved down to FRONT_DEPTH; a leaf no
-// such edge runs through is all one, its ground of the region held as any place of it there is. Then each of the
-// region's own places the old engine held otherwise than the ground round it (a day's `odd` places, a fill's places
-// taken: oldGround.js holderOfPlace) is held so, in a leaf of FRONT_DEPTH round it. (A leaf is asked of a little more
-// than itself, GROWN: its edges are straight on the flat world, the records' in degrees.)
-const GROWN = 1.5;
-export const convertRecords = ({ t, g, map, codeFor }, old, holders) => {
-  const v = new Float64Array(6);
-  const tri = new Float64Array(6);
-  const split = (n) => {
-    g.splitPending(n);
-    t.changed();
-  };
-  const setHoldIn = (n, region, hold) => g.tree.setHoldIn(n, region, hold);
-  for (const region of old.regions()) {
-    g.tree.cutRegion(region);
-    t.changed();
-    const base = nameKey(holders.holder(region));
-    const ask = (x, y) => {
-      const lng = toLng(x);
-      const lat = toLat(y);
-      return map.atlas.regionAt(lng, lat) === region ? old.holderAt(lng, lat, region) : null;
-    };
-    const holdOf = (name) => (nameKey(name) === base ? 0 : codeFor(name));
-    const visit = (n) => {
-      if (t.kid[n] >= 0) {
-        visit(t.kid[n]);
-        visit(t.kid[n] + 1);
-        return;
-      }
-      const mixed = t.flag[n] & MIXED;
-      if (!mixed && t.reg[n] !== region) return;
-      if (mixed && t.reg[n] !== region && !regionsIn(t, map, n).includes(region)) return;
-      cornersOf(t, n, v);
-      const mx = (v[0] + v[2] + v[4]) / 3;
-      const my = (v[1] + v[3] + v[5]) / 3;
-      for (let at = 0; at < 6; at += 2) {
-        tri[at] = toLng(mx + (v[at] - mx) * GROWN);
-        tri[at + 1] = toLat(my + (v[at + 1] - my) * GROWN);
-      }
-      if (t.depth[n] < FRONT_DEPTH && old.edgeIn(region, tri)) {
-        split(n);
-        visit(n);
-        return;
-      }
-      // (Its ground of the region: as the most of its places that lie in the region say; where none does, as its
-      // middle would be held were it in the region.)
-      const answers = [ask(mx, my)];
-      for (let at = 0; at < 6; at += 2) answers.push(ask(v[at] + (mx - v[at]) * 0.05, v[at + 1] + (my - v[at + 1]) * 0.05));
-      const counts = new Map();
-      for (const answer of answers) if (answer !== null) counts.set(nameKey(answer), [answer, (counts.get(nameKey(answer))?.[1] ?? 0) + 1]);
-      let name = counts.size === 0 ? old.holderAt(toLng(mx), toLat(my), region) : "";
-      let most = 0;
-      for (const [, [answer, count]] of [...counts].sort((one, other) => (one[0] < other[0] ? -1 : 1))) {
-        if (count > most) {
-          most = count;
-          name = answer;
-        }
-      }
-      setHoldIn(n, region, holdOf(name));
-    };
-    const [west, south, east, north] = regionBoxOf(map, region);
-    const roots = [];
-    forEachLeafIn(t, west, south, east, north, (n) => roots.push(n));
-    for (const n of roots) visit(n);
-    // The region's own places held otherwise than the ground round them.
-    const places = samplesOf(map.atlas, region);
-    for (let place = 0; place < places.length / 2; place += 1) {
-      const lng = places[place * 2];
-      const lat = places[place * 2 + 1];
-      const held = old.holderOfPlace(region, place);
-      if (nameKey(held) === nameKey(old.holderAt(lng, lat, region))) continue;
-      const x = toX(homeLng(lng));
-      const y = toY(lat);
-      let n = locate(t, x, y);
-      while (n >= 0 && t.depth[n] < FRONT_DEPTH) {
-        split(n);
-        n = locate(t, x, y);
-      }
-      if (n >= 0) setHoldIn(n, region, holdOf(held));
-    }
+// A world's ground from before the tree (oldGround.js) read into it, once, from the records' own geometry, in the
+// engine's core (crates/forces-core/src/old.rs convert): in each region with records, a leaf the edge of anything they
+// hold runs through is halved down to FRONT_DEPTH; a leaf no such edge runs through is all one, its ground of the region
+// held as any place of it there is; then each of the region's own places the old engine held otherwise than the ground
+// round it is held so, in a leaf of FRONT_DEPTH round it. The records cross as data (oldGround.js packOldGround), owners
+// as numbers; a tie between holders goes to the first of their names as compared (`rank`).
+export const convertRecords = ({ g, ownerOf, owners }, atlas, holders, stored) => {
+  const old = worldOf(atlas).oldGround(packOldGround(atlas, holders, stored, ownerOf));
+  const rank = new Uint32Array(owners.length);
+  owners
+    .map((name, owner) => [nameKey(name), owner])
+    .sort((one, other) => (one[0] < other[0] ? -1 : one[0] > other[0] ? 1 : 0))
+    .forEach(([, owner], at) => {
+      rank[owner] = at;
+    });
+  try {
+    g.convert(old, rank);
+  } finally {
+    old.free();
   }
 };
-
