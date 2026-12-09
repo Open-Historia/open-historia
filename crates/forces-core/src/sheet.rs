@@ -55,6 +55,8 @@ pub struct Sheet {
     views: HashMap<u32, HashMap<i64, Option<Vec<u32>>>>,
     tables: HashMap<u32, Vec<u8>>,
     keys: Vec<i64>,
+    /// The columns of a row squares_near goes along, the same for every row.
+    along: Vec<f64>,
     pub out: Vec<u32>,
 }
 
@@ -85,6 +87,7 @@ impl Sheet {
             views: HashMap::default(),
             tables: HashMap::default(),
             keys: Vec::new(),
+            along: Vec::new(),
             out: Vec::new(),
         }
     }
@@ -106,6 +109,13 @@ impl Sheet {
     #[inline]
     fn wrap(&self, column: f64) -> f64 {
         let columns = self.columns;
+        // (A whole column of a sheet of an even number of columns, as whole numbers: every step of the sum below is
+        // then a whole number, so exact, and `%` of doubles is the remainder with the sign of what is divided, as i64's
+        // is; the answer is the same number, and 0 where it is 0, as x − x is +0.)
+        if column.abs() < 4503599627370496.0 && column == column.trunc() && columns > 0.0 && columns < 4503599627370496.0 && columns % 2.0 == 0.0 {
+            let (whole, half) = (columns as i64, (columns / 2.0) as i64);
+            return (((column as i64 + half) % whole + whole) % whole - half) as f64;
+        }
         ((column + columns / 2.0) % columns + columns) % columns - columns / 2.0
     }
 
@@ -197,19 +207,23 @@ impl Sheet {
         let whole = !self.flat && 2.0 * pad_x >= 360.0;
         let first_column = if whole { 0.0 } else { self.column_of(lng - pad_x) };
         let span = if whole { self.columns - 1.0 } else { min(self.columns - 1.0, floor((lng + pad_x) / self.degrees) - floor((lng - pad_x) / self.degrees)) };
+        // (Each row goes along the same columns: worked out once.)
+        let mut along = std::mem::take(&mut self.along);
+        along.clear();
+        let mut step = 0.0;
+        while step <= span {
+            let column = first_column + step;
+            along.push(if self.flat { column } else { self.wrap(column) });
+            step += 1.0;
+        }
         let mut row = first_row;
         while row <= last_row {
-            let mut step = 0.0;
-            while step <= span {
-                let mut column = first_column + step;
-                if !self.flat {
-                    column = self.wrap(column);
-                }
+            for &column in &along {
                 self.keys.push(key_of(row * 4.0 * self.columns + column));
-                step += 1.0;
             }
             row += 1.0;
         }
+        self.along = along;
     }
 
     /// Everything filed in a square within `km` of a place, into `out`.
@@ -279,5 +293,29 @@ impl Sheet {
             }
         }
         self.out.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_column_wrapped_as_whole_numbers_is_the_doubles_sum() {
+        for degrees in [0.01, 0.25, 0.5, 1.0, 360.0 / 7.0, 3.0] {
+            let sheet = Sheet::new(&Measure::PLAIN, None, degrees);
+            let columns = sheet.columns;
+            let sum = |column: f64| ((column + columns / 2.0) % columns + columns) % columns - columns / 2.0;
+            let mut column = -3.0 * columns - 5.0;
+            while column <= 3.0 * columns + 5.0 {
+                let (got, want) = (sheet.wrap(column), sum(column));
+                assert_eq!(got.to_bits(), want.to_bits(), "{degrees} {column}");
+                column += if columns > 2000.0 { 7.0 } else { 1.0 };
+            }
+            for odd in [f64::NAN, f64::INFINITY, -0.0, 0.5, -1e300] {
+                let (got, want) = (sheet.wrap(odd), sum(odd));
+                assert!(got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan()), "{degrees} {odd}");
+            }
+        }
     }
 }
