@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 14;
+export const FORCES_CORE_VERSION = 15;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -666,6 +666,22 @@ const coreOf = (x) => {
             x.fc_supply_feed(handle, rules.handle, ground.handle, sheet, day, at, asked.length);
             const count = asked.length / 4;
             return { feeds: f64(x.fc_supply_feeds(handle), count).slice(), seas: u8(x.fc_supply_seas(handle), count).slice() };
+          },
+        },
+        // The rule pockets fall by (pocket.rs; taking.js narrowReader): `tell(numbers)` what it reads of the evening,
+        // `land(rules, ground, side)` what a side holds in all, `falls(rules, ground, numbers)` whoever ground shut in falls
+        // to (0 nobody), `numbers` as ffi.rs fc_pocket_falls reads them.
+        pocket: {
+          tell: (numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            x.fc_pocket_tell(handle, at, numbers.length);
+          },
+          land: (rules, ground, side) => x.fc_pocket_land(handle, rules.handle, ground.handle, side),
+          falls: (rules, ground, numbers) => {
+            const at = roomFor(numbers.length * 8 + 8);
+            f64(at, numbers.length).set(numbers);
+            return x.fc_pocket_falls(handle, rules.handle, ground.handle, at, numbers.length);
           },
         },
         // Each side's supply net, the lines laid and the regions cut off (nets.rs; supply.js networkOf, layLines; taking.js

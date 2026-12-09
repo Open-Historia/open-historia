@@ -150,6 +150,8 @@ pub struct Taking {
     pub weights: Vec<f64>,
     /// The day's marching (march.rs; march.js moveTroops).
     pub march: crate::march::March,
+    /// The rule pockets fall by, and what it reads of the evening (pocket.rs).
+    pub pocket: crate::pocket::Pockets,
     /// The evening's reading of the regions with ground taken in them (settle.rs; taking.js settleGround).
     pub settle: crate::settle::Settle,
     /// The day's fighting (fight.rs; combat.js fightDay).
@@ -186,6 +188,7 @@ impl Taking {
             supply: Default::default(),
             weights: Vec::new(),
             march: Default::default(),
+            pocket: Default::default(),
             settle: Default::default(),
             fight: Default::default(),
         }

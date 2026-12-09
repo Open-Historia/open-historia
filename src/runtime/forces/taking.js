@@ -1093,18 +1093,29 @@ const narrowReader = (run) => {
     });
     reading.falling(ready(), g, places);
   };
-  const conquering = run.troops.filter((troop) => !troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer");
-  // What a side holds in all, in square kilometres, as the ground has it (a region half taken counts half).
-  const lands = new Map();
-  const landOf = (side) => {
-    const key = nameKey(side);
-    if (lands.has(key)) return lands.get(key);
-    const ours = (name) => Boolean(name) && relations.together(name, side);
-    let all = 0;
-    for (let region = 0; region < atlas.regions.length; region += 1) all += atlas.regions[region].areaKm2 * (ground.has(region) ? ground.shareOf(region, ours) : ours(holders.holder(region)) ? 1 : 0);
-    lands.set(key, all);
-    return all;
-  };
+  // What the rule pockets fall by reads of the evening (pocket.rs): the run's formations as they stand, those conquering
+  // as the reading begins (their places read as they now stand), LINK_KM, and each owner's rank by name as names compare
+  // (the ties of those round a pocket).
+  {
+    const told = [LINK_KM[era], run.troops.length];
+    const conquering = [];
+    run.troops.forEach((troop, at) => {
+      told.push(troop.lng, troop.lat, troop.region >= 0 ? troop.region : -1, ownerNumber(run, troop.owner), troop.gone ? 1 : 0);
+      if (!troop.gone && !troop.out && troop.region >= 0 && troop.mode === "conquer") conquering.push(at);
+    });
+    told.push(conquering.length, ...conquering);
+    const names = ground.ownerNames();
+    const order = names.map((name, owner) => owner).sort((one, other) => (nameKey(names[one]) < nameKey(names[other]) ? -1 : nameKey(names[one]) > nameKey(names[other]) ? 1 : one - other));
+    const rank = new Array(names.length).fill(0);
+    order.forEach((owner, at) => {
+      rank[owner] = at;
+    });
+    told.push(names.length, ...rank);
+    kept.taking.pocket.tell(told);
+  }
+  // What a side holds in all, in square kilometres, as the ground has it (a region half taken counts half): the core's,
+  // kept for the evening the first time it is asked (pocket.rs land_of).
+  const landOf = (side) => kept.taking.pocket.land(ready(), g, ownerNumber(run, side));
   // Whether a place lies within ground a look found: a point of its net within a step of it is (as data too, `net`, for
   // the ground's fill to read in the engine's core: ground.js fill).
   const within = (found) => {
@@ -1130,17 +1141,21 @@ const narrowReader = (run) => {
   // alone, the advance had passed on out of reach by the evening a ring behind it closed, and the pocket stood for
   // good. An island its own side left in his ground, going on, is not closed by him); and it is his to take (where
   // the story has said who a region goes to, it is the story's: director.js). "" where it does not fall.
+  // Decided in the engine's core (pocket.rs falls_as, the twin of what was here sum for sum): told what was found (its
+  // side, the round, its regions, middle and span, what it was closed round as data, who closed it today) and handing
+  // back the taker, named here as the round names him.
   const fallsAs = (side, round, regions, middle, span, inside, by = "") => {
-    for (const troop of run.troops) {
-      if (troop.gone || !relations.together(troop.owner, side) || troop.region < 0) continue;
-      if (relations.together(ground.holderAt(troop.lng, troop.lat, troop.region), side) && inside(troop.lng, troop.lat)) return "";
-    }
-    const to = [...round.values()].sort((one, other) => other.count - one.count || (nameKey(one.owner) < nameKey(other.owner) ? -1 : 1))[0].owner;
-    const homecoming = regions.every((region) => relations.together(to, holders.sovereign(region)));
-    const advanced = Boolean(by) && relations.together(by, to) && [...round.values()].some((entry) => entry.took && relations.together(entry.owner, to));
-    if (!homecoming && !advanced && !conquering.some((troop) => relations.together(troop.owner, to) && kmBetween(troop.lng, troop.lat, middle[0], middle[1], measure) <= LINK_KM[era] + span)) return "";
-    if (regions.some((region) => !takeable(run, to, region) || (run.driven.get(region) && !relations.together(to, run.driven.get(region).to)))) return "";
-    return to;
+    const entries = [...round.values()];
+    const told = [ownerNumber(run, side), by ? ownerNumber(run, by) : 0, middle[0], middle[1], span, entries.length];
+    for (const entry of entries) told.push(ownerNumber(run, entry.owner), entry.count, entry.took ? 1 : 0);
+    told.push(regions.length, ...regions);
+    if (inside.net) {
+      const { lng0, lat0, stepX, stepY, rounded, from, to, points } = inside.net;
+      told.push(1, lng0, lat0, stepX, stepY, rounded ? 1 : 0, from, to, ...points);
+    } else if (inside.tris) told.push(2, ...inside.tris.flat());
+    else throw new Error("What a pocket was closed round is told to the core as data (a net's points or triangles), never as a test.");
+    const to = kept.taking.pocket.falls(ready(), g, told);
+    return to > 0 ? (entries.find((entry) => ownerNumber(run, entry.owner) === to)?.owner ?? "") : "";
   };
   const fallsTo = (found, by = "") => {
     const { side, cells } = found;
