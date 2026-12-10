@@ -83,7 +83,8 @@ const ORDINARY = Object.freeze({ attack: 1, toughness: 1, speed: 1 });
 
 // The terrain level of each region: the hardest of the scenario's terrain
 // areas ([{ level, rings }], runtime/warGeography.js) that its inside place lies in.
-const terrainOf = (atlas, areas) => {
+// (Exported for the Workshop's Ground tab, which draws the going the run reads: Editor/warPreview.js.)
+export const terrainOf = (atlas, areas) => {
   const terrain = new Float64Array(atlas.regions.length);
   for (const area of list(areas)) {
     const level = Number(area?.level);

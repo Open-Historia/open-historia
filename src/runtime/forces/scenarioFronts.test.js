@@ -109,3 +109,17 @@ test("a front left at \"hold\", as the Workshop adds one, is the opening order o
   assert.equal(scenarioStances(front())("Aland"), "defend", "dig in is a stance the author chose: it stands");
   assert.equal(scenarioStances(front())("Borduria"), "attack");
 });
+
+test("a member's stretch of a front: each of its border regions' own part of the line, and none where it shares no border", async () => {
+  const { stretchOf } = await import("./scenarioFronts.js");
+  const world = worldOf({ layout: ["AAABBB.CC", "AAABBB.CC"], legend: { ...legend, C: "Cisland" }, step: 1 });
+  const holderOf = (index) => world.map.owners.get(world.atlas.regions[index].id) ?? "";
+  const stretch = stretchOf(world.atlas, 1, holderOf, "Aland", new Set(["borduria"]));
+  // Its two regions on the border, each with a line of its own; together the places it stands on.
+  assert.equal(stretch.paths.length, 2);
+  assert.deepEqual(stretch.paths.flat(), stretch.places);
+  for (const path of stretch.paths) assert.ok(path.length >= 1);
+  assert.ok(stretch.km > 0);
+  // Cisland lies across the sea from Aland: the two share no border, and Aland stands nobody against it.
+  assert.equal(stretchOf(world.atlas, 1, holderOf, "Aland", new Set(["cisland"])), null);
+});
