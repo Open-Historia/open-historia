@@ -11,8 +11,8 @@
 //   an air unit   a wing, aboard the ship it was put on (`deck`) where that is one of its owner's, else at the airfield
 //                 nearest it; kept on the ground where it was grounded
 //
-// What stays the world's own (a ship the story turns on) is left in its list. Composition, orders and notes were read by
-// nothing in the war engine and are not kept.
+// What stays the world's own (a ship the story turns on) is left in its list. A unit's composition and note, read by
+// nothing in the war engine, are kept on its row as they were (hidden); its other orders are not.
 
 import { normalizeUnits, withoutTwinsOfPlayerUnits, worldUnitsOf } from "./gameState.js";
 import { normalizeUnitTypes, withUnitTypesApplied } from "./unitTypes.js";
@@ -32,8 +32,11 @@ export const startingForcesFromUnits = (units, { former = [], unitTypes = [], ke
   const read = withoutTwinsOfPlayerUnits(normalizeUnits(units));
   const [kept, carried] = worldUnitsOf(keepTypes ? read : withUnitTypesApplied(read, types), former);
   const out = emptyStartingForces();
+  // (What nothing reads of each, as it was written: the list kept apart keeps no note.)
+  const said = new Map([...list(former), ...read].map((unit) => [unit?.id, unit]));
   for (const unit of carried) {
-    const base = { id: unit.id, owner: unit.ownerCode, unitType: clean(unit.unitType), name: clean(unit.name), strength: unit.strength, lng: unit.lng, lat: unit.lat };
+    const own = said.get(unit.id) ?? unit;
+    const base = { id: unit.id, owner: unit.ownerCode, unitType: clean(unit.unitType), name: clean(unit.name), strength: unit.strength, lng: unit.lng, lat: unit.lat, composition: own.composition, note: own.note };
     if (STARTING_LAND_KINDS.includes(unit.type)) out.formations.push({ ...base, kind: unit.type, mode: "ease", works: 0, army: "" });
     else if (unit.type === "naval") out.fleets.push({ ...base, at: "sea", patrol: clean(unit.posture) === "patrol" });
   }
@@ -43,7 +46,7 @@ export const startingForcesFromUnits = (units, { former = [], unitTypes = [], ke
       stay.push(unit);
       continue;
     }
-    out.wings.push({ id: unit.id, owner: unit.ownerCode, unitType: clean(unit.unitType), name: clean(unit.name), strength: unit.strength, lng: unit.lng, lat: unit.lat, carrier: clean(unit.deck), grounded: clean(unit.mission) === "grounded" });
+    out.wings.push({ id: unit.id, owner: unit.ownerCode, unitType: clean(unit.unitType), name: clean(unit.name), strength: unit.strength, lng: unit.lng, lat: unit.lat, carrier: clean(unit.deck), grounded: clean(unit.mission) === "grounded", composition: unit.composition, note: unit.note });
   }
   return { startingForces: normalizeStartingForces(out, keepTypes ? { keepTypes: true } : { types }), units: stay };
 };

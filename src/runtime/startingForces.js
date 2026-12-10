@@ -25,6 +25,9 @@
 // EXACTLY AS PLACED (the owner, 2026-12-09): a country with any placed unit of an arm (land, sea, air) begins with
 // only what was placed for that arm. Nothing of it is raised for it at home, and no front tops it up.
 //
+// A row may carry what an old starting unit said of itself and nothing reads (`composition`, `note`: hidden, kept so that
+// a scenario round-trips as it was written).
+//
 // Ids are the author's, kept as written, and only ever compared with each other (an army's formations, a carrier's
 // wings): never shown. Owners are names, compared without regard to case or spacing.
 //
@@ -47,6 +50,13 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const clean = (value, most = 200) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 export const ownerKey = (value) => clean(value).toLowerCase();
+
+// What nothing reads, kept as written where there is any.
+const keptOf = (raw) => {
+  const composition = clean(raw?.composition, 240);
+  const note = clean(raw?.note, 240);
+  return { ...(composition ? { composition } : {}), ...(note ? { note } : {}) };
+};
 
 const pointOf = (entry) => {
   const lng = Number(entry?.lng);
@@ -106,6 +116,7 @@ const formationOf = (types, draft = false) => (raw) => {
     mode,
     works,
     army: clean(raw.army, ID_MOST),
+    ...keptOf(raw),
   };
 };
 
@@ -124,7 +135,7 @@ const fleetOf = (types, draft = false) => (raw) => {
   if ((!owner && !draft) || !at || !(strength > 0)) return null;
   const type = typeOf(types, raw.unitType, ["naval"]);
   const place = FLEET_PLACES.includes(clean(raw.at).toLowerCase()) ? clean(raw.at).toLowerCase() : "sea";
-  return { owner, unitType: type ? type.id : "", name: clean(raw.name, STARTING_NAME_MOST), strength, lng: at[0], lat: at[1], at: place, patrol: place === "sea" && raw.patrol === true };
+  return { owner, unitType: type ? type.id : "", name: clean(raw.name, STARTING_NAME_MOST), strength, lng: at[0], lat: at[1], at: place, patrol: place === "sea" && raw.patrol === true, ...keptOf(raw) };
 };
 
 const wingOf = (types, draft = false) => (raw) => {
@@ -134,7 +145,7 @@ const wingOf = (types, draft = false) => (raw) => {
   const strength = strengthOf(raw.strength);
   if ((!owner && !draft) || !at || !(strength > 0)) return null;
   const type = typeOf(types, raw.unitType, ["air"]);
-  return { owner, unitType: type ? type.id : "", name: clean(raw.name, STARTING_NAME_MOST), strength, lng: at[0], lat: at[1], carrier: clean(raw.carrier, ID_MOST), grounded: raw.grounded === true };
+  return { owner, unitType: type ? type.id : "", name: clean(raw.name, STARTING_NAME_MOST), strength, lng: at[0], lat: at[1], carrier: clean(raw.carrier, ID_MOST), grounded: raw.grounded === true, ...keptOf(raw) };
 };
 
 // A scenario's starting forces read through their bounds; null where it places none at all.

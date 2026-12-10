@@ -64,7 +64,7 @@ test("a scenario's old units moved into its starting forces begin a game with ex
   assert.equal(forces.wings.find((wing) => wing.name === "1st Fighter Wing").mission?.kind, "grounded");
 });
 
-test("a moved unit keeps what the engine read of it, in the author's terms, and nothing the engine never read", () => {
+test("a moved unit keeps what the engine read of it, in the author's terms, and what nothing reads kept hidden as it was", () => {
   const map = worldOf({ layout: strait(), legend, step: 1 });
   const { startingForces, units } = startingForcesFromUnits(unitsOf(map), { unitTypes });
   assert.deepEqual(units.map((unit) => unit.id), ["u10"]);
@@ -75,7 +75,7 @@ test("a moved unit keeps what the engine read of it, in the author's terms, and 
   ]);
   assert.deepEqual(startingForces.fleets.map((row) => [row.id, row.at, row.patrol]), [["u4", "sea", true], ["u5", "sea", false], ["u6", "sea", false]]);
   assert.deepEqual(startingForces.wings.map((row) => [row.id, row.carrier, row.grounded]), [["u7", "u5", false], ["u8", "", true], ["u9", "", false]]);
-  assert.ok(!JSON.stringify(startingForces).includes("three corps"), "composition was read by nothing and is not kept");
+  assert.deepEqual([startingForces.formations[0].composition, startingForces.formations[0].note], ["three corps", "kept nowhere"], "read by nothing, kept as written");
 });
 
 test("a scenario that already places starting forces keeps them, with the old units added after", () => {
