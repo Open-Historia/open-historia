@@ -178,3 +178,14 @@ test("the attrition switch reaches the run from the scenario's war settings, as 
   const off = input({ mechanics: { attrition: false, fatigue: false, walls: false } });
   assert.deepEqual([off.attrition, off.fatigue, off.walls], [false, false, false]);
 });
+
+// ---- the air transport switch ---------------------------------------------------------------------------------
+
+test("the air transport switch reaches the run: read on the page, sent as data, and gating every airlift there", () => {
+  const kit = worldOf({ layout: ["AB"], legend });
+  const setting = (more) => settingFrom({ world: { forces: kit.forces, wars: [], unitTypes: [] }, game: { gameDate: "1941-06-22" }, front: { baseOwners: kit.map.owners, map: { cities: [] } }, atlas: kit.atlas, ...more });
+  assert.equal(setting({}).airTransport, true, "on unless it is switched off");
+  assert.equal(setting({ airTransport: false }).airTransport, false);
+  assert.equal(forcesInput(turnOf(kit, {})).airTransport, true);
+  assert.equal(forcesInput(turnOf(kit, { airTransport: setting({ airTransport: false }).airTransport })).airTransport, false);
+});

@@ -53,6 +53,8 @@ export const naviesOn = () => !FEATURE_KEYS.includes(FRONTS_FEATURE) || activeWa
 // What may carry troops: "sea", "land" (rail) and "air", less what the Wars feature switched off
 // (server/gameFeatures.js transportMediaOf: nothing by sea without navies, nor by air without air units).
 export const transportMediaOn = () => (FEATURE_KEYS.includes(FRONTS_FEATURE) ? activeTransportMedia() : ["sea", "land", "air"]);
+// Whether troops are flown anywhere: the forces engine's one gate for airlifts (runtime/forces/air.js airlift).
+export const airTransportOn = () => transportMediaOn().includes("air");
 
 // What a time skip is told of the parts of war the scenario has switched off:
 // "" when it has all of them, so the prompt is then what it always was. The game

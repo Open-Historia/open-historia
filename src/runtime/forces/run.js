@@ -134,6 +134,8 @@ const terrainOf = (atlas, areas) => {
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
 //                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
 //                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
+//   airTransport     false where the scenario carries no troops by air (its Wars feature's air transport switch): no
+//                    formation is flown anywhere, a player's drop, the story's airlift and a staff's alike (air.js)
 //   attrition        false where the scenario's attrition switch is off: the weather's cold and heat wear nobody down
 //                    (conditions.js weatherLossOf; the result's `attrition` is empty, and so the turn's ledger of it,
 //                    Game/AI/warAndPeace.js). Anything else: as ever. (The weather still slows, blunts and tires.)
@@ -243,6 +245,8 @@ export const createForcesRun = (input = {}, from = null) => {
     level: readLevels(atlas, stored.lines),
     // (None where the scenario's lines count for nothing: input.walls. The world's are handed back as they came, writeLines.)
     walls: input.walls !== false,
+    // (Whether troops are flown anywhere at all: input.airTransport, air.js.)
+    airTransport: input.airTransport !== false,
     lines: input.walls === false ? [] : readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
