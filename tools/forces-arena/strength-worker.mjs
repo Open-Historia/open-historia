@@ -2,7 +2,8 @@
 // © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE).
 //
 // A job: { id, pair, learner (0 or 1: which country `who` leads), who, rival, size, days, era, seed, teacher,
-// weights, rivalWeights, policy, rivalPolicy, search, rivalSearch }. `who` and `rival` each name a commander
+// weights, rivalWeights, policy, rivalPolicy, search, rivalSearch, slip }. `slip` ({ chance, reach }): `who`'s worse
+// plans now and then, as a lower difficulty would have them (planner.js createCommander). `who` and `rival` each name a commander
 // (commanderOf). Answers { id, margin, ms, picks }, the margin as `who` stands, or { id, skipped } where the pair is
 // no theatre. `picks`: how often each of the two gave each plan ({ who: { plan: looks }, rival }), where it is a
 // commander that chooses among plans; nothing for a habit.
@@ -20,9 +21,9 @@ const mind = await import(pathToFileURL(path.join(REPO, "tools/forces-arena/mind
 //   "policy"       the plan picker as the game has it (plannerPolicy.js), or `policy` given
 //   "mind"         the network (mind.js), with `weights`
 //   a habit's name (planner.js HABITS)
-export const commanderOf = (name, { teacher = null, weights = null, policy = null, search = null, tell = null } = {}) => {
+export const commanderOf = (name, { teacher = null, weights = null, policy = null, search = null, tell = null, slip = null } = {}) => {
   if (name === "teacher") return createCommander({ teacher, follow: "teacher", tell });
-  if (name === "policy") return createCommander({ ...(policy ? { policy } : {}), search, tell });
+  if (name === "policy") return createCommander({ ...(policy ? { policy } : {}), search, tell, slip });
   if (name === "mind") return mind.createMindCommander(weights ? { weights } : {});
   if (HABITS[name]) return HABITS[name];
   throw new Error(`no commander called "${name}"`);
@@ -40,7 +41,7 @@ parentPort?.on("message", (job) => {
     const count = (side) => ({ chosen }) => {
       picks[side][chosen] = (picks[side][chosen] ?? 0) + 1;
     };
-    const learner = commanderOf(job.who, { teacher: job.teacher, weights: job.weights, policy: job.policy, search: job.search ?? null, tell: count("who") });
+    const learner = commanderOf(job.who, { teacher: job.teacher, weights: job.weights, policy: job.policy, search: job.search ?? null, tell: count("who"), slip: job.slip ?? null });
     const rival = commanderOf(job.rival, { teacher: job.rivalTeacher ?? job.teacher, weights: job.rivalWeights, policy: job.rivalPolicy, search: job.rivalSearch ?? null, tell: count("rival") });
     const commands = job.learner === 0 ? [learner, rival] : [rival, learner];
     const fought = duel({ theatre, commands, sizes: [job.size, job.size], days: job.days, era: job.era, seed: job.seed });

@@ -55,7 +55,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { LAND_KINDS, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
-import { kmBetween } from "./globe.js";
+import { drawFrom, kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
@@ -805,6 +805,27 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 
 // ---- the commander ---------------------------------------------------------------------
 
+// A worse plan given now and then (createCommander `slip`), never below the floor: the plan given in place of `decided`.
+const slipOf = (run, owner, slip, policy, features, detail, allowed, decided) => {
+  if (!slip || !(Number(slip.chance) > 0) || policy?.kind !== "net") return decided;
+  const key = `${run.seed}|slip|${run.day}|${nameKey(owner)}`;
+  if (!(drawFrom(key) < Number(slip.chance))) return decided;
+  const worths = worthOf(policy, features, detail).filter((entry) => allowed(entry.name));
+  const first = worths.find((entry) => entry.name === decided)?.worth ?? -Infinity;
+  const plain = worths.find((entry) => entry.name === "plain")?.worth ?? -Infinity;
+  const floor = Math.max(plain, first - Number(slip.reach));
+  const others = worths.filter((entry) => entry.name !== decided && entry.worth >= floor).sort((one, other) => other.worth - one.worth || (one.name < other.name ? -1 : 1));
+  if (others.length === 0) return decided;
+  let total = 0;
+  for (let at = 0; at < others.length; at += 1) total += 0.5 ** at;
+  let left = drawFrom(`${key}|which`) * total;
+  for (let at = 0; at < others.length; at += 1) {
+    left -= 0.5 ** at;
+    if (left < 0) return others[at].name;
+  }
+  return others[others.length - 1].name;
+};
+
 // Of how the war stands (standingOf), what the next look reads how it has moved by (detailOf's `...Moved`): kept with
 // the world between turns (state.js staffs `last`).
 export const LAST_LOOK_NAMES = Object.freeze(["home", "taken", "strength"]);
@@ -823,7 +844,12 @@ const lastOf = (standing) => Object.fromEntries(LAST_LOOK_NAMES.map((name) => [n
 //             what it has learnt is a network; null for none. A game's commander has none (Game/AI/forcesTurn.js
 //             gameCommander, since 2026-12-07: the copies were most of a war's work): the arena (tools/forces-arena)
 //             measures with it, and its training teaches by it
-export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null } = {}) => {
+//   slip      the arena's alone until the owner rules on it (docs/forces-rust-core.md, stage 6, "Difficulty"): { chance,
+//             reach }. At each look, with `chance` (drawn from the war's seed), it gives another plan than the one its
+//             network puts first: of those it may give, worth by its own reckoning at least what the plain staff's plan
+//             is and no less than the first's less `reach`, the second likeliest and each below it half as likely as the
+//             one above. Never in a game, which passes none
+export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follow = "policy", plans = PLANS, tell = null, search = null, slip = null } = {}) => {
   // (How each country's war stood at its last look: how it has moved since is part of its reading. Kept with its
   // staff's memory in the world (run.staffs `last`: state.js), so a war that goes on into the next turn reads it as a
   // war the arena trains on does, never as a first look.)
@@ -837,7 +863,7 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     const memory = memoryOf(run, owner);
     const { war, standing, features, detail } = readingOf(run, owner, WHAT_WAR | WHAT_STANDING | WHAT_LOOK, memory.last ?? null);
     memory.last = lastOf(standing);
-    const decided = choosePlan(policy, features, allowed, detail);
+    const decided = slipOf(run, owner, slip, policy, features, detail, allowed, choosePlan(policy, features, allowed, detail));
     // A game's small search: its judgement's first few, to be tried and weighed.
     const shortlist = searching ? shortlistOf(policy, features, allowed, Number(search.shortlist), detail) : [];
     const look = searching

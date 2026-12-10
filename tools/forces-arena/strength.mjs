@@ -5,7 +5,7 @@
 //        [--theatres test|train|all] [--most 12] [--days 60] [--size 12] [--workers 8] [--tag name]
 //        [--look-days 8] [--replies plain,advance,straight,dig,encircle] [--robust 0.5]
 //        [--weights file.json] [--policy file.json] [--shortlist 3 --search-days 4 --search-replies plain,straight]
-//        [--rival-shortlist 3]
+//        [--rival-shortlist 3] [--slip chance,reach] [--seed-tag name]
 //
 // "with army sizes unequal the bigger army wins ~100% whatever the strategy; strategy only shows with even armies"
 // (what the arena found, 2026-11-15). So a match here is fair: the armies even, and every theatre fought twice,
@@ -142,7 +142,11 @@ const main = async () => {
   // the network alone against the network that searches.)
   const rivalShortlist = Number(args.value("rival-shortlist", 0));
   const rivalSearch = rivalShortlist > 1 ? { shortlist: rivalShortlist, days: Number(args.value("search-days", 4)) } : null;
-  const jobs = matchJobs({ who, rivals, pairs, days, size, tag, teacher, weights, policy, search, rivalSearch });
+  // (`who`'s worse plans now and then, as a lower difficulty would give them: planner.js createCommander `slip`.)
+  const slipText = args.value("slip", "");
+  const slip = slipText ? { chance: Number(slipText.split(",")[0]), reach: Number(slipText.split(",")[1]) } : null;
+  // (The wars' seeds by --seed-tag where given: measures written under different tags fought on the same luck.)
+  const jobs = matchJobs({ who, rivals, pairs, days, size, tag: args.value("seed-tag", tag), teacher, weights, policy, search, rivalSearch, slip });
   const started = Date.now();
   console.log(`${who}${who === "teacher" ? ` (looks ${teacher.days} days ahead${teacher.replies ? `, against ${teacher.replies.join(", ")}, robust ${teacher.robust}` : ", against the plain way"})` : ""}: ${jobs.length} wars of ${days} days, ${size} formations a side, on ${pairs.length} theatres, ${pool.size} threads`);
   let shown = 0;
