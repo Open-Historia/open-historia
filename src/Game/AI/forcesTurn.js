@@ -671,7 +671,9 @@ export const demobilise = (forces, { foughtIn = new Set(), fights = () => false,
 
 // A turn's land war: the run, stepped (yielding to the page every few days
 // where `pause` is given), and its result.
-//   onDay            (day, days) => void, as each day is done: for the player to see the war going on
+//   onDay            (day, days, run) => void, as each day is done: for the player to see the war going on (`run` the
+//                    engine's run as that evening leaves it, to be read and never changed: the designer's rehearsal
+//                    counts its losses by; none where the war is fought in theatres)
 //   checkpointEvery  so many days apart (1: every morning), and on the last morning, the run is checkpointed
 //                    (runtime/forces/run.js checkpoint): `checkpoints`, [{ day, checkpoint }], beside the result. 0 for
 //                    none. "auto": as far apart as costs the least, the checkpoints and the days fought again together
@@ -797,7 +799,7 @@ const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null
       records.push(record);
       watch.onDay?.(record);
     }
-    if (typeof onDay === "function") onDay(day + 1, input.days);
+    if (typeof onDay === "function") onDay(day + 1, input.days, run);
     if (typeof pause === "function" && (day + 1) % pauseEvery === 0) await pause();
   }
   if (every > 0) {
