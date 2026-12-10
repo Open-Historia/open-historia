@@ -201,6 +201,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     // All the men its people can give under arms, at the scenario's share or more (forcesTurn.js menOfPeople): its
     // peacetime army is raised within it.
     manpowerShare: settings.manpowerShare,
+    // Which of the scenario's war switches the run reads (runtime/warSettings.js mechanics; forcesTurn.js forcesInput):
+    // muster, whether a call-up comes in over the weeks of its country's curve (off: at once).
+    mechanics: { muster: settings.mechanics.muster },
     menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
@@ -315,6 +318,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   access: setting.access,
   military: setting.military,
   manpowerShare: setting.manpowerShare,
+  mechanics: setting.mechanics,
   difficulty: setting.difficulty,
   outcomes: setting.outcomes,
   // A blockade's shut sea and every country's shortage reach its land war (seaOpenOf, landShortagesOf); the shut sea

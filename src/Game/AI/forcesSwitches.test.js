@@ -94,3 +94,32 @@ test("the setting reads the scenario's share from its war settings", () => {
   assert.equal(setting.manpowerShare, 25);
   assert.equal(setting.menOf("Aland"), 250000);
 });
+
+// ---- the muster switch ----------------------------------------------------------------------------------------
+
+// A country at war calling up over a long curve: how many of its call-up have come in after the period.
+const levy = async (mechanics) => {
+  const kit = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  kit.stand("Aland", 0, 0);
+  kit.stand("Borduria", 0, 2);
+  // (Its curve: a tenth on the 50th day, all of it on the 400th.)
+  const table = Array.from({ length: 400 }, (_, day) => Math.min(1, ((day + 1) / 400) ** 2));
+  const result = await runTurnForces(turnOf(kit, { players: ["Aland"], readers: { peopleOf: () => 4e7, strengthOf: () => 2, musterOf: () => ({ table }) }, mechanics }));
+  return { came: ownedBy(result, "Borduria").length - 1, coming: result.forces.callups.filter((callup) => callup.owner === "Borduria").reduce((sum, callup) => sum + callup.want - callup.raised, 0) };
+};
+
+test("the muster switch: on, a call-up comes in over its curve; off, all of it at once", async () => {
+  const on = await levy({ muster: true });
+  assert.ok(on.coming > 0, "on, most of it is still to come");
+  assert.deepEqual(await levy(null), on, "on is the switch's default");
+  const off = await levy({ muster: false });
+  assert.equal(off.coming, 0, "off, nothing is still to come");
+  assert.equal(off.came, on.came + on.coming, "all of it is there");
+});
+
+test("the setting reads the muster switch from the scenario's war settings", () => {
+  const kit = worldOf({ layout: ["AB"], legend });
+  const setting = (warSettings) => settingFrom({ world: { forces: kit.forces, wars: [], unitTypes: [], warSettings }, game: { gameDate: "1941-06-22" }, front: { baseOwners: kit.map.owners, map: { cities: [] } }, atlas: kit.atlas });
+  assert.equal(setting(undefined).mechanics.muster, true);
+  assert.equal(setting({ mechanics: { muster: false } }).mechanics.muster, false);
+});

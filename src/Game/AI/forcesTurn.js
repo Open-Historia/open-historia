@@ -339,7 +339,10 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   seaWorthOf  (owner) => what its ships are worth against an ordinary country's (0: it has no navy)
 //   seas      the seas the map names ([{ name, aliases, point }]: Game/AI/placement.js seasForMap)
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
-//   weather   { seed, zones, freezing } where the scenario has seasons and weather (warSettings mechanics.weather): the
+//   manpowerShare  the scenario's share of a country's people that can be called up, in percent, or null (menOfPeople)
+//   mechanics the scenario's war switches the run reads (warSettings mechanics; forcesTurnCore.js settingFrom), each on
+//             unless it is false: muster (off, a call-up comes in at once)
+//   weather  { seed, zones, freezing } where the scenario has seasons and weather (warSettings mechanics.weather): the
 //             campaign's own seed, its climate zones and the water that freezes (runtime/forces/warWeather.js
 //             warWeatherOf; conditions.js); null for none
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
@@ -366,7 +369,7 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   within   one theatre of a war fought in theatres (runtime/forces/theatres.js: { keys | rest, not }): what happens on
 //            the period's days to its own countries alone (momentWithin), and what the story told their staffs. The
 //            run's input is restricted to it besides (theatres.js restrictInput: runTurnTheatre)
-export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false } = {}) => {
+export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, mechanics = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
   // them, and its merchant shipping: runtime/unitTypeSets.js.)
@@ -479,7 +482,9 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // (As many more or fewer as its edge's reserves say: tilt.js.)
     armySizeOf: (owner) => Math.round(armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) * edgeFor(owner).reserves),
     edgeOf: edgeFor,
-    musterOf: readers.musterOf,
+    // (How long a call-up takes to come in, by its country's curve; with the scenario's muster switch off, at once:
+    // runtime/forces/muster.js calledUp of no table.)
+    musterOf: mechanics?.muster === false ? null : readers.musterOf,
     // The men it can still call on: all its people can give, less those under arms already.
     menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
     players,
