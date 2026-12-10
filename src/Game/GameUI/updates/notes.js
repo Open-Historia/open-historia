@@ -54,6 +54,25 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The rest of the designer's war tools (the owner, 2026-12-09): starting forces authored as the engine raises them,
+    // fronts picked on the map, and "Try it" (Editor/rehearsal.js, Editor/testFight.js).
+    id: "2026-12-designer-forces-try-it",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Starting forces and Try it",
+        items: [
+          "Place each country's starting armies, fleets and air wings on the map: what each formation is doing, how dug in it is, its army and general, fleets in port or on patrol, and aircraft aboard a named carrier.",
+          "Pick a front's sides by clicking the map, give each member its own troops, and name its armies.",
+          "Try it: rehearse your scenario's war with the real war engine for as many days as you like, stop it whenever you want, and watch it play back on the map with what each country gained and lost.",
+          "Test fight: pit two kinds of troops against each other on the ground, in the weather and dug in as deep as you choose.",
+        ],
+      },
+    ],
+  },
+  {
     // "the scenario designer and map editor stuff need to be edited and built with the new war engine in mind"
     // (the owner, 2026-12-09): the designer's military side and the Workshop's war tools, rebuilt around the forces
     // engine. docs/advanced-scenario-designer.md, docs/map-editor.md.
