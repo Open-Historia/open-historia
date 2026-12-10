@@ -5,10 +5,13 @@
 
 // The Workshop's map work for war, a tab each:
 //
-//   Forces        the starting units (UnitsPanel.jsx, shown here as the tab),
-//                 and what a game made from the map begins with
-//   Fronts        the scenario's starting fronts as the game stands them up:
-//                 each stretch of border, and who shares none
+//   Forces        the forces its author places (StartingForcesPanel.jsx,
+//                 shown here as the tab), and what a game made from the map
+//                 begins with
+//   Fronts        the scenario's starting fronts (FrontsTab.jsx): each side's
+//                 members picked on the map, their counts, stances and armies,
+//                 as the game stands them up: each stretch of border, who
+//                 shares none, and who may cross whose land
 //   Lines         walls troops have to break through
 //   Ground        ground troops cross more slowly, and the going the engine
 //                 reads of every region
@@ -823,8 +826,10 @@ const WarMapPanel = ({
   onSeaAirKind,
   waterMarkKm = 150,
   onWaterMarkKm,
-  // The Forces tab's editing: the starting units' panel (UnitsPanel.jsx).
+  // The Forces tab's editing: the starting forces' panel (StartingForcesPanel.jsx); and the Fronts tab's
+  // (FrontsTab.jsx), where the list of the fronts the engine reads is shown read only without it.
   forces = null,
+  fronts = null,
   // What the engine reads of the map, for the open tab (useWarPreview.js: { value, busy, error }), whether its
   // overlay is on the map, the region picked for the weather and the day it is read from (days after the game's
   // first), and a front to locate on the map (its index).
@@ -882,7 +887,7 @@ const WarMapPanel = ({
           <OpeningForces value={preview?.value} polityName={polityName} colorOf={colorOf} />
         </>
       ) : tab === FRONTS_TAB ? (
-        <FrontsList value={preview?.value} polityName={polityName} colorOf={colorOf} onLocate={onLocateFront} />
+        fronts ?? <FrontsList value={preview?.value} polityName={polityName} colorOf={colorOf} onLocate={onLocateFront} />
       ) : tab === SEA_AIR_TAB ? (
         <SeaAirTab
           seaMarks={seaMarks}

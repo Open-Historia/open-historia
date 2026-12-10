@@ -9987,7 +9987,7 @@ const applySimulationResult = async ({
       ...(turnFronts?.battlefields ? { battlefields: turnFronts.battlefields } : null),
       // And the armies as the forces engine left them, with the lines as its fighting left them. (Its troops
       // are not on battlefields: an old save's are carried over once, and its battlefields let go.)
-      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits } : null),
+      ...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits, startingForces: null } : null),
       // And what each war came to in the run, for its after-action report when it ends (runtime/forces/warLog.js).
       ...(turnForces ? { forcesWarLog: logForcesWars(baseWorld?.forcesWarLog, { wars: baseWorld?.wars, result: turnForces, date: nextGame.gameDate }) } : null),
       // And the transporters as the run left them, with those the answer ordered.
@@ -14018,7 +14018,7 @@ export const maybeOpenScenarioFronts = async () => {
       await mutateWorldState((current) => {
         if (!sameGame() || !scenarioFrontsPending(current)) return null;
         stoodUp = true;
-        return { ...current, forces: stood.forces, wars: stood.wars, scenarioFronts: [] };
+        return { ...current, forces: stood.forces, wars: stood.wars, scenarioFronts: [], startingForces: null };
       });
       if (stoodUp) logDebugEvent("turn", `Forces: the scenario's fronts stood up, ${stood.stood.length} stretches of border held.`, { stood: stood.stood }, { verbose: true });
       return stoodUp ? true : null;
@@ -14260,9 +14260,10 @@ export const maybeBeginForces = async ({ move = false } = {}) => {
       if (!sameGame() || begun(current)) return null;
       written = true;
       // (A game moved over lets go its battlefields; one that only begins keeps its record as it was, with its
-      // forces beside it, until a turn is fought. Either lets go the old land units and fleets carried over.)
+      // forces beside it, until a turn is fought. Either lets go the old land units and fleets carried over, and the
+      // forces its scenario's author placed: they are the engine's now.)
       // (With the unit types its ships and aircraft are of, where the scenario has never said: unitTypeSets.js.)
-      return withArmsCarried(onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [] }, armsAt);
+      return withArmsCarried(onBattlefields ? withTurnForces(current, made) : { ...current, forces: made.forces, formerUnits: [], startingForces: null }, armsAt);
     });
     if (written) {
       logDebugEvent("turn", `Forces: ${made.forces.formations.length} formations stand on the map: ${made.carried.taken} carried over from the old engine, ${made.raised} raised at home.`, {

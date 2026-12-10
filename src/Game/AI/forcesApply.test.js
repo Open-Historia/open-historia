@@ -56,11 +56,12 @@ test("a time skip's story is told the period as the engine fought it: what chang
 
 test("a world the forces engine has fought a turn for keeps its forces and lets go what the old engine kept of the same armies", async () => {
   const { result } = await fought();
-  const before = { battlefields: [{ name: "Aland - Borduria front" }], units: [{ id: "wing", type: "air" }], formerUnits: [{ id: "u1", type: "infantry" }, { id: "fleet", type: "naval" }], fortifications: [], wars: atWar };
+  const before = { battlefields: [{ name: "Aland - Borduria front" }], units: [{ id: "wing", type: "air" }], formerUnits: [{ id: "u1", type: "infantry" }, { id: "fleet", type: "naval" }], startingForces: { formations: [{ id: "f1", owner: "Aland", lng: 20, lat: 50 }] }, fortifications: [], wars: atWar };
   const after = withTurnForces(before, result);
   assert.equal(after.forces, result.forces);
   assert.deepEqual(after.battlefields, []);
   assert.deepEqual(after.formerUnits, [], "carried over");
+  assert.equal(after.startingForces, null, "the forces its scenario's author placed are the engine's own now");
   assert.deepEqual(after.units.map((unit) => unit.id), ["wing"]);
   assert.equal(withTurnForces(before, null), before);
 });
@@ -74,7 +75,7 @@ test("a time skip calls the forces engine where it calls the old one: before its
   };
   // Applied after the rest of the turn's war, on the events that left; written with the world; its men taken off.
   assert.ok(at("const turnFronts = await applyTurnFronts({") < at("const turnForces = await applyTurnForces({"));
-  assert.ok(at("const turnForces = await applyTurnForces({") < at("...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits } : null),"));
+  assert.ok(at("const turnForces = await applyTurnForces({") < at("...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits, startingForces: null } : null),"));
   at("if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);");
   // Fought before the story is asked for, and told in its prompt.
   assert.ok(at("const foughtBefore = await forecastTurnFronts({") < at("const forcesForecast = await forecastTurnForces({"));

@@ -103,14 +103,15 @@ export const OpeningForces = ({ value, polityName = (key) => key, colorOf = () =
 // ---- Fronts ---------------------------------------------------------------------------------------------------------
 
 const STANCE_LABELS = { hold: "Hold", "dig in": "Dig in", advance: "Advance" };
-// The other side's members, by name, as one or the other in the page's own language (the browser knows its "or").
-const namesOf = (names, polityName) => {
+// Names, by their polities' names, as one or the other (`type` "disjunction"), or one and the other ("conjunction"), in
+// the page's own language (the browser knows its "or" and its "and").
+export const namesOf = (names, polityName, type = "disjunction") => {
   const list = names.map(polityName);
   const language = (typeof document !== "undefined" && document.documentElement?.lang) || "en";
   try {
-    return new Intl.ListFormat(language, { type: "disjunction" }).format(list);
+    return new Intl.ListFormat(language, { type }).format(list);
   } catch {
-    return new Intl.ListFormat("en", { type: "disjunction" }).format(list);
+    return new Intl.ListFormat("en", { type }).format(list);
   }
 };
 

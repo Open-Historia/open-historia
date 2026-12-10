@@ -11,12 +11,16 @@
 //                  with the other side: the places that border may be crossed
 //                  at, a little back from it on its own ground (staff.js
 //                  borderLine), region by region
-//   the troops     as many as the author said for the side, shared among its
-//                  members by the length of their stretches, or, where he said
-//                  none, as many as hold the line as one (staff.js lineWants).
-//                  A member's own formations nearest the line go first; where
-//                  it has too few, more are raised on the line itself, as the
-//                  old engine raised them for a front
+//   the troops     as many as the author said for a member, where he said;
+//                  the rest of the side as many as he said for the side, shared
+//                  among them by the length of their stretches, or, where he
+//                  said none, as many as hold the line as one (staff.js
+//                  lineWants). A member's own formations nearest the line go
+//                  first; where it has too few, more are raised on the line
+//                  itself, as the old engine raised them for a front. Save for
+//                  a member whose author placed its army (EXACTLY AS PLACED:
+//                  runtime/startingForces.js), or that keeps none: it stands
+//                  only its own, and nothing is raised for it
 //   the order      "hold" holds the line, "dig in" digs in along it, "advance"
 //                  takes the other side's regions on the border. A country
 //                  somebody plays is given it as his own order, to change as he
@@ -40,16 +44,20 @@
 //                  the side's formations on the front, taken along it from
 //                  that end, are shared out among them in as many stretches,
 //                  and each stretch is an army of its country's named for the
-//                  front, under its general (state.js withArmy; the war room
-//                  shows them by these names). A command left unnamed is
-//                  left as loose formations
+//                  front (or as the author named that army), under its
+//                  general (state.js withArmy; the war room shows them by
+//                  these names). A command left unnamed is left as loose
+//                  formations
+//   groups         a side's member may be a group: its stretch is the border of
+//                  the area it controls (`holderOf` says a region in its area is
+//                  its), and its formations stand there as a country's do
 //
 // Done once, when a game made from the scenario is first opened, with no
 // request to any model (Game/AI/gameplay.js maybeOpenScenarioFronts).
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { normalizeScenarioFronts, scenarioFrontWars } from "../fronts/scenarioFronts.js";
+import { memberCount, normalizeScenarioFronts, scenarioFrontWars } from "../fronts/scenarioFronts.js";
 import { FIELD_WORKS_MOST, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
@@ -132,8 +140,8 @@ const lineOf = (places) => (places.length <= PATH_POINTS_MOST ? places : spread(
 // northernmost or westernmost body first): taken along the front from that end (west to east where the front runs
 // wider east and west than north and south, else north to south), shared out in as many stretches as there are names,
 // and each stretch an army of each country in it, named for the front, under that general. A stretch whose general has
-// no name is left as it is.
-const withGenerals = (forces, units, names, frontName, atlas) => {
+// no name is left as it is. `armies`: what the author called each command's army, in the same order ("" the front's name).
+const withGenerals = (forces, units, names, frontName, atlas, armies = []) => {
   if (!names.some(Boolean) || units.length === 0) return forces;
   const wanted = new Set(units);
   const mine = forces.formations.filter((formation) => wanted.has(formation.id));
@@ -154,7 +162,8 @@ const withGenerals = (forces, units, names, frontName, atlas) => {
     const general = clean(names[command]);
     if (!general) return;
     const owners = [...new Set(stretch.map((formation) => formation.owner))];
-    for (const owner of owners) [next] = withArmy(next, { owner, name: frontName, general, units: stretch.filter((formation) => formation.owner === owner).map((formation) => formation.id) });
+    const name = clean(armies[command]) || frontName;
+    for (const owner of owners) [next] = withArmy(next, { owner, name, general, units: stretch.filter((formation) => formation.owner === owner).map((formation) => formation.id) });
   });
   return next;
 };
@@ -170,11 +179,12 @@ const withGenerals = (forces, units, names, frontName, atlas) => {
 //   era       the era of the game's date
 //   menOf     (name) => all the men its people can give under arms (Game/AI/forcesTurn.js menOfPeople): a member that
 //             keeps no army (none at all: land 0) has none raised on the line, only its own formations stood there
+//   asPlaced  (name) => whether the scenario's author placed its army (begin.js placedArmsOf): likewise, only its own
 // Returns { forces, wars, stood: [{ front, owner, count, raised, stance }] }: `wars` the ledger with the fronts' wars
 // written into it.
-export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2, menOf = null } = {}) => {
+export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2, menOf = null, asPlaced = null } = {}) => {
   const played = new Set(list(players).map(nameKey));
-  const keepsNone = (name) => typeof menOf === "function" && !(Number(menOf(name)) > 0);
+  const keepsNone = (name) => (typeof menOf === "function" && !(Number(menOf(name)) > 0)) || (typeof asPlaced === "function" && asPlaced(name) === true);
   let next = normalizeForces(forces);
   const postures = [];
   const stood = [];
@@ -186,8 +196,12 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
       const stretches = front.sides[side].map((member) => ({ member, stretch: stretchOf(atlas, era, holderOf, member, others) })).filter((entry) => entry.stretch);
       if (stretches.length === 0) continue;
       const before = stood.length;
-      const asked = front.troops[side] > 0 ? front.troops[side] : stretches.reduce((sum, entry) => sum + lineWants({ era }, entry.stretch.km), 0);
-      const counts = shareBy(asked, stretches.map((entry) => entry.stretch.places.length));
+      // (A member its author gave a count of its own stands that many; the rest of the side share the side's.)
+      const said = stretches.map(({ member }) => memberCount(front, side, member));
+      const rest = stretches.filter((_, at) => !(said[at] > 0));
+      const asked = front.troops[side] > 0 ? front.troops[side] : rest.reduce((sum, entry) => sum + lineWants({ era }, entry.stretch.km), 0);
+      const shared = shareBy(asked, rest.map((entry) => entry.stretch.places.length));
+      const counts = stretches.map((entry, at) => (said[at] > 0 ? said[at] : shared[rest.indexOf(entry)]));
       stretches.forEach(({ member, stretch }, at) => {
         const count = counts[at];
         if (!(count > 0)) return;
@@ -226,7 +240,7 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
         stood.push({ front: front.name, owner: spelled, count: units.length, raised: raised.length, stance, units });
       });
       // (Its generals: the armies its formations there are put in.)
-      next = withGenerals(next, stood.slice(before).flatMap((entry) => entry.units), list(front.generals?.[side]), clean(front.name), atlas);
+      next = withGenerals(next, stood.slice(before).flatMap((entry) => entry.units), list(front.generals?.[side]), clean(front.name), atlas, list(front.armies?.[side]));
     }
   }
   next = normalizeForces(postures.length > 0 ? { ...next, postures: [...next.postures, ...postures] } : next);

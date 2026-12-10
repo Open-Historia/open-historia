@@ -52,6 +52,22 @@ const mapValues = (record, from, to) => {
   return out;
 };
 const mapRows = (rows, mapper) => (Array.isArray(rows) ? rows.map((row) => (isRecord(row) ? mapper(row) : row)) : rows);
+// The forces a scenario's author placed (src/runtime/startingForces.js): every row of its owner's follows its name.
+const mapStartingForces = (value, from, to) => {
+  if (!isRecord(value)) return undefined;
+  const out = { ...value };
+  for (const field of ["formations", "armies", "fleets", "wings"]) {
+    const rows = mapRows(value[field], (row) => ({ ...row, owner: mapName(row.owner, from, to) }));
+    if (rows !== undefined) out[field] = rows;
+  }
+  return out;
+};
+// A scenario's starting front with its members renamed, and the count a member was given (`counts`, keyed by name).
+const mapFront = (front, from, to) => ({
+  ...front,
+  ...(Array.isArray(front.sides) ? { sides: front.sides.map((side) => mapList(side, from, to)) } : {}),
+  ...(Array.isArray(front.counts) ? { counts: front.counts.map((own) => mapKeys(own, from, to)) } : {}),
+});
 // The key a name resolves to in a registry keyed by names, or "".
 export const findPolityKey = (polityOverrides, name) =>
   Object.keys(isRecord(polityOverrides) ? polityOverrides : {}).find((key) => samePolityName(key, name)) ?? "";
@@ -249,7 +265,8 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
   put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
-  put("scenarioFronts",mapRows(world?.scenarioFronts,front=>Array.isArray(front.sides)?{...front,sides:front.sides.map(side=>mapList(side,fromKey,to))}:front));
+  put("scenarioFronts", mapRows(world?.scenarioFronts, (front) => mapFront(front, fromKey, to)));
+  put("startingForces", mapStartingForces(world?.startingForces, fromKey, to));
   // Keep the current obligation parties canonical without rewriting the
   // immutable peace source, war reference or private historical receipts.
   put("reparations",mapRows(world?.reparations,row=>({...row,payer:one(row.payer),receiver:one(row.receiver)})));
@@ -433,6 +450,9 @@ export const renamePolityInDocument = (doc, fromName, toName) => {
   })));
   // The starting units and the puppet states follow their polity too.
   put("units", mapRows(doc?.units, (unit) => ({ ...unit, ownerCode: mapName(unit.ownerCode, fromKey, to) })));
+  put("startingForces", mapStartingForces(doc?.startingForces, fromKey, to));
+  // And the starting fronts it is a member of.
+  put("scenarioFronts", mapRows(doc?.scenarioFronts, (front) => mapFront(front, fromKey, to)));
   put("puppets", mapRows(doc?.puppets, (row) => renamePuppetRow(row, fromKey, to)));
   // And the fortified lines it holds.
   put("fortifications", mapRows(doc?.fortifications, (line) => ({ ...line, ...(typeof line.owner === "string" ? { owner: mapName(line.owner, fromKey, to) } : {}) })));

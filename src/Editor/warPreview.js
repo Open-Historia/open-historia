@@ -47,6 +47,7 @@ import { groundOf } from "../runtime/forces/conditions.js";
 import { terrainOf } from "../runtime/forces/run.js";
 import { weatherAheadAt } from "../runtime/forces/warWeather.js";
 import { scenarioFrontsOnForces, stretchOf } from "../runtime/forces/scenarioFronts.js";
+import { placedLandOf } from "../runtime/forces/begin.js";
 import { LAND_KINDS } from "../runtime/forces/constants.js";
 import { nameKey } from "../runtime/forces/parties.js";
 import { normalizeScenarioFronts } from "../runtime/fronts/scenarioFronts.js";
@@ -217,14 +218,18 @@ export const weatherOverlayOf = ({ atlas, world, regionId = "", from = "", days 
 
 // ---- the opening ----------------------------------------------------------------------------------------------------
 
-// The units the document places of each arm, by their owners' keys, as the engine is handed them: land units and
-// fleets in the old list carried over once (world.formerUnits), air units in the world's list (begin.js).
+// The units the document places of each arm, by their owners' keys: its starting forces, and an old list's land units,
+// ships and air units (begin.js placedArmsOf), each counted once.
 const placedOf = (world) => {
   const counts = { land: new Map(), sea: new Map(), air: new Map() };
   const add = (arm, owner) => {
     const key = nameKey(owner);
     if (key) counts[arm].set(key, (counts[arm].get(key) ?? 0) + 1);
   };
+  const starting = world?.startingForces;
+  for (const row of list(starting?.formations)) add("land", row?.owner);
+  for (const row of list(starting?.fleets)) add("sea", row?.owner);
+  for (const row of list(starting?.wings)) add("air", row?.owner);
   for (const unit of list(world?.formerUnits)) {
     const owner = clean(unit?.ownerCode ?? unit?.owner);
     if (LAND_KINDS.includes(unit?.type) && Number(unit?.strength) > 0) add("land", owner);
@@ -251,6 +256,8 @@ export const openingOf = ({ world, game, atlas, setting }) => {
       players: setting.players,
       date: clean(game?.gameDate || game?.startDate),
       era: setting.era,
+      menOf: setting.menOf,
+      asPlaced: placedLandOf(world),
     })
     : null;
   const forces = stood?.forces ?? began.forces;
@@ -262,7 +269,7 @@ export const openingOf = ({ world, game, atlas, setting }) => {
     const others = new Set(front.sides[1 - side].map(nameKey));
     return members.map((member) => ({ member, stretch: stretchOf(atlas, setting.era, setting.holderOf, member, others) }));
   }));
-  return { forces, began: began.forces, stood: list(stood?.stood), onFronts, fronts, stretches };
+  return { forces, began: began.forces, placed: new Set(list(began.placed)), stood: list(stood?.stood), onFronts, fronts, stretches };
 };
 
 // Each country's count of what it begins with: { owner, land: { placed, home, fronts, asPlaced, left }, sea: { placed,
@@ -284,8 +291,8 @@ export const talliesOf = ({ world, opening }) => {
     }
     return rows.get(key);
   };
-  // (A carried-over unit keeps the name it was placed with; one raised by the engine has none.)
-  const wasPlaced = (arm, entry) => placed[arm].has(nameKey(entry.owner)) && clean(entry.name) !== "";
+  // (What the engine made of what was placed, as it says: begin.js beginForces `placed`.)
+  const wasPlaced = (_arm, entry) => opening.placed?.has(entry.id) === true;
   for (const formation of list(opening.forces.formations)) {
     const row = rowOf(formation.owner);
     if (opening.onFronts.has(formation.id)) row.land.fronts += 1;
@@ -320,15 +327,25 @@ export const talliesOf = ({ world, opening }) => {
 };
 
 // The fronts as the Fronts tab lists them, and the lines of their stretches for the map:
-//   fronts   [{ name, war, sides: [[{ owner, km, count, raised, border }]], skipped: [side], alone: [{ owner, others }] }]
+//   fronts   [{ name, war, sides: [[{ owner, km, count, raised, border }]], skipped: [side], alone: [{ owner, others }],
+//            passage: [{ owner, hosts }] }]
 //            `alone`: a member that shares no border with the other side, and so stands nobody on this front, named
 //            with the other side's members (`land` false where it holds no land at all); `skipped`: a side none of
-//            whose members does, which the engine passes over whole (forces/scenarioFronts.js)
+//            whose members does, which the engine passes over whole (forces/scenarioFronts.js); `passage`: for each
+//            member, the others whose land its troops may cross, by the agreements of the world (an alliance either way:
+//            forcesTurnCore.js settingFrom `access`), none where it may cross nobody's
 //   lines    a FeatureCollection, a line a region's part of a stretch: { front, owner, rgb, side }
 export const frontsOverlayOf = ({ opening, atlas, setting, colors = {} }) => {
   const rgb = rgbOf(colors);
   const held = new Set();
-  for (const region of atlas.regions) held.add(nameKey(setting.holderOf(region.index)));
+  const holders = new Map();
+  for (const region of atlas.regions) {
+    const holder = clean(setting.holderOf(region.index));
+    held.add(nameKey(holder));
+    if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
+  }
+  const hosts = [...holders.values()].sort((one, other) => (nameKey(one) < nameKey(other) ? -1 : 1));
+  const passageOf = (owner) => (typeof setting.access === "function" ? hosts.filter((host) => nameKey(host) !== nameKey(owner) && setting.access(owner, host)) : []);
   const features = [];
   const fronts = opening.fronts.map((front, at) => {
     const alone = [];
@@ -352,7 +369,8 @@ export const frontsOverlayOf = ({ opening, atlas, setting, colors = {} }) => {
         };
       });
     });
-    return { name: front.name, war: front.war, stance: front.stance, sides, skipped, alone };
+    const passage = front.sides.flat().map((owner) => ({ owner, hosts: passageOf(owner) })).filter((entry) => entry.hosts.length > 0);
+    return { name: front.name, war: front.war, stance: front.stance, sides, skipped, alone, passage };
   });
   return { fronts, lines: { type: "FeatureCollection", features } };
 };

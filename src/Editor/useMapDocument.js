@@ -20,6 +20,9 @@ import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
 import { mergeStartingRelationEdit, rekeyStartingRelations, settleStartingRelationEdits, withoutStartingRelations } from "./scenarioStartingRelations.js";
 import { withSeaAirList, warGeographyOf } from "./warGeographyDoc.js";
+import { startingForcesForWorkshop, startingForcesLists, startingForcesOnMap } from "./startingForcesDoc.js";
+import { emptyStartingForces } from "../runtime/startingForces.js";
+import { normalizeScenarioFronts } from "../runtime/fronts/scenarioFronts.js";
 import {
   stageGovernmentEdit, rekeyGovernmentEdits, removeGovernmentEdits,
   settleGovernmentEditRows,
@@ -67,6 +70,7 @@ export const DEFAULT_TYPES = [
 // The list a document without one hands out: always the same, so the map's
 // effects keyed on it do not run again on every render.
 const NO_ROWS = Object.freeze([]);
+const NO_FORCES = Object.freeze({ formations: NO_ROWS, armies: NO_ROWS, fleets: NO_ROWS, wings: NO_ROWS });
 
 let _uid = 0;
 export const newId = (prefix = "reg") =>
@@ -89,9 +93,16 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     },
     types: structuredClone(DEFAULT_TYPES),
     features: [],
-    // Starting units (world.units, source "scenario"): what stands on the map at
-    // round one. Placed with the Unit tool; the game moves them from there.
+    // Units of the world's own list a scenario keeps (a ship its story turns
+    // on). Its forces are placed as its starting forces, below.
     units: [],
+    // The forces its author places for the first day (runtime/startingForces.js;
+    // startingForcesDoc.js): formations, armies, fleets and wings, placed with
+    // the Unit tool on the War workspace's Forces tab.
+    startingForces: emptyStartingForces(),
+    // The fronts the scenario begins with (runtime/fronts/scenarioFronts.js),
+    // edited on the War workspace's Fronts tab.
+    scenarioFronts: [],
     // The map-maker's own choices, and the only colour/flag state that belongs to
     // the document. The base palette (293 countries) and any scenario palette are
     // fetched at mount and merged for display only — saving those into every doc
@@ -177,7 +188,9 @@ export const openStoredDocument = (stored) => {
       flags: storableFlags(doc.flags),
       tags: doc.tags || {},
       polities: doc.polities || {},
-      units: Array.isArray(doc.units) ? doc.units : [],
+      // (A map saved with starting units of the old kind has them moved into its starting forces: startingForcesDoc.js.)
+      ...startingForcesForWorkshop({ units: doc.units, startingForces: doc.startingForces }),
+      scenarioFronts: normalizeScenarioFronts(doc.scenarioFronts, { draft: true }),
       groups: doc.groups && typeof doc.groups === "object" ? doc.groups : {},
       puppets: Array.isArray(doc.puppets) ? doc.puppets : [],
       relations: Array.isArray(doc.relations) ? doc.relations : [],
@@ -503,6 +516,16 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, units: typeof updater === "function" ? updater(d.units || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
+  // The starting forces (startingForcesDoc.js) and the starting fronts, each a
+  // value or an updater.
+  const setStartingForces = useCallback((updater) => {
+    setDoc((d) => ({ ...d, startingForces: typeof updater === "function" ? updater(startingForcesLists(d.startingForces)) : (updater || emptyStartingForces()) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setScenarioFronts = useCallback((updater) => {
+    setDoc((d) => ({ ...d, scenarioFronts: typeof updater === "function" ? updater(Array.isArray(d.scenarioFronts) ? d.scenarioFronts : []) : (updater || []) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
   // The war geography's five lists (warGeographyDoc.js), each a value or an
   // updater like the setters above.
   const setTerrainAreas = useCallback((updater) => {
@@ -572,6 +595,10 @@ export const useMapDocument = (initial) => {
     setFeatures,
     units: doc.units || [],
     setUnits,
+    startingForces: doc.startingForces || NO_FORCES,
+    setStartingForces,
+    scenarioFronts: Array.isArray(doc.scenarioFronts) ? doc.scenarioFronts : NO_ROWS,
+    setScenarioFronts,
     groups: doc.groups || {},
     setGroups,
     puppets: doc.puppets || [],
@@ -619,7 +646,7 @@ export const useMapDocument = (initial) => {
     counts: {
       regions: regionCount,
       features: doc.features.length,
-      units: (doc.units || []).length,
+      units: startingForcesOnMap(doc.startingForces).length,
       types: doc.types.length,
     },
   };

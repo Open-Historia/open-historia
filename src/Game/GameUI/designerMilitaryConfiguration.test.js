@@ -10,6 +10,11 @@ test("custom types referenced by id or name cannot be deleted in the designer",(
  assert.equal(removeDesignerUnitType(world,types,"guards"),types);
  assert.equal(unitTypeExcludedPlacements(world,types,types[0]).length,1);
  assert.deepEqual(removeDesignerUnitType(world,types,"ships"),[types[0]]);
+ // Placed as starting forces, the same.
+ const placed={startingForces:{formations:[{id:"f",owner:"Estonia",unitType:"guards",lng:1,lat:1}],fleets:[{id:"s",owner:"Latvia",unitType:"ships",lng:1,lat:1}]}};
+ assert.equal(unitTypeUsage(placed,types,"guards").length,1);
+ assert.equal(unitTypeExcludedPlacements(placed,types,types[0]).length,1,"Estonia may not field the guards");
+ assert.equal(removeDesignerUnitType(placed,types,"ships"),types);
 });
 test("duplicate keeps the original stable id and copies modifiers and independent owners",()=>{
  const result=duplicateDesignerUnitType(types,"guards");

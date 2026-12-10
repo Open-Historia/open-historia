@@ -1036,7 +1036,7 @@ const OlMap = ({
     });
     pointLayer.setZIndex(30);
 
-    // Starting units placed in the Workshop (world.units, source "scenario").
+    // The starting forces placed in the Workshop (doc.startingForces: startingForcesDoc.js startingForcesOnMap).
     const unitSource = new VectorSource({ wrapX: false });
     const unitLayer = new VectorLayer({
       source: unitSource,

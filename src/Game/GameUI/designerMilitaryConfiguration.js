@@ -7,8 +7,15 @@ import { armsOf, withArmsCarried } from "../../runtime/unitTypeSets.js";
 import { normalizeWarSettings } from "../../runtime/warSettings.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 
+// What is placed of a type: the scenario's starting forces (runtime/startingForces.js: each row's owner as `ownerCode`),
+// and the units of an old list not yet moved into them.
+const placedOf=world=>{
+ const forces=world?.startingForces&&typeof world.startingForces==="object"?world.startingForces:{};
+ const rows=["formations","fleets","wings"].flatMap(field=>Array.isArray(forces[field])?forces[field]:[]).map(row=>({...row,ownerCode:row?.owner}));
+ return [...(Array.isArray(world?.units)?world.units:[]),...rows];
+};
 export function unitTypeUsage(world,types,id){
- return (Array.isArray(world?.units)?world.units:[]).filter(unit=>findUnitType(types,unit?.unitType)?.id===id);
+ return placedOf(world).filter(unit=>findUnitType(types,unit?.unitType)?.id===id);
 }
 export function removeDesignerUnitType(world,types,id){
  return unitTypeUsage(world,types,id).length?types:withoutUnitType(types,id);

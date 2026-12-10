@@ -269,10 +269,18 @@ the Workshop's. Its tabs, in order:
   carried over for its era, and **Write it into the scenario** writes that set,
   its mark and its shipping in (`designerMilitaryConfiguration.js carriedArmsOf`,
   `unitTypeSets.js withArmsCarried`).
-- **Fronts** (`DesignerStartingFronts.jsx`, `world.scenarioFronts`).
-- **Order of battle** (`DesignerDeployment.jsx`, `world.units`). Placed units are
-  exactly as placed: a country with any placed unit of an arm gets only what was
-  placed for that arm, and no automatic force for it.
+- **Fronts** (`DesignerStartingFronts.jsx`, `world.scenarioFronts`): each side's
+  members (countries, or groups), a count of formations for a member where it is
+  given one, the side's stance, and its **Armies**, each a general and the army's
+  name. The Workshop's War workspace edits the same fronts on its map.
+- **Order of battle** (`DesignerDeployment.jsx`, `world.startingForces`): the
+  same starting forces the Workshop places (`runtime/startingForces.js`) as a
+  table by country, with tabs for formations, fleets, wings and armies; a row is
+  edited in the inspector and linked to the map (locate, move, place). An old
+  list of starting units (`world.units`) is moved into it as it opens
+  (`designerStartingMilitary.js orderOfBattleOf`). Placed units are exactly as
+  placed: a country with any placed unit of an arm begins with only what was
+  placed for that arm.
 - **Generation**: the AI's military figures for every country.
 
 What the forces engine does not read is not offered, and is kept in the data as

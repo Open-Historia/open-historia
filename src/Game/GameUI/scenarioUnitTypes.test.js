@@ -112,7 +112,7 @@ test("the editor writes them with the scenario, offers them under Wars, and hand
   assert.match(bar, /unitTypes: editorState\?\.unitTypes,/, "as the form holds them, saved or not");
   const editor = fs.readFileSync(path.join(here, "..", "..", "Editor", "MapEditor.jsx"), "utf8");
   assert.match(editor, /unitTypes=\{initialMap\?\.unitTypes \?\? \[\]\}/);
-  assert.match(editor, /\{ unitType: String\(u\.unitType\)\.trim\(\) \}/, "a unit placed of one keeps it when the Workshop opens again");
+  assert.match(editor, /unitTypes: Array\.isArray\(initialMap\.unitTypes\) \? initialMap\.unitTypes : null,/, "a unit placed of one keeps it when the Workshop opens again");
 });
 
 // "make it so they have customizable area of land they can take" (the owner, 2026-11-29).
