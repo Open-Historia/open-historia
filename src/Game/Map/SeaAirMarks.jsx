@@ -14,9 +14,10 @@ import { nameKey } from "../../runtime/forces/parties.js";
 import { groundDayOf, onGroundDay, runKeyOf } from "./forcesPlay.js";
 import { baseMarkFeatures, mineFeatures, pathFeatures, wingFeatures } from "./seaAirFeatures.js";
 import { TRANSPORT_TONES } from "./transportIcons.js";
+import { COUNTER_ZOOMS, SEA_AIR_EDGE, WING_EDGE, WING_RADII, zoomRadius } from "./forcesCounterLook.js";
 
 const SQUARE = "sea-air-square";
-const EDGE = "rgba(5, 8, 13, 0.92)";
+const EDGE = SEA_AIR_EDGE;
 const FONT = ["Open Sans Bold", "Arial Unicode MS Bold"];
 const TONE = ["match", ["get", "tone"], "own", TRANSPORT_TONES.own, "enemy", TRANSPORT_TONES.enemy, TRANSPORT_TONES.other];
 const RESULT = ["match", ["get", "result"], "hit", "#ff6b6b", "lost", "#ffd24a", "turned back", "#ffd24a", "#d4d4d8"];
@@ -87,7 +88,7 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
           id="sea-air-bases-square"
           type="symbol"
           beforeId={beforeId}
-          minzoom={2.6}
+          minzoom={COUNTER_ZOOMS.seaAir}
           layout={{ "icon-image": SQUARE, "icon-size": BASE_SIZE, "icon-allow-overlap": true, "icon-ignore-placement": true }}
           paint={{ "icon-color": ["get", "rgb"], "icon-halo-color": EDGE, "icon-halo-width": 1 }}
         />
@@ -97,13 +98,13 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
           id="sea-air-wings-counter"
           type="circle"
           beforeId={beforeId}
-          minzoom={2.6}
+          minzoom={COUNTER_ZOOMS.seaAir}
           paint={{
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 4, 7, 8],
+            "circle-radius": zoomRadius(WING_RADII),
             "circle-color": ["get", "rgb"],
             "circle-opacity": ["interpolate", ["linear"], ["get", "strength"], 0, 0.5, 60, 0.95],
             "circle-stroke-width": ["case", ["get", "mine"], 2, 1.4],
-            "circle-stroke-color": "#d4d4d8",
+            "circle-stroke-color": WING_EDGE,
             "circle-translate": [0, -9],
           }}
         />
@@ -111,7 +112,7 @@ const SeaAirMarks = ({ forces = null, colorOf = () => "rgb(120, 120, 120)", play
           id="sea-air-wings-count"
           type="symbol"
           beforeId={beforeId}
-          minzoom={3.5}
+          minzoom={COUNTER_ZOOMS.wingCount}
           layout={{ "text-field": ["get", "label"], "text-font": FONT, "text-size": 10, "text-offset": [0, -0.9], "text-allow-overlap": true, "text-ignore-placement": true }}
           paint={{ "text-color": "#ffffff", "text-halo-color": EDGE, "text-halo-width": 1.2 }}
         />
