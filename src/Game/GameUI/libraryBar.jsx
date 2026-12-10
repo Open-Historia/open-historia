@@ -677,10 +677,10 @@ const buildScenarioEditorState = (details) => {
     startingTimelineText: world.startingTimelineText ?? "",
     startingStatBaselines: world.startingStatBaselines ?? {},
     subtitle: scenario.subtitle ?? "",
-    // How its wars are fought (the Fronts tab: ScenarioWarSettings.jsx), compact:
+    // How its wars are fought (the designer's Military page, Rules tab: DesignerWarfareRules.jsx), compact:
     // null for a scenario that sets nothing (scenarioWarSettings.js).
     warSettings: compactWarSettings(world.warSettings),
-    // Its own unit types (the Features tab, under Wars: ScenarioUnitTypes.jsx); [] for none.
+    // Its own unit types (the designer's Military page, Unit types tab: DesignerUnitTypes.jsx); [] for none.
     unitTypes: formUnitTypes(world),
     // Its own achievements (the Achievements tab: ScenarioAchievementsPanel.jsx), as written; [] for none.
     achievements: Array.isArray(world.achievements?.list) ? world.achievements.list : [],

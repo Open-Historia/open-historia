@@ -1,7 +1,7 @@
 /*! Open Historia — fronts a scenario begins with © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // A scenario can begin with its fronts in place: the Western Front in a game
 // that opens in 1916, a fortified border in a cold war. Its author lists them
-// (the Workshop's Fronts tab, GameUI/ScenarioFrontsPanel.jsx) and they are kept
+// (the Advanced Scenario Designer's Military page, Fronts tab: GameUI/DesignerStartingFronts.jsx) and they are kept
 // with the scenario's world as `scenarioFronts`:
 //
 //   { name, sides: [[names], [names]], war, troops: [n, n], stance: [word, word],

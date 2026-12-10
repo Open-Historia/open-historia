@@ -69,12 +69,10 @@ export default function DeploymentPointPicker({details,mode,unit,types,countries
     {place?<><label>Formation name<input aria-label="Formation name" value={fields.name} onChange={e=>change({name:e.target.value})}/></label>
     <div><strong>Owner</strong><CountryPicker label="Unit owner" value={fields.ownerCode} onChange={chooseOwner} countries={countries} flags={flags} allowCustom={false}/></div>
     <label>Unit type<select aria-label="Unit type" value={startingUnitTypeValue(fields,types)} onChange={e=>{const patch=startingUnitTypePatch(e.target.value,types,fields.ownerCode);if(patch)change(patch);}}>{UNIT_TYPES.map(type=><option key={type} value={type}>{BASE_LABELS[type]}</option>)}{types.some(t=>mayFieldUnitType(t,fields.ownerCode))&&<optgroup label={uiString("Custom unit types")}>{types.filter(t=>mayFieldUnitType(t,fields.ownerCode)).map(t=><option key={t.id} value={"own:"+t.id} data-no-translate>{t.name}</option>)}</optgroup>}</select></label>
-    <NumericControl label="Initial strength" value={fields.strength} min={1} max={100} step={1} unit="%" onChange={strength=>change({strength})}/>
-    <label>Composition<textarea rows={2} aria-label="Composition" value={fields.composition} onChange={e=>change({composition:e.target.value})}/></label>
-    <label>Starting orders<textarea rows={2} aria-label="Starting orders" value={fields.note} onChange={e=>change({note:e.target.value})}/></label></>:<strong data-no-translate>{unit?.name}</strong>}
+    <NumericControl label="Initial strength" value={fields.strength} min={1} max={100} step={1} unit="%" onChange={strength=>change({strength})}/></>:<strong data-no-translate>{unit?.name}</strong>}
     <section className="oh-military-card"><header><h2>Selected position</h2></header>{point?<strong data-no-translate>{point.lng.toFixed(5)} / {point.lat.toFixed(5)}</strong>:<p>Click a location on the map.</p>}<small>Longitude / Latitude</small></section>
    </aside>
   </div>
-  <footer className="oh-deployment-point-footer"><small>{locate?"No changes will be made.":"Changes stay in the Deployment draft until you save deployment."}</small><div><button type="button" onClick={onClose}>{locate?"Close":"Cancel"}</button>{!locate&&<button type="button" className="oh-ad-primary" disabled={!ready} onClick={()=>onDone({point,fields:place?fields:null})}>{place?"Add formation":"Use this position"}</button>}</div></footer>
+  <footer className="oh-deployment-point-footer"><small>{locate?"No changes will be made.":"Changes stay in the order of battle until you save it."}</small><div><button type="button" onClick={onClose}>{locate?"Close":"Cancel"}</button>{!locate&&<button type="button" className="oh-ad-primary" disabled={!ready} onClick={()=>onDone({point,fields:place?fields:null})}>{place?"Add formation":"Use this position"}</button>}</div></footer>
  </dialog>;
 }

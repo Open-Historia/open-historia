@@ -114,9 +114,8 @@ test("a whole run: forty-five countries in three requests, each rated against al
 });
 
 test("the scenario designer routes directly into the staged assessment studio",()=>{
- const bar=read("libraryBar.jsx"),panel=read("ScenarioMilitaryPanel.jsx"),designer=read("AdvancedScenarioDesigner.jsx");
+ const bar=read("libraryBar.jsx"),designer=read("AdvancedScenarioDesigner.jsx");
  assert.match(bar,/kind === "scenario"\) return <AdvancedScenarioDesigner/);
  assert.doesNotMatch(bar,/<ScenarioMilitaryPanel/);
- assert.doesNotMatch(panel,/rateMilitaryBatch|saveScenario/);
  assert.match(designer,/militaryTab==="generation"&&<DesignerMilitaryGeneration/);
 });

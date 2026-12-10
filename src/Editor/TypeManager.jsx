@@ -101,7 +101,7 @@ const TypeManager = ({ types, setTypes, usage = {}, onClose }) => {
 
   return (
     <Panel title="Region Types" icon="types" onClose={onClose} width={490}>
-      <WorkspaceHeading title="Region type manager" detail="Configure appearance and native gameplay rules. Assign a type to map regions in the Regions workspace."/>
+      <WorkspaceHeading title="Region type manager"/>
       <WorkspaceStats items={[
         { label: "Defined", value: types.length },
         { label: "In use", value: usedCount },
@@ -113,7 +113,7 @@ const TypeManager = ({ types, setTypes, usage = {}, onClose }) => {
         { value: "used", label: "Types assigned to regions" },
         { value: "unused", label: "Unassigned types" },
       ]}/>
-      <WorkspaceHeading title="Create a region type" detail="Creating a type does not automatically change any territory."/>
+      <WorkspaceHeading title="Create a region type"/>
       <div style={{ display: "flex", gap: 6 }}>
         <TextField value={draftName} onChange={setDraftName} placeholder="New type name (e.g. Mountain)" />
         <button type="button" onClick={addType} disabled={!canCreateRegionType(types)}
@@ -156,7 +156,7 @@ const TypeManager = ({ types, setTypes, usage = {}, onClose }) => {
                 </Row>
                 </>}
                 {tab === "appearance" && <>
-                <WorkspaceHeading title="Map appearance" detail="These properties control how this type is drawn."/>
+                <WorkspaceHeading title="Map appearance"/>
                 <Row label="Opacity">
                   <NumberField value={t.opacity} step={0.05} min={0} max={1} onChange={(v) => update(t.id, { opacity: v })} />
                 </Row>
@@ -189,7 +189,7 @@ const TypeManager = ({ types, setTypes, usage = {}, onClose }) => {
                 </Row>
                 </>}
                 {tab === "gameplay" && <>
-                <WorkspaceHeading title="Native gameplay rules" detail="Movement, accessibility and map-water behavior."/>
+                <WorkspaceHeading title="Native gameplay rules"/>
                 <Row label="Pathfinding Speed" title="1 is the usual speed. Below 1 is slower, above 1 is faster, and 0 is impassable.">
                   <NumberField value={t.pathfindingSpeed} step={0.1} min={0} onChange={(v) => update(t.id, { pathfindingSpeed: v })} />
                 </Row>
@@ -199,7 +199,7 @@ const TypeManager = ({ types, setTypes, usage = {}, onClose }) => {
                 <Row label="Passable" title="Off: the AI moves no units into or through these regions.">
                   <Toggle value={t.passable} onChange={(v) => update(t.id, { passable: v })} />
                 </Row>
-                <Row label="Water" title="On: these regions are sea. Troop transporters sail through them, and no army marches across them.">
+                <Row label="Water" title="On: these regions are sea. Fleets sail on them, and no army marches across them.">
                   <Toggle value={isWaterType(t)} onChange={(v) => update(t.id, { water: v })} />
                 </Row>
                 <Row label="Included In Labels">

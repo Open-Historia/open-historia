@@ -1,6 +1,6 @@
 /*! Open Historia — the Scenario Editor's unit types, as its form holds them © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// The scenario's own unit types (runtime/unitTypes.js: world.unitTypes) are set in the Scenario Editor's Features tab,
-// under Wars (ScenarioUnitTypes.jsx), and saved with the rest of its form (libraryBar.jsx buildScenarioEditorState,
+// The scenario's own unit types (runtime/unitTypes.js: world.unitTypes) are set in the Advanced Scenario Designer's
+// unit library (DesignerUnitTypes.jsx, its fields in ScenarioUnitTypes.jsx), and saved with the rest of its form (libraryBar.jsx buildScenarioEditorState,
 // handleSave). The form holds the list as the author writes it, each type with the id it was made with, and reads it
 // through normalizeUnitTypes only when it is saved or handed to the Workshop: a name being typed keeps its spaces.
 //
