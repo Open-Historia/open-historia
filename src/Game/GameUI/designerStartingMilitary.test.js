@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {blankScenarioFront,normalizeScenarioFronts,scenarioFrontWars,scenarioFrontOrders} from "../../runtime/fronts/scenarioFronts.js";
 import {normalizeUnitTypes} from "../../runtime/unitTypes.js";
-import {deploymentMapIntent,startingUnitStrength,startingUnitMovePatch,startingUnitTypePatch,startingUnitEdit} from "../../runtime/startingUnitAuthoring.js";
+import {deploymentMapIntent,startingUnitMovePatch} from "../../runtime/startingUnitAuthoring.js";
 import {renamePolityInWorld,reconcileMapPolityAuthoringOps} from "../../../server/polityRename.js";
-import {patchRowStep} from "../../Editor/documentUndo.js";
-import {startingMilitaryCountries,startingFrontsDraft,planStartingFrontSave,peaceTransition,planDeploymentSave,deploymentDraft,applyDeploymentPlacement,planDeploymentDraftSave} from "./designerStartingMilitary.js";
+import {startingMilitaryCountries,startingFrontsDraft,planStartingFrontSave,peaceTransition,frontMemberChoices,orderOfBattleOf,orderOfBattleSource,planOrderOfBattleSave} from "./designerStartingMilitary.js";
+import {startingForcesOnMap,withNewArmy,withPlacedPatch,withoutPlaced} from "../../Editor/startingForcesDoc.js";
 
 const front={...blankScenarioFront(),name:"Border",sides:[["A"],["B","C"]],troops:[42,0],stance:["advance","hold"],generals:[["First","Second"],["Third"]],forms:["front","swarm"]};
 const types=normalizeUnitTypes([{id:"guards",name:"Guards",base:"infantry",owners:["A"]}]);
@@ -46,93 +46,53 @@ test("canonical polity rename follows starting-front participants; removal is fa
  assert.throws(()=>reconcileMapPolityAuthoringOps(world,[{op:"remove",key:"A"}]),/starting fronts/);
  assert.doesNotThrow(()=>reconcileMapPolityAuthoringOps(world,[{op:"remove",key:"Landless"}]));
 });
-test("deployment patch preserves position, stable identity, untouched fields and other units",()=>{
- const edited={...unit,name:"Guard renamed",strength:67,note:"Training"};
- const result=planDeploymentSave(world,world.units,[edited,other]);
- assert.deepEqual(result.worldPatch,{units:[edited,other]});
- assert.equal(result.worldPatch.units[1],other);
- assert.deepEqual(world.units[0],unit);
- assert.ok(planDeploymentSave(world,world.units,[{...edited,lng:99},other]).error);
- assert.ok(planDeploymentSave(world,world.units,[{...edited,id:"new"},other]).error);
- assert.ok(planDeploymentSave({...world,units:[other]},world.units,[edited]).error);
- assert.ok(planDeploymentSave(world,world.units,[{...unit,strength:0},other]).error);
- assert.ok(planDeploymentSave(world,world.units,[{...unit,name:" "},other]).error);
- assert.deepEqual(planDeploymentSave(world,world.units,[other]).worldPatch,{units:[other]});
- assert.deepEqual(planDeploymentSave({},[],[]).worldPatch,{units:[]});
+test("a front's side may be a group, its members given counts of their own, its generals' armies named",()=>{
+ const grouped={...world,groups:{"Free Corps":{name:"Free Corps"}}};
+ assert.ok(frontMemberChoices(grouped).some(c=>c.code==="Free Corps"&&c.group));
+ const withGroup={...front,sides:[["A","Free Corps"],["B","C"]],counts:[{"Free Corps":3},{}],armies:[["Army of the North",""],[""]]};
+ const draft=startingFrontsDraft([withGroup]);
+ const patch=planStartingFrontSave(grouped,grouped.scenarioFronts,draft);
+ assert.ok(patch.worldPatch,patch.error);
+ assert.deepEqual(patch.worldPatch.scenarioFronts[0].counts,[{"Free Corps":3},{}]);
+ assert.deepEqual(patch.worldPatch.scenarioFronts[0].armies,[["Army of the North",""],[""]]);
+ // A group the scenario has not got is nobody.
+ assert.ok(planStartingFrontSave(world,world.scenarioFronts,draft).error);
+ // A count of a member not on the side, or of none, is refused.
+ assert.ok(planStartingFrontSave(grouped,grouped.scenarioFronts,[{...draft[0],counts:[{B:3},{}]}]).error);
 });
-test("shared unit authoring enforces custom-type owner and base integrity",()=>{
- const countries=startingMilitaryCountries(world);
- assert.deepEqual(startingUnitTypePatch("own:guards",types,"A"),{type:"infantry",unitType:"guards"});
- assert.equal(startingUnitTypePatch("own:guards",types,"B"),null);
- assert.ok(startingUnitEdit(unit,{ownerCode:"B"},types,countries).error);
- assert.ok(startingUnitEdit(unit,{type:"naval"},types,countries).error);
- assert.ok(startingUnitEdit(unit,{ownerCode:"Missing"},types,countries).error);
- const patch=startingUnitTypePatch("naval",types,"A");
- const converted=startingUnitEdit(unit,patch,types,countries).unit;
- assert.equal(converted.type,"naval");assert.equal("unitType" in converted,false);
- assert.equal(startingUnitEdit(converted,{ownerCode:"B"},types,countries).unit.ownerCode,"B");
- assert.deepEqual(planDeploymentSave(world,world.units,[converted,other]).worldPatch.units[0],converted);
- for(const raw of ["",0,101,"not a number"])assert.equal(startingUnitStrength(raw),null);
- assert.equal(startingUnitStrength("75"),75);
+test("the order of battle is the scenario's starting forces, its old starting units moved into them, saved whole",()=>{
+ const {forces,units}=orderOfBattleOf(world);
+ assert.deepEqual(units,[]);
+ assert.deepEqual(forces.formations.map(r=>[r.id,r.owner,r.kind,r.unitType,r.name,r.strength,r.mode,r.works,r.army]),[["placed-1","A","infantry","guards","Guard",100,"ease",0,""],["placed-2","B","infantry","","Other",100,"ease",0,""]]);
+ const baseline=orderOfBattleSource(world);
+ // Unchanged, saved: the starting forces, and the old list let go.
+ const same=planOrderOfBattleSave(world,baseline,baseline);
+ assert.deepEqual(same.worldPatch.units,[]);
+ assert.deepEqual(same.worldPatch.formerUnits,[]);
+ assert.deepEqual(same.worldPatch.startingForces.formations.map(r=>r.id),["placed-1","placed-2"]);
+ // An army of A's with its general, a formation put in it and dug in.
+ let [next,army]=withNewArmy(baseline,{id:"army-1",owner:"A",name:"First Army",general:"Joffre"});
+ next=withPlacedPatch(next,"placed-1",{army:army.id,mode:"defend",works:2});
+ const saved=planOrderOfBattleSave(world,baseline,next).worldPatch.startingForces;
+ assert.deepEqual(saved.armies,[{id:"army-1",owner:"A",name:"First Army",general:"Joffre"}]);
+ assert.deepEqual([saved.formations[0].army,saved.formations[0].mode,saved.formations[0].works],["army-1","defend",2]);
+ // B cannot field A's guards, nor be put in A's army; a country not in the scenario places nothing.
+ assert.equal(withPlacedPatch(next,"placed-2",{army:"army-1"}).formations[1].army,"");
+ assert.ok(planOrderOfBattleSave(world,baseline,withPlacedPatch(next,"placed-2",{unitType:"guards"})).error);
+ assert.ok(planOrderOfBattleSave(world,baseline,withPlacedPatch(next,"placed-2",{owner:"Missing"})).error);
+ // A formation changing hands leaves its army; the army deleted, its formations are in none.
+ assert.equal(withPlacedPatch(next,"placed-1",{owner:"B"}).formations[0].army,"");
+ assert.equal(withoutPlaced(next,"army-1").formations[0].army,"");
+ // Changed outside this editor: refused.
+ assert.ok(planOrderOfBattleSave({...world,units:[unit]},baseline,next).error);
 });
-test("one-shot map intent and relocation preserve the selected formation and undo",()=>{
- assert.deepEqual(deploymentMapIntent({mode:"place"},world.units),{mode:"place"});
- assert.deepEqual(deploymentMapIntent({mode:"locate",id:unit.id},world.units),{mode:"locate",id:unit.id});
- assert.deepEqual(deploymentMapIntent({mode:"move",id:unit.id},world.units),{mode:"move",id:unit.id});
- assert.equal(deploymentMapIntent({mode:"move",id:"missing"},world.units),null);
+test("one-shot map intent names a placed formation, fleet or wing by its row; relocation moves only its place",()=>{
+ const placed=startingForcesOnMap(orderOfBattleOf(world).forces);
+ assert.deepEqual(deploymentMapIntent({mode:"place"},placed),{mode:"place"});
+ assert.deepEqual(deploymentMapIntent({mode:"locate",id:unit.id},placed),{mode:"locate",id:unit.id});
+ assert.deepEqual(deploymentMapIntent({mode:"move",id:unit.id},placed),{mode:"move",id:unit.id});
+ assert.equal(deploymentMapIntent({mode:"move",id:"missing"},placed),null);
  assert.equal(startingUnitMovePatch(0,0),null);
  assert.equal(startingUnitMovePatch(.000001,0),null);
- let list=world.units;
- const setList=fn=>{list=fn(list);};
- const step=patchRowStep(list,setList,unit.id,startingUnitMovePatch(12.123456,49));
- assert.deepEqual(list[0],{...unit,lng:12.12346,lat:49});
- assert.equal(list[1],other);
- step.undo();assert.deepEqual(list,world.units);
- step.redo();assert.equal(list[0].lng,12.12346);
-});
-
-test("mini-map creation and relocation are explicit scoped draft operations",()=>{
- const initial=deploymentDraft(world.units);
- const fields={name:" New guards ",ownerCode:"A",type:"infantry",unitType:"guards",strength:76,composition:"Company",note:"Hold"};
- const made=applyDeploymentPlacement(initial,{mode:"place",id:"new-formation",fields,point:{lng:24.123456,lat:56}},world);
- assert.ok(made.draft,made.error);
- assert.equal(made.draft.rows.length,3);
- assert.deepEqual(initial.rows,world.units);
- const plan=planDeploymentDraftSave(world,world.units,made.draft);
- assert.deepEqual(plan.worldPatch.units.slice(0,2),world.units);
- assert.deepEqual(plan.worldPatch.units[2],{id:"new-formation",...fields,name:"New guards",lng:24.12346,lat:56,status:"idle",source:"scenario"});
- assert.ok(planDeploymentSave(world,world.units,made.draft.rows).error);
- assert.ok(planDeploymentSave(world,world.units,made.draft.rows,[null]).error);
- const moved=applyDeploymentPlacement(made.draft,{mode:"move",id:unit.id,point:{lng:25,lat:57}},world);
- assert.deepEqual(planDeploymentDraftSave(world,world.units,moved.draft).worldPatch.units[0],{...unit,lng:25,lat:57});
- assert.ok(planDeploymentDraftSave(world,world.units,{...moved.draft,rows:moved.draft.rows.map(u=>u.id===unit.id?{...u,lng:26}:u)}).error);
- assert.ok(planDeploymentDraftSave({...world,units:[other]},world.units,moved.draft).error);
- const reMove=applyDeploymentPlacement(moved.draft,{mode:"move",id:"new-formation",point:{lng:26,lat:58}},world);
- assert.equal(planDeploymentDraftSave(world,world.units,reMove.draft).worldPatch.units[2].lng,26);
- for(const point of [{lng:0,lat:0},{lng:181,lat:45},{lng:10,lat:91},{lng:NaN,lat:20}])assert.ok(applyDeploymentPlacement(initial,{mode:"place",id:"invalid",fields,point},world).error);
- assert.ok(applyDeploymentPlacement(initial,{mode:"place",id:"invalid",fields:{...fields,ownerCode:"B"},point:{lng:24,lat:56}},world).error);
- assert.ok(applyDeploymentPlacement(initial,{mode:"place",id:unit.id,fields,point:{lng:24,lat:56}},world).error);
- const prior={...world,units:[{...unit,regionId:"old-region"},other]};
- const relocated=applyDeploymentPlacement(deploymentDraft(prior.units),{mode:"move",id:unit.id,point:{lng:24,lat:56}},prior);
- assert.deepEqual(planDeploymentDraftSave(prior,prior.units,relocated.draft).worldPatch.units[0],{...unit,regionId:"",lng:24,lat:56});
-
-});
-
-test("an air unit of a deck-based type is put on one of its owner's ships in the deployment, as in the map editor's popup",()=>{
- const decked=normalizeUnitTypes([{id:"air-group",name:"Air group",base:"air",basing:"deck"},{id:"carrier",name:"Carrier",base:"naval",carries:{what:"aircraft",count:2}}]);
- const ship={id:"ship-1",name:"Lexington",ownerCode:"A",type:"naval",unitType:"carrier",strength:100,lng:10,lat:40,source:"scenario"};
- const wing={id:"wing-1",name:"Air group 1",ownerCode:"A",type:"air",unitType:"air-group",strength:100,lng:10,lat:41,source:"scenario"};
- const countries=[{code:"A"},{code:"B"}];
- const on=startingUnitEdit(wing,{deck:"ship-1"},decked,countries);
- assert.equal(on.unit.deck,"ship-1");
- assert.equal(Object.hasOwn(startingUnitEdit(on.unit,{deck:""},decked,countries).unit,"deck"),false,"taken off, it keeps no deck");
- const moved=startingUnitEdit(on.unit,{ownerCode:"B",deck:""},decked,countries);
- assert.ok(!moved.error&&!moved.unit.deck,"an owner changed leaves the deck behind");
- // Saved with the rest of the deployment.
- const at={ownerCodes:["A","B"],polityOverrides:{A:{name:"A"},B:{name:"B"}},unitTypes:decked,units:[ship,wing]};
- assert.equal(planDeploymentSave(at,at.units,[ship,on.unit]).worldPatch.units[1].deck,"ship-1");
- const page=readFileSync(new URL("./DesignerDeployment.jsx",import.meta.url),"utf8");
- assert.match(page,/const deck=String\(unit\.deck\|\|""\),onDeck=unit\.type==="air"&&custom\?\.basing==="deck";/);
- assert.match(page,/<select aria-label="Where the unit is based" value=\{deck\} disabled=\{blocked\} onChange=\{e=>update\(\{deck:e\.target\.value\}\)\}>/);
- assert.match(page,/<FormationInspector key=\{selectedId\} unit=\{chosen\} units=\{draft\}/);
+ assert.deepEqual(startingUnitMovePatch(12.123456,49),{lng:12.12346,lat:49});
 });

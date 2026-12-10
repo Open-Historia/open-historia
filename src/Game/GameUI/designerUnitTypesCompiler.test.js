@@ -106,12 +106,12 @@ const renderMilitary = (Component, world) => renderToStaticMarkup(h(Component, {
   navigationRef:{current:null},parentBusy:false,
 }));
 test("compiled starting military workspaces render empty native lists", () => {
-  for (const world of [{},{scenarioFronts:[],units:[]}]) {
+  for (const world of [{},{scenarioFronts:[],units:[]},{startingForces:null}]) {
     const fronts=renderMilitary(StartingFronts,world),deployment=renderMilitary(Deployment,world);
     assert.match(fronts,/No starting fronts yet/);
     assert.doesNotMatch(fronts,/Delete front/);
-    assert.match(deployment,/No units placed yet/);
-    assert.doesNotMatch(deployment,/Remove formation/);
+    assert.match(deployment,/Nothing placed yet/);
+    assert.doesNotMatch(deployment,/>Remove</);
   }
 });
 test("compiled starting military workspaces render authored records", () => {
@@ -121,6 +121,11 @@ test("compiled starting military workspaces render authored records", () => {
   };
   assert.match(renderMilitary(StartingFronts,world),/Test front/);
   assert.match(renderMilitary(Deployment,world),/Test formation/);
+  // The scenario's starting forces as they are written now.
+  const placed={startingForces:{formations:[{id:"f1",owner:"A",kind:"armor",name:"Panzer Corps",strength:90,lng:1,lat:2,mode:"defend",works:2}],armies:[],fleets:[],wings:[]}};
+  const table=renderMilitary(Deployment,placed);
+  assert.match(table,/Panzer Corps/);
+  assert.match(table,/Defending · Field works/);
 });
 // Placed units are exactly as placed, said plainly; what the engine does not read is not offered, and stays in the data.
 test("the order of battle says placed units are exactly as placed, and neither tab offers what the war engine ignores", () => {
@@ -129,8 +134,7 @@ test("the order of battle says placed units are exactly as placed, and neither t
     units:[{id:"u1",name:"Test formation",ownerCode:"A",type:"infantry",strength:100,lng:1,lat:2,composition:"Three regiments",note:"Hold the river"}],
   };
   const deployment=renderMilitary(Deployment,world),fronts=renderMilitary(StartingFronts,world);
-  assert.match(deployment,/Placed units are exactly as placed/);
-  assert.match(deployment,/gets only what was placed for that arm, and no automatic force for it/);
+  assert.match(deployment,/Exactly as placed: a country with any placed unit of an arm begins with only what was placed for that arm\./);
   assert.doesNotMatch(deployment,/Composition|Starting orders|Three regiments|Hold the river/);
   assert.doesNotMatch(fronts,/Deployment form|What happens on day one|Front geometry|battlefield/i);
   assert.match(fronts,/As many as it takes to hold its stretch of the border/);

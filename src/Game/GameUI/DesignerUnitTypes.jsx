@@ -141,7 +141,7 @@ export default function DesignerUnitTypes({value,onChange,onSet,allowedUnitTypes
    {!standard&&<UnitCard title="Identity and base class">
     <div className="oh-unit-identity-fields"><UnitName key={type.id} value={type.name} onChange={name=>change({name})} disabled={busy}/><SymbolPicker key={type.id} type={type} onChange={icon=>change({icon})} busy={busy}/></div>
     <strong className="oh-war-label">Base unit class</strong><div className="oh-unit-classes" role="group" aria-label="Base unit class">{UNIT_TYPES.map(kind=><button type="button" key={kind} aria-pressed={type.base===kind} disabled={busy||usage.length>0} onClick={()=>changeBase(kind)}><UnitSymbol type={{base:kind}}/><strong>{BASE_LABELS[kind]}</strong></button>)}</div>
-    {usage.length>0&&<p className="oh-war-warning">Starting units use this type. Move them to another type before changing its base class.</p>}
+    {usage.length>0&&<p className="oh-war-warning">Placed forces use this type. Move them to another type before changing its base class.</p>}
    </UnitCard>}
    <Performance key={type.id??base} type={type} change={change} busy={busy} standard={standard}/>
    {!standard&&<UnitCard title={land?"On land":"At sea and in the air"}>{land&&<UnitTypeLand type={type} onPatch={change}/>}<UnitTypeArms key={type.id} type={type} onPatch={change}/></UnitCard>}
@@ -152,7 +152,7 @@ export default function DesignerUnitTypes({value,onChange,onSet,allowedUnitTypes
     <UnitCard title="Effective modifiers"><dl className="oh-unit-facts">{[["Attack","×"+fixed(type.attack??1)],["Toughness","×"+fixed(type.toughness??1)],["Movement speed","×"+fixed(type.speed??1)],["Relative loss multiplier",pct(100/(type.toughness??1))]].map(([name,n])=><div key={name}><dt>{name}</dt><dd data-no-translate>{n}</dd></div>)}</dl></UnitCard>
     <UnitCard title="Availability"><strong>{standard||!type.owners?.length?"Any country":uiString("{{count}} countries",{count:type.owners.length})}</strong><p>{standard?"Standard class":type.owners?.length?"Restricted to selected owners":"Available to all countries."}</p></UnitCard>
     <UnitCard title="Inherited behaviour"><strong>{BASE_LABELS[type.base]}</strong><p>{land?"Fights as its base class, changed by its multipliers, the ground it takes and its share of the armies.":"Moves, fights and finds by what is set under At sea and in the air. The multipliers count too."}</p></UnitCard>
-    {!standard&&<UnitCard title="Order of battle"><strong data-no-translate>{usage.length}</strong><p>Starting units referencing this type.</p><button type="button" disabled={busy} onClick={onDeployment}>Order of battle →</button></UnitCard>}
+    {!standard&&<UnitCard title="Order of battle"><strong data-no-translate>{usage.length}</strong><p>Placed forces of this type.</p><button type="button" disabled={busy} onClick={onDeployment}>Order of battle →</button></UnitCard>}
    </div>
    {!standard&&<div className="oh-politics-save"><button type="button" className="oh-unit-delete" disabled={busy||usage.length>0} onClick={remove}>Delete unit type</button>{usage.length>0&&<small className="oh-war-muted">Referenced by starting units.</small>}</div>}
   </aside>

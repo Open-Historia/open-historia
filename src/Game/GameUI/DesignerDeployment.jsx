@@ -1,149 +1,110 @@
-/*! Starting unit ledger (the Order of battle tab), with read-only mini-map position picking. */
-// Placed units are exactly as placed: a country with any placed unit of an arm (land, sea or air) gets only what was
-// placed for that arm, and no automatic force for it (runtime/forces/begin.js, airForces.js). A unit's composition
-// and starting orders are read by nothing in the forces engine and are not offered; what was saved for them is kept.
-import React,{lazy,Suspense,useState} from "react";
+/*! The order of battle: the scenario's starting forces as a table by country, linked to the Workshop's map. */
+// The same data the Workshop's War workspace places on its Forces tab (world.startingForces: runtime/startingForces.js):
+// formations with what they are doing, how deep they are dug in and their army; armies under their generals; fleets at
+// sea or in port, on patrol; wings at an airfield or aboard a named carrier. An old list of starting units is moved into
+// them as they are opened (designerStartingMilitary.js orderOfBattleOf). Placing and moving are done on the map: a row
+// links to it. Exactly as placed: a country with any placed unit of an arm begins with only what was placed for that arm.
+import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {formDiffers} from "../../runtime/editorForm.js";
-import {findUnitType,normalizeUnitTypes,mayFieldUnitType,UNIT_TYPES} from "../../runtime/unitTypes.js";
+import {findUnitType,normalizeUnitTypes} from "../../runtime/unitTypes.js";
+import {ownerKey} from "../../runtime/startingForces.js";
 import {BASE_LABELS,BASE_GLYPHS} from "./ScenarioUnitTypes.jsx";
-import {filterUnitsForWorkspace,pageOf,WORKSPACE_PAGE_SIZE} from "../../Editor/editorWorkspaceFilters.js";
 import {PoliticsFlag,useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
-import {CountryPicker,NumericControl} from "./DesignerMilitaryControls.jsx";
 import {DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
 import {useDesignerStartingMilitary} from "./useDesignerStartingMilitary.js";
 import {StartingMilitarySave} from "./DesignerStartingFronts.jsx";
-import {startingMilitaryCountries,deploymentDraft,planDeploymentDraftSave,applyDeploymentPlacement,startingUnitTypeValue,startingUnitTypePatch,startingUnitEdit} from "./designerStartingMilitary.js";
+import {startingMilitaryCountries,orderOfBattleSource,orderOfBattleDraft,planOrderOfBattleSave} from "./designerStartingMilitary.js";
+import StartingForceFields,{DIG_LABELS,MODE_LABELS} from "../../Editor/StartingForceFields.jsx";
+import {placedByCountry,withArmyPatch,withNewArmy,withPlacedPatch,withoutPlaced} from "../../Editor/startingForcesDoc.js";
 import "./designerStartingMilitary.css";
 
 const emptyWorld={};
-const DeploymentPointPicker=lazy(()=>import("./DeploymentPointPicker.jsx"));
-const titleOf=unit=>unit.name||uiString("Unnamed unit");
-function TypeSymbol({unit,types,large=false}){
- const custom=findUnitType(types,unit.unitType);
- return <span className="oh-unit-symbol" data-large={large||undefined} aria-hidden="true" data-no-translate>{custom?.icon||BASE_GLYPHS[unit.type]||"◇"}</span>;
-}
-const classOf=(unit,types)=>findUnitType(types,unit.unitType)?.name||BASE_LABELS[unit.type]||unit.type||uiString("Unspecified type");
-// An air unit of a type that flies from a deck may be put on one of its owner's ships (deck: that naval unit's id), and
-// goes aboard the carrier nearest it at the game's start; otherwise it is at the airfield nearest it (as the map
-// editor's unit popup, Editor/UnitPopup.jsx). Its owner's ships, carriers first.
-const deckShipsOf=(unit,units,types)=>{
- const carries=ship=>findUnitType(types,ship.unitType)?.carries?.what==="aircraft";
- return units.filter(other=>other?.id!==unit.id&&other?.type==="naval"&&String(other.ownerCode||"")===String(unit.ownerCode||"")).sort((a,b)=>Number(carries(b))-Number(carries(a)));
-};
-function FormationInspector({unit,types,units=[],countries,flags,blocked,editing,onEdit,update,onMap,onDelete}){
- const owner=unit.ownerCode,ownerName=countries.find(c=>c.code===owner)?.name||owner;
- const custom=findUnitType(types,unit.unitType),typeValue=startingUnitTypeValue(unit,types);
- const available=types.filter(t=>t.id===custom?.id||mayFieldUnitType(t,owner));
- const strength=unit.strength??100;
- const deck=String(unit.deck||""),onDeck=unit.type==="air"&&custom?.basing==="deck";
- const ships=onDeck?deckShipsOf(unit,units,types):[],shipOn=units.find(u=>u?.id===deck)??null;
- // (A type or an owner changed leaves the deck behind.)
- const chooseType=value=>{
-  const patch=startingUnitTypePatch(value,types,owner);
-  if(patch)update(deck?{...patch,deck:""}:patch);
- };
- return <>
-  <section className="oh-military-profile-head oh-deploy-profile"><TypeSymbol unit={unit} types={types} large/><div><small>Starting unit</small><h1 data-no-translate>{titleOf(unit)}</h1><p data-no-translate>{classOf(unit,types)} · {ownerName}</p></div></section>
-  <section className="oh-military-card"><header><h2>Identity and strength</h2><button type="button" disabled={blocked} onClick={onEdit}>{editing?"Done":"Edit"}</button></header>
-   <div className="oh-deploy-facts">
-    {editing?<label>Formation name<input aria-label="Formation name" value={unit.name??""} disabled={blocked} onChange={e=>update({name:e.target.value})}/></label>:<div><span>Formation name</span><strong data-no-translate>{titleOf(unit)}</strong></div>}
-    {editing?<label>Owner<CountryPicker label="Unit owner" value={owner} onChange={ownerCode=>update(deck?{ownerCode,deck:""}:{ownerCode})} countries={countries} flags={flags} allowCustom={false} disabled={blocked}/></label>:<div><span>Owner</span><strong data-no-translate><PoliticsFlag url={flags(owner)}/> {ownerName||uiString("Unassigned")}</strong></div>}
-    {editing?<label>Unit type<select aria-label="Unit type" value={typeValue} disabled={blocked} onChange={e=>chooseType(e.target.value)}>
-      {!UNIT_TYPES.includes(typeValue)&&!available.some(t=>"own:"+t.id===typeValue)&&<option value={typeValue} disabled data-no-translate>{classOf(unit,types)} · {uiString("Unavailable")}</option>}
-      {UNIT_TYPES.map(type=><option key={type} value={type}>{BASE_LABELS[type]}</option>)}
-      {available.length>0&&<optgroup label={uiString("Custom unit types")}>{available.map(t=><option key={t.id} value={"own:"+t.id} data-no-translate disabled={!mayFieldUnitType(t,owner)}>{t.name}</option>)}</optgroup>}
-    </select></label>:<div><span>Unit type</span><strong data-no-translate>{classOf(unit,types)}</strong></div>}
-    {onDeck&&(editing?<label title={uiString("Put on a ship's deck, it goes aboard its owner's carrier nearest that ship at the start")}>Based<select aria-label="Where the unit is based" value={deck} disabled={blocked} onChange={e=>update({deck:e.target.value})}>
-      <option value="">At an airfield</option>
-      {(ships.length>0||deck)&&<optgroup label={uiString("On a ship's deck")}>
-       {deck&&!ships.some(ship=>ship.id===deck)&&<option value={deck}>A ship not on this map</option>}
-       {ships.map(ship=><option key={ship.id} value={ship.id} data-no-translate>{titleOf(ship)}</option>)}
-      </optgroup>}
-    </select></label>:<div><span>Based</span><strong data-no-translate={Boolean(shipOn)||undefined}>{deck?(shipOn?titleOf(shipOn):uiString("A ship not on this map")):uiString("At an airfield")}</strong></div>)}
-   </div>
-   {custom&&!mayFieldUnitType(custom,owner)&&<p className="oh-starting-error">This existing formation uses a type restricted to other owners. Select an allowed type before changing its owner.</p>}
-   <div className="oh-deploy-strength">{editing?<NumericControl label="Initial strength" description="Relative strength of this individual formation at scenario start." value={strength} min={1} max={100} step={1} unit="%" disabled={blocked} onChange={value=>update({strength:value})}/>:<><div><strong>Initial strength</strong><strong data-no-translate>{strength}%</strong></div><div className="oh-military-track"><i style={{width:Math.min(100,Math.max(0,strength))+"%"}}/></div><small>Relative strength of this individual formation.</small></>}</div>
-  </section>
-  <section className="oh-military-card"><header><h2>Map placement</h2></header><div className="oh-deploy-position" data-no-translate>{Number.isFinite(unit.lng)&&Number.isFinite(unit.lat)?unit.lng.toFixed(3)+"°, "+unit.lat.toFixed(3)+"°":uiString("Position not specified")}</div>
-   <button type="button" disabled={blocked} onClick={()=>onMap({mode:"locate",id:unit.id})}>Locate on map →</button><button type="button" disabled={blocked} onClick={()=>onMap({mode:"move",id:unit.id})}>Reposition on map →</button>
-  </section>
-  <button type="button" className="oh-unit-delete" disabled={blocked} onClick={onDelete}>Remove formation</button>
- </>;
-}
-export default function DesignerDeployment({details,form,onDetailsChange,parentBusy,onDomainState,navigationRef,onTab}){
+const TABS=[["formations","Formations"],["fleets","Fleets"],["wings","Wings"],["armies","Armies"]];
+const ARM_OF={formations:"formation",fleets:"fleet",wings:"wing"};
+const GLYPH_OF={fleets:BASE_GLYPHS.naval,wings:BASE_GLYPHS.air};
+const titleOf=row=>row.name||uiString("Unnamed");
+export default function DesignerDeployment({details,form,onDetailsChange,parentBusy,onDomainState,navigationRef,onTab,onMap}){
  const world=details?.data?.world??emptyWorld;
- const state=useDesignerStartingMilitary({details,field:"units",read:deploymentDraft,plan:planDeploymentDraftSave,onDetailsChange,parentBusy,onDomainState,navigationRef});
- const {draft:deployment,blocked}=state;
- const draft=deployment.rows;
- const change=rows=>state.change({rows,placements:deployment.placements.filter(op=>rows.some(u=>u.id===op.id))});
- const [picker,setPicker]=useState(null);
+ const state=useDesignerStartingMilitary({details,field:"startingForces",sourceOf:orderOfBattleSource,read:orderOfBattleDraft,plan:planOrderOfBattleSave,onDetailsChange,parentBusy,onDomainState,navigationRef});
+ const {draft:forces,blocked}=state;
  const types=normalizeUnitTypes(world.unitTypes),typeDraftChanged=formDiffers(form.unitTypes??[],types);
  const locked=blocked||typeDraftChanged;
  const countries=startingMilitaryCountries(world),flags=useDesignerScenarioFlags(details,true);
- const polityName=code=>countries.find(c=>c.code===code)?.name||code||uiString("Unassigned");
- const [selected,setSelected]=useState(()=>draft[0]?.id??""),[owner,setOwner]=useState("*"),[kind,setKind]=useState("*"),[query,setQuery]=useState(""),[shown,setShown]=useState(WORKSPACE_PAGE_SIZE),[editing,setEditing]=useState(false);
- const chosen=draft.find(u=>u.id===selected)??draft[0]??null;
- const selectedId=chosen?.id??"";
- const owners=[...new Set(draft.map(u=>u.ownerCode||""))].sort((a,b)=>polityName(a).localeCompare(polityName(b)));
- const customCount=new Set(draft.map(u=>findUnitType(types,u.unitType)?.id).filter(Boolean)).size;
- const counts=UNIT_TYPES.map(type=>[type,draft.filter(u=>u.type===type).length]);
- const matching=filterUnitsForWorkspace(draft,{query,owner,kind,unitTypes:types,polityName});
- const visible=pageOf(matching,shown);
- const filterOwner=value=>{setOwner(value);setShown(WORKSPACE_PAGE_SIZE);};
- const filterKind=value=>{setKind(value);setShown(WORKSPACE_PAGE_SIZE);};
- const pick=id=>{setSelected(id);setEditing(false);};
- const update=patch=>{
-  if(locked||!selectedId)return;
-  const unit=draft.find(u=>u.id===selectedId);
-  const next=startingUnitEdit(unit,patch,types,countries);
-  if(next.error){state.setMessage(next.error);return;}
-  change(draft.map(u=>u.id===selectedId?next.unit:u));
+ const polities=countries.map(c=>({key:c.code,name:c.name}));
+ const polityName=code=>countries.find(c=>ownerKey(c.code)===ownerKey(code))?.name||code||uiString("No owner yet");
+ const [tab,setTab]=useState("formations"),[owner,setOwner]=useState("*"),[query,setQuery]=useState(""),[selected,setSelected]=useState("");
+ const byCountry=placedByCountry(forces);
+ const typeName=row=>findUnitType(types,row.unitType)?.name||"";
+ const armyName=id=>forces.armies.find(a=>a.id===id)?.name||uiString("Unnamed army");
+ const fleetName=id=>forces.fleets.find(f=>f.id===id)?.name||uiString("Unnamed fleet");
+ const kindOf=row=>typeName(row)||(tab==="formations"?uiString(BASE_LABELS[row.kind]||"Infantry"):tab==="fleets"?uiString(BASE_LABELS.naval):uiString(BASE_LABELS.air));
+ const doing=row=>tab==="formations"?[row.mode&&row.mode!=="ease"?uiString(MODE_LABELS[row.mode]):"",Number(row.works)>0?uiString(DIG_LABELS[Math.round(Number(row.works))]):"",row.army?armyName(row.army):""].filter(Boolean).join(" · ")
+  :tab==="fleets"?uiString(row.at==="port"?"In port":row.patrol?"On patrol":"At sea"):row.carrier?fleetName(row.carrier):uiString("At the nearest airfield");
+ const mine=row=>owner==="*"||ownerKey(row.owner)===ownerKey(owner);
+ const words=query.trim().toLowerCase();
+ const rows=(forces[tab]??[]).filter(row=>mine(row)&&(!words||[row.name,row.general,typeName(row),polityName(row.owner)].some(t=>String(t||"").toLowerCase().includes(words))));
+ const chosen=tab!=="armies"?forces[tab].find(r=>r.id===selected)??null:null;
+ const change=next=>state.change(next);
+ const remove=id=>{if(!locked&&window.confirm(uiString("Remove this from the order of battle?"))){change(withoutPlaced(forces,id));setSelected("");}};
+ const newArmy=(ownerCode,formationId="")=>{
+  if(locked||!ownerCode||ownerCode==="*")return;
+  const taken=new Set([...forces.armies,...forces.formations,...forces.fleets,...forces.wings].map(r=>r.id));
+  let id="army_"+crypto.randomUUID();while(taken.has(id))id="army_"+crypto.randomUUID();
+  const [next]=withNewArmy(forces,{id,owner:ownerCode,name:uiString("{{country}} Army",{country:polityName(ownerCode)})});
+  change(formationId?withPlacedPatch(next,formationId,{army:id}):next);
  };
- const finishPlacement=({point,fields})=>{
-  if(locked||!picker)return;
-  const id=picker.mode==="place"?"unit_"+crypto.randomUUID():picker.id;
-  const next=applyDeploymentPlacement(deployment,{...picker,id,point,fields},world);
-  if(next.error){state.setMessage(next.error);setPicker(null);return;}
-  state.change(next.draft);pick(id);setOwner("*");setKind("*");setQuery("");setShown(WORKSPACE_PAGE_SIZE);setPicker(null);
- };
- const remove=()=>{
-  if(locked||!selectedId||!window.confirm(uiString("Remove this starting formation?")))return;
-  const next=draft.filter(u=>u.id!==selectedId);change(next);pick(next[0]?.id??"");
- };
+ const inArmy=id=>forces.formations.filter(f=>f.army===id).length;
  return <div className="oh-military-config oh-deployment-designer">
   <div className="oh-deploy-scroll">
    <div className="oh-deploy-page">
-    <header className="oh-war-heading"><div><h1>Order of battle</h1><p>Placed units are exactly as placed. A country with any placed unit of an arm (land, sea or air) gets only what was placed for that arm, and no automatic force for it.</p></div><button type="button" className="oh-ad-primary" disabled={locked} onClick={()=>setPicker({mode:"place"})}>+ Place unit on map →</button></header>
-    {typeDraftChanged&&<div className="oh-military-card oh-deploy-warning"><strong>Unsaved custom unit types</strong><p>Save the scenario or discard changes to its unit types before editing deployment or opening its map. Placed formations must reference saved types.</p><button type="button" disabled={blocked} onClick={()=>onTab("types")}>Unit types →</button></div>}
+    <header className="oh-war-heading"><div><h1>Order of battle</h1></div><button type="button" className="oh-ad-primary" title={uiString("Exactly as placed: a country with any placed unit of an arm begins with only what was placed for that arm.")} disabled={locked} onClick={()=>onMap({mode:"place"})}>Place on the map →</button></header>
+    {typeDraftChanged&&<div className="oh-military-card oh-deploy-warning"><strong>Unsaved custom unit types</strong><p>Save the scenario or discard changes to its unit types before editing the order of battle or opening its map.</p><button type="button" disabled={blocked} onClick={()=>onTab("types")}>Unit types →</button></div>}
     <div className="oh-war-summary">
-     <div><small>Starting units</small><strong data-no-translate>{draft.length}</strong><span>Explicitly positioned</span></div>
-     <div><small>Deploying polities</small><strong data-no-translate>{owners.filter(Boolean).length}</strong><span>With placed formations</span></div>
-     <div><small>Unit composition</small><strong className="oh-deploy-composition">{counts.filter(([,n])=>n).length?counts.filter(([,n])=>n).map(([type,n])=>n+" "+uiString(BASE_LABELS[type])).join(" · "):uiString("No units")}</strong><span>Native base classes</span></div>
-     <div><small>Custom unit types in use</small><strong data-no-translate>{customCount}</strong><span>{customCount?"Distinct custom types":"Standard classes only"}</span></div>
+     <div><small>Formations</small><strong data-no-translate>{forces.formations.length}</strong></div>
+     <div><small>Armies</small><strong data-no-translate>{forces.armies.length}</strong></div>
+     <div><small>Fleets</small><strong data-no-translate>{forces.fleets.length}</strong></div>
+     <div><small>Wings</small><strong data-no-translate>{forces.wings.length}</strong></div>
     </div>
     <div className="oh-deploy-grid">
-     <aside className="oh-military-card oh-deploy-directory"><header><h2>Deployment directory</h2></header>
-      <small className="oh-deploy-kicker">By owner</small>
-      <div className="oh-deploy-owner-list"><button type="button" aria-pressed={owner==="*"} onClick={()=>filterOwner("*")}><strong>All polities</strong><span data-no-translate>{draft.length}</span></button>{owners.map(code=><button type="button" key={code} aria-pressed={owner===code} onClick={()=>filterOwner(code)}><PoliticsFlag url={flags(code)}/><span data-no-translate>{polityName(code)}</span><strong data-no-translate>{draft.filter(u=>(u.ownerCode||"")===code).length}</strong></button>)}</div>
-      <small className="oh-deploy-kicker">By unit class</small>
-      <div className="oh-deploy-owner-list"><button type="button" aria-pressed={kind==="*"} onClick={()=>filterKind("*")}><strong>All classes</strong><span data-no-translate>{draft.length}</span></button>{counts.map(([type,n])=><button type="button" key={type} aria-pressed={kind===type} onClick={()=>filterKind(type)}><span className="oh-deploy-class-symbol" aria-hidden="true" data-no-translate>{BASE_GLYPHS[type]}</span><span>{BASE_LABELS[type]}</span><strong data-no-translate>{n}</strong></button>)}</div>
+     <aside className="oh-military-card oh-deploy-directory"><header><h2>By country</h2></header>
+      <div className="oh-deploy-owner-list"><button type="button" aria-pressed={owner==="*"} onClick={()=>setOwner("*")}><strong>All countries</strong></button>{byCountry.map(row=><button type="button" key={row.owner} aria-pressed={ownerKey(owner)===ownerKey(row.owner)} onClick={()=>setOwner(row.owner)}><PoliticsFlag url={flags(row.owner)}/><span data-no-translate>{polityName(row.owner)}</span><strong data-no-translate>{row.formations+row.fleets+row.wings}</strong></button>)}</div>
      </aside>
      <div className="oh-deploy-centre">
-      <section className="oh-military-card oh-deploy-roster"><header><h2>Formation roster</h2><small data-no-translate>{matching.length} / {draft.length}</small></header>
-       <input type="search" aria-label="Search formations" placeholder={uiString("Find formation, owner or type.")} value={query} onChange={e=>{setQuery(e.target.value);setShown(WORKSPACE_PAGE_SIZE);}}/>
-       <div className="oh-deploy-table-head"><span>Formation</span><span>Owner</span><span>Class</span><span>Strength</span></div>
-       <div className="oh-deploy-rows">{visible.map(unit=><button type="button" key={unit.id} className="oh-deploy-row" aria-pressed={selectedId===unit.id} disabled={blocked} onClick={()=>pick(unit.id)}><div className="oh-deploy-row-title"><TypeSymbol unit={unit} types={types}/><div><strong data-no-translate>{titleOf(unit)}</strong><small data-no-translate>{classOf(unit,types)}</small></div></div><span className="oh-deploy-owner" data-no-translate><PoliticsFlag url={flags(unit.ownerCode)}/>{polityName(unit.ownerCode)}</span><span data-no-translate>{BASE_LABELS[unit.type]||unit.type}</span><div className="oh-deploy-row-strength"><strong data-no-translate>{unit.strength??100}%</strong><div className="oh-military-track"><i style={{width:Math.min(100,Math.max(0,unit.strength??100))+"%"}}/></div></div></button>)}</div>
-       {!matching.length&&<div className="oh-deploy-empty"><strong>{draft.length?"No matching deployments":"No units placed yet"}</strong><p>{draft.length?"Change the filters to find another formation.":"With none placed, every country raises its own forces when the game begins."}</p>{!draft.length&&<button type="button" className="oh-ad-primary" disabled={locked} onClick={()=>setPicker({mode:"place"})}>+ Place unit on map →</button>}</div>}
-       <div className="oh-deploy-roster-footer"><small data-no-translate>{visible.length} / {matching.length}</small>{visible.length<matching.length&&<button type="button" onClick={()=>setShown(n=>n+WORKSPACE_PAGE_SIZE)}>Show more</button>}</div>
+      <section className="oh-military-card oh-deploy-roster">
+       <div className="oh-starting-filters" role="tablist" aria-label={uiString("Order of battle")}>{TABS.map(([key,label])=><button type="button" role="tab" key={key} aria-selected={tab===key} aria-pressed={tab===key} onClick={()=>{setTab(key);setSelected("");}}>{label} <span data-no-translate>{forces[key].length}</span></button>)}</div>
+       <input type="search" aria-label="Search the order of battle" placeholder={uiString("Find by name, country or type…")} value={query} onChange={e=>setQuery(e.target.value)}/>
+       {tab==="armies"?<>
+        <div className="oh-deploy-table-head"><span>Army</span><span>Country</span><span>General</span><span>Formations</span></div>
+        <div className="oh-deploy-rows">{rows.map(army=><div key={army.id} className="oh-deploy-row">
+         <input aria-label="Army name" value={army.name} placeholder={uiString("Army name")} disabled={locked} onChange={e=>change(withArmyPatch(forces,army.id,{name:e.target.value}))}/>
+         <span className="oh-deploy-owner" data-no-translate><PoliticsFlag url={flags(army.owner)}/>{polityName(army.owner)}</span>
+         <input aria-label="General" value={army.general} placeholder={uiString("General")} disabled={locked} onChange={e=>change(withArmyPatch(forces,army.id,{general:e.target.value}))}/>
+         <span data-no-translate>{inArmy(army.id)} <button type="button" aria-label={uiString("Remove")} disabled={locked} onClick={()=>remove(army.id)}>×</button></span>
+        </div>)}</div>
+        <button type="button" disabled={locked||owner==="*"} title={owner==="*"?uiString("Pick a country first"):undefined} onClick={()=>newArmy(owner)}>+ New army</button>
+       </>:<>
+        <div className="oh-deploy-table-head"><span>Name</span><span>Country</span><span>Type</span><span>Strength</span></div>
+        <div className="oh-deploy-rows">{rows.map(row=><button type="button" key={row.id} className="oh-deploy-row" aria-pressed={selected===row.id} disabled={blocked} onClick={()=>setSelected(row.id)}>
+         <div className="oh-deploy-row-title"><span className="oh-unit-symbol" aria-hidden="true" data-no-translate>{findUnitType(types,row.unitType)?.icon||GLYPH_OF[tab]||BASE_GLYPHS[row.kind]||"◇"}</span><div><strong data-no-translate>{titleOf(row)}</strong><small data-no-translate>{doing(row)}</small></div></div>
+         <span className="oh-deploy-owner" data-no-translate><PoliticsFlag url={flags(row.owner)}/>{polityName(row.owner)}</span>
+         <span data-no-translate>{kindOf(row)}</span>
+         <div className="oh-deploy-row-strength"><strong data-no-translate>{row.strength??100}%</strong><div className="oh-military-track"><i style={{width:Math.min(100,Math.max(0,row.strength??100))+"%"}}/></div></div>
+        </button>)}</div>
+       </>}
+       {!rows.length&&<div className="oh-deploy-empty"><strong>{(forces[tab]??[]).length?"Nothing matches.":"Nothing placed yet"}</strong>{!(forces[tab]??[]).length&&tab!=="armies"&&<button type="button" className="oh-ad-primary" disabled={locked} onClick={()=>onMap({mode:"place"})}>Place on the map →</button>}</div>}
       </section>
       <section className="oh-military-card"><header><h2>Other sources of military forces</h2></header><div className="oh-deploy-links"><button type="button" disabled={blocked} onClick={()=>onTab("fronts")}><strong>Fronts →</strong><small>Formations stood on a border on day one.</small></button><button type="button" disabled={blocked} onClick={()=>onTab("forces")}><strong>Countries →</strong><small>The figures each country's own forces are raised by.</small></button></div></section>
      </div>
-     <aside className="oh-deploy-inspector"><header className="oh-politics-pane-header"><strong>Formation inspector</strong></header>{chosen?<FormationInspector key={selectedId} unit={chosen} units={draft} {...{types,countries,flags}} blocked={locked} editing={editing&&!locked} onEdit={()=>setEditing(v=>!v)} update={update} onMap={setPicker} onDelete={remove}/>:<section className="oh-military-card"><p>Select a starting formation to inspect it.</p></section>}</aside>
+     <aside className="oh-deploy-inspector"><header className="oh-politics-pane-header"><strong>Inspector</strong></header>{chosen?<section className="oh-military-card">
+      <StartingForceFields key={chosen.id} arm={ARM_OF[tab]} row={chosen} forces={forces} polities={polities} unitTypes={types} onPatch={patch=>!locked&&change(withPlacedPatch(forces,chosen.id,patch))} onNewArmy={row=>newArmy(row.owner,row.id)}/>
+      <button type="button" disabled={locked} onClick={()=>onMap({mode:"locate",id:chosen.id})}>Locate on the map →</button>
+      <button type="button" disabled={locked} onClick={()=>onMap({mode:"move",id:chosen.id})}>Move on the map →</button>
+      <button type="button" className="oh-unit-delete" disabled={locked} onClick={()=>remove(chosen.id)}>Remove</button>
+     </section>:<section className="oh-military-card"><p>Pick a row to edit it.</p></section>}</aside>
     </div>
    </div>
   </div>
-  {picker&&<Suspense fallback={<div className="oh-deployment-point-loading" role="status">Loading the map.</div>}><DeploymentPointPicker details={details} mode={picker.mode} unit={draft.find(u=>u.id===picker.id)} {...{types,countries,flags}} onDone={finishPlacement} onClose={()=>setPicker(null)}/></Suspense>}
   <StartingMilitarySave state={state} label="Save order of battle" description="Existing campaigns remain unaffected."/>
   <DesignerDraftNavigationDialog navigation={state.navigation} blocked={blocked} name={uiString("Order of battle")} message={state.message||state.error} description="Save your changes before leaving the order of battle?"/>
  </div>;

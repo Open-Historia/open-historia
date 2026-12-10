@@ -27,16 +27,6 @@
 @media(max-width:900px){.oh-front-sides{grid-template-columns:minmax(0,1fr)}.oh-deploy-rows{max-height:420px}.oh-front-workbench .oh-politics-main{padding:.65rem}}
 @media(max-width:650px){.oh-front-workbench{display:block}.oh-front-status-options,.oh-deploy-grid,.oh-deploy-links{grid-template-columns:minmax(0,1fr)}.oh-deploy-directory{max-height:370px;overflow:auto}.oh-deploy-inspector{grid-column:auto}.oh-starting-save>div:first-child{max-width:54%}.oh-starting-save-actions{flex-wrap:wrap;justify-content:flex-end}.oh-starting-save-actions button{font-size:.7rem!important}.oh-deploy-page .oh-war-heading>button{width:100%}.oh-front-allocation>small{font-size:.63rem}}
 
-/* Native dialog: a coordinate picker, not a second map editor. */
-dialog.oh-deployment-point-dialog{color:var(--oh-grey-text);background:var(--oh-grey-surface);border:1px solid var(--oh-grey-border-strong);border-radius:12px;width:min(1080px,96vw);height:min(740px,94vh);max-width:96vw;max-height:94vh;padding:0;box-sizing:border-box;overflow:hidden}
-dialog.oh-deployment-point-dialog[open]{display:flex;flex-direction:column;gap:0}
-.oh-deployment-point-dialog::backdrop{background:rgba(0,0,0,.68)}
-.oh-deployment-point-header,.oh-deployment-point-footer{display:flex;align-items:center;justify-content:space-between;gap:.65rem;padding:.85rem 1rem;background:var(--oh-grey-surface);flex-shrink:0}
-.oh-deployment-point-header{border-bottom:1px solid var(--oh-grey-border)}.oh-deployment-point-header h2{margin:0;font-size:1.15rem}.oh-deployment-point-header p{margin:.25rem 0 0;font-size:.8rem;color:var(--oh-grey-muted)}
-.oh-deployment-point-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:.8rem;padding:.8rem;overflow:auto}
-.oh-deployment-point-map{display:flex;flex-direction:column;min-width:0;min-height:0;gap:.45rem}.oh-deployment-point-map>small{font-size:.75rem;color:var(--oh-grey-muted)}
-.oh-deployment-point-fields{min-width:0;display:flex;flex-direction:column;gap:.7rem;overflow:auto;padding-right:.3rem}.oh-deployment-point-fields label,.oh-deployment-point-fields>div{display:grid;gap:.3rem;font-size:.77rem}.oh-deployment-point-fields input,.oh-deployment-point-fields textarea,.oh-deployment-point-fields select{width:100%;box-sizing:border-box}.oh-deployment-point-fields .oh-military-card{padding:.65rem;gap:.35rem}.oh-deployment-point-fields .oh-military-card small{color:var(--oh-grey-muted);font-size:.72rem}
-.oh-deployment-point-footer{border-top:1px solid var(--oh-grey-border)}.oh-deployment-point-footer small{font-size:.75rem;color:var(--oh-grey-muted)}.oh-deployment-point-footer>div{display:flex;gap:.45rem;flex-shrink:0}
+.oh-deploy-row input{width:100%;min-width:0;box-sizing:border-box}.oh-front-general.oh-front-army{grid-template-columns:1rem minmax(0,1fr) minmax(0,1fr) repeat(3,auto)}.oh-front-member .oh-war-number-input{flex:0 0 4.6rem}.oh-front-member .oh-war-number-input input{width:100%;font-size:.72rem;padding:.2rem .3rem}.oh-deploy-inspector .oh-military-card>button{justify-self:start}
+/* A point picked on a country picker's map (CountryPickerMap.jsx). */
 .oh-deployment-map-pin{width:19px;height:19px;box-sizing:border-box;border:3px solid white;border-radius:50%;background:var(--oh-ui-accent);box-shadow:0 0 0 2px #151515;pointer-events:none}
-.oh-deployment-point-loading{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(0,0,0,.65);color:white}
-@media(max-width:750px){.oh-deployment-point-body{grid-template-columns:1fr;grid-template-rows:minmax(270px,42vh) auto}.oh-deployment-point-fields{overflow:visible}.oh-deployment-point-footer{flex-wrap:wrap}}
