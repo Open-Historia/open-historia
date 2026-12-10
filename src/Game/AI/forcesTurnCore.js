@@ -198,8 +198,10 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     weightOf: readers.strengthOf,
     weighed: readers.weighed,
     mixOf: (owner) => (military ? mixOf(readMilitary(readers.militaryOf(owner))) : null),
-    // All the men its people can give under arms: its peacetime army is raised within it.
-    menOf: menOfPeople(readers, { military }),
+    // All the men its people can give under arms, at the scenario's share or more (forcesTurn.js menOfPeople): its
+    // peacetime army is raised within it.
+    manpowerShare: settings.manpowerShare,
+    menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
     // Whose sea the blockades the world records shut, and how short each country is (seaOpenOf, landShortagesOf).
@@ -312,6 +314,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   orderOwners: extras.orderOwners,
   access: setting.access,
   military: setting.military,
+  manpowerShare: setting.manpowerShare,
   difficulty: setting.difficulty,
   outcomes: setting.outcomes,
   // A blockade's shut sea and every country's shortage reach its land war (seaOpenOf, landShortagesOf); the shut sea

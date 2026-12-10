@@ -128,26 +128,35 @@ export const gameCommander = ({ losers = new Set() } = {}) => {
 export const FORCES_MARK = "front";
 // How a country's staff may be leaned on by the story.
 export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
-// The share of a country's people that can bear arms, where nobody says.
+// The share of a country's people that can bear arms, where nobody says: neither the scenario (its warSettings
+// `manpowerShare`) nor the country itself.
 const MANPOWER_SHARE = 0.12;
 
-// All the men a country's people can give under arms: the share of them that can bear arms (its own, where the
-// scenario counts countries' military figures and it is more). Infinity for one whose people nobody knows: it is
-// held to nothing. What its peacetime army is raised within (forces/begin.js) and its call-ups and replacements
-// are drawn from (menLeft below).
+// All the men a country's people can give under arms: the share of them that can bear arms. That is the scenario's
+// share for every country (warSettings `manpowerShare`, a percent; MANPOWER_SHARE where it gives none), or a country's
+// own where the scenario counts countries' military figures and its own is MORE. Never less: the scenario's share is
+// the floor. A figure the game rated as the army a country keeps in peace (the United Kingdom 4, Ireland 1, in a
+// reported save: the sheet's figures stand over the author's, runtime/militaryStats.js) is no measure of the men it can
+// call up, and read as one it left a country "with no men" after a front or two ("it says I have no manpower, check
+// and have plenty", a player, 2026-10-28; fronts/manpower.js shareOf keeps the same rule). A scenario that wants fewer
+// men under arms everywhere lowers its own share, and a country with more raises its own above it.
+// Infinity for one whose people nobody knows: it is held to nothing. What its peacetime army is raised within
+// (forces/begin.js) and its call-ups and replacements are drawn from (menLeft below).
 // NONE for a country that keeps no army: where the scenario counts countries' military figures and its land figure is
 // 0 ("land 0 is no army"). It is given no peacetime army (begin.js), calls up nobody (run.js callUp, its staff's, the
 // story's and the war room's alike: ops.js reserveLeft), stands nobody up on a scenario's front (scenarioFronts.js),
 // and what its author placed is all it has, never brought back up to strength.
 //   readers    peopleOf, militaryOf (frontTurn.js frontWorldReaders)
 //   military   whether the scenario counts countries' own military figures
-export const menOfPeople = (readers = {}, { military = true } = {}) => (owner) => {
+//   share      the scenario's share, in percent (warSettings `manpowerShare`), or null for MANPOWER_SHARE
+export const menOfPeople = (readers = {}, { military = true, share = null } = {}) => (owner) => {
   const figures = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null) : null;
   if (figures && !(figures.land > 0)) return 0;
   const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
   if (!(people > 0)) return Infinity;
+  const base = Number(share) > 0 ? Number(share) / 100 : MANPOWER_SHARE;
   const own = figures ? figures.manpowerShare : 0;
-  return people * (own > 0 ? Math.max(MANPOWER_SHARE, own / 100) : MANPOWER_SHARE);
+  return people * (own > 0 ? Math.max(base, own / 100) : base);
 };
 // The engine's own reports gather the changes of hands of so many days into one event.
 export const REPORT_DAYS = 30;
@@ -357,7 +366,7 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   within   one theatre of a war fought in theatres (runtime/forces/theatres.js: { keys | rest, not }): what happens on
 //            the period's days to its own countries alone (momentWithin), and what the story told their staffs. The
 //            run's input is restricted to it besides (theatres.js restrictInput: runTurnTheatre)
-export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false } = {}) => {
+export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
   // them, and its merchant shipping: runtime/unitTypeSets.js.)
@@ -404,7 +413,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
-  const menOf = menOfPeople(readers, { military });
+  const menOf = menOfPeople(readers, { military, share: manpowerShare });
   const played = new Set(list(players).map((name) => nameKey(name)));
   for (const formation of stored.formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
   // Who was meant to lose, by the wars as they stand and as the ledger leaves them.
