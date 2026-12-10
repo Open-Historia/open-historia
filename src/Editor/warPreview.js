@@ -39,7 +39,7 @@ import { addGameDays } from "../runtime/gameDates.js";
 import { waterTypeIds } from "../runtime/regionTypes.js";
 import { seaMarksOf, warSettingsOf } from "../runtime/warSettings.js";
 import { engineMapOf, worldMeasureOf } from "../../server/mapDistance.js";
-import { FEATURE_KEYS, isFeatureEnabled, resolveFeatures, warsOf } from "../../server/gameFeatures.js";
+import { FEATURE_KEYS, isFeatureEnabled, resolveFeatures, transportMediaOf, warsOf } from "../../server/gameFeatures.js";
 import { buildAtlas } from "../runtime/forces/atlas.js";
 import { harboursOf, waterOf } from "../runtime/forces/sealanes.js";
 import { airfieldsOf } from "../runtime/forces/airForces.js";
@@ -109,8 +109,8 @@ export const previewAtlasOf = (map, key) => {
   return atlas;
 };
 
-// Whether the scenario's wars have a land war, navies and aircraft (Game/AI/frontsGate.js frontsOn, naviesOn, airOn),
-// read of the scenario's own features as a game of it would begin with them.
+// Whether the scenario's wars have a land war, navies and aircraft, and whether troops are flown (Game/AI/frontsGate.js
+// frontsOn, naviesOn, airOn, airTransportOn), read of the scenario's own features as a game of it would begin with them.
 export const previewWarsOf = (context) => {
   const features = resolveFeatures(context?.features ?? null, null);
   const wars = warsOf(features);
@@ -119,6 +119,7 @@ export const previewWarsOf = (context) => {
     land: listed && wars.battlefields === true,
     navies: !listed || wars.navies === true,
     air: !listed || wars.air === true,
+    airTransport: !listed || transportMediaOf(features).includes("air"),
     groups: isFeatureEnabled(features, "groups"),
   };
 };
@@ -134,6 +135,7 @@ export const previewSettingOf = ({ world, game, map, atlas, wars }) => settingFr
   groups: wars.groups,
   navies: wars.navies,
   air: wars.air,
+  airTransport: wars.airTransport !== false,
 });
 
 // ---- the overlays ---------------------------------------------------------------------------------------------------
@@ -236,7 +238,8 @@ const placedOf = (world) => {
 
 // The forces a game made from the document begins with, and its fronts stood up on them, exactly as the game does it
 // at its first opening (Game/AI/gameplay.js maybeOpenScenarioFronts, forcesApply.js worldForces and
-// scenarioFrontForces): { forces, stood, fronts }. `fronts`: each front as read, and each member of each side with its
+// scenarioFrontForces): { forces, stood, fronts, wars }, `wars` the ledger with the fronts' wars written into it.
+// `fronts`: each front as read, and each member of each side with its
 // stretch of the border (stretchOf: null where it holds none on a border with the other side, and stands nobody there).
 export const openingOf = ({ world, game, atlas, setting }) => {
   const began = beginWith(world, setting);
@@ -251,6 +254,9 @@ export const openingOf = ({ world, game, atlas, setting }) => {
       players: setting.players,
       date: clean(game?.gameDate || game?.startDate),
       era: setting.era,
+      // (A side's member that keeps no army is given none on the line, as the game stands its fronts up:
+      // Game/AI/forcesApply.js scenarioFrontForces.)
+      menOf: setting.menOf,
     })
     : null;
   const forces = stood?.forces ?? began.forces;
@@ -262,7 +268,7 @@ export const openingOf = ({ world, game, atlas, setting }) => {
     const others = new Set(front.sides[1 - side].map(nameKey));
     return members.map((member) => ({ member, stretch: stretchOf(atlas, setting.era, setting.holderOf, member, others) }));
   }));
-  return { forces, began: began.forces, stood: list(stood?.stood), onFronts, fronts, stretches };
+  return { forces, began: began.forces, stood: list(stood?.stood), onFronts, fronts, stretches, wars: stood?.wars ?? list(world?.wars) };
 };
 
 // Each country's count of what it begins with: { owner, land: { placed, home, fronts, asPlaced, left }, sea: { placed,
