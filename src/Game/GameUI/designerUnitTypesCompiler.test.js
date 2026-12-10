@@ -63,6 +63,41 @@ test("production-compiled unit designer opens with a custom type", () => {
   assert.match(html, /Delete unit type/);
 });
 
+// A land type shows the ground it takes and the share of the armies raised as it; a sea type shows neither.
+test("a land type's ground and share are offered in the unit library, and a sea type's are not", () => {
+  const land = render(normalizeUnitTypes([{ id: "sappers", name: "Sappers", base: "infantry", ground: 0.5, share: 0.2 }]));
+  assert.match(land, /Ground it takes/);
+  assert.match(land, /aria-pressed="true"[^>]*>Narrow</);
+  assert.match(land, /Share of its armies \(%\)/);
+  assert.match(land, /value="20"/);
+  const sea = render(normalizeUnitTypes([{ id: "frigate", name: "Frigate", base: "naval" }]));
+  assert.doesNotMatch(sea, /Ground it takes/);
+  assert.match(sea, /Share of its navies/);
+});
+
+// The scenario's deployable list says one thing now: whether players place air wings.
+test("the unit library offers one switch for air wings in place of the deployable troop types", () => {
+  const html = (allowedUnitTypes) => renderToStaticMarkup(h(Designer, {
+    value: [], allowedUnitTypes, onAllowedUnitTypesChange() {}, world: {}, countries: [], details: {}, busy: false, dirty: false,
+    saveDisabled: true, onChange() {}, onSave() {}, onDeployment() {},
+  }));
+  assert.doesNotMatch(html(undefined), /Deployable troop types/);
+  assert.match(html(undefined), /role="switch" aria-label="Players may place air wings" aria-checked="true"/);
+  assert.match(html(["infantry"]), /role="switch" aria-label="Players may place air wings" aria-checked="false"/);
+});
+
+// A scenario with no sea or air types and no mark is fought with the set carried over for its era: said, with the key.
+test("the unit library says when the scenario fights with the carried-over set, and not once it has its own", () => {
+  const html = (value, warSettings) => renderToStaticMarkup(h(Designer, {
+    value, warSettings, gameDate: "1940-05-10", world: {}, countries: [], details: {}, busy: false, dirty: false,
+    saveDisabled: true, onChange() {}, onSet() {}, onSave() {}, onDeployment() {},
+  }));
+  assert.match(html([], null), /carried over for its era/);
+  assert.match(html([], null), /Write it into the scenario/);
+  assert.doesNotMatch(html([], { arms: "none" }), /Write it into the scenario/);
+  assert.doesNotMatch(html(normalizeUnitTypes([{ id: "frigate", name: "Frigate", base: "naval" }]), null), /Write it into the scenario/);
+});
+
 const StartingFronts = loadComponent("./DesignerStartingFronts.jsx").default;
 const Deployment = loadComponent("./DesignerDeployment.jsx").default;
 const renderMilitary = (Component, world) => renderToStaticMarkup(h(Component, {

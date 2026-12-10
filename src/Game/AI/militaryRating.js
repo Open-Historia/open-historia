@@ -18,7 +18,7 @@
 // (runtime/countryWeight.js), and never the land it holds. It is asked
 //
 //   by a scenario's designer, for every country and group at once
-//   (GameUI/ScenarioMilitaryPanel.jsx): what it says ships with the scenario;
+//   (GameUI/DesignerMilitaryGeneration.jsx): what it says ships with the scenario;
 //   in a game, for the countries the game needs and has no figures for
 //   (gameplay.js ensureMilitaryFigures): a war's, the ranking's, a country's
 //   own Stats pane's;

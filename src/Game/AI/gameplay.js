@@ -15237,7 +15237,7 @@ export const ensureConflictBackends = (targets, { reason = "" } = {}) => {
 // to a request, every country asked for asked of once, what it is told kept on
 // each one's sheet: the figures it had none of, field by field, and its people
 // where nobody knew them. A scenario whose designer had every country rated
-// (GameUI/ScenarioMilitaryPanel.jsx) asks nothing here.
+// (the Advanced Scenario Designer's Military page, Generation tab) asks nothing here.
 // (A country is asked of once a sitting: one the AI left out is not asked of again every time the pane is drawn.)
 // `commit(read)`, where given, is handed each request's figures ([{ name, military?, population? }]) instead of
 // their being written here: the host of a shared game writes them in its one order, and a player's device whose

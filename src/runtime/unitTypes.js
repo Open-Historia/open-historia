@@ -3,7 +3,7 @@
 // and super strong and very tough" (the owner, 2026-11-13).
 //
 // The kinds every unit is (UNIT_TYPES), and the unit types a scenario names of its own (world.unitTypes), set in the
-// Scenario Editor's Wars card (GameUI/ScenarioUnitTypes.jsx) and inherited by every game made from it:
+// Advanced Scenario Designer's unit library (GameUI/DesignerUnitTypes.jsx) and inherited by every game made from it:
 //
 //   { id, name, base, attack, toughness, speed, icon, note, owners, ground?, share? }
 //
