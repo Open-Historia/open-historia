@@ -92,6 +92,9 @@ test("the run: the real engine and the commander for so many days, the same ever
   assert.deepEqual(again.result.flips, done.result.flips, "the same war each time");
   assert.deepEqual(again.result.battles, done.result.battles);
   assert.equal(done.result.forces.tracks.n, 25, "the ways each formation went, for the replay");
+  // Every pocket closed is counted by its day, those past what the world keeps too (forces/state.js FILLED_MOST).
+  assert.equal(done.record.pocketsBy(25).length, done.result.forces.filled.length);
+  assert.ok(done.record.pocketsBy(3).length <= done.record.pocketsBy(25).length);
   // The summary: each country by name, what it gained and lost by region name.
   const summary = rehearsalSummaryOf(done, start.setting);
   assert.ok(summary.length >= 2);

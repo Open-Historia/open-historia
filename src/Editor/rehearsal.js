@@ -120,11 +120,15 @@ export const rehearsalStartOf = ({ seed, map, atlas, wars, pretend = [] }) => {
 
 // ---- the run --------------------------------------------------------------------------------------------------------
 
-// Each country's formations lost (destroyed or given up) by the end of each day: { day(run, day), lostBy(day) }.
-// Kept only as it changes, a few numbers a country.
-export const createLossDays = () => {
+// What each day of the run did that its result does not keep whole, read off the run as each evening leaves it:
+// each country's formations lost (destroyed or given up), kept only as it changes, a few numbers a country; and the
+// pockets closed that day, who closed each on whom (the world keeps no more than the first of them: forces/state.js
+// FILLED_MOST). { day(run, day), lostBy(day), pocketsBy(day) }.
+export const createDayRecord = () => {
   const owners = new Map();
-  const days = [];
+  const losses = [];
+  const pockets = [];
+  let pocketsSeen = 0;
   return {
     day: (run, day) => {
       const changed = [];
@@ -136,27 +140,33 @@ export const createLossDays = () => {
         owners.set(key, { owner: clean(entry.owner), lost });
         changed.push([clean(entry.owner), lost]);
       }
-      days[day] = changed;
+      losses[day] = changed;
+      const filled = list(run?.filled);
+      pockets[day] = filled.slice(pocketsSeen).map((entry) => [clean(entry?.from), clean(entry?.to)]);
+      pocketsSeen = filled.length;
     },
     // Map name key => { owner, lost } by the end of `day`.
     lostBy: (day) => {
       const out = new Map();
-      for (let at = 0; at <= Math.min(day, days.length - 1); at += 1) {
-        for (const [owner, lost] of days[at] ?? []) out.set(nameKey(owner), { owner, lost });
+      for (let at = 0; at <= Math.min(day, losses.length - 1); at += 1) {
+        for (const [owner, lost] of losses[at] ?? []) out.set(nameKey(owner), { owner, lost });
       }
       return out;
     },
+    // [[trapped, closer]] by the end of `day`.
+    pocketsBy: (day) => pockets.slice(0, Math.max(0, day) + 1).flatMap((entries) => entries ?? []),
   };
 };
 
-// The run: { days, dates, result, losses, ms }, `result` only what the summary and the replay read of the turn's.
+// The run: { days, dates, result, record, ms }, `result` only what the summary and the replay read of the turn's, and
+// `record` its days (createDayRecord).
 //   start     rehearsalStartOf's
 //   days      how many days: any number, none too many
 //   pause     () => Promise, between days (where the run is called off: it throws)
 //   onDay     (day, days) => void, as each is fought
 export const runRehearsal = async ({ start, map, atlas, wars, days, pause = null, onDay = null }) => {
   const began = Date.now();
-  const losses = createLossDays();
+  const record = createDayRecord();
   const fought = await rehearseTurn({
     world: start.world,
     game: start.game,
@@ -171,7 +181,7 @@ export const runRehearsal = async ({ start, map, atlas, wars, days, pause = null
     airTransport: wars.airTransport,
     pause,
     onDay: (day, total, run) => {
-      if (run) losses.day(run, day);
+      if (run) record.day(run, day);
       onDay?.(day, total);
     },
   });
@@ -180,12 +190,11 @@ export const runRehearsal = async ({ start, map, atlas, wars, days, pause = null
     days: result.days,
     dates: list(result.dates),
     ms: Date.now() - began,
-    losses,
+    record,
     result: {
       forces: result.forces,
       flips: list(result.flips),
       battles: list(result.battles),
-      filled: list(result.forces?.filled),
       founded: list(result.founded),
       losses: list(result.losses),
     },
@@ -236,9 +245,9 @@ export const rehearsalSummaryOf = (rehearsal, setting, day = Infinity) => {
   }
   const lostBy = last >= rehearsal.days
     ? new Map(rehearsal.result.losses.map((entry) => [nameKey(entry.owner), { owner: entry.owner, lost: (Number(entry.destroyed) || 0) + (Number(entry.surrendered) || 0) }]))
-    : rehearsal.losses.lostBy(last);
+    : rehearsal.record.lostBy(last);
   for (const { owner, lost } of lostBy.values()) if (lost > 0) rowOf(owner).formationsLost = lost;
-  // (A battle by the day it began, a pocket by the day it closed.)
+  // (A battle by the day it began.)
   const by = (at) => last >= rehearsal.days || !date || !clean(at) || compareGameDates(at, date) <= 0;
   for (const battle of rehearsal.result.battles) {
     if (!by(battle.fromDate)) continue;
@@ -247,10 +256,9 @@ export const rehearsalSummaryOf = (rehearsal, setting, day = Infinity) => {
       if (row) row.battles += 1;
     }
   }
-  for (const pocket of rehearsal.result.filled) {
-    if (!by(pocket.at)) continue;
-    const closer = rowOf(pocket.to);
-    const trapped = rowOf(pocket.from);
+  for (const [from, to] of rehearsal.record.pocketsBy(last)) {
+    const closer = rowOf(to);
+    const trapped = rowOf(from);
     if (closer) closer.pocketsClosed += 1;
     if (trapped) trapped.pocketsLost += 1;
   }
