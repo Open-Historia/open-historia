@@ -34,19 +34,20 @@ export const TOOL_GROUPS = [
     ],
   },
   {
-    label: "Places & units",
+    label: "Places",
     tools: [
       { id: "feature", icon: "feature", label: "City tool (click map to add a city, click a city to edit it)", hotkey: "C" },
       { id: "marker", icon: "pin", label: "Map feature tool (click the map to place a landmark, base, port or other feature the story reads; the war does not use them; click one to edit it)", hotkey: "K" },
-      { id: "unit", icon: "unit", label: "Unit tool (click the map to place a starting unit, click one to edit it)", hotkey: "U" },
       { id: "feature-box", icon: "boxSelect", label: "Rectangle select cities & features (drag to select; Shift adds)", hotkey: "F" },
     ],
   },
   {
-    // War geography has its own canonical scenario state; never reshape the
-    // regions below these layers.
-    label: "War geography",
+    // The War workspace's tools (WarMapPanel.jsx): picking one opens its tab.
+    // The war geography has its own canonical scenario state; never reshape
+    // the regions below these layers.
+    label: "War",
     tools: [
+      { id: "unit", icon: "unit", label: "Unit tool (click the map to place a starting unit, click one to edit it)", hotkey: "U" },
       { id: "terrain", icon: "mountain", label: "Terrain (draw an area troops cross more slowly; click an outline to pick one)", hotkey: "T" },
       { id: "fortification", icon: "wall", label: "Fortified line (draw a wall troops have to break through; click a line to pick one)", hotkey: "G" },
       { id: "climate", icon: "climate", label: "Climate zone (draw an area with its own seasons and weather; click an outline to pick one)", hotkey: "W" },

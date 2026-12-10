@@ -137,6 +137,9 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    // The scenario's own named seas (warGeographyDoc.js seasForDocument),
+    // placed with the Sea and air tool.
+    seas: [],
     // The scenario's war settings as its world keeps them, null for none
     // (warGeographyDoc.js): the Sea and air tab's harbour, water and airfield
     // marks are kept in them.
@@ -500,7 +503,7 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, units: typeof updater === "function" ? updater(d.units || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
-  // The war geography's four lists (warGeographyDoc.js), each a value or an
+  // The war geography's five lists (warGeographyDoc.js), each a value or an
   // updater like the setters above.
   const setTerrainAreas = useCallback((updater) => {
     setDoc((d) => ({ ...d, terrainAreas: typeof updater === "function" ? updater(d.terrainAreas || []) : (updater || []) }));
@@ -516,6 +519,10 @@ export const useMapDocument = (initial) => {
   }, [setSaveStatus]);
   const setFreezingRegions = useCallback((updater) => {
     setDoc((d) => ({ ...d, freezingRegions: typeof updater === "function" ? updater(d.freezingRegions || []) : (updater || []) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setSeas = useCallback((updater) => {
+    setDoc((d) => ({ ...d, seas: typeof updater === "function" ? updater(d.seas || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
   // The sea and air marks, each list a value or an updater, kept in the war
@@ -584,6 +591,8 @@ export const useMapDocument = (initial) => {
     setClimateZones,
     freezingRegions: doc.freezingRegions || NO_ROWS,
     setFreezingRegions,
+    seas: doc.seas || NO_ROWS,
+    setSeas,
     warSettings: doc.warSettings ?? null,
     seaMarks: Array.isArray(doc.warSettings?.seaMarks) ? doc.warSettings.seaMarks : NO_ROWS,
     setSeaMarks,

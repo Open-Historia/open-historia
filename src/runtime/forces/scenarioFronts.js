@@ -94,12 +94,16 @@ const shareBy = (count, weights) => {
   return shares;
 };
 
-// A member's stretch of the border with the other side: { places, km, theirs } (its line's places in the order of
-// its regions, the length of the border, and the other side's regions on it by their indices), or null.
-const stretchOf = (atlas, era, holderOf, member, others) => {
+// A member's stretch of the border with the other side: { places, km, theirs, paths } (its line's places in the order
+// of its regions, the length of the border, the other side's regions on it by their indices, and each region's own
+// part of the line), or null where the member holds no region on a border with the other side: then that member
+// stands nobody on this front. `others`: the other side's names, as nameKey keys them. (Exported for the Workshop's
+// opening preview, which draws each stretch and names a pair that shares no border: Editor/warPreview.js.)
+export const stretchOf = (atlas, era, holderOf, member, others) => {
   const key = nameKey(member);
   const enemys = (region) => others.has(nameKey(holderOf(region)));
   const places = [];
+  const paths = [];
   const theirs = new Set();
   let km = 0;
   atlas.regions.forEach((region, index) => {
@@ -107,6 +111,7 @@ const stretchOf = (atlas, era, holderOf, member, others) => {
     const line = borderLine({ atlas, era }, index, enemys);
     if (!line) return;
     places.push(...line.path);
+    paths.push(line.path);
     km += line.km;
     for (const at of region.links) {
       const link = atlas.links[at];
@@ -114,7 +119,7 @@ const stretchOf = (atlas, era, holderOf, member, others) => {
       if (link.kind === "land" && enemys(other)) theirs.add(other);
     }
   });
-  return places.length > 0 ? { places, km, theirs: [...theirs].sort((one, other) => one - other) } : null;
+  return places.length > 0 ? { places, km, theirs: [...theirs].sort((one, other) => one - other), paths } : null;
 };
 
 // So many places along a stretch, spread evenly over it.

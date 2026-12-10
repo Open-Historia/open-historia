@@ -106,6 +106,7 @@ import { saveBlobToDisk } from "../../runtime/saveFile.js";
 import { acceptFor } from "../../runtime/fileAccept.js";
 import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "../../Editor/playerCountryAfterSave.js";
 import { warGeographyOf, warGeographyWorldPatch } from "../../Editor/warGeographyDoc.js";
+import { warPreviewContextOf } from "../../Editor/warPreviewDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
 import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
@@ -4123,8 +4124,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // fought in, and the scenario's own settings (militaryForm.js).
         militaryDefaults: militaryDefaultsFor(warSettings === undefined ? world.warSettings : warSettings, gameDate, { rules: world.simulationRules }),
         // What it draws on its map for war: terrain areas, fortified lines,
-        // climate zones and the water that can freeze, for the War map panel.
+        // climate zones, the water that can freeze and its named seas, for the
+        // War workspace.
         ...warGeographyOf(world),
+        // What the War workspace's preview of the forces engine reads besides
+        // (Editor/warPreviewDoc.js): the countries' sheets, wars and starting
+        // fronts, the scenario's features and its date. Read only.
+        warPreview: warPreviewContextOf(world, { features: scenario.features, gameDate }),
       });
     }).catch((error) => {
       if (!isCurrent()) return;

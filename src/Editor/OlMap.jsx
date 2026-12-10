@@ -89,6 +89,9 @@ import { resolvePastedIds } from "./regionClipboard.js";
 import { createWarGeographyLayers, drawTypeOf, pointsOfLine, ringsOfPolygon, shapeNear, syncShapes } from "./warGeographyLayers.js";
 import { SEA_AIR_TOOL, isWarTool, mostCommon } from "./warGeographyDoc.js";
 import { createSeaAirLayer, seaAirFeatureId } from "./seaAirLayer.js";
+import { createWarPreviewLayers } from "./warPreviewLayers.js";
+import { regionDeltaOf } from "./warPreviewDoc.js";
+import { getUid } from "ol/util";
 import { SCALE_TOOL, createScaleLineLayer, endsOfLine, scaleCursorStyle, scaleLineStyles, showScaleLine } from "./scaleLineLayer.js";
 import { isWaterType } from "../runtime/regionTypes.js";
 import {
@@ -663,10 +666,15 @@ const OlMap = ({
   // ({ lng, lat }) and removing one do. The last two answer the undo step.
   seaMarks = NO_SHAPES,
   airfields = NO_SHAPES,
+  // The scenario's named seas (warGeographyDoc.js), placed and picked like the marks (list "seas").
+  seas = NO_SHAPES,
   seaAirSelection = null,
   onSeaAirSelect,
   onSeaAirPlace,
   onSeaAirRemove,
+  // The War workspace's overlay of what the forces engine reads of this map ({ layer, value }: useWarPreview.js,
+  // drawn by warPreviewLayers.js), or null. Drawn only, never edited.
+  warPreview = null,
   onReferenceSnapped,
   // The Projection panel's scale line (scaleLineLayer.js): the line to show
   // ({ from, to } in [lng, lat], or null) and what is written beside it; what
@@ -765,6 +773,7 @@ const OlMap = ({
   // The sea and air marks' layer (seaAirLayer.js), the mark picked, and what
   // picking, placing and removing one do.
   const seaAirRef = useRef(null);
+  const warPreviewRef = useRef(null);
   const seaAirSelectionRef = useRef(seaAirSelection);
   const seaAirSelectedKey = seaAirSelection ? seaAirFeatureId(seaAirSelection.list, seaAirSelection.id) : "";
   const onSeaAirSelectRef = useRef(onSeaAirSelect);
@@ -1149,6 +1158,9 @@ const OlMap = ({
       selectedKey: () => (seaAirSelectionRef.current ? seaAirFeatureId(seaAirSelectionRef.current.list, seaAirSelectionRef.current.id) : ""),
     });
     seaAirRef.current = seaAir;
+    // The War workspace's overlays (warPreviewLayers.js): the ground one styles the regions above.
+    const warPreviewLayers = createWarPreviewLayers({ getZoom, regionSource, regionIdOf: (feature) => String(feature.getId() ?? feature.get("id") ?? "") });
+    warPreviewRef.current = warPreviewLayers;
     // The Projection panel's scale line, over everything (scaleLineLayer.js).
     const scale = createScaleLineLayer();
     scaleLayerRef.current = scale;
@@ -1168,7 +1180,7 @@ const OlMap = ({
       target: containerRef.current,
       controls: defaultControls({ rotate: false, zoom: false }).extend([zoomControl.control]),
       interactions: defaultInteractions({ mouseWheelZoom: false }).extend([wheelZoom]),
-      layers: [regionLayer, regionOverlayLayer, ...war.layers, groupOutlineLayer, labelLayer, pointLayer, unitLayer, seaAir.layer, importPreviewLayer, paintPreviewLayer, topologyLayer, borderAssistLayer, scale.layer],
+      layers: [regionLayer, regionOverlayLayer, ...war.layers, ...warPreviewLayers.layers, groupOutlineLayer, labelLayer, pointLayer, unitLayer, seaAir.layer, importPreviewLayer, paintPreviewLayer, topologyLayer, borderAssistLayer, scale.layer],
       view: new View({
         center: fromLonLat([0, 20]), zoom: 2.1,
         minZoom: EDITOR_MIN_ZOOM, maxZoom: EDITOR_MAX_ZOOM,
@@ -1264,7 +1276,7 @@ const OlMap = ({
       if (tool !== "select" && tool !== "delete" && tool !== "paint" && tool !== "feature" && tool !== "marker" && tool !== "dissolve" && tool !== "unit" && tool !== SEA_AIR_TOOL) return;
       if (tool === SEA_AIR_TOOL) {
         // Clicking a mark picks it; clicking the map places the mark of the
-        // kind the War map panel's Sea and air tab has chosen, as one undo step.
+        // kind the War panel's Sea and air tab has chosen, as one undo step.
         const mark = seaAir.markAt(map, evt.pixel);
         if (mark) {
           onSeaAirSelectRef.current?.(mark);
@@ -3229,6 +3241,26 @@ const OlMap = ({
         return { full: null, changed: result.changed, removed: result.removed, count: result.count, commit };
       },
 
+      // The regions as the War workspace's worker is sent them (useWarPreview.js regionDeltaOf): only those changed
+      // since `stamps` (id -> stamp, brought up to date) are written. A region's outline and its kind are one stamp
+      // (the engine's map is built from them), everything else about it another.
+      previewRegions: (stamps) => {
+        const format = new GeoJSON();
+        const entries = (function* list() {
+          for (const feature of regionSource.getFeatures()) {
+            const geometry = feature.getGeometry();
+            const { geometry: _geometry, ...props } = feature.getProperties();
+            yield {
+              id: String(props.id ?? feature.getId() ?? ""),
+              shape: `${geometry ? `${getUid(geometry)}:${geometry.getRevision()}` : "-"}|${props.typeId ?? ""}`,
+              props: JSON.stringify(props),
+              write: () => format.writeFeatureObject(feature, EDITOR_REGION_GEOJSON_OPTIONS),
+            };
+          }
+        })();
+        return regionDeltaOf(entries, stamps);
+      },
+
       // Forget what the last save wrote, so the next one carries the whole map.
       // Used when the store says it could not apply a difference.
       forgetSavedRegions: () => savedRegionHashes.clear(),
@@ -3353,6 +3385,7 @@ const OlMap = ({
       rebuildFreezingRef.current = null;
       warLayersRef.current = null;
       seaAirRef.current = null;
+      warPreviewRef.current = null;
       scaleLayerRef.current = null;
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown);
@@ -3408,11 +3441,15 @@ const OlMap = ({
   }, [warSelectedKey]);
   // The sea and air marks follow the document, and show the one picked.
   useEffect(() => {
-    seaAirRef.current?.sync(seaMarks, airfields);
-  }, [seaMarks, airfields]);
+    seaAirRef.current?.sync(seaMarks, airfields, seas);
+  }, [seaMarks, airfields, seas]);
   useEffect(() => {
     seaAirRef.current?.restyle();
   }, [seaAirSelectedKey]);
+  // The War workspace's overlay, as the worker last answered.
+  useEffect(() => {
+    warPreviewRef.current?.show(warPreview?.layer ?? null, warPreview?.value ?? null);
+  }, [warPreview?.layer, warPreview?.value]);
   useEffect(() => {
     warLayersRef.current?.showWorkingOn({ terrain: showTerrain, climate: showClimate });
   }, [showTerrain, showClimate]);
