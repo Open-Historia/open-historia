@@ -19,7 +19,7 @@ function GroupGlyph({kind}){
 }
 function groupSummary(group,features,form){
  if(group.id==="world")return features.worldDirection.enabled?[["Pace",features.worldDirection.eventPace+"%"],["The world's share",features.worldDirection.worldShare+"%"]]:[["World direction",uiString("Off")]];
- if(group.id==="military")return [["Fronts",onOff(features.fronts.battlefields)],["Air units",onOff(features.fronts.air)],["Navies",onOff(features.fronts.navies)]];
+ if(group.id==="military")return [["Land war",onOff(features.fronts.battlefields)],["Air units",onOff(features.fronts.air)],["Navies",onOff(features.fronts.navies)]];
  if(group.id==="economy")return [["Projects funding basis",uiString(form.projectFundingMode==="nonmonetary"?"Non-monetary time and effort":"Estimated national GDP allowance")]];
  return group.keys.map(key=>{const def=definitions.get(key),choice=def.settings.find(s=>s.type==="choice");return [def.label,def.toggleable!==false&&!features[key].enabled?onOff(false):choice?uiString(choice.options.find(o=>o.value===features[key][choice.key])?.label??"Not set"):onOff(features[key].enabled)];});
 }
@@ -30,7 +30,7 @@ function Feature({definition,features,raw,patch,busy,onWorld,onPrompts}){
   <header><div><h2>{definition.label}</h2><p>{definition.description}</p></div></header>
   {definition.toggleable!==false&&<Toggle label={definition.label} value={value.enabled} busy={busy} onChange={next=>set("enabled",next)}/>}
   {definition.toggleable!==false&&!value.enabled&&definition.settings.length>0&&<p className="oh-sim-note">These settings are retained while the feature is off.</p>}
-  {definition.settings.map(setting=>{
+  {definition.settings.filter(setting=>!setting.hidden).map(setting=>{
    const label=setting.label,v=value[setting.key];
    if(setting.type==="scripted-events")return <div key={setting.key} className="oh-sim-related"><div><strong>{label}</strong><p>{setting.description}</p></div><button className="oh-ad-link" type="button" disabled={busy} onClick={onWorld}>Open scripted events <span aria-hidden="true">&#8594;</span></button></div>;
    if(setting.type==="text"){
