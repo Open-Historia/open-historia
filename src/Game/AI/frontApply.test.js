@@ -79,15 +79,15 @@ const quietly = async (work) => {
   }
 };
 
-test("the Wars feature is listed, always on, with Fronts, Air units and Navies switches and a pace from 25 to 300", () => {
+test("the Wars feature is listed, always on, with Land war, Air units and Navies switches and a pace from 25 to 300", () => {
   const definition = FEATURE_DEFINITIONS.find((entry) => entry.key === "fronts");
   assert.ok(definition, "server/gameFeatures.js lists it");
   assert.equal(definition.label, "Wars");
   assert.equal(definition.toggleable, false, "its parts have the switches");
   const fronts = definition.settings.find((setting) => setting.key === "battlefields");
-  assert.equal(fronts.label, "Fronts");
-  assert.match(fronts.description, /^Land war fought on battlefields./);
-  assert.match(fronts.description, / Off: no battlefield opens, /, "it says what switching it off does");
+  assert.equal(fronts.label, "Land war");
+  assert.match(fronts.description, /^The land war, fought by the game\./);
+  assert.match(fronts.description, / Off: the game raises and fights no army, /, "it says what switching it off does");
   assert.deepEqual(definition.settings.map(({ key, type, min, max, defaultValue }) => [key, type ?? "number", min, max, defaultValue]), [
     ["battlefields", "toggle", undefined, undefined, true],
     ["air", "toggle", undefined, undefined, true],

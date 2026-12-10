@@ -45,7 +45,7 @@ test("simulation uses the shared draft, native catalogue and existing owner rout
 test("the land war switch is named for what it is, and rail transport is hidden with its value kept in saves",()=>{
  const wars=FEATURE_DEFINITIONS.find(d=>d.key==="fronts");
  assert.equal(wars.settings.find(s=>s.key==="battlefields").label,"Land war");
- assert.deepEqual(wars.settings.filter(s=>s.hidden).map(s=>s.key),["railTransport"]);
+ assert.deepEqual(wars.settings.filter(s=>s.hidden).map(s=>s.key),["railTransport","seaTransport"]);
  const kept=normalizeFeatureSettings({fronts:{railTransport:false}});
  assert.equal(kept.fronts.railTransport,false);
  assert.deepEqual(simulationTransportAvailability(kept),{rail:false,sea:true,air:true});
