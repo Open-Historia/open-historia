@@ -48,12 +48,13 @@ export const withFront = (fronts, index, edit) => list(fronts).map((front, at) =
 export const withNewFront = (fronts) => (list(fronts).length >= MAX_SCENARIO_FRONTS ? list(fronts) : [...list(fronts), blankScenarioFront()]);
 export const withoutFront = (fronts, index) => list(fronts).filter((_, at) => at !== index);
 
-// Why a member cannot be put on a side ("" where it can): already on the front, or a side that is full.
+// Why a member cannot be put on a side, "" where it can: "none" (nobody named), "taken" (already on the front), "full"
+// (the side has as many as it may), "border" (a fortified border has one country a side). FrontsTab.jsx words them.
 export const memberRefusal = (front, side, name) => {
   const draft = frontDraftOf(front);
-  if (!clean(name)) return "Pick a country or a group.";
-  if (draft.sides.flat().some((member) => fold(member) === fold(name))) return "Already on this front.";
-  if (draft.sides[side].length >= (draft.war ? MAX_SIDE_MEMBERS : 1)) return draft.war ? "This side is full." : "A fortified border has one country a side.";
+  if (!clean(name)) return "none";
+  if (draft.sides.flat().some((member) => fold(member) === fold(name))) return "taken";
+  if (draft.sides[side].length >= (draft.war ? MAX_SIDE_MEMBERS : 1)) return draft.war ? "full" : "border";
   return "";
 };
 

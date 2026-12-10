@@ -90,7 +90,7 @@ test("the Workshop hands the game its starting forces and fronts: rows of a chos
 test("fronts are edited where they stand: members on one side only, counts of their own, armies in order", () => {
   let fronts = withNewFront([]);
   fronts = withFront(fronts, 0, (front) => withMember(withMember(withMember(front, 0, "Aland"), 0, "Free Corps"), 1, "Borduria"));
-  assert.equal(memberRefusal(fronts[0], 1, "aland"), "Already on this front.");
+  assert.equal(memberRefusal(fronts[0], 1, "aland"), "taken");
   assert.equal(withMember(fronts[0], 1, "Aland"), fronts[0]);
   fronts = withFront(fronts, 0, (front) => withMemberCount(front, 0, "Free Corps", 6));
   assert.equal(memberCountOf(fronts[0], 0, "free corps"), 6);

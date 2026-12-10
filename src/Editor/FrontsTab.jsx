@@ -30,6 +30,11 @@ const warn = { fontSize: 11.5, lineHeight: 1.45, color: "#fbbf24" };
 const SIDE_TITLES = ["First side", "Second side"];
 const STANCES = [["hold", "Hold"], ["dig in", "Dig in"], ["advance", "Advance"]];
 const small = { ...inputStyle, padding: "4px 6px", minWidth: 0 };
+// Why a member could not be put on a side (frontsDoc.js memberRefusal), in words.
+const refusalText = (code) => (code === "taken" ? uiString("Already on this front.")
+  : code === "full" ? uiString("This side is full.")
+    : code === "border" ? uiString("A fortified border has one country a side.")
+      : code ? uiString("Pick a country or a group.") : "");
 
 const Swatch = ({ color }) => <span aria-hidden="true" style={{ width: 10, height: 10, flexShrink: 0, borderRadius: "50%", background: color, boxShadow: "0 0 0 1px rgba(0,0,0,0.5)" }} />;
 
@@ -88,7 +93,7 @@ const Side = ({ front, side, reading, picking, onPicking, onEdit, choices, polit
           {free.map((choice) => <option key={choice.key} value={choice.key} data-no-translate="">{choice.name}</option>)}
         </select>
       )}
-      {refusal && <div role="alert" style={warn}>{uiString(refusal)}</div>}
+      {refusal && <div role="alert" style={warn}>{refusalText(refusal)}</div>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12 }}>
         <span>Formations</span>
         <CountBox label={uiString("{{side}} formations", { side: uiString(SIDE_TITLES[side]) })} placeholder={uiString("Automatic")} value={front.troops[side]} onChange={(n) => onEdit((draft) => ({ ...draft, troops: draft.troops.map((count, at) => (at === side ? n : count)) }))} />
