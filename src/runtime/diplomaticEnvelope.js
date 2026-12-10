@@ -3,11 +3,49 @@
 // memory (ported from kernely's Continuum branch). The memory rides on the
 // stored message as `memorySummary`, so a reopened thread, the advisor's
 // one-off sends and the world director all read the same continuity.
-// Import-free so it can be tested under node.
+// Pure parsing and native name matching, also usable under node.
+import { nameKey } from "../../server/nameKey.js";
 
 const clean = (value) => String(value ?? "").trim();
 
 export const DIPLOMATIC_RECENT_TRANSCRIPT_MESSAGES = 18;
+
+// Reply identity comes from the current native conversation, not from model text.
+// Strip only the transcript notation emitted by our own formatter; do not
+// reinterpret ordinary dates, quoted letters or arbitrary bracketed prose.
+const speakerNameKeys = (names) => new Set((Array.isArray(names) ? names : [])
+  .flatMap(name => { const value = clean(name); return value ? [nameKey(value), nameKey(value.split(/\s+/)[0])] : []; }).filter(Boolean));
+
+const transcriptDate = /^\[(?:\d{4,}-\d{2}-\d{2}|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d+(?: BC)?)\]\s*/i;
+const stripReplyNotation = (raw, { speakingAs = "", playerCountry = "", speakerNames = [], playerNames = [] } = {}, { validate = false } = {}) => {
+  let text = clean(raw);
+  if (!speakingAs) return text;
+  const speaker = nameKey(speakingAs), player = nameKey(playerCountry);
+  const own = speakerNameKeys(speakerNames), other = speakerNameKeys(playerNames);
+  const wrongSpeaker = () => { throw new Error("Diplomatic speaker mismatch: the reply addressed or identified the wrong side. Retry the message."); };
+  // Only the exact leading notation, never content embedded in a quotation.
+  text = text.replace(transcriptDate, "");
+  const header = text.match(/^\[([^\]\r\n]+)\]:\s*/);
+  if (header) {
+    const key = nameKey(header[1]);
+    if (validate && player && player !== speaker && key === player) wrongSpeaker();
+    if (key === speaker) text = text.slice(header[0].length).trim();
+  }
+  // An explicit model style-label is not part of the leader's utterance.
+  const style = text.match(/^([^\r\n:]{1,120})-style reply\s*[-–—:]\s*/i);
+  if (style && own.has(nameKey(style[1]))) text = text.slice(style[0].length).trim();
+  // In a one-to-one reply, an opening salutation to the speaker's own
+  // unambiguous officeholder (rather than the known other side) is an
+  // attribution error. Do not match names in the body, or shared names.
+  if (validate && player && player !== speaker && own.size && other.size) {
+    const salutation = text.match(/^(?:Dear\s+)?([^\r\n,]{1,120}),/i);
+    if (salutation) {
+      const key = nameKey(salutation[1]);
+      if (own.has(key) && !other.has(key)) wrongSpeaker();
+    }
+  }
+  return text;
+};
 
 // The index of the brace that closes the one at `from`, strings respected; -1 for none.
 const closingBrace = (text, from) => {
@@ -41,7 +79,7 @@ const closingBrace = (text, from) => {
 // line the same way (AI/treatyTalk.js describeTreatyTalk): its decision and the
 // treaty as the game models it, as JSON on that line, returned as `treaty` (the
 // text after the colon, "" for none).
-export const parseDiplomaticEnvelope = (raw) => {
+export const parseDiplomaticEnvelope = (raw, identity = {}) => {
   let text = clean(raw);
   let reaction = null;
   let memorySummary = "";
@@ -111,6 +149,7 @@ export const parseDiplomaticEnvelope = (raw) => {
   // line is the exception: it is the leader's answer, and the reply carries the
   // peace offer it settles (chat.jsx answerPeaceInChat). Refusing it lost the
   // verdict and asked the player to spend a second request on a Retry.
+  text = stripReplyNotation(text, identity, { validate: true });
   if (!text && !peace && !treaty) throw new Error("Diplomatic AI response contained no visible diplomatic reply.");
 
   return { reply: text, reaction, memorySummary, peace, treaty };
@@ -130,8 +169,8 @@ export const latestSavedDiplomaticMemory = (savedMessages) => {
 
 // One transcript line for the model: WHEN and WHO, so a promise made a year
 // before a reply cannot be flattened into an undated exchange.
-export const formatDiplomaticTranscriptEntry = ({ speaker = "", text = "", time = "" } = {}, formatDate = null) => {
-  const cleanText = clean(text);
+export const formatDiplomaticTranscriptEntry = ({ speaker = "", text = "", time = "", role = "" } = {}, formatDate = null) => {
+  const cleanText = role === "leader" ? stripReplyNotation(text, { speakingAs: speaker }) : clean(text);
   const cleanSpeaker = clean(speaker);
   const cleanTime = clean(time);
   const readableDate = cleanTime
@@ -165,10 +204,10 @@ export const diplomaticMemoryContextEntry = (summary, throughTime = "", formatDa
 // The per-turn instruction: the voice, the memory contract, the optional
 // reaction. The memory value must preserve modal force and attribution
 // exactly, because the simulator later acts on who committed to what.
-export const buildDiplomaticTurnInstruction = ({ speakingAs, priorMemory = "" } = {}) => {
+export const buildDiplomaticTurnInstruction = ({ speakingAs, playerCountry = "", priorMemory = "" } = {}) => {
   const voice = clean(speakingAs) || "the leader";
   const memory = clean(priorMemory) || "No durable memory has been established yet.";
-  return `[It is now ${voice}'s turn to respond to the above. Respond only as the leader of ${voice}, naturally, without prefixing your country name.
+  return `[It is now ${voice}'s turn to respond to the above. Respond only as the leader of ${voice},${playerCountry ? ` addressing ${playerCountry}, not speaking on its behalf,` : ""} naturally. Output only your message body: no transcript date, speaker label, style label, or out-of-character commentary.
 
 After the visible diplomatic reply, ALWAYS append a hidden rolling continuity line in this exact format:
 DIPLOMATIC_MEMORY:<summary>

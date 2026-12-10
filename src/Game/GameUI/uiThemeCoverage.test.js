@@ -94,8 +94,12 @@ test("Tools / Cheats chrome consumes theme tokens without changing administrativ
   assert.match(settings, /className=\{\x60oh-menu-card/);
   assert.match(settings, /background: "var\(--oh-ui-overlay, rgba\(32,32,35,0\.63\)\)"/);
   assert.match(cheats, /const inputStyle = \{[\s\S]*?background: "var\(--oh-ui-overlay-strong,/);
-  assert.match(cheats, /const homeToolButtonStyle = \{[\s\S]*?background: "var\(--oh-ui-overlay-card,/);
-  assert.match(cheats, /className="oh-hud-panel"[\s\S]*?background: "var\(--oh-ui-overlay,/);
+  const shell = read("./CheatsWorkspace.jsx");
+  const css = read("./cheatsWorkspace.css");
+  assert.match(shell, /className="oh-cheats-workspace oh-hud-panel"/);
+  assert.match(css, /\.oh-cheats-workspace \{[\s\S]*?background:var\(--oh-ui-overlay,/);
+  assert.match(css, /\.oh-cheats-card \{[\s\S]*?background:var\(--oh-ui-overlay-card,/);
+  assert.match(css, /\.oh-cheats-nav-button\[aria-current=true\][\s\S]*?background:var\(--oh-ui-active,/);
   assert.match(cheats, /const primaryButtonStyle = \{[\s\S]*?background: "var\(--oh-ui-active,/);
   assert.match(cheats, /const TOOLS = \[/);
   assert.match(cheats, /const TOOL_GROUPS = \[/);

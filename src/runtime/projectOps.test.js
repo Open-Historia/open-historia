@@ -382,6 +382,29 @@ test("a completion's effects are bounded against the world as it stands when the
   assert.equal(after.countryStats.France.military.sea, 100, "and never past the scale");
 });
 
+test("completion reports only the stat changes the canonical writer actually accepted", () => {
+  const original = statsWorld([finished({ plan: {
+    durationDays: 100, monthlyCost: 1,
+    effects: [
+      { type: "stat", stat: "military.sea", change: 6 },
+      { type: "stat", stat: "stability", change: 4 },
+      { type: "stat", stat: "economy.gdp", change: 2 },
+    ],
+  } })]);
+  original.countryStats.France.military.sea = 98;
+  original.countryStats.France.stability = 100;
+  const advanced = advanceProjectsInWorld({ baseWorld: original, world: original, fromDate: "1936-01-01", toDate: "1936-01-03", host: "France", round: 2 });
+  const released = applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, host: "France" });
+  assert.equal(released.world.countryStats.France.military.sea, 100);
+  assert.equal(released.world.countryStats.France.stability, 100);
+  assert.equal(released.world.countryStats.France.economy.gdp, 1.224e12);
+  assert.deepEqual(released.applied.map(row => [row.effect.stat, row.effect.change]), [
+    ["military.sea", 2], ["economy.gdp", 2],
+  ]);
+  const replay = applyProjectOutcomesToWorld({ world: released.world, outcomes: advanced.outcomes, host: "France" });
+  assert.equal(replay.applied.length, 0);
+});
+
 test("a programme that runs on pays its yields every month it is paid for, whole points as they bank", () => {
   const programme = normalizeProjectEntry({
     id: "p9",
@@ -417,4 +440,31 @@ test("another country's entry from before the engine stays known to the player; 
   assert.equal(normalizeProjectEntry(legacy).known, true, "and stays so");
   const [opened] = applyProjectOps([], [{ op: "create", name: "Jet Programme", ownerCode: "Germany", secrecy: "covert", summary: "s", plan: PLAN }]);
   assert.equal(opened.known, false);
+});
+
+test("an over-capacity replacement plan cannot silently close existing work or lose completion effects", () => {
+  const base = worldWith(open());
+  const before = structuredClone(base);
+  const effects = Array.from({length:10}, (_,i) => ({type:"relation",country:"Partner "+i,change:1}));
+  const replacement = {op:"create",project:{name:"Replacement",plan:{...PLAN,effects}}};
+  const cancel = {op:"cancel",name:leviathan.name};
+  for (const actor of ["ai","player"]) {
+    assert.throws(() => applyProjectOpsToWorld({actor,playerCountry:"France",world:base,ops:[cancel,replacement]}), /completion effects.*8/i);
+    assert.deepEqual(base,before);
+  }
+  const legal = structuredClone(replacement);
+  legal.project.plan.effects = effects.slice(0,8);
+  const {world:next} = applyProjectOpsToWorld({actor:"ai",playerCountry:"France",world:base,ops:[cancel,legal]});
+  assert.equal(next.projects.find(p=>p.name===leviathan.name).status,"cancelled");
+  assert.equal(next.projects.find(p=>p.name==="Replacement").plan.effects.length,8);
+  assert.deepEqual(base,before);
+});
+
+test("capacity preflight respects existing duplicate merging and refuses excess ongoing yields before admission", () => {
+  const base = worldWith([]);
+  const duplicates = Array.from({length:10}, () => ({type:"relation",country:"Partner",change:1}));
+  const merged = applyProjectOpsToWorld({actor:"ai",playerCountry:"France",world:base,ops:[{...leviathan,plan:{...PLAN,effects:duplicates}}]}).world;
+  assert.equal(merged.projects[0].plan.effects.length,1);
+  const yields = Array.from({length:5}, (_,i) => ({type:"relation",country:"Partner "+i,change:1}));
+  assert.throws(() => applyProjectOpsToWorld({actor:"ai",playerCountry:"France",world:base,ops:[{...leviathan,plan:{...PLAN,ongoing:true,yields}}]}), /monthly yields.*4/i);
 });

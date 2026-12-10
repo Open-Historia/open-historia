@@ -140,7 +140,7 @@ test("a copy downloaded the old way asks for its Update in the open, and an edit
   assert.match(source, /useBackToClose\(Boolean\(replaceEditsTarget\), \(\) => setReplaceEditsTarget\(null\)\);/);
   // A drawer open on the scenario is loaded again, so its Save cannot write
   // the form it held over the hub's file.
-  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);\s+(?:\/\/[^\n]*\s+)*if \(editorScenarioIdRef\.current === scenario\.id\) await openScenarioEditor\(scenario\.id\);/);
+  assert.match(update, /await updateScenarioFromBundle\(scenario\.id, bundle\);[\s\S]*?if \(editorScenarioIdRef\.current === scenario\.id && !await openScenarioEditor\(scenario\.id,\{initialTab:"sharing"\}\)\) \{/);
 
   // Every link the game makes is stamped where the file is downloaded
   // (hubPosts.js downloadHubScenario), with the checked copy it came from:
@@ -234,6 +234,7 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
   // The mark and the name at its head, Settings at its foot.
   assert.ok(rail.indexOf("Open Historia") < rail.indexOf("MENU_TABS.map"));
   assert.ok(rail.indexOf("<div style={{ flex: 1, minHeight: \"0.6rem\" }} />") < rail.indexOf("<span>Settings</span>"));
+  assert.ok(rail.indexOf("MENU_TABS.map") < rail.indexOf("<span>AI debug console</span>"));
   // Grey, as every control on these screens.
   assert.doesNotMatch(rail, /#2bc1f3|rgba\(43, ?193, ?243/i);
 });
@@ -241,13 +242,13 @@ test("on a wide screen the main menu's pages are rounded squares on a rail down 
 test("each page has a header of its own on a wide screen: its name and its actions; a phone keeps the row of pages", () => {
   const menu = source.slice(source.indexOf("{/* The Main Menu: a full page over everything in-game."), source.indexOf("<EditorDrawer"));
   assert.match(menu, /flexDirection: isMobile \? "column" : "row",/);
-  assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onTab=\{setActiveTab\} \/>/);
+  assert.match(menu, /<MenuRail activeTab=\{activeTab\} onOpenHistory=\{\(\) => setHistoryOpen\(true\)\} onOpenSettings=\{onOpenSettings\} onOpenDebugConsole=\{onOpenDebugConsole\} onTab=\{setActiveTab\} \/>/);
   assert.match(menu, /<h1 style=\{\{[^}]*\}\}>\s+\{MENU_TABS\.find\(\(tab\) => tab\.id === activeTab\)\?\.label \?\? ""\}\s+<\/h1>/);
   assert.match(menu, /\{tabActions\.map\(\(\{ icon, label, run \}\) => \(/);
   // A phone: the pages across the top, the actions heading the page by name.
   // A phone's header stands on a solid backdrop, so its row of pages reads over the library scrolling under it.
   assert.match(menu, /\{isMobile \? \(\s+<div style=\{\{ background: "var\(--oh-ui-overlay-strong, rgba\(15,15,17,0\.92\)\)", backdropFilter: "blur\(14px\)", borderBottom: "1px solid rgba\(255,255,255,0\.08\)", flexShrink: 0 \}\}>/);
-  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| tabActions\.length > 0\) && \(/);
+  assert.match(menu, /\{isMobile && \(typeof onOpenSettings === "function" \|\| typeof onOpenDebugConsole === "function" \|\| tabActions\.length > 0\) && \(/);
   // The Lobbies page reads from the left edge like the others; the Community
   // page's controls stay together on the right of its help.
   const lobbies = fs.readFileSync(new URL("../../multiplayer/ui/LobbiesTab.jsx", import.meta.url), "utf8");

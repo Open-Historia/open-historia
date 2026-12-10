@@ -1,7 +1,9 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
+import { editorPresenceScene, useEditorPresence } from "../../runtime/discordPresence.js";
 import { Presence } from "./presence.jsx";
 import {
   PROMPT_EDITOR_SECTIONS,
@@ -9,13 +11,14 @@ import {
   editablePromptPack,
   guidanceLimitFor,
   localizedGuidanceDefaults,
-  materializePromptPack,
   overLimitEdits,
   serializePromptPack,
 } from "../AI/gameplayPrompts.js";
 import { guidanceSegmentsFor, promptCharCount } from "../AI/promptGuidance.js";
+import { promptPackFromImport, patchPromptGuidance } from "../AI/promptAuthoring.js";
 import { promptTranslationsVersion, subscribePromptTranslations } from "../../runtime/promptTranslations.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
+import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 import {
   activateGame,
   clearGameAsset,
@@ -52,38 +55,31 @@ import { LABEL_FONT_SUGGESTIONS } from "../../runtime/mapSettings.js";
 import FactionCreator from "./FactionCreator.jsx";
 import { groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import FeaturesSectionEditor from "./FeaturesSectionEditor.jsx";
-import StatsSheetEditor, { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
-import InstitutionAuthoringPanel from "./InstitutionAuthoringPanel.jsx";
-import DiplomaticRelationsAuthoringPanel from "./DiplomaticRelationsAuthoringPanel.jsx";
+import { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
+import AdvancedScenarioDesigner from "./AdvancedScenarioDesigner.jsx";
+import ScenarioStartingConditions from "./ScenarioStartingConditions.jsx";
 import { authoringCardStyle } from "./scenarioAuthoringStyles.js";
 import { confirmDialog } from "../../runtime/uiDialog.js";
-import PrehistoryPanel from "./PrehistoryPanel.jsx";
-import ScenarioFrontsPanel from "./ScenarioFrontsPanel.jsx";
-import ScenarioWarSettings from "./ScenarioWarSettings.jsx";
-import ScenarioMilitaryPanel from "./ScenarioMilitaryPanel.jsx";
-import ScenarioUnitTypes from "./ScenarioUnitTypes.jsx";
 import { compactWarSettings } from "./scenarioWarSettings.js";
 import { formUnitTypes, savedUnitTypes, withRenamedUnitTypeOwners } from "./scenarioUnitTypes.js";
+import { deploymentMapIntent } from "../../runtime/startingUnitAuthoring.js";
 import { militaryDefaultsFor } from "../../Editor/militaryForm.js";
-import ScenarioMusicPanel, { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
+import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
-import ScenarioLanguagesPanel from "./ScenarioLanguagesPanel.jsx";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
-const PoliticalWorldAuthoringPanel = lazy(() => import("./PoliticalWorldAuthoringPanel.jsx"));
-const PoliticalWorldGenerationPanel = lazy(() => import("./PoliticalWorldGenerationPanel.jsx"));
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
+import {validateStartingStatBaselines,assertScenarioBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
 import { UNIT_TYPES } from "../../runtime/gameState.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
-import { POLITICAL_WORLD_CAPABILITY, politicalWorldCapability } from "../../runtime/politicalWorldCapability.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { bundledFlagUrl, flagImageUrlFromGid, gidToAlpha2 } from "../../runtime/countryFlags.js";
 import { splitScenarioBundleImage, unresolvedBundleBackground } from "../../runtime/communityBasemaps.js";
 import { noteMissingBasemapTried, retryMissingBasemap } from "../../runtime/missingBasemap.js";
 import { zipBundle, looksLikeZip } from "../../runtime/bundleZip.js";
-import { SCENARIO_LICENSE_FILE, SCENARIO_LICENSE_TEXT, SCENARIO_LICENSE_URL } from "../../runtime/scenarioLicense.js";
+import { SCENARIO_LICENSE_FILE, SCENARIO_LICENSE_TEXT } from "../../runtime/scenarioLicense.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { ECONOMIC_DISPLAY_CURRENCIES, normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -94,7 +90,7 @@ import { createLatestRequest } from "../../runtime/latestRequest.js";
 import { changedFields, followSavedFields, formDiffers } from "../../runtime/editorForm.js";
 import { createActivationHandOff } from "../../runtime/afterActivation.js";
 import { createWorkInProgress } from "../../runtime/workInProgress.js";
-import { buildScenarioCountryOptions, isOfferedCountry, seededWorldOf, worldWithFaction, worldWithPlayerGroup } from "../../runtime/newGameWorld.js";
+import { buildScenarioCountryOptions, seededWorldOf, worldWithFaction, worldWithPlayerGroup } from "../../runtime/newGameWorld.js";
 import { applyStartingRelationEdits, withoutStartingRelations } from "../../Editor/scenarioStartingRelations.js";
 import { applyGovernmentEdits } from "../../Editor/scenarioGovernmentEdits.js";
 import { assertGeneratedWorldScenarioSaveAllowed } from "../../Editor/scenarioWorldReplacement.js";
@@ -117,15 +113,6 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
-
-const UNIT_TYPE_LABELS = {
-  infantry: "Infantry",
-  armor: "Armor",
-  air: "Air Force",
-  naval: "Naval",
-  artillery: "Artillery",
-  garrison: "Garrison",
-};
 
 // Lazy so OpenLayers only loads when the in-game map editor is opened.
 const MapEditor = lazy(() => import("../../Editor/MapEditor.jsx"));
@@ -454,7 +441,7 @@ const railButtonStyle = (active) => ({
 // The rail down the left of the main menu, on a screen wide enough for it: the
 // mark and the name, a rounded square for each page, and Settings at its
 // foot. A phone keeps the pages as a row across the top.
-const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
+const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebugConsole }) => (
   <nav
     style={{
       alignItems: "center",
@@ -502,6 +489,11 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory }) => (
       </button>
     ))}
     <div style={{ flex: 1, minHeight: "0.6rem" }} />
+    {typeof onOpenDebugConsole === "function" && (
+      <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenDebugConsole} style={railButtonStyle(false)} type="button">
+        <span aria-hidden="true" style={{width:MENU_RAIL_ICON,textAlign:"center"}}>{"\u25c8"}</span><span>AI debug console</span>
+      </button>
+    )}
     {typeof onOpenSettings === "function" && (
       <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenSettings} style={railButtonStyle(false)} type="button">
         <ButtonIcon kind="settings" size={MENU_RAIL_ICON} />
@@ -553,26 +545,6 @@ const textareaStyle = {
 };
 
 const IMAGE_UPLOAD_ACCEPT = ".avif,.gif,.jpeg,.jpg,.png,.webp";
-
-const scenarioBadgeLabels = {
-  cities: "Cities PMTiles",
-  colors: "Colors JSON",
-  countries: "Countries PMTiles",
-  regions: "Regions PMTiles",
-};
-
-const scenarioAssetLabels = {
-  cover: "Cover Image",
-  ...scenarioBadgeLabels,
-};
-
-const scenarioAssetAccept = {
-  cover: IMAGE_UPLOAD_ACCEPT,
-  cities: ".pmtiles",
-  colors: ".json",
-  countries: ".pmtiles",
-  regions: ".pmtiles",
-};
 
 const gameAssetLabels = {
   cover: "Cover Image",
@@ -628,6 +600,7 @@ const buildScenarioEditorState = (details) => {
     simulationRules: world.simulationRules ?? "",
     projectFundingMode: world.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy",
     startingTimelineText: world.startingTimelineText ?? "",
+    startingStatBaselines: world.startingStatBaselines ?? {},
     subtitle: scenario.subtitle ?? "",
     // How its wars are fought (the Fronts tab: ScenarioWarSettings.jsx), compact:
     // null for a scenario that sets nothing (scenarioWarSettings.js).
@@ -695,24 +668,7 @@ export const BYPASS_LIMIT_WARNING = "This scenario's prompts are longer than the
 // the current defaults when the pack loads, so importing an older pack cannot
 // freeze stale schemas or runtime contracts into a scenario. Accept a raw prompt
 // pack, a small { prompts } wrapper, or a full scenario bundle's data.prompts.
-const promptPackFromImport = (value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Prompt import must be a JSON object.");
-  }
 
-  const candidate =
-    value.data?.prompts && typeof value.data.prompts === "object" && !Array.isArray(value.data.prompts)
-      ? value.data.prompts
-      : value.prompts && typeof value.prompts === "object" && !Array.isArray(value.prompts)
-        ? value.prompts
-        : value;
-
-  if (!("promptModel" in candidate) && !("guidance" in candidate)) {
-    throw new Error("That file does not contain an Open Historia prompt pack.");
-  }
-
-  return candidate;
-};
 
 // The Prompts tab. Each prompt is a fixed technical template with a few
 // passages of guidance inside it (promptGuidance.js); only those passages are
@@ -2003,6 +1959,7 @@ const EditorSectionIcon = ({ kind, size = 17 }) => {
     world: <><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.3 2.3 3.5 5.2 3.5 8.5s-1.2 6.2-3.5 8.5c-2.3-2.3-3.5-5.2-3.5-8.5s1.2-6.2 3.5-8.5z" /></>,
     history: <><path d="M5 4.5h11.5a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z" /><path d="M5 17.5a2 2 0 0 1 2-2h11.5M9 8.5h6" /></>,
     politics: <><path d="M4 9.5 12 5l8 4.5M5.5 19.5h13M7 10.5v7M12 10.5v7M17 10.5v7" /></>,
+    military: <><path d="M4 4l16 16M20 4L4 20M3 9l6-6m6 18 6-6M15 3l6 6M3 15l6 6" /></>,
     stats: <><path d="M5 19.5V11M10 19.5V6M15 19.5v-6M20 19.5V9" /></>,
     features: <><path d="M6 6.5h12M6 12h12M6 17.5h12" /><circle cx="9" cy="6.5" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="10" cy="17.5" r="1.8" /></>,
     prompts: <><path d="M5 5.5h14v10H9.5L5 19.5z" /><path d="M8.5 9.5h7M8.5 12.5h4.5" /></>,
@@ -2025,12 +1982,6 @@ const editorNavButtonStyle = (active) => ({
   width: "100%",
 });
 
-const SectionBadge = ({ text }) => (
-  <span style={{ background: "rgba(245,158,11,0.16)", border: "1px solid rgba(245,158,11,0.28)", borderRadius: "999px", color: "#fde68a", flexShrink: 0, fontSize: "0.57rem", fontWeight: 800, marginLeft: "auto", padding: "0.12rem 0.35rem" }}>
-    {text}
-  </span>
-);
-
 const EditorDrawer = ({
   details,
   editorError,
@@ -2045,9 +1996,7 @@ const EditorDrawer = ({
   onClose,
   onDelete,
   onExportBundle,
-  onExportPrompts,
   onFileSelect,
-  onImportPrompts,
   onDetailsChange,
   onOpenFileDialog,
   onOpenMapEditor,
@@ -2057,6 +2006,15 @@ const EditorDrawer = ({
   setPromptSectionKey,
   statsValue,
   onStatsChange,
+  designerSession,
+  onOpenSettings,
+  settingsOpen,
+  onOpenDebugConsole,
+  debugOpen,
+  designerOperationRef,
+  designerBaselineInputRef,
+  editorStatsFailed,
+  draftDirty,
   communityCard = null,
   onSuggestChanges = null,
   countryOptions = [],
@@ -2068,29 +2026,29 @@ const EditorDrawer = ({
   }
 
   const record = kind === "scenario" ? details.scenario : details.game;
-  const visibleSections =
-    kind === "scenario"
-      ? ["overview", "world", "history", "politics", "stats", "features", "prompts", "assets", "music", "languages", "bundles"]
-      : ["overview", "world", "features", "prompts", "assets"];
+  const visibleSections = ["overview", "world", "features", "prompts", "assets"];
   const groups = EDITOR_SECTION_GROUPS
     .map((group) => ({ ...group, sections: group.sections.filter((key) => visibleSections.includes(key)) }))
     .filter((group) => group.sections.length > 0);
   const formColumns = isMobile ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))";
-  const editorPoliticalWorld = kind === "scenario"
-    ? politicalWorldCapability(details?.data?.world ?? {}, {
-      polityCount: Array.isArray(details?.data?.world?.ownerCodes) ? details.data.world.ownerCodes.length : 0,
-    })
-    : null;
-  const sectionBadges = editorPoliticalWorld?.status === POLITICAL_WORLD_CAPABILITY.ABSENT
-    ? { politics: "No world" }
-    : editorPoliticalWorld?.status === POLITICAL_WORLD_CAPABILITY.SPARSE
-      ? { politics: "Partial" }
-      : {};
   const coverUrl = kind === "scenario"
     ? details.scenario?.coverImageUrl
     : details.game?.coverImageUrl || details.scenario?.coverImageUrl;
   const accent = record.accentColor || "#a1a1aa";
   const promptsTooLong = promptsOverLimit(formState.prompts);
+  if (kind === "scenario") return <AdvancedScenarioDesigner key={designerSession.key} initialOverviewTab={designerSession.tab}
+    form={formState} change={onChange} coverUrl={coverUrl} statsValue={statsValue}
+    onStatsChange={onStatsChange} statsFailed={editorStatsFailed} busy={isBusy}
+    dirty={draftDirty} saveBlocked={promptsTooLong} error={editorError}
+    onSave={onSave} onReturn={onClose} onOpenSettings={onOpenSettings} settingsOpen={settingsOpen} onOpenDebugConsole={onOpenDebugConsole} debugOpen={debugOpen} Icon={EditorSectionIcon}
+    details={details} onDetailsChange={onDetailsChange} savedForm={buildScenarioEditorState(details)} countryOptions={countryOptions} formColumns={formColumns}
+    fieldStyles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle, actionButtonStyle: themeButtonStyle }}
+    coverAccept={IMAGE_UPLOAD_ACCEPT} onCoverSelect={event => onFileSelect("cover", event)}
+    onCoverReset={() => onClearAsset("cover")} onAssetSelect={onFileSelect} onAssetReset={onClearAsset} onExportBundle={onExportBundle}
+    communityCard={communityCard} onSuggestChanges={onSuggestChanges} onDelete={onDelete}
+    onOpenMapEditor={onOpenMapEditor}
+    operationRef={designerOperationRef} baselineInputRef={designerBaselineInputRef}
+  />;
 
   const actions = (
     <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", flexWrap: isMobile ? "wrap" : undefined, gap: "0.45rem" }}>
@@ -2109,27 +2067,6 @@ const EditorDrawer = ({
           {PROMPT_TOO_LONG_TEXT}
         </div>
       ) : null}
-      {kind === "scenario" && onOpenMapEditor && (
-        <button
-          className="oh-tap-row"
-          onClick={onOpenMapEditor}
-          style={touchFit({ ...themeButtonStyle, background: "rgba(255,255,255,0.08)", flex: isMobile ? "1 1 9rem" : undefined, width: isMobile ? undefined : "100%" }, touch)}
-          type="button"
-        >
-          🗺️ Open Map Editor
-        </button>
-      )}
-      {kind === "scenario" && onSuggestChanges && record.hubOrigin && (
-        <button
-          className="oh-tap-row"
-          onClick={onSuggestChanges}
-          title="Send your changes to this community scenario's author, who can accept or reject each one."
-          style={touchFit({ ...themeButtonStyle, background: "color-mix(in srgb, var(--oh-ui-accent, #2bc1f3) 18%, transparent)", borderColor: "color-mix(in srgb, var(--oh-ui-accent, #2bc1f3) 45%, transparent)", color: "#fff", flex: isMobile ? "1 1 9rem" : undefined, width: isMobile ? undefined : "100%" }, touch)}
-          type="button"
-        >
-          Suggest changes
-        </button>
-      )}
       {record.canDelete && (
         <button
           className="oh-tap-row"
@@ -2233,7 +2170,6 @@ const EditorDrawer = ({
                 >
                   <EditorSectionIcon kind={sectionKey} size={15} />
                   {editorSectionLabels[sectionKey] || sectionKey}
-                  {sectionBadges[sectionKey] && <SectionBadge text={sectionBadges[sectionKey]} />}
                 </button>
               ))}
             </div>
@@ -2256,7 +2192,6 @@ const EditorDrawer = ({
                       >
                         <EditorSectionIcon kind={sectionKey} />
                         <span>{editorSectionLabels[sectionKey] || sectionKey}</span>
-                        {sectionBadges[sectionKey] && <SectionBadge text={sectionBadges[sectionKey]} />}
                       </button>
                     ))}
                   </div>
@@ -2294,7 +2229,6 @@ const EditorDrawer = ({
           )}
 
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: isMobile ? `1rem calc(0.9rem + ${SAFE_RIGHT}) 1rem calc(0.9rem + ${SAFE_LEFT})` : "1.2rem 1.4rem 1.6rem" }}>
-      {editorSection === "overview" && kind === "scenario" && communityCard}
       {editorSection === "overview" && (
         <>
           <div style={editorCardStyle}>
@@ -2310,7 +2244,7 @@ const EditorDrawer = ({
               </div>
               <div>
                 <label style={fieldLabelStyle}>Accent</label>
-                <input style={{ ...inputStyle, height: "3.1rem", padding: "0.25rem 0.3rem" }} type="color" value={formState.accentColor} onChange={(event) => onChange("accentColor", event.target.value)} />
+                <ColorPicker style={{ ...inputStyle, height: "3.1rem", padding: "0.25rem 0.3rem" }} value={formState.accentColor} onChange={nextColor => onChange("accentColor", nextColor)} />
               </div>
               <div style={{ gridColumn: "1 / -1" }}>
                 <label style={fieldLabelStyle}>Subtitle</label>
@@ -2340,102 +2274,8 @@ const EditorDrawer = ({
 
       {editorSection === "world" && (
         <>
-          <div style={editorCardStyle}>
-            <div style={editorCardTitleStyle}>Where play begins</div>
-            <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: formColumns }}>
-              <div>
-                <label style={fieldLabelStyle}>Player Country</label>
-                <input list="oh-player-country-options" style={inputStyle} value={formState.country} onChange={(event) => onChange("country", event.target.value)} />
-                <datalist id="oh-player-country-options">
-                  {countryOptions.map((option) => (
-                    <option key={option.code} value={option.code} label={option.name !== option.code ? option.name : undefined} />
-                  ))}
-                </datalist>
-                {!isOfferedCountry(formState.country, countryOptions) && (
-                  <div style={{ color: "#fde68a", fontSize: "0.72rem", lineHeight: 1.4, marginTop: "0.4rem" }}>
-                    No country or faction by this name is on this map, so the player would start with nothing. Pick one from the list.
-                  </div>
-                )}
-              </div>
-              <div>
-                <label style={fieldLabelStyle}>Game Date</label>
-                <input
-                  style={inputStyle}
-                  value={formState.gameDate}
-                  onChange={(event) => onChange("gameDate", event.target.value)}
-                  placeholder="YYYY-MM-DD — before AD 1 use a minus: -0218-03-01 is 1 March 218 BC"
-                  title="Dates are YYYY-MM-DD. A year before AD 1 carries a leading minus and counts backwards with no year zero: -0218-03-01 is 1 March 218 BC, -0001-12-31 the last day of 1 BC."
-                />
-              </div>
-              <div>
-                <label style={fieldLabelStyle}>Language</label>
-                <input style={inputStyle} value={formState.language} onChange={(event) => onChange("language", event.target.value)} />
-              </div>
-              <div>
-                <label style={fieldLabelStyle}>{kind === "scenario" ? "Default GDP display currency" : "GDP display currency"}</label>
-                <select style={inputStyle} value={formState.economicDisplayCurrency || "USD"} onChange={(event) => onChange("economicDisplayCurrency", event.target.value)}>
-                  {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-                    <option key={code} value={code}>{name} ({code}, {symbol})</option>
-                  ))}
-                </select>
-                <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.35rem" }}>
-                  {kind === "scenario" ? "Suggested for new campaigns; players can override it." : "This campaign only."} GDP numbers remain in canonical 2026 USD.
-                </div>
-              </div>
-              {kind === "scenario" && (
-                <div>
-                  <label style={fieldLabelStyle}>Projects funding basis</label>
-                  <select
-                    style={inputStyle}
-                    value={formState.projectFundingMode || "gdp-proxy"}
-                    onChange={(event) => onChange("projectFundingMode", event.target.value)}
-                  >
-                    <option value="gdp-proxy">Estimated national GDP allowance</option>
-                    <option value="nonmonetary">Non-monetary time and effort</option>
-                  </select>
-                  <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.35rem" }}>
-                    GDP allowance is an estimate, not treasury cash. Non-monetary scenarios advance projects by time and capacity without recording financial payments; no GDP is required.
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-          {kind === "scenario" && (
-            <div style={editorCardStyle}>
-              <div style={editorCardTitleStyle}>Deployable Troop Types</div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                {UNIT_TYPES.map((unitType) => {
-                  const checked = (formState.allowedUnitTypes ?? []).includes(unitType);
-                  return (
-                    <button
-                      key={unitType}
-                      type="button"
-                      className="oh-tap-row"
-                      onClick={() => {
-                        const set = new Set(formState.allowedUnitTypes ?? []);
-                        if (set.has(unitType)) set.delete(unitType);
-                        else set.add(unitType);
-                        onChange("allowedUnitTypes", UNIT_TYPES.filter((t) => set.has(t)));
-                      }}
-                      style={touchFit({
-                        ...themeButtonStyle,
-                        background: checked ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.04)",
-                        borderColor: checked ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.1)",
-                        minHeight: "2rem",
-                        padding: "0 0.7rem",
-                      }, touch)}
-                    >
-                      {checked ? "✓ " : ""}
-                      {UNIT_TYPE_LABELS[unitType] ?? unitType}
-                    </button>
-                  );
-                })}
-              </div>
-              <div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem", marginTop: "0.5rem" }}>
-                Uncheck types that don't fit the era — e.g. no Air Force in 1200. Players can only deploy the checked types.
-              </div>
-            </div>
-          )}
+          <ScenarioStartingConditions formState={formState} onChange={onChange} countryOptions={countryOptions} kind={kind} formColumns={formColumns}
+            styles={{ editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle }}/>
           <div style={editorCardStyle}>
             <div style={editorCardTitleStyle}>The story so far</div>
             <div style={{ display: "grid", gap: "0.8rem" }}>
@@ -2469,20 +2309,18 @@ const EditorDrawer = ({
               </div>
               <div>
                 <label style={fieldLabelStyle}>Label Letter Color</label>
-                <input
-                  type="color"
+                <ColorPicker
                   style={{ ...inputStyle, height: "2.4rem", padding: "0.2rem" }}
                   value={/^#[0-9a-fA-F]{6}$/.test(formState.labelTextColor) ? formState.labelTextColor : "#ffffff"}
-                  onChange={(event) => onChange("labelTextColor", event.target.value)}
+                  onChange={nextColor => onChange("labelTextColor", nextColor)}
                 />
               </div>
               <div>
                 <label style={fieldLabelStyle}>Label Border Color</label>
-                <input
-                  type="color"
+                <ColorPicker
                   style={{ ...inputStyle, height: "2.4rem", padding: "0.2rem" }}
                   value={/^#[0-9a-fA-F]{6}$/.test(formState.labelHaloColor) ? formState.labelHaloColor : "#000000"}
-                  onChange={(event) => onChange("labelHaloColor", event.target.value)}
+                  onChange={nextColor => onChange("labelHaloColor", nextColor)}
                 />
               </div>
             </div>
@@ -2490,109 +2328,23 @@ const EditorDrawer = ({
         </>
       )}
 
-      {editorSection === "history" && kind === "scenario" && (
-        <PrehistoryPanel
-          details={details}
-          onDetailsChange={onDetailsChange}
-        />
-      )}
-
-      {editorSection === "politics" && kind === "scenario" && (
-        <>
-          <Suspense
-            fallback={
-              <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem" }}>
-                Loading Political World tools...
-              </div>
-            }
-          >
-            <PoliticalWorldGenerationPanel
-              details={details}
-              formState={formState}
-              onDetailsChange={onDetailsChange}
-            />
-          </Suspense>
-          <Suspense
-            fallback={
-              <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem" }}>
-                Loading manual Political World editor...
-              </div>
-            }
-          >
-            <PoliticalWorldAuthoringPanel
-              details={details}
-              onDetailsChange={onDetailsChange}
-            />
-          </Suspense>
-          <InstitutionAuthoringPanel
-            details={details}
-            onDetailsChange={onDetailsChange}
-          />
-          <DiplomaticRelationsAuthoringPanel key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} />
-        </>
-      )}
-
-      {editorSection === "stats" && kind === "scenario" && (
-        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
-          <div style={{ color: "rgba(255,255,255,0.92)", fontSize: "0.92rem", fontWeight: 800, marginBottom: "0.2rem" }}>National Stats</div>
-          <div style={{ color: "rgba(255,255,255,0.46)", fontSize: "0.7rem", lineHeight: 1.45, marginBottom: "0.8rem" }}>
-            Define the entire National Stats sheet for this scenario. Sections, values, units, order, icons, colours and AI guidance are scenario data and travel with exports.
-          </div>
-          <StatsSheetEditor value={statsValue} onChange={onStatsChange} />
-        </div>
-      )}
-
-      {/* The Features tab. Under Wars, on a scenario, what was its War tab: how its wars are fought
-          (ScenarioWarSettings.jsx, part of the form, which Save below writes); its own unit types
-          (ScenarioUnitTypes.jsx, part of the form too); every country's military
-          figures, rated by the AI against the others twenty to a request (ScenarioMilitaryPanel.jsx, saved
-          batch by batch); and the fronts it begins with (ScenarioFrontsPanel.jsx, with a Save of its own). */}
       {editorSection === "features" && (
         <FeaturesSectionEditor
-          extras={kind === "scenario" ? {
-            fronts: (
-              <>
-                <ScenarioWarSettings
-                  value={formState.warSettings ?? null}
-                  gameDate={formState.gameDate}
-                  onChange={(next) => onChange("warSettings", next)}
-                />
-                <ScenarioUnitTypes
-                  value={formState.unitTypes ?? []}
-                  countries={countryOptions.map((option) => option.code)}
-                  onChange={(next) => onChange("unitTypes", next)}
-                />
-                <ScenarioMilitaryPanel
-                  details={details}
-                  onDetailsChange={onDetailsChange}
-                  gameDate={formState.gameDate}
-                  warSettings={formState.warSettings ?? null}
-                />
-                <ScenarioFrontsPanel
-                  details={details}
-                  onDetailsChange={onDetailsChange}
-                />
-              </>
-            ),
-          } : null}
           kind={kind}
           features={formState.features}
-          scenarioFeatures={kind === "scenario" ? formState.features : formState.scenarioFeatures}
+          scenarioFeatures={formState.scenarioFeatures}
           world={details?.data?.world ?? {}}
           scenarioId={details?.scenario?.id || details?.game?.scenarioId || ""}
           onChange={(next) => onChange("features", next)}
           styles={{ actionButtonStyle: themeButtonStyle, fieldLabelStyle, inputStyle }}
           currentDate={formState.gameDate}
-          firstSkipAhead={kind === "scenario" || !(details?.data?.world?.simulationHistory?.length > 0)}
+          firstSkipAhead={!(details?.data?.world?.simulationHistory?.length > 0)}
         />
       )}
 
       {editorSection === "prompts" && (
         <PromptSectionEditor
-          onChangeBypassLimit={kind === "scenario" ? (on) => onChange("prompts", { ...formState.prompts, bypassLengthLimit: on }) : null}
           onChangePrompt={onChangePrompt}
-          onExportPromptPack={kind === "scenario" ? onExportPrompts : null}
-          onImportPromptPack={kind === "scenario" ? onImportPrompts : null}
           promptPack={formState.prompts}
           promptSectionKey={promptSectionKey}
           setPromptSectionKey={setPromptSectionKey}
@@ -2602,7 +2354,7 @@ const EditorDrawer = ({
       {editorSection === "assets" && (
         <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
           <div style={{ display: "grid", gap: "0.7rem" }}>
-            {Object.entries(kind === "scenario" ? scenarioAssetLabels : gameAssetLabels).map(([assetKey, label]) => {
+            {Object.entries(gameAssetLabels).map(([assetKey, label]) => {
               const isCoverAsset = assetKey === "cover";
               const hasOwnAsset = Boolean(details.assetStatus?.[assetKey]);
               const previewUrl = isCoverAsset
@@ -2671,7 +2423,7 @@ const EditorDrawer = ({
                       ref={(node) => {
                         fileInputsRef.current[assetKey] = node;
                       }}
-                      accept={acceptFor((kind === "scenario" ? scenarioAssetAccept : gameAssetAccept)[assetKey])}
+                      accept={acceptFor(gameAssetAccept[assetKey])}
                       onChange={(event) => onFileSelect(assetKey, event)}
                       style={{ display: "none" }}
                       type="file"
@@ -2680,46 +2432,6 @@ const EditorDrawer = ({
                 </div>
               );
             })}
-          </div>
-        </div>
-      )}
-
-      {/* The hub tracks the scenario plays in each situation of a game
-          (ScenarioMusicPanel.jsx). Part of the form: Save below writes them. */}
-      {editorSection === "music" && kind === "scenario" && (
-        <ScenarioMusicPanel
-          music={formState.music}
-          onChange={(next) => onChange("music", next)}
-        />
-      )}
-
-      {/* Its own text in other languages, generated with the author's AI
-          (ScenarioLanguagesPanel.jsx). Part of the form: Save below writes it. */}
-      {editorSection === "languages" && kind === "scenario" && (
-        <ScenarioLanguagesPanel
-          details={details}
-          formState={formState}
-          onChange={(next) => onChange("languages", next)}
-        />
-      )}
-
-      {editorSection === "bundles" && kind === "scenario" && (
-        <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "18px", marginBottom: "0.95rem", padding: "0.9rem" }}>
-          <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.82rem", lineHeight: 1.5, marginBottom: "0.85rem" }}>
-            Download the scenario as one self-contained file — custom map geometry, cities and basemap all travel with it, ready to share or re-import. The <strong>.zip</strong> carries a custom basemap as a real image file (smaller, and the form the community hub expects); the <strong>JSON</strong> packs everything into one text file.
-          </div>
-          <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", color: "rgba(255,255,255,0.88)", fontSize: "0.8rem", lineHeight: 1.5, marginBottom: "0.85rem", padding: "0.55rem 0.7rem" }}>
-            <div style={{ fontWeight: 700 }}>A scenario you post or share in any way is released under CC BY 4.0.</div>
-            <div>The file says so.</div>
-            <a href={SCENARIO_LICENSE_URL} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.88)" }}>About CC BY 4.0 ↗</a>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
-            <button className="oh-tap-row" onClick={() => onExportBundle("zip")} style={touchFit(themeButtonStyle, touch)} type="button">
-              Download .zip
-            </button>
-            <button className="oh-tap-row" onClick={() => onExportBundle("json")} style={touchFit(themeButtonStyle, touch)} type="button">
-              Download JSON
-            </button>
           </div>
         </div>
       )}
@@ -2742,7 +2454,7 @@ const EditorDrawer = ({
   );
 };
 
-const LibraryTopBar = ({ onOpenSettings }) => {
+const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen }) => {
   const {
     activeGame,
     activeGameId,
@@ -2852,6 +2564,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const [trash, setTrash] = useState(null);
   const refreshTrash = () => listTrash().then(setTrash, () => setTrash(null));
   const [editorSection, setEditorSection] = useState("overview");
+  const [designerSession, setDesignerSession] = useState({key:0,tab:"general"});
+  const designerOperationRef = useRef(false);
+  const designerBaselineInputRef = useRef(false);
   const [promptSectionKey, setPromptSectionKey] = useState("leader");
   const [isBusy, setIsBusy] = useState(false);
   // Save-owner maintenance, accessible even when an over-cap old save cannot
@@ -2897,7 +2612,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // The drawer's X and a phone's Back: asks first when the form or the Stats
   // sheet holds changes not saved. Returns false when the player stays, which
   // keeps Back's step (runtime/backToClose.js).
-  const closeEditor = () => {
+  const closeEditor = ({discardedBaselineScratch=false}={}) => {
+    if (editorKind === "scenario" && (isBusy || communityBusy || suggestTarget || reviewTarget || designerOperationRef.current || (!discardedBaselineScratch&&designerBaselineInputRef.current))) return false;
     const unsaved = Boolean(editorKind && editorDetails && editorState) && (
       formDiffers(editorState, editorKind === "scenario" ? buildScenarioEditorState(editorDetails) : buildGameEditorState(editorDetails))
       || formDiffers(editorStats, editorStatsSavedRef.current)
@@ -2907,7 +2623,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     return true;
   };
 
-  const openScenarioEditor = async (scenarioId) => {
+  const openScenarioEditor = async (scenarioId, {initialTab="general"}={}) => {
     setEditorError(null);
     setIsBusy(true);
 
@@ -2923,6 +2639,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           return null;
         }),
       ]);
+      setDesignerSession(old=>({key:old.key+1,tab:initialTab}));
       setEditorKind("scenario");
       setEditorDetails(details);
       setEditorState(buildScenarioEditorState(details));
@@ -2942,8 +2659,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       if (statsFailed) setEditorError("This scenario's Stats sheet could not be loaded, so Save leaves it as it is. Close the editor and open it again to edit it.");
       setEditorSection("overview");
       setPromptSectionKey("leader");
+      return true;
     } catch (nextError) {
       setEditorError(nextError.message);
+      return false;
     } finally {
       setIsBusy(false);
     }
@@ -2967,6 +2686,51 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     }
   };
 
+
+  // A scenario bundle may CLAIM cash and even label its own source "reviewed".
+  // Neither claim can authorize native cash settlement. The player consents
+  // separately before the new-game API receives a source-bound acknowledgment;
+  // on the server that acknowledgment is rechecked against the current source
+  // (race/stale source -> refusal). This is not independent historical verification.
+  const reviewTreasuryForFreshGame = async (scenario) => {
+    const details = await loadScenarioDetails(scenario.id);
+    const world = details?.data?.world;
+    const treasury = world?.nationalTreasury;
+    if (!Object.hasOwn(treasury ?? {}, "settlement")) return undefined;
+    const date = details?.data?.game?.gameDate;
+    const accounts = Array.isArray(treasury.accounts) ? treasury.accounts : [];
+    // Imported strings are untrusted. Do not let control characters or long
+    // source labels impersonate another confirmation line or bury the warning.
+    const shown = (value) => String(value ?? "unknown").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
+    const sample = accounts.slice(0, 8).map((account) => {
+      const source = account?.source;
+      return `- ${shown(account?.owner)}: ${shown(account?.liquidCashMinor)} cents opening,
+  monthly revenue ${shown(account?.monthlyCashFlows?.revenueMinor)} cents,
+  ordinary expenses ${shown(account?.monthlyCashFlows?.ordinaryExpenditureMinor)} cents,
+  source ${shown(source?.kind)} / ${shown(source?.id)}`;
+    }).join("\n");
+    const warning = [
+      "Activate scenario-authored national cash accounting?",
+      "",
+      "These figures are supplied by the scenario author. Their historical accuracy",
+      "and any 'reviewed' source label have NOT been independently verified.",
+      "Amounts are in constant-2026-USD cents, not local or historical currency.",
+      "",
+      `Scenario: ${scenario.name}`,
+      `Cash opening date: ${String(date ?? "unknown")}`,
+      `Accounts: ${accounts.length}`,
+      sample,
+      ...(accounts.length > 8 ? [`... plus ${accounts.length - 8} additional accounts covered by this decision.`] : []),
+      "",
+      "Accepted Projects payments, ordinary fiscal flows and N010 loan service",
+      "will affect cash. A time skip may fail if obligations cannot be paid.",
+      "",
+      "Accept this scenario's cash model for the new game?",
+    ].join("\n");
+    if (!window.confirm(warning)) return null;
+    return treasuryIntakeReviewFor(world, scenario.id, date);
+  };
+
   // Create the game from the scenario with the starting country and difficulty
   // the player chose in the two-step picker, and go straight into it.
   const startGameForCountry = async (scenario, countryCode, difficulty, displayCurrency) => {
@@ -2983,11 +2747,18 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       // itself: patched in a second request, after `setActive` had switched to
       // the game, the opening cover and the HUD named the scenario's default
       // country until it landed.
+      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
+      if (treasuryReview === null) { setMenuOpen(true); return; }
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = {
+        ...(canonicalCountry ? { country: canonicalCountry } : null),
+        ...(difficulty ? { difficulty } : null),
+        ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null),
+      };
       await createGame({
         name: `${scenario.name} Session`,
         scenarioId: scenario.id,
+        ...(treasuryReview ? { treasuryReview } : null),
         ...(Object.keys(gamePatch).length ? { gamePatch } : null),
         setActive: true,
       });
@@ -3018,8 +2789,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     setMenuOpen(false);
     let gameId = null;
     try {
+      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
+      if (treasuryReview === null) { setMenuOpen(true); return; }
       const details = await createGame({
         name: `${faction.name} — ${scenario.name}`,
+        ...(treasuryReview ? { treasuryReview } : null),
         scenarioId: scenario.id,
         // The faction's name from the first moment the game is active (the
         // opening cover reads it); the save below writes it again once the
@@ -3089,8 +2863,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     setMenuOpen(false);
     let gameId = null;
     try {
+      const treasuryReview = await reviewTreasuryForFreshGame(scenario);
+      if (treasuryReview === null) { setMenuOpen(true); return; }
       const name = String(group.name ?? "").trim();
       const details = await createGame({
+        ...(treasuryReview ? { treasuryReview } : null),
         name: `${name} — ${scenario.name}`,
         scenarioId: scenario.id,
         gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
@@ -3287,7 +3064,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       await updateScenarioFromBundle(scenario.id, bundle);
       // A drawer open on this scenario still holds what was replaced. It is
       // loaded again, so its Save cannot write the old form over the new file.
-      if (editorScenarioIdRef.current === scenario.id) await openScenarioEditor(scenario.id);
+      if (editorScenarioIdRef.current === scenario.id && !await openScenarioEditor(scenario.id,{initialTab:"sharing"})) { resetEditor(); throw new Error("The updated scenario could not be reloaded. Reopen its designer before editing."); }
       // The stores keep the basemap the scenario had when the new one could not
       // be downloaded (updateScenarioFromBundle).
       const missingBasemap = unresolvedBundleBackground(bundle);
@@ -3364,14 +3141,37 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     })();
   }, [menuOpen, loaded, scenarios]);
 
+  const prepareCommunityScenario = async (scenario) => {
+    if (editorKind !== "scenario" || editorDetails?.scenario?.id !== scenario.id || !editorState) return true;
+    if (isBusy || designerOperationRef.current || designerBaselineInputRef.current) return false;
+    const dirty = formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current);
+    if (!dirty) return true;
+    if (!window.confirm("Save your changes to this scenario first? Only saved changes can be suggested or reviewed.")) return false;
+    return await handleSave() === true;
+  };
   const handleSuggestChanges = async (scenario) => {
-    // Suggest changes compares what is saved: edits still in the form go in first.
-    if (editorKind === "scenario" && editorDetails?.scenario?.id === scenario.id && editorState
-      && JSON.stringify(editorState) !== JSON.stringify(buildScenarioEditorState(editorDetails))) {
-      if (!window.confirm("Save your changes to this scenario first? Only saved changes can be suggested.")) return;
-      await handleSave();
-    }
+    if (!scenario?.hubOrigin || !await prepareCommunityScenario(scenario)) return;
     setSuggestTarget(scenario.id);
+  };
+  const handleReviewSuggestion = async (scenario, source) => {
+    if (!await prepareCommunityScenario(scenario)) return;
+    setReviewTarget({ scenarioId: scenario.id, source });
+  };
+  const closingReviewRef=useRef(false);
+  const closeSuggestionReview = async () => {
+    if(closingReviewRef.current)return false;
+    closingReviewRef.current=true;
+    try {
+    const id=reviewTarget?.scenarioId;
+    if(id&&editorScenarioIdRef.current===id){
+      const loaded=await openScenarioEditor(id,{initialTab:"sharing"});
+      if(!loaded){
+        resetEditor();
+        setEditorError("The reviewed scenario could not be reloaded. Reopen the Scenario Designer before editing it again.");
+      }
+    }
+    setReviewTarget(null);
+    } finally {closingReviewRef.current=false;}
   };
 
   // The two Unlinks. A link is made only by the game (a download stamps the
@@ -3431,7 +3231,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         const next = withContributorBlocked(scenario.hubPublished, login, true);
         if (next) adoptScenarioSummary(await saveScenario(scenario.id, { hubPublished: next }));
       }
-      setReviewTarget((current) => (String(current?.source?.ref?.author ?? "").toLowerCase() === login.toLowerCase() ? null : current));
+      if(String(reviewTarget?.source?.ref?.author ?? "").toLowerCase() === login.toLowerCase()) await closeSuggestionReview();
       setCommunityNote(`Rejected everything from @${login}.`);
     } catch (nextError) {
       setEditorError(nextError.message);
@@ -3460,12 +3260,14 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   };
 
   const handleOpenSuggestionFile = async (scenario, file) => {
+    if(editorScenarioIdRef.current!==scenario.id)return;
+    setCommunityBusy(true);
     try {
       const suggestion = await readSuggestionFile(file);
-      setReviewTarget({ scenarioId: scenario.id, source: { suggestion } });
+      if(editorScenarioIdRef.current===scenario.id)await handleReviewSuggestion(scenario, { suggestion });
     } catch (nextError) {
       setEditorError(nextError.message);
-    }
+    } finally {setCommunityBusy(false);}
   };
 
   // The map's changes open in the Workshop, listed and marked on the map
@@ -3763,61 +3565,19 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // edit (back to the default), or a null passage to reset the whole section.
   const handlePromptChange = (section, segmentId, value) => {
     setEditorState((current) => {
-      const guidance = current.prompts?.guidance ?? { advisor: {}, leader: {}, tasks: {} };
-      const bucket =
-        section.type === "root" ? guidance[section.key] ?? {} : guidance.tasks?.[section.key] ?? {};
-      let nextBucket = {};
-      if (segmentId !== null) {
-        nextBucket = { ...bucket };
-        if (value === null) delete nextBucket[segmentId];
-        else nextBucket[segmentId] = value;
-      }
-      const nextGuidance =
-        section.type === "root"
-          ? { ...guidance, [section.key]: nextBucket }
-          : { ...guidance, tasks: { ...(guidance.tasks ?? {}), [section.key]: nextBucket } };
-      return { ...current, prompts: { ...current.prompts, guidance: nextGuidance } };
+      return { ...current, prompts: patchPromptGuidance(current.prompts, section, segmentId, value) };
     });
-  };
-
-  const handleExportPrompts = async () => {
-    if (editorKind !== "scenario" || !editorState || !editorDetails?.scenario) return;
-    const scenario = editorDetails.scenario;
-    const bundle = {
-      schema: "open-historia-prompt-pack",
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      scenario: { id: scenario.id, name: scenario.name },
-      prompts: materializePromptPack(editorState.prompts),
-    };
-    setEditorError(null);
-    try {
-      await saveJsonBundleToDisk(bundle, `${scenario.id}-prompts.json`);
-    } catch (nextError) {
-      setEditorError(nextError.message);
-    }
-  };
-
-  const handleImportPrompts = (rawPromptPack) => {
-    if (editorKind !== "scenario") return null;
-    // A passage over the limit comes into the form marked, to be shortened.
-    const prompts = editablePromptPack(rawPromptPack);
-    setEditorState((current) => ({
-      ...current,
-      prompts,
-    }));
-    return prompts;
   };
 
   const handleSave = async () => {
     if (!editorKind || !editorDetails || !editorState) {
-      return;
+      return false;
     }
 
     // Never written over the limit: serializing would drop the passage.
     if (promptsOverLimit(editorState.prompts)) {
       setEditorError(PROMPT_TOO_LONG_TEXT);
-      return;
+      return false;
     }
 
     setEditorError(null);
@@ -3828,7 +3588,15 @@ const LibraryTopBar = ({ onOpenSettings }) => {
       if (editorKind === "scenario") {
         const currentGame = editorDetails.data?.game ?? {};
         const currentWorld = editorDetails.data?.world ?? {};
-        let details = await saveScenario(editorDetails.scenario.id, {
+        const startingStatBaselines=editorStatsFailed?currentWorld.startingStatBaselines:validateStartingStatBaselines(editorState.startingStatBaselines,currentWorld,editorStats);
+        if(!editorStatsFailed)assertScenarioBaselineDefinition({...currentWorld,startingStatBaselines},editorStats);
+        let definition;
+        if(!editorStatsFailed&&editorStats.custom){
+          if((editorStats.sections||[]).some(section=>!Array.isArray(section?.stats)||section.stats.length===0))throw new Error("Each custom Stats section needs at least one statistic before saving.");
+          definition=normalizeStatSheetDefinition(editorStats,{fallbackStandard:false});
+          if(!definition.custom||!flattenStatSheetRows(definition).length)throw new Error("A custom Stats sheet needs at least one valid statistic.");
+        }
+        const details = await saveScenario(editorDetails.scenario.id, {
           accentColor: editorState.accentColor,
           description: editorState.description,
           eyebrow: editorState.eyebrow,
@@ -3852,6 +3620,9 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           name: editorState.name,
           prompts,
           subtitle: editorState.subtitle,
+          // Definition and opening readings are one validated scenario edit.
+          // An unreadable Stats asset is never replaced by a default.
+          ...(!editorStatsFailed?{statsDefinition:definition?serializeStatSheet(definition):null}:{}),
           world: {
             ...currentWorld,
             allowedUnitTypes: Array.isArray(editorState.allowedUnitTypes)
@@ -3864,6 +3635,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
             simulationRules: editorState.simulationRules,
             projectFundingMode: editorState.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy",
             startingTimelineText: editorState.startingTimelineText,
+            ...(startingStatBaselines&&Object.keys(startingStatBaselines).length||currentWorld.startingStatBaselines!==undefined?{startingStatBaselines:startingStatBaselines??{}}:{}),
             // How its wars are fought (runtime/warSettings.js). A scenario that
             // never set any is written none; one whose author took every
             // setting back has its old ones cleared.
@@ -3876,25 +3648,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
               : {}),
           },
         });
-        if (editorStatsFailed) {
-          // Never loaded, so never written: see openScenarioEditor.
-        } else if (editorStats.custom) {
-          if ((editorStats.sections || []).some((section) => !Array.isArray(section?.stats) || section.stats.length === 0)) {
-            throw new Error("Each custom Stats section needs at least one statistic before saving.");
-          }
-          const definition = normalizeStatSheetDefinition(editorStats, { fallbackStandard: false });
-          if (!definition.custom || !flattenStatSheetRows(definition).length) {
-            throw new Error("A custom Stats sheet needs at least one valid statistic.");
-          }
-          const blob = new Blob([JSON.stringify(serializeStatSheet(definition), null, 2)], { type: "application/json" });
-          details = await uploadScenarioAsset(editorDetails.scenario.id, "stats", blob);
-          adoptSavedStats({ custom: true, version: definition.version, sections: definition.sections });
-        } else {
-          if (editorDetails.assetStatus?.stats || details.assetStatus?.stats) {
-            details = await clearScenarioAsset(editorDetails.scenario.id, "stats");
-          }
-          adoptSavedStats(normalizeStatsEditorValue(null));
-        }
+        if(!editorStatsFailed){if(definition)adoptSavedStats(definition);else adoptSavedStats(normalizeStatsEditorValue(null));}
         setEditorDetails(details);
         setEditorState(buildScenarioEditorState(details));
       } else {
@@ -3928,8 +3682,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         setEditorDetails(details);
         setEditorState(buildGameEditorState(details));
       }
+      return true;
     } catch (nextError) {
       setEditorError(nextError.message);
+      return false;
     } finally {
       setIsBusy(false);
     }
@@ -4116,6 +3872,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   const touch = useTouchPrimary();
 
   const [isMapEditorOpen, setIsMapEditorOpen] = useState(false);
+  useEditorPresence(editorPresenceScene({
+    mapOpen: isMapEditorOpen,
+    scenarioOpen: editorKind === "scenario" && Boolean(editorDetails && editorState),
+  }));
   const [mapEditorScenario, setMapEditorScenario] = useState(null);
   const [mapEditorSeed, setMapEditorSeed] = useState(null); // the scenario's current map, loaded async
   // A suggestion being reviewed in the Workshop (openMapReview), or null.
@@ -4135,7 +3895,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // saved or not (the world's settings where it holds none): what a country's
   // military figures left empty stand for in the Workshop. `unitTypes` likewise:
   // the unit types a unit placed there may be of.
-  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes } = {}) => {
+  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null } = {}) => {
+    const intent=deploymentMapIntent(deploymentIntent,Array.isArray(world.units)?world.units:[]);
+    if(deploymentIntent&&!intent){setEditorError("The selected starting unit is no longer available.");return;}
+    if(intent&&formDiffers(savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes),savedUnitTypes(world.unitTypes))){setEditorError("Save scenario unit types before opening deployment in the Map Editor.");return;}
     const isCurrent = mapEditorRequest.begin();
     setMapEditorScenario(scenario);
     setMapEditorSeed(null);
@@ -4214,6 +3977,8 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         ownBasemaps: ownBasemapsFromGame(world.ownBasemaps, ownBasemapsData),
         // Carried like the flags above: a round-trip must not reset it.
         customCities: Boolean(world.customCities),
+        // A session-only focus request is not part of the map document.
+        deploymentIntent: intent,
         // The scenario's starting units, so the Units panel edits what the game starts with.
         units: Array.isArray(world.units) ? world.units : [],
         // Its own unit types, which a unit placed there may be of (runtime/unitTypes.js).
@@ -4303,7 +4068,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
   // (Back to the game the menu was opened over, which is entered already: the
   // menu has no way to be closed at startup but by opening a game.)
   useBackToClose(menuOpen && menuOverGame && Boolean(activeGame), enterActiveGame);
-  useBackToClose(Boolean(editorKind && editorDetails && editorState) && !isMapEditorOpen, closeEditor);
+  useBackToClose(Boolean(editorKind && editorDetails && editorState) && !isMapEditorOpen, () => {
+    if (editorKind === "scenario" && (isBusy || communityBusy || suggestTarget || reviewTarget || designerOperationRef.current || designerBaselineInputRef.current)) return false;
+    return closeEditor();
+  });
   useBackToClose(Boolean(countryPicker), closeCountryPicker);
   // The difficulty step goes back to the country step, as its own Back does.
   useBackToClose(Boolean(countryPicker && difficultyPick), () => setDifficultyPick(null));
@@ -4709,7 +4477,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
 
   // Country picker resolution: in the Apply-&-Play flow update the active game;
   // in the normal "New Game" flow create a new game.
-  const choosePlayCountry = async (countryCode, difficulty) => {
+  const choosePlayCountry = async (countryCode, difficulty, displayCurrency) => {
     const gid = playGameId;
     setCountryPicker(null);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
@@ -4718,7 +4486,11 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     setMenuOpen(false);
     try {
       const canonicalCountry = toCountryName(countryCode);
-      const gamePatch = { ...(canonicalCountry ? { country: canonicalCountry } : null), ...(difficulty ? { difficulty } : null) };
+      const gamePatch = {
+        ...(canonicalCountry ? { country: canonicalCountry } : null),
+        ...(difficulty ? { difficulty } : null),
+        ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null),
+      };
       if (Object.keys(gamePatch).length) {
         await saveGame(gid, { gamePatch });
       }
@@ -4750,7 +4522,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
     }
     const countryCode = draft?.countryCode || "";
     if (playGameId) {
-      choosePlayCountry(countryCode, difficultyId);
+      choosePlayCountry(countryCode, difficultyId, pickerEconomicCurrency);
     } else {
       startGameForCountry(countryPicker, countryCode, difficultyId, pickerEconomicCurrency);
     }
@@ -5037,7 +4809,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           key={`${reviewTarget.scenarioId}:${reviewTarget.source?.ref?.id || reviewTarget.source?.suggestion?.id || ""}`}
           scenario={scenarioById(reviewTarget.scenarioId)}
           source={reviewTarget.source}
-          onClose={() => setReviewTarget(null)}
+          onClose={closeSuggestionReview}
           onLoaded={(suggestion) => setReviewTarget((current) => (current ? { ...current, source: { ...current.source, suggestion } } : current))}
           onReviewMap={(suggestion, decisions, key) => openMapReview(reviewTarget.scenarioId, suggestion, decisions, key)}
           onRejectContributor={handleRejectContributor}
@@ -5168,7 +4940,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                       </span>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: isMobile ? "1.1rem" : "1.3rem", marginTop: "0.2rem", letterSpacing: "-0.01em" }}>
-                      {pickerTab === "group" ? "Play as a group" : "Choose your country"}
+                      {pickerTab === "group" && pickerOffersGroups ? "Play as a group" : pickerTab === "faction" || (pickerTab === "group" && !pickerOffersGroups) ? "Create faction" : "Choose your country"}
                     </div>
                   </div>
 
@@ -5204,20 +4976,39 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                       <button
                         type="button"
                         className="oh-tap-row"
-                        onClick={() => setPickerTab("group")}
+                        onClick={() => setPickerTab("faction")}
                         style={touchFit({
                           ...themeButtonStyle,
                           border: "none",
                           borderRadius: 7,
                           fontSize: "0.8rem",
                           fontWeight: 700,
-                          background: pickerTab === "group" ? "rgba(255,255,255,0.14)" : "transparent",
-                          color: pickerTab === "group" ? "#fff" : "rgba(255,255,255,0.6)",
+                          background: pickerTab === "faction" ? "rgba(255,255,255,0.14)" : "transparent",
+                          color: pickerTab === "faction" ? "#fff" : "rgba(255,255,255,0.6)",
                           padding: "0.4rem 0.85rem",
                         }, touch)}
                       >
-                        Play as a group
+                        Create faction
                       </button>
+                      {pickerOffersGroups && (
+                        <button
+                          type="button"
+                          className="oh-tap-row"
+                          onClick={() => setPickerTab("group")}
+                          style={touchFit({
+                            ...themeButtonStyle,
+                            border: "none",
+                            borderRadius: 7,
+                            fontSize: "0.8rem",
+                            fontWeight: 700,
+                            background: pickerTab === "group" ? "rgba(255,255,255,0.14)" : "transparent",
+                            color: pickerTab === "group" ? "#fff" : "rgba(255,255,255,0.6)",
+                            padding: "0.4rem 0.85rem",
+                          }, touch)}
+                        >
+                          Play as a group
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -5268,10 +5059,10 @@ const LibraryTopBar = ({ onOpenSettings }) => {
                       onCancel={() => { closeCountryPicker(); setPickerTab("country"); }}
                     />
                   </div>
-                ) : pickerTab === "group" && !playGameId ? (
+                ) : (pickerTab === "faction" || pickerTab === "group") && !playGameId ? (
                   <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflowY: "auto" }}>
                     <FactionCreator
-                      mode="group"
+                      mode="faction"
                       regionsGeojson={customRegionData}
                       ownerOverrides={pickerOwnerOverrides}
                       customBackground={pickerBackground}
@@ -5519,7 +5310,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           phone the pages are a row across the top, and the actions head the
           page by name. */}
       <Presence open={menuOpen}>
-        <div
+        <div inert={debugOpen||undefined}
           style={{
             background:
               "var(--oh-ui-bg, #0f0f11)",
@@ -5576,7 +5367,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
               </div>
             </div>
           ) : (
-            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onTab={setActiveTab} />
+            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={setActiveTab} />
           )}
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
@@ -5612,12 +5403,17 @@ const LibraryTopBar = ({ onOpenSettings }) => {
           <div style={{ flex: 1, overflowY: "auto" }}>
             <div style={{ margin: "0 auto", maxWidth: APP_SHELL_MAX_WIDTH, padding: isMobile ? `1.1rem calc(0.8rem + ${SAFE_RIGHT}) calc(2.5rem + ${SAFE_BOTTOM}) calc(0.8rem + ${SAFE_LEFT})` : `1.5rem calc(1.6rem + ${SAFE_RIGHT}) calc(3rem + ${SAFE_BOTTOM}) 1.6rem`, width: "100%" }}>
             {/* Phones: the tab's actions head the page, by name in a clean balanced grid */}
-            {isMobile && (typeof onOpenSettings === "function" || tabActions.length > 0) && (
+            {isMobile && (typeof onOpenSettings === "function" || typeof onOpenDebugConsole === "function" || tabActions.length > 0) && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(8.5rem, 1fr))", gap: "0.55rem", marginBottom: "1.25rem" }}>
                 {typeof onOpenSettings === "function" && (
                   <button className="oh-tap-row" onClick={onOpenSettings} style={touchFit({ ...themeButtonStyle, justifyContent: "center", minHeight: "2.5rem" }, touch)} type="button">
                     <ButtonIcon kind="settings" />
                     Settings
+                  </button>
+                )}
+                {typeof onOpenDebugConsole === "function" && (
+                  <button className="oh-tap-row" onClick={onOpenDebugConsole} style={touchFit({ ...themeButtonStyle, justifyContent:"center", minHeight:"2.5rem" },touch)} type="button">
+                    <span aria-hidden="true">{"\u25c8"}</span> AI debug console
                   </button>
                 )}
                 {tabActions.map(({ icon, label, phoneLabel, run }) => (
@@ -5629,7 +5425,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
               </div>
             )}
             {activeTab !== "community" && activeTab !== "lobbies" && (
-              <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id)} />
+              <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id,{initialTab:"sharing"})} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
@@ -5800,7 +5596,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         editorSection={editorSection}
         fileInputsRef={assetFileInputsRef}
         formState={editorState}
-        isBusy={isBusy || loading}
+        isBusy={isBusy || loading || (editorKind==="scenario"&&Boolean(communityBusy||suggestTarget||reviewTarget||replaceEditsTarget))}
         kind={editorKind}
         onChange={handleEditorChange}
         onChangePrompt={handlePromptChange}
@@ -5808,13 +5604,19 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         onClose={closeEditor}
         onDelete={handleDelete}
         onExportBundle={handleExportBundle}
-        onExportPrompts={handleExportPrompts}
-        onImportPrompts={handleImportPrompts}
         onDetailsChange={(nextDetails) => {
           setEditorDetails(nextDetails);
-          setEditorState((current) => current ? { ...current } : current);
+          setEditorState((current) => {
+            if(!current)return current;
+            // A scoped generation apply may author a new Statistics baseline.
+            // Follow it only if the corresponding shared draft was untouched.
+            const before=editorDetails?.data?.world?.startingStatBaselines??{};
+            const after=nextDetails?.data?.world?.startingStatBaselines??{};
+            return {...current,...(!formDiffers(current.startingStatBaselines??{},before)?{startingStatBaselines:after}:{})};
+          });
         }}
-        onOpenMapEditor={() => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
+        onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
+          deploymentIntent: intent?.mode ? intent : null,
           gameDate: editorState?.gameDate ?? editorDetails?.data?.game?.gameDate ?? "",
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,
@@ -5822,11 +5624,13 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         communityCard={drawerScenario ? (
           <ScenarioCommunityCard
             scenario={drawerScenario}
-            busy={communityBusy}
+            busy={communityBusy || isBusy || loading}
+            designer
+            draftDirty={Boolean(editorState && (formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)))}
             refreshNote={communityNote}
             onSuggest={() => handleSuggestChanges(drawerScenario)}
             onUnlink={() => handleUnlinkOrigin(drawerScenario)}
-            onReview={(source) => setReviewTarget({ scenarioId: drawerScenario.id, source })}
+            onReview={(source) => handleReviewSuggestion(drawerScenario, source)}
             onOpenFile={(file) => handleOpenSuggestionFile(drawerScenario, file)}
             onRefresh={() => handleRefreshSuggestions(drawerScenario)}
             onForgetPost={() => handleForgetPost(drawerScenario)}
@@ -5834,7 +5638,7 @@ const LibraryTopBar = ({ onOpenSettings }) => {
             onUnblockContributor={handleUnblockContributor}
           />
         ) : null}
-        onSuggestChanges={drawerScenario?.hubOrigin?.editedAt ? () => handleSuggestChanges(drawerScenario) : null}
+        onSuggestChanges={drawerScenario?.hubOrigin && (drawerScenario.hubOrigin.editedAt || (editorState && (formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)))) ? () => handleSuggestChanges(drawerScenario) : null}
         countryOptions={editorCountryOptions}
         onFileSelect={handleEditorAssetSelect}
         onOpenFileDialog={(assetKey) => assetFileInputsRef.current[assetKey]?.click()}
@@ -5844,6 +5648,17 @@ const LibraryTopBar = ({ onOpenSettings }) => {
         setPromptSectionKey={setPromptSectionKey}
         statsValue={editorStats}
         onStatsChange={setEditorStats}
+        designerSession={designerSession}
+        onOpenSettings={onOpenSettings}
+        settingsOpen={settingsOpen}
+        onOpenDebugConsole={onOpenDebugConsole}
+        debugOpen={debugOpen}
+        designerOperationRef={designerOperationRef}
+        designerBaselineInputRef={designerBaselineInputRef}
+        editorStatsFailed={editorStatsFailed}
+        draftDirty={Boolean(editorKind === "scenario" && editorDetails && editorState && (
+          formDiffers(editorState, buildScenarioEditorState(editorDetails)) || formDiffers(editorStats, editorStatsSavedRef.current)
+        ))}
       />
 
       {/* Until the library has come the Games and Scenarios tabs show their

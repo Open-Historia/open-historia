@@ -124,6 +124,16 @@ test("Advisor context labels private, Council and lifecycle threads with exact i
   assert.match(built.diplomacyText, /never rely on whichever chat happened to be opened most recently/i);
 });
 
+test("QA21 solo briefing teaches personal recipients and existing personal thread continuity",()=>{
+ const args={playerPolity:"France",threadContexts:[{id:"chat-person",type:"private-bilateral",participants:["King George V"]}]};
+ const solo=formatAdvisorPoliticalDiplomacyContext({...args,allowPersonalCorrespondence:true}).diplomacyText;
+ assert.match(solo,/default to the polity channel/);
+ assert.match(solo,/even without a polity or prior thread/);
+ assert.match(solo,/reuse its exact participant name/);
+ assert.match(solo,/PRIVATE BILATERAL \[thread=chat-person\] \| participants: King George V/);
+ assert.doesNotMatch(formatAdvisorPoliticalDiplomacyContext(args).diplomacyText,/Personal correspondence:/);
+});
+
 // A busy campaign: a dozen chatty threads and several institutions with long
 // charters. The brief used to be sliced to its cap after the lists, which cut
 // the authority rules off (P06#1).

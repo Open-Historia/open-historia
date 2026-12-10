@@ -95,7 +95,7 @@ test("matching political operation satisfies structural completeness", () => {
   )] }), "");
 });
 
-test("an election claim needs both the landscape and the governing outcome", () => {
+test("a government operation alone does not establish a legislative result", () => {
   const issue = issueOf(event("Baltic Union Election Results Return a Liberal Majority", "", [op("set-government")]), { claims: "1~The Baltic Union~election" });
   assert.equal(issue?.kind, "election-result");
   assert.match(issue?.message || "", /political landscape/i);
@@ -120,11 +120,11 @@ test("foundational election result hydrates sparse emergent Political Actor inst
     }),
   };
   const ops = [
-    op("set-political-system"),
-    op("create-party"),
-    op("create-party"),
-    op("set-party-support"),
-    op("form-coalition"),
+    op("set-political-system", { patch: { type: "parliamentary_republic" } }),
+    op("create-party", { party: { id: "liberals", name: "Liberals" } }),
+    op("create-party", { party: { id: "agrarians", name: "Agrarians" } }),
+    op("set-party-support", { partyId: "liberals", percent: 42 }),
+    op("form-coalition", { rulingPartyIds: ["liberals"] }),
   ];
   const issue = issueOf(event("Baltic Union Election Results Return a Liberal-Agrarian Majority", "", ops), { world, claims: "1~The Baltic Union~election" });
   assert.equal(issue?.kind, "emergent-political-hydration");
@@ -137,14 +137,14 @@ test("foundational election result accepts a full sparse-actor maturation bundle
     politicalActors: normalizePoliticalActors({ byPolity: { "The Baltic Union": { polityKey: "The Baltic Union" } } }),
   };
   const ops = [
-    op("set-political-system"),
-    op("set-government"),
-    op("create-party"),
-    op("create-party"),
-    op("set-party-support"),
-    op("set-party-support"),
-    op("form-coalition"),
-    op("replace-leader"),
+    op("set-political-system", { patch: { type: "parliamentary_republic" } }),
+    op("set-government", { patch: { form: "Parliamentary Republic", rulingPartyIds: [] } }),
+    op("create-party", { party: { id: "liberals", name: "Liberals" } }),
+    op("create-party", { party: { id: "agrarians", name: "Agrarians" } }),
+    op("set-party-support", { partyId: "liberals", percent: 42 }),
+    op("set-party-support", { partyId: "agrarians", percent: 35 }),
+    op("form-coalition", { rulingPartyIds: ["liberals"], coalitionPartyIds: ["agrarians"] }),
+    op("replace-leader", { office: "headOfGovernment", leader: { name: "First PM" } }),
     op("set-strategy", { patch: { goals: ["Secure independence"], fears: ["Russian reconquest"], ambitions: ["Consolidate Baltic statehood"], domesticPressures: ["Regional integration"] } }),
     op("set-traits", { traits: { pragmatism: 78, consensusDriven: 72 } }),
   ];
@@ -448,23 +448,22 @@ test("political claim bindings survive native shallow event cloning after the pr
   );
 });
 
-test("malformed transient claims are set aside without costing another AI request: the ops are checked on their own", () => {
+test("malformed transient claims cannot erase a declared political obligation", () => {
   const candidate = {
     events: [event("Routine Policy Event", "Nothing structural changes.")],
     politicalClaims: "2~Ukraine~government",
   };
   const outOfRange = preparePoliticalClaimContext(candidate);
-  assert.equal(outOfRange.mode, "unclaimed");
-  assert.equal(outOfRange.discarded, true);
-  assert.match(outOfRange.discardedReason, /outside this answer's 1-1 event range/);
+  assert.equal(outOfRange.mode, "invalid");
+  assert.match(outOfRange.error, /outside this answer's 1-1 event range/);
+  assert.equal(politicalImpactCompletenessFailure(candidate, { claimContext: outOfRange })?.issue?.kind, "claim-ledger");
 
   const junkNumber = preparePoliticalClaimContext({
     events: candidate.events,
     politicalClaims: "1oops~Ukraine~government",
   });
-  assert.equal(junkNumber.mode, "unclaimed");
-  assert.equal(junkNumber.discarded, true);
-  assert.match(junkNumber.discardedReason, /event 1oops/);
+  assert.equal(junkNumber.mode, "invalid");
+  assert.match(junkNumber.error, /event 1oops/);
 });
 
 test("structured mode still derives hard Political World invariants from canonical ops when a claim line is omitted", () => {
@@ -547,4 +546,177 @@ test("every issue and the first failure come from one walk, on the claims the ca
   delete candidate.politicalClaims;
   assert.deepEqual(politicalImpactCompletenessIssues(candidate), []);
   assert.equal(politicalImpactCompletenessFailure({ events: [debate] }), null);
+});
+
+const newPolity = "Republic of New Coast";
+const founding = (territory, ops = []) => ({
+  title: "A new polity",
+  impacts: {
+    polityChanges: [{ operation: "create", code: newPolity }],
+    politicalActorOps: ops,
+    ...territory,
+  },
+});
+const sovereignTransfer = { regionId: "42", fromCode: "Old Coast", toCode: newPolity, basis: "independence" };
+const emptyWorld = () => ({ polityOverrides: {}, politicalActors: normalizePoliticalActors({}) });
+test("territorial founding cannot bypass government completeness by omitting claims", () => {
+  const transfer = founding({ regionTransfers: [sovereignTransfer] });
+  const world = emptyWorld();
+  assert.equal(issueOf(transfer, { world })?.kind, "founding-government");
+  assert.equal(issueOf(transfer, { world, claims: "" })?.kind, "founding-government");
+  assert.equal(issueOf(transfer, { world, claims: "malformed" })?.kind, "claim-ledger");
+  transfer.impacts.politicalActorOps = [opFor(newPolity, "set-government", { patch: { status: "provisional", ideology: "nationalist" } })];
+  assert.equal(issueOf(transfer, { world })?.kind, "founding-government");
+  transfer.impacts.politicalActorOps = [opFor(newPolity, "set-government", { patch: { form: "Provisional Council", rulingPartyIds: [] } })];
+  assert.equal(issueOf(transfer, { world }), null);
+  assert.deepEqual(world, emptyWorld(), "validation must not mutate canonical world");
+});
+test("claimants and ordinary military control do not establish national governments", () => {
+  const world = emptyWorld();
+  assert.equal(issueOf(founding({ regionClaims: [{ regionId: "42", claimantCode: newPolity }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionControlOps: [{ op: "contest", regionId: "42", fromCode: "Old Coast", actorCode: newPolity }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionControlOps: [{ ...sovereignTransfer, op: "control", basis: "occupation" }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionTransfers: [{ ...sovereignTransfer, basis: "claim" }] }), { world }), null);
+  assert.equal(issueOf(founding({ regionTransfers: [{ ...sovereignTransfer, fromCode: newPolity }] }), { world }), null);
+});
+test("independence control establishes authority for an existing claimant, not every old territory transfer", () => {
+  const world = { ...emptyWorld(), polityOverrides: { [newPolity]: { code: newPolity } } };
+  const control = event("Independent authority assumes control");
+  control.impacts.regionControlOps = [{ ...sovereignTransfer, op: "control" }];
+  assert.equal(issueOf(control, { world })?.kind, "founding-government");
+  const regular = event("Ordinary territorial settlement");
+  regular.impacts.regionTransfers = [{ ...sovereignTransfer, basis: "treaty" }];
+  assert.equal(issueOf(regular, { world }), null);
+  const first = event("Council formed", "", [opFor(newPolity, "set-government", { patch: { form: "Council" } })]);
+  assert.equal(issueOf([first, control], { world }), null);
+});
+
+test("a newly created legal recipient requires authority even without independence basis", () => {
+  for (const basis of [undefined, "treaty"]) {
+    const transfer = founding({ regionTransfers: [{ ...sovereignTransfer, basis }] });
+    assert.equal(issueOf(transfer, { world: emptyWorld() })?.kind, "founding-government");
+    const known = { ...emptyWorld(), polityOverrides: { [newPolity]: { code: newPolity } } };
+    assert.equal(issueOf(transfer, { world: known }), null);
+  }
+});
+
+test("one malformed row cannot discard another valid election claim", () => {
+  const candidate = { events: [event("Election result"), event("Other event")],
+    politicalClaims: "1~The Baltic Union~election\nmalformed row" };
+  const ctx = preparePoliticalClaimContext(candidate);
+  assert.equal(ctx.mode, "invalid");
+  assert.equal(politicalImpactCompletenessFailure(candidate, { claimContext: ctx })?.issue?.kind, "claim-ledger");
+  assert.match(validatePoliticalImpactCompleteness(candidate), /line 2/);
+});
+
+test("non-string claim metadata is not an empty ledger", () => {
+  for (const politicalClaims of [null, [], {}, 0]) {
+    const candidate = { events: [event("Political event")], politicalClaims };
+    assert.equal(politicalImpactCompletenessFailure(candidate)?.issue?.kind, "claim-ledger");
+  }
+  assert.equal(issueOf(event("Routine event"), { claims: "" }), null);
+});
+
+test("a declared dissolution is satisfied by the canonical dissolve-party operation", () => {
+  const transition = event("Party dissolves", "", [op("dissolve-party", { partyId: "baltic-social-democratic-party" })]);
+  assert.equal(issueOf(transition, { world: baltic(), claims: "1~The Baltic Union~parties" }), null);
+  assert.equal(issueOf(event("Party dissolves"), { world: baltic(), claims: "1~The Baltic Union~parties" })?.kind, "party-landscape");
+});
+
+test("legislative election records seats without inventing a cabinet or executive change", () => {
+  const world = baltic({
+    government: { form: "Constitutional Monarchy", legislatureSeats: 397, rulingPartyIds: ["baltic-democratic-party"], headOfState: "Wilhelm II" },
+    politicalSystem: { type: "constitutional_monarchy", representation: "electoral" },
+    goals: ["Govern"], fears: ["Crisis"], ambitions: ["Prosperity"], traits: { pragmatism: 50 }
+  });
+  const result = event("Reichstag election", "", [
+    op("update-party", { partyId: "baltic-social-democratic-party", patch: { seats: 110 } }),
+    op("set-party-support", { partyId: "baltic-social-democratic-party", percent: 32 })
+  ]);
+  assert.equal(issueOf(result, { world, claims: "1~The Baltic Union~election" }), null);
+  result.impacts.politicalActorOps = [
+    op("set-party-support", { partyId: "baltic-social-democratic-party", percent: 32 }),
+    op("set-party-leader", { partyId: "baltic-social-democratic-party", leader: { name: "Party Leader" } })
+  ];
+  assert.equal(issueOf(result, { world, claims: "1~The Baltic Union~election" })?.kind, "election-result");
+});
+
+test("specific office claims cannot be satisfied by a different office or routine government patch", () => {
+  const claim = "1~The Baltic Union~head-of-state";
+  const wrong = event("New President", "", [op("replace-leader", { office: "headOfGovernment", leader: { name: "Successor" } })]);
+  assert.equal(issueOf(wrong, { claims: claim })?.kind, "leadership");
+  wrong.impacts.politicalActorOps = [op("set-government", { patch: { approval: 60 } })];
+  assert.equal(issueOf(wrong, { claims: claim })?.kind, "leadership");
+  wrong.impacts.politicalActorOps = [op("replace-leader", { office: "headOfState", leader: { name: "Successor" } })];
+  assert.equal(issueOf(wrong, { claims: claim }), null);
+  assert.equal(issueOf(wrong, { claims: "1~The Baltic Union~head-of-state,head-of-government" })?.kind, "leadership");
+});
+
+test("routine approval and election-calendar writes do not claim new government formation", () => {
+  const patch = event("Polling and calendar", "", [op("set-government", { patch: { approval: 45, nextElection: "1913-01-01" } })]);
+  assert.equal(issueOf(patch, { world: baltic() }), null);
+  assert.equal(issueOf(patch, { world: baltic(), claims: "1~The Baltic Union~government" })?.kind, "government");
+});
+
+test("Haze: replacing Modi as premier does not silently leave his other office and party leadership unreviewed",()=>{
+  const world=baltic({
+    government:{headOfState:"Narendra Modi",headOfGovernment:"Narendra Modi",rulingPartyIds:["union"],coalitionPartyIds:[],legislatureSeats:600},
+    parties:[{id:"union",name:"Union Party",leader:"Narendra Modi",seats:240},{id:"front",name:"Homeland Front",leader:"Rajnath Singh",seats:72,role:"opposition"}],
+  });
+  const replace=op("replace-leader",{office:"headOfGovernment",leader:{name:"Interim Council"}});
+  const incomplete=event("Assassination","",[replace]);
+  const issue=issueOf(incomplete,{world});
+  assert.equal(issue.kind,"leadership-continuity");
+  assert.deepEqual(issue.repairRows[0].missingOffices,["headOfState"]);
+  assert.deepEqual(issue.repairRows[0].missingParties,["union"]);
+  assert.equal(issueOf(event("Transition","",[replace,op("set-government",{patch:{headOfState:null}}),op("update-party",{partyId:"union",patch:{leader:null}})]),{world}),null);
+  // A routine resignation is not a death: explicitly retained roles are valid.
+  assert.equal(issueOf(event("Resignation","",[replace,op("set-government",{patch:{headOfState:"Narendra Modi"}}),op("set-party-leader",{partyId:"union",leader:"Narendra Modi"})]),{world}),null);
+  // Same-name distinct IDs do not assert common identity.
+  const separate=baltic({government:{headOfState:{id:"a",name:"Alex"},headOfGovernment:{id:"b",name:"Alex"}},parties:[{id:"other",name:"Other",leader:{id:"c",name:"Alex"}}]});
+  assert.equal(issueOf(event("Appointment","",[replace]),{world:separate}),null);
+  assert.equal(issueOf(event("No actual change","",[op("replace-leader",{office:"headOfGovernment",leader:"Narendra Modi"})]),{world}),null);
+});
+
+test("Haze: parliamentary opposition leader taking office requires governing alignment, not an invented election",()=>{
+  const world=baltic({government:{headOfState:"Separate President",headOfGovernment:"Interim Council",rulingPartyIds:["union"],coalitionPartyIds:[],legislatureSeats:600},parties:[{id:"union",name:"Union Party",seats:240},{id:"front",name:"Homeland Front",leader:"Rajnath Singh",seats:72,role:"opposition"}]});
+  const replace=op("replace-leader",{office:"headOfGovernment",leader:{name:"Rajnath Singh"}});
+  assert.equal(issueOf(event("Election","",[replace]),{world}).repairRows[0].needsAlignment,true);
+  for(const ruling of [["front"],["union"],[]]){
+    assert.equal(issueOf(event("Appointment","",[replace,op("set-government",{patch:{rulingPartyIds:ruling,coalitionPartyIds:[]}})]),{world}),null);
+  }
+  assert.equal(issueOf(event("Appointment","",[replace,op("form-coalition",{rulingPartyIds:["front"],coalitionPartyIds:[]})]),{world}),null);
+  assert.equal(issueOf(event("Appointment","",[replace,op("set-government",{patch:{ideology:"Nationalism"}})]),{world}).kind,"leadership-continuity");
+});
+
+test("iszlev: both executive offices replaced, bloc description is not a leading-figure disposition",()=>{
+  const world=baltic({politicalSystem:{type:"presidential_republic",representation:"electoral"},government:{headOfState:{name:"Nicol\u00e1s Maduro Moros"},headOfGovernment:{name:"Nicol\u00e1s Maduro Moros"}},parties:[],powerBlocs:[{id:"core",name:"Chavista core",leader:"Nicol\u00e1s Maduro Moros",publicForeignPolicy:["Multipolar alignment"]},{id:"military",name:"Military",leader:"Other person"}]});
+  const replacements=["headOfState","headOfGovernment"].map(office=>op("replace-leader",{office,leader:{name:"Delcy Rodriguez"}}));
+  const description=op("update-power-bloc",{blocId:"core",patch:{publicDescription:"New wing leads the old guard"}});
+  const incomplete=event("Capture","",[...replacements,description]);
+  const issue=issueOf(incomplete,{world});
+  assert.deepEqual(issue.repairRows[0].missingBlocs,["core"]);
+  assert.equal(issueOf(event("Capture","",[...replacements,description,op("update-power-bloc",{blocId:"core",patch:{leader:null}})]),{world}),null);
+  assert.equal(issueOf(event("Capture","",[...replacements,description,op("update-power-bloc",{blocId:"core",patch:{leader:"Delcy Rodriguez"}})]),{world}),null);
+  assert.equal(issueOf(event("Foreign policy","",[op("set-strategy",{patch:{goals:["Cooperate with Washington"]}})]),{world}),null);
+});
+
+test("linked roles are checked against the preceding event, not the pre-turn snapshot",()=>{
+  const world=baltic({government:{headOfState:"A",headOfGovernment:"A"},parties:[]});
+  const first=event("First","",[op("replace-leader",{office:"headOfGovernment",leader:"B"}),op("set-government",{patch:{headOfState:"A"}})]);
+  const second=event("Second","",[op("replace-leader",{office:"headOfGovernment",leader:"C"})]);
+  assert.equal(issueOf([first,second],{world}),null);
+});
+
+test("explicit party-policy claim recognizes a supported platform in a newly established canonical entity",()=>{
+ const claims="1~The Baltic Union~party-policy";
+ const policy={publicPriorities:["Protect small farmers"]};
+ for(const [kind,args] of [
+  ["create-party",{party:{id:"new",name:"New Party",...policy}}],
+  ["create-power-bloc",{bloc:{id:"new",name:"New Bloc",...policy}}],
+  ["transfer-party-seats",{newParties:[{id:"new",name:"New Party",...policy}],transfers:[{fromPartyId:"old",toPartyId:"new",seats:1}]}]
+ ]){
+  assert.equal(issueOf(event("New platform","",[op(kind,args)]),{claims}),null,kind);
+ }
+ assert.equal(issueOf(event("New platform","",[op("create-party",{party:{id:"new",name:"New Party",publicPriorities:[]}})]),{claims})?.kind,"party-policy");
 });

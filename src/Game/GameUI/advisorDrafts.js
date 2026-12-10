@@ -93,8 +93,11 @@ export const buildMessageDrafts = (draftsRaw, sourceText, problems = []) => {
     // blockquote it belongs under. The Send button is rendered directly beneath
     // that quote, and the filter at the end of this function can drop entries,
     // so the position within the returned array is not a reliable answer.
+    const aligned = allQuotes.length >= draftsRaw.length;
     const offset = Math.max(0, allQuotes.length - draftsRaw.length);
-    const blockquotes = allQuotes.slice(offset);
+    // Fewer quotes than entries makes positional binding ambiguous. Explicit
+    // legacy letter text still works, but never borrow a different letter.
+    const blockquotes = aligned ? allQuotes.slice(offset) : [];
     return draftsRaw
         .map((draft, index) => {
             const targetType = String(draft?.targetType || "private").trim().toLowerCase();
@@ -124,7 +127,7 @@ export const buildMessageDrafts = (draftsRaw, sourceText, problems = []) => {
                 caseId,
                 threadId,
                 text,
-                quoteIndex: offset + index,
+                quoteIndex: aligned ? offset + index : null,
             };
         })
         .filter(Boolean);

@@ -1,7 +1,9 @@
 /*! Open Historia — scenario-defined metric display, AGPL-3.0-or-later. */
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
+import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import {
     economicCurrencySymbol,
+    economicDisplayMinorValue,
     fromDisplayCurrency,
     toDisplayCurrency,
     validEconomicDisplayCurrency,
@@ -30,6 +32,9 @@ const GDP_SOURCE_BY_PREFIX = Object.freeze({
 const GDP_KEYS = new Set(["gdp", "gdpPerCapita"]);
 export const customGdpSourceCurrency = (stat) => {
     if (stat?.kind !== "currency" || String(stat?.suffix || "").trim()) return null;
+    // An explicitly native-bound GDP value is stored in the engine's standard
+    // 2026-USD units regardless of its presentation key or authored prefix.
+    if (stat?.nativeMetric === "gdp" || stat?.nativeMetric === "gdpPerCapita") return "USD";
     return GDP_KEYS.has(stat.key) ? GDP_SOURCE_BY_PREFIX[String(stat.prefix || "")] || null : null;
 };
 
@@ -47,7 +52,9 @@ const formatCompactNumber = (value, { digits = 1, locale } = {}) => {
 export const formatCustomStatValue = (stat, value, { locale, economicDisplayCurrency } = {}) => {
     let number = readCustomStatNumber(value);
     if (number === null) return "—";
-    let prefix = String(stat?.prefix || "");
+    // Do not mislabel native USD amounts with an old creator's arbitrary unit.
+    const nativeGdp = stat?.nativeMetric === "gdp" || stat?.nativeMetric === "gdpPerCapita";
+    let prefix = nativeGdp ? "$" : String(stat?.prefix || "");
     const sourceCurrency = customGdpSourceCurrency(stat);
     if (sourceCurrency && validEconomicDisplayCurrency(economicDisplayCurrency)) {
         // Preserve the author's numeric source denomination for existing custom
@@ -68,4 +75,16 @@ export const formatCustomStatValue = (stat, value, { locale, economicDisplayCurr
     const suffix = String(stat?.suffix || "");
     const suffixText = suffix ? (/^[%°]/.test(suffix) ? suffix : ` ${suffix}`) : "";
     return `${prefix}${body}${suffixText}`;
+};
+
+// Exact cents remain in the native ledger. Only the optional compact
+// presentation is rounded; large values keep their exact representation.
+export const formatTreasuryWidgetValue = (stat, minor, displayCurrency = "USD") => {
+    const exact = formatTreasuryMinor(minor, displayCurrency);
+    if (!stat?.compact || !/^(?:0|[1-9][0-9]{0,29})$/.test(String(minor))) return exact;
+    const cents = Number(minor);
+    if (!Number.isSafeInteger(cents) || cents < 0) return exact;
+    const converted = economicDisplayMinorValue(minor, displayCurrency);
+    if (converted === null || converted > BigInt(Number.MAX_SAFE_INTEGER)) return exact;
+    return formatCustomStatValue({ ...stat, prefix: economicCurrencySymbol(displayCurrency), suffix: "", decimals: Math.min(2, stat.decimals ?? 2) }, Number(converted) / 100);
 };

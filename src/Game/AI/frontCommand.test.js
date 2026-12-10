@@ -97,7 +97,9 @@ test("a player's typed order reaches their troops through the function the skip'
   assert.match(skip, /const foughtBefore = await forecastTurnFronts\(\{\s*world: bundle\.world,/);
   assert.match(skip, /if \(frontsForecast\) frontsForecast\.orderFunction = segmentCount === 1 && plannedActionCount > 0;/);
   // (Its lookups are declared as whoever pays for the round says: gameplay.js skipRules.)
-  assert.match(skip, /lookups: withFrontOrderFunction\(buildTaskLookups\(segmentBundle(?:, \{ enabled: skipRules\(\)\.lookups \})?\), frontOrderCall\(context\)\),/);
+  assert.match(skip, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\);/);
+  assert.match(skip, /const richSegmentLookups = withPoliticalWorldLookups\(baseSegmentLookups,/);
+  assert.match(skip, /lookups: segmentLookups,/);
   assert.match(skip, /frontsGiven: normalizeArray\(context\.variables\?\.frontsForecast\?\.given\),/);
   assert.match(skip, /givenOrders: normalizeArray\(result\.frontsGiven\),/);
   // (It is no lookup: the lookup directive is not said for it alone.)

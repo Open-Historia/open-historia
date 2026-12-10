@@ -150,3 +150,15 @@ export const createOwnerResolver = (aliasMap) => {
     return resolved;
   };
 };
+
+// Historical aliases still identify dissolved polities, but must never grant
+// present-day write authority. Keep this check separate from alias resolution.
+export const isDissolvedPolity = (world, name) => {
+  const registry = world?.polityOverrides;
+  if (!registry) return false;
+  const direct = toCountryName(name);
+  if (Object.hasOwn(registry, direct)) return String(registry[direct]?.status ?? "").trim().toLowerCase() === "dissolved";
+  const canonical = canonicalOwnerName(direct, buildOwnerAliasMap(registry));
+  const row = registry[canonical] ?? Object.entries(registry).find(([key]) => ownerIdentityKey(key) === ownerIdentityKey(canonical))?.[1];
+  return String(row?.status ?? "").trim().toLowerCase() === "dissolved";
+};

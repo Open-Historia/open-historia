@@ -33,16 +33,13 @@ test("Scenario Politics makes institution authoring guided instead of one raw fo
   assert.match(source, /Advanced details/);
 });
 
-test("Political World status is visible before the longer institution editor", () => {
-  const source = read("./libraryBar.jsx");
-  const blockStart = source.indexOf('editorSection === "politics"');
-  const blockEnd = source.indexOf('editorSection === "stats"', blockStart);
-  const politicsBlock = source.slice(blockStart, blockEnd);
-
-  assert.ok(blockStart >= 0 && blockEnd > blockStart);
-  assert.ok(politicsBlock.indexOf("<PoliticalWorldGenerationPanel") < politicsBlock.indexOf("<InstitutionAuthoringPanel"));
-  assert.match(source, /politics: "No world"/);
-  assert.match(source, /politics: "Partial"/);
+test("Political World status is visible in the designer navigation before opening any panel", () => {
+  const source = read("./AdvancedScenarioDesigner.jsx");
+  assert.match(source, /worldCapability=politicalWorldCapability/);
+  assert.match(source, /POLITICAL_WORLD_CAPABILITY.ABSENT\?"No world"/);
+  assert.match(source, /POLITICAL_WORLD_CAPABILITY.SPARSE\?"Partial"/);
+  assert.match(source, /item.key==="politics"&&politicsStatus&&<small/);
+  assert.ok(source.indexOf('item.key==="politics"&&politicsStatus')<source.indexOf('<InstitutionAuthoringPanel'));
 });
 
 test("applying Political World preserves unrelated canonical world ledgers such as Puppet relationships", () => {
@@ -80,4 +77,16 @@ test("Advanced PWv2 lets authors choose a uniform depth and protects checkpoint 
   assert.match(source, /setUniformDepth/);
   assert.match(source, /disabled=\{busy \|\| applying \|\| Boolean\(v2Checkpoint\)\}/);
   assert.match(source, /visibleCheckpoint\.generationSelection/);
+});
+
+test("whole-world generation shows current and accumulated elapsed time and an explicit larger grant",()=>{
+  const panel=read("./PoliticalWorldGenerationPanel.jsx"),activity=read("./PoliticalGenerationActivity.jsx");
+  assert.match(panel,/grantPoliticalWorldV2Calls\(v2Checkpoint, \{amount:v2GrantAmount\}\)/);
+  assert.match(panel,/POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS\.map/);
+  assert.match(panel,/timing=\{v2RunTiming\}/);
+  assert.match(panel,/<GenerationTiming timing=\{v2Checkpoint\.generationTiming\}/);
+  assert.match(activity,/Total elapsed/);
+  assert.match(activity,/Current run/);
+  assert.match(activity,/Last run/);
+  assert.match(activity,/Earlier generation time was not recorded/);
 });

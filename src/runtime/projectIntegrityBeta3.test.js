@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   normalizeProjects,
   normalizeWorldState,
+  advanceProjectsInWorld,
   applyProjectOps,
   applyProjectOpsToWorld,
   PROJECT_BOARD_LIMIT,
@@ -151,4 +152,52 @@ test("authorized secrecy edits cannot carry unrelated description modifications"
   });
   assert.equal(actual.world.projects[0].secrecy, "covert");
   assert.equal(actual.world.projects[0].summary, "Original description");
+});
+
+
+test("sub-cent Project payment remainder survives the canonical board round-trip without invented cash", () => {
+  const world = { countryStats: { France: { stability: 50, economy: { gdp: 1_200_000_000_000, budgetBalance: 0, publicDebt: 40 } } } };
+  const input = [project("penny-project", "Small purchase", "France", {
+    progress: 0, spent: 0,
+    plan: { durationDays: 365, monthlyCost: 1, milestones: [], effects: [] },
+  })];
+  const first = tickProjects({ projects: input, world, host: "France", fromDate: "2026-01-01", toDate: "2026-01-02" });
+  assert.ok(Math.abs(first.projects[0].spentRemainder) > 0.001);
+  const normalized = normalizeProjects(JSON.parse(JSON.stringify(first.projects)));
+  assert.equal(normalized[0].spentRemainder, first.projects[0].spentRemainder);
+  const restored = normalizeWorldState({ ...world, projects: normalized }).projects;
+  assert.equal(restored[0].spentRemainder, first.projects[0].spentRemainder);
+  const resumed = tickProjects({ projects: restored, world, host: "France", fromDate: "2026-01-02", toDate: "2026-01-31" });
+  assert.equal(resumed.projects[0].spent, 1);
+  const older = normalizeProjects(input);
+  assert.equal(Object.hasOwn(older[0], "spentRemainder"), false, "legacy project state has no invented fraction");
+  for (const invalid of ["0.003", 0.07, Number.NaN, Infinity]) {
+    assert.throws(() => normalizeProjects([{ ...input[0], spentRemainder: invalid }]),
+      /Project payment remainder/, "malformed new canonical carry must fail closed");
+  }
+});
+
+
+test("the accepted turn writer preserves sub-cent project settlement through its real World merge", () => {
+  const economic = { stability: 50, economy: { gdp: 1_200_000_000_000, budgetBalance: 0, publicDebt: 40 } };
+  const before = normalizeWorldState({
+    countryStats: { France: economic },
+    projects: [project("small", "Small public work", "France", {
+      spent: 0, progress: 0, plan: { durationDays: 365, monthlyCost: 1, milestones: [], effects: [] },
+    })],
+  });
+  const first = advanceProjectsInWorld({
+    baseWorld: before, world: before, host: "France",
+    fromDate: "2026-01-01", toDate: "2026-01-02", round: 2,
+  });
+  assert.ok(Number.isFinite(first.world.projects[0].spentRemainder),
+    "the accepted turn must carry the cent remainder through mergeTickedBoard and normalization");
+  const reloaded = normalizeWorldState(JSON.parse(JSON.stringify(first.world)));
+  const second = advanceProjectsInWorld({
+    baseWorld: reloaded, world: reloaded, host: "France",
+    fromDate: "2026-01-02", toDate: "2026-01-31", round: 3,
+  });
+  assert.equal(second.world.projects[0].spent, 1,
+    "a canonical reload and subsequent time skip cannot lose previously accounted fractions");
+  assert.equal(before.projects[0].spent, 0, "the accepted copy never mutates the input world");
 });

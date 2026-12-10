@@ -6,17 +6,22 @@
 // political world and just make it an enhancement of that", the owner,
 // 2026-11-03). A country whose parties lack them can have them filled in on
 // the player's asking (onCompile: Game/AI/gameplay.js assessPoliticalLandscape).
-import React, { useEffect, useMemo, useState } from "react";
-import { buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
+import React, { useEffect, useMemo, useState, useRef, useId } from "react";
+import { createPortal } from "react-dom";
+import { useBackToClose } from "../../runtime/backToClose.js";
+import { countryParliament, countrySupportSegments } from "./countryParliament.js";
+import { buildExecutiveOfficePresentation, buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
+import { uiString } from "../../runtime/translator.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value.map(clean).filter(Boolean) : (clean(value) ? [clean(value)] : []));
 
 const sectionLabel = {
-  color: "#aac8dc",
+  color: "var(--oh-ui-accent, #aac8dc)",
   fontSize: "0.65rem",
   fontWeight: 850,
   letterSpacing: "0.1em",
@@ -51,28 +56,6 @@ const partyColor = (party) => {
   return `hsl(${stableHue(party?.id || party?.name)} 68% 58%)`;
 };
 
-const polar = (cx, cy, radius, angle) => {
-  const radians = ((angle - 90) * Math.PI) / 180;
-  return { x: cx + radius * Math.cos(radians), y: cy + radius * Math.sin(radians) };
-};
-
-const donutPath = (startAngle, endAngle, outerRadius = 78, innerRadius = 50) => {
-  const cx = 90;
-  const cy = 90;
-  const startOuter = polar(cx, cy, outerRadius, endAngle);
-  const endOuter = polar(cx, cy, outerRadius, startAngle);
-  const startInner = polar(cx, cy, innerRadius, startAngle);
-  const endInner = polar(cx, cy, innerRadius, endAngle);
-  const largeArc = endAngle - startAngle <= 180 ? 0 : 1;
-  return [
-    `M ${startOuter.x} ${startOuter.y}`,
-    `A ${outerRadius} ${outerRadius} 0 ${largeArc} 0 ${endOuter.x} ${endOuter.y}`,
-    `L ${startInner.x} ${startInner.y}`,
-    `A ${innerRadius} ${innerRadius} 0 ${largeArc} 1 ${endInner.x} ${endInner.y}`,
-    "Z",
-  ].join(" ");
-};
-
 const formatSupport = (value) => {
   if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
@@ -80,68 +63,92 @@ const formatSupport = (value) => {
   return Number.isInteger(number) ? `${number}%` : `${number.toFixed(1)}%`;
 };
 
-const PartyDonut = ({ slices, selectedId, hoveredId, onSelect, onHover, centerLabel = "Political", centerSubLabel = "landscape", ariaLabel = "Political landscape" }) => {
-  const segments = useMemo(() => {
-    const result = [];
-    let cursor = 0;
-    for (const party of slices) {
-      const span = Math.max(0, Number(party.chartPercent) || 0) * 3.6;
-      const gap = span >= 7 ? 1.2 : 0.25;
-      const start = cursor + gap / 2;
-      const end = cursor + span - gap / 2;
-      cursor += span;
-      result.push({ party, start, end: Math.max(start + 0.1, end) });
-    }
-    return result;
-  }, [slices]);
+const parliamentLabels = { government:"Governing coalition", opposition:"Opposition", unaligned:"Other parties", independent:"Independent seats", vacant:"Vacant seats", unspecified:"Unspecified representation" };
+const groupColor = group => group.party ? partyColor(group.party) : group.key === "vacant" ? "var(--oh-ui-bg,#151923)" : group.key === "independent" ? "var(--oh-ui-muted,#a0a9b5)" : "var(--oh-grey-border-strong,#555a68)";
+const groupName = group => group.party?.name || parliamentLabels[group.key];
+const majorityLabel = value => value === "majority" ? "Seat majority" : value === "below" ? "Below seat majority" : "Parliamentary majority undetermined";
 
-  const active = slices.find((party) => party.id === hoveredId)
-    || slices.find((party) => party.id === selectedId)
-    || null;
-  const centerName = active ? (active.shortName || active.name) : centerLabel;
-  const centerSub = active ? (active.displayValue || formatSupport(active.support)) : centerSubLabel;
+// Alignment is presentation, not party identity. Keep both summary and role labels consistent.
+const GOVERNMENT_TONE = "var(--oh-ui-accent,#8acde6)";
+const OPPOSITION_TONE = "var(--oh-ui-muted,#a0a9b5)";
+const balanceColor = group => group.key === "government" ? GOVERNMENT_TONE : group.key === "opposition" ? OPPOSITION_TONE : groupColor(group);
+const LegislativeStrip = ({ chamber, detailed=false }) => (
+  <div className="oh-country-seat-track" aria-label="Legislative seats">
+    {(detailed||!chamber.electoral?chamber.groups:chamber.balance).map(group => <span key={group.key} data-kind={group.alignment} title={groupName(group)+": "+group.seats} style={{flex:group.seats,backgroundColor:detailed||!chamber.electoral?groupColor(group):balanceColor(group)}}/>)}
+    {chamber.majority !== null && <i title={uiString("Majority: {{count}} seats",{count:chamber.majority})} style={{left:(chamber.majority/chamber.capacity*100)+"%"}}/>}
+  </div>
+);
 
-  return (
-    <div style={{ alignItems: "center", display: "flex", justifyContent: "center", minHeight: "172px", minWidth: 0 }}>
-      <svg aria-label={ariaLabel} role="img" viewBox="0 0 180 180" style={{ display: "block", height: "auto", maxWidth: "185px", overflow: "visible", width: "100%" }}>
-        <circle cx="90" cy="90" r="78" fill="rgba(255,255,255,0.025)" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
-        {segments.map(({ party, start, end }) => {
-          const selected = party.id === selectedId;
-          const hovered = party.id === hoveredId;
-          return (
-            <path
-              key={party.id}
-              d={donutPath(start, end)}
-              fill={partyColor(party)}
-              opacity={selected || hovered ? 1 : selectedId ? 0.58 : 0.9}
-              stroke={selected ? "rgba(255,255,255,0.9)" : "rgba(11,15,23,0.88)"}
-              strokeWidth={selected ? 2.4 : 1.5}
-              role="button"
-              tabIndex={0}
-              aria-label={`${party.name}, ${party.displayValue || formatSupport(party.support)}`}
-              onMouseEnter={() => onHover(party.id)}
-              onMouseLeave={() => onHover("")}
-              onClick={() => onSelect(party.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onSelect(party.id);
-                }
-              }}
-              style={{ cursor: "pointer", filter: hovered ? "brightness(1.12)" : "none", outline: "none", transition: "opacity 120ms ease, filter 120ms ease, stroke-width 120ms ease" }}
-            />
-          );
-        })}
-        <circle cx="90" cy="90" r="47" fill="rgba(18,20,27,0.98)" stroke="rgba(255,255,255,0.07)" strokeWidth="1" />
-        <text x="90" y="85" textAnchor="middle" fill="rgba(255,255,255,0.94)" fontSize="11" fontWeight="800">
-          {centerName.length > 18 ? `${centerName.slice(0, 16)}…` : centerName}
-        </text>
-        <text x="90" y="101" textAnchor="middle" fill={active ? "rgba(255,255,255,0.58)" : "rgba(255,255,255,0.36)"} fontSize="9" fontWeight="700">
-          {centerSub}
-        </text>
-      </svg>
+const ParliamentDetail = ({ chamber, legislature, onClose }) => {
+  const ref = useRef(null);
+  const titleId = useId();
+  const [selected, setSelected] = useState("");
+  const [hovered, setHovered] = useState("");
+  const close = () => { if(ref.current?.open)ref.current.close();onClose(); };
+  useBackToClose(true,close);
+  useEffect(()=>{const dialog=ref.current;dialog.showModal();return()=>{if(dialog.open)dialog.close();};},[]);
+  const active = hovered || selected;
+  const activeGroup = chamber.groups.find(group=>group.key===active);
+  const selectedGroup = chamber.groups.find(group=>group.key===selected);
+  const dotGroup = dot => dot.partyIndex!==null ? chamber.groups[dot.partyIndex] : chamber.groups.find(g=>g.key===(dot.seatKind||"unspecified"));
+  const toggle = key => setSelected(value=>value===key?"":key);
+  const radius = Math.min(4.5, 50/Math.sqrt(chamber.capacity));
+  return createPortal(<dialog ref={ref} className="oh-country-parliament-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();e.stopPropagation();close();}} onKeyDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()}>
+    <header className="oh-country-parliament-heading"><div><div className="oh-country-politics-kicker">Legislature</div><h2 id={titleId}>{legislature || uiString("Parliament")}</h2><p>{uiString("{{count}} seats",{count:chamber.capacity})}</p></div><button autoFocus type="button" className="oh-country-politics-button" onClick={close} aria-label={uiString("Close")}>Close</button></header>
+    <div className="oh-country-parliament-scroll">
+      <div className="oh-country-parliament-summary">
+        {chamber.electoral && <><div><small>Governing coalition</small><strong data-no-translate>{chamber.coalitionSeats==null?"\u2014":(chamber.coalitionPartial?"\u2265 ":"")+chamber.coalitionSeats}</strong></div><div><small>Opposition</small><strong data-no-translate>{chamber.oppositionPartial?(chamber.opposition>0?"\u2265 "+chamber.opposition:"\u2014"):chamber.opposition}</strong></div><div><small>Majority threshold</small><strong data-no-translate>{chamber.majority}</strong></div></>}
+        {!chamber.electoral && <div><small>Legislative seats</small><strong data-no-translate>{chamber.capacity}</strong></div>}
+      </div>
+      {chamber.dots ? <svg className="oh-country-hemicycle" role="img" aria-label={uiString("Parliamentary seating diagram")} viewBox="0 0 320 166">
+        {chamber.dots.map((dot,index)=>{const group=dotGroup(dot);return <circle key={index} cx={dot.x} cy={dot.y} r={radius} fill={groupColor(group)} stroke={group.key==="vacant"||group.key==="unspecified"?"var(--oh-ui-muted,#a0a9b5)":"none"} strokeWidth=".55" opacity={active&&active!==group.key?0.25:1} onClick={()=>toggle(group.key)} onMouseEnter={()=>setHovered(group.key)} onMouseLeave={()=>setHovered("")}><title>{groupName(group)}</title></circle>;})}
+        <text x="160" y="146" textAnchor="middle" fill="var(--oh-ui-text,#fff)" fontSize="18" fontWeight="800" data-no-translate>{activeGroup?.seats??chamber.capacity}</text>
+        <text x="160" y="159" textAnchor="middle" fill="var(--oh-ui-muted,#aaa)" fontSize="8">{uiString("Seats")}</text>
+      </svg> : <LegislativeStrip chamber={chamber} detailed/>}
+      {chamber.electoral && <div className="oh-country-majority-note" data-majority={chamber.majorityStatus}>{majorityLabel(chamber.majorityStatus)}</div>}
+      <div className="oh-country-parliament-table">
+        <div className="oh-country-parliament-row oh-country-parliament-table-head"><span>Political group</span><span>Seats</span></div>
+        {chamber.groups.map(group=><button type="button" key={group.key} aria-pressed={selected===group.key} onClick={()=>toggle(group.key)} onMouseEnter={()=>setHovered(group.key)} onMouseLeave={()=>setHovered("")} className="oh-country-parliament-row"><span><i style={{backgroundColor:groupColor(group)}} data-kind={group.alignment}/><span><strong>{groupName(group)}</strong>{group.party && chamber.electoral && <small style={{color:group.alignment==="government"?GOVERNMENT_TONE:group.alignment==="opposition"?OPPOSITION_TONE:undefined}}>{parliamentLabels[group.alignment]}</small>}</span></span><strong data-no-translate>{group.seats}</strong></button>)}
+      </div>
+      {selectedGroup?.party && <div className="oh-country-parliament-party-detail"><h3 data-no-translate>{selectedGroup.party.name}</h3><PartyMore party={selectedGroup.party}/></div>}
     </div>
-  );
+  </dialog>,document.body);
+};
+
+const LegislatureOverview = ({ profile }) => {
+  const chamber = useMemo(()=>countryParliament(profile),[profile]);
+  const [open,setOpen]=useState(false);
+  const legislature=clean(profile?.government?.legislature);
+  if(!legislature && !chamber.capacity)return null;
+  return <section className="oh-country-legislature">
+    <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Legislature</span><span>{legislature}{chamber.capacity? " \u00b7 "+uiString("{{count}} seats",{count:chamber.capacity}):""}</span></div>
+    <div className="oh-country-legislature-body">
+      {chamber.valid ? <>
+        <div className="oh-country-legislature-top">
+          <div><small>{chamber.electoral?"Governing coalition":"Legislative seats"}</small><div className="oh-country-legislature-value"><strong data-no-translate>{chamber.electoral?(chamber.coalitionSeats==null?"\u2014":(chamber.coalitionPartial?"\u2265 ":"")+chamber.coalitionSeats):chamber.capacity}</strong>{chamber.electoral&&<span data-no-translate>/ {chamber.capacity}</span>}</div></div>
+          {chamber.electoral&&<div className="oh-country-legislature-threshold"><strong>{uiString("Majority: {{count}} seats",{count:chamber.majority})}</strong><small data-majority={chamber.majorityStatus}>{majorityLabel(chamber.majorityStatus)}</small></div>}
+        </div>
+        <LegislativeStrip chamber={chamber}/>
+        <div className="oh-country-legislature-footer">
+          {chamber.electoral&&<div><span>Opposition</span> <strong data-no-translate>{chamber.oppositionPartial?(chamber.opposition>0?"\u2265 "+chamber.opposition:"\u2014"):chamber.opposition}</strong></div>}
+          <button type="button" className="oh-country-politics-button" onClick={()=>setOpen(true)}>View parliament <span aria-hidden="true">{"\u203a"}</span></button>
+        </div>
+        {open&&<ParliamentDetail chamber={chamber} legislature={legislature} onClose={()=>setOpen(false)}/>}
+      </>:<p>Parliamentary composition unavailable.</p>}
+    </div>
+  </section>;
+};
+
+const PopularSupportBar = ({ entries, selectedId, hoveredId, onSelect, onHover }) => {
+  const segments = countrySupportSegments(entries);
+  if(!segments)return <div className="oh-country-support-unavailable">Support estimates are inconsistent.</div>;
+  const active = segments.find(p=>p.id===(hoveredId||selectedId));
+  return <div className="oh-country-support-chart">
+    <div className="oh-country-support-heading"><span>Popular support</span>{active&&<strong data-no-translate>{active.shortName||active.name} {"\u00b7"} {formatSupport(active.support)}</strong>}</div>
+    <div className="oh-country-support-track" role="group" aria-label="Political party support">
+      {segments.map(party=><button type="button" key={party.id} aria-label={party.name+", "+formatSupport(party.support)} aria-pressed={selectedId===party.id} title={party.name+": "+formatSupport(party.support)} onMouseEnter={()=>onHover(party.id)} onMouseLeave={()=>onHover("")} onClick={()=>onSelect(party.id)} style={{flex:"0 0 "+party.chartPercent+"%",backgroundColor:partyColor(party)}}/>)}
+    </div>
+  </div>;
 };
 
 const Badge = ({ children, tone = "rgba(255,255,255,0.06)", border = "var(--oh-grey-border)", color = "var(--oh-grey-text)" }) => (
@@ -165,18 +172,18 @@ const DetailList = ({ title, values }) => {
   );
 };
 
-// A party's role's colour, as the Politics card gave it: who governs warm, the outlawed red.
+// Government and opposition share their balance-strip tones; other statuses retain their meaning.
 const ROLE_TONES = {
-  governing: "#fbbf24",
-  coalition: "#fcd34d",
-  opposition: "#93c5fd",
+  governing: GOVERNMENT_TONE,
+  coalition: GOVERNMENT_TONE,
+  opposition: OPPOSITION_TONE,
   extraParliamentary: "#94a3b8",
   underground: "#9aa1ab",
   exile: "#9aa1ab",
   banned: "#f87171",
 };
-// Its role: the government's own parties by the government, any other by what the record says (opposition if nothing).
-const roleOf = (party) => (party?.ruling ? "governing" : party?.coalition ? "coalition" : PARTY_ROLE_LABELS[party?.role] ? party.role : "opposition");
+// Its role: governing references take precedence; absent affiliation is not opposition.
+const roleOf = (party) => (party?.ruling ? "governing" : party?.coalition ? "coalition" : PARTY_ROLE_LABELS[party?.role] ? party.role : "");
 
 // What a party row opens onto: what the row does not already say (its description, the words of its outlook, its
 // priorities and foreign policy), from the Political World.
@@ -205,9 +212,17 @@ const PartyMore = ({ party }) => {
   const family = findIdeology(party.ideologyFamily);
   // (The ten ideologies' own name and the subideology stand for the free text where it only repeats them.)
   const ideology = list(party.ideology).filter((item) => item.toLowerCase() !== String(family?.name ?? "").toLowerCase() && item.toLowerCase() !== String(party.subideology ?? "").toLowerCase());
-  const hasDetail = ideology.length || party.publicDescription || party.goals?.length || party.publicPriorities?.length || party.publicForeignPolicy?.length;
+  const ideologyText = list(party.ideology).join(", ") || clean(party.subideology) || family?.name || "";
+  const politicalPosition = clean(party.politicalPosition) || (family && ideologyText.toLowerCase() !== family.name.toLowerCase() ? family.name : "");
+  const leader = officeholderName(party.leader);
+  const hasDetail = ideologyText || politicalPosition || leader || party.founded || ideology.length || party.publicDescription || party.goals?.length || party.publicPriorities?.length || party.publicForeignPolicy?.length;
   return (
     <div style={{ padding: "0 0.65rem 0.62rem" }}>
+      {(ideologyText||politicalPosition||leader||party.founded)&&<div className="oh-country-party-extra">
+        {(ideologyText||politicalPosition)&&<div data-no-translate>{[ideologyText,politicalPosition].filter(Boolean).join(" \u00b7 ")}</div>}
+        {leader&&<div>Leader: <span data-no-translate>{leader}</span></div>}
+        {clean(party.founded)&&<div>Founded {party.founded}</div>}
+      </div>}
       {party.publicDescription && <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.67rem", lineHeight: 1.46 }}>{party.publicDescription}</div>}
       {ideology.length > 0 && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.28rem", marginTop: "0.45rem" }}>
@@ -225,20 +240,13 @@ const PartyMore = ({ party }) => {
   );
 };
 
-// One party in the list: at a glance what the Politics card showed (its names, its role, its ideology, leader,
-// seats, support and founding), and on a click what the Political World knows besides (PartyMore). The share of
-// political support no party of the record's own explains is a row of its own.
-const PartyRow = ({ party, open, onToggle, legislatureSeats = 0, onHover = () => {} }) => {
-  const family = findIdeology(party.ideologyFamily);
-  // Freeform descriptors take precedence; older saves keep their legacy fallback.
-  const ideologyText = list(party.ideology).join(", ") || clean(party.subideology) || family?.name || "";
-  const politicalPosition = clean(party.politicalPosition)
-    || (family && ideologyText.toLowerCase() !== family.name.toLowerCase() ? family.name : "");
+// Compact political roster; expanded details retain ideology, leadership, founding and public outlook.
+const PartyRow = ({ party, open, onToggle, onHover = () => {} }) => {
   const abbreviations = [...new Set([party.shortNameNative, party.shortName].map(clean).filter(Boolean))].join(" · ");
   const role = roleOf(party);
   const seats = Number.isFinite(party.seats) ? party.seats : null;
   return (
-    <div style={{ borderLeft: `3px solid ${partyColor(party)}`, borderTop: "1px solid rgba(255,255,255,0.07)" }}>
+    <div className="oh-country-party-row" style={{ borderLeft: `3px solid ${partyColor(party)}` }}>
       <button
         type="button"
         aria-expanded={open}
@@ -254,29 +262,10 @@ const PartyRow = ({ party, open, onToggle, legislatureSeats = 0, onHover = () =>
                 ? <span>Other political support</span>
                 : <span data-no-translate>{party.name}{abbreviations && <span style={{ color: "rgba(255,255,255,0.45)", fontWeight: 700 }}> ({abbreviations})</span>}</span>}
             </div>
-            {!party.isOther && clean(party.nameNative) && clean(party.nameNative) !== clean(party.name) && (
-              <div data-no-translate style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.65rem", fontStyle: "italic", marginTop: "0.1rem" }}>{party.nameNative}</div>
-            )}
+            {!party.isOther && <div className="oh-country-party-subline">{role&&<span className="oh-country-party-role" style={{color:ROLE_TONES[role]}}>{PARTY_ROLE_LABELS[role]}</span>}{clean(party.nameNative)&&clean(party.nameNative)!==clean(party.name)&&<span data-no-translate className="oh-country-party-native">{party.nameNative}</span>}{party.supportApproximate&&<span className="oh-country-party-estimate">Approximate</span>}</div>}
           </div>
-          {party.isOther
-            ? <span style={{ color: "rgba(255,255,255,0.48)", flexShrink: 0, fontSize: "0.65rem", fontWeight: 800 }}>{formatSupport(party.support)}</span>
-            : <span style={{ border: `1px solid ${ROLE_TONES[role]}55`, borderRadius: "999px", color: ROLE_TONES[role], flexShrink: 0, fontSize: "0.56rem", fontWeight: 800, padding: "0.1rem 0.38rem" }}>{PARTY_ROLE_LABELS[role]}</span>}
+          <span className="oh-country-party-values"><span data-no-translate>{party.isOther?"":seats??"—"}</span><span data-no-translate>{formatSupport(party.support)}</span></span>
         </div>
-        {!party.isOther && (ideologyText || politicalPosition) && (
-          <div style={{ color: "rgba(255,255,255,0.62)", fontSize: "0.64rem", marginTop: "0.25rem" }}>
-            {ideologyText && <span data-no-translate>{ideologyText}</span>}
-            {politicalPosition && <span data-no-translate>{ideologyText ? " · " : ""}{politicalPosition}</span>}
-          </div>
-        )}
-        {!party.isOther && (
-          <div style={{ color: "rgba(255,255,255,0.5)", display: "flex", flexWrap: "wrap", fontSize: "0.62rem", gap: "0.15rem 0.7rem", marginTop: "0.2rem" }}>
-            {party.leader && <span>Leader: <span style={{ color: "rgba(255,255,255,0.8)" }}>{party.leader}</span></span>}
-            {seats !== null && <span data-no-translate>{seats}{legislatureSeats ? `/${legislatureSeats}` : ""} seats</span>}
-            {Number.isFinite(party.support) && <span data-no-translate>{formatSupport(party.support)} support</span>}
-            {party.supportApproximate && <span style={{ color: "rgba(253,230,138,0.62)", fontSize: "0.54rem", textTransform: "uppercase" }}>Approximate</span>}
-            {clean(party.founded) && <span>Founded {party.founded}</span>}
-          </div>
-        )}
       </button>
       {open && <PartyMore party={party} />}
     </div>
@@ -373,62 +362,24 @@ const PowerBlocLedger = ({ entries, selectedId, onSelect, onHover }) => (
 const GovernmentOverview = ({ profile, fallbackGovernment, fallbackLeader }) => {
   const government = profile?.government || {};
   const form = clean(government.form || fallbackGovernment);
-  const headOfState = officeholderName(government.headOfState || fallbackLeader || profile?.leader);
-  const headOfGovernment = officeholderName(government.headOfGovernment);
+  const {headOfState,headOfGovernment,leader} = buildExecutiveOfficePresentation(profile,fallbackLeader);
   const governmentParties = buildGovernmentPartyPresentation(profile);
-  const legislature = clean(government.legislature);
-  const legislatureSeats = Number(government.legislatureSeats) > 0 ? Number(government.legislatureSeats) : 0;
-  const nextElection = clean(government.nextElection);
-  const seated = (Array.isArray(profile?.parties) ? profile.parties : []).filter((party) => Number(party?.seats) > 0);
-
-  if (!form && !headOfState && !headOfGovernment && !governmentParties.names.length && !legislature && !nextElection && !legislatureSeats) return null;
-  return (
-    <section className="oh-country-government" style={{ ...card, padding: "0.94rem 0.92rem" }}>
-      <div style={sectionLabel}>Government</div>
-      {form && <div style={{ color: "rgba(255,255,255,0.78)", fontSize: "0.73rem", fontWeight: 760, lineHeight: 1.35, marginTop: "0.34rem" }}>{form}</div>}
-      <div style={{ display: "grid", gap: "0.5rem", gridTemplateColumns: headOfGovernment && headOfGovernment !== headOfState ? "1fr 1fr" : "1fr", marginTop: form ? "0.68rem" : "0.35rem" }}>
-        {headOfState && (
-          <div>
-            <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.55rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>Head of state</div>
-            <div style={{ color: "#fbbf24", fontSize: "0.72rem", fontWeight: 780, lineHeight: 1.35, marginTop: "0.18rem" }}>{headOfState}</div>
-          </div>
-        )}
-        {headOfGovernment && headOfGovernment !== headOfState && (
-          <div>
-            <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.55rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>Head of government</div>
-            <div style={{ color: "rgba(255,255,255,0.78)", fontSize: "0.72rem", fontWeight: 760, lineHeight: 1.35, marginTop: "0.18rem" }}>{headOfGovernment}</div>
-          </div>
-        )}
+  const nextElection = electionScheduleLabel(government.nextElection);
+  if(!form&&!headOfState&&!headOfGovernment&&!leader&&!governmentParties.names.length&&!nextElection)return null;
+  return <section className="oh-country-executive">
+    <div className="oh-country-politics-section-head"><span className="oh-country-politics-kicker">Government</span><span>{form}</span></div>
+    <div className="oh-country-executive-body">
+      <div className="oh-country-executive-offices">
+        {headOfState&&<div><small>Head of state</small><strong data-no-translate>{headOfState}</strong></div>}
+        {headOfGovernment&&<div><small>Head of government</small><strong data-no-translate>{headOfGovernment}</strong></div>}
+        {leader&&<div><small>Leader</small><strong data-no-translate>{leader}</strong></div>}
       </div>
-      {governmentParties.names.length > 0 && (
-        <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.48)", fontSize: "0.63rem", lineHeight: 1.45, marginTop: "0.65rem", paddingTop: "0.55rem" }}>
-          <span style={{ color: "rgba(255,255,255,0.34)" }}>
-            {governmentParties.names.length > 1 ? "Governing coalition:" : "Government:"}
-          </span>{" "}
-          {governmentParties.names.join(" | ")}
-        </div>
-      )}
-      {(legislature || legislatureSeats > 0 || nextElection) && (
-        <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.48)", display: "flex", flexDirection: "column", fontSize: "0.63rem", gap: "0.2rem", lineHeight: 1.45, marginTop: "0.55rem", paddingTop: "0.5rem" }}>
-          {(legislature || legislatureSeats > 0) && (
-            <div><span style={{ color: "rgba(255,255,255,0.34)" }}>Legislature</span> <span style={{ color: "rgba(255,255,255,0.72)" }}>{legislature}{legislatureSeats ? ` (${legislatureSeats} seats)` : ""}</span></div>
-          )}
-          {nextElection && <div><span style={{ color: "rgba(255,255,255,0.34)" }}>Next election</span> <span style={{ color: "rgba(255,255,255,0.72)" }}>{nextElection}</span></div>}
-        </div>
-      )}
-      {seated.length > 0 && (
-        <div style={{ borderRadius: "999px", display: "flex", height: "10px", marginTop: "0.5rem", overflow: "hidden" }}>
-          {seated.map((party) => (
-            <div
-              key={party.id || party.name}
-              title={`${party.shortName || party.name}: ${Number(party.seats) || 0} seats`}
-              style={{ backgroundColor: partyColor(party), width: `${(Number(party.seats) / Math.max(legislatureSeats, seated.reduce((sum, entry) => sum + Number(entry.seats), 0))) * 100}%` }}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
+      {(governmentParties.names.length>0||nextElection)&&<div className="oh-country-executive-bottom">
+        {governmentParties.names.length>0&&<div><small>{governmentParties.names.length>1?"Governing coalition":"Government"}</small><div className="oh-country-coalition-names">{governmentParties.names.map((name,i)=>{const party=profile?.parties?.find(p=>p.id===governmentParties.ids[i]);return <span key={governmentParties.ids[i]} data-no-translate>{party&&<i style={{backgroundColor:partyColor(party)}}/>}{name}</span>;})}</div></div>}
+        {nextElection&&<div><small>Next election</small><strong>{nextElection}</strong></div>}
+      </div>}
+    </div>
+  </section>;
 };
 
 // Fill in a country's parties (their seats, roles and ideologies, the legislature and the next election), or read
@@ -474,7 +425,7 @@ const moreToggleStyle = {
   padding: "0.15rem 0",
 };
 
-const INSTITUTIONS_SHOWN = 10;
+const INSTITUTIONS_SHOWN = 3;
 const FINDINGS_SHOWN = 4;
 
 const InstitutionPortfolio = ({ rows = [] }) => {
@@ -494,7 +445,7 @@ const InstitutionPortfolio = ({ rows = [] }) => {
       <div className="oh-country-institution-heading">
         <div style={{ minWidth: 0 }}>
           <div style={sectionLabel}>Institutions</div>
-          <div style={{ color: "rgba(255,255,255,0.39)", fontSize: "0.61rem", marginTop: "0.2rem" }}>Canonical memberships and institutional history</div>
+          <div style={{ color: "rgba(255,255,255,0.39)", fontSize: "0.61rem", marginTop: "0.2rem" }}>Memberships and institutional history</div>
         </div>
         <span data-no-translate className="oh-country-institution-count">{items.length}</span>
       </div>
@@ -591,6 +542,7 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
   return (
     <div className="oh-country-politics-page" style={{ marginTop: "0.85rem" }}>
       <GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />
+      <LegislatureOverview key={polityKey} profile={profile}/>
       <PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />
 
       {landscape?.entries.length > 0 && (
@@ -601,9 +553,6 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
               <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.59rem", marginTop: "0.15rem" }}>{landscape.subtitle}</div>
             </div>
             <div style={{ color: "rgba(255,255,255,0.36)", fontSize: "0.59rem", fontWeight: 750, textAlign: "right" }}>
-              <div>{activeView === "blocs"
-                ? `${landscape.entries.length} recorded · ${landscape.entries.filter((entry) => Number.isFinite(entry.influence)).length} quantified`
-                : landscape.hasQuantitativeValues ? `${landscape.totalKnownPercent}% ${landscape.mappedLabel}` : "Qualitative"}</div>
               {landscape.hasQuantitativeValues && landscape.isApproximate && (
                 <div style={{ color: "rgba(253,230,138,0.68)", fontSize: "0.54rem", fontWeight: 800, letterSpacing: "0.04em", marginTop: "0.12rem", textTransform: "uppercase" }}>
                   Approximate
@@ -614,25 +563,7 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
 
           {activeView === "parties" && landscape.slices.length > 0 && (
             <div className="oh-country-landscape-overview">
-              <PartyDonut
-                slices={landscape.slices}
-                selectedId={selectedId}
-                hoveredId={hoveredId}
-                onHover={setHoveredId}
-                onSelect={(id) => setSelectedId((current) => current === id ? "" : id)}
-                centerLabel={landscape.centerLabel}
-                centerSubLabel={landscape.centerSubLabel}
-                ariaLabel={landscape.mode === "party" ? "Political party support" : "Political power structure"}
-              />
-              <div className="oh-country-landscape-legend">
-                {landscape.slices.slice(0, 4).map((entry) => (
-                  <div key={entry.id} style={{ display: "flex", alignItems: "center", gap: "0.43rem", minWidth: 0 }}>
-                    <span aria-hidden="true" style={{ backgroundColor: partyColor(entry), borderRadius: "999px", flexShrink: 0, height: "0.5rem", width: "0.5rem" }} />
-                    <span data-no-translate title={entry.name} style={{ color: "rgba(229,240,247,0.83)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{entry.shortName || entry.name}</span>
-                    <span data-no-translate style={{ color: "#b6d1e0", flexShrink: 0, fontVariantNumeric: "tabular-nums", fontWeight: 800 }}>{entry.displayValue || formatSupport(entry.support)}</span>
-                  </div>
-                ))}
-              </div>
+              <PopularSupportBar entries={landscape.entries} selectedId={selectedId} hoveredId={hoveredId} onHover={setHoveredId} onSelect={id=>setSelectedId(current=>current===id?"":id)}/>
             </div>
           )}
 
@@ -652,6 +583,7 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
 
           {activeView === "parties" && (
             <div className="oh-country-landscape-party-list" style={{ border: 0, borderRadius: 0, marginTop: "0.4rem", overflow: "hidden" }}>
+              <div className="oh-country-party-table-heading"><span>Political parties</span><span>Seats</span><span>Support</span></div>
               {landscape.entries.map((party) => (
                 <PartyRow
                   key={party.id}
@@ -659,7 +591,6 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
                   open={party.id === selectedId}
                   onToggle={() => setSelectedId((current) => current === party.id ? "" : party.id)}
                   onHover={setHoveredId}
-                  legislatureSeats={Number(profile?.government?.legislatureSeats) || 0}
                 />
               ))}
             </div>

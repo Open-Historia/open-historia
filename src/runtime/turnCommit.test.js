@@ -122,3 +122,12 @@ test("nothing to restore is a problem; a restore point with no round is taken on
   assert.equal(restorePointProblem([{ id: "old" }], { round: 3 }), "");
   assert.equal(undoableTurns(null, { round: 3 }), 0);
 });
+
+test("marked campaign Undo stops at its actor boundary including the lean restore index",()=>{
+  const game={country:"France",round:5,gameDate:"1914-09-01",playerControl:{version:1,revision:2,formerCountries:["Spain"]}};
+  const points=[point(4,{state:{game:{...game,round:4,gameDate:"1914-08-01"}}}),point(3,{state:{game:{...game,round:3,gameDate:"1914-07-01",playerControl:{...game.playerControl,revision:1}}}})];
+  assert.equal(undoableTurns(points,{round:5,game}),1);
+  assert.equal(undoableTurns(points.map(restorePointIndexEntry),{round:5,game}),1);
+  assert.match(restorePointProblem(points,{round:5,game,index:1}),/before changing countries/);
+  assert.equal(undoableTurns([point(4)],{round:5,game}),0);
+});

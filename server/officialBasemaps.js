@@ -133,10 +133,16 @@ export const createOfficialCatalogReader = ({ fetchHop, isAllowed, readSaved, sa
       const location = response.headers.get("location");
       if (!location) break;
       const next = new URL(location, current);
+      response.body?.cancel?.().catch?.(() => {});
       if (!isAllowed(next)) throw new Error("The official basemap list redirected off GitHub.");
       current = next;
     }
     if (!response.ok) throw new Error(`The official basemap list could not be read (HTTP ${response.status}).`);
+    const declared = Number(response.headers?.get?.("content-length"));
+    if (Number.isFinite(declared) && declared > MAX_CATALOG_BYTES) {
+      response.body?.cancel?.().catch?.(() => {});
+      throw new Error("The official basemap list is too large.");
+    }
     const body = await response.text();
     if (body.length > MAX_CATALOG_BYTES) throw new Error("The official basemap list is too large.");
     return parseOfficialCatalog(JSON.parse(body), { cap });

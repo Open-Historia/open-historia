@@ -606,7 +606,12 @@ const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "" }) =
         : <span style={{ fontSize: "0.86rem", fontWeight: 550, color: "rgba(255,255,255,0.9)", paddingRight: "0.5rem" }}>{label}</span>}
     <button
     type="button"
-    onClick={touch || disabled ? undefined : onToggle}
+    role="switch"
+    aria-checked={Boolean(enabled)}
+    onClick={disabled ? undefined : (event) => {
+        if (touch) event.stopPropagation();
+        onToggle?.(event);
+    }}
     disabled={disabled}
     aria-label={label}
     style={{
@@ -3056,7 +3061,7 @@ const SettingsWorkspace = ({
         const priorOverflow = document?.body?.style?.overflow ?? "";
         if (document?.body) document.body.style.overflow = "hidden";
         const onKeyDown = (event) => {
-            if (event.key === "Escape") onBack();
+            if (event.key === "Escape" && !event.isComposing) onBack();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => {
@@ -3520,7 +3525,7 @@ const SettingsMenu = ({
         const buttonDim = isMobile ? 64 : 45.6;
         el.style.setProperty("--oh-grow-x", (buttonDim / rect.width).toFixed(4));
         el.style.setProperty("--oh-grow-y", (buttonDim / rect.height).toFixed(4));
-    });
+    }, [isMobile, activeSettingsSection, activeQuickTab]);
     // Relief tiles or the painted vector map, for scenarios that ship both.
     const scenarioTerrain = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) === SCENARIO_TERRAIN_PAINTED ? SCENARIO_TERRAIN_PAINTED : "";
 
@@ -3594,7 +3599,7 @@ const SettingsMenu = ({
     useEffect(() => {
         if (activeSettingsSection) return undefined;
         const onKeyDown = (event) => {
-            if (event.key === "Escape") onClose?.();
+            if (event.key === "Escape" && !event.isComposing) onClose?.();
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
@@ -3619,9 +3624,9 @@ const SettingsMenu = ({
             setActiveSettingsSection(null);
         }, 230);
     };
-    // On a phone, Back steps out of the workspace to the quick menu first, as
-    // Escape does; the Back after that closes the menu (main.jsx).
-    useBackToClose(Boolean(activeSettingsSection), backToMenu);
+    // In a game, Back returns to the quick menu first. App settings have no
+    // quick menu behind them; the parent Back entry closes them directly.
+    useBackToClose(Boolean(activeSettingsSection)&&scope!=="app", backToMenu);
 
     if (activeSettingsSection) {
         return (

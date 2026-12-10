@@ -56,7 +56,9 @@ test("Day-one 256-fact scenario roundtrip and fresh-game seed preserve all autho
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const store=await import("./libraryStore.js");
  const id=store.createScenario({id:"day-one-capacity",name:"Day One Capacity QA"}).scenario.id;
- store.updateScenario(id,{world:{...world,customRegions:true,prehistory:record}});
+ const legacyBundle=store.exportScenarioBundle(id);
+ legacyBundle.data.world={...world,customRegions:true,prehistory:record};
+ store.updateScenarioFromBundle(id,legacyBundle);
  const exported=store.exportScenarioBundle(id);
  const importedId=store.importScenarioBundle(JSON.parse(JSON.stringify(exported))).scenario.id;
  const imported=store.getScenarioDetails(importedId).data.world;

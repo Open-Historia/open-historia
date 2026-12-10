@@ -37,7 +37,7 @@ const GAME_VERSION = str(40, { min: 1, pattern: /^[0-9A-Za-z._+-]+$/ });
 const V = literal(PROTOCOL_VERSION);
 
 export const SIGNAL = union("t", {
-  offer: obj({ t: literal("offer"), v: V, session: HEX_ID(16), sdp: SDP, device: B64URL(32), name: NAME(40), version: GAME_VERSION, ts: TS }),
+  offer: obj({ t: literal("offer"), v: V, session: HEX_ID(16), sdp: SDP, device: B64URL(32), name: NAME(40), version: GAME_VERSION, ts: TS, sig: B64URL(64) }),
   answer: obj({ t: literal("answer"), v: V, session: HEX_ID(16), sdp: SDP, ts: TS, sig: B64URL(64) }),
   deny: obj({ t: literal("deny"), v: V, session: HEX_ID(16), reason: str(16, { enum: DENY_REASONS }), ts: TS, sig: B64URL(64) }),
   beacon: obj({ t: literal("beacon"), v: V, name: NAME(60), open: int(0, 64), seats: int(1, 64), version: GAME_VERSION, ts: TS, sig: B64URL(64) }),
@@ -69,6 +69,7 @@ export const createMessageSchema = (appMessages = {}) => {
 // holds line breaks, so its hash is signed rather than the text.
 const sdpHash = (sdp) => toHex(sha256(utf8(sdp)));
 export const signed = {
+  offer: (roomId, { session, device, name, version, ts, sdp }) => ["offer", [roomId, session, device, name, version, ts, sdpHash(sdp)]],
   answer: (roomId, { session, ts, sdp }) => ["answer", [roomId, session, ts, sdpHash(sdp)]],
   deny: (roomId, { session, reason, ts }) => ["deny", [roomId, session, reason, ts]],
   beacon: (roomId, { name, open, seats, version, ts }) => ["beacon", [roomId, name, open, seats, version, ts]],

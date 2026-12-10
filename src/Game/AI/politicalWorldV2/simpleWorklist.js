@@ -9,6 +9,8 @@ import { normalizeInstitutions, validateInstitutionTemporalBaseline } from "../.
 import { isFinitePowerScore } from "../../../runtime/powerStatus.js";
 import { POLITICAL_GENERATION_NEEDS, buildPoliticalGenerationPlan } from "../../../runtime/politicalWorldGeneration.js";
 import { historicalChallengeReviewContext } from "./verificationEntry.js";
+import { stagedActorEnabled, stagedActorWorklist, stagedActorTask } from "./stagedActorWork.js";
+import { FACT_ACTOR_CONTRACT } from "../politicalWorldV3/factActorTask.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const array = (value) => Array.isArray(value) ? value : [];
@@ -49,7 +51,7 @@ export const SIMPLE_V2_MAX_ATTEMPTS = Object.freeze({
 
 export const politicalWorldV2AttemptCount = (checkpoint, kind, target) => Math.max(0, Math.trunc(Number(checkpoint?.attempts?.[`${clean(kind)}:${clean(target || "global")}`]) || 0));
 export const politicalWorldV2MaxAttempts = (kind) => Math.max(1, Math.trunc(Number(SIMPLE_V2_MAX_ATTEMPTS[clean(kind)]) || 2));
-export const politicalWorldV2TargetExhausted = (checkpoint, kind, target) => politicalWorldV2AttemptCount(checkpoint, kind, target) >= politicalWorldV2MaxAttempts(kind);
+export const politicalWorldV2TargetExhausted = (checkpoint, kind, target) => (kind==="political-actor"&&checkpoint?.actorGenerationContract===FACT_ACTOR_CONTRACT&&Boolean(checkpoint?.factDraftsByPolity?.[target]?.evidenceGap||checkpoint?.actorEvidencePolicy==="historical-authoring"&&checkpoint?.factDraftsByPolity?.[target]?.authorReviewPending)) || politicalWorldV2AttemptCount(checkpoint, kind, target) >= politicalWorldV2MaxAttempts(kind);
 const missingFromCoverage = (expected, checkpoint, key) => {
   const covered = coverageSet(checkpoint, key);
   return expected.filter((polity) => !covered.has(polity));
@@ -66,6 +68,7 @@ const politicalWorldV2ActorCompleteness = ({ checkpoint, inputs } = {}) => {
       maxBatchSize: SIMPLE_V2_BATCH.politicalActor,
       behaviorallyCompleteStandard: true,
       requireRepresentationCoverage: true,
+      reviewLegislativeCoverage: checkpoint?.allowEntityExpansion === true,
     });
     const incomplete = new Set(array(plan?.items).map((item) => clean(item?.polityKey)).filter(Boolean));
     // The generator sends an actor that lacks only its numeric landscape to a
@@ -75,13 +78,13 @@ const politicalWorldV2ActorCompleteness = ({ checkpoint, inputs } = {}) => {
       .filter((item) => array(item?.needs).length === 1 && item.needs[0] === POLITICAL_GENERATION_NEEDS.QUANTITATIVE_LANDSCAPE)
       .map((item) => clean(item?.polityKey))
       .filter(Boolean));
-    return { ok: true, incomplete: expected.filter((polity) => incomplete.has(polity)), landscapeOnly };
+    return { ok: true, incomplete: expected.filter((polity) => incomplete.has(polity)), landscapeOnly, itemsByPolity: new Map(plan.items.map(item => [item.polityKey, item])) };
   } catch {
     // Preserve the legacy coverage fallback for diagnostic/old-job consumers
     // whose fixtures predate a valid scenario date. The *acceptance* seam below
     // still fails closed so a live provider result cannot be marked complete
     // merely because the native planner itself failed.
-    return { ok: false, incomplete: [], landscapeOnly: new Set() };
+    return { ok: false, incomplete: [], landscapeOnly: new Set(), itemsByPolity: new Map() };
   }
 };
 
@@ -175,10 +178,132 @@ const firstBatch = (targets, normalSize, retrySize, checkpoint, kind) => {
   return targets.slice(0, Math.max(1, size));
 };
 
+// Workload packing is deliberately a heuristic, not a provider context-window
+// claim. Preserve complete actor input. Richer output needs fewer simultaneous
+// actors; unusually large actors run alone rather than being truncated.
+export const POLITICAL_ACTOR_WORKLOAD = Object.freeze({
+  inputChars: 48000, retryInputChars: 24000,
+  full: 2, rich: 6, fullRetry: 1, richRetry: 3,
+});
+
+const actorWorkloadChars = (polity, checkpoint, inputs, item) => {
+  const actor = checkpoint?.stagedWorld?.politicalActors?.byPolity?.[polity];
+  const context = inputs?.contextByPolity?.[polity];
+  // Conservative estimate: include the entire existing actor (even bookkeeping)
+  // plus the bounded local context and request-specific instruction overhead.
+  const input = actor ? JSON.stringify(actor).length : 0;
+  const local = context ? Math.min(3000, typeof context === "string" ? context.length : JSON.stringify(context).length) : 0;
+  const entities = (array(actor?.parties).length + array(actor?.powerBlocs).length);
+  return input + local + 1600 + entities * 120 + array(item?.needs).length * 100;
+};
+
+const actorBatch = (targets, checkpoint, inputs, completeness) => {
+  if(checkpoint?.actorGenerationContract===FACT_ACTOR_CONTRACT)return targets.slice(0,1);
+  const { landscapeOnly, itemsByPolity } = completeness;
+  // Do not mix exhausted/repairing targets into a fresh output-heavy batch.
+  const attempt = politicalWorldV2AttemptCount(checkpoint, "political-actor", targets[0]);
+  const sameKind = oneCallActorTargets(targets, landscapeOnly).filter(key => politicalWorldV2AttemptCount(checkpoint, "political-actor", key) === attempt);
+  if (!sameKind.length) return [];
+  const first = sameKind[0];
+  const numeric = landscapeOnly.has(first);
+  const capped = firstBatch(sameKind, numeric ? SIMPLE_V2_BATCH.landscapeBackfill : SIMPLE_V2_BATCH.politicalActor, SIMPLE_V2_BATCH.politicalActorRetry, checkpoint, "political-actor");
+  if (numeric) return capped;
+  const retry = politicalWorldV2AttemptCount(checkpoint, "political-actor", first) > 0;
+  const limit = retry ? POLITICAL_ACTOR_WORKLOAD.retryInputChars : POLITICAL_ACTOR_WORKLOAD.inputChars;
+  let chars = 0;
+  let max = capped.length;
+  const out = [];
+  for (const polity of capped) {
+    const item = itemsByPolity.get(polity);
+    const depth = item?.depth;
+    const depthMax = depth === "full" ? (retry ? POLITICAL_ACTOR_WORKLOAD.fullRetry : POLITICAL_ACTOR_WORKLOAD.full)
+      : depth === "rich" ? (retry ? POLITICAL_ACTOR_WORKLOAD.richRetry : POLITICAL_ACTOR_WORKLOAD.rich) : max;
+    const nextMax = Math.min(max, depthMax);
+    const weight = actorWorkloadChars(polity, checkpoint, inputs, item);
+    if (out.length && (out.length + 1 > nextMax || chars + weight > limit)) break;
+    out.push(polity);
+    chars += weight;
+    max = nextMax;
+  }
+  return out;
+};
+
+const actorBatchCount = (targets, checkpoint, inputs, completeness) => {
+  let remaining = [...targets];
+  let calls = 0;
+  while (remaining.length) {
+    const batch = new Set(actorBatch(remaining, checkpoint, inputs, completeness));
+    if (!batch.size) throw new Error("Political actor batch made no progress");
+    calls++;
+    remaining = remaining.filter(polity => !batch.has(polity));
+  }
+  return calls;
+};
+
+// Facts V3 emits one actor per request, but an actor can require several
+// requests. Estimate remaining runnable work from actual completed actors.
+const estimateFactActorCalls = (targets, checkpoint, fallback) => {
+  if (checkpoint?.actorGenerationContract !== FACT_ACTOR_CONTRACT) return fallback;
+  const counts = new Map();
+  for (const row of array(checkpoint.modelCallMetrics)) {
+    if (row.type !== "political-actor" || array(row.targets).length !== 1) continue;
+    const key = row.targets[0];
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const samples = [...coverageSet(checkpoint, "political-actor")].map(key => counts.get(key)).filter(n => n > 0);
+  if (!samples.length) return fallback;
+  const average = samples.reduce((sum, n) => sum + n, 0) / samples.length;
+  return Math.ceil(targets.reduce((sum, key) => sum + Math.max(1, average - (counts.get(key) || 0)), 0));
+};
+
+const verificationBatch = (targets, checkpoint, inputs, kind) => {
+  const focused = kind === "historical-verification";
+  const retry = politicalWorldV2AttemptCount(checkpoint, kind, targets[0]) > 0;
+  const normal = focused ? SIMPLE_V2_BATCH.historicalVerification : SIMPLE_V2_BATCH.temporalSentinel;
+  const maximum = retry ? Math.max(1, Math.floor(normal / 2)) : normal;
+  const limit = retry ? POLITICAL_ACTOR_WORKLOAD.retryInputChars : POLITICAL_ACTOR_WORKLOAD.inputChars;
+  const out = [];
+  let chars = 0;
+  for (const polity of targets) {
+    const weight = actorWorkloadChars(polity, checkpoint, inputs, null) * (focused ? 2 : 1)
+      + (focused ? historicalChallengeReviewContext(checkpoint?.verification?.challenges?.[polity]).length : 0);
+    if (out.length && (out.length >= maximum || chars + weight > limit)) break;
+    out.push(polity); chars += weight;
+  }
+  return out;
+};
+
+const verificationBatchCount = (targets, checkpoint, inputs, kind) => {
+  let remaining = [...targets], calls = 0;
+  while (remaining.length) {
+    const batch = verificationBatch(remaining, checkpoint, inputs, kind);
+    remaining = remaining.slice(batch.length); calls++;
+  }
+  return calls;
+};
+
 const retryableTargets = (targets, checkpoint, kind) => array(targets).filter((target) => !politicalWorldV2TargetExhausted(checkpoint, kind, target));
 const exhaustedTargets = (targets, checkpoint, kind) => array(targets).filter((target) => politicalWorldV2TargetExhausted(checkpoint, kind, target));
 
 const challengeKeys = (checkpoint) => Object.keys(checkpoint?.verification?.challenges || {}).map(clean).filter(Boolean);
+const politicalActorTask=targets=>({ id: "simple:actor:"+targets.join("|"), type:"political-actor", stage:"politics", targets, payload:{} });
+// Optional small repairs cannot consume another actor's core allowance.
+// Include active actors here, then exclude them at wave admission below.
+const prioritizeScopedCore=(targets,checkpoint)=>{
+  if(checkpoint?.actorScopedAuthoring!==true)return targets;
+  const core=targets.filter(key=>!array(checkpoint.factDraftsByPolity?.[key]?.records).some(r=>r.completionEvidence?.request?.phase==="structure-national"));
+  return core.length?core:targets;
+};
+
+// Detached V3 actors have no same-wave dependency on one another. Only select
+// actual retryable native work; never mark an actor covered just to skip it.
+export const deriveFactReviewWave = ({checkpoint,inputs,limit,excluded=[]}) => {
+  if(checkpoint?.actorReviewOnly!==true||checkpoint.actorGenerationContract!==FACT_ACTOR_CONTRACT||
+    !Number.isSafeInteger(limit)||limit<1||limit>10)return [];
+  const active=new Set(excluded);
+  return prioritizeScopedCore(retryableTargets(incompletePoliticalWorldV2Actors({checkpoint,inputs}),checkpoint,"political-actor"),checkpoint)
+    .filter(key=>!active.has(key)).slice(0,limit).map(key=>politicalActorTask([key]));
+};
 
 export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
   const expected = activePoliticalWorldV2Polities(inputs);
@@ -186,13 +311,17 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
   const missingActors = incompletePoliticalWorldV2Actors({ checkpoint, inputs });
   const missingActorSet = new Set(missingActors);
   const actorReadyPolities = expected.filter((polity) => !missingActorSet.has(polity));
-  const retryableActors = retryableTargets(missingActors, checkpoint, "political-actor");
-  if (retryableActors.length) {
-    const { landscapeOnly } = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
-    const sameKind = oneCallActorTargets(retryableActors, landscapeOnly);
-    const normalSize = landscapeOnly.has(sameKind[0]) ? SIMPLE_V2_BATCH.landscapeBackfill : SIMPLE_V2_BATCH.politicalActor;
-    const targets = firstBatch(sameKind, normalSize, SIMPLE_V2_BATCH.politicalActorRetry, checkpoint, "political-actor");
-    return { id: `simple:actor:${targets.join("|")}`, type: "political-actor", stage: "politics", targets, payload: {} };
+  const completeness = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
+  if (stagedActorEnabled(checkpoint)) {
+    if(!completeness.ok)return null;
+    const task = stagedActorTask(stagedActorWorklist(missingActors,checkpoint,completeness.itemsByPolity));
+    if(task)return task;
+  } else {
+    const retryableActors = prioritizeScopedCore(retryableTargets(missingActors, checkpoint, "political-actor"),checkpoint);
+    if (retryableActors.length) {
+      const targets = actorBatch(retryableActors, checkpoint, inputs, completeness);
+      return politicalActorTask(targets);
+    }
   }
 
   // A few bounded-out actor targets must not head-of-line block the rest of the
@@ -206,6 +335,7 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     return { id: `simple:alignment:${targets.join("|")}`, type: "governing-alignment", stage: "politics", targets, payload: {} };
   }
 
+  if (checkpoint?.actorReviewOnly !== true) {
   let institutionChainBlocked = false;
   if (checkpoint?.stages?.institutionDiscovery !== "complete") {
     if (!politicalWorldV2TargetExhausted(checkpoint, "institution-discovery", "global")) {
@@ -250,13 +380,15 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     return { id: `simple:power:${targets.join("|")}`, type: "power-evidence", stage: "politics", targets, payload: {} };
   }
 
+  }
+
   if (checkpoint?.historicalVerificationRequired === true) {
     const verified = coverageSet(checkpoint, "historical-verification");
     const actorReadySet = new Set(actorReadyPolities);
     const challenges = challengeKeys(checkpoint).filter((polity) => actorReadySet.has(polity) && !verified.has(polity));
     const retryableChallenges = retryableTargets(challenges, checkpoint, "historical-verification");
     if (retryableChallenges.length) {
-      const targets = retryableChallenges.slice(0, SIMPLE_V2_BATCH.historicalVerification);
+      const targets = verificationBatch(retryableChallenges, checkpoint, inputs, "historical-verification");
       const challengeMap = checkpoint?.verification?.challenges || {};
       return {
         id: `simple:verify:${targets.join("|")}`,
@@ -274,7 +406,7 @@ export const deriveNextPoliticalWorldV2Task = ({ checkpoint, inputs } = {}) => {
     const unverified = actorReadyPolities.filter((polity) => !verified.has(polity) && !challengedSet.has(polity));
     const retryableUnverified = retryableTargets(unverified, checkpoint, "temporal-sentinel");
     if (retryableUnverified.length) {
-      const targets = retryableUnverified.slice(0, SIMPLE_V2_BATCH.temporalSentinel);
+      const targets = verificationBatch(retryableUnverified, checkpoint, inputs, "temporal-sentinel");
       return { id: `simple:sentinel:${targets.join("|")}`, type: "temporal-sentinel", stage: "verification", targets, payload: {} };
     }
   }
@@ -296,7 +428,10 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
   const actorMissingSet = new Set(actorMissing);
   const actorReadyPolities = expected.filter((polity) => !actorMissingSet.has(polity));
   const alignmentMissing = missingFromCoverage(actorReadyPolities, checkpoint, "governing-alignment");
-  const actorRetryable = retryableTargets(actorMissing, checkpoint, "political-actor");
+  const completeness = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
+  const staged = stagedActorEnabled(checkpoint) ? (completeness.ok ? stagedActorWorklist(actorMissing,checkpoint,completeness.itemsByPolity) : {open:[],deferred:actorMissing.map(target=>({kind:"political-actor",target,actorStage:"invalid-plan"})),pendingCalls:0,estimatedCalls:0}) : null;
+  const actorRetryable = staged ? staged.open.map(w=>w.polity) : retryableTargets(actorMissing, checkpoint, "political-actor");
+  const actorDeferred = staged ? staged.deferred : exhaustedTargets(actorMissing,checkpoint,"political-actor").map(target=>({kind:"political-actor",target}));
   const alignmentRetryable = retryableTargets(alignmentMissing, checkpoint, "governing-alignment");
   const membershipRetryable = membership.unresolvedInstitutionIds.filter((id) => !politicalWorldV2TargetExhausted(checkpoint, "institution-membership-resolution", id));
   const missingPowerPolities = expected.filter((polity) => !isFinitePowerScore(checkpoint?.stagedWorld?.powerStatus?.byPolity?.[polity]?.score));
@@ -308,16 +443,22 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
   const sentinelCandidates = verificationList.filter((polity) => !challengeList.includes(polity));
   const sentinelRetryable = retryableTargets(sentinelCandidates, checkpoint, "temporal-sentinel");
 
+  if (checkpoint?.actorReviewOnly === true) {
+    const actorCalls = staged ? staged.pendingCalls : actorBatchCount(actorRetryable, checkpoint, inputs, completeness);
+    const alignmentCalls = chunkCount(alignmentRetryable.length, SIMPLE_V2_BATCH.governingAlignment);
+    const verificationCalls = verificationBatchCount(challengeRetryable,checkpoint,inputs,"historical-verification") + verificationBatchCount(sentinelRetryable,checkpoint,inputs,"temporal-sentinel");
+    const deferred = [...actorDeferred,...[["governing-alignment",alignmentMissing],["historical-verification",challengeList],["temporal-sentinel",sentinelCandidates]].flatMap(([kind,targets])=>exhaustedTargets(targets,checkpoint,kind).map(target=>({kind,target})))];
+    const pending = actorCalls || alignmentCalls || verificationCalls;
+    const running = checkpoint.currentTask?.payload?.actorWave===true?array(checkpoint.currentTask.targets).length:checkpoint.currentTask?1:0;
+    return {total:pending,pending:Math.max(0,pending-running),running,completed:0,failed:deferred.length,deferred,paused:checkpoint.status==="paused"?1:0,skipped:0,runnable:pending>0?1:0,estimatedCallsRemaining:(staged?.estimatedCalls??estimateFactActorCalls(actorRetryable, checkpoint, actorCalls))+alignmentCalls+verificationCalls,membership};
+  }
   let pending = 0;
   // One bounded-out actor/alignment target no longer stalls independent world
   // domains. Institution-internal dependencies remain ordered: a failed catalog
   // does not authorize membership/governance/agreement work against an incomplete
   // institutional surface. Power/verification can still progress independently.
   let institutionChainBlocked = false;
-  const { landscapeOnly } = politicalWorldV2ActorCompleteness({ checkpoint, inputs });
-  const landscapeRetryable = actorRetryable.filter((polity) => landscapeOnly.has(polity)).length;
-  const actorCalls = chunkCount(landscapeRetryable, SIMPLE_V2_BATCH.landscapeBackfill)
-    + chunkCount(actorRetryable.length - landscapeRetryable, SIMPLE_V2_BATCH.politicalActor);
+  const actorCalls = staged ? staged.pendingCalls : actorBatchCount(actorRetryable, checkpoint, inputs, completeness);
   if (actorRetryable.length) {
     pending += actorCalls;
   } else if (alignmentRetryable.length) {
@@ -339,14 +480,14 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
     if (pending === 0 && (institutionChainBlocked || checkpoint?.stages?.agreements === "complete")) {
       if (powerRetryable.length) pending += chunkCount(powerRetryable.length, SIMPLE_V2_BATCH.powerEvidence);
       else if (checkpoint?.historicalVerificationRequired === true) {
-        if (challengeRetryable.length) pending += chunkCount(challengeRetryable.length, SIMPLE_V2_BATCH.historicalVerification);
-        else pending += chunkCount(sentinelRetryable.length, SIMPLE_V2_BATCH.temporalSentinel);
+        if (challengeRetryable.length) pending += verificationBatchCount(challengeRetryable, checkpoint, inputs, "historical-verification");
+        else pending += verificationBatchCount(sentinelRetryable, checkpoint, inputs, "temporal-sentinel");
       }
     }
   }
 
   const deferred = [
-    ...exhaustedTargets(actorMissing, checkpoint, "political-actor").map((target) => ({ kind: "political-actor", target })),
+    ...actorDeferred,
     ...exhaustedTargets(alignmentMissing, checkpoint, "governing-alignment").map((target) => ({ kind: "governing-alignment", target })),
     ...exhaustedTargets(membership.unresolvedInstitutionIds, checkpoint, "institution-membership-resolution").map((target) => ({ kind: "institution-membership-resolution", target })),
     ...exhaustedTargets(missingPowerPolities, checkpoint, "power-evidence").map((target) => ({ kind: "power-evidence", target })),
@@ -369,7 +510,7 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
     paused: checkpoint?.status === "paused" ? 1 : 0,
     skipped: 0,
     runnable: pending > 0 ? 1 : 0,
-    estimatedCallsRemaining: estimatePoliticalWorldV2CallsRemaining({ checkpoint, expected, actorCalls, membership, powerRetryable, verified, challengeList }),
+    estimatedCallsRemaining: estimatePoliticalWorldV2CallsRemaining({ checkpoint, inputs, expected, actorCalls:staged?.estimatedCalls??estimateFactActorCalls(actorRetryable, checkpoint, actorCalls), membership, powerRetryable, verified, challengeList }),
     membership,
   };
 };
@@ -379,7 +520,7 @@ export const summarizePoliticalWorldV2Worklist = ({ checkpoint, inputs } = {}) =
 // roughly what finishing will cost against the lifetime ceiling. Stages behind
 // an exhausted institution gate cannot run and cost nothing; membership for
 // institutions not yet discovered is unknown and not counted.
-const estimatePoliticalWorldV2CallsRemaining = ({ checkpoint, expected, actorCalls, membership, powerRetryable, verified, challengeList }) => {
+const estimatePoliticalWorldV2CallsRemaining = ({ checkpoint, inputs, expected, actorCalls, membership, powerRetryable, verified, challengeList }) => {
   const exhausted = (kind, target = "global") => politicalWorldV2TargetExhausted(checkpoint, kind, target);
   let calls = actorCalls;
   calls += chunkCount(retryableTargets(missingFromCoverage(expected, checkpoint, "governing-alignment"), checkpoint, "governing-alignment").length, SIMPLE_V2_BATCH.governingAlignment);
@@ -404,9 +545,9 @@ const estimatePoliticalWorldV2CallsRemaining = ({ checkpoint, expected, actorCal
 
   if (checkpoint?.historicalVerificationRequired === true) {
     const challenged = new Set(challengeKeys(checkpoint).filter((polity) => !verified.has(polity)));
-    calls += chunkCount(retryableTargets(challengeList, checkpoint, "historical-verification").length, SIMPLE_V2_BATCH.historicalVerification);
+    calls += verificationBatchCount(retryableTargets(challengeList, checkpoint, "historical-verification"), checkpoint, inputs, "historical-verification");
     const sentinel = retryableTargets(expected.filter((polity) => !verified.has(polity) && !challenged.has(polity)), checkpoint, "temporal-sentinel");
-    calls += chunkCount(sentinel.length, SIMPLE_V2_BATCH.temporalSentinel);
+    calls += verificationBatchCount(sentinel, checkpoint, inputs, "temporal-sentinel");
   }
   return calls;
 };

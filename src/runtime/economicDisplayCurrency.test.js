@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ECONOMIC_DISPLAY_CURRENCIES, DEFAULT_ECONOMIC_DISPLAY_CURRENCY,
-  economicDisplayRate, economicDisplayUnitLabel, formatEconomicDisplayValue,
+  economicDisplayRate, economicDisplayUnitLabel, formatEconomicDisplayValue, formatEconomicDisplayMinor,
   fromDisplayCurrency, getActiveEconomicDisplayCurrency, normalizeEconomicDisplayCurrency,
   setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency, toDisplayCurrency,
   validEconomicDisplayCurrency, assertEconomicDisplayCurrencyChoice,
@@ -71,4 +71,16 @@ test("live selection is ephemeral and subscribers are notified once per actual c
   } finally {
     setActiveEconomicDisplayCurrency(baseline);
   }
+});
+
+test("exact minor-unit display follows the reference rate without changing accounting values", () => {
+  assert.equal(formatEconomicDisplayMinor("116640", "EUR"), "\u20ac1,000.00");
+  assert.equal(formatEconomicDisplayMinor("116640", "GBP"), "\u00a3867.60");
+  assert.equal(formatEconomicDisplayMinor("-116640", "EUR"), "-\u20ac1,000.00");
+  assert.equal(formatEconomicDisplayMinor("116640000000000000000000000000", "EUR"), "\u20ac1,000,000,000,000,000,000,000,000,000.00");
+  assert.equal(formatEconomicDisplayMinor(0, "EUR"), "\u20ac0.00");
+  assert.equal(formatEconomicDisplayMinor("1", "EUR"), "\u20ac0.01");
+  assert.equal(formatEconomicDisplayMinor("1", "USD"), "$0.01");
+  assert.equal(formatEconomicDisplayMinor(undefined, "EUR"), "\u2014");
+  assert.equal(formatEconomicDisplayMinor(Number.MAX_SAFE_INTEGER + 1, "EUR"), "\u2014");
 });

@@ -124,3 +124,14 @@ test("the world's tasks are told which entries are beliefs; the player's own tas
   assert.doesNotMatch(buildProjectsSummaryText(board, GAME, { compact: true }), /NOT REAL|planted/);
   assert.doesNotMatch(buildProjectsSummaryText(board, GAME), /NOT REAL|planted/);
 });
+
+test("a settled cash stock does not imply an unlimited future Project completion date", () => {
+  const projects = [project("Catapults"), project("Foreign works", { ownerCode: "House Greyjoy" })];
+  const treasury = { accounts: [{ owner: "House Stark" }], settlement: { version: 1, receipts: [] } };
+  const text = buildProjectsSummaryText({ projects, nationalTreasury: treasury }, GAME, { compact: true });
+  const lines = text.split("\n");
+  assert.match(lines.find(line => line.includes('"Catapults"')), /no finish in sight/);
+  assert.doesNotMatch(lines.find(line => line.includes('"Catapults"')), /done ~/);
+  assert.match(lines.find(line => line.includes('"Foreign works"')), /done ~0299-03-01/);
+  assert.match(buildProjectsSummaryText({ projects, nationalTreasury: { accounts: treasury.accounts } }, GAME, { compact: true }), /done ~0299-03-01/);
+});

@@ -231,7 +231,7 @@ export const stepForward = (battle, paceKm, pace) => {
   let parts = 1;
   for (const entry of active) {
     const { troop } = entry;
-    const cell = Math.max(0, ownCell(field, entry.side, troop.x, troop.y));
+    const cell = ownCell(field, entry.side, troop.x, troop.y);
     entry.radius = controlRadius(troop, kmAt);
     // Where it may step: on ground in play, never into a place its side is
     // besieging or near one it is closing on, and never against its way.
@@ -239,7 +239,8 @@ export const stepForward = (battle, paceKm, pace) => {
     const kept = battle.kept[entry.side];
     entry.forward = (x, y) => inPlay(x, y) && !spared(spare, x, y) && !(kept && kept[Math.floor(y) * field.cols + Math.floor(x)])
       && (x - troop.x) * troop.axisX + (y - troop.y) * troop.axisY >= 0;
-    entry.dayCells = (paceKm[troop.kind] * arena.speed[cell] * troop.supply * pace * troop.drive * troop.paceFactor * battle.edge[entry.side].pace * troop.legs) / kmAt(troop.y);
+    const cellSpeed = cell >= 0 ? arena.speed[cell] : 1;
+    entry.dayCells = (paceKm[troop.kind] * cellSpeed * troop.supply * pace * troop.drive * troop.paceFactor * battle.edge[entry.side].pace * troop.legs) / kmAt(troop.y);
     // Over its own side's territory, half again as fast as it carves through the other's (march.js). Not read off the
     // ground under it or just ahead: a troop paints its own side's colour round it as it goes (field.js), so that is
     // its side's wherever it walks. It is on its own side's territory where the other side's nearest ground is more

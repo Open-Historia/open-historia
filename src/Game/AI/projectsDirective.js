@@ -31,10 +31,11 @@ const BOARD_ENTRY_NOT_STORYLINE =
 // What an effect may be: numbers on the game's own systems, each capped by the
 // engine (projectEngine.js normalizeProjectEffect).
 export const PROJECT_EFFECTS_RULE =
-  "Effects are numbers on the game's own systems, and the engine caps each one: "
-  + "stat (the owner's figure unless country names another: stability, indices.<key>, military.<quality|technology|land|sea|air|spending>, "
+  "Effects are numbers on the game's own systems. New assessed plans may set benefitVersion:2 for size-priced completion stats (at most 15% GDP, 10 annual growth points, 40 scale points, 5% population once). These are ceilings, not targets. Larger benefits cost more; monthly limits stay unchanged. "
+  + "stat (the owner's figure unless country names another: stability, indices.<key>, military.<quality|technology|land|sea|air|spending|readiness>, "
   + "economy.<gdp|gdpGrowth|inflation|unemployment|budgetBalance|publicDebt>, population.total, customStats.<key>; "
-  + "change in points on a 0-100 scale, in per cent for economy.gdp and population.total, in percentage points for the economy's rates); "
+  + "change in points on a 0-100 scale, in per cent for economy.gdp and population.total, in percentage points for the economy's rates (GDP growth is annual); "
+  + "Readiness requires an assessed native baseline: whole completion points, paid fractional monthly yields carried natively. Do not duplicate a settled readiness benefit in an event delta. customStats effects are additive in the exact independently authored metric's units. Never target a native-bound display card as customStats; use its canonical path once); "
   + "relation (country, change in points); structure (name, kind, lng, lat); unitType (name, base, attack/toughness/speed against an ordinary unit's 1); "
   + "territory (region by its map name, country, claim). Fit them to what the project is: a research programme moves technology, "
   + "a dam the economy, a campaign of influence a relation, a naval base a structure and the sea arm. A programme that runs on (ongoing) "

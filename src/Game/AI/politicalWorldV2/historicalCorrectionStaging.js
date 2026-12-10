@@ -5,6 +5,7 @@
  * staged actor without rebuilding the actor from a partial generation delta.
  */
 
+import { legislativeCapacityError } from "../../../runtime/politicalLegislature.js";
 import { normalizePoliticalActorRecord } from "../../../runtime/politicalActors.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -15,7 +16,7 @@ const clone = (value) => {
 };
 const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
-const generatedPathOwns = (appliedPaths, path) => {
+export const generatedPathOwns = (appliedPaths, path) => {
   const target = clean(path);
   if (!target) return false;
   return appliedPaths.some((raw) => {
@@ -66,11 +67,19 @@ const applyEntityCorrections = ({ current, corrections, collection, appliedPaths
 
   const out = existing;
   for (const correction of incoming) {
-    if (!entityPathOwned(appliedPaths, collection, correction)) continue;
     const key = entityIdentity(correction);
     const index = key ? out.findIndex((entry) => entityIdentity(entry) === key) : -1;
-    if (index >= 0) out[index] = { ...out[index], ...clone(correction) };
-    else if (collectionOwned) out.push(clone(correction));
+    if (index >= 0) {
+      // An enrichment may own one field of a pre-existing authored party, not
+      // its whole entity. Correct only the owned field using the stable ID.
+      const id = clean(out[index]?.id);
+      if (entityPathOwned(appliedPaths, collection, out[index])) out[index] = { ...out[index], ...clone(correction) };
+      else if (id) {
+        for (const [field,value] of Object.entries(correction)) {
+          if (field !== "id" && generatedPathOwns(appliedPaths, `${collection}[${id}].${field}`)) out[index][field] = clone(value);
+        }
+      }
+    } else if (collectionOwned) out.push(clone(correction));
   }
   return out;
 };
@@ -82,10 +91,10 @@ export const applyValidatedHistoricalCorrectionToStagedActor = ({
   const polityKey = clean(correctionEntry?.item?.polityKey || currentActor?.polityKey);
   const verification = object(correctionEntry?.historicalVerification);
   const correction = object(verification?.correctionPatch);
-  const appliedPaths = [
+  const appliedPaths = (Array.isArray(verification.ownedPaths) ? verification.ownedPaths : [
     ...(Array.isArray(correctionEntry?.validation?.appliedPaths) ? correctionEntry.validation.appliedPaths : []),
     ...(Array.isArray(correctionEntry?.validation?.provenance?.appliedPaths) ? correctionEntry.validation.provenance.appliedPaths : []),
-  ].map(clean).filter(Boolean);
+  ]).map(clean).filter(Boolean);
 
   if (!polityKey || !Object.keys(correction).length || !appliedPaths.length) {
     return currentActor ? clone(currentActor) : null;
@@ -105,6 +114,12 @@ export const applyValidatedHistoricalCorrectionToStagedActor = ({
   }
 
   for (const collection of ["parties", "powerBlocs"]) {
+    if (verification.replaceRepresentationEntities === true && Array.isArray(verification.ownedPaths) && generatedPathOwns(appliedPaths, collection)) {
+      // Strict V2 replacement must stage the validated roster, including an
+      // empty superseded collection and any validated quantitative repairs.
+      out[collection] = clone(correctionEntry?.validation?.actor?.[collection] ?? []);
+      continue;
+    }
     if (!Array.isArray(correction[collection])) continue;
     out[collection] = applyEntityCorrections({
       current: out[collection],
@@ -115,5 +130,8 @@ export const applyValidatedHistoricalCorrectionToStagedActor = ({
     });
   }
 
-  return normalizePoliticalActorRecord({ ...out, polityKey }, polityKey);
+  const actor = normalizePoliticalActorRecord({ ...out, polityKey }, polityKey);
+  const capacityError = legislativeCapacityError(currentActor, actor);
+  if (capacityError) throw new Error(capacityError);
+  return actor;
 };

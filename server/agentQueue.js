@@ -27,19 +27,29 @@ const settle = (waiters) => {
   for (const wake of waiters.splice(0)) wake();
 };
 
-// Resolves when `wake` is called or `ms` has passed, whichever is first.
-const sleepUntilWoken = (waiters, ms) =>
+// Resolves when `wake` is called, `signal` aborts, or `ms` has passed, whichever is first.
+const sleepUntilWoken = (waiters, ms, signal = null) =>
   new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
     const wake = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    const onAbort = () => {
+      const at = waiters.indexOf(wake);
+      if (at >= 0) waiters.splice(at, 1);
       clearTimeout(timer);
       resolve();
     };
     const timer = setTimeout(() => {
       const at = waiters.indexOf(wake);
       if (at >= 0) waiters.splice(at, 1);
+      signal?.removeEventListener("abort", onAbort);
       resolve();
     }, Math.max(0, ms));
     waiters.push(wake);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 
 // `folder`: the Agent folder's requests directory. `waitMs`: how long one
@@ -66,6 +76,23 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     fs.rmSync(request.dir, { recursive: true, force: true });
   };
 
+  const MAX_CLOSED_REQUESTS = 64;
+  const pruneClosedRequests = () => {
+    let closedCount = 0;
+    for (const request of requests.values()) {
+      if (request.state !== "waiting") closedCount += 1;
+    }
+    if (closedCount <= MAX_CLOSED_REQUESTS) return;
+    let toDrop = closedCount - MAX_CLOSED_REQUESTS;
+    for (const [id, request] of requests) {
+      if (request.state !== "waiting") {
+        requests.delete(id);
+        toDrop -= 1;
+        if (toDrop <= 0) break;
+      }
+    }
+  };
+
   const close = (request, state, answer) => {
     if (request.state !== "waiting") return false;
     request.state = state;
@@ -73,6 +100,7 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     if (answer !== undefined) request.answer = answer;
     removeFiles(request);
     log(`agent.${state}`, { id: request.id, task: request.task, skipId: request.skipId });
+    pruneClosedRequests();
     settle(waiters);
     return true;
   };
@@ -137,14 +165,15 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     // The game's wait for one request: what it is now, or once it changes,
     // within `ms`. While it waits, the lookups the Agent has asked come with it,
     // each handed to the game once. Null for a request this run never held.
-    async poll(id, ms = 0) {
+    async poll(id, ms = 0, { signal = null } = {}) {
       const request = requests.get(String(id));
       if (!request) return null;
       const asked = () => [...request.lookups.values()].filter((call) => !call.handed);
       const deadline = Date.now() + Math.max(0, Number(ms) || 0);
-      while (request.state === "waiting" && !asked().length && Date.now() < deadline) {
-        await sleepUntilWoken(waiters, deadline - Date.now());
+      while (!signal?.aborted && request.state === "waiting" && !asked().length && Date.now() < deadline) {
+        await sleepUntilWoken(waiters, deadline - Date.now(), signal);
       }
+      if (signal?.aborted) return null;
       if (request.state === "answered") return { state: "answered", answer: request.answer };
       if (request.state !== "waiting") return { state: request.state };
       const lookups = asked().map((call) => {
@@ -160,7 +189,7 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     // until answered, however long that is: a lookup can be work (the troop
     // orders fight the period again) and answers once per skip, so one cut off
     // and asked again would never reach the Agent.
-    async lookup(id, name, args = {}) {
+    async lookup(id, name, args = {}, { signal } = {}) {
       const request = requests.get(String(id));
       if (!request || request.state !== "waiting") return { ok: false, reason: NOT_WAITING };
       if (!request.lookupTools.some((tool) => tool.name === name)) return { ok: false, reason: `This request offers no lookup called ${name}.` };
@@ -168,9 +197,11 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
       request.lookups.set(call.callId, call);
       log("agent.lookup", { id: request.id, name });
       settle(waiters);
+      // Once handed, only an answer, the request closing or the Agent's own
+      // connection going away (signal) ends the wait.
       const deadline = Date.now() + waitMs;
-      while (!call.answered && request.state === "waiting" && (call.handed || Date.now() < deadline)) {
-        await sleepUntilWoken(waiters, call.handed ? waitMs : deadline - Date.now());
+      while (!signal?.aborted && !call.answered && request.state === "waiting" && (call.handed || Date.now() < deadline)) {
+        await sleepUntilWoken(waiters, call.handed ? waitMs : deadline - Date.now(), signal);
       }
       request.lookups.delete(call.callId);
       if (call.answered) return { ok: true, result: call.result };
@@ -197,19 +228,24 @@ export const createAgentQueue = ({ folder, waitMs = AGENT_WAIT_MS, followUpMs = 
     // one up to `waitMs` and then says "still running". With no skip open it
     // waits only for the follow-up to an answer it just gave (`followUpMs`),
     // then answers: it never waits for anything the player has not started.
-    async list() {
+    async list({ signal } = {}) {
       const deadline = Date.now() + waitMs;
       for (;;) {
         const fresh = unread();
         if (fresh.length) return { status: "waiting", requests: fresh.map(({ id, task }) => ({ id, task })) };
+        if (signal?.aborted) {
+          return openSkip
+            ? { status: "running", message: SKIP_STILL_RUNNING }
+            : { status: "idle", message: NOTHING_WAITING };
+        }
         if (!openSkip) {
           const followUpEnds = lastAnsweredAt + followUpMs;
           if (Date.now() >= followUpEnds) return { status: "idle", message: NOTHING_WAITING };
-          await sleepUntilWoken(waiters, Math.min(deadline, followUpEnds) - Date.now());
+          await sleepUntilWoken(waiters, Math.min(deadline, followUpEnds) - Date.now(), signal);
           continue;
         }
         if (Date.now() >= deadline) return { status: "running", message: SKIP_STILL_RUNNING };
-        await sleepUntilWoken(waiters, deadline - Date.now());
+        await sleepUntilWoken(waiters, deadline - Date.now(), signal);
       }
     },
 

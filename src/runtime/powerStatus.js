@@ -25,20 +25,16 @@ const clone = (value) => {
 };
 
 const hasExactPolityKey = (world, token) => Boolean(
-  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.politicalActors?.byPolity || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.countryStats || {}, token)
-  || Object.prototype.hasOwnProperty.call(world?.powerStatus?.byPolity || {}, token)
+  Object.prototype.hasOwnProperty.call(world?.polityOverrides || {}, token),
 );
 
 const canonicalPolity = (value, world, identityIndex = null) => {
   const token = clean(value);
   if (!token) return "";
-  // Persisted geopolitical state is already keyed by canonical polity identity.
-  // Avoid rebuilding the save-wide identity index for the overwhelmingly common
-  // exact-key read path (Country badges / prompt summaries can do this hundreds
-  // of times in one render).
-  if (hasExactPolityKey(world || {}, token)) return token;
+  // When no prebuilt identity index is supplied, avoid rebuilding the save-wide
+  // index for authoritative exact polityOverrides keys. When an index is supplied,
+  // resolvePolityIdentity is already an O(1) map lookup and canonicalizes aliases.
+  if (!identityIndex && hasExactPolityKey(world || {}, token)) return token;
   const identity = resolvePolityIdentity(token, world || {}, {
     allowUnknown: true,
     requireActive: false,
@@ -101,14 +97,14 @@ const normalizePowerRecord = (value, polityKey = "") => {
   };
 };
 
-export const normalizePowerStatus = (input, world = {}) => {
+export const normalizePowerStatus = (input, world = {}, givenIdentityIndex = null) => {
   const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
   const byPolitySource = source.byPolity && typeof source.byPolity === "object" && !Array.isArray(source.byPolity)
     ? source.byPolity
     : source;
   const entries = Object.entries(byPolitySource).filter(([rawKey]) => rawKey !== "schemaVersion");
-  const needsIdentityIndex = entries.some(([rawKey]) => !hasExactPolityKey(world || {}, clean(rawKey)));
-  const identityIndex = needsIdentityIndex ? buildPolityIdentityIndex(world || {}) : null;
+  const needsIdentityIndex = !givenIdentityIndex && entries.some(([rawKey]) => !hasExactPolityKey(world || {}, clean(rawKey)));
+  const identityIndex = givenIdentityIndex || (needsIdentityIndex ? buildPolityIdentityIndex(world || {}) : null);
   const byPolity = {};
   for (const [rawKey, rawValue] of entries) {
     const polityKey = canonicalPolity(rawKey, world, identityIndex);
@@ -186,16 +182,16 @@ const institutionPowerContribution = (world, polity, identityIndex = null) => {
   return { score: Math.min(POWER_INSTITUTIONAL_LEVERAGE_MAX, score), reasons };
 };
 
-const strategicActivityContribution = (world, polity) => {
+const strategicActivityContribution = (world, polity, identityIndex = null) => {
   const key = lower(polity);
   let score = 0;
   const reasons = [];
-  const activeWars = array(world?.wars).filter((war) => ["active", "ceasefire"].includes(lower(war?.status)) && [...array(war?.sideA), ...array(war?.sideB)].some((party) => lower(canonicalPolity(party, world)) === key));
+  const activeWars = array(world?.wars).filter((war) => ["active", "ceasefire"].includes(lower(war?.status)) && [...array(war?.sideA), ...array(war?.sideB)].some((party) => lower(canonicalPolity(party, world, identityIndex)) === key));
   if (activeWars.length) {
     score += Math.min(5, activeWars.length * 2);
     reasons.push(`central to ${activeWars.length} active conflict${activeWars.length === 1 ? "" : "s"}`);
   }
-  const activeAgreements = array(world?.agreements).filter((agreement) => lower(agreement?.status) === "active" && array(agreement?.parties).some((party) => lower(canonicalPolity(party, world)) === key));
+  const activeAgreements = array(world?.agreements).filter((agreement) => lower(agreement?.status) === "active" && array(agreement?.parties).some((party) => lower(canonicalPolity(party, world, identityIndex)) === key));
   if (activeAgreements.length >= 3) score += Math.min(4, activeAgreements.length * 0.6);
   return { score, reasons };
 };
@@ -258,7 +254,7 @@ export const estimateNativePowerScore = (world, polityInput, referenceInput = nu
   // These are leverage/relevance, not sovereign capability. They may change how
   // much attention or reach an actor has without changing what it materially IS.
   const institutions = institutionPowerContribution(world, polity, identityIndex);
-  const strategic = strategicActivityContribution(world, polity);
+  const strategic = strategicActivityContribution(world, polity, identityIndex);
 
   if (!evidence && generatedBaseline == null) {
     const powerSource = world?.powerStatus?.byPolity && typeof world.powerStatus.byPolity === "object"
@@ -384,16 +380,16 @@ export const seedPowerBaselineScore = (worldLike, polityInput, scoreInput, { bas
 
 export const refreshPowerStatus = (worldLike, { date = "", round = 0, immediate = false } = {}) => {
   const world = clone(worldLike || {});
-  const powerStatus = normalizePowerStatus(world.powerStatus, world);
-  const polities = activePowerPolities(world);
-  const reference = buildPowerReference(world);
   // Every polity is scored against this one copy of the world, whose polities and
   // map this loop does not change: one identity index serves them all, where
   // each built its own (221 in one time skip of a big scenario, 2026-10-24).
   const identityIndex = buildPolityIdentityIndex(world);
+  const powerStatus = normalizePowerStatus(world.powerStatus, world, identityIndex);
+  const polities = activePowerPolities(world);
+  const reference = buildPowerReference(world);
 
   for (const rawPolity of polities) {
-    const polity = canonicalPolity(rawPolity, world);
+    const polity = canonicalPolity(rawPolity, world, identityIndex);
     if (!polity) continue;
     const status = lower(world?.polityOverrides?.[polity]?.status);
     if (["dissolved", "inactive"].includes(status)) {

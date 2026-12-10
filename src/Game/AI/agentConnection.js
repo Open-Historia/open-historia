@@ -84,10 +84,20 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
         return { status: response.status, ok: response.ok, json };
     };
 
+    let activeSkipCalls = 0;
+
     const currentSkip = () => {
         if (!skip) {
             const id = newSkipId();
-            skip = { id, opened: call("POST", "/api/agent/skips", { skipId: id }) };
+            const entry = { id, opened: null };
+            entry.opened = call("POST", "/api/agent/skips", { skipId: id }).then((res) => {
+                if (!res.ok) throw new Error(res.json?.error || "The Agent queue did not take the request.");
+                return res;
+            }).catch((error) => {
+                if (skip === entry) skip = null;
+                throw error;
+            });
+            skip = entry;
         }
         return skip;
     };
@@ -112,6 +122,11 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
         // The next skip starts on the Agent again.
         async finishSkip() {
             while (held.size) await Promise.all([...held]);
+            // A new skip may have started while held follow-ups were draining.
+            if (activeSkipCalls > 0) return;
+            for (const entry of waiting) {
+                if (entry.kind === "skip") return;
+            }
             const finished = skip;
             skip = null;
             skipPassedOn = false;
@@ -163,6 +178,8 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
                 : [];
             if (signal?.aborted) throw abortReason(signal);
             const { system, prompt } = buildAgentPrompt(systemPrompt, history, { tool });
+            if (kind === "skip") activeSkipCalls += 1;
+            try {
             let skipId;
             if (kind === "skip") {
                 const open = currentSkip();
@@ -176,6 +193,11 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
             }, signal);
             if (!queued.ok || !queued.json?.id) throw new Error(queued.json?.error || "The Agent queue did not take the request.");
             const id = queued.json.id;
+            const cancel = () => { void call("DELETE", `/api/agent/requests/${encodeURIComponent(id)}`).catch(() => {}); };
+            if (kind === "skip" && skipPassedOn) {
+                cancel();
+                throw passedOnError();
+            }
             onSend?.();
             onAgentWait?.();
             // The player's Cancel arrives on `signal`; their Use API key on this one.
@@ -188,12 +210,12 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
             };
             waiting.add(record);
             tell();
-            const cancel = () => { void call("DELETE", `/api/agent/requests/${encodeURIComponent(id)}`).catch(() => {}); };
             try {
                 for (;;) {
                     if (stop.aborted) throw stop.reason;
                     const polled = await call("GET", `/api/agent/requests/${encodeURIComponent(id)}?waitMs=${pollMs}`, undefined, stop);
                     if (polled.status === 404) throw new Error(AGENT_GONE_MESSAGE);
+                    if (!polled.ok) throw new Error(polled.json?.error || AGENT_GONE_MESSAGE);
                     const { state, answer, lookups: asked } = polled.json ?? {};
                     for (const question of Array.isArray(asked) ? asked : []) {
                         // As a provider's lookup round answers it (toolTurns.js
@@ -233,6 +255,9 @@ export const createAgentClient = ({ fetch: send = (...args) => globalThis.fetch(
             } finally {
                 waiting.delete(record);
                 tell();
+            }
+            } finally {
+                if (kind === "skip") activeSkipCalls = Math.max(0, activeSkipCalls - 1);
             }
         },
     };

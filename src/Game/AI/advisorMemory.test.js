@@ -91,3 +91,19 @@ test("the directive asks for the exact label the parser reads", () => {
   const { memory } = splitAdvisorMemory("Reply.\nADVISOR_MEMORY:Player wants brief answers.");
   assert.equal(memory, "Player wants brief answers.");
 });
+
+test("a memory marker fused onto an existing closing fence cannot erase the fence", () => {
+  for (const lang of ["actions", "projects", "publicstatement", "senddraft", "institutiondraft", "deploy", "chart"]) {
+    const complete = "Draft.\n\n" + fence(lang, '[{"title":"Test"}]');
+    for (const separator of ["", " ", "  **"]) {
+      const ending = separator.endsWith("**") ? "**" : "";
+      const result = splitAdvisorMemory(complete + separator + "ADVISOR_MEMORY:remember this" + ending);
+      assert.deepEqual(result, { reply: complete, memory: "remember this" }, lang);
+    }
+    for (const partial of ["ADVISOR_", "ADVISOR_MEM", "ADVISOR_MEMORY"]) {
+      assert.equal(stripAdvisorMemory(complete + partial), complete, lang);
+    }
+  }
+  const truncated = "Draft.\n" + "```actions\n[{\"title\":\"unfinished";
+  assert.equal(splitAdvisorMemory(truncated + "\nADVISOR_MEMORY:remember").reply, truncated);
+});

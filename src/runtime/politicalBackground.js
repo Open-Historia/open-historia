@@ -4,7 +4,10 @@ import { applyPoliticalActorOperations, POLITICAL_ACTOR_OPS } from "./politicalA
 import { normalizePoliticalActors } from "./politicalActors.js";
 import { advancePoliticalBackgroundBatchInWorker } from "./politicalBackgroundClient.js";
 import { buildPoliticalClockPlan, normalizePoliticalSimulationClock } from "./politicalClock.js";
-import { derivePoliticalStructuralSignals, heldRegionCounts } from "./politicalStructuralPressure.js";
+import { derivePoliticalStructuralSignals, politicalTerritorySnapshot } from "./politicalStructuralPressure.js";
+import { collectPoliticalEventPulses } from "./politicalEventPressure.js";
+import { governmentApprovalWindows } from "./governmentApproval.js";
+import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 
 const cloneValue = (value) => {
   if (value == null || typeof value !== "object") return value;
@@ -50,6 +53,7 @@ export const describePoliticalBackgroundResult = (political) => {
     detail: {
       responseTicks: political.plan?.responseTicks || 0,
       structuralSignalPolities: political.structuralSignalPolities || 0,
+      eventSignalPolities: political.eventSignalPolities || 0,
       droppedResponseTicks,
       ...(dispositionErrors.length ? { dispositionErrors } : {}),
     },
@@ -59,6 +63,9 @@ export const describePoliticalBackgroundResult = (political) => {
 
 export const advancePoliticalBackgroundSimulation = async ({
   world,
+  previousWorld = null,
+  events = [],
+  regionCatalog = [],
   fromDate = "",
   toDate = "",
   round = 0,
@@ -70,7 +77,12 @@ export const advancePoliticalBackgroundSimulation = async ({
   const inputWorld = world && typeof world === "object" && !Array.isArray(world) ? world : {};
   const currentClock = normalizePoliticalSimulationClock(inputWorld.politicalSimulation);
   const plan = buildPoliticalClockPlan({ clock: currentClock, fromDate, toDate, round });
-  if (plan.elapsedMonths <= 0) {
+  const eventPulsesByPolity = isCanonicalGameDate(plan.effectiveFromDate)
+    && isCanonicalGameDate(plan.toDate) && compareGameDates(plan.effectiveFromDate, plan.toDate) <= 0
+    && (!currentClock.lastProcessedDate || compareGameDates(currentClock.lastProcessedDate, plan.toDate) <= 0)
+    ? collectPoliticalEventPulses({ world: inputWorld, events, clock: currentClock, toDate: plan.toDate, round }) : {};
+  const hasEventPulses = Object.keys(eventPulsesByPolity).length > 0;
+  if (plan.elapsedMonths <= 0 && !hasEventPulses) {
     return { world: inputWorld, skipped: true, reason: "no-time-advanced", plan, pressureChangedPolities: 0, responseChangedEntities: 0 };
   }
 
@@ -86,17 +98,29 @@ export const advancePoliticalBackgroundSimulation = async ({
     };
   }
 
-  const signalsByPolity = derivePoliticalStructuralSignals({ ...inputWorld, politicalActors: actors }, {
+  const politicalWorld = { ...inputWorld, politicalActors: actors };
+  const territorySnapshot = politicalTerritorySnapshot(politicalWorld, regionCatalog);
+  const signalsByPolity = derivePoliticalStructuralSignals(politicalWorld, {
     months: plan.elapsedMonths,
     updatedAt: plan.toDate,
+    fromDate: plan.effectiveFromDate,
+    // A worker catch-up can begin before this turn; use dated native history
+    // rather than comparing the wrong start-of-turn snapshot in that case.
+    previousWorld: plan.effectiveFromDate === fromDate ? previousWorld : null,
+    regionCatalog,
+    territorySnapshot,
     groups,
   });
 
+  const approvalWindowByPolity = !previousWorld && plan.effectiveFromDate !== fromDate ? {} : governmentApprovalWindows({ world: politicalWorld, previousWorld, events, fromDate, toDate: plan.toDate, round });
   let computed;
   try {
     computed = await backgroundAdvance({
       actorsByPolity: cloneValue(actors.byPolity),
       signalsByPolity,
+      eventPulsesByPolity,
+      approvalWindowByPolity,
+      responseRemainderMonths: plan.nextClock.responseRemainderMonths,
       months: plan.elapsedMonths,
       updatedAt: plan.toDate,
       round,
@@ -132,7 +156,26 @@ export const advancePoliticalBackgroundSimulation = async ({
     };
   }
 
-  const responseApply = applyPoliticalActorOperations(nextWorld, computed?.responseOperations || []);
+  const responseOperations = computed?.responseOperations || [];
+  // A background response may adjust only an already-known approval reading,
+  // never create a government, overwrite a fresh assessment or alter its offices.
+  const refusedApproval = responseOperations.find(operation => {
+    if (operation?.op !== POLITICAL_ACTOR_OPS.SET_GOVERNMENT) return false;
+    const key = operation.polityKey;
+    const before = actors.byPolity[key]?.government?.approval;
+    const value = operation.patch?.approval;
+    const duration = Object.hasOwn(approvalWindowByPolity, key) ? approvalWindowByPolity[key] : 0;
+    return !duration || !plan.responseTicks || !Number.isFinite(before)
+      || !Number.isFinite(value) || value < 0 || value > 100
+      || Object.keys(operation.patch || {}).length !== 1
+      || Math.abs(value - before) > 1.5 * Math.min(plan.responseTicks, Math.ceil(duration)) + 0.0001;
+  });
+  if (refusedApproval) return {
+    world: inputWorld, skipped: true, reason: "response-commit-failed", plan,
+    pressureChangedPolities: 0, responseChangedEntities: 0,
+    errors: ["Native background approval response exceeded its eligible scope."],
+  };
+  const responseApply = applyPoliticalActorOperations(nextWorld, responseOperations);
   if (responseApply.failed) {
     return {
       world: inputWorld,
@@ -152,7 +195,9 @@ export const advancePoliticalBackgroundSimulation = async ({
   const dispositionErrors = dispositionApply.results.filter((entry) => entry.error).map((entry) => entry.error);
 
   // The ground each actor holds now is what the next advance measures a loss against.
-  nextWorld.politicalSimulation = normalizePoliticalSimulationClock({ ...plan.nextClock, heldRegions: heldRegionCounts(nextWorld) });
+  nextWorld.politicalSimulation = normalizePoliticalSimulationClock(plan.elapsedMonths > 0
+    ? { ...plan.nextClock, heldRegions: territorySnapshot.held, heldRegionBasis: territorySnapshot.basis }
+    : { ...currentClock, lastProcessedDate: plan.toDate, lastProcessedRound: round });
   return {
     world: nextWorld,
     skipped: false,
@@ -162,6 +207,7 @@ export const advancePoliticalBackgroundSimulation = async ({
     responseChangedEntities: Number(computed?.responseChangedEntities) || 0,
     responseChangedPolities: Number(computed?.responseChangedPolities) || 0,
     structuralSignalPolities: Object.keys(signalsByPolity).length,
+    eventSignalPolities: Object.keys(eventPulsesByPolity).length,
     committedResponseEntities: responseApply.applied,
     dispositionChangedPolities: Number(computed?.dispositionChangedPolities) || 0,
     committedDispositions: dispositionApply.applied,

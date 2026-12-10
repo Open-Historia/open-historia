@@ -8,6 +8,7 @@ import {
   ADVISOR_FENCE_LANGS,
   closeObjectsBeforeList,
   extractFencedJson,
+  extractProjectBlocks,
   looksLikeProjectOps,
   recoverOpsElementwise,
   repairJsonStringValues,
@@ -425,4 +426,56 @@ test("a list closed while its last object is still open gets the brace it lacks,
   assert.equal(closeObjectsBeforeList('{"a":"]"}'), null, "a bracket inside a string is not one");
   // Cut off rather than mis-closed: still nothing, as before (an incomplete fence is never an Action).
   assert.equal(extractFencedJson(fence("actions", '[{"title":"A","kind":"action"},{"title":"B"'), "actions", { streaming: true }).json, null);
+});
+
+test("separate Project fences are read in order and hidden from prose", () => {
+  const first = [{op:"create", name:"Programme"}];
+  const second = [{op:"update", name:"Housing", lastUpdate:"Review"}];
+  const raw = ["First.", fence("projects", JSON.stringify(first)), "Second.", fence("projects", JSON.stringify(second))].join("\n");
+  const parsed = extractProjectBlocks(raw, {salvageTruncated:true});
+  assert.deepEqual(parsed.json, [...first, ...second]);
+  assert.equal(parsed.dropped, 0);
+  assert.doesNotMatch(parsed.rest, /"op"|projects/);
+  const incomplete = extractProjectBlocks(raw + "\n" + "```projects\n[", {salvageTruncated:false});
+  assert.deepEqual(incomplete.json, [...first, ...second]);
+  assert.ok(incomplete.dropped > 0);
+  const streamed = extractProjectBlocks(raw + "\n" + "```projects\n[", {streaming:true});
+  assert.deepEqual(streamed.json, [...first, ...second]);
+  assert.doesNotMatch(streamed.rest, /projects/);
+});
+
+// Exact Haze diagnostic, 2026-12-03, R50: all operations are complete,
+// only the final outer list bracket is absent. No entries were lost.
+test("Haze: complete compact project operations missing only the outer bracket have no false partial receipt", () => {
+  const body = "[{\"op\":\"cancel\",\"name\":\"Imperial Office of Improvement \u2014 First Programme\",\"note\":\"Superseded at the Emperor's order by a larger programme with wider funding and a great impact.\"},{\"op\":\"create\",\"name\":\"Imperial Office of Improvement \u2014 Grand Programme\",\"summary\":\"An eighteen-month Imperial programme across all nine provinces: Works builds roads, water and housing at Imperial standard, Bureaucracy audits every registry to a ninety-day clock, Police deploys Legion cohorts only on a governor's written request. New Sao Paulo, New Lagos and New Mumbai are served first; accounts are published and the provinces pay once the savings show.\",\"kind\":\"project\",\"tags\":[\"governance\",\"infrastructure\"],\"plan\":{\"durationDays\":540,\"monthlyCost\":930000000,\"milestones\":[{\"title\":\"Office chartered; 180 auditors and Works teams deployed to New Sao Paulo, New Lagos and New Mumbai\",\"atProgress\":8},{\"title\":\"First hospitals, water lines and housing blocks open in the three drowning provinces\",\"atProgress\":30},{\"title\":\"Works reaches all nine provinces; permits move within a week in every registry\",\"atProgress\":65},{\"title\":\"All nine registries audited; the office begins being paid out of provincial savings\",\"atProgress\":95}],\"effects\":[{\"type\":\"relation\",\"country\":\"Gran Latina\",\"change\":10},{\"type\":\"relation\",\"country\":\"Pan-African Republic\",\"change\":8},{\"type\":\"relation\",\"country\":\"Indo-Pacific Federation\",\"change\":6},{\"type\":\"relation\",\"country\":\"Islamic Union\",\"change\":4},{\"type\":\"relation\",\"country\":\"Celestial Republic\",\"change\":3},{\"type\":\"stat\",\"stat\":\"indices.internalSecurity\",\"change\":5},{\"type\":\"stat\",\"stat\":\"customStats.internationalReputation\",\"change\":8},{\"type\":\"stat\",\"stat\":\"customStats.housing\",\"change\":4},{\"type\":\"stat\",\"stat\":\"customStats.unity\",\"change\":5},{\"type\":\"stat\",\"stat\":\"economy.gdpGrowth\",\"change\":0.5}]}}";
+  assert.throws(() => JSON.parse(body));
+  const expected = JSON.parse(body + "]");
+  assert.equal(expected.length, 2);
+  assert.equal(expected[1].plan.effects.length, 10);
+  const result = extractProjectBlocks(fence("projects", body), { salvageTruncated: true });
+  assert.deepEqual(result.json, expected);
+  assert.equal(result.dropped, 0);
+  assert.equal(result.truncated, false);
+  assert.equal(result.reason, "");
+});
+
+test("lossless whole-array repairs do not count compact valid entries as discarded", () => {
+  const body = '[{"op":"cancel","name":"A"},{"op":"create","name":"B"},]';
+  const result = extractProjectBlocks(fence("projects", body), { salvageTruncated: true });
+  assert.deepEqual(result.json, [{op:"cancel",name:"A"},{op:"create",name:"B"}]);
+  assert.equal(result.dropped, 0);
+});
+
+test("a genuinely cut-off compact project row still produces a partial receipt", () => {
+  const body = '[{"op":"cancel","name":"A"},{"op":"create","name":"B"},{"op":"create","name":';
+  const result = extractProjectBlocks(fence("projects", body), { salvageTruncated: true });
+  assert.deepEqual(result.json, [{op:"cancel",name:"A"},{op:"create",name:"B"}]);
+  assert.ok(result.dropped > 0);
+});
+
+test("a missing outer bracket does not authorize an incomplete group-batch payload", () => {
+  const body = '[{"op":"cancel","name":"A"},{"op":"create","name":"B"}';
+  const result = extractProjectBlocks(fence("projects", body), { salvageTruncated: false });
+  assert.equal(result.json, null);
+  assert.ok(result.dropped > 0);
 });

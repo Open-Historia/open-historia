@@ -25,10 +25,10 @@ const readBody = async (request, forceRaw) => {
   // express.raw stores the bytes verbatim).
   if (forceRaw || !contentType.includes("application/json")) {
     const buffer = await request.arrayBuffer();
-    return { body: undefined, rawBody: new Uint8Array(buffer), contentType };
+    return { body: undefined, rawBody: new Uint8Array(buffer), contentType, hasBody: false };
   }
   const text = await request.text();
-  return { body: text ? JSON.parse(text) : {}, rawBody: undefined };
+  return { body: text ? JSON.parse(text) : {}, rawBody: undefined, hasBody: text.length > 0 };
 };
 
 const isAssetUpload = (domain, segments, method) =>

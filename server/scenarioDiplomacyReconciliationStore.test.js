@@ -1,0 +1,97 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {reviewScenarioDiplomacy,reviewScenarioDiplomacyDraft,scenarioDiplomacyScope,reviewScenarioDiplomacyUndo} from "../src/runtime/scenarioDiplomacyReview.js";
+import {emptyScenarioPrehistory} from "../src/runtime/scenarioPrehistory.js";
+
+test("reviewed desktop reconciliation is stale-safe, scoped, and survives export/import and fresh game creation",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"oh-diplomacy-reconcile-"));
+ process.env.OH_DATA_DIR=dir;
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const store=await import("./libraryStore.js");
+ const id=store.createScenario({id:"diplomacy-qa",name:"Diplomacy QA"}).scenario.id;
+ const prehistory=emptyScenarioPrehistory();
+ prehistory.events=[{id:"history-1",ref:"e",date:"2020-01-01",title:"Past",description:"Context",kind:"world",importance:"minor",tags:[]}];
+ prehistory.updates.canonicalUpdates=[{ref:"r",kind:"relation",a:"Latvia",b:"Estonia",score:-20,summary:"Historical context.",sourceEventRefs:["e"]},{ref:"a",kind:"agreement",type:"trade_economic",title:"Trade",parties:["Latvia","Estonia"],terms:"Trade cooperation.",startedDate:"2020-01-01"}];
+ const bundle=store.exportScenarioBundle(id);
+ bundle.data.game={...bundle.data.game,startDate:"2026-01-01",gameDate:"2026-01-01"};
+ bundle.data.world={customRegions:true,ownerCodes:["Latvia","Estonia"],polityOverrides:{Latvia:{name:"Latvia"},Estonia:{name:"Estonia"}},relations:[],agreements:[],prehistory,startingTimelineText:"Preserve briefing"};
+ store.updateScenarioFromBundle(id,bundle);
+ let details=store.getScenarioDetails(id);
+ const review=d=>reviewScenarioDiplomacy(id,d.data.world,d.data.game);
+ const old=review(details);assert.equal(old.ok,true,old.reason);
+ const unchanged=structuredClone(details.data.world);
+ const conflict={a:"Latvia",b:"Estonia",score:80,summary:"Contradictory authoring"};
+ for(const body of [
+   {worldPatch:{relations:[conflict]}},
+   {world:{...unchanged,relations:[conflict]}},
+   {world:{...unchanged,prehistory:emptyScenarioPrehistory()}},
+   {worldPatch:{relations:[conflict],prehistory:emptyScenarioPrehistory()}},
+   {worldPatch:{relations:[conflict]},bundleReplacement:true},
+ ])assert.throws(()=>store.updateScenario(id,body),/Review reconciliation/);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,unchanged);
+ details=store.updateScenario(id,{worldPatch:{startingTimelineText:"Newer briefing"}});
+ const before=structuredClone(details.data.world);
+ assert.throws(()=>store.updateScenario(id,{reconcileStartingDiplomacy:old.token}),/changed since/);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,before);
+ const current=review(details);assert.ok(current.token);
+ assert.throws(()=>store.updateScenario(id,{reconcileStartingDiplomacy:current.token,worldPatch:{relations:[]}}),/standalone/);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,before);
+ const after=store.updateScenario(id,{reconcileStartingDiplomacy:current.token}).data.world;
+ assert.deepEqual(after,{...before,...current.patch});
+ assert.deepEqual(after.relations[0].sourceEventIds,["history-1"]);
+ assert.throws(()=>store.updateScenario(id,{reconcileStartingDiplomacy:current.token}),/changed since/);
+ const clone=store.importScenarioBundle(JSON.parse(JSON.stringify(store.exportScenarioBundle(id)))).scenario.id;
+ const imported=store.getScenarioDetails(clone).data.world;
+ assert.deepEqual(imported.relations,after.relations);
+ assert.deepEqual(imported.agreements,after.agreements);
+ assert.equal(imported.prehistory.updates.canonicalUpdates.length,0);
+ const game=store.createGame({name:"Reconciled game",scenarioId:clone});
+ const opened=store.getGameDetails(game.game.id).data.world;
+ assert.equal(opened.relations[0].score,-20);
+ assert.equal(opened.agreements.length,1);
+ assert.equal(opened.prehistory.updates.canonicalUpdates.length,0);
+ const missingEvent={...after.prehistory,events:[]};
+ assert.throws(()=>store.updateScenario(id,{worldPatch:{prehistory:missingEvent}}),/linked to starting diplomacy/);
+ assert.throws(()=>store.updateScenario(id,{gamePatch:{startDate:"2019-01-01"}}),/linked to starting diplomacy/);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,after);
+ assert.throws(()=>store.updateScenario(id,{world:{...after,prehistory:before.prehistory}}),/Review reconciliation/);
+ assert.throws(()=>store.updateScenario(id,{world:{...after,prehistory:missingEvent}}),/linked to starting diplomacy/);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,after);
+ const history=structuredClone(after.prehistory);
+ history.updates.canonicalUpdates=[{ref:"new-a",kind:"agreement",type:"friendship_consultation",title:"Friendship",parties:["Latvia","Estonia"],terms:"Consultations."}];
+ const savedDetails=store.getScenarioDetails(id);
+ const edits={prehistory:history};
+ const staged=reviewScenarioDiplomacyDraft(id,savedDetails.data.world,savedDetails.data.game,edits);
+ assert.ok(staged.token,staged.reason);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,after);
+ const tampered=structuredClone(edits);tampered.prehistory.updates.canonicalUpdates[0].terms="Different terms.";
+ assert.throws(()=>store.updateScenario(id,{reconcileStartingDiplomacy:{token:staged.token,edits:tampered}}),/changed since/);
+ assert.deepEqual(store.getScenarioDetails(id).data.world,after);
+ const next=store.updateScenario(id,{reconcileStartingDiplomacy:{token:staged.token,edits}}).data.world;
+ assert.equal(next.agreements.length,2);
+ assert.equal(next.prehistory.updates.canonicalUpdates.length,0);
+ const undo={before:scenarioDiplomacyScope(after),after:scenarioDiplomacyScope(next),edits};
+ const reviewedUndo=reviewScenarioDiplomacyUndo(id,next,savedDetails.data.game,undo);
+ assert.ok(reviewedUndo.ok,reviewedUndo.reason);
+ const restored=store.updateScenario(id,{reconcileStartingDiplomacy:{token:reviewedUndo.token,restore:reviewedUndo.restore}}).data.world;
+ assert.deepEqual(restored,after);
+ assert.throws(()=>store.updateScenario(id,{reconcileStartingDiplomacy:{token:reviewedUndo.token,restore:reviewedUndo.restore}}),/changed since/);
+ assert.deepEqual(store.getGameDetails(game.game.id).data.world,opened);
+ const legacy=store.exportScenarioBundle(id);
+ legacy.data.world.prehistory.updates.relationUpdates=[{a:"Latvia",b:"Estonia",score:40,eventIds:["history-1"],summary:"Later relations"}];
+ legacy.data.world.prehistory.updates.agreementUpdates=[{id:"legacy-treaty",op:"start",type:"non_aggression",parties:["Latvia","Estonia"],title:"Legacy peace",terms:"Peace",effects:{months:24}},{id:"legacy-treaty",op:"suspend",eventIds:["history-1"]}];
+ const legacyId=store.importScenarioBundle(legacy).scenario.id;
+ const originalLegacy=store.getScenarioDetails(legacyId);
+ const legacyReview=reviewScenarioDiplomacy(legacyId,originalLegacy.data.world,originalLegacy.data.game);
+ assert.ok(legacyReview.token,legacyReview.reason);
+ const legacyAfter=store.updateScenario(legacyId,{reconcileStartingDiplomacy:legacyReview.token}).data.world;
+ assert.deepEqual(legacyAfter,{...originalLegacy.data.world,...legacyReview.patch});
+ assert.equal(legacyAfter.relations[0].score,40);
+ assert.equal(legacyAfter.agreements.find(a=>a.id==="legacy-treaty").status,"suspended");
+ assert.deepEqual(legacyAfter.agreements.find(a=>a.id==="legacy-treaty").effects,{months:24});
+ assert.equal(legacyAfter.prehistory.updates.agreementUpdates.length,0);
+ assert.equal(legacyAfter.prehistory.updates.relationUpdates.length,0);
+});

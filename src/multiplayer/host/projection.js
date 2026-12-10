@@ -104,8 +104,9 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   "peaceTreaties",
   // Rostra, the social network (runtime/socialFeed.js): posts are public.
   "socialFeed", "publicStatementCursor",
-  // The stat sheets, and how each has moved: public figures (see the limits above).
-  "countryStats", "countryStatsHistory",
+  // The stat sheets, and how each has moved: public figures (countryStats itself is
+  // filtered via FILTERED_WORLD_KEYS with an explicit public-field allowlist).
+  "countryStatsHistory", "customStatGrowthRules", "nativeStatsUnallocatedComponents", "nativeStatsAllocationHistory",
   // The map itself, as the scenario draws it: how it is projected, its region
   // types (a sea, a wasteland), its seas, whether it is drawn by hand, how its
   // cities' people are counted, its countries' common names, and which built-in
@@ -133,7 +134,8 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // records, not public game intelligence; the archive may contain covert work.
   "projectSeatLoans", "projectRecoveryArchive",
   // Finance V1 is single-player bookkeeping; never disclose the ledger or residual debt.
-  "projectFinance", "projectFinanceDebt",
+  // Stats v1.5 cash baselines are private accounting and not multiplayer authority.
+  "projectFinance", "projectFinanceDebt", "nationalTreasury",
   "storylines",
   // What a seat's person left waiting while nobody shared the game (heldSeats.js):
   // given back to the game before anything is sent, and never in a view.
@@ -151,6 +153,8 @@ export const HOST_ONLY_WORLD_KEYS = Object.freeze([
   // (runtime/scenarioPrehistory.js) and its fronts (AI/frontScenario.js). A game
   // holds what they made (its events, its battlefields), which the views carry.
   "prehistory", "scenarioFronts",
+  // Scenario-only authoring map is consumed at fresh-game creation; never send it.
+  "startingStatBaselines",
   // What an old save kept apart, folded into the Political World on reading
   // (runtime/politicalLandscapeFold.js).
   "politics",
@@ -355,9 +359,9 @@ const FILTERED_WORLD_KEYS = Object.freeze({
       || list(report.interceptedBy).some((entry) => readers.some((name) => same(entry, name))))
     .map((report) => {
       const { interceptedBy, receivedFrom, ...rest } = report;
-      const stolen = list(interceptedBy).some((entry) => same(entry, viewer));
+      const stolen = list(interceptedBy).some((entry) => readers.some((name) => same(entry, name)));
       const received = isRecord(receivedFrom)
-        ? Object.fromEntries(Object.entries(receivedFrom).filter(([polity]) => same(polity, viewer)))
+        ? Object.fromEntries(Object.entries(receivedFrom).filter(([polity]) => readers.some((name) => same(polity, name))))
         : null;
       // (A list left empty would read as published, normalizeReports: a stolen
       // copy that names neither keeps the one holder it was taken from.)
@@ -430,6 +434,21 @@ const FILTERED_WORLD_KEYS = Object.freeze({
     return { ...ledger, byPolity };
   },
 
+  // Readings remain public; assessment provenance (statAssessmentReceipts) may
+  // reference private events and is excluded via explicit allowlist.
+  countryStats: (world) => {
+    const PUBLIC_STAT_KEYS = [
+      "capital", "capitalMap", "continent", "government", "leader", "stability",
+      "customStats", "statSourceReconciliations", "indices", "indexKeys",
+      "gdpBreakdown", "territorialScope", "economy", "population",
+      "territorialComponents", "continuity", "military", "statsSchemaVersion",
+    ];
+    const stats = isRecord(world.countryStats) ? world.countryStats : {};
+    return Object.fromEntries(
+      Object.entries(stats).map(([key, sheet]) => [key, isRecord(sheet) ? pick(sheet, PUBLIC_STAT_KEYS) : sheet]),
+    );
+  },
+
   // A member sees its institution's business; everyone sees what it is; and a
   // country an institution's case is about, or that opened it, sees that case
   // in full: an invited player was sent no case, so its hearing and its
@@ -456,8 +475,8 @@ export const FILTERED_WORLD_KEY_NAMES = Object.freeze([...Object.keys(FILTERED_W
 
 // `hiddenEventIds`: the events this viewer is not shown (eventsHiddenFrom), so
 // a turn's record does not count them either.
-export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Set(), readers = [viewer], actions = [], date = "" } = {}) => {
-  const full = normalizeWorldState(world);
+export const projectWorld = (world, viewer, { host = "", hiddenEventIds = new Set(), readers = [viewer], actions = [], date = "", worldNormalized = false } = {}) => {
+  const full = worldNormalized ? world : normalizeWorldState(world);
   const out = {};
   for (const key of PUBLIC_WORLD_KEYS) if (full[key] !== undefined) out[key] = full[key];
   for (const [key, filter] of Object.entries(FILTERED_WORLD_KEYS)) out[key] = filter(full, viewer, { host, hiddenEventIds, readers, actions, date });
@@ -670,7 +689,7 @@ const authorFields = (author, line) => ("by" in line || "kind" in line
 export const projectActions = (actions, viewer, { host = "" } = {}) => list(actions).filter((action) => isOwnOrder(action, viewer, host));
 
 // Every document of one player's view, in the single-player shape.
-export const projectForViewer = ({ world, game, events, chat, actions, intercepts, colors, flags, advisor } = {}, viewer) => {
+export const projectForViewer = ({ world, game, events, chat, actions, intercepts, colors, flags, advisor } = {}, viewer, { worldNormalized = false } = {}) => {
   const host = clean(game?.country);
   const seat = clean(viewer);
   if (!seat) throw new TypeError("projectForViewer needs the viewer's polity.");
@@ -684,7 +703,7 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
   const shown = new Set(list(seenEvents).map((event) => clean(event?.id)));
   // The world's parts sent as documents of their own (game/messages.js
   // VIEW_PARTS): Rostra's feed, which a post changes and nothing else does.
-  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate) });
+  const seenWorld = projectWorld(world ?? {}, seat, { host, readers, hiddenEventIds: eventsHiddenFrom(events, readers), actions, date: clean(game?.gameDate), worldNormalized });
   const parts = {};
   for (const [part, { of, key }] of Object.entries(VIEW_PARTS)) {
     if (of !== "world") continue;
@@ -694,8 +713,13 @@ export const projectForViewer = ({ world, game, events, chat, actions, intercept
   return {
     ...parts,
     world: seenWorld,
-    // (Without the host's marks of the requests it applied: host/requestLedger.js.)
-    game: copy({ ...(isRecord(game) ? withoutLedger(game) : {}), country: seat }),
+    // (Without the host's marks of the requests it applied: host/requestLedger.js,
+    // or solo playerControl history which never applies to shared seats.)
+    game: copy((() => {
+      const base = isRecord(game) ? withoutLedger(game) : {};
+      const { playerControl: _soloControl, ...rest } = base;
+      return { ...rest, country: seat };
+    })()),
     events: copy(seenEvents),
     // Their advisor's conversation, with the secrets their government keeps
     // (advisorDesk.js): made for this view, never stored.

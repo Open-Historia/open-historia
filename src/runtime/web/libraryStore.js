@@ -22,7 +22,7 @@ import {
   JSON_ASSET_KEYS, STORAGE_JSON_ASSET_KEYS, OPTIONAL_JSON_ASSET_KEYS, RUNTIME_ONLY_JSON_ASSET_KEYS,
   PMTILES_ASSET_KEYS, SCENARIO_GEOJSON_ASSET_KEYS, UPLOADABLE_SCENARIO_ASSET_KEYS, UPLOADABLE_GAME_ASSET_KEYS,
   JSON_ASSET_DEFAULTS, SCENARIO_BUNDLE_SCHEMA, isScenarioBundleSchema, SCENARIO_BUNDLE_VERSION, SUPPORTED_IMAGE_CONTENT_TYPES,
-  DEFAULT_SCENARIO_META, DEFAULT_GAME_META, canonicalizeWorldCountryRefs, canonicalizeGameCountry, canonicalizeColorKeys,
+  DEFAULT_SCENARIO_META, DEFAULT_GAME_META, canonicalizeWorldCountryRefs, canonicalizeGameCountry, canonicalizeColorKeys, resolveOwnerRef,
   readScenarioMeta, readGameMeta, readStoredImageContentType, resolveOrderedIds, normalizeId, normalizePlayCount,
   scenarioLooksLikeRuntimeSnapshot, buildFreshGameSeedFromScenario, buildFreshWorldSeedFromScenario,
   normalizeRuntimeWorld, COUNTRY_NAME_REGISTRY, normalizeHubOrigin,
@@ -32,6 +32,14 @@ import {
 } from "./models.js";
 import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../server/gameFeatures.js";
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
+import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
+import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
+import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
+import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
+import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
+import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
+import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
 // resolver rather than two hand-kept copies that drift.
@@ -52,6 +60,7 @@ import { createCoarseRegionsCache } from "./coarseRegionsCache.js";
 import { onMemoryPressure } from "../memoryPressure.js";
 import { musicTracksDropped, usedMusicTrackIds } from "../../../server/keptMusic.js";
 import { scenarioLanguagePack, withoutScenarioLanguages } from "../../../server/scenarioLanguages.js";
+import { httpStatusOf } from "../../../server/storeError.js";
 import { sweepKeptMusic } from "../keptMusic.js";
 
 const SCENARIO_MANIFEST_KEY = "scenario-manifest";
@@ -93,6 +102,7 @@ const projectGameMeta = (record) => {
     cover: record.cover ?? null,
     assetStatus: getGameAssetStatus(record),
     country: String(game?.country ?? "").trim(),
+    controlRevision:game?.playerControl?.revision??0,
     currentDate: String(game?.gameDate ?? "").trim(),
     round: Number.isFinite(Number(game?.round)) && Number(game.round) > 0 ? Math.trunc(Number(game.round)) : 1,
     eventCount: Array.isArray(events) ? events.length : 0,
@@ -488,6 +498,7 @@ const getGameCatalog = async (scenarioCatalog, gameMetas) => {
       cacheToken,
       canDelete: true,
       country: proj.country ?? "",
+      controlRevision:proj.controlRevision??0,
       coverImageUrl: ownCoverImageUrl ?? scenario?.coverImageUrl ?? null,
       currentDate: proj.currentDate ?? "",
       eventCount: proj.eventCount ?? 0,
@@ -678,7 +689,10 @@ const fetchBuiltInRegionsBytes = (url) => {
 const builtInRegionsTextPromises = new Map();
 const fetchBuiltInRegionsText = (url) => {
   if (!builtInRegionsTextPromises.has(url)) {
-    builtInRegionsTextPromises.set(url, fetchBuiltInRegionsBytes(url).then((bytes) => (bytes ? new TextDecoder().decode(bytes) : null)));
+    builtInRegionsTextPromises.set(url, fetchBuiltInRegionsBytes(url).then((bytes) => {
+      if (!bytes) { builtInRegionsTextPromises.delete(url); return null; }
+      return new TextDecoder().decode(bytes);
+    }));
   }
   return builtInRegionsTextPromises.get(url);
 };
@@ -689,7 +703,10 @@ const fetchBuiltInRegionsGeojson = async (url) => {
 const builtInCoarseTextPromises = new Map();
 const builtInCoarseRegionsText = (url) => {
   if (!builtInCoarseTextPromises.has(url)) {
-    builtInCoarseTextPromises.set(url, fetchBuiltInRegionsGeojson(url).then((data) => (data ? serializeJsonValue(coarsenFeatureCollection(data)) : null)));
+    builtInCoarseTextPromises.set(url, fetchBuiltInRegionsGeojson(url).then((data) => {
+      if (!data) { builtInCoarseTextPromises.delete(url); return null; }
+      return serializeJsonValue(coarsenFeatureCollection(data));
+    }));
   }
   return builtInCoarseTextPromises.get(url);
 };
@@ -1095,7 +1112,7 @@ const setGameSnapshots = (record, snapshots) => {
 // Restore points are not on the record (readRestorePoints).
 const runtimeValueFromRecord = (record, assetKey, scenarioScope = false) => {
   if (OPTIONAL_JSON_ASSET_KEYS.includes(assetKey)) return record[assetKey];
-  if (assetKey === "intercepts") return scenarioScope ? undefined : record.json?.intercepts; // spy reports: game-only, plain json slot
+  if (RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) return scenarioScope ? undefined : record.json?.[assetKey];
   if (JSON_ASSET_KEYS.includes(assetKey)) return record.json?.[assetKey];
   return undefined;
 };
@@ -1128,8 +1145,12 @@ const validateTurnCommitShape = (payload) => {
 // Publishing a turn therefore becomes one record transaction instead of six
 // independent read-modify-writes. putGame writes the game and its lean catalog
 // row in one IndexedDB transaction, so readers see old or new, never a mixture.
-const writeRuntimeTurnState = (payload) => serializeWrite(async () => {
-  validateTurnCommitShape(payload);
+const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async () => {
+  const paired=isUnitOrderCommit(payload);
+  if (!paired) validateTurnCommitShape(payload);
+  if (paired && !String(payload.expectedGameId??"").trim()) throw new Error("Unit order requires an active campaign.");
+  const sidecars = actorTransitionSidecars(payload);
+  if ((Object.keys(sidecars).length || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor")) && !String(payload.expectedGameId ?? "").trim()) throw new Error("Actor transition requires an expected campaign.");
   let activeGame = await getActiveGameRecord();
   // Refused before a game is created for it (desktop: server/libraryStore.js).
   const expectedGameId = String(payload?.expectedGameId ?? "").trim();
@@ -1151,8 +1172,24 @@ const writeRuntimeTurnState = (payload) => serializeWrite(async () => {
     throw new Error(`Turn commit belongs to game "${expectedGameId}", but "${activeGame.id}" is active.`);
   }
 
+  const liveGame=jsonAsset(activeGame,"game");
+  assertControlSession(controlSession,activeGame.id,liveGame,{explicit:paired||Boolean(payload.expectedActor||payload.expectedTurnActor||payload.expectedRestoreActor)});
+  if (payload.expectedActor) {
+    const raw=Object.fromEntries(await Promise.all(TRANSITION_BASE_KEYS.map(async key=>[key,await readRuntimeJsonAsset(key,activeGame)])));
+    assertTransitionBase(payload.expectedTransitionBase,await transitionBaseHashes(raw));
+  }
+  if (paired) {
+    const assets=applyUnitOrderCommit(payload,activeGame.id,jsonAsset(activeGame,"game"),
+      jsonAsset(activeGame,"actions"),jsonAsset(activeGame,"world"),resolveOwnerRef);
+    activeGame={...activeGame,json:{...activeGame.json,...assets}};
+    writeGameMeta(activeGame,{});
+    await putGame(activeGame);
+    return {transactionId:"web-unit-"+Date.now(),assets};
+  }
+  assertActorTransitionRequest(payload, jsonAsset(activeGame, "game"));
   const world = canonicalizeWorldCountryRefs(payload.world);
   const assets = {
+    ...sidecars,
     actions: payload.actions,
     chat: payload.chat,
     events: payload.events,
@@ -1166,6 +1203,7 @@ const writeRuntimeTurnState = (payload) => serializeWrite(async () => {
     colors: assets.colors,
     json: {
       ...activeGame.json,
+      ...sidecars,
       actions: assets.actions,
       chat: assets.chat,
       events: assets.events,
@@ -1202,16 +1240,18 @@ const writeRuntimeScenarioGeojson = async (assetKey, value) => {
   }
   const activeGame = await getActiveGameRecord();
   const scenarioId = activeGame ? readGameMeta(activeGame.id, activeGame.meta ?? {}).scenarioId : DEFAULT_SCENARIO_ID;
-  const record = await getScenario(scenarioId);
-  if (!record) {
-    throw new Error(`Scenario not found: ${scenarioId} — this game's scenario is no longer in the library, so its map cannot be edited.`);
-  }
-  // Stored as text, the form an upload stores (uploadScenarioAsset); the new
-  // value also invalidates coarseRegionsCache, which is keyed on it.
-  record.geojson = { ...record.geojson, [assetKey]: JSON.stringify(value) };
-  writeScenarioMeta(record, {});
-  await putScenario(record);
-  return value;
+  return serializeByKey(`scenario-write:${scenarioId}`, async () => {
+    const record = await getScenario(scenarioId);
+    if (!record) {
+      throw new Error(`Scenario not found: ${scenarioId} — this game's scenario is no longer in the library, so its map cannot be edited.`);
+    }
+    // Stored as text, the form an upload stores (uploadScenarioAsset); the new
+    // value also invalidates coarseRegionsCache, which is keyed on it.
+    record.geojson = { ...record.geojson, [assetKey]: JSON.stringify(value) };
+    writeScenarioMeta(record, {});
+    await putScenario(record);
+    return value;
+  });
 };
 
 // The world a runtime write resolves country references against: the game's
@@ -1224,12 +1264,33 @@ const runtimeWorldOf = async (activeGame) => {
   return scenario?.json?.world ?? null;
 };
 
-const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true } = {}) => {
+const writeRuntimeJsonAssetLocked = async (assetKey, value, { readBack = true, expectedGameId, expectedActor, controlSession } = {}) => {
+  // Resolve once INSIDE the serialized write. A guarded mutation must neither
+  // create a new game nor re-read a different active game after validation.
+  let activeGame=await getActiveGameRecord();
+  const controlGame=activeGame?jsonAsset(activeGame,"game"):{};
+  assertControlSession(controlSession,activeGame?.id,controlGame,{explicit:expectedActor!==undefined});
+  if (assetKey==="game") assertUnchangedControl(controlGame,value);
+  if (expectedGameId !== undefined || expectedActor !== undefined) {
+    if (expectedActor === undefined) assertExpectedRuntimeWorldGame(assetKey, expectedGameId, activeGame?.id);
+    else assertRuntimeActorWrite(assetKey,expectedGameId,expectedActor,activeGame?.id,
+      activeGame ? jsonAsset(activeGame,"game") : null);
+  }
+  if (assetKey === "snapshotsIndex") {
+    throw new Error(`Unsupported JSON asset key: ${assetKey}`);
+  }
   if (SCENARIO_GEOJSON_ASSET_KEYS.includes(assetKey)) return writeRuntimeScenarioGeojson(assetKey, value);
   if (!JSON_ASSET_KEYS.includes(assetKey) && !OPTIONAL_JSON_ASSET_KEYS.includes(assetKey) && !RUNTIME_ONLY_JSON_ASSET_KEYS.includes(assetKey)) {
     throw new Error(`Unsupported JSON asset key: ${assetKey}`);
   }
-  let activeGame = await getActiveGameRecord();
+  const wantArray = Array.isArray(JSON_ASSET_DEFAULTS[assetKey]);
+  const shapeOk = wantArray
+    ? Array.isArray(value)
+    : Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  if (!shapeOk) {
+    throw new Error(`Refusing to write ${assetKey}: expected ${wantArray ? "an array" : "an object"}.`);
+  }
+  activeGame ??= await getActiveGameRecord();
   if (!activeGame) {
     const scenario = await getSelectedScenarioRecord();
     if (!scenario) throw new Error("No active game — start a game from a scenario first.");
@@ -1327,6 +1388,9 @@ const createScenario = async (body = {}) => {
     record.geojson = { ...(baseRecord.geojson ?? {}) };
   }
 
+  // A scenario fork is a fresh authoring source, not an archived cash run.
+  assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
+
   // Meta cascade + seed inheritance, byte-faithful to server createScenario (:1260).
   const createdAt = nowIso();
   record.meta = {
@@ -1364,7 +1428,7 @@ const createScenario = async (body = {}) => {
 // store alike: hubOrigin only as null, which unlinks (a write that tries to
 // link is refused), hubPublished and hubReviews. These keys are what counts as
 // an edit next to it; the server twin draws the same line.
-const SCENARIO_EDIT_KEYS = [...META_KEYS, "game", "gamePatch", "prompts", "promptsPatch", "storage", "world", "worldPatch"];
+const SCENARIO_EDIT_KEYS = [...META_KEYS, "game", "gamePatch", "prompts", "promptsPatch", "storage", "statsDefinition", "world", "worldPatch"];
 
 // One of these writes to a scenario at a time. The desktop store answers a
 // request before it takes the next; here a write is a read, a change and a put
@@ -1397,22 +1461,43 @@ const sweepKeptMusicIfDropped = async (before, record) => {
   if (musicTracksDropped(before, musicOfRecord(record))) await sweepKeptMusicOfLibrary();
 };
 
-const updateScenario = (id, body = {}) => serializeByKey(`scenario-write:${id}`, () => updateScenarioNow(id, body));
+const updateScenario = (id, body = {}, options) => serializeByKey(`scenario-write:${id}`, () => updateScenarioNow(id, body, options));
 
-const updateScenarioNow = async (id, body = {}) => {
+const updateScenarioNow = async (id, body = {}, { bundleReplacement = false } = {}) => {
   assertEconomicDisplayCurrencyChoice(body.game);
   assertEconomicDisplayCurrencyChoice(body.gamePatch);
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
+  if (Object.hasOwn(body, "reconcileStartingDiplomacy")) {
+    // This runs inside the existing serialized scenario-write queue.
+    const nextWorld = applyReviewedScenarioDiplomacy(id, jsonAsset(record,"world"), jsonAsset(record,"game"), body);
+    record.json = {...record.json, world:nextWorld};
+    writeScenarioMeta(record);
+    await putScenario(record);
+    return getScenarioDetails(id);
+  }
   const musicBefore = musicOfRecord(record);
   // A write that only records hub bookkeeping is not an edit: no updatedAt, and
   // a downloaded copy is not marked as changed.
   const provenance = pickHubProvenance(body);
   const edits = SCENARIO_EDIT_KEYS.some((key) => body[key] !== undefined);
   if (edits || !Object.keys(provenance).length) {
+    if (!bundleReplacement) assertScenarioDiplomaticHistoryPatch(jsonAsset(record,"world"),jsonAsset(record,"game"),body);
     await migrateOwnerSchema(record, "scenario");
+    if(body.statsDefinition!==undefined&&body.statsDefinition!==null)assertCustomStatsAsset(body.statsDefinition);
+    if(body.world||body.worldPatch||body.statsDefinition!==undefined){
+      const nextWorld=body.world??{...jsonAsset(record,"world"),...body.worldPatch};
+      if(nextWorld.startingStatBaselines!==undefined){
+        const savedDefinition=typeof record.stats==="string"?parseJsonValue(record.stats,null):record.stats;
+        assertScenarioBaselineDefinition(nextWorld,body.statsDefinition===undefined?savedDefinition:body.statsDefinition);
+      }
+    }
     writeScenarioMeta(record, pickMetaUpdates(body));
     applyJsonMutations(record, body, /*canonicalizeCountry*/ true, "scenario");
+    if(body.statsDefinition!==undefined){
+      if(body.statsDefinition===null)delete record.stats;
+      else record.stats=JSON.stringify(body.statsDefinition,null,2);
+    }
   }
   if (Object.keys(provenance).length) writeScenarioMeta(record, provenance, { touch: false });
   await putScenario(record);
@@ -1495,6 +1580,7 @@ const createGame = async (body = {}) => {
   const baseRecord = (await getScenario(DEFAULT_SCENARIO_ID)) ?? await defaultScenarioSeedRecord();
   let sourceScenarioSummary = null;
   let sourceGameSummary = null;
+  let sourceTreasuryWorld = null;
 
   if (body.seedGameId && (await getGame(body.seedGameId))) {
     sourceGameSummary = await getGameSummary(body.seedGameId);
@@ -1508,6 +1594,7 @@ const createGame = async (body = {}) => {
     // Server calls getScenarioSummary here, which THROWS on an unknown id → 400.
     sourceScenarioSummary = await getScenarioSummary(nextScenarioId);
     const sourceScenario = await getScenario(nextScenarioId);
+    sourceTreasuryWorld = jsonAsset(sourceScenario, "world");
     seedGameJsonFromScenario(record, sourceScenario, baseRecord);
     copyOptionalJsonAssets(record, sourceScenario);
   }
@@ -1515,6 +1602,17 @@ const createGame = async (body = {}) => {
   // active one (server twin: createGame's gamePatch).
   if (body.gamePatch && typeof body.gamePatch === "object") {
     record.json.game = canonicalizeGameCountry({ ...jsonAsset(record, "game"), ...body.gamePatch }, jsonAsset(record, "world"));
+  }
+
+  // Deliberate seedGameId duplicates retain their save history; new campaigns
+  // from scenarios must never inherit a former run's fiscal journal.
+  if (sourceScenarioSummary) {
+    assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
+    const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
+    record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);
+    record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
+    assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
+      record.json.game?.gameDate, body.treasuryReview);
   }
 
   // Meta cascade + seed inheritance, byte-faithful to server createGame (:1343).
@@ -1553,7 +1651,7 @@ const createGame = async (body = {}) => {
   return getGameDetails(id);
 };
 
-const updateGame = async (id, body = {}) => {
+const updateGame = async (id, body = {}, { controlSession } = {}) => {
   assertEconomicDisplayCurrencyChoice(body.game);
   assertEconomicDisplayCurrencyChoice(body.gamePatch);
   // "Import & play" points a game whose map was missing at the scenario it just
@@ -1567,6 +1665,13 @@ const updateGame = async (id, body = {}) => {
   await mutateGame(id, async (record) => {
     await migrateOwnerSchema(record, "game");
     wasArchived = readGameMeta(id, record.meta ?? {}).archived;
+    if (body.game || body.gamePatch || body.world || body.worldPatch || body.storage) {
+      const current = jsonAsset(record, "game");
+      assertControlSession(controlSession, id, current);
+      if (body.game || body.gamePatch) {
+        assertUnchangedControl(current, body.game ?? { ...current, ...body.gamePatch });
+      }
+    }
     const updates = pickMetaUpdates(body);
     if (typeof body.archived === "boolean") updates.archived = body.archived;
     if (relinkTo) updates.scenarioId = relinkTo;
@@ -1681,6 +1786,19 @@ const trashRowStores = (kind) => [...recordRowStores(kind), ...(kind === "game" 
 // `keep: false`: moved and then deleted for good, in place of a trash entry
 // (a shared game's stand-in); what the trash holds is not touched.
 const moveToTrash = async (kind, id, now = Date.now(), { keep = true } = {}) => {
+  if (!keep) {
+    const stores = [...new Set([trashRecordStore(kind), trashIndexStore(kind), ...trashRowStores(kind)])];
+    await idbTransaction(stores, async (tx) => {
+      const record = await tx.get(trashRecordStore(kind), id);
+      if (record) await takeRecordRows(tx, kind, record);
+      if (kind === "game") await tx.delete(STORES.kv, parkedTurnKey(id));
+      await Promise.all([
+        tx.delete(trashRecordStore(kind), id),
+        tx.delete(trashIndexStore(kind), id),
+      ]);
+    });
+    return;
+  }
   const entry = `${kind}-${id}-${now.toString(36)}`;
   const deletedAt = new Date(now).toISOString();
   await idbMovePair(trashRecordStore(kind), trashIndexStore(kind), id, STORES.trash, STORES.trashMeta, async (record, tx) => {
@@ -1694,10 +1812,6 @@ const moveToTrash = async (kind, id, now = Date.now(), { keep = true } = {}) => 
       { id: entry, kind, itemId: id, name, deletedAt, ...(scenarioId ? { scenarioId } : {}) },
     ];
   }, trashRowStores(kind));
-  if (!keep) {
-    await idbDeletePair(STORES.trash, STORES.trashMeta, entry);
-    return;
-  }
   await purgeTrash(now);
 };
 
@@ -1791,7 +1905,7 @@ const validateImageContentType = (contentType) => {
 // not download, which landing later would overwrite (server twin).
 const BASEMAP_CHOSEN = { missingBasemap: null };
 
-const uploadScenarioAsset = async (id, key, bytes, contentType) => {
+const uploadScenarioAssetUnlocked = async (id, key, bytes, contentType) => {
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
   if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) throw new Error(`Unsupported asset key: ${key}`);
@@ -1802,7 +1916,9 @@ const uploadScenarioAsset = async (id, key, bytes, contentType) => {
   } else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) {
     // Optional JSON assets are scenario-owned author data. Store the uploaded
     // text byte-faithfully, matching desktop; runtime reads parse it lazily.
-    record[key] = new TextDecoder().decode(bytes);
+    const text = new TextDecoder().decode(bytes);
+    if (key === "stats") {const definition=JSON.parse(text);assertCustomStatsAsset(definition);assertScenarioBaselineDefinition(jsonAsset(record,"world"),definition);}
+    record[key] = text;
     writeScenarioMeta(record, {});
   } else if (PMTILES_ASSET_KEYS.includes(key)) {
     record.pmtiles = { ...record.pmtiles, [key]: bytes };
@@ -1814,17 +1930,21 @@ const uploadScenarioAsset = async (id, key, bytes, contentType) => {
   await putScenario(record);
   return getScenarioDetails(id);
 };
+const uploadScenarioAsset = (id, key, bytes, contentType) =>
+  serializeByKey(`scenario-write:${id}`, () => uploadScenarioAssetUnlocked(id, key, bytes, contentType));
 
-const removeScenarioAsset = async (id, key) => {
+const removeScenarioAssetUnlocked = async (id, key) => {
   const record = await getScenario(id);
   if (!record) throw new Error(`Scenario not found: ${id}`);
   if (key === COVER_IMAGE_ASSET_KEY) { record.cover = undefined; writeScenarioMeta(record, { coverImageContentType: null }); }
-  else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) { delete record[key]; writeScenarioMeta(record, {}); }
+  else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) { if(key==="stats")assertScenarioBaselineDefinition(jsonAsset(record,"world"),null);delete record[key]; writeScenarioMeta(record, {}); }
   else if (PMTILES_ASSET_KEYS.includes(key)) { if (record.pmtiles) delete record.pmtiles[key]; writeScenarioMeta(record, {}); }
   else if (SCENARIO_GEOJSON_ASSET_KEYS.includes(key)) { if (record.geojson) delete record.geojson[key]; writeScenarioMeta(record, key === "backgroundData" ? BASEMAP_CHOSEN : {}); }
   await putScenario(record);
   return getScenarioDetails(id);
 };
+const removeScenarioAsset = (id, key) =>
+  serializeByKey(`scenario-write:${id}`, () => removeScenarioAssetUnlocked(id, key));
 
 const coarseRegionsText = (record) => coarseRegions.text(record.id, record.geojson?.regionsGeojson);
 
@@ -1936,8 +2056,8 @@ const exportScenarioBundle = async (id) => {
 const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   const embedded = descriptor?.mode === "embedded";
   if (key === COVER_IMAGE_ASSET_KEY) {
-    if (embedded && descriptor.data) await uploadScenarioAsset(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
-    else await removeScenarioAsset(scenarioId, key);
+    if (embedded && descriptor.data) await uploadScenarioAssetUnlocked(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
+    else await removeScenarioAssetUnlocked(scenarioId, key);
   } else if (OPTIONAL_JSON_ASSET_KEYS.includes(key)) {
     // colors / flags / tags are JSON descriptor assets: `descriptor.data` is the
     // object itself, NOT base64. Store it verbatim on the record. Passing it to
@@ -1952,13 +2072,13 @@ const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   } else if (embedded && typeof descriptor.data === "string") {
     // geojson / pmtiles: base64-encoded binary. The typeof guard keeps any stray
     // non-string payload from reaching atob and crashing the whole import.
-    await uploadScenarioAsset(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
+    await uploadScenarioAssetUnlocked(scenarioId, key, base64ToBytes(descriptor.data), descriptor.contentType);
   } else if (embedded && descriptor.data !== undefined && descriptor.data !== null) {
     // A JSON asset that travelled as JSON — the shape exports write now. Without
     // this branch a current bundle would arrive with no geometry at all.
-    await uploadScenarioAsset(scenarioId, key, new TextEncoder().encode(serializeJsonValue(descriptor.data)), descriptor.contentType || "application/json");
+    await uploadScenarioAssetUnlocked(scenarioId, key, new TextEncoder().encode(serializeJsonValue(descriptor.data)), descriptor.contentType || "application/json");
   } else {
-    await removeScenarioAsset(scenarioId, key);
+    await removeScenarioAssetUnlocked(scenarioId, key);
   }
 };
 
@@ -1969,6 +2089,8 @@ const importScenarioBundle = async (bundle) => {
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
   bundle = layOutScenarioBundle(bundle);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
   // Hub provenance the community tab attaches to a direct import — stamped
   // LAST so the import's own meta writes don't clear it.
   const hubOrigin = normalizeHubOrigin(bundle.hubOrigin);
@@ -1977,25 +2099,38 @@ const importScenarioBundle = async (bundle) => {
   // Its language packs the same way.
   const created = await createScenario({ ...(bundle.scenario ?? {}), music: bundle.scenario?.music ?? null, languages: bundle.scenario?.languages ?? null, setActive: false });
   const newId = created.scenario.id;
-  // Server coerces missing bundle data to empty ({} / []) which then OVERWRITES
-  // the seeded default (updateScenario's `game && typeof===object` guard), so a
-  // partial bundle yields empty assets, not the default-scenario content.
-  const data = bundle.data ?? {};
-  await updateScenario(newId, {
-    game: data.game ?? {}, prompts: data.prompts ?? {}, world: data.world ?? {},
-    storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
-  });
-  for (const [key, descriptor] of Object.entries(bundle.assets ?? {})) {
-    if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) continue;
-    await applyScenarioBundleAsset(newId, key, descriptor);
-  }
-  // A community basemap the game could not download is kept as its reference,
-  // so opening the scenario later can try again (server twin).
-  const missingBasemap = missingBasemapOfBundle(bundle);
-  if (hubOrigin || missingBasemap) {
-    const record = await getScenario(newId);
-    writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
-    await putScenario(record);
+  try {
+    // Server coerces missing bundle data to empty ({} / []) which then OVERWRITES
+    // the seeded default (updateScenario's `game && typeof===object` guard), so a
+    // partial bundle yields empty assets, not the default-scenario content.
+    const data = bundle.data ?? {};
+    await updateScenario(newId, {
+      game: data.game ?? {}, prompts: data.prompts ?? {}, world: data.world ?? {},
+      ...(data.world?.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
+      storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
+    }, { bundleReplacement: true });
+    for (const [key, descriptor] of Object.entries(bundle.assets ?? {})) {
+      if (!UPLOADABLE_SCENARIO_ASSET_KEYS.includes(key)) continue;
+      await applyScenarioBundleAsset(newId, key, descriptor);
+    }
+    // A community basemap the game could not download is kept as its reference,
+    // so opening the scenario later can try again (server twin).
+    const missingBasemap = missingBasemapOfBundle(bundle);
+    if (hubOrigin || missingBasemap) {
+      const record = await getScenario(newId);
+      writeScenarioMeta(record, { ...(hubOrigin ? { hubOrigin } : {}), ...(missingBasemap ? { missingBasemap } : {}) });
+      await putScenario(record);
+    }
+  } catch (error) {
+    try {
+      await moveToTrash("scenario", newId, Date.now(), { keep: false });
+      coarseRegions.forget(newId);
+      const manifest = await getScenarioManifest();
+      const remaining = resolveOrderedIds(manifest.order.filter((e) => e !== newId), await listScenarioIds(), DEFAULT_SCENARIO_ID);
+      const selectedScenarioId = manifest.selectedScenarioId === newId ? (remaining[0] ?? "") : manifest.selectedScenarioId;
+      await saveScenarioManifest({ order: remaining, selectedScenarioId });
+    } catch { /* best-effort rollback */ }
+    throw error;
   }
   await setSelectedScenario(newId);
   return getScenarioDetails(newId);
@@ -2021,6 +2156,8 @@ const updateScenarioFromBundleNow = async (scenarioId, bundle) => {
   // A file that declares its map's projection is laid out here, once
   // (mapProjection.js); any other bundle passes through untouched.
   bundle = layOutScenarioBundle(bundle);
+  if (bundle.assets?.stats?.mode === "embedded") assertCustomStatsAsset(bundle.assets.stats.data);
+  assertScenarioBundleBaselines(bundle);
   const existing = await getScenario(scenarioId);
   if (!existing) throw new Error(`Scenario not found: ${scenarioId}`);
   const scenario = bundle.scenario && typeof bundle.scenario === "object" ? bundle.scenario : {};
@@ -2060,8 +2197,9 @@ const updateScenarioFromBundleNow = async (scenarioId, bundle) => {
 
   await updateScenarioNow(scenarioId, {
     game: data.game ?? {}, prompts: data.prompts ?? {}, world,
+    ...(world.startingStatBaselines!==undefined?{statsDefinition:bundleStatsDefinition(bundle)}:{}),
     storage: { actions: data.actions ?? [], advisor: data.advisor ?? [], chat: data.chat ?? [], events: data.events ?? [] },
-  });
+  }, { bundleReplacement: true });
 
   for (const key of UPLOADABLE_SCENARIO_ASSET_KEYS) {
     if (keepBackground && key === "backgroundData") continue;
@@ -2088,7 +2226,7 @@ const basemapPayloadOf = (payload) => {
 // The community basemap an import or Update could not download, downloaded
 // since (server twin: restoreScenarioBasemap). Not an edit: a downloaded copy
 // stays unedited and keeps following its post.
-const restoreScenarioBasemap = async (scenarioId, payload) => {
+const restoreScenarioBasemap = (scenarioId, payload) => serializeByKey(`scenario-write:${scenarioId}`, async () => {
   const record = await getScenario(scenarioId);
   if (!record) throw new Error(`Scenario not found: ${scenarioId}`);
   const { missingBasemap } = readScenarioMeta(scenarioId, record.meta ?? {});
@@ -2101,7 +2239,7 @@ const restoreScenarioBasemap = async (scenarioId, payload) => {
   writeScenarioMeta(record, { missingBasemap: null }, { touch: false });
   await putScenario(record);
   return getScenarioDetails(scenarioId);
-};
+});
 
 // --- pmtiles override (runtime binary) ------------------------------------
 // The lean catalog row of the scenario the running game renders on: the manifest
@@ -2396,6 +2534,8 @@ export const handleScenarios = async ({ method, segments, body, rawBody, content
     // A read that failed for any other reason than the thing not being there
     // (a record too big to serialise on a phone) is a 500, never a 404: a
     // client takes a 404 asset as "none", and saved the default over it.
+    const explicit = httpStatusOf(error, 0);
+    if (explicit) return errorResponse(error.message, explicit);
     if (method === "GET" && !/not found|unsupported asset key/i.test(String(error?.message ?? ""))) {
       return errorResponse(error.message, 500);
     }
@@ -2588,8 +2728,15 @@ const readGameSnapshots = async (id) => {
   return readRestorePoints(record);
 };
 
-const writeGameSnapshots = async (id, snapshots) => {
-  await mutateGame(id, (record) => setGameSnapshots(record, Array.isArray(snapshots) ? snapshots : []), { reuseRestorePoints: false });
+const writeGameSnapshots = async (id, snapshots, { controlSession } = {}) => {
+  await mutateGame(id, async (record) => {
+    const current = jsonAsset(record, "game");
+    const existing = await readRestorePointIndex(record).catch(() => null);
+    if (controlSession !== undefined || (existing?.entries?.length ?? 0) > 0) {
+      assertControlSession(controlSession, id, current);
+    }
+    return setGameSnapshots(record, Array.isArray(snapshots) ? snapshots : []);
+  }, { reuseRestorePoints: false });
   return { ok: true };
 };
 
@@ -2610,8 +2757,10 @@ const readGameParkedTurn = async (id) => {
   return value && typeof value === "object" && !Array.isArray(value) ? value : null;
 };
 
-const writeGameParkedTurn = async (id, parkedTurn) => {
+const writeGameParkedTurn = (id, parkedTurn, { controlSession } = {}) => serializeWrite(async () => {
   await assertGameExists(id);
+  const record = await getGame(id);
+  assertControlSession(controlSession, id, record ? jsonAsset(record, "game") : {});
   if (!parkedTurn || typeof parkedTurn !== "object" || Array.isArray(parkedTurn)) {
     throw new Error("A kept turn must be an object.");
   }
@@ -2620,13 +2769,15 @@ const writeGameParkedTurn = async (id, parkedTurn) => {
   }
   await kvPut(parkedTurnKey(id), parkedTurn);
   return { ok: true };
-};
+});
 
-const removeGameParkedTurn = async (id) => {
+const removeGameParkedTurn = (id, { controlSession } = {}) => serializeWrite(async () => {
   await assertGameExists(id);
+  const record = await getGame(id);
+  assertControlSession(controlSession, id, record ? jsonAsset(record, "game") : {});
   await idbDelete(STORES.kv, parkedTurnKey(id));
   return { ok: true };
-};
+});
 
 const INSTITUTION_LOGO_DATA_URL = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/]+={0,2})$/i;
 const MAX_INSTITUTION_LOGO_BYTES = 512 * 1024;
@@ -2669,8 +2820,10 @@ export const handleRuntimeInstitutionLogo = async ({ method, segments }) => {
   }
 };
 
-export const handleGames = async ({ method, segments, body, rawBody, contentType, rangeHeader }) => {
+export const handleGames = async ({ method, segments, body, rawBody, contentType, rangeHeader, query }) => {
   const id = segments[0] ? decodeURIComponent(segments[0]) : null;
+  const sessions = query?.getAll("controlSession") ?? [];
+  const controlSession = sessions.length === 1 ? sessions[0] : sessions.length ? sessions : undefined;
   try {
     if (!id) {
       if (method === "POST") return jsonResponse(await createGame(body ?? {}), 201);
@@ -2683,19 +2836,19 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
     const sub = segments[1];
     if (!sub) {
       if (method === "GET") return jsonResponse(await getGameDetails(id));
-      if (method === "PUT") return jsonResponse(await updateGame(id, body ?? {}));
+      if (method === "PUT") return jsonResponse(await updateGame(id, body ?? {}, { controlSession }));
       if (method === "DELETE") return jsonResponse(await deleteGame(id));
       return null;
     }
     if (sub === "export" && method === "GET") return jsonResponse(await exportGameBundle(id));
     if (sub === "snapshots") {
       if (method === "GET") return jsonResponse(await readGameSnapshots(id));
-      if (method === "PUT") return jsonResponse(await writeGameSnapshots(id, body));
+      if (method === "PUT") return jsonResponse(await writeGameSnapshots(id, body, { controlSession }));
     }
     if (sub === "parked-turn") {
       if (method === "GET") return jsonResponse(await readGameParkedTurn(id));
-      if (method === "PUT") return jsonResponse(await writeGameParkedTurn(id, body));
-      if (method === "DELETE") return jsonResponse(await removeGameParkedTurn(id));
+      if (method === "PUT") return jsonResponse(await writeGameParkedTurn(id, body, { controlSession }));
+      if (method === "DELETE") return jsonResponse(await removeGameParkedTurn(id, { controlSession }));
     }
     if (sub === "assets" && segments[2]) {
       const key = decodeURIComponent(segments[2]);
@@ -2710,38 +2863,47 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
     }
     return null;
   } catch (error) {
-    const status = method === "GET" ? 404 : 400;
+    const status = httpStatusOf(error, method === "GET" ? 404 : 400);
     return errorResponse(error.message, status);
   }
 };
 
-export const handleRuntimeTurnCommit = async ({ method, body }) => {
+export const handleRuntimeTurnCommit = async ({ method, body, query, hasBody }) => {
   if (method !== "PUT") return null;
   try {
-    return jsonResponse(await writeRuntimeTurnState(body ?? {}));
+    if (hasBody === false) throw new Error("Refusing to commit turn: the request had no body.");
+    const sessions=query?.getAll("controlSession")??[];
+    return jsonResponse(await writeRuntimeTurnState(body ?? {},sessions.length===1?sessions[0]:sessions.length?sessions:undefined));
   } catch (error) {
-    return errorResponse(error.message, 400);
+    return errorResponse(error.message, httpStatusOf(error, 400));
   }
 };
 
-export const handleRuntimeJson = async ({ method, segments, body, prefer }) => {
+export const handleRuntimeJson = async ({ method, segments, body, prefer, query, hasBody }) => {
   const key = segments[1] ? decodeURIComponent(segments[1]) : null;
   if (!key) return null;
   try {
     if (method === "GET") return jsonResponse(await readRuntimeJsonAsset(key));
     if (method === "PUT") {
+      if (hasBody === false) throw new Error(`Refusing to write ${key}: the request had no body.`);
+      const expected = query?.getAll("expectedGameId") ?? [];
+      const expectedGameId = expected.length === 1 ? expected[0] : expected.length ? expected : undefined;
+      const sessions=query?.getAll("controlSession")??[];
+      const controlSession=sessions.length===1?sessions[0]:sessions.length?sessions:undefined;
+      const actors = query?.getAll("expectedActor") ?? [];
+      const expectedActor = actors.length === 1 ? actors[0] : actors.length ? actors : undefined;
       // Prefer: return=minimal (RFC 7240), as server.js honours it: the rollback
       // archive is written whole every turn and nothing needs it echoed, so do
       // not read it back and serialise it only for the page to discard.
       if (/\breturn=minimal\b/i.test(String(prefer ?? ""))) {
-        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false });
+        await writeRuntimeJsonAsset(key, body ?? {}, { readBack: false, expectedGameId, expectedActor, controlSession });
         return new Response(null, { status: 204, headers: { "Cache-Control": "no-store", "Preference-Applied": "return=minimal" } });
       }
-      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}));
+      return jsonResponse(await writeRuntimeJsonAsset(key, body ?? {}, { expectedGameId, expectedActor, controlSession }));
     }
     return null;
   } catch (error) {
-    return errorResponse(error.message, method === "GET" ? 404 : 400);
+    return errorResponse(error.message, httpStatusOf(error, method === "GET" ? 404 : 400));
   }
 };
 

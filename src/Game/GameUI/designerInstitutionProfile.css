@@ -1,0 +1,41 @@
+/* Institution authoring, using the same theme tokens as Political World. */
+.oh-institution-profile .oh-pwp-hero-main>div:first-child{flex:0 0 auto}
+.oh-institution-name{display:grid;grid-template-columns:2fr 1fr;gap:.8rem}
+.oh-institution-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.oh-institution-members{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));align-content:start;gap:.4rem;max-height:clamp(15rem,45vh,32rem);overflow:auto;padding-right:.15rem}
+.oh-institution-members>div{display:grid;grid-template-columns:2.2rem minmax(0,1fr) auto;align-items:center;gap:.5rem;padding:.55rem;border:1px solid var(--oh-grey-border);border-radius:8px;background:var(--oh-grey-bg)}
+.oh-institution-members strong,.oh-institution-members small{display:block;overflow-wrap:anywhere}
+.oh-institution-members small{font-size:.68rem}
+.oh-institution-members [data-unmatched=true],.oh-institution-warning{border:1px solid #b99248;border-radius:8px;padding:.55rem}
+.oh-institution-logo-focus{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.oh-institution-logo-focus>div:first-child{flex:0 0 auto}
+.oh-institution-logo-focus>div:last-child{flex:1 1 10rem;display:grid;gap:.4rem}
+.oh-institution-emblems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6rem),1fr));gap:.5rem}
+.oh-pwp .oh-institution-emblems button{display:grid;justify-items:center;gap:.4rem;background:var(--oh-grey-bg)}
+.oh-pwp .oh-institution-emblems button[aria-pressed=true]{border:2px solid var(--oh-ui-accent);background:var(--oh-ui-active,var(--oh-grey-raised))}
+.oh-institution-profile summary{cursor:pointer;font-size:.78rem;color:var(--oh-grey-muted)}
+.oh-institution-profile input[type=file][hidden]{display:none}
+@container(max-width:560px){.oh-institution-name{grid-template-columns:1fr}.oh-institution-members{max-height:none;overflow:visible}}
+
+/* Charter law is edited in the same dossier, not a second runtime workspace. */
+.oh-institution-law-card>header>div:first-child{flex:1 1 12rem;display:grid;gap:.3rem}
+.oh-institution-law-card>header>div:last-child{flex:0 0 auto}
+.oh-institution-law-choices{display:flex;flex-wrap:wrap;gap:.35rem}
+.oh-institution-law-choices label,.oh-institution-law-check{display:flex;align-items:center;gap:.5rem;border:1px solid var(--oh-grey-border);padding:.45rem .65rem;border-radius:6px;background:var(--oh-grey-bg)}
+.oh-pwp .oh-institution-law-choices input[type=checkbox],.oh-pwp .oh-institution-law-check input[type=checkbox]{width:1rem;height:1rem;padding:0;flex:0 0 auto;accent-color:var(--oh-ui-accent)}
+.oh-institution-law-details{border:1px solid var(--oh-grey-border);border-radius:8px;padding:.65rem}
+.oh-institution-law-details[open]>summary{margin-bottom:.75rem}
+.oh-institution-law-tokens{display:flex;gap:.4rem;flex-wrap:wrap}
+.oh-institution-law-tokens>div{display:flex;align-items:center;gap:.45rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:6px;padding:.35rem .5rem;overflow-wrap:anywhere}
+.oh-institution-law-weight{display:grid;grid-template-columns:minmax(0,1fr) minmax(4rem,7rem) auto;align-items:center;gap:.5rem}
+.oh-institution-law-meter{height:5px;border-radius:3px;background:var(--oh-grey-border);overflow:hidden}
+.oh-institution-law-meter i{display:block;height:100%;background:var(--oh-ui-accent)}
+.oh-institution-law-add{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.5rem}
+.oh-pwp .oh-institution-law-row{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:.5rem}
+.oh-pwp .oh-institution-law-row[aria-expanded=true]{border-color:var(--oh-ui-accent);background:var(--oh-ui-active,var(--oh-grey-raised))}
+.oh-institution-law-nested{display:grid;gap:.75rem;background:var(--oh-grey-bg);border:1px solid var(--oh-grey-border);border-radius:9px;padding:.75rem}
+.oh-institution-law-nested>.oh-institution-actions{justify-content:space-between}
+.oh-pwp .oh-institution-member-select{background:transparent;border-color:transparent;text-align:left;padding:.3rem;overflow-wrap:anywhere}
+.oh-pwp .oh-institution-member-select[aria-expanded=true]{background:var(--oh-ui-active,var(--oh-grey-raised));border-color:var(--oh-ui-accent)}
+.oh-institution-law-card .oh-pwp-list-entries[data-bounded]>.oh-pwp-list-body{max-height:clamp(12rem,40vh,27rem);overflow-y:auto;scrollbar-width:thin}
+@container(max-width:560px){.oh-institution-law-add{grid-template-columns:1fr}.oh-institution-law-weight{grid-template-columns:minmax(0,1fr) minmax(3rem,5rem) auto}.oh-institution-law-card .oh-pwp-list-entries[data-bounded]>.oh-pwp-list-body{max-height:none;overflow:visible}}

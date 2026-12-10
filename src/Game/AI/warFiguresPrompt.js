@@ -10,7 +10,7 @@
 // bring into a war. What it leaves out is still asked for after the turn
 // (gameplay.js requestConflictSheets), so a war never goes without.
 //
-// The answer is a line a country, "Borduria | people 4200000 | economy 38 |
+// The answer is a line a country, "Borduria | people 4200000 | economy 38000000000 |
 // ...": the format's own labels, exactly, and its figures in plain digits, in
 // any order, any of the figures, a colon or a comma in place of a bar. No
 // synonym, number word or digit grouping is read, in any language: the model
@@ -20,6 +20,7 @@
 // Pure, and loads in plain Node.
 
 import { readStatsBackend } from "../../runtime/statsBackend.js";
+import { initialStatsBackendCalibrationError } from "../../runtime/statsBackendCalibration.js";
 import { describeMilitary, ratedFigures } from "./militaryRating.js";
 
 export const WAR_FIGURES_HEADING = "[Figures the War Needs]";
@@ -38,7 +39,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 // reading below are both made from this, so they cannot drift apart.
 const LABELS = [
   ["people", "population", "4200000"],
-  ["economy", "gdp", "38"],
+  ["economy", "gdp", "38000000000"],
   ["budget", "budgetBalance", "-2.5"],
   ["debt", "publicDebt", "60"],
   ["quality", "quality", "55"],
@@ -57,7 +58,7 @@ const RULE = [
   `The game's own war arithmetic needs figures of every country that fights: armies are raised from its people and paid from its economy, and fight by how it makes war. Write them in ${WAR_FIGURES_FIELD}, a line for each country named under NONE YET below and for each country a line of warUpdates in this answer starts a war with or brings into one, unless the scale below shows it; "" when there is none. A line is the country's exact name, then its figures:`,
   FORMAT,
   "Write the labels exactly as shown, never translated, and the figures in plain digits: a point before decimals, no separators or words (4200000, not 4,200,000 or 4.2 million).",
-  "people: a plain count. economy: its economy in a year, in the unit of the scale below (choose one where none is shown). budget: its treasury's balance for the year, % of its economy (a deficit below 0). debt: what its treasury owes, % of its economy.",
+  "people: a plain count. economy: its full absolute NOMINAL annual GDP in constant 2026 USD, never domestic currency, PPP/international dollars, or billions shorthand (38000000000, not 38 for 38 billion). budget: its treasury's balance for the year, % of its economy (a deficit below 0). debt: what its treasury owes, % of its economy.",
   "quality, technology, land, sea, air, spending: 0 to 100 against every other country, 50 an ordinary army of its era and the world's strongest 85 to 95; quality is how well its soldiers fight, technology what they fight with, spending what its forces have for each soldier; land, sea or air 0 where it cannot fight there at all. manpower: the % of its people it could call up in a war (12 ordinary). cavalry, siege: the shares of its army that are horse (armour today) and siege engines (artillery), 0 to 1.",
   "Go by the era, the world and the country's place in it. These figures are the game's: tell none of them in an event.",
 ].join("\n");
@@ -133,7 +134,7 @@ const readPiece = (piece) => {
 
 // The answer's lines: [{ name, backend?, military? }], each country once (its first line), under the
 // name it was written with. Which names the game takes is the caller's (gameplay.js keepWarFigures).
-export const readWarFigures = (value) => {
+export const readWarFigures = (value, { calibration = null, onReject = null } = {}) => {
   const lines = Array.isArray(value) ? value.flatMap((entry) => String(entry ?? "").split(/\r?\n/)) : String(value ?? "").split(/\r?\n/);
   const read = [];
   const seen = new Set();
@@ -157,7 +158,20 @@ export const readWarFigures = (value) => {
       const pair = readPiece(piece);
       if (pair && figures[pair[0]] === undefined) figures[pair[0]] = pair[1];
     }
-    const backend = readStatsBackend(figures);
+    let backend = readStatsBackend(figures);
+    if (backend && calibration) {
+      const reason = initialStatsBackendCalibrationError(figures, {
+        authoritativePopulation: calibration.authoritativePopulationByName?.[name],
+        comparableBackends: calibration.comparableBackends,
+        allowPopulationOnly: true,
+      });
+      if (reason) {
+        // Keep a separately valid military rating; only the suspicious initial
+        // economy/population figures are withheld from canonical persistence.
+        if (typeof onReject === "function") onReject({ country: name, reason });
+        backend = null;
+      }
+    }
     const military = ratedFigures(figures);
     if (!backend && !military) continue;
     seen.add(fold(name));

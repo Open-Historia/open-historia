@@ -49,6 +49,7 @@ export const restorePoliticalWorldV2CheckpointFile = (file, { scenarioId = "", i
   }
   const checkpoint = normalizePoliticalWorldV2Checkpoint(file.checkpoint);
   if (!checkpoint) throw new Error("The checkpoint in this file was made by a different version of the game and cannot be resumed.");
+  if (checkpoint.actorReviewOnly === true) throw new Error("Actor review cannot be restored as a whole Political World checkpoint.");
 
   const currentScenarioId = clean(scenarioId);
   const currentScenarioDate = clean(inputs?.scenarioDate);

@@ -28,8 +28,8 @@ export const compactWarSettings = (value) => {
   const kept = normalizeWarSettings(value);
   if (!kept) return null;
   const mechanics = Object.fromEntries(Object.entries(kept.mechanics).filter(([, on]) => on === false));
-  const compact = { mechanics, era: kept.era, menPerCounter: kept.menPerCounter, manpowerShare: kept.manpowerShare, technologyWeight: kept.technologyWeight, muster: kept.muster, ...(kept.outcomes ? { outcomes: kept.outcomes } : {}), ...(kept.warfare ? { warfare: kept.warfare } : {}) };
-  const empty = Object.keys(mechanics).length === 0 && ["era", "menPerCounter", "manpowerShare", "technologyWeight", "muster"].every((key) => compact[key] === null) && !compact.outcomes && !compact.warfare;
+  const compact = { mechanics, era: kept.era, menPerCounter: kept.menPerCounter, manpowerShare: kept.manpowerShare, technologyWeight: kept.technologyWeight, muster: kept.muster, ...(kept.readinessMuster === true ? { readinessMuster: true } : {}), ...(kept.outcomes ? { outcomes: kept.outcomes } : {}), ...(kept.warfare ? { warfare: kept.warfare } : {}) };
+  const empty = Object.keys(mechanics).length === 0 && ["era", "menPerCounter", "manpowerShare", "technologyWeight", "muster"].every((key) => compact[key] === null) && !compact.outcomes && !compact.warfare && !compact.readinessMuster;
   return empty ? null : compact;
 };
 

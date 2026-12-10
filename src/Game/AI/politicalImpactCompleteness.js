@@ -1,11 +1,17 @@
-import { getPoliticalProfile, isParliamentarySystem } from "../../runtime/politicalActors.js";
+import { getPoliticalProfile, isParliamentarySystem, normalizeOfficeholder, resolvePoliticalParty, resolvePoliticalPowerBloc } from "../../runtime/politicalActors.js";
+import { nameKey } from "../../../server/nameKey.js";
 import { applyPoliticalActorOperation } from "../../runtime/politicalActorOps.js";
+import { previewPoliticalRenames } from "../../runtime/politicalEventPreview.js";
+import { isUnknownPolity } from "../../runtime/polityFounding.js";
+import { basisMovesTheMap, normalizeTerritoryBasis } from "../../runtime/territoryBasis.js";
 import { scriptedImpactsOf } from "./scriptedEventImpacts.js";
+import { normalizeElectionSchedule } from "../../runtime/electionSchedule.js";
+import { PUBLIC_POLICY_FIELDS } from "./politicalContinuityReview.js";
 
 // Whether a timeline event that changes a polity's government, leader, parties,
 // coalition or system carries the Political World ops that make the change.
 // What an event changes is read from structure only: the answer's
-// politicalClaims ledger, the event's own politicalActorOps, and a scripted
+// politicalClaims ledger, the event's own politicalActorOps, resolved territorial founding, and a scripted
 // beat's authored impacts. The event's words are never read. They were, by
 // English regexes for elections, cabinets, coups and renames, which misfired on
 // ordinary English ("a new rail link inaugurated") and never fired in any other
@@ -91,6 +97,7 @@ const actorHasParliamentaryPartySystem = (actor) => Boolean(
 const operationEstablishesGoverningForce = (entry) => {
   const op = clean(entry?.op).toLowerCase();
   const args = parsedArgs(entry);
+  if (op === "transfer-party-seats") return nonEmptyArray(args?.governmentMembership?.rulingPartyIds)||nonEmptyArray(args?.governmentMembership?.coalitionPartyIds);
   if (op === "form-coalition") {
     return nonEmptyArray(args?.rulingPartyIds || args?.rulingParties)
       || nonEmptyArray(args?.coalitionPartyIds || args?.coalitionParties);
@@ -121,14 +128,8 @@ const politicalActorMaturityGaps = (actor) => {
 
 export const isSparsePoliticalActor = (actor) => politicalActorMaturityGaps(actor).length >= 3;
 
-export const POLITICAL_CLAIM_EFFECTS = Object.freeze([
-  "election",
-  "government",
-  "coalition",
-  "leadership",
-  "system",
-  "parties",
-]);
+import { POLITICAL_CLAIM_EFFECTS, POLITICAL_STRATEGY_CLAIM_FIELDS, canonicalPoliticalClaimEffect } from "./politicalClaimWire.js";
+export { POLITICAL_CLAIM_EFFECTS } from "./politicalClaimWire.js";
 
 const POLITICAL_CLAIM_EFFECT_SET = new Set(POLITICAL_CLAIM_EFFECTS);
 const POLITICAL_CLAIM_ROWS = Symbol("openhistoria.politicalClaimRows");
@@ -157,10 +158,9 @@ const canonicalClaimPolityKey = (event, polityKey) => {
 // event objects BEFORE chronological sorting; the Map therefore remains correct
 // after sorting without persisting claim metadata into timeline events.
 //
-// mode "structured": the answer gave a ledger (an empty one is a ledger saying
-// no event completes a change). mode "unclaimed": it gave none, or one too
-// mangled to read; its events are then held to what their own ops and a
-// scripted beat's impacts say they change, as every event is.
+// A missing optional ledger is legacy/unclaimed; an explicitly empty ledger
+// declares no changes. Malformed supplied metadata is invalid, not absence:
+// discarding it could erase a valid claim on another row.
 const readPoliticalClaimContext = (candidate) => {
   const byEvent = new Map();
   if (!hasOwn(candidate, "politicalClaims")) {
@@ -168,19 +168,15 @@ const readPoliticalClaimContext = (candidate) => {
   }
 
   const events = list(candidate?.events);
-  const raw = String(candidate?.politicalClaims ?? "");
-  if (!raw.trim()) return { mode: "structured", byEvent, error: "", discarded: false };
-
-  // Transient claim metadata must never cost a successful time skip another AI
-  // request. If the provider mangles this compact ledger, discard it: the
-  // answer's canonical operations are still validated on their own below.
+  const raw = candidate.politicalClaims;
   const fail = (message) => ({
-    mode: "unclaimed",
+    mode: "invalid",
     byEvent: new Map(),
-    error: "",
-    discarded: true,
-    discardedReason: `politicalClaims ${message}`,
+    error: "politicalClaims " + message,
+    discarded: false,
   });
+  if (typeof raw !== "string") return fail("must be a string.");
+  if (!raw.trim()) return { mode: "structured", byEvent, error: "", discarded: false };
 
   const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length > Math.max(64, events.length * 4)) return fail("contains too many records.");
@@ -205,7 +201,7 @@ const readPoliticalClaimContext = (candidate) => {
 
     const effects = [...new Set(fields[2]
       .split(",")
-      .map((entry) => clean(entry).toLowerCase())
+      .map((entry) => canonicalPoliticalClaimEffect(clean(entry).toLowerCase()))
       .filter(Boolean))];
     if (!effects.length) return fail(`line ${lineIndex + 1} has no effect.`);
     const unknown = effects.find((effect) => !POLITICAL_CLAIM_EFFECT_SET.has(effect));
@@ -239,8 +235,22 @@ const readPoliticalClaimContext = (candidate) => {
 // Weak: an entry goes with its candidate.
 const PREPARED_CLAIM_CONTEXTS = new WeakMap();
 
-export const preparePoliticalClaimContext = (candidate) => {
-  const context = readPoliticalClaimContext(candidate);
+export const preparePoliticalClaimContext = (candidate, { partial = false } = {}) => {
+  let context = readPoliticalClaimContext(candidate);
+  if(partial && context.error){
+    const lines=typeof candidate?.politicalClaims==="string"?candidate.politicalClaims.split(/\r?\n/).map(clean).filter(Boolean):[];
+    const kept=[],ignored=[];
+    for(const line of lines.slice(0,Math.max(64,list(candidate?.events).length*4))){
+      const result=readPoliticalClaimContext({events:candidate.events,politicalClaims:line});
+      if(result.error)ignored.push(result.error);
+      else kept.push(line);
+    }
+    // Individual probes bind only valid rows; clear their temporary symbols
+    // before installing the final merged map.
+    for(const event of list(candidate?.events))if(event&&typeof event==="object")delete event[POLITICAL_CLAIM_ROWS];
+    candidate.politicalClaims=kept.join("\n");
+    context={...readPoliticalClaimContext(candidate),discarded:true,ignored:ignored.length?ignored:[context.error]};
+  }
   if (candidate && typeof candidate === "object") PREPARED_CLAIM_CONTEXTS.set(candidate, context);
   return context;
 };
@@ -255,7 +265,7 @@ export const clearPoliticalClaimBindings = (candidate) => {
   }
 };
 
-const declaredPoliticalClaimRows = (claimContext, event) => (
+export const declaredPoliticalClaimRows = (claimContext, event) => (
   claimContext?.mode === "structured"
     ? claimContext?.byEvent?.get?.(event)
       || (event && typeof event === "object" ? event[POLITICAL_CLAIM_ROWS] : null)
@@ -272,15 +282,165 @@ const opNamesForPolity = (event, polityKey) => new Set(
 );
 
 const partyLandscapeOpNames = [
-  "create-party", "update-party", "set-party-support", "set-party-influence", "set-party-leader",
+  "create-party", "update-party", "dissolve-party", "transfer-party-seats", "set-party-support", "set-party-influence", "set-party-leader",
   "create-power-bloc", "update-power-bloc", "set-power-bloc-influence",
 ];
+
+// Separate a legislative result from an executive or party succession.
+// A party name, ideology or leader alone is not an electoral result.
+const finitePoliticalNumber = (value) => (
+  (typeof value === "number" || (typeof value === "string" && value.trim()))
+  && Number.isFinite(Number(value)) && Number(value) >= 0
+);
+const seatWrite = (entry) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  const fields = op === "update-party" ? args.patch : op === "create-party" ? args.party : null;
+  return finitePoliticalNumber(fields?.seats) && Number.isInteger(Number(fields.seats));
+};
+const quantifiedElectionWrite = (entry) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  if (seatWrite(entry)) return true;
+  if (["set-party-support", "set-party-influence", "set-power-bloc-influence"].includes(op)) {
+    return finitePoliticalNumber(args.percent) && Number(args.percent) <= 100;
+  }
+  const fields = op === "create-party" ? args.party : op === "update-party" ? args.patch
+    : op === "create-power-bloc" ? args.bloc || args.powerBloc : op === "update-power-bloc" ? args.patch : null;
+  return [fields?.support, fields?.influence].some(value => {
+    const percent = typeof value === "object" ? value?.percent : value;
+    return finitePoliticalNumber(percent) && Number(percent) <= 100;
+  });
+};
+// Shared by the completeness report and generated election admission.
+export const missingLegislativeElectionResult = (actor,entries) => {
+  const requiresSeats = actor?.politicalSystem?.representation === "electoral"
+    && Number(actor?.government?.legislatureSeats) > 0;
+  return !list(entries).some(quantifiedElectionWrite) || (requiresSeats && !list(entries).some(seatWrite));
+};
+const namedOfficeholder = (value) => Boolean(normalizeOfficeholder(value));
+const officeWrite = (entry, office) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  if (op === "replace-leader") return args.office === office && namedOfficeholder(args.leader);
+  return op === "set-government" && hasOwn(args.patch, office)
+    && (args.patch[office] === null || namedOfficeholder(args.patch[office]));
+};
+const partyLeaderWrite = (entry) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  return op === "set-party-leader" && namedOfficeholder(args.leader);
+};
+// Office succession alone does not establish whether the outgoing person died,
+// resigned from all posts, or retained another legitimate role. Require explicit
+// writes only for independently recorded roles of that exact person. Never infer
+// death, affiliation or a successor from event prose or an office's title.
+const samePerson = (left, right) => {
+  const a = normalizeOfficeholder(left), b = normalizeOfficeholder(right);
+  if (!a || !b) return false;
+  if (a.id && b.id) return a.id === b.id;
+  const key = nameKey(typeof a === "string" ? a : a.name);
+  return Boolean(key && key === nameKey(typeof b === "string" ? b : b.name));
+};
+const validLeaderDisposition = (value) => value === null || namedOfficeholder(value);
+const officeDisposition = (entry, office) => {
+  const args = parsedArgs(entry);
+  return clean(entry?.op).toLowerCase() === "replace-leader" ? args.leader : args.patch?.[office];
+};
+const membershipDisposition = (entry) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  if (op === "form-coalition") return true;
+  if (op === "transfer-party-seats") return Array.isArray(args.governmentMembership?.rulingPartyIds)&&Array.isArray(args.governmentMembership?.coalitionPartyIds);
+  return op === "set-government" && Array.isArray(args.patch?.rulingPartyIds)
+    && Array.isArray(args.patch?.coalitionPartyIds);
+};
+const partyDisposition = (entry, actor, id) => {
+  const op = clean(entry?.op).toLowerCase();
+  const args = parsedArgs(entry);
+  if(op==="transfer-party-seats")return list(args.dissolvePartyIds).includes(id);
+  if (!["set-party-leader", "update-party", "dissolve-party"].includes(op)) return false;
+  if (resolvePoliticalParty(actor, args.partyId || args.party)?.id !== id) return false;
+  if (op === "dissolve-party") return true;
+  return op === "set-party-leader" ? namedOfficeholder(args.leader)
+    : hasOwn(args.patch, "leader") && validLeaderDisposition(args.patch.leader);
+};
+const blocDisposition = (entry, actor, id) => {
+  if (clean(entry?.op).toLowerCase() !== "update-power-bloc") return false;
+  const args = parsedArgs(entry);
+  return resolvePoliticalPowerBloc(actor, args.blocId || args.powerBlocId || args.bloc || args.powerBloc)?.id === id
+    && hasOwn(args.patch, "leader") && validLeaderDisposition(args.patch.leader);
+};
+
+export const leadershipContinuityIssue = (event, world) => {
+  if (!world) return null;
+  const repairRows = [], details = [];
+  let before = world;
+  try { before = previewPoliticalRenames(world, event); } catch { return null; } // Identity collisions are refused by native op validation.
+  for (const polityKey of opPolityKeys(event)) {
+    const actor = getPoliticalProfile(before, polityKey);
+    if (!actor) continue;
+    const entries = politicalOpsForPolity(event, polityKey);
+    const offices = ["headOfState", "headOfGovernment"];
+    const officeWrites = new Map(offices.map(office => [office, entries.filter(entry => officeWrite(entry, office)).at(-1)]));
+    const outgoing = offices.flatMap(office => {
+      const prior = actor.government?.[office], write = officeWrites.get(office);
+      return prior && write && !samePerson(prior, officeDisposition(write, office)) ? [prior] : [];
+    });
+    const wasOutgoing = value => outgoing.some(person => samePerson(person, value));
+    const missingOffices = offices.filter(office => wasOutgoing(actor.government?.[office]) && !officeWrites.get(office));
+    const missingParties = list(actor.parties).filter(party => wasOutgoing(party.leader) && !entries.some(entry => partyDisposition(entry, actor, party.id))).map(party => party.id);
+    const missingBlocs = list(actor.powerBlocs).filter(bloc => wasOutgoing(bloc.leader) && !entries.some(entry => blocDisposition(entry, actor, bloc.id))).map(bloc => bloc.id);
+    // A known opposition leader appointed premier does not, by itself, prove
+    // either a coalition change or a new legislature. Make the alignment an
+    // explicit decision; reaffirming existing members is legal where justified.
+    const premierWrite = officeWrites.get("headOfGovernment");
+    const premier = premierWrite && officeDisposition(premierWrite, "headOfGovernment");
+    const governing = new Set([...list(actor.government?.rulingPartyIds), ...list(actor.government?.coalitionPartyIds)]);
+    const ledParties = premier ? list(actor.parties).filter(party => samePerson(premier, party.leader)) : [];
+    const needsAlignment = Boolean(premier && !samePerson(premier, actor.government?.headOfGovernment)
+      && actorHasParliamentaryPartySystem(actor) && governing.size && ledParties.length
+      && ledParties.every(party => party.role === "opposition" && !governing.has(party.id))
+      && !entries.some(membershipDisposition));
+    if (!(missingOffices.length || missingParties.length || missingBlocs.length || needsAlignment)) continue;
+    const effects = [
+      ...(missingOffices.length ? ["linked-office"] : []),
+      ...(missingParties.length ? ["linked-party"] : []),
+      ...(missingBlocs.length ? ["linked-bloc"] : []),
+      ...(needsAlignment ? ["governing-alignment"] : []),
+    ];
+    repairRows.push({polityKey, effects, missingOffices, missingParties, missingBlocs, needsAlignment});
+    details.push(polityKey + ": " + [
+      ...missingOffices.map(office => "explicit disposition of " + office),
+      ...missingParties.map(id => "party " + id + " leader disposition"),
+      ...missingBlocs.map(id => "power bloc " + id + " leader disposition"),
+      ...(needsAlignment ? ["explicit governing-party membership after opposition leader takes premiership"] : []),
+    ].join(", "));
+  }
+  return repairRows.length ? {
+    kind: "leadership-continuity", repairRows, expected: details,
+    message: "Political leadership transition in " + JSON.stringify(clean(event.title) || "untitled") + " is incomplete: "
+      + details.join("; ") + ". Resolve each linked role explicitly (successor, vacancy, or justified retention). For a changed parliamentary alignment use form-coalition or an explicit rulingPartyIds/coalitionPartyIds patch; never infer seats or automatically transfer party leadership.",
+  } : null;
+};
+const governmentStructureWrite = (entry) => clean(entry?.op).toLowerCase() === "set-government"
+  && ["form", "ideology", "status", "rulingPartyIds", "rulingParties", "rulingParty",
+    "coalitionPartyIds", "coalitionParties", "coalition", "coalitionName"].some(key => hasOwn(parsedArgs(entry).patch, key));
+const governmentOutcomeWrite = (entry) => (
+  ["form-coalition", "leave-coalition"].includes(clean(entry?.op).toLowerCase())
+  || (clean(entry?.op).toLowerCase()==="transfer-party-seats"&&membershipDisposition(entry))
+  || governmentStructureWrite(entry) || officeWrite(entry, "headOfState") || officeWrite(entry, "headOfGovernment")
+);
 
 // A government formed with no party in it (a caretaker, technocratic or
 // provisional cabinet) says so in its own op: set-government with
 // rulingPartyIds: [] (politicalActorOps.js notes). It was read from the words of
 // the patch's form ("caretaker", "technocratic", "interim"), in English only.
 const operationEstablishesNonpartyGovernment = (entry) => {
+  if(clean(entry?.op).toLowerCase()==="transfer-party-seats"){
+    const membership=parsedArgs(entry)?.governmentMembership;
+    return Array.isArray(membership?.rulingPartyIds)&&membership.rulingPartyIds.length===0&&Array.isArray(membership.coalitionPartyIds)&&membership.coalitionPartyIds.length===0;
+  }
   if (clean(entry?.op).toLowerCase() !== "set-government") return false;
   const patch = parsedArgs(entry)?.patch;
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return false;
@@ -300,10 +460,17 @@ const operationDerivedClaimRows = (event) => opPolityKeys(event).map((polityKey)
   const ops = opNamesForPolity(event, polityKey);
   const effects = new Set();
   if (ops.has("set-political-system")) effects.add("system");
-  if (ops.has("set-government")) effects.add("government");
-  if (ops.has("form-coalition") || ops.has("leave-coalition")) effects.add("coalition");
+  for (const entry of politicalOpsForPolity(event, polityKey)) {
+    if (clean(entry.op).toLowerCase() !== "set-government") continue;
+    const resolution = parsedArgs(entry).electionResolution;
+    if (resolution?.outcome !== "held") continue;
+    if (resolution.kind === "legislative") effects.add("election");
+    if (resolution.kind === "head-of-state" || resolution.kind === "head-of-government") effects.add(resolution.kind);
+  }
+  if (politicalOpsForPolity(event, polityKey).some(governmentStructureWrite)) effects.add("government");
+  if (ops.has("form-coalition") || ops.has("leave-coalition") || politicalOpsForPolity(event,polityKey).some(entry=>entry.op==="transfer-party-seats"&&membershipDisposition(entry))) effects.add("coalition");
   if (ops.has("replace-leader") || ops.has("set-party-leader")) effects.add("leadership");
-  if (ops.has("create-party") || ops.has("update-party") || ops.has("create-power-bloc") || ops.has("update-power-bloc")) effects.add("parties");
+  if (ops.has("create-party") || ops.has("update-party") || ops.has("dissolve-party") || ops.has("transfer-party-seats") || ops.has("create-power-bloc") || ops.has("update-power-bloc")) effects.add("parties");
   return { polityKey, effects: [...effects] };
 }).filter((row) => row.effects.length);
 
@@ -335,18 +502,57 @@ const authoredPoliticalRows = (impacts) => mergeClaimRows(list(impacts?.polityCh
     ],
   })));
 
+// A polity can be registered by a mere claim or contest. That does not
+// establish a government. Legal territory received by a genuinely new polity,
+// or actual control explicitly based on independence, does establish a
+// governing authority. The native territory resolver has already removed
+// refused transfers and supplied canonical receiver names in the live path.
+// Do not infer a government, leader, party system or strategy from prose.
+const hasGoverningAuthority = (actor) => {
+  const government = actor?.government;
+  return Boolean(clean(government?.form) || government?.headOfState
+    || government?.headOfGovernment || governmentHasGoverningForce(actor));
+};
+
+export const territorialFoundingClaimRows = (event, world) => {
+  if (!world) return [];
+  const created = new Set(polityChanges(event)
+    .filter(change => clean(change.operation).toLowerCase() === "create" && isUnknownPolity(world, clean(change.code)))
+    .map(change => clean(change.code).toLowerCase()));
+  const recipients = [
+    ...list(event?.impacts?.regionTransfers).filter(transfer => basisMovesTheMap(transfer?.basis)),
+    ...list(event?.impacts?.regionControlOps).filter(control =>
+      control?.op === "control" && normalizeTerritoryBasis(control?.basis) === "independence"),
+  ];
+  const keys = new Map();
+  for (const entry of recipients) {
+    const polityKey = clean(entry?.toCode);
+    const key = polityKey.toLowerCase();
+    if (!polityKey || !clean(entry?.regionId) || key === clean(entry?.fromCode).toLowerCase()) continue;
+    if (!created.has(key) && normalizeTerritoryBasis(entry?.basis) !== "independence") continue;
+    if (hasGoverningAuthority(getPoliticalProfile(world, polityKey))) continue;
+    keys.set(key, polityKey);
+  }
+  return [...keys.values()].map(polityKey => ({ polityKey, effects: ["government"] }));
+};
+
 // The rows that actually drive completeness for one event: the answer's claims
 // for it (when it gave a ledger), the families its own ops belong to, and the
 // changes a scripted beat's authored impacts make through it. Exported for the
 // bounded Political World repair pass, so it uses the validator's exact scope
 // instead of reparsing error prose or inventing a second effect classifier.
-export const politicalCompletenessRowsForEvent = (claimContext, event) => mergeClaimRows(
+// Only the transient native binding establishes scripted repair authority.
+export const scriptedPoliticalClaimRowsForEvent = event => list(event?.[SCRIPTED_CLAIM_ROWS]);
+export const politicalCompletenessRowsForEvent = (claimContext, event, world = null) => mergeClaimRows(
   declaredPoliticalClaimRows(claimContext, event),
+  territorialFoundingClaimRows(event, world),
   operationDerivedClaimRows(event),
   event && typeof event === "object" ? event[SCRIPTED_CLAIM_ROWS] : null,
 );
 
 const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claimRows = [] } = {}) => {
+  const continuity = leadershipContinuityIssue(event, world);
+  if (continuity) return continuity;
   for (const claim of list(claimRows)) {
     const polityKey = clean(claim?.polityKey);
     const effects = new Set(list(claim?.effects).map((effect) => clean(effect).toLowerCase()).filter(Boolean));
@@ -355,20 +561,66 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
     const polityEntries = politicalOpsForPolity(event, polityKey);
     const polityOps = opNamesForPolity(event, polityKey);
 
+    // A held executive election cannot be satisfied by an explicit vacancy.
+    for (const entry of polityEntries) {
+      const resolution = parsedArgs(entry).electionResolution;
+      if (clean(entry.op).toLowerCase() !== "set-government" || resolution?.outcome !== "held") continue;
+      const office = resolution.kind === "head-of-state" ? "headOfState" : resolution.kind === "head-of-government" ? "headOfGovernment" : "";
+      const lastOfficeWrite = office && polityEntries.filter(item => officeWrite(item, office)).at(-1);
+      if (office && (!lastOfficeWrite || (clean(lastOfficeWrite.op).toLowerCase() === "set-government" && parsedArgs(lastOfficeWrite).patch?.[office] === null))) {
+        return {kind:"leadership-result", expected:[office], message:`Held election for ${polityKey} requires a named ${office} result, not a vacancy.`};
+      }
+    }
+
+    // A scheduled vote is not a held vote. It has its own claim and
+    // must write the typed schedule without manufacturing seats or winners.
+    if (effects.has("election-schedule") && !polityEntries.some(entry => {
+      const args = parsedArgs(entry);
+      const schedule = normalizeElectionSchedule(args.patch?.nextElection);
+      return entry.op === "set-government" && schedule && typeof schedule === "object" && args.electionResolution?.outcome !== "held";
+    })) return {
+      kind:"election-schedule", expected:["typed nextElection"],
+      message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes its election schedule but has no matching typed nextElection write.",
+    };
+    if (effects.has("party-policy") && !polityEntries.some(entry => {
+      const args=parsedArgs(entry);
+      if(["update-party","update-power-bloc"].includes(entry.op))
+        return PUBLIC_POLICY_FIELDS.some(field=>Array.isArray(args.patch?.[field]));
+      // A new entity's established public platform is already a canonical
+      // policy write. Do not ask for a redundant update of its new identity.
+      const created=entry.op==="create-party"?[args.party]:
+        entry.op==="create-power-bloc"?[args.bloc||args.powerBloc]:
+        entry.op==="transfer-party-seats"?list(args.newParties):[];
+      return created.some(entity=>PUBLIC_POLICY_FIELDS.some(field=>
+        list(entity?.[field]).some(value=>typeof value==="string"&&clean(value))));
+    })) return {
+      kind:"party-policy", expected:["party or bloc policy update"],
+      message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes a party or power bloc policy but has no matching structured policy write.",
+    };
+
+    if (effects.has("strategy") && !polityEntries.some(entry =>
+      clean(entry.op).toLowerCase() === "set-strategy" &&
+      POLITICAL_STRATEGY_CLAIM_FIELDS.some(field => Array.isArray(parsedArgs(entry).patch?.[field]))
+    )) return {
+      kind:"strategy", expected:["set-strategy with goals, fears or ambitions"],
+      message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " changes its durable national strategy but has no matching set-strategy priority write.",
+    };
+
     if (effects.has("election")) {
-      const hasLandscape = anyOp(polityOps, partyLandscapeOpNames);
-      const hasGovernmentOutcome = anyOp(polityOps, [
-        "set-government", "form-coalition", "leave-coalition", "replace-leader", "set-party-leader",
-      ]);
-      if (!hasLandscape || !hasGovernmentOutcome) {
+      const actor = world ? getPoliticalProfile(world, polityKey) : null;
+      const requiresSeats = actor?.politicalSystem?.representation === "electoral"
+        && Number(actor?.government?.legislatureSeats) > 0;
+      const hasGovernmentOutcome = polityEntries.some(governmentOutcomeWrite);
+      if (missingLegislativeElectionResult(actor,polityEntries)) {
         return {
           kind: "election-result",
-          expected: ["party/power landscape", "government/coalition/leadership outcome"],
-          message: `Political claim for event "${clean(event.title) || "untitled"}" says ${polityKey} completed a national election result, but politicalActorOps for that polity do not canonically establish both the resulting political landscape and who governs. Add party/power support or influence operations AND the matching government/coalition/leadership operations, or remove the election claim if final national results are not established.`,
+          expected: [requiresSeats ? "party seat result" : "quantified political landscape"],
+          message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " establishes a legislative election result but lacks the canonical political landscape"
+            + (requiresSeats ? " (including the legislature's seat result)." : " (recorded electoral support, seats or applicable influence).")
+            + " Record the result; do not invent a government change if none has occurred.",
         };
       }
 
-      const actor = world ? getPoliticalProfile(world, polityKey) : null;
       if (world && isSparsePoliticalActor(actor)) {
         const existingGaps = politicalActorMaturityGaps(actor);
         const missing = [];
@@ -415,7 +667,7 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
 
     if (effects.has("government")) {
       const expected = ["set-government", "form-coalition", "leave-coalition", "replace-leader"];
-      if (!anyOp(polityOps, expected)) {
+      if (!polityEntries.some(governmentOutcomeWrite)) {
         return {
           kind: "government",
           expected,
@@ -445,7 +697,7 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
     if (effects.has("coalition")) {
       const hasCoalitionWrite = polityEntries.some((entry) => {
         const op = clean(entry?.op).toLowerCase();
-        return op === "form-coalition" || op === "leave-coalition" || operationEstablishesGoverningForce(entry);
+        return op === "form-coalition" || op === "leave-coalition" || op==="transfer-party-seats"&&membershipDisposition(entry) || operationEstablishesGoverningForce(entry);
       });
       if (!hasCoalitionWrite) {
         return {
@@ -456,11 +708,18 @@ const structuredPoliticalImpactCompletenessIssue = (event, { world = null, claim
       }
     }
 
-    if (effects.has("leadership") && !anyOp(polityOps, ["replace-leader", "set-government", "set-party-leader"])) {
+    const stateOffice = polityEntries.some(entry => officeWrite(entry, "headOfState"));
+    const governmentOffice = polityEntries.some(entry => officeWrite(entry, "headOfGovernment"));
+    const partyOffice = polityEntries.some(partyLeaderWrite);
+    const missingOffice = (effects.has("head-of-state") && !stateOffice && "headOfState")
+      || (effects.has("head-of-government") && !governmentOffice && "headOfGovernment")
+      || (effects.has("party-leadership") && !partyOffice && "party leader");
+    if (missingOffice || (effects.has("leadership") && !stateOffice && !governmentOffice && !partyOffice)) {
       return {
         kind: "leadership",
-        expected: ["replace-leader", "set-government", "set-party-leader"],
-        message: `Political claim for event "${clean(event.title) || "untitled"}" says ${polityKey}'s head of state/government or party leadership changed, but that polity carries no matching replace-leader, set-government or set-party-leader politicalActorOps.`,
+        expected: missingOffice ? [missingOffice] : ["replace-leader", "set-government", "set-party-leader"],
+        message: "Political claim for event " + JSON.stringify(clean(event.title) || "untitled") + " says " + polityKey + " has no matching replace-leader, explicit office patch or party-leader write"
+          + (missingOffice ? " for " + missingOffice + "." : "."),
       };
     }
 
@@ -564,7 +823,7 @@ export const buildScriptedPoliticalImpactInstruction = (requirements, { world = 
     + "Do not hardcode the real-history successor or settlement when campaign canon has diverged, and do not rewrite the beat to avoid its authored structural change.\n"
     + rows.map(({ beat, rows: claims }) => `- ${clean(beat?.date) || "(due date)"} — ${clean(beat?.title) || clean(beat?.text) || "scripted event"}: ${claims.map((row) => describeAuthoredChange(beat, row)).join("; ")}.`).join("\n")
     + `\n${scriptedPoliticalActorContext(rows, world)}`
-    + "\nUse the normal politicalActorOps contract and exact native argsJson shapes. If the current canon supports a successor or settlement, encode it rather than merely narrating it. If canon genuinely leaves the consequence unresolved, represent only what is established; never invent a silent state change. A completed structural claim without valid matching operations must remain invalid for the normal corrective path.";
+    + "\nUse the normal politicalActorOps contract and exact native argsJson shapes. If the current canon supports a successor or settlement, encode it rather than merely narrating it. If canon genuinely leaves the consequence unresolved, represent only what is established; never invent a silent state change. The engine applies valid operations independently and reports any missing canonical changes.";
 };
 
 // Binds to each event that tells a fired beat (scriptedEventImpacts.js
@@ -601,8 +860,9 @@ const worldAfterPoliticalOps = (world, event) => {
   if (!world) return null;
   // Nothing to apply: a scratch world is never written in place, so it is its
   // own successor and the whole-world copy is saved for the events that need it.
-  if (!politicalOps(event).length) return world;
-  const next = cloneWorld(world);
+  if (!politicalOps(event).length && !polityChanges(event).some(change => clean(change?.name))) return world;
+  let next = cloneWorld(world);
+  try { next = previewPoliticalRenames(next, event); } catch { return world; }
   for (const entry of politicalOps(event)) {
     const outcome = applyPoliticalActorOperation(next, {
       ...parsedArgs(entry),
@@ -639,15 +899,23 @@ const politicalImpactCompletenessFailures = (candidate, { world = null, claimCon
   const events = list(candidate?.events);
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
-    const claimRows = politicalCompletenessRowsForEvent(claims, event);
-    const issue = politicalImpactCompletenessIssue(event, { world: validationWorld, claimRows });
+    const claimRows = politicalCompletenessRowsForEvent(claims, event, validationWorld);
+    const founding = territorialFoundingClaimRows(event, validationWorld);
+    const after = worldAfterPoliticalOps(validationWorld, event);
+    const missingAuthorities = founding.filter(row => !hasGoverningAuthority(getPoliticalProfile(after, row.polityKey)));
+    const issue = missingAuthorities.length ? {
+      kind: "founding-government",
+      foundingPolities: missingAuthorities.map(row => row.polityKey),
+      expected: ["meaningful governing authority"],
+      message: `Territorial founding event "${clean(event.title) || "untitled"}" establishes ${missingAuthorities.map(row => row.polityKey).join(", ")} as a governing polity, but its Political Actor operations do not establish a governing authority. Record the established authority through set-government (a provisional council or other non-party government is valid), or canonical governing membership/officeholders where actually supported. Do not invent parties or officeholders merely to fill fields.`,
+    } : politicalImpactCompletenessIssue(event, { world: validationWorld, claimRows });
     if (issue) {
       failures.push({ event, eventIndex, claimRows, issue });
       if (firstOnly) break;
     }
     // An offending event is kept as written on salvage, so the operations it
     // does carry still reach the world the later events are checked against.
-    validationWorld = worldAfterPoliticalOps(validationWorld, event);
+    validationWorld = after;
   }
   return failures;
 };

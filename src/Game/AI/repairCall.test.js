@@ -9,6 +9,7 @@
 // a whole idle window past it — and for ever if the model kept trickling
 // tokens, because every token re-arms the idle window.
 
+import { resolveDeadline } from "./idleDeadline.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -196,8 +197,8 @@ test("the provider is told the earlier deadline, so a busy-retry cannot sleep pa
   runBoundedRepairCall(endlessCall(0, limited), { ...limits, signal: player.signal, hardLimitMs: 60000 }).catch(() => {});
   runBoundedRepairCall(endlessCall(0, open), { ...limits, signal: player.signal }).catch(() => {});
 
-  assert.equal(limited.deadline, Date.now() + 60000, "the time budget ends first");
-  assert.equal(open.deadline, Date.now() + FIRST_BYTE_MS, "no budget: the first-byte window");
+  assert.equal(resolveDeadline(limited.deadline), Date.now() + 60000, "the time budget ends first");
+  assert.equal(resolveDeadline(open.deadline), Date.now() + FIRST_BYTE_MS, "no budget: the first-byte window");
 
   player.abort(new DOMException("done", "AbortError"));
   await flush();

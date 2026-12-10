@@ -13,6 +13,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setRuntimeAssetEndpoints } from "../../runtime/assets.js";
+import { refreshLibraryCatalog } from "../../runtime/library.js";
+import { applyUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 import {
   ORDER_NOT_SAVED,
   deployUnit,
@@ -20,6 +22,7 @@ import {
   getUnitById,
   requestUnitOrders,
   revertUnitOrder,
+  withdrawUnitOrder,
   startUnitsSync,
   getPlayerCode,
   UNIT_TYPE_NOT_ALLOWED,
@@ -34,6 +37,15 @@ import {
 const store = new Map();
 const failing = new Set();
 globalThis.fetch = async (url, init = {}) => {
+  if (String(url).endsWith("/api/library")) return new Response(JSON.stringify({activeGameId:"unit-fixture",games:[{id:"unit-fixture",name:"Unit test"}],token:"units-controller"}),{status:200});
+  if (String(url).endsWith("/api/runtime/turn-commit")) {
+    if(failing.has("world")||failing.has("actions"))return new Response("disk full",{status:500});
+    try {
+      const assets=applyUnitOrderCommit(JSON.parse(init.body),"unit-fixture",JSON.parse(store.get("game")),JSON.parse(store.get("actions")),JSON.parse(store.get("world")));
+      for (const [key,value] of Object.entries(assets)) {store.set(key,JSON.stringify(value));}
+      return new Response(JSON.stringify({transactionId:"unit-fixture-commit",assets}),{status:200});
+    } catch(error) {return new Response(error.message,{status:400});}
+  }
   const match = /\/api\/runtime\/json\/(\w+)/.exec(String(url));
   if (!match) return new Response("not found", { status: 404 });
   const key = match[1];
@@ -62,6 +74,7 @@ const reset = async () => {
   store.set("world", JSON.stringify({ units: [fleet], allowedUnitTypes: ["infantry", "armor", "naval", "artillery", "garrison"] }));
   store.set("actions", JSON.stringify([]));
   if (!started) {
+    await refreshLibraryCatalog({force:true});
     started = true;
     setRuntimeAssetEndpoints({ token: "units-controller" });
     stopSync = startUnitsSync();
@@ -71,7 +84,7 @@ const reset = async () => {
   }
   // The controller's list follows each save; one round trip puts the fleet back.
   if (!getUnitById("fleet-1")) await revertUnitOrder({ unitId: "fleet-1", restore: fleet });
-  store.set("world", JSON.stringify({ units: [fleet] }));
+  store.set("world", JSON.stringify({ units: [fleet], allowedUnitTypes: ["infantry", "armor", "naval", "artillery", "garrison"] }));
 };
 
 const deployment = { type: "infantry", strength: 80, name: "1st Division", composition: "", lng: 1, lat: 50 };
@@ -90,7 +103,7 @@ test("a deploy whose unit cannot be saved leaves no request behind", async () =>
   await reset();
   failing.add("world");
   assert.deepEqual(await deployUnit(deployment), { ok: false, error: ORDER_NOT_SAVED });
-  assert.deepEqual(savedActions(), [], "the request was taken back");
+  assert.deepEqual(savedActions(), [], "neither half was committed");
   assert.equal(savedUnits().some((entry) => entry.name === "1st Division"), false);
 });
 
@@ -110,7 +123,8 @@ test("disbanding a unit tells the next jump, and deleting that order brings the 
   assert.equal(order.status, "planned");
   assert.equal(order.unitRevert.restore.name, "Home Fleet", "the order carries the unit as it was");
 
-  assert.equal(await revertUnitOrder(order.unitRevert), true);
+  assert.ok(await withdrawUnitOrder(order.id));
+  assert.deepEqual(savedActions(),[],"withdrawal and map restoration are atomic");
   const back = savedUnits().find((entry) => entry.id === "fleet-1");
   assert.equal(back?.name, "Home Fleet");
   assert.equal(back?.strength, 90);
@@ -218,4 +232,18 @@ test("a placement left armed ends with the map", () => {
   setInteractionMode({ kind: "deploy", params: deployment });
   stopSync();
   assert.equal(getInteractionMode().kind, "idle");
+});
+
+test("a failed withdrawal retains both the unit removal and its pending action",async()=>{
+  await reset();
+  assert.equal((await disbandUnit("fleet-1")).ok,true);
+  const before=structuredClone(savedActions());
+  failing.add("world");
+  assert.equal(await withdrawUnitOrder(before[0].id),null);
+  assert.deepEqual(savedActions(),before);
+  assert.equal(savedUnits().some(unit=>unit.id==="fleet-1"),false);
+  failing.clear();
+  assert.ok(await withdrawUnitOrder(before[0].id));
+  assert.deepEqual(savedActions(),[]);
+  assert.equal(savedUnits().some(unit=>unit.id==="fleet-1"),true);
 });

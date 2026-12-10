@@ -253,7 +253,7 @@ test("a Gemini skip is asked for as JSON text with this block, and no schema is 
   // callGemini hands every task to it.
   const main = readFileSync(new URL("./main.jsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const callGemini = main.slice(main.indexOf("async function callGemini("), main.indexOf("async function callAnthropic("));
-  assert.match(callGemini, /return askGeminiAnswer\(\{/);
+  assert.match(callGemini, /return await askGeminiAnswer\(\{/);
   assert.equal(/responseMimeType/.test(callGemini), false);
 });
 

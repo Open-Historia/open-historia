@@ -3,6 +3,13 @@ import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnaps
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
 import { withMapClaims } from "./mapClaims.js";
+import { assertActorStamp, assertActorIdentity, actorTransitionSidecars } from "../../server/runtimeActorTransition.js";
+import { actorRecords, replaceActorRecords } from "./playerControlTransition.js";
+import { unitOrderFields } from "../../server/runtimeUnitOrder.js";
+import { hasActorControl } from "./playerControlActions.js";
+import { controlSessionUrl } from "./playerControlSession.js";
+import { transitionBaseHashes } from "../../server/runtimeActorTransition.js";
+import { advisorOfSeat, SEAT_ADVISORS_ROLE } from "./seatAdvisors.js";
 import { populationFigureOf } from "./populationFigure.js";
 import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
 import { normalizeBlockades } from "./naval/blockade.js";
@@ -17,7 +24,7 @@ import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
 import { AIR_ROLES as UNIT_AIR_ROLES, OPERATION_APPROACHES } from "./fronts/constants.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, normalizeZoneWeather } from "./warGeography.js";
-import { normalizeMilitaryShift, normalizeMilitaryStats, shiftedMilitary } from "./militaryStats.js";
+import { normalizeMilitaryShift, normalizeMilitaryStats, readinessEventShiftIssue, shiftedMilitary } from "./militaryStats.js";
 import { MAX_GROUPS, applyGroupOps, canRenameGroup, findGroupKey, normalizeGroupAreas, normalizeGroupOp, normalizeGroups } from "./groups.js";
 import { GROUP_DEAL_TYPES, groupPartyKey } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
@@ -28,23 +35,32 @@ import { displayNameMigrations, renamePolityInColors, renamePolityInWorld, sameP
 import { nameId } from "../../server/nameId.js";
 import { nameKey } from "../../server/nameKey.js";
 import { renameInBattlefields, renameInTransports } from "../../server/battlefieldNames.js";
-import { canPlayerDirect } from "./projects.js";
+import { canPlayerDirect, spyOperationProjectId } from "./projects.js";
 import {
   ADJUSTMENTS_KEPT,
+  DAYS_PER_MONTH,
   ENGINE_STATUSES,
   FUNDING_FROM_PRIORITY,
   OPEN_ENGINE_STATUSES,
   OVERRUN_TOTAL_MOST,
   RELATION_BOUNDS,
   STALL_REASONS,
-  boundPlanForOwner,
+  acceptProjectPlanInWorld,
+  assertProjectOpsEffectCapacity,
+  assertReviewedProjectPrice,
   boundStatChange,
+  boundProjectYield,
+  normalizeProjectYieldSettlement,
   isBelief,
   legacyPlanFor,
   mergeTickedBoard,
   normalizeAdjustment,
   normalizeProjectPlan,
+  projectCustomContractOf,
+  quantizeProjectCustomAmount,
   projectFundingMode,
+  projectStatSheetOf,
+  READINESS_PROJECT_STAT,
   resolveFunding,
   roundProgress,
   sheetOf,
@@ -52,6 +68,7 @@ import {
   statValueOf,
   tickProjects,
 } from "./projectEngine.js";
+import { actualProjectStatBenefitChange, normalizeProjectBenefitReceipts, projectBenefitReceiptPatch } from "./projectBenefitReceipts.js";
 import { dedupeEventLog, eventCanonicalKey } from "./eventDedup.js";
 import { normalizeEventTags } from "./eventTags.js";
 import { normalizeEventPlaces } from "./eventPlaces.js";
@@ -60,7 +77,7 @@ import { normalizeEventConcerns } from "./eventConcerns.js";
 import { normalizeEventPresentation } from "./eventQuote.js";
 import { normalizeEventAgency } from "./eventAgency.js";
 import { storylineKindOf } from "./storylineKinds.js";
-import { buildOwnerAliasMap, createOwnerResolver, isRealCountryName, toCountryName } from "./ownerNames.js";
+import { isDissolvedPolity, buildOwnerAliasMap, createOwnerResolver, isRealCountryName, toCountryName } from "./ownerNames.js";
 import { foundPolityIfUnknown } from "./polityFounding.js";
 import { normalizeTerritoryBasis, screenTerritoryBasis } from "./territoryBasis.js";
 import { normalizeApplicationReceipt } from "./applicationReceipt.js";
@@ -72,12 +89,25 @@ import { normalizePlayerGoals } from "./playerGoal.js";
 import { normalizeInteractiveOffer } from "./interactiveOffer.js";
 import { normalizeInteractiveTranscript, assertInteractiveTranscriptsRetained } from "./interactiveTranscript.js";
 import { normalizePublicStatement, assertPublicStatementsRetained, normalizeCancelledPublicDrafts } from "./publicCommunications.js";
-import { normalizeSpyOp, spyTasking } from "./spycraft.js";
+import { normalizeSpies, normalizeSpyOp, normalizeIntelligenceRating } from "./spycraft.js";
 import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
+import { appendStatAssessmentReceipt, datedStatEffectContext } from "./statAssessmentReceipts.js";
+import { duplicateEventIds } from "./eventIdentity.js";
 import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRatios, settleFinanceClockWorld } from "./projectFinanceWorld.js";
+import { normalizeNationalTreasury } from "./nationalTreasury.js";
+import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
+import { settleNationalTreasuryPeriod } from "./nationalTreasurySettlement.js";
+import { assertNativeReparationWorld, prepareNativeReparationClaims, settleNativeReparationWorld } from "./nativeReparationTurn.js";
+import { prepareAcceptedFiscalRates } from "./nationalTreasuryTurn.js";
+import { prepareNativeAgreementFunding,applyNativeAgreementDebt } from "./nativeAgreementTurn.js";
+import { normalizeFiscalIntent, normalizeFiscalOutcome, normalizeManualFiscalApproval } from "./fiscalAction.js";
+import { normalizeOrdinaryFiscalEffect,normalizeFiscalClaim,fiscalClaimMatchesEffect } from "./ordinaryFiscalEffect.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
+import { planAutomaticHeldTerritoryRecovery, planAutomaticTerritorialTransfers } from "./nativeStatsAutomaticTerritory.js";
+import { assertUnallocatedTerritoryDisjoint, nativeUnallocatedWriteOptions, normalizeNativeStatsAllocationHistory, normalizeNativeUnallocatedTerritory } from "./nativeStatsUnallocatedTerritory.js";
+import { normalizeFrozenCustomGrowthRules } from "./customStatGrowth.js";
 import {
   canonicalInstitutionIdentity,
   institutionChannelParticipants,
@@ -95,6 +125,9 @@ import {
 } from "./politicalActors.js";
 import { normalizeSocialFeed } from "./socialFeed.js";
 import { applyPoliticalActorOperation } from "./politicalActorOps.js";
+import { validateExplicitLegislativeEvent } from "./politicalLegislature.js";
+import { publicDatedEvent, readEventPressureRows } from "./politicalEventPressure.js";
+import { matchesScriptedPoliticalOperation, scriptedPoliticalRequirements, verifyScriptedPoliticalRecord, verifyScriptedPoliticalState, verifyScriptedPoliticalPrecondition } from "./scriptedPoliticalOutcomes.js";
 import { normalizePoliticalSimulationClock } from "./politicalClock.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity } from "./polityIdentity.js";
 import {
@@ -624,6 +657,8 @@ export const normalizeActionEntry = (entry, index = 0) => {
     text: text || rawInput || title,
     title: title || rawInput || text,
     ...(unitRevert ? { unitRevert } : {}),
+    ...(entry.fiscalIntent === undefined ? {} : {fiscalIntent:normalizeFiscalIntent(entry.fiscalIntent)}),
+    ...(entry.fiscalApproval === undefined ? {} : {fiscalApproval:normalizeManualFiscalApproval(entry.fiscalApproval)}),
     // The round a skip carried the order out in (AI/playerFocus.js settleOrders).
     ...(Number.isInteger(entry.resolvedRound) ? { resolvedRound: entry.resolvedRound } : {}),
     // Carried over unanswered from the last time skip (AI/playerFocus.js
@@ -1872,6 +1907,12 @@ const touchMarker = (marker, context = {}) => {
 // the object; it only records that the event touched the existing feature.
 // Removal matches id first, then exact name or alias — the AI usually knows the
 // name, rarely the id.
+// Historical/closed facilities may retain their former owner's identity.
+// Operational and proposed facilities require a surviving owner.
+const markerOperational = (marker) => !["inactive", "abandoned", "destroyed"].includes(marker.status);
+const markerOwnerRefused = (marker, context) =>
+  markerOperational(marker) && Boolean(context.isDissolvedOwner?.(marker.ownerCode));
+
 export const applyMarkerOps = (markers, ops, context = {}) => {
   let next = normalizeMarkers(markers);
   for (const rawOp of normalizeArray(ops)) {
@@ -1879,6 +1920,7 @@ export const applyMarkerOps = (markers, ops, context = {}) => {
     if (!op) continue;
 
     if (op.op === "build") {
+      if (markerOwnerRefused(op.marker, context)) continue;
       const existingIndex = next.findIndex((marker) => markerNameMatches(marker, op.marker.name));
       if (existingIndex >= 0) {
         next = next.map((marker, index) => index === existingIndex ? touchMarker(marker, context) : marker);
@@ -1891,7 +1933,9 @@ export const applyMarkerOps = (markers, ops, context = {}) => {
     if (op.op === "update") {
       next = next.map((marker) => {
         if (!markerMatchesOp(marker, op)) return marker;
-        return touchMarker({ ...marker, ...op.changes }, context);
+        const changed = { ...marker, ...op.changes };
+        if (markerOwnerRefused(changed, context)) return marker;
+        return touchMarker(changed, context);
       });
       continue;
     }
@@ -2055,7 +2099,7 @@ const legacyProjectSeed = (entry, ownerScope = "") => JSON.stringify([
 const legacyProjectId = (entry, index = 0, ownerScope = "") =>
   `legacy-project-${nameId(`legacy-project|${legacyProjectSeed(entry, ownerScope)}|${index}`, () => "")}`;
 
-export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}) => {
+export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "", proposalPlan = false } = {}) => {
   if (!entry || typeof entry !== "object") return null;
 
   // The name IS the identity here, exactly as it is for markers and polities: it
@@ -2080,7 +2124,7 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
   // The plan. An entry from before the engine has none, and is given one that
   // takes up where it stood (projectEngine.js legacyPlanFor). Only an entry
   // opened as "planning" waits for one.
-  let plan = normalizeProjectPlan(entry.plan);
+  let plan = normalizeProjectPlan(entry.plan, { proposal: proposalPlan });
   // (Another country's entry from before the engine was on the player's board
   // because their services had learned of it: it stays known.)
   const fromBefore = !plan && status !== "planning";
@@ -2111,6 +2155,16 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
   const adjustments = normalizeArray(entry.adjustments).map(normalizeAdjustment).filter(Boolean).slice(-ADJUSTMENTS_KEPT);
   const costOverrun = Math.min(OVERRUN_TOTAL_MOST, finiteAtLeastZero(entry.costOverrun));
   const paidShare = Number(entry.paidShare);
+  const hasSpentRemainder = Object.prototype.hasOwnProperty.call(entry, "spentRemainder");
+  // Strictly validate newly minted payment carry: accepting malformed or
+  // oversized fractions would let an untrusted save silently change costs.
+  if (hasSpentRemainder && (
+    typeof entry.spentRemainder !== "number"
+    || !Number.isFinite(entry.spentRemainder)
+    || Math.abs(entry.spentRemainder) > 0.00500001
+  )) {
+    throw new RangeError("Project payment remainder is invalid.");
+  }
   const yieldCarry = entry.yieldCarry && typeof entry.yieldCarry === "object" && !Array.isArray(entry.yieldCarry)
     ? Object.fromEntries(Object.entries(entry.yieldCarry).filter(([key, value]) => statMeasure(key) && Number.isFinite(Number(value)) && Number(value) !== 0).slice(0, 8).map(([key, value]) => [key, Number(value)]))
     : null;
@@ -2140,6 +2194,7 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
     // What the owner has paid for it so far, and the share of its due it was
     // paid over the last period (1: in full).
     spent: finiteAtLeastZero(entry.spent),
+    ...(hasSpentRemainder ? { spentRemainder: entry.spentRemainder } : {}),
     paidShare: Number.isFinite(paidShare) ? Math.max(0, Math.min(1, paidShare)) : 1,
     starvedDays: Math.trunc(finiteAtLeastZero(entry.starvedDays)),
     costOverrun,
@@ -2151,13 +2206,21 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "" } = {}
     yieldDays: Math.trunc(finiteAtLeastZero(entry.yieldDays)),
     yieldShare: finiteAtLeastZero(entry.yieldShare),
     lastYieldAt: canonicalizeDateString(entry.lastYieldAt),
-    // The fractions of a point a programme's monthly yields have banked, by stat
-    // (gameState.js applyProjectOutcomesToWorld).
+    // Legacy carry remains readable for the one-time, unambiguous migration.
+    // New settlements use a target-scoped cursor and carry, not this field.
     ...(yieldCarry && Object.keys(yieldCarry).length ? { yieldCarry } : {}),
+    ...(Object.hasOwn(entry, "yieldSettlement") ? {
+      yieldSettlement: normalizeProjectYieldSettlement(entry.yieldSettlement, canonicalizeDateString(entry.lastYieldAt)),
+    } : {}),
     completedAt: canonicalizeDateString(entry.completedAt),
     // The one-way latch that makes a completion's effects land exactly ONCE
     // (applyProjectOutcomesToWorld): the date they were applied.
     effectsAppliedAt: normalizeOptionalString(entry.effectsAppliedAt),
+    ...(Object.hasOwn(entry, "benefitReceipts") ? {
+      benefitReceipts: normalizeProjectBenefitReceipts(entry.benefitReceipts, {
+        completionDate: normalizeOptionalString(entry.effectsAppliedAt), yieldSettlement: entry.yieldSettlement,
+      }),
+    } : {}),
     lastUpdate: normalizeTextLike(entry.lastUpdate),
     // A project from before the engine whose completion changes the map or a
     // polity (normalizeProjectOnComplete); null for the great majority.
@@ -2399,7 +2462,7 @@ const normalizeProjectOp = (entry) => {
     const given = Object.fromEntries(["id", "priority", ...Object.values(PROJECT_FIELD_ALIASES).flat()]
       .filter((key) => source[key] !== undefined)
       .map((key) => [key, source[key]]));
-    const planned = normalizeProjectPlan(source.plan);
+    const planned = normalizeProjectPlan(source.plan, { proposal: true });
     const project = normalizeProjectEntry({
       ...given,
       progress: 0,
@@ -2409,7 +2472,7 @@ const normalizeProjectOp = (entry) => {
       spent: 0,
       // When it should be done is the engine's to say, from its plan.
       targetDate: "",
-    }, 0);
+    }, 0, { proposalPlan: true });
     if (!project) return null;
     // Re-normalizing an op that has already been through here (events.json is
     // replayed by the staged reveal) must not widen the field list to everything.
@@ -2524,7 +2587,7 @@ const resolveProjectOpOwner = (raw, resolveOwner) => {
 //   engine                 the engine's own ops (the covert-operation sync and
 //                          the doubt), which may also set a status.
 export const applyProjectOps = (projects, ops, ctx = {}) => {
-  const { date = "", eventId = "", round = 0, engine = false, host = "", boundPlan = (plan) => plan, onRefusal = () => {} } = ctx;
+  const { date = "", eventId = "", round = 0, engine = false, host = "", allowBudgetCeiling = false, boundPlan = (plan) => plan, onRefusal = () => {} } = ctx;
   const stamp = new Date().toISOString();
   let next = normalizeProjects(projects);
 
@@ -2559,14 +2622,37 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
     const op = normalizeProjectOp(raw);
     if (!op) continue;
     if (op.op === "create") {
+      if (Object.hasOwn(op.project.plan ?? {}, "budgetRevision") || (!allowBudgetCeiling && Object.hasOwn(op.project.plan ?? {}, "monthlyCeilingMinor"))) {
+        onRefusal(op.project.id, "Project ceiling requires reviewed player authority");
+        continue;
+      }
+      const reviewed = op.project.plan?.plannedAt;
+      if (reviewed && date && reviewed !== date) {
+        onRefusal(op.project.id, "reviewed project date changed");
+        continue;
+      }
+      // Native spy creates address a deployment, not a country-shaped title.
+      // Keep ordinary model/player title matching unchanged.
+      const nativeSpyCreate = engine && op.project.kind === "operation"
+        && !op.project.ownerCode && op.project.linkedSpyIds.length === 1
+        && op.project.id === spyOperationProjectId(op.project.linkedSpyIds[0]);
       const existingIndex = findProjectIndexForOp(next, {
-        projectId: op.project.id, name: op.project.name,
+        projectId: op.project.id, name: nativeSpyCreate ? "" : op.project.name,
       }, { owner: op.project.ownerCode, host });
       if (existingIndex !== -1) {
         // Re-announcing a running project is a restatement, not a second one:
         // only what it said is taken, and never its progress or its course. A
         // plan is taken only by an entry still waiting for one.
         const existing = next[existingIndex];
+        if (nativeSpyCreate && (existing.kind !== "operation" || existing.linkedSpyIds.length !== 1
+          || existing.linkedSpyIds[0] !== op.project.linkedSpyIds[0])) {
+          onRefusal(existing.id, "duplicate project ID");
+          continue;
+        }
+        if (reviewed) {
+          onRefusal(existing.id, "reviewed project already exists");
+          continue;
+        }
         const merged = { ...existing };
         for (const field of op.provided ?? []) {
           if (field === "name" || field === "ownerCode" || field === "believedBy") continue;
@@ -2582,7 +2668,7 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
       }
       // IDs cannot be recycled across owners, and a name-only create must not
       // guess which of two same-owner entries it is restating.
-      const ambiguousName = next.filter((project) => findProjectIndexForOp(
+      const ambiguousName = !nativeSpyCreate && next.filter((project) => findProjectIndexForOp(
         [project], { name: op.project.name }, { owner: op.project.ownerCode, host },
       ) !== -1).length > 1;
       if (ambiguousName || next.some((project) => project.id === op.project.id)) {
@@ -2607,12 +2693,21 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
     // An op against a project that does not exist is dropped rather than
     // creating one: a phantom project spawned from a typo is worse than a
     // missed update.
-    const index = indexOf(op);
+    const reviewed = op.op === "update" && op.patch?.plan?.plannedAt;
+    const index = reviewed ? next.findIndex(project => project.id === op.projectId) : indexOf(op);
+    if (reviewed && (index === -1 || next[index].status !== "planning" || next[index].plan || (date && reviewed !== date))) {
+      onRefusal(op.projectId || op.name, "reviewed project no longer waiting for this plan");
+      continue;
+    }
     if (index === -1) continue;
     const current = next[index];
 
     if (op.op === "update") {
       const patch = op.patch && typeof op.patch === "object" ? op.patch : {};
+      if (Object.hasOwn(patch.plan ?? {}, "budgetRevision") || (!allowBudgetCeiling && Object.hasOwn(patch.plan ?? {}, "monthlyCeilingMinor"))) {
+        onRefusal(current.id, "Project ceiling requires reviewed player authority");
+        continue;
+      }
       const merged = { ...current };
       for (const field of [...PROJECT_PATCHABLE_FIELDS, ...(engine ? ENGINE_PATCHABLE_FIELDS : [])]) {
         // Written under the CANONICAL key whichever alias carried it.
@@ -2631,7 +2726,7 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
       }
       // A plan, for an entry still waiting for one.
       if (current.status === "planning" && patch.plan && typeof patch.plan === "object") {
-        const planned = normalizeProjectPlan(patch.plan);
+        const planned = normalizeProjectPlan(patch.plan, { proposal: true });
         if (planned) Object.assign(merged, withPlan({ ...merged, plan: planned }), { status: "active", startedAt: current.startedAt || date });
       }
       const normalized = renormalize(merged, index);
@@ -3271,8 +3366,8 @@ export const advanceStandingOrders = (
       ...unit,
       lng: step.lng,
       lat: step.lat,
-      // On arrival the order is pruned below; the unit stops reading as "moving".
-      status: step.arrived ? "idle" : "moving",
+      // On arrival the order is pruned below; assaulting units stay engaged.
+      status: step.arrived ? (unit.posture === "assaulting" ? "engaged" : "idle") : "moving",
       updatedAt: stamp,
     };
   });
@@ -3580,6 +3675,7 @@ const normalizeEventImpacts = (value, event = null) => {
       markerOps: [],
       polityChanges: [],
       politicalActorOps: [],
+      politicalPressureSignals: [],
       projectOps: [],
       regionClaims: [],
       regionControlOps: [],
@@ -3601,6 +3697,7 @@ const normalizeEventImpacts = (value, event = null) => {
     markerOps: normalizeArray(value.markerOps).map(normalizeMarkerOp).filter(Boolean),
     polityChanges: normalizeArray(value.polityChanges).map(normalizePolityChange).filter(Boolean),
     politicalActorOps: normalizeArray(value.politicalActorOps).map(normalizePoliticalActorImpactOp).filter(Boolean),
+    politicalPressureSignals: publicDatedEvent(event) ? readEventPressureRows(value.politicalPressureSignals).rows : [],
     projectOps: normalizeArray(value.projectOps).map(normalizeProjectOp).filter(Boolean),
     regionClaims: normalizeArray(value.regionClaims).map(normalizeRegionClaim).filter(Boolean),
     regionControlOps: normalizeArray(value.regionControlOps).map(normalizeRegionControlOp).filter(Boolean),
@@ -3739,6 +3836,11 @@ export const normalizeEventEntry = (entry, index = 0) => {
   const concerns = normalizeEventConcerns(entry.concerns, { toName: (name) => toCountryName(name) });
   const interactiveTranscript = normalizeRenamedKind(entry.kind) === "interactive"
     ? normalizeInteractiveTranscript(entry.interactiveTranscript) : null;
+  const ordinaryFiscalEffect=normalizeOrdinaryFiscalEffect(entry.fiscalEffect);
+  const fiscalClaim=normalizeFiscalClaim(entry.fiscalClaim,presentation.description);
+  const fiscalIncomplete=entry.fiscalEffectIncomplete===true
+    ||(entry.fiscalEffect!==undefined&&!ordinaryFiscalEffect)
+    ||(entry.fiscalClaim!==undefined&&!fiscalClaimMatchesEffect(fiscalClaim,ordinaryFiscalEffect));
 
   return {
     createdAt: normalizeOptionalString(entry.createdAt) || new Date().toISOString(),
@@ -3755,6 +3857,11 @@ export const normalizeEventEntry = (entry, index = 0) => {
     ...(places.length ? { places } : {}),
     id: normalizeOptionalString(entry.id) || generateId(`event-${index}`),
     impacts: normalizeEventImpacts(entry.impacts, entry),
+    ...(entry.fiscalOutcome === undefined ? {} : {fiscalOutcome:normalizeFiscalOutcome(entry.fiscalOutcome)}),
+    ...(ordinaryFiscalEffect&&!fiscalIncomplete ? {fiscalEffect:ordinaryFiscalEffect} : {}),
+    ...(fiscalIncomplete ? {fiscalEffectIncomplete:true} : {}),
+    // Native admission evidence, not an AI-writable political record.
+    ...(entry.politicalOutcomeIncomplete === true ? {politicalOutcomeIncomplete:true} : {}),
     agency: normalizeEventAgency(entry.agency),
     importance: normalizeOptionalString(entry.importance) || "minor",
     kind: normalizeRenamedKind(entry.kind) || "world",
@@ -3990,8 +4097,9 @@ const normalizeWorldStorylines = (value) => {
     .sort((a, b) =>
       Number(b.canonicalIdentity === true) - Number(a.canonicalIdentity === true) ||
       (statusRank[a.status] ?? 9) - (statusRank[b.status] ?? 9) ||
-      String(b.lastUpdatedDate || b.accountedThroughDate || "").localeCompare(
-        String(a.lastUpdatedDate || a.accountedThroughDate || ""),
+      compareGameDates(
+        b.lastUpdatedDate || b.accountedThroughDate || "",
+        a.lastUpdatedDate || a.accountedThroughDate || "",
       ) ||
       a.id.localeCompare(b.id),
     )
@@ -4353,35 +4461,13 @@ export const normalizeWorldState = (world) => {
       .map(([polityCode, value]) => [polityCode, Math.max(0, Math.min(100, Math.round(value)))]),
   );
 
-  // Same treatment as reputation: name-keyed, integer, 0-100.
+  // Use the intelligence owner's rating parser, not Number(null/blank).
   const intelligence = Object.fromEntries(
     Object.entries(nextWorld.intelligence ?? {})
-      .map(([polityCode, value]) => [normalizeOptionalString(polityCode), Number(value)])
-      .filter(([polityCode, value]) => polityCode && Number.isFinite(value))
-      .map(([polityCode, value]) => [polityCode, Math.max(0, Math.min(100, Math.round(value)))]),
+      .map(([polityCode, value]) => [normalizeOptionalString(polityCode), normalizeIntelligenceRating(value)])
+      .filter(([polityCode, value]) => polityCode && value !== null),
   );
-  const SPY_STATUSES = ["active", "discovered", "turned", "exposed", "recalled", "dead"];
-  const spies = normalizeArray(nextWorld.spies)
-    .map((spy, index) => {
-      const target = normalizeOptionalString(spy?.target || spy?.polity);
-      if (!target) return null;
-      return {
-        id: normalizeOptionalString(spy?.id) || `spy-${index + 1}`,
-        // Pre-ownership records were all the player's; the field is filled in
-        // at read time by whoever knows the player's name (spycraft treats an
-        // empty owner as "the player" only when asked to).
-        owner: normalizeOptionalString(spy?.owner),
-        target,
-        deployedAt: normalizeOptionalString(spy?.deployedAt),
-        status: SPY_STATUSES.includes(spy?.status) ? spy.status : "active",
-        turnedAt: normalizeOptionalString(spy?.turnedAt),
-        exposedAt: normalizeOptionalString(spy?.exposedAt),
-        coverStory: normalizeOptionalString(spy?.coverStory),
-        suspected: spy?.suspected === true,
-        ...spyTasking(spy),
-      };
-    })
-    .filter(Boolean);
+  const spies = normalizeSpies(nextWorld.spies);
   const spySeal = /^[0-9a-f]{64}$/i.test(String(nextWorld.spySeal ?? "")) ? String(nextWorld.spySeal) : "";
 
   // Keyed by country NAME, verbatim — same namespace as internationalReputation
@@ -4413,20 +4499,48 @@ export const normalizeWorldState = (world) => {
 
   // The ledgers resolve their polity names against the overrides computed above,
   // not the raw input, so a renamed polity folds onto one identity.
+  // A present-but-undefined treasury key is not an authored cash baseline.
+  if (Object.hasOwn(nextWorld, "nationalTreasury") && nextWorld.nationalTreasury === undefined) {
+    throw new Error("Treasury: explicit undefined baseline");
+  }
   const diplomaticIdentityWorld = { ...nextWorld, polityOverrides, regionOwnershipOverrides };
+  const nativeStatsUnallocatedComponents=Object.hasOwn(nextWorld,"nativeStatsUnallocatedComponents")
+    ?normalizeNativeUnallocatedTerritory(nextWorld.nativeStatsUnallocatedComponents):undefined;
+  assertUnallocatedTerritoryDisjoint({nativeStatsUnallocatedComponents,countryStats});
+  const financeFields = financeWorldFields({ ...nextWorld, countryStats });
+  const normalizationContext = {
+    resolveOwner,
+    identityWorld: diplomaticIdentityWorld,
+    identityIndex: diplomaticIdentityIndexOf(diplomaticIdentityWorld),
+    projectFinanceNormalized: Boolean(financeFields.projectFinance),
+  };
+  const reparations=normalizeReparations(nextWorld.reparations);
+  const nationalTreasury=Object.hasOwn(nextWorld,"nationalTreasury")?normalizeNationalTreasury(nextWorld.nationalTreasury,{
+    resolveOwner: normalizationContext.resolveOwner,
+    nonmonetary: projectFundingMode(nextWorld)==="nonmonetary",
+    projectFinance: financeFields.projectFinance,
+    projectFinanceNormalized: normalizationContext.projectFinanceNormalized,
+  }):undefined;
+  assertNativeReparationWorld({polityOverrides,nationalTreasury,reparations});
 
   return {
     ...WORLD_DEFAULTS,
     ...nextWorld,
     countryTags,
     countryStats,
-    ...financeWorldFields({ ...nextWorld, countryStats }),
+    ...(nativeStatsUnallocatedComponents!==undefined?{nativeStatsUnallocatedComponents}:{}),
+    ...(Object.hasOwn(nextWorld,"nativeStatsAllocationHistory")?{nativeStatsAllocationHistory:normalizeNativeStatsAllocationHistory(nextWorld.nativeStatsAllocationHistory)}:{}),
+    ...(Object.hasOwn(nextWorld, "customStatGrowthRules") ? { customStatGrowthRules: normalizeFrozenCustomGrowthRules(nextWorld.customStatGrowthRules) } : {}),
+    ...financeFields,
+    // An optional actual cash baseline is separate from GDP-based project
+    // allowance and N010 restricted loan proceeds. No inferred zero on old saves.
+    ...(nationalTreasury!==undefined?{nationalTreasury}:{}),
     politicalActors: formerPolitics && typeof formerPolitics === "object" && Object.keys(formerPolitics).length > 0
       ? foldPoliticsIntoActors(nextWorld.politicalActors, formerPolitics)
       : normalizePoliticalActors(nextWorld.politicalActors),
     politicalSimulation: normalizePoliticalSimulationClock(nextWorld.politicalSimulation),
-    institutions: normalizeInstitutions(nextWorld.institutions, diplomaticIdentityWorld, diplomaticIdentityIndexOf(diplomaticIdentityWorld)),
-    powerStatus: normalizePowerStatus(nextWorld.powerStatus, diplomaticIdentityWorld),
+    institutions: normalizeInstitutions(nextWorld.institutions, normalizationContext.identityWorld, normalizationContext.identityIndex),
+    powerStatus: normalizePowerStatus(nextWorld.powerStatus, normalizationContext.identityWorld, normalizationContext.identityIndex),
     actionSuggestions: normalizeActionSuggestions(nextWorld.actionSuggestions),
     activeInteractive: normalizeInteractive(nextWorld.activeInteractive),
     interactiveOffer: normalizeInteractiveOffer(nextWorld.interactiveOffer),
@@ -4465,8 +4579,10 @@ export const normalizeWorldState = (world) => {
     groupAreas,
     regionOwnershipOverrides,
     regionSovereigntyOverrides,
-    simulationHistory: normalizeArray(nextWorld.simulationHistory)
-      .map((entry, index, entries) => {
+    simulationHistory: (() => {
+      const entries = normalizeArray(nextWorld.simulationHistory);
+      const newestReceiptIndex = entries.findIndex((candidate) => candidate && typeof candidate === "object" && candidate.receipt);
+      return entries.map((entry, index) => {
         if (!entry || typeof entry !== "object") {
           return null;
         }
@@ -4477,7 +4593,6 @@ export const normalizeWorldState = (world) => {
         // "Newest receipt", not "newest entry": a Game Master intervention or a
         // resolved interactive event is recorded here too and carries none, and it must not
         // cost the simulator what it was about to be told.
-        const newestReceiptIndex = entries.findIndex((candidate) => candidate && typeof candidate === "object" && candidate.receipt);
         const receipt = normalizeApplicationReceipt(entry.receipt, { keepNotes: index === newestReceiptIndex });
         // Taken out of the spread so a malformed receipt is dropped, not kept raw;
         // and the scene a time skip used to propose (under either name), which
@@ -4509,7 +4624,8 @@ export const normalizeWorldState = (world) => {
           toDate: normalizeOptionalString(entry.toDate || entry.endDate || entry.date),
         };
       })
-      .filter(Boolean),
+      .filter(Boolean);
+    })(),
     markers: normalizeMarkers(nextWorld.markers),
     reports: normalizeReports(nextWorld.reports),
     chatKnowledgeCursors: (() => {
@@ -4656,7 +4772,7 @@ export const normalizeWorldState = (world) => {
     frozenRegions: normalizeFreezingRegions(nextWorld.frozenRegions),
     zoneWeather: normalizeZoneWeather(nextWorld.zoneWeather),
     peaceOffers: normalizePeaceOffers(nextWorld.peaceOffers),
-    reparations: normalizeReparations(nextWorld.reparations),
+    reparations,
     peaceTreaties: normalizePeaceTreaties(nextWorld.peaceTreaties),
     treatyOffers: normalizeTreatyOffers(nextWorld.treatyOffers),
     callsToArms: normalizeCallsToArms(nextWorld.callsToArms),
@@ -4848,17 +4964,19 @@ export const primeCountryStatsWorkerCommit = async ({
   country,
   sheet,
   historySeries,
+  expectedWorldUrl = JSON_URLS.world,
 } = {}) => {
+  if (JSON_URLS.world !== expectedWorldUrl) return null;
   const key = normalizeOptionalString(country);
   if (!key || !sheet || typeof sheet !== "object") return null;
 
   const raw = await readJson(JSON_URLS.world, {
-    defaultValue: WORLD_DEFAULTS,
+    defaultValue: null,
     force: false,
     clone: false,
   });
 
-  if (!raw || typeof raw !== "object") return null;
+  if (JSON_URLS.world !== expectedWorldUrl || !raw || typeof raw !== "object" || raw === WORLD_DEFAULTS) return null;
   if (!raw.countryStats || typeof raw.countryStats !== "object") raw.countryStats = {};
   raw.countryStats[key] = sheet;
 
@@ -4888,17 +5006,22 @@ export const primeCountryStatsWorkerCommit = async ({
     }
   }
 
-  if (worldViewNormalized && typeof worldViewNormalized === "object") {
-    if (!worldViewNormalized.countryStats || typeof worldViewNormalized.countryStats !== "object") {
-      worldViewNormalized.countryStats = {};
-    }
-    worldViewNormalized.countryStats[key] = sheet;
-    if (Array.isArray(historySeries)) {
-      if (!worldViewNormalized.countryStatsHistory || typeof worldViewNormalized.countryStatsHistory !== "object") {
-        worldViewNormalized.countryStatsHistory = {};
-      }
-      worldViewNormalized.countryStatsHistory[key] = historySeries;
-    }
+  if (worldViewNormalized && typeof worldViewNormalized === "object" && worldViewNormalized !== WORLD_DEFAULTS) {
+    worldViewNormalized = {
+      ...worldViewNormalized,
+      countryStats: {
+        ...(worldViewNormalized.countryStats && typeof worldViewNormalized.countryStats === "object" ? worldViewNormalized.countryStats : {}),
+        [key]: sheet,
+      },
+      ...(Array.isArray(historySeries)
+        ? {
+          countryStatsHistory: {
+            ...(worldViewNormalized.countryStatsHistory && typeof worldViewNormalized.countryStatsHistory === "object" ? worldViewNormalized.countryStatsHistory : {}),
+            [key]: historySeries,
+          },
+        }
+        : {}),
+    };
   }
 
   return sheet;
@@ -5008,8 +5131,11 @@ const buildCanonicalTurnPayload = ({
   game = {},
   colors = {},
   world = {},
-} = {}, { expectedGameId = "", preserveApprovedEvents = false } = {}) => {
+  advisor,
+  intercepts,
+} = {}, { expectedGameId = "", preserveApprovedEvents = false, expectedActor, expectedTurnActor, expectedRestoreActor } = {}) => {
   const normalizedWorld = normalizeWorldState(world);
+  const sidecars = expectedActor ? actorTransitionSidecars({ advisor, intercepts }) : {};
 
   const eventLog = normalizeEvents(events);
   const normalizedEvents = preserveApprovedEvents
@@ -5026,6 +5152,9 @@ const buildCanonicalTurnPayload = ({
     game: cloneValue(normalizeGameData(game)),
     colors: colors && typeof colors === "object" && !Array.isArray(colors) ? cloneValue(colors) : {},
     world: normalizedWorld,
+    ...(expectedActor ? { expectedActor, ...cloneValue(sidecars) } : {}),
+    ...(expectedTurnActor ? { expectedTurnActor } : {}),
+    ...(expectedRestoreActor ? { expectedRestoreActor } : {}),
     ...(String(expectedGameId ?? "").trim() ? { expectedGameId: String(expectedGameId).trim() } : {}),
   };
 };
@@ -5050,7 +5179,7 @@ const commitCanonicalTurnPayload = async (payload, {
   // written over the new save. writeJson is safe the same way, by priming the URL
   // it wrote rather than the one that is current.
   const generationUrl = String(JSON_URLS.game || "");
-  const response = await fetch("/api/runtime/turn-commit", {
+  const response = await fetch(controlSessionUrl("/api/runtime/turn-commit"), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body,
@@ -5058,14 +5187,27 @@ const commitCanonicalTurnPayload = async (payload, {
   if (!response.ok) throw new Error(`Failed to commit canonical turn: HTTP ${response.status}`);
 
   let committed = payload;
+  let echoedAssets = null;
   let transactionId = "";
   try {
     const echoed = await response.json();
-    if (echoed?.assets && typeof echoed.assets === "object") committed = echoed.assets;
+    if (echoed?.assets && typeof echoed.assets === "object") {
+      echoedAssets = echoed.assets;
+      committed = echoedAssets;
+    }
     transactionId = String(echoed?.transactionId ?? "");
   } catch {
     // Alternate/older stores may answer without JSON. The normalized submitted
     // generation remains the best available client representation.
+  }
+
+  // Unlike ordinary legacy turn echoes, an actor transition must prove the
+  // server accepted the paired private documents. Never publish an invented
+  // success after an older server ignored them or an echo could not be read.
+  if (payload.expectedActor && (!echoedAssets || !Object.hasOwn(actorTransitionSidecars(echoedAssets), "advisor")
+      || echoedAssets.game?.country !== payload.game.country
+      || echoedAssets.game?.playerControl?.revision !== payload.game.playerControl?.revision)) {
+    throw new Error("Actor transition receipt is incomplete; reload the campaign before retrying.");
   }
 
   // Written, and to the right campaign (the store checked expectedGameId), but
@@ -5086,10 +5228,13 @@ const commitCanonicalTurnPayload = async (payload, {
     { url: JSON_URLS.game, value: committed.game },
     { url: JSON_URLS.colors, value: committed.colors },
     { url: JSON_URLS.world, value: committed.world, cacheClone: false, normalized: true },
+    ...(Object.hasOwn(committed, "advisor") ? [{ url: JSON_URLS.advisor, value: committed.advisor }, { url: JSON_URLS.intercepts, value: committed.intercepts }] : []),
   ], { emitEvents });
 
+  const catalog = getPrimedScenarioRegionCatalog();
   worldViewRaw = committed.world;
-  worldViewNormalized = committed.world;
+  worldViewCatalog = catalog;
+  worldViewNormalized = withMapClaims(committed.world, catalog);
 
   reportPerfOperation(
     "canonical turn commit",
@@ -5140,9 +5285,11 @@ export const writeCanonicalTurnState = (state = {}, {
   expectedGameId = "",
   emitEvents = true,
   preserveApprovedEvents = false,
+  expectedTurnActor,
+  expectedRestoreActor,
 } = {}) => {
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-  const payload = buildCanonicalTurnPayload(state, { expectedGameId, preserveApprovedEvents });
+  const payload = buildCanonicalTurnPayload(state,{expectedGameId,preserveApprovedEvents,expectedTurnActor,expectedRestoreActor});
   return enqueueCanonicalGenerationWrite(() => commitCanonicalTurnPayload(payload, { emitEvents, startedAt }));
 };
 
@@ -5169,6 +5316,7 @@ export const mutateCanonicalTurnState = (mutator, {
   guardRuntimeGeneration = true,
   preserveApprovedEvents = false,
   fence = null,
+  expectedActor = null,
 } = {}) => {
   if (typeof mutator !== "function") {
     return Promise.reject(new TypeError("mutateCanonicalTurnState requires a mutator function."));
@@ -5184,7 +5332,23 @@ export const mutateCanonicalTurnState = (mutator, {
 
   return underFence(fence, mutator, (apply) => enqueueCanonicalGenerationWrite(async () => {
     assertRuntimeGeneration();
-    const [actions, chats, events, game, world, colors] = await Promise.all([
+    const transitionBase={};
+    const strictRead = async (url, expectsArray, key) => {
+      const value = await readJson(url, { force: true });
+      if (expectsArray ? !Array.isArray(value) : !value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error("Invalid canonical document during actor transition.");
+      }
+      transitionBase[key]=cloneValue(value);
+      return value;
+    };
+    const [actions, chats, events, game, world, colors] = await Promise.all(expectedActor ? [
+      strictRead(JSON_URLS.actions, true, "actions").then(normalizeActions),
+      strictRead(JSON_URLS.chat, true, "chat").then(normalizeChats),
+      strictRead(JSON_URLS.events, true, "events").then(normalizeEvents),
+      strictRead(JSON_URLS.game, false, "game").then(normalizeGameData),
+      strictRead(JSON_URLS.world, false, "world").then(raw => withMapClaims(normalizeWorldState(raw), getPrimedScenarioRegionCatalog())),
+      strictRead(JSON_URLS.colors, false, "colors"),
+    ] : [
       readActionsState({ force: true }),
       readChatsState({ force: true }),
       readEventsState({ force: true }),
@@ -5193,6 +5357,20 @@ export const mutateCanonicalTurnState = (mutator, {
       readJson(JSON_URLS.colors, { defaultValue: {}, force: true }),
     ]);
     const current = { actions, chats, events, game, world, colors };
+    if (expectedActor) {
+      assertActorStamp(expectedActor, game);
+      if (!String(expectedGameId).trim()) throw new Error("Actor transition requires an expected campaign.");
+      // A transport failure is NOT an empty private document. Read both in
+      // the canonical queue; only an absent file on an older save is empty.
+      const [advisor, intercepts] = await Promise.all([
+        readConversationJson(JSON_URLS.advisor, { force: true }),
+        readJson(JSON_URLS.intercepts, { force: true }).catch(error => { if (error?.status === 404) return {}; throw error; }),
+      ]);
+      if (!Array.isArray(advisor) || !intercepts || typeof intercepts !== "object" || Array.isArray(intercepts)) throw new Error("Invalid private actor documents.");
+      Object.assign(current, { advisor, intercepts });
+      Object.assign(transitionBase,{advisor,intercepts});
+    }
+    const expectedTransitionBase=expectedActor?await transitionBaseHashes(transitionBase):undefined;
     const patch = await apply(current);
     assertRuntimeGeneration();
     if (!patch || typeof patch !== "object") {
@@ -5206,7 +5384,10 @@ export const mutateCanonicalTurnState = (mutator, {
         ? patch.chats
         : Object.prototype.hasOwnProperty.call(patch, "chat") ? patch.chat : chats,
     };
-    const payload = buildCanonicalTurnPayload(next, { expectedGameId, preserveApprovedEvents });
+    const payload = expectedActor
+      ? buildCanonicalTurnPayload(next, { expectedGameId, preserveApprovedEvents, expectedActor })
+      : buildCanonicalTurnPayload(next, { expectedGameId, preserveApprovedEvents });
+    if (expectedActor) payload.expectedTransitionBase=expectedTransitionBase;
     return commitCanonicalTurnPayload(payload, { emitEvents, startedAt });
   }));
 };
@@ -5295,6 +5476,8 @@ export const mutateRuntimeDocument = (key, mutator, {
   };
   return underFence(fence, mutator, (apply) => enqueueCanonicalGenerationWrite(async () => {
     assertRuntimeGeneration();
+    if (writeOptions.expectedActor) assertActorIdentity(writeOptions.expectedActor,
+      normalizeGameData(await readJson(JSON_URLS.game,{force:true})));
     const current = await document.read();
     const next = await apply(current);
     assertRuntimeGeneration();
@@ -5307,9 +5490,124 @@ export const mutateWorldState = (mutator, options) => mutateRuntimeDocument("wor
 export const mutateChatsState = (mutator, options) => mutateRuntimeDocument("chats", mutator, options);
 export const mutateEventsState = (mutator, options) => mutateRuntimeDocument("events", mutator, options);
 export const mutateActionsState = (mutator, options) => mutateRuntimeDocument("actions", mutator, options);
+
+// Actor-aware commands are scoped inside the same canonical write queue,
+// never from a panel snapshot. Ordinary pre-switch solo writes retain their
+// old list semantics. Callers capture the clock BEFORE awaiting AI or review;
+// the store repeats the freshness check at the actual PUT.
+const mutatePlayerRecordsState = (key, mutator, options = {}) => {
+  const { expectedActor, expectedGameId } = options;
+  if (!expectedActor || !expectedGameId) return Promise.reject(new Error("Player control: captured actor and campaign required"));
+  const field = key==="actions" ? "ownerCode" : "player";
+  const url = key==="actions" ? JSON_URLS.actions : JSON_URLS.chat;
+  const normalize = key==="actions" ? normalizeActions : normalizeChats;
+  const gameUrl=String(JSON_URLS.game);
+  return enqueueCanonicalGenerationWrite(async () => {
+    const assertCampaign=()=>{
+      if (String(JSON_URLS.game)!==gameUrl) throw new Error("Player control: active campaign changed");
+    };
+    assertCampaign();
+    const game = normalizeGameData(await readJson(gameUrl,{force:true}));
+    assertActorIdentity(expectedActor,game);
+    // No default on a full-document write. A failed read is not an empty queue.
+    const raw = await readJson(url,{force:true});
+    if (!Array.isArray(raw)) throw new Error("Player control: invalid stored "+key);
+    const scoped = hasActorControl(game);
+    const world = scoped ? normalizeWorldState(await readJson(JSON_URLS.world,{force:true})) : null;
+    // Leave unrelated raw records byte-equivalent as JSON values. Normalize
+    // only the actor's projection, not the entire stored foreign ledger.
+    const owned = scoped ? actorRecords(raw,game,world,field) : raw;
+    const visible = normalize(owned);
+    if (scoped && visible.length!==owned.length) throw new Error("Player control: malformed stored "+key);
+    const next = await mutator(visible);
+    if (next == null) return null;
+    if (!Array.isArray(next)) throw new Error("Player control: invalid "+key+" mutation");
+    if (scoped && next.some(row=>row && row[field]!=null && typeof row[field]!=="string")) {
+      throw new Error("Player control: malformed record owner");
+    }
+    const replacement=normalize(next);
+    if (replacement.length!==next.length) throw new Error("Player control: malformed "+key+" mutation");
+    const merged=scoped ? replaceActorRecords(raw,replacement,game,world,field) : replacement;
+    assertCampaign();
+    const saved=await writeJson(url,merged,{pretty:true,...options});
+    return scoped ? actorRecords(saved,game,world,field) : saved;
+  });
+};
+// The native unit command changes the queue and immediate map effects as one
+// recoverable pair. Only those fields participate in the compare-and-swap.
+export const mutateUnitOrderState = (mutator,{expectedActor,expectedGameId}={}) => {
+  if (!expectedActor || !expectedGameId) return Promise.reject(new Error("Unit order requires captured actor and campaign."));
+  const gameUrl=JSON_URLS.game, actionUrl=JSON_URLS.actions, worldUrl=JSON_URLS.world;
+  return enqueueCanonicalGenerationWrite(async()=>{
+    const check=()=>{if(JSON_URLS.game!==gameUrl)throw new Error("Unit order campaign changed.");};
+    check();
+    const [rawGame,rawActions,rawWorld]=await Promise.all([gameUrl,actionUrl,worldUrl].map(url=>readJson(url,{force:true})));
+    const game=normalizeGameData(rawGame);
+    assertActorStamp(expectedActor,game);
+    const before=unitOrderFields(rawActions,rawWorld);
+    const world=normalizeWorldState(rawWorld);
+    const scoped=hasActorControl(game);
+    const actions=normalizeActions(scoped?actorRecords(rawActions,game,world,"ownerCode"):rawActions);
+    const patch=await mutator({game,world,actions});
+    if (!patch) return null;
+    if (!Array.isArray(patch.actions)||!patch.world) throw new Error("Invalid unit order mutation.");
+    const normalized=normalizeActions(patch.actions);
+    if (normalized.length!==patch.actions.length) throw new Error("Invalid queued unit action.");
+    const nextActions=scoped?replaceActorRecords(rawActions,normalized,game,world,"ownerCode"):normalized;
+    const nextWorld=normalizeWorldState(patch.world);
+    // A unit transaction must not normalize away an unrelated stored row.
+    // Preserve raw rows whenever the native projection did not change.
+    const retainUnchanged=(raw,baseline,next)=>{
+      const previous=new Map(baseline.map(row=>[row.id,row]));
+      const original=new Map(raw.map(row=>[row?.id,row]));
+      const touched=new Set(next.map(row=>row.id));
+      const kept=next.map(row=>{
+        const old=previous.get(row.id);
+        return old && original.has(row.id) && JSON.stringify(old)===JSON.stringify(row)?original.get(row.id):row;
+      });
+      // If the normalizer omitted a raw row, the operation has no authority
+      // to drop it incidentally. Preserve it; store validation may refuse
+      // malformed identities, rather than silently deleting them.
+      return [...kept,...raw.filter(row=>!previous.has(row?.id)&&!touched.has(row?.id))];
+    };
+    const after={
+      actions:nextActions,
+      units:retainUnchanged(before.units,world.units,nextWorld.units),
+      pendingUnitOrders:retainUnchanged(before.pendingUnitOrders,world.pendingUnitOrders,nextWorld.pendingUnitOrders),
+    };
+    check();
+    const response=await fetch(controlSessionUrl("/api/runtime/turn-commit"),{method:"PUT",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({expectedGameId,expectedUnitActor:expectedActor,unitOrderMutation:{before,after}})});
+    if (!response.ok) throw new Error("Failed to commit unit order: HTTP "+response.status);
+    const result=await response.json();
+    if (!result?.transactionId || !Array.isArray(result.assets?.actions) || !result.assets?.world
+        || JSON.stringify(unitOrderFields(result.assets.actions,result.assets.world))!==JSON.stringify(after)) throw new Error("Unit order receipt is incomplete; reload before retrying.");
+    check();
+    const savedWorld=normalizeWorldState(result.assets.world);
+    publishJsonWriteBatch([{url:actionUrl,value:result.assets.actions},{url:worldUrl,value:savedWorld,normalized:true,cacheClone:false}]);
+    return {...result.assets,world:savedWorld,actions:scoped?actorRecords(result.assets.actions,game,savedWorld,"ownerCode"):result.assets.actions};
+  });
+};
+export const mutatePlayerActionsState = (mutator, options) => mutatePlayerRecordsState("actions",mutator,options);
+export const mutatePlayerChatsState = (mutator, options) => mutatePlayerRecordsState("chats",mutator,options);
 export const mutateGameData = (mutator, options) => mutateRuntimeDocument("game", mutator, options);
 export const mutateInterceptsState = (mutator, options) => mutateRuntimeDocument("intercepts", mutator, options);
 export const mutateAdvisorState = (mutator, options) => mutateRuntimeDocument("advisor", mutator, options);
+
+// The active government owns the root advisor transcript. Reserved seat
+// envelopes are never sent to or edited by a player-facing advisor writer.
+export const readPlayerAdvisorMessages = async options => advisorOfSeat(await readAdvisorMessages(options),"");
+export const mutatePlayerAdvisorState = (mutator,options={}) => {
+  if (!options.expectedActor || !options.expectedGameId) return Promise.reject(new Error("Player control: captured advisor actor required"));
+  return mutateAdvisorState(async current=>{
+    const next=await mutator(advisorOfSeat(current,""));
+    if (next==null) return null;
+    if (!Array.isArray(next)||next.some(row=>row?.role===SEAT_ADVISORS_ROLE)) throw new Error("Player control: invalid advisor transcript");
+    // Keep archived seats exactly as stored, including any reserved metadata.
+    // The active transcript mutator has no authority to repair their envelopes.
+    return [...next,...current.filter(row=>row?.role===SEAT_ADVISORS_ROLE)];
+  },options).then(saved=>saved==null?null:advisorOfSeat(saved,""));
+};
 export const mutateSharedSessionState = (mutator, options) => mutateRuntimeDocument("shared", mutator, options);
 export const mutateFlagsState = (mutator, options) => mutateRuntimeDocument("flags", mutator, options);
 
@@ -5475,9 +5773,12 @@ const previewPolityOverrides = (polityOverrides, pendingChanges) => {
 // instead of editing the UI-shaped fields directly.
 export const applyCountryStatPatchToWorld = (world, canonicalName, patch, options = {}) => {
   if (!world || typeof world !== "object" || !canonicalName) return null;
+  if (isDissolvedPolity(world, canonicalName)) return null;
   if (!world.countryStats || typeof world.countryStats !== "object") world.countryStats = {};
 
-  const next = mergeFinanceAwareCountryStat(world, canonicalName, patch, options);
+  const prior = options.assessmentContext ? normalizeCountryStatSheet(world.countryStats[canonicalName]) : null;
+  const merged = mergeFinanceAwareCountryStat(world, canonicalName, patch, nativeUnallocatedWriteOptions(world,canonicalName,patch,options));
+  const next = appendStatAssessmentReceipt(prior, merged, options.assessmentContext, { date: options.date, round: options.round });
   if (next && typeof next === "object") world.countryStats[canonicalName] = next;
   return next;
 };
@@ -5656,6 +5957,7 @@ export const applyDissolvedPolityLand = (world, code, { control = [], title = []
 
 const applyPolityAndTerritoryImpacts = ({
   colors, eventDate = "", eventId = "", polityChanges = [], regionClaims = [], regionControlOps = [], regionTransfers = [], resolveOwner, world,
+  datedStatsContext, datedStatsRound,
 }) => {
   // The net under the turn validator (runtime/territoryBasis.js). A transfer or
   // a control flip that says its own basis is a claim, a threat or a raid moves
@@ -5841,6 +6143,12 @@ const applyPolityAndTerritoryImpacts = ({
     const operation = change.operation || "update";
     if (operation === "dissolve") continue;
     let code = currentKey(resolvedCode);
+    // A historical identity is not a living polity. Explicit creation or
+    // restoration above can activate it; ordinary changes cannot do so.
+    if (isDissolvedPolity(world, code)) {
+      console.warn(`[polity lifecycle] ignored ${operation} for dissolved polity "${code}".`);
+      continue;
+    }
     // A country IS its name everywhere, so any new name re-keys the polity: every
     // store is rewritten from the old key to the new one and the old name stays
     // only as a former name (server/polityRename.js). A name another polity
@@ -5910,6 +6218,8 @@ const applyPolityAndTerritoryImpacts = ({
     // runtime/militaryStats.js), into the game's own sheet, which stands over
     // the figures the scenario's author gave it.
     if (change.military) {
+      const readinessIssue = readinessEventShiftIssue(world, { ...change, code });
+      if (readinessIssue) throw new Error(readinessIssue);
       const military = shiftedMilitary(world, code, change.military);
       if (military) applyCountryStatPatchToWorld(world, code, { military });
     }
@@ -5937,6 +6247,7 @@ const applyPolityAndTerritoryImpacts = ({
         continuity: eventId ? { accountedEventIds: [eventId] } : null,
         maxAggregateRescale: COUNTRY_STATS_EVENT_RESCALE_LIMIT,
         allowPerCapitaRescale: false,
+        ...(datedStatsContext ? { assessmentContext: datedStatsContext, date: eventDate, round: datedStatsRound } : {}),
       });
       const rep = Number(merged?.indices?.internationalReputation);
       if (Number.isFinite(rep)) {
@@ -6006,12 +6317,22 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
   world.agreements = normalizeArray(world.agreements).map((agreement) => {
     if (!agreement || typeof agreement !== "object") return agreement;
     if (!["active", "suspended"].includes(normalizeOptionalString(agreement.status).toLowerCase())) return agreement;
-    if (!normalizeArray(agreement.parties).some((party) => samePolity(party, code))) return agreement;
+    const parties = normalizeArray(agreement.parties);
+    if (!parties.some((party) => samePolity(party, code))) return agreement;
+    const remaining = parties.filter((party) => !samePolity(party, code));
+    const stampDate = endedDate || canonicalizeDateString(agreement.lastUpdatedDate);
+    if (remaining.length >= 2) {
+      return {
+        ...agreement,
+        parties: remaining,
+        lastUpdatedDate: stampDate,
+      };
+    }
     return {
       ...agreement,
       status: "ended",
-      endedDate: endedDate || canonicalizeDateString(agreement.lastUpdatedDate),
-      lastUpdatedDate: endedDate || canonicalizeDateString(agreement.lastUpdatedDate),
+      endedDate: stampDate,
+      lastUpdatedDate: stampDate,
     };
   });
   world.wars = normalizeArray(world.wars).map((war) => {
@@ -6024,6 +6345,20 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
       return { ...war, status: "ended", endedDate: endedDate || war.lastUpdatedDate, lastUpdatedDate };
     }
     return { ...war, sideA, sideB, lastUpdatedDate };
+  });
+  // Structures are persistent assets, unlike formations. A sole named heir
+  // inherits the dissolved owner's operational assets. With a partition or
+  // no heir we cannot infer a facility's successor from coordinates alone:
+  // retain its historical owner and record it inactive, not destroyed.
+  const markerOwner = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+  const successor = markerOwner(resolveOwner(heir) || heir);
+  const markerHeir = successor && !samePolity(successor, code) && !isDissolvedPolity(world, successor)
+    && typeof heirOf !== "function" ? successor : "";
+  world.markers = normalizeArray(world.markers).map(marker => {
+    if (!markerOperational(marker) || !samePolity(markerOwner(marker.ownerCode), code)) return marker;
+    if (!markerHeir) console.warn("[polity lifecycle] facility ownership unresolved after dissolution", { markerId: marker.id, owner: code });
+    return touchMarker(markerHeir ? { ...marker, ownerCode: markerHeir } : { ...marker, status: "inactive" },
+      { gameDate: endedDate, eventId });
   });
   world.units = normalizeArray(world.units).filter((unit) => !samePolity(unit?.ownerCode, code));
   const unitIds = new Set(world.units.map((unit) => unit?.id));
@@ -6064,7 +6399,8 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
 // not stamped into an entry's activity, which lists timeline events only.
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
-  regionCatalog = null,
+  regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
+  projectTurn = null, requirePoliticalActorOps = false, scriptedPoliticalOutcomes = [],
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6073,6 +6409,11 @@ export const applyEventImpactsToWorld = ({
   const statsStart = normalizeGameDate(motion?.originDate);
   const statsEnd = normalizeGameDate(motion?.statsToDate);
   const turnEvents = normalizeEvents(events);
+  const authoredPolitical = scriptedPoliticalRequirements(scriptedPoliticalOutcomes);
+  const appliedScriptedPoliticalOutcomes = [];
+  if (requirePoliticalActorOps && normalizeArray(events).reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0) !== turnEvents.reduce((n, event) => n + normalizeArray(event?.impacts?.politicalActorOps).length, 0)) {
+    throw new Error("Accepted political operation was lost during event normalization.");
+  }
   // Fail closed on out-of-order, undated or out-of-range events; do not assign
   // economic effects to the wrong side of a historical shock or cession.
   let statsCursor = statsStart;
@@ -6085,6 +6426,16 @@ export const applyEventImpactsToWorld = ({
       return true;
     });
   statsCursor = statsStart;
+  const datedProjects = projectTurn ? preparedProjectTurns.get(projectTurn) : null;
+  if (projectTurn && (!datedProjects || !validStatsChronology)) {
+    throw new Error("Project Stats chronology requires a valid accepted turn.");
+  }
+  datedProjects?.begin(statsStart, statsEnd, motion?.round, turnEvents, boardOnly);
+  // Opt-in exclusively from the accepted solo jump/auto transaction. The
+  // default remains read-only provenance for previews, GM and board carriers.
+  const trackDatedStats = recordDatedStatEffects === true && validStatsChronology
+    && Number.isSafeInteger(motion?.round) && motion.round >= 0;
+  const ambiguousStatSources = trackDatedStats ? new Set(duplicateEventIds(turnEvents)) : new Set();
   // The live map's compact catalog is the seed-title authority when a region
   // has no sparse World override. Do not confuse historical base geography
   // with the map's baked political owner, or trust an optional AI fromCode.
@@ -6107,13 +6458,46 @@ export const applyEventImpactsToWorld = ({
     const owner = normalizeOptionalString(baked);
     return { found: true, owner: toCountryName(owner) || owner };
   };
+  // Ordinary event boundaries retain their existing national-clock semantics.
+  // A Project-only boundary advances only its actual target sheets; otherwise
+  // hundreds of unrelated projects would introduce extra rounding boundaries.
+  const projectStatCursors = new Map();
+  const progressSheets = (keys, date) => {
+    const groups = new Map();
+    for (const key of keys) {
+      if (!Object.hasOwn(nextWorld.countryStats ?? {}, key)) continue;
+      const from = projectStatCursors.get(key) || statsCursor;
+      if (!(diffGameDays(from, date) > 0)) continue;
+      if (!groups.has(from)) groups.set(from, []);
+      groups.get(from).push(key);
+    }
+    for (const [fromDate, group] of groups) {
+      const sheets = Object.fromEntries(group.map(key => [key, nextWorld.countryStats[key]]));
+      const settled = advanceCountryStatsInterval(sheets, {
+        fromDate, toDate: date, fundingMode: projectFundingMode(nextWorld),
+        customGrowthRules: nextWorld.customStatGrowthRules ?? [],
+      });
+      Object.assign(nextWorld.countryStats, settled.countryStats);
+    }
+    if (groups.size) refreshFinanceDebtRatios(nextWorld);
+  };
+  const progressProjectTargets = (keys, date) => {
+    progressSheets(keys, date);
+    for (const key of keys) projectStatCursors.set(key, date);
+  };
   const progressTo = (date) => {
     if (!validStatsChronology || !date || !(diffGameDays(statsCursor, date) > 0)) return;
-    const settled = advanceCountryStatsInterval(nextWorld.countryStats, {
-      fromDate: statsCursor, toDate: date,
-    });
-    nextWorld.countryStats = settled.countryStats;
-    refreshFinanceDebtRatios(nextWorld);
+    if (projectStatCursors.size) {
+      progressSheets(Object.keys(nextWorld.countryStats ?? {}), date);
+      projectStatCursors.clear();
+    } else {
+      const settled = advanceCountryStatsInterval(nextWorld.countryStats, {
+        fromDate: statsCursor, toDate: date, fundingMode: projectFundingMode(nextWorld),
+        customGrowthRules: nextWorld.customStatGrowthRules ?? [],
+      });
+      nextWorld.countryStats = settled.countryStats;
+      refreshFinanceDebtRatios(nextWorld);
+    }
     statsCursor = date;
   };
   // Every polity renamed by this apply, for gameplay.js to carry into what the
@@ -6141,9 +6525,22 @@ export const applyEventImpactsToWorld = ({
   // one event is a name the next event can already be using.
   let resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
 
+  if(validStatsChronology){
+    try{
+      const recovered=planAutomaticHeldTerritoryRecovery({world:nextWorld,
+        regionCatalog:regionCatalog??getPrimedScenarioRegionCatalog(),date:statsStart,resolveOwner});
+      if(Object.keys(recovered).length)Object.assign(nextWorld.countryStats,recovered);
+    }catch(error){
+      console.warn("[stats] Existing territorial hold could not be resolved from native evidence.",error?.message||error);
+    }
+  }
+
   for (const event of turnEvents) {
     // Rates and demographic totals evolve until this event, BEFORE its dated
     // GDP/population shock or growth-rate change becomes canonical.
+    // All events on a shared date keep their existing order, then the
+    // native Project benefits for that date land before the next interval.
+    datedProjects?.applyThrough(nextWorld, event.date, false, progressProjectTargets);
     progressTo(normalizeGameDate(event.date));
     // Resolve this event's polity changes first — both to fold the renames they
     // make into the alias map before any owner is read through it, and so a
@@ -6170,10 +6567,17 @@ export const applyEventImpactsToWorld = ({
     const trackLegalTitle = territoryTransfers.length > 0 || dissolvingOwners.length > 0;
     const ownersBefore = trackLegalTitle ? { ...nextWorld.regionOwnershipOverrides } : null;
     const sovereignsBefore = trackLegalTitle ? { ...nextWorld.regionSovereigntyOverrides } : null;
+    const statsScopeBefore=trackLegalTitle&&validStatsChronology&&!dissolvingOwners.length?{
+      ...nextWorld,countryStats:{...nextWorld.countryStats},regionOwnershipOverrides:ownersBefore,regionSovereigntyOverrides:sovereignsBefore,
+    }:null;
+    const legalStatsTransfers=[];
     const renamedHere = applyPolityAndTerritoryImpacts({
       colors: nextColors,
       eventDate: event.date,
       eventId: event.id,
+      datedStatsContext: trackDatedStats && !boardOnly.has(event.id) && !ambiguousStatSources.has(event.id)
+        ? datedStatEffectContext(event, motion.round) : undefined,
+      datedStatsRound: motion?.round,
       polityChanges,
       regionClaims: event.impacts.regionClaims,
       regionControlOps: event.impacts.regionControlOps,
@@ -6219,6 +6623,7 @@ export const applyEventImpactsToWorld = ({
           || (mapTitle?.found ? mapTitle.owner : transfer?.fromCode || "");
         const newLegalOwner = newSovereign || newController || transfer?.toCode || "";
         if (samePolity(oldLegalOwner, newLegalOwner)) continue;
+        legalStatsTransfers.push({regionId,from:resolveOwner(oldLegalOwner)||oldLegalOwner,to:resolveOwner(newLegalOwner)||newLegalOwner});
         for (const owner of [oldLegalOwner, newLegalOwner]) {
           const code = resolveOwner(owner) || owner;
           const sheet = nextWorld.countryStats?.[code];
@@ -6230,12 +6635,31 @@ export const applyEventImpactsToWorld = ({
         }
       }
     }
+    // The title writer still installs its conservative hold first. Lift it
+    // only for proved connected transfers, with explicit unvalued coverage.
+    // No new skip failure when exact economic evidence is unavailable.
+    if(statsScopeBefore&&!renamedHere.length&&legalStatsTransfers.length){
+      try{
+        const batches=planAutomaticTerritorialTransfers({before:statsScopeBefore,after:nextWorld,
+          transfers:legalStatsTransfers,regionCatalog:regionCatalog??getPrimedScenarioRegionCatalog(),
+          date:event.date,resolveOwner});
+        for(const {updates,unallocatedComponents} of batches){
+          const staged={...nextWorld,countryStats:{...nextWorld.countryStats,...updates},
+            ...(unallocatedComponents!==undefined?{nativeStatsUnallocatedComponents:unallocatedComponents}:{})};
+          assertUnallocatedTerritoryDisjoint(staged);
+          refreshFinanceDebtRatios(staged);
+          Object.assign(nextWorld,staged);
+        }
+      }catch(error){
+        console.warn("[stats] exact territorial settlement not available; existing scope holds retained.",error?.message||error);
+      }
+    }
     if (renamedHere.length) {
       renamedPolities.push(...renamedHere);
-      // The polity is keyed by its new name now: this event's unit, Political
-      // Actor and structure ops, and every later event, must resolve either name
-      // to the new key. This ordering is what makes rename + replace-leader in
-      // one event mutate one canonical actor rather than minting a stale-key twin.
+    }
+    if (renamedHere.length || event.impacts.polityChanges?.length) {
+      // Rebuild from committed polityOverrides so both applied renames and any
+      // refused/ignored previewPolityOverrides entries stay coherent.
       resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
     }
 
@@ -6292,7 +6716,7 @@ export const applyEventImpactsToWorld = ({
             allowUnknown: false,
             requireActive: false,
             allowStockBase: true,
-            identityIndex: diplomaticIdentityIndexOf(nextWorld),
+            identityIndex: buildPolityIdentityIndex(nextWorld),
           })?.resolved);
           const groupTag = `group: ${change.name}`.toLocaleLowerCase();
           const bareName = String(change.name ?? "").trim().toLocaleLowerCase();
@@ -6316,15 +6740,25 @@ export const applyEventImpactsToWorld = ({
       }
     }
 
+    const authoredHere = authoredPolitical.filter(req => req.eventId === event.id);
+    for (const req of authoredHere) verifyScriptedPoliticalRecord(req, event);
+    const legislativeBefore = new Map();
     if (event.impacts.politicalActorOps?.length) {
       for (const packed of event.impacts.politicalActorOps) {
         const decoded = politicalActorOperationFromImpact(packed, resolveOwner);
         if (!decoded.operation) {
+          if (requirePoliticalActorOps || authoredHere.length) throw new Error("Accepted Political Actor operation: " + decoded.error);
           console.warn(`[Political Actors] event "${event.title}" dropped ${packed?.op || "operation"}: ${decoded.error}.`);
           continue;
         }
-        const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation);
+        for (const req of authoredHere) {
+          if (matchesScriptedPoliticalOperation(packed, req)) verifyScriptedPoliticalPrecondition(req, nextWorld, decoded.operation.polityKey);
+        }
+        const beforeKey = getPoliticalProfileKey(nextWorld, decoded.operation.polityKey) || decoded.operation.polityKey;
+        if (!legislativeBefore.has(beforeKey)) legislativeBefore.set(beforeKey, nextWorld.politicalActors?.byPolity?.[beforeKey]);
+        const outcome = applyPoliticalActorOperation(nextWorld, decoded.operation, { eventDate: event?.date });
         if (!outcome?.applied) {
+          if (requirePoliticalActorOps || authoredHere.length) throw new Error("Accepted Political Actor operation: " + (outcome?.error || "native validation refused it"));
           console.warn(`[Political Actors] event "${event.title}" could not apply ${decoded.operation.op} to ${decoded.operation.polityKey}: ${outcome?.error || "native validation refused it"}.`);
           continue;
         }
@@ -6337,8 +6771,23 @@ export const applyEventImpactsToWorld = ({
         if (nextWorld.countryStats && Object.prototype.hasOwnProperty.call(nextWorld.countryStats, actorKey)) {
           const legacyProjection = buildPoliticalActorLegacyStatsProjection(nextWorld, actorKey);
           if (Object.keys(legacyProjection).length) applyCountryStatPatchToWorld(nextWorld, actorKey, legacyProjection);
+          // A deliberately vacated final office must not leave the former
+          // leader in the legacy compatibility sheet (or its fallback readers).
+          if (decoded.operation.op === "set-government" && !legacyProjection.leader
+            && (decoded.operation.patch?.headOfState === null || decoded.operation.patch?.headOfGovernment === null)) {
+            delete nextWorld.countryStats[actorKey].leader;
+          }
         }
       }
+    }
+
+    for (const [key, before] of legislativeBefore) {
+      const error = validateExplicitLegislativeEvent(before, nextWorld.politicalActors?.byPolity?.[key]);
+      if (error) throw new Error(error);
+    }
+    for (const req of authoredHere) {
+      verifyScriptedPoliticalState(req, nextWorld, {eventComplete: true});
+      appliedScriptedPoliticalOutcomes.push(req);
     }
 
     if (event.impacts.unitOps?.length) {
@@ -6382,6 +6831,7 @@ export const applyEventImpactsToWorld = ({
       }), {
         eventId: event.id,
         gameDate: event.date || "",
+        isDissolvedOwner: owner => isDissolvedPolity(nextWorld, owner),
       });
       // A rename that matched no existing structure is a STOCK-map city or region rename (stock
       // cities and regions live in PMTiles, not world.markers) — record it as an override layer so
@@ -6390,7 +6840,7 @@ export const applyEventImpactsToWorld = ({
         const op = normalizeMarkerOp(raw);
         if (!op || !op.name) continue;
         const matched = before.some((m) =>
-          op.markerId ? m.id === op.markerId : m.name.toLowerCase() === op.name.toLowerCase());
+          op.markerId ? m.id === op.markerId : markerNameMatches(m, op.name));
         if (op.op === "rename" && !matched) {
           const rawName = String(op.name).trim();
           const isRegion = /^region:\s*/i.test(rawName);
@@ -6447,18 +6897,25 @@ export const applyEventImpactsToWorld = ({
         nextWorld.projects,
         event.impacts.projectOps.map((op) => resolveProjectOpOwner(op, resolveOwner)),
         // A plan an event opens is held to its owner's means as the world stands.
-        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, boundPlan: projectPlanBounder(nextWorld) },
+        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, boundPlan: projectPlanBounder(nextWorld, "", statDefinition) },
       );
     }
   }
 
+  if (appliedScriptedPoliticalOutcomes.length !== authoredPolitical.length) {
+    throw new Error("An authored political outcome is missing its source event at application.");
+  }
+
   // The days after the last event also belong to the interval. Settlement
   // stays in the same accepted World transaction as history and power tiers.
+  datedProjects?.applyThrough(nextWorld, statsEnd, true, progressProjectTargets);
   progressTo(statsEnd);
+  datedProjects?.seal();
 
   return {
     colors: nextColors,
     renamedPolities,
+    appliedScriptedPoliticalOutcomes,
     // Stamp the turn as the engine's. A save last written by the old classic
     // system still says "classic", which is how resumeStandingOrders knows game
     // time passed with nothing advancing its orders.
@@ -6479,9 +6936,11 @@ const withoutBelief = (raw) => {
 // A plan held to its owner's means, against a world's sheets: what every door
 // that opens or plans a project passes to applyProjectOps as `boundPlan`. A
 // blank owner is `host`, the country a blank owner means.
-const projectPlanBounder = (world, host = "") => (plan, owner) => {
+const projectPlanBounder = (world, host = "", statDefinition = null, reviewed = false) => (plan, owner) => {
   const named = normalizeOptionalString(owner) || normalizeOptionalString(host);
-  return boundPlanForOwner(plan, named ? sheetOf(world, named) : null, { sheetFor: (country) => sheetOf(world, country) });
+  const accepted = acceptProjectPlanInWorld(plan, world, named, statDefinition);
+  if (reviewed) assertReviewedProjectPrice(plan, accepted);
+  return accepted;
 };
 
 // The door every NON-EVENT writer to the projects board goes through: the
@@ -6510,12 +6969,15 @@ export const applyProjectOpsToWorld = ({
   playerCountry = "",
   round = 0,
   world,
+  statDefinition = null,
+  reviewedPlan = false,
 }) => {
+  if (actor !== "engine") assertProjectOpsEffectCapacity(ops);
   const nextWorld = normalizeWorldState(world);
   const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const resolved = normalizeArray(ops).map((raw) => resolveProjectOpOwner(withoutBelief(raw), resolveOwner));
   const refused = new Set();
-  const player = normalizeOptionalString(playerCountry);
+  const player = resolveOwner(normalizeOptionalString(playerCountry)) || normalizeOptionalString(playerCountry);
   const isPlayersOwn = (owner) => !normalizeOptionalString(owner) || samePolityName(owner, player);
 
   const allowed = resolved.filter((raw) => {
@@ -6564,7 +7026,7 @@ export const applyProjectOpsToWorld = ({
     const patch = op.patch && typeof op.patch === "object" ? op.patch : {};
     return {
       op: "update", projectId: op.projectId, name: op.name,
-      patch: Object.fromEntries(["funding", "plan", "secrecy"]
+      patch: Object.fromEntries(["funding", "plan", "secrecy", ...(patch.plan?.plannedAt ? ["summary"] : [])]
         .filter((field) => patch[field] !== undefined).map((field) => [field, patch[field]])),
     };
   }) : allowed;
@@ -6575,7 +7037,8 @@ export const applyProjectOpsToWorld = ({
     round,
     host: player,
     engine: actor === "engine",
-    boundPlan: projectPlanBounder(nextWorld, player),
+    allowBudgetCeiling: reviewedPlan && actor === "player",
+    boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player"),
     onRefusal: (id) => refused.add(id),
   });
 
@@ -6591,33 +7054,108 @@ export const applyProjectOpsToWorld = ({
 // advanced and the outcomes, in date order, for applyProjectOutcomesToWorld.
 //   host    the country a blank owner means (the game's own)
 //   round   the turn being applied (adjustments told before it take hold)
+const tickProjectPeriod = (base, { fromDate, toDate, host, round }, exceptionalTransactions = []) => tickProjects({
+  projects: base.projects, world: base, fromDate, toDate, host, round,
+  finance: base.projectFinance, treasury: base.nationalTreasury,
+  auditPayments: Boolean(base.nationalTreasury?.settlement), exceptionalTransactions,
+  reparationClaims:diffGameDays(fromDate,toDate)>0?prepareNativeReparationClaims(base,fromDate):[],
+  agreementFunding:diffGameDays(fromDate,toDate)>0?prepareNativeAgreementFunding(base):[],
+});
+
 export const advanceProjectsInWorld = ({ baseWorld, world, fromDate = "", toDate = "", host = "", round = 0 } = {}) => {
   const base = normalizeWorldState(baseWorld ?? world);
-  const after = normalizeWorldState(world);
-  const tick = tickProjects({ projects: base.projects, world: base, fromDate, toDate, host, round, finance: base.projectFinance });
-  if (!tick.days) return { world: after, outcomes: [], days: 0 };
-  const merged = mergeTickedBoard({ base: base.projects, ticked: tick.projects, current: after.projects });
-  return { world: settleFinanceClockWorld(base, { ...after, projects: normalizeProjects(merged) }, tick.finance), outcomes: tick.outcomes, days: tick.days };
+  const period = { fromDate, toDate, host, round };
+  return settleProjectPeriod(base, world, null, period);
 };
 
-// The yields a programme that runs on has banked as fractions of a point, by
-// stat path, so a monthly yield of half a point lands one whole point every
-// second month instead of rounding to nothing.
-const YIELD_CARRY_KEY = "yieldCarry";
+const settleProjectPeriod = (base, world, preparedTick, { fromDate, toDate, host, round }, fiscalRates = null) => {
+  const after = normalizeWorldState(world);
+  const hasCash = Object.hasOwn(base, "nationalTreasury");
+  if (hasCash !== Object.hasOwn(after, "nationalTreasury")) {
+    throw new Error("Treasury: baseline introduced or removed during accepted time");
+  }
+  if (hasCash) {
+    // As with N010, the event/AI phase cannot rewrite an accepted financial
+    // baseline. A legal polity rename may rekey the owner, but not its cash.
+    const resolveOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
+    const rebased = normalizeNationalTreasury(base.nationalTreasury, {
+      resolveOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
+      projectFinance: base.projectFinance,
+    });
+    if (JSON.stringify(rebased) !== JSON.stringify(after.nationalTreasury)) {
+      throw new Error("Treasury: baseline changed during accepted time");
+    }
+  }
+  const cashSettlementEnabled = hasCash && Boolean(base.nationalTreasury.settlement);
+  const tick = preparedTick ?? tickProjectPeriod(base, { fromDate, toDate, host, round });
+  if (!tick.days) return { world: after, outcomes: [], days: 0 };
+  // Reconciliation never itself debits cash. Only the explicit opt-in
+  // accepted national treasury settlement below can write fiscal receipts.
+  const projectSpending = hasCash ? reconcileProjectSpending({
+    projectsBefore: base.projects, projectsAfter: tick.projects,
+    financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
+    fromDate, toDate, host,
+  }) : undefined;
+  // Only a source-authored explicit settlement opt-in enables debits. The
+  // existing P2B2a treasury-only and legacy paths remain non-spending.
+  const reparationClaims=prepareNativeReparationClaims(base,fromDate);
+  const settledCash = cashSettlementEnabled ? settleNationalTreasuryPeriod(fiscalRates?.treasury ?? base.nationalTreasury, {
+    fromDate, toDate, projectSpending, dailyPayments: tick.payments,
+    financeBefore: base.projectFinance, financeAfter: tick.finance?.ledger,
+    exceptionalTransactions: fiscalRates?.exceptionalTransactions ?? [],reparationClaims,agreementFunding:prepareNativeAgreementFunding(base),
+  }) : undefined;
+  if(reparationClaims.length&&JSON.stringify(settledCash?.settlement.reparationPeriods.at(-1)?.rows)!==JSON.stringify(tick.reparationResult?.rows)){
+    throw new Error("Treasury: reparation forecast and independent accepted receipt disagree");
+  }
+  if(tick.agreementResult&&JSON.stringify(settledCash?.settlement.agreementPeriods?.at(-1)?.rows)!==JSON.stringify(tick.agreementResult.rows)){
+    throw new Error("Treasury: Agreement forecast and independent accepted receipt disagree");
+  }
+  const resolveAfterOwner = createOwnerResolver(buildOwnerAliasMap(after.polityOverrides));
+  const nextTreasury = settledCash ? normalizeNationalTreasury(settledCash, {
+    resolveOwner: resolveAfterOwner, nonmonetary: projectFundingMode(after) === "nonmonetary",
+    projectFinance: tick.finance?.ledger ?? base.projectFinance,
+  }) : undefined;
+  const merged = mergeTickedBoard({ base: base.projects, ticked: tick.projects, current: after.projects });
+  const financeWorld=settleFinanceClockWorld(base, {
+    ...after, projects: normalizeProjects(merged),
+    ...(nextTreasury ? { nationalTreasury: nextTreasury } : {}),
+  }, tick.finance);
+  return {
+    world:applyNativeAgreementDebt(settleNativeReparationWorld(base,financeWorld,reparationClaims,tick.reparationResult,applyCountryStatPatchToWorld),tick.agreementResult?.rows,applyCountryStatPatchToWorld),
+    outcomes: tick.outcomes, days: tick.days,
+    ...(projectSpending ? { projectSpending } : {}),
+  };
+};
 
 // A stat effect as a patch for mergeCountryStatPatch, against the sheet as it is:
 // { patch, applied } with `applied` the change actually made, or null where the
 // sheet has no such figure to move.
-export const statEffectPatch = (sheet, effect, scale, share = 1) => {
+export const statEffectPatch = (sheet, effect, scale, share = 1, benefitVersion) => {
   const measure = statMeasure(effect.stat);
   const current = statValueOf(sheet, effect.stat);
   if (!measure || !Number.isFinite(current)) return null;
-  const change = boundStatChange(effect.stat, effect.change * share, sheet, scale);
-  if (!change) return null;
+  const change = boundStatChange(effect.stat, effect.change * share, sheet, scale, benefitVersion);
+  return statPatchForEarnedChange(sheet, effect, change);
+};
+
+// Native patch shaping with the magnitude already authorized by the caller.
+// Recurring carry is not a second monthly entitlement.
+const statPatchForEarnedChange = (sheet, effect, change, customContract = null) => {
+  const measure = statMeasure(effect.stat);
+  const current = statValueOf(sheet, effect.stat);
+  if (!measure || !Number.isFinite(current) || !Number.isFinite(change) || !change) return null;
+  if (effect.stat === READINESS_PROJECT_STAT && !Number.isInteger(change)) return null;
   const [head, key] = effect.stat.split(".");
   const percent = measure === "percentGdp" || measure === "percentPopulation";
   let value = percent ? current * (1 + change / 100) : current + change;
-  if (measure === "points" || (measure === "custom" && current >= 0 && current <= 100)) value = Math.max(0, Math.min(100, value));
+  if (customContract && measure === "custom") {
+    value = Number(Math.max(customContract.minimum, Math.min(customContract.maximum, value)).toFixed(customContract.decimals));
+    // A malformed/out-of-range old reading is not permission to repair it by
+    // awarding more than the approved benefit or moving the opposite way.
+    const actual = value - current;
+    const tolerance = Math.max(1e-12, Number.EPSILON * Math.max(Math.abs(current), Math.abs(value)) * 2);
+    if (Math.sign(actual) !== Math.sign(change) || Math.abs(actual) > Math.abs(change) + tolerance) return null;
+  } else if (measure === "points" || (measure === "custom" && current >= 0 && current <= 100)) value = Math.max(0, Math.min(100, value));
   if (measure === "rate" && key === "unemployment") value = Math.max(0, Math.min(100, value));
   if (measure === "debt") value = Math.max(0, value);
   if (measure === "percentPopulation") value = Math.round(value);
@@ -6637,82 +7175,187 @@ export const statEffectPatch = (sheet, effect, scale, share = 1) => {
 // (gameplay.js) to resolve and apply.
 export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", round = 0, host = "" } = {}) => {
   const nextWorld = normalizeWorldState(world);
+  const result = applyProjectOutcomeBatch(nextWorld, nextWorld.projects, outcomes, { date, round, host });
+  assertSettledProjectYields(result.projects);
+  nextWorld.projects = result.projects;
+  return { world: normalizeWorldState(nextWorld), applied: result.applied, territory: result.territory };
+};
+
+const assertSettledProjectYields = projects => {
+  if (projects.some(project => project.yieldSettlement
+    && project.yieldSettlement.generated !== project.yieldSettlement.settled)) {
+    throw new Error("Project yield sequence is incomplete.");
+  }
+};
+
+// The turn-private chronological pass and the ordinary late release share
+// exactly the same effect validation, carry logic and canonical Stats writer.
+// Only the selected effect family is changed in either chronological phase.
+const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
+  date = "", round = 0, host = "", phase = "all",
+} = {}) => {
+  let projects = projectBoard;
+  const includesEffect = effect => phase === "all" || (phase === "stats") === (effect.type === "stat");
   const applied = [];
   const territory = [];
+  const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const findProject = (outcome) => {
     const projectId = normalizeOptionalString(outcome?.projectId);
-    const owner = normalizeOptionalString(outcome?.owner) || normalizeOptionalString(host);
+    const named = normalizeOptionalString(outcome?.owner) || normalizeOptionalString(host);
+    const owner = resolveOwner(named) || named;
     const matchesOwner = (project) => {
-      const actual = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+      const named = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+      const actual = resolveOwner(named) || named;
       return !owner || Boolean(actual && samePolityName(actual, owner));
     };
     // Native tick outcomes carry canonical project IDs. A stale/mismatched ID
     // must never silently fall back to a same-title project.
-    if (projectId) return nextWorld.projects.findIndex((project) =>
+    if (projectId) return projects.findIndex((project) =>
       project.id === projectId && matchesOwner(project));
     // Older serialized/hand-authored outcomes have no ID. Only an unambiguous
     // title *within the intended polity* is safe to apply.
     const title = normalizeOptionalString(outcome?.project);
     if (!title || !owner) return -1;
-    const matches = nextWorld.projects
+    const matches = projects
       .map((project, index) => ({ project, index }))
       .filter(({ project }) => project.name === title && matchesOwner(project));
     return matches.length === 1 ? matches[0].index : -1;
   };
-  const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const relationOf = (a, b) => nextWorld.relations.findIndex((entry) => (samePolityName(entry.a, a) && samePolityName(entry.b, b)) || (samePolityName(entry.a, b) && samePolityName(entry.b, a)));
 
-  const applyStat = (owner, effect, scale, share, carry = null) => {
+  const applyStat = (owner, effect, {
+    scale, share = 1, benefitVersion, earned = null, customContract = null,
+    requestedChange = effect.change * share, pending = false,
+  }) => {
     const country = resolveOwner(effect.country || owner) || effect.country || owner;
-    const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country));
-    if (!sheetKey) return 0;
-    let wanted = effect.change * share;
-    // Whole points of a fractional monthly yield, the rest banked.
-    if (carry && statMeasure(effect.stat) !== "percentGdp" && statMeasure(effect.stat) !== "percentPopulation") {
-      const banked = (Number(carry[effect.stat]) || 0) + wanted;
-      wanted = Math.trunc(banked);
-      carry[effect.stat] = Math.round((banked - wanted) * 1000) / 1000;
-      if (!wanted) return 0;
-    }
-    const result = statEffectPatch(nextWorld.countryStats[sheetKey], { ...effect, change: wanted }, scale, 1);
-    if (!result) return 0;
-    applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch);
-    return result.applied;
+    const readiness = effect.stat === READINESS_PROJECT_STAT;
+    const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country)) || (readiness ? country : "");
+    const sheet = readiness ? projectStatSheetOf(nextWorld, sheetKey) : sheetKey ? nextWorld.countryStats[sheetKey] : null;
+    const before = statValueOf(sheet, effect.stat);
+    const receipt = { stat: effect.stat, country: sheetKey || country, requestedChange,
+      before: Number.isFinite(before) ? before : null, after: Number.isFinite(before) ? before : null, pending: false };
+    if (!Number.isFinite(before)) return receipt;
+    // Newly admitted typed custom terms were already bounded and priced at
+    // approval. Later changes to the target's value are not a second pricing
+    // gate. Only the authored range/precision and paid entitlement limit release.
+    const result = customContract
+      ? statPatchForEarnedChange(sheet, effect, earned ?? effect.change * share, customContract)
+      : earned === null
+        ? statEffectPatch(sheet, effect, scale, share, benefitVersion)
+        : statPatchForEarnedChange(sheet, effect, earned);
+    if (!result) return { ...receipt, pending };
+    const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch,{allowAssessedTerritorialStockChange:true});
+    const after = statValueOf(accepted, effect.stat);
+    if (!Number.isFinite(after)) throw new Error("Project benefit target disappeared during native settlement.");
+    // Preserve actual readings, including a saturated or rounded no-op.
+    return { ...receipt, after, pending: pending && before === after };
   };
-  const applyRelation = (owner, effect, scale, share) => {
+  const applyRelation = (owner, effect, scale, share, earned = null, effectiveDate = date) => {
     const other = resolveOwner(effect.country) || effect.country;
     const mine = resolveOwner(owner) || owner;
     if (!other || !mine || samePolityName(other, mine)) return 0;
-    const change = Math.max(-RELATION_BOUNDS[scale], Math.min(RELATION_BOUNDS[scale], effect.change * share));
+    const change = earned === null
+      ? Math.max(-RELATION_BOUNDS[scale], Math.min(RELATION_BOUNDS[scale], effect.change * share))
+      : earned;
     const rounded = Math.round(change);
     if (!rounded) return 0;
     const index = relationOf(mine, other);
     if (index === -1) {
-      nextWorld.relations = [...nextWorld.relations, { a: mine, b: other, score: rounded, lastUpdatedDate: date, updatedRound: round, createdRound: round }];
-    } else {
-      const entry = nextWorld.relations[index];
-      nextWorld.relations = nextWorld.relations.map((row, i) => (i === index
-        ? { ...row, score: Math.max(-100, Math.min(100, Number(entry.score || 0) + rounded)), status: "", lastUpdatedDate: date || row.lastUpdatedDate, updatedRound: round || row.updatedRound }
-        : row));
+      nextWorld.relations = [...nextWorld.relations, { a: mine, b: other, score: rounded, lastUpdatedDate: effectiveDate, updatedRound: round, createdRound: round }];
+      return rounded;
     }
-    return rounded;
+    const before = Number(nextWorld.relations[index].score || 0);
+    const after = Math.max(-100, Math.min(100, before + rounded));
+    nextWorld.relations = nextWorld.relations.map((row, i) => (i === index
+      ? { ...row, score: after, status: "", lastUpdatedDate: effectiveDate || row.lastUpdatedDate, updatedRound: round || row.updatedRound }
+      : row));
+    return after - before;
   };
 
   for (const outcome of normalizeArray(outcomes)) {
     const index = findProject(outcome);
     if (index === -1) continue;
-    const project = nextWorld.projects[index];
-    const owner = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+    const project = projects[index];
+    const named = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+    const owner = resolveOwner(named) || named;
 
     if (outcome.type === "yield") {
-      const carry = { ...(project[YIELD_CARRY_KEY] && typeof project[YIELD_CARRY_KEY] === "object" ? project[YIELD_CARRY_KEY] : {}) };
-      for (const effect of normalizeArray(project.plan?.yields)) {
-        const share = Math.max(0, Math.min(1, Number(outcome.share) || 0));
-        const done = effect.type === "stat" ? applyStat(owner, effect, "month", share, carry)
-          : effect.type === "relation" ? applyRelation(owner, effect, "month", share) : 0;
-        if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done }, monthly: true });
+      if (isBelief(project) || !project.established || !project.plan?.ongoing) continue;
+      const settlement = project.yieldSettlement;
+      const at = normalizeGameDate(outcome.date);
+      // Old clock dates are historical fences. Never reconstruct old payments
+      // or accept a legacy outcome as a newly generated entitlement.
+      const through = settlement?.through || (!settlement ? project.lastYieldAt : "");
+      if (at && through && diffGameDays(at, through) >= 0) {
+        if (outcome.sequence === undefined || (Number.isSafeInteger(outcome.sequence)
+          && outcome.sequence > 0 && outcome.sequence <= (settlement?.settled ?? 0))) continue;
+        throw new Error("Project yield sequence or date order is invalid.");
       }
-      nextWorld.projects = nextWorld.projects.map((entry, i) => (i === index ? { ...entry, [YIELD_CARRY_KEY]: carry } : entry));
+      if (!settlement || !at || at !== outcome.date || outcome.projectId !== project.id
+        || !Number.isSafeInteger(outcome.sequence) || outcome.sequence !== settlement.settled + 1
+        || outcome.sequence > settlement.generated || !project.lastYieldAt
+        || diffGameDays(at, project.lastYieldAt) < 0
+        || (through && diffGameDays(through, at) < DAYS_PER_MONTH)
+        || (outcome.sequence === settlement.generated && at !== project.lastYieldAt)
+        || typeof outcome.share !== "number" || !Number.isFinite(outcome.share)
+        || outcome.share <= 0 || outcome.share > 1) {
+        throw new Error("Project yield sequence or date order is invalid.");
+      }
+      // Canonical target identity separates different countries' fractions.
+      // Aggregate explicit self aliases before applying the monthly cap.
+      const carry = settlement.carry.map(row => ({ ...row, country: resolveOwner(row.country) || row.country }));
+      const targets = [];
+      for (const effect of normalizeArray(project.plan.yields)) {
+        const country = resolveOwner(effect.country || owner) || effect.country || owner;
+        if (!country || !["stat", "relation"].includes(effect.type)) continue;
+        const stat = effect.type === "relation" ? "relation" : effect.stat;
+        const existing = targets.find(row => row.stat === stat && samePolityName(row.country, country));
+        if (existing) existing.change += effect.change;
+        else targets.push({ ...effect, country, stat });
+      }
+      if (carry.some(row => !targets.some(target => target.stat === row.stat && samePolityName(target.country, row.country)))) {
+        throw new Error("Project yield carry no longer identifies an approved target.");
+      }
+      const benefitRows = [];
+      for (const effect of targets.filter(includesEffect)) {
+        const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find(name => samePolityName(name, effect.country));
+        const sheet = effect.stat === READINESS_PROJECT_STAT ? projectStatSheetOf(nextWorld, sheetKey || effect.country) : sheetKey ? nextWorld.countryStats[sheetKey] : null;
+        if (effect.type === "stat" && !Number.isFinite(statValueOf(sheet, effect.stat))) {
+          benefitRows.push(applyStat(owner, effect, { scale: "month", earned: 0, requestedChange: effect.change * outcome.share }));
+          continue;
+        }
+        if (effect.type === "relation" && samePolityName(owner, effect.country)) continue;
+        const customContract = projectCustomContractOf(project.plan, effect.stat);
+        const earned = effect.type === "stat" ? (customContract ? effect.change : boundProjectYield(effect.stat, effect.change, sheet)) * outcome.share
+          : Math.max(-RELATION_BOUNDS.month, Math.min(RELATION_BOUNDS.month, effect.change)) * outcome.share;
+        const matching = carry.filter(row => row.stat === effect.stat && samePolityName(row.country, effect.country));
+        const previous = matching.reduce((sum, row) => sum + row.amount, 0);
+        for (const row of matching) carry.splice(carry.indexOf(row), 1);
+        const integer = effect.type === "relation" || statMeasure(effect.stat) === "points";
+        let amount = earned + previous;
+        let pending = false;
+        if (customContract || integer) {
+          const banked = customContract ? Number(amount.toFixed(12)) : Math.round(amount * 1e12) / 1e12;
+          amount = customContract ? quantizeProjectCustomAmount(banked, customContract.decimals) : Math.trunc(banked);
+          const remainder = customContract ? Number((banked - amount).toFixed(12)) : Math.round((banked - amount) * 1e12) / 1e12;
+          if (remainder) carry.push({ country: effect.country, stat: effect.stat, amount: remainder });
+          pending = !amount && Boolean(remainder);
+        }
+        const row = effect.type === "stat" ? applyStat(owner, effect, {
+          scale: "month", earned: amount, customContract, pending, requestedChange: effect.change * outcome.share,
+        }) : null;
+        if (row) benefitRows.push(row);
+        const done = row ? actualProjectStatBenefitChange(row) : applyRelation(owner, effect, "month", 1, amount, date || at);
+        if (done) {
+          const reported = effect.type === "relation" ? { type: "relation", country: effect.country, change: done }
+            : { type: "stat", stat: effect.stat, change: done, ...(!samePolityName(effect.country, owner) ? { country: effect.country } : {}) };
+          applied.push({ project: project.name, owner, date: at, effect: reported, monthly: true });
+        }
+      }
+      projects = projects.map((entry, i) => (i === index ? {
+        ...entry, yieldSettlement: { ...settlement, settled: outcome.sequence, through: at, carry },
+        ...projectBenefitReceiptPatch(project, outcome, benefitRows),
+      } : entry));
       continue;
     }
     if (outcome.type !== "complete" && outcome.type !== "established") continue;
@@ -6721,14 +7364,19 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
     const structures = [];
     const regionTransfers = [];
     const regionClaims = [];
-    for (const effect of normalizeArray(project.plan?.effects)) {
+    const benefitRows = [];
+    for (const effect of normalizeArray(project.plan?.effects).filter(includesEffect)) {
       if (effect.type === "stat") {
-        const done = applyStat(owner, effect, "once", 1);
+        const row = applyStat(owner, effect, { scale: "once", benefitVersion: project.plan?.benefitVersion,
+          customContract: projectCustomContractOf(project.plan, effect.stat) });
+        benefitRows.push(row);
+        const done = actualProjectStatBenefitChange(row);
         if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
       } else if (effect.type === "relation") {
         const done = applyRelation(owner, effect, "once", 1);
         if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
       } else if (effect.type === "structure") {
+        if (isDissolvedPolity(nextWorld, owner)) continue;
         const at = Number.isFinite(effect.lng) && Number.isFinite(effect.lat) ? { lng: effect.lng, lat: effect.lat } : project.focus;
         if (!at) continue;
         structures.push({ op: "build", marker: { name: effect.name, kind: effect.kind, ownerCode: owner, lng: at.lng, lat: at.lat, foundedAt: outcome.date, note: project.summary } });
@@ -6754,7 +7402,7 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
     }
     if (structures.length) nextWorld.markers = applyMarkerOps(nextWorld.markers, structures, { gameDate: outcome.date });
     // A project from before the engine may carry its own completion effects.
-    const legacy = project.onComplete && !project.onCompleteAppliedAt ? project.onComplete : null;
+    const legacy = phase !== "stats" && project.onComplete && !project.onCompleteAppliedAt ? project.onComplete : null;
     if (regionTransfers.length || regionClaims.length || legacy) {
       territory.push({
         project: project.name,
@@ -6765,10 +7413,146 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
         polityChanges: normalizeArray(legacy?.polityChanges),
       });
     }
-    nextWorld.projects = nextWorld.projects.map((entry, i) => (i === index
-      ? { ...entry, effectsAppliedAt: outcome.date || date, ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
+    projects = projects.map((entry, i) => (i === index
+      ? { ...entry, effectsAppliedAt: outcome.date || date, ...projectBenefitReceiptPatch(project, outcome, benefitRows, date),
+        ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
       : entry));
   }
+  return { projects, applied, territory };
+};
 
-  return { world: normalizeWorldState(nextWorld), applied, territory };
+// A prepared accepted turn is an in-memory capability, not a serializable
+// World field or an AI-supplied list of effects. The frozen-base native tick
+// runs once. Its date-ordered stat effects are released during the existing
+// event clock, and its financial result/remaining effects are merged once at
+// the established late Projects seam. No partial board is ever published.
+const preparedProjectTurns = new WeakMap();
+
+export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", round = 0, fiscalRateReview = null }) => {
+  const base = normalizeWorldState(baseWorld);
+  if (normalizeGameDate(fromDate) !== fromDate || normalizeGameDate(toDate) !== toDate
+    || !(diffGameDays(fromDate, toDate) > 0) || !Number.isSafeInteger(round) || round < 0) {
+    throw new Error("Project turn requires canonical dates, positive elapsed time and a valid round.");
+  }
+  const period = { fromDate, toDate, host, round };
+  const fiscalRates = prepareAcceptedFiscalRates(base, period, fiscalRateReview);
+  // Private schedule affects the same native payment forecast and replay.
+  // The event world still has to match the ORIGINAL Treasury baseline.
+  const tickBase = fiscalRates ? { ...base, nationalTreasury: fiscalRates.treasury } : base;
+  const tick = tickProjectPeriod(tickBase, period, fiscalRates?.exceptionalTransactions);
+  const dated = tick.outcomes.filter(outcome => ["complete", "established", "yield"].includes(outcome.type));
+  const approved = new Map(tick.projects.map(project => [project.id, project]));
+  let priorDate = fromDate;
+  for (const outcome of dated) {
+    if (!approved.has(outcome.projectId) || normalizeGameDate(outcome.date) !== outcome.date
+      || diffGameDays(fromDate, outcome.date) <= 0 || diffGameDays(priorDate, outcome.date) < 0
+      || diffGameDays(outcome.date, toDate) < 0) {
+      throw new Error("Project outcome chronology is invalid.");
+    }
+    priorDate = outcome.date;
+  }
+  let shadow = tick.projects;
+  let cursor = 0;
+  let begun = false;
+  let sealed = false;
+  let finished = false;
+  const earlyApplied = [];
+  const token = Object.freeze({
+    finish(world, {events: finalEvents} = {}) {
+      if (!sealed || finished) throw new Error("Project turn was not fully prepared or has already settled.");
+      fiscalRates?.verifyEvents(finalEvents);
+      const advanced = settleProjectPeriod(base, world, tick, period, fiscalRates);
+      const nextWorld = advanced.world;
+      const resolve = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
+      const terms = project => JSON.stringify([
+        project.plan?.benefitVersion ?? null,
+        normalizeArray(project.plan?.effects), normalizeArray(project.plan?.yields),
+        project.plan?.customMetricContracts ?? null,
+      ]);
+      // Every early effect must still identify the same approved project. A
+      // missing or rewritten board entry holds the entire unwritten turn.
+      for (const id of new Set(dated.map(outcome => outcome.projectId))) {
+        const source = approved.get(id);
+        const matches = nextWorld.projects.filter(project => project.id === id);
+        const current = matches[0];
+        const ownerOf = project => {
+          const name = project.ownerCode || host;
+          return resolve(name) || name;
+        };
+        if (matches.length !== 1 || !samePolityName(ownerOf(source), ownerOf(current))
+          || terms(source) !== terms(current) || source.effectsAppliedAt !== current.effectsAppliedAt
+          || JSON.stringify(source.benefitReceipts ?? null) !== JSON.stringify(current.benefitReceipts ?? null)
+          || isBelief(source) !== isBelief(current)) {
+          throw new Error("Project approved benefit identity changed during the accepted turn.");
+        }
+      }
+      const late = applyProjectOutcomeBatch(nextWorld, nextWorld.projects, dated, {
+        host, date: toDate, round, phase: "remaining",
+      });
+      assertSettledProjectYields(late.projects);
+      const earlyById = new Map(shadow.map(project => [project.id, project]));
+      const datedIds = new Set(dated.map(outcome => outcome.projectId));
+      nextWorld.projects = late.projects.map(project => {
+        if (!datedIds.has(project.id)) return project;
+        const early = earlyById.get(project.id);
+        if (early.effectsAppliedAt !== project.effectsAppliedAt) throw new Error("Project completion settlement disagrees.");
+        const withReceipts = early.benefitReceipts ? { ...project, benefitReceipts: early.benefitReceipts } : project;
+        const a = early.yieldSettlement, b = project.yieldSettlement;
+        if (!a && !b) return withReceipts;
+        if (!a || !b || a.generated !== b.generated || a.settled !== b.settled || a.through !== b.through) {
+          throw new Error("Project yield settlement phases disagree.");
+        }
+        // Each target's carry is owned by only one phase. Relation carry
+        // stays at its prior late seam; stat carry follows the dated clock.
+        const carry = [...a.carry.filter(row => row.stat !== "relation"), ...b.carry.filter(row => row.stat === "relation")]
+          .map(row => ({ ...row, country: resolve(row.country) || row.country }));
+        return { ...withReceipts, yieldSettlement: { ...b, carry } };
+      });
+      const released = { world: normalizeWorldState(nextWorld), applied: [...earlyApplied, ...late.applied], territory: late.territory };
+      finished = true;
+      return { advanced, released };
+    },
+  });
+  preparedProjectTurns.set(token, {
+    begin(start, end, acceptedRound, events, boardOnly) {
+      if (begun || start !== fromDate || end !== toDate || acceptedRound !== round) {
+        throw new Error("Project turn window or round does not match Stats chronology.");
+      }
+      fiscalRates?.verifyEvents(events.filter(event=>!boardOnly.has(event.id)));
+      begun = true;
+    },
+    applyThrough(world, date, inclusive, progressTargets) {
+      if (!begun || sealed) throw new Error("Project turn chronology is not active.");
+      while (cursor < dated.length) {
+        const outcome = dated[cursor];
+        const difference = diffGameDays(outcome.date, date);
+        if (difference < 0 || (!inclusive && difference === 0)) break;
+        const source = approved.get(outcome.projectId);
+        const resolve = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+        const targets = new Set();
+        const effects = outcome.type === "yield" ? source.plan?.yields
+          : source.effectsAppliedAt ? [] : source.plan?.effects;
+        for (const effect of normalizeArray(effects)) {
+          if (effect.type !== "stat") continue;
+          const name = effect.country || source.ownerCode || host;
+          const country = resolve(name) || name;
+          const key = Object.keys(world.countryStats ?? {}).find(key => samePolityName(key, country));
+          if (key) targets.add(key);
+        }
+        progressTargets([...targets], outcome.date);
+        const settled = applyProjectOutcomeBatch(world, shadow, [outcome], {
+          host, date: outcome.date, round, phase: "stats",
+        });
+        shadow = settled.projects;
+        earlyApplied.push(...settled.applied);
+        cursor += 1;
+      }
+    },
+    seal() {
+      if (!begun || sealed || cursor !== dated.length) throw new Error("Project dated settlement is incomplete.");
+      assertSettledProjectYields(shadow);
+      sealed = true;
+    },
+  });
+  return token;
 };
