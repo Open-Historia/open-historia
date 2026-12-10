@@ -245,3 +245,38 @@ canonical kind/shares envelope before assessment or event validation.
 No missing keys, labels, unexpected IDs, fractional values, numeric strings,
 or wrong totals are repaired. Dynamic readings retain their explicit mode
 and envelope. World/storage validation remains unchanged.
+
+## Military page
+
+The Military page edits the scenario's war data as tables and rules; map work is
+the Workshop's. Its tabs, in order:
+
+- **Countries** (`DesignerMilitaryForces.jsx`): each country's and group's own
+  military figures (`military`): land, sea and air (0 is no army, navy or air
+  force), quality, technology, spending, readiness, weariness, manpower (empty is
+  the scenario's share), unit mix and mobilisation curve.
+- **Rules** (`DesignerWarfareRules.jsx`, `world.warSettings`): the era, the
+  scenario's manpower share (for every country without its own), the importance
+  of technology, the default mobilisation curve, the war engine's switches,
+  scripted outcomes and merchant shipping (`warSettings.shipping`, its default
+  the shipping of the set the scenario fights with: `scenarioWarSettings.js
+  scenarioShippingOf`).
+- **Unit types** (`DesignerUnitTypes.jsx`, `world.unitTypes`): the scenario's own
+  types; a land type's ground and share of the armies, a sea or air type's arms.
+  One switch, **Players may place air wings**, is what `world.allowedUnitTypes`
+  still says (players place air wings and nothing else). A scenario with no sea or
+  air types that never said where they come from is told it fights with the set
+  carried over for its era, and **Write it into the scenario** writes that set,
+  its mark and its shipping in (`designerMilitaryConfiguration.js carriedArmsOf`,
+  `unitTypeSets.js withArmsCarried`).
+- **Fronts** (`DesignerStartingFronts.jsx`, `world.scenarioFronts`).
+- **Order of battle** (`DesignerDeployment.jsx`, `world.units`). Placed units are
+  exactly as placed: a country with any placed unit of an arm gets only what was
+  placed for that arm, and no automatic force for it.
+- **Generation**: the AI's military figures for every country.
+
+What the forces engine does not read is not offered, and is kept in the data as
+saved: the warfare model (fronts or swarms), men per counter, the "air in
+battles" and "marching" switches, a front side's deployment form, a unit's
+composition and starting orders, and the Wars feature's rail transport switch
+(`hidden` in `server/gameFeatures.js`).
