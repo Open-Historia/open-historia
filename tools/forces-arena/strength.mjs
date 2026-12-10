@@ -5,7 +5,8 @@
 //        [--theatres test|train|all] [--most 12] [--days 60] [--size 12] [--workers 8] [--tag name]
 //        [--look-days 8] [--replies plain,advance,straight,dig,encircle] [--robust 0.5]
 //        [--weights file.json] [--policy file.json] [--shortlist 3 --search-days 4 --search-replies plain,straight]
-//        [--rival-shortlist 3] [--slip chance,reach] [--seed-tag name]
+//        [--rival-shortlist 3] [--slip chance,reach] [--seed-tag name] [--every who,rival] [--rival-policy file.json]
+//        (--theatres also joint, joint-all or gate: the joint theatres, fought with fleets and wings)
 //
 // "with army sizes unequal the bigger army wins ~100% whatever the strategy; strategy only shows with even armies"
 // (what the arena found, 2026-11-15). So a match here is fair: the armies even, and every theatre fought twice,
@@ -24,16 +25,24 @@ import os from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
-import { PAIRS, WON_BY } from "./arena.mjs";
+import { JOINT_GATE, JOINT_PAIRS, PAIRS, WON_BY } from "./arena.mjs";
 import { MORE_PAIRS, argsOf, lowPriority, theatresFor } from "./mind-pool.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-// The theatres a measure is made on: those the training keeps back (test), those it trains on, or all.
+// The theatres a measure is made on: those the training keeps back (test), those it trains on, or all; the joint
+// theatres the training keeps back (joint: fought with fleets and wings, arena.mjs JOINT_GATE) or all of them
+// (joint-all); or the land ones kept back and the joint ones kept back together (gate); or every one (everything). A joint theatre is a pair
+// marked [a, b, "joint"].
+export const jointOf = (pairs) => pairs.map((pair) => [pair[0], pair[1], "joint"]);
 export const theatresNamed = (name, most) => {
   const sets = theatresFor();
-  const chosen = name === "train" ? sets.train : name === "all" ? [...PAIRS, ...MORE_PAIRS] : sets.test;
-  return chosen.slice(0, most > 0 ? most : chosen.length);
+  const cut = (chosen) => chosen.slice(0, most > 0 ? most : chosen.length);
+  if (name === "joint") return jointOf(JOINT_GATE);
+  if (name === "joint-all") return jointOf(JOINT_PAIRS);
+  if (name === "gate") return [...cut(sets.test), ...jointOf(JOINT_GATE)];
+  if (name === "everything") return [...PAIRS, ...MORE_PAIRS, ...jointOf(JOINT_PAIRS)];
+  return cut(name === "train" ? sets.train : name === "all" ? [...PAIRS, ...MORE_PAIRS] : sets.test);
 };
 
 // A pool of threads running strength-worker.mjs jobs; `run(jobs, onEach)` answers their results in order.
@@ -145,8 +154,12 @@ const main = async () => {
   // (`who`'s worse plans now and then, as a lower difficulty would give them: planner.js createCommander `slip`.)
   const slipText = args.value("slip", "");
   const slip = slipText ? { chance: Number(slipText.split(",")[0]), reach: Number(slipText.split(",")[1]) } : null;
+  // (The days `who`'s staff, and the rival's, let pass between their looks, as the difficulty's pace has them: edge.js
+  // forcesRethinkOf. --every 20,5.)
+  const everyText = args.value("every", "");
+  const every = everyText ? everyText.split(",").map(Number) : null;
   // (The wars' seeds by --seed-tag where given: measures written under different tags fought on the same luck.)
-  const jobs = matchJobs({ who, rivals, pairs, days, size, tag: args.value("seed-tag", tag), teacher, weights, policy, search, rivalSearch, slip });
+  const jobs = matchJobs({ who, rivals, pairs, days, size, tag: args.value("seed-tag", tag), teacher, weights, policy, search, rivalSearch, slip, every, rivalPolicy: readJson(args.value("rival-policy", "")) ?? undefined });
   const started = Date.now();
   console.log(`${who}${who === "teacher" ? ` (looks ${teacher.days} days ahead${teacher.replies ? `, against ${teacher.replies.join(", ")}, robust ${teacher.robust}` : ", against the plain way"})` : ""}: ${jobs.length} wars of ${days} days, ${size} formations a side, on ${pairs.length} theatres, ${pool.size} threads`);
   let shown = 0;

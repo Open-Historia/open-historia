@@ -44,10 +44,20 @@ export const forward = (net, features) => {
   });
 };
 
-// The looks to learn from: { f: features, v: { plan: value } } -> { x, values } over `plans`, in their order.
+// The looks to learn from: { f: features, v: { plan: value } } -> { x, values } over `plans`, in their order. A plan
+// that could not be given at a look (a joint plan not offered, an attack where its staff was told to defend) has no
+// value there: null, and it is left out of that look's choice (masked), as the game leaves it out (planner.js
+// `allowed`). A look with fewer than two plans to choose between teaches nothing.
 export const looksOf = (records, plans) => records
-  .filter((record) => plans.every((name) => typeof record.v?.[name] === "number"))
-  .map((record) => ({ x: record.f, values: plans.map((name) => record.v[name]) }));
+  .map((record) => ({ x: record.f, values: plans.map((name) => (typeof record.v?.[name] === "number" ? record.v[name] : null)) }))
+  .filter((look) => look.values.filter((value) => value !== null).length >= 2);
+const offered = (values) => values.map((value) => value !== null);
+// The index of the most of some numbers among those offered.
+const bestOf = (numbers, open) => {
+  let best = -1;
+  for (let at = 0; at < numbers.length; at += 1) if (open[at] && (best < 0 || numbers[at] > numbers[best])) best = at;
+  return best;
+};
 
 // Teaching the network. `temper`: how sharply the search's values say which plan is best (a value this much
 // better makes it e times as likely to be the one), as a share of the spread of that look's values.
@@ -73,13 +83,15 @@ export const trainNet = (looks, { plans, hidden = 32, epochs = 300, rate = 0.01,
   };
   // The targets: how likely each plan is to be the best, by the search.
   const targets = looks.map((look) => {
-    const most = Math.max(...look.values);
-    const least = Math.min(...look.values);
+    const open = offered(look.values);
+    const given = look.values.filter((value) => value !== null);
+    const most = Math.max(...given);
+    const least = Math.min(...given);
     const spread = Math.max(1e-3, most - least);
     const t = temper * spread;
-    const weights = look.values.map((value) => Math.exp((value - most) / t));
+    const weights = look.values.map((value) => (value === null ? 0 : Math.exp((value - most) / t)));
     const total = weights.reduce((sum, value) => sum + value, 0);
-    return { p: weights.map((value) => value / total), weight: Math.min(1, spread) };
+    return { p: weights.map((value) => value / total), weight: Math.min(1, spread), open };
   });
   // Adam.
   const params = [net.hidden, [net.hiddenBias], net.out, [net.outBias]];
@@ -96,13 +108,14 @@ export const trainNet = (looks, { plans, hidden = 32, epochs = 300, rate = 0.01,
       const chunk = order.slice(start, start + batch);
       for (const index of chunk) {
         const look = looks[index];
-        const { p, weight } = targets[index];
+        const { p, weight, open } = targets[index];
         const x = look.x.map((value, i) => (value - net.mean[i]) / net.scale[i]);
         const pre = net.hidden.map((row, unit) => row.reduce((sum, w, i) => sum + w * x[i], net.hiddenBias[unit]));
         const h = pre.map((value) => (value > 0 ? value : 0));
         const logits = net.out.map((row, plan) => row.reduce((sum, w, unit) => sum + w * h[unit], net.outBias[plan]));
-        const most = Math.max(...logits);
-        const exps = logits.map((value) => Math.exp(value - most));
+        // (Of the plans offered at the look alone.)
+        const most = Math.max(...logits.filter((_, plan) => open[plan]));
+        const exps = logits.map((value, plan) => (open[plan] ? Math.exp(value - most) : 0));
         const total = exps.reduce((sum, value) => sum + value, 0);
         const q = exps.map((value) => value / total);
         const dLogit = q.map((value, plan) => (weight * (value - p[plan])) / chunk.length);
@@ -152,10 +165,11 @@ export const scoreChooser = (looks, choose, { clear = 0.15 } = {}) => {
   let clearCount = 0;
   let regret = 0;
   for (const look of looks) {
-    const best = look.values.indexOf(Math.max(...look.values));
+    const open = offered(look.values);
+    const best = bestOf(look.values, open);
     const chosen = choose(look);
     if (chosen === best) agree += 1;
-    const sorted = [...look.values].sort((a, b) => b - a);
+    const sorted = look.values.filter((value) => value !== null).sort((a, b) => b - a);
     if (sorted[0] - sorted[1] > clear) {
       clearCount += 1;
       if (chosen === best) clearAgree += 1;
@@ -165,9 +179,6 @@ export const scoreChooser = (looks, choose, { clear = 0.15 } = {}) => {
   return { agree: agree / looks.length, clear: clearCount ? clearAgree / clearCount : 0, clearShare: clearCount / looks.length, regret: regret / looks.length };
 };
 
-export const netChooser = (net) => (look) => {
-  const worth = forward(net, look.x);
-  return worth.indexOf(Math.max(...worth));
-};
+export const netChooser = (net) => (look) => bestOf(forward(net, look.x), offered(look.values));
 
 export { list };
