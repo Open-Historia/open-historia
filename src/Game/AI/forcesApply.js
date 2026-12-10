@@ -44,7 +44,7 @@ import { scenarioFrontsOnForces } from "../../runtime/forces/scenarioFronts.js";
 import { normalizeScenarioFronts } from "../../runtime/fronts/scenarioFronts.js";
 import { readFrontMap, warStagesOf } from "./frontApply.js";
 import { boardsOf } from "./frontPlans.js";
-import { airOn, forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
+import { airOn, airTransportOn, forcesAllowed, forcesOn, naviesOn, onOldBattlefields } from "./frontsGate.js";
 import { engineRegionsOf } from "./frontTurn.js";
 import { foretoldNotDone, forcesOnEvents, forcesSpan, stripForcesOps } from "./forcesTurn.js";
 import {
@@ -111,7 +111,7 @@ const settingOf = async ({ world, game, campaignId, loadRegions }) => {
   const front = await readFrontMap(world, game, campaignId);
   const atlas = await atlasOf(front, world, loadRegions);
   if (!atlas) return null;
-  return settingFrom({ world, game, campaignId, front, atlas, players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups"), navies: naviesOn(), air: airOn() });
+  return settingFrom({ world, game, campaignId, front, atlas, players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups"), navies: naviesOn(), air: airOn(), airTransport: airTransportOn() });
 };
 
 export const forcesSetting = settingOf;
@@ -143,6 +143,8 @@ export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = 
     players: setting.players,
     date: clean(game?.gameDate || game?.startDate),
     era: setting.era,
+    // (A side's member that keeps no army is given none on the line: forcesTurn.js menOfPeople.)
+    menOf: setting.menOf,
   });
 };
 
@@ -352,12 +354,13 @@ const frontOf = (front) => ({ baseOwners: front.baseOwners, map: { key: front.ma
 // What the page knows of a game that the war reads and a worker cannot ask, as data (forcesTurnCore.js extrasOf,
 // settingFrom): whether the game has espionage (its agents), every Board's operations under way that move troops
 // (runtime/forces/operations.js readOperations of frontPlans.js boardsOf), and whether its wars have navies and
-// aircraft (the Wars feature: frontsGate.js).
+// aircraft, and whether it carries troops by air (the Wars feature: frontsGate.js).
 const pageReadingsOf = (world, game) => ({
   espionage: isActiveFeatureEnabled("espionage"),
   operations: readOperations(boardsOf(world, game)),
   navies: naviesOn(),
   air: airOn(),
+  airTransport: airTransportOn(),
 });
 
 // A turn's war fought where it can be: in the worker, else on the page with the page's own map (`doing`, the
@@ -405,7 +408,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
   // of units carried over once and its air units (wings from now: runtime/forces/airForces.js), and whether the wars have navies and aircraft;
   // and the weather and the ground's going: the climate zones and the water that freezes, and the region types.)
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, readings.airTransport, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();

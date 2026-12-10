@@ -81,7 +81,9 @@ These are the sea and air steps, in their place among the land steps of `run.js`
 7. Lines, supply and tasks. Troops ashore that nothing reaches by land are fed over the beach, at half a day's supply, while their side holds the water off it (`naval.js supplyOverBeach`).
 8. Movement. Fleets sail, troops march, airlifted troops fly. An airlift takes up only formations within range of a
    transport wing's base, to a place within its range, as many as the wing carries; the wing flies the sortie and is
-   worn by it, and troops bound where the weather grounds aircraft wait.
+   worn by it, and troops bound where the weather grounds aircraft wait. Where the scenario's Wars feature switches
+   transport by air off, nobody is flown: a player's drop, the story's airlift and a staff's are refused alike (run input
+   `airTransport`, the one gate in `air.js airlift`).
 9. **Air missions** (`airWar.js airMissions`). Fighters fight fighters, then anti-aircraft fire from ships and shore batteries, then bombs fall on troops, on airfields (their wings lose readiness), on harbours (the ships in them), or on a fleet the side has found. Troops afloat or flying are caught (`air.js interceptCarried`) only by wings aloft against shipping, hunting or holding the sky, or ready and idle at their base (which then fly a sortie), that find them by the sight table's rule, within range, in weather they fly in.
 10. **Sea and shore fire** (`fires.js seaFires`). Fleets ordered to bombard shell enemy troops and bases within their gun reach, at a place an enemy holds: a bombardment of a place nobody it is at war with holds (at peace, after its war ended, a third country's) fires nothing, draws nothing, and is over. Enemy shore batteries, and the harbour defences of any country that can field a battery, fire on ships their side has found. Sea battles (`naval.js fightAtSea`) happen only between fleets that have found each other. The side whose weapons reach farther fires first and gets the `STANDOFF` bonus. A side that nobody found takes no losses.
 11. Land combat, which feels the air support and the shelling of that day.
@@ -156,7 +158,9 @@ Airfields are the towns a country holds unless the designer says otherwise: `war
 where there is no town (`{ lng, lat, name }`) or takes a town's away (`{ lng, lat, off: true }`, within 25 km).
 
 In the map editor's war panel, the "Sea and air" tab places and removes harbours and airfields, marks water navigable
-or not, and the unit popup puts an air unit on a ship's deck (`deck`: it goes aboard the carrier that ship becomes).
+or not, and the unit popup puts an air unit on a ship's deck (`deck`: it goes aboard the carrier that ship becomes, found among the old list's ships, `formerUnits`, by the fleet it
+became: `begin.js fleetsFromUnits`, `airForces.js wingsFromUnits`; carried over on a later turn, its country's carrier
+nearest where that ship lay).
 Fleets in the list of units start in the harbour nearest them, and wings at the airfield nearest them.
 
 ## Map

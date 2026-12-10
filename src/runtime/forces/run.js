@@ -127,11 +127,20 @@ const terrainOf = (atlas, areas) => {
 //   controllerOf, sovereignOf, groupOf, isGroup, kinOf   who holds what as the run begins (parties.js)
 //   access           (owner, host) => whether host lets owner's troops onto its ground
 //   fortifications   the world's fortified lines (runtime/warGeography.js)
+//   walls            false where the scenario's walls switch is off: the lines count for nothing in the war (none bars,
+//                    shelters or is worn; a staff asks for none), and are handed back as they came
 //   terrainAreas     the scenario's hard ground
 //   weather          { seed, zones }, where the scenario has seasons and weather: the campaign's own seed (the map's
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
 //                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
 //                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
+//   airTransport     false where the scenario carries no troops by air (its Wars feature's air transport switch): no
+//                    formation is flown anywhere, a player's drop, the story's airlift and a staff's alike (air.js)
+//   attrition        false where the scenario's attrition switch is off: the weather's cold and heat wear nobody down
+//                    (conditions.js weatherLossOf; the result's `attrition` is empty, and so the turn's ledger of it,
+//                    Game/AI/warAndPeace.js). Anything else: as ever. (The weather still slows, blunts and tires.)
+//   fatigue          false where the scenario's fatigue switch is off: nobody tires (conditions.js tireDay), and one
+//                    that comes to the run tired is fresh. Anything else: troops tire and rest as ever
 //   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
 //                    Speed, makes its ground slow or fast going and worth the more to its defenders (conditions.js)
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
@@ -186,6 +195,10 @@ export const createForcesRun = (input = {}, from = null) => {
   // (The checkpoint copied for this run alone: it may be gone on from again.)
   const was = from ? resumedFrom(from, atlas) : null;
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
+  // (Whether troops tire: the scenario's fatigue switch, input.fatigue.)
+  const tiring = input.fatigue !== false;
+  // (Whether the weather wears troops down: the scenario's attrition switch, input.attrition.)
+  const wearing = input.attrition !== false;
   const stored = normalizeForces(input.forces);
   const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
   // The incursions made today ("owner|victim", by their names as compared: parties.js), read each morning
@@ -230,7 +243,11 @@ export const createForcesRun = (input = {}, from = null) => {
     incursionLog: new Map(),
     holders: holdersOf(atlas, input),
     level: readLevels(atlas, stored.lines),
-    lines: readLines(input.fortifications, atlas.measure),
+    // (None where the scenario's lines count for nothing: input.walls. The world's are handed back as they came, writeLines.)
+    walls: input.walls !== false,
+    // (Whether troops are flown anywhere at all: input.airTransport, air.js.)
+    airTransport: input.airTransport !== false,
+    lines: input.walls === false ? [] : readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
     // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in: a
@@ -469,6 +486,8 @@ export const createForcesRun = (input = {}, from = null) => {
       quiet: 0,
       // Whether it is squeezed or shut in a pocket this morning, and the days it has been in one (pockets.js).
       cornered: "",
+      // (A war fought without fatigue: nobody is tired, whatever it was.)
+      ...(input.fatigue === false ? { tired: 0 } : {}),
       pocket: Number(formation.pocket) || 0,
       // (Where it came ashore from the sea, while nothing reaches it by land: naval.js supplyOverBeach.)
       beach: formation.beach ?? "",
@@ -1098,11 +1117,12 @@ export const createForcesRun = (input = {}, from = null) => {
       // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
       const sky = run.sky(troop.region);
       // (Advancing: it marched with the enemy about it, or fought where he is about. march.js wary)
-      tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
+      // (Not in a war fought without fatigue: input.fatigue.)
+      if (tiring) tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
-      const weathered = sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
+      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
       if (weathered > 0) {
         const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
         entry.strength += Math.min(troop.strength, weathered);

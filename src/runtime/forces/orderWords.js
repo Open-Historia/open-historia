@@ -45,6 +45,7 @@ export const ORDER_REASON_TEXTS = Object.freeze({
   airliftOutOfReach: "none of its aircraft that carry troops is based within reach of there",
   airliftTooFar: "its aircraft that carry troops are based too far from those formations",
   airliftFull: "it can fly no more than {{most}} at once",
+  airliftOff: "the scenario carries no troops by air",
   noShips: "its country has no ships to carry it over the sea",
   seaNotHeld: "its side does not hold the sea at the quay",
 });

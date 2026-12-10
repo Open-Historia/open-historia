@@ -31,7 +31,7 @@
 
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
-import { airWorth, landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { airWorth, fieldedLandWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { fliesAsAircraft } from "../../runtime/strikes.js";
 import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
@@ -128,20 +128,35 @@ export const gameCommander = ({ losers = new Set() } = {}) => {
 export const FORCES_MARK = "front";
 // How a country's staff may be leaned on by the story.
 export const POSTURES = Object.freeze(["defend", "attack", "all-out"]);
-// The share of a country's people that can bear arms, where nobody says.
+// The share of a country's people that can bear arms, where nobody says: neither the scenario (its warSettings
+// `manpowerShare`) nor the country itself.
 const MANPOWER_SHARE = 0.12;
 
-// All the men a country's people can give under arms: the share of them that can bear arms (its own, where the
-// scenario counts countries' military figures and it is more). Infinity for one whose people nobody knows: it is
-// held to nothing. What its peacetime army is raised within (forces/begin.js) and its call-ups and replacements
-// are drawn from (menLeft below).
+// All the men a country's people can give under arms: the share of them that can bear arms. That is the scenario's
+// share for every country (warSettings `manpowerShare`, a percent; MANPOWER_SHARE where it gives none), or a country's
+// own where the scenario counts countries' military figures and its own is MORE. Never less: the scenario's share is
+// the floor. A figure the game rated as the army a country keeps in peace (the United Kingdom 4, Ireland 1, in a
+// reported save: the sheet's figures stand over the author's, runtime/militaryStats.js) is no measure of the men it can
+// call up, and read as one it left a country "with no men" after a front or two ("it says I have no manpower, check
+// and have plenty", a player, 2026-10-28; fronts/manpower.js shareOf keeps the same rule). A scenario that wants fewer
+// men under arms everywhere lowers its own share, and a country with more raises its own above it.
+// Infinity for one whose people nobody knows: it is held to nothing. What its peacetime army is raised within
+// (forces/begin.js) and its call-ups and replacements are drawn from (menLeft below).
+// NONE for a country that keeps no army: where the scenario counts countries' military figures and its land figure is
+// 0 ("land 0 is no army"). It is given no peacetime army (begin.js), calls up nobody (run.js callUp, its staff's, the
+// story's and the war room's alike: ops.js reserveLeft), stands nobody up on a scenario's front (scenarioFronts.js),
+// and what its author placed is all it has, never brought back up to strength.
 //   readers    peopleOf, militaryOf (frontTurn.js frontWorldReaders)
 //   military   whether the scenario counts countries' own military figures
-export const menOfPeople = (readers = {}, { military = true } = {}) => (owner) => {
+//   share      the scenario's share, in percent (warSettings `manpowerShare`), or null for MANPOWER_SHARE
+export const menOfPeople = (readers = {}, { military = true, share = null } = {}) => (owner) => {
+  const figures = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null) : null;
+  if (figures && !(figures.land > 0)) return 0;
   const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
   if (!(people > 0)) return Infinity;
-  const own = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null).manpowerShare : 0;
-  return people * (own > 0 ? Math.max(MANPOWER_SHARE, own / 100) : MANPOWER_SHARE);
+  const base = Number(share) > 0 ? Number(share) / 100 : MANPOWER_SHARE;
+  const own = figures ? figures.manpowerShare : 0;
+  return people * (own > 0 ? Math.max(base, own / 100) : base);
 };
 // The engine's own reports gather the changes of hands of so many days into one event.
 export const REPORT_DAYS = 30;
@@ -324,7 +339,11 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   seaWorthOf  (owner) => what its ships are worth against an ordinary country's (0: it has no navy)
 //   seas      the seas the map names ([{ name, aliases, point }]: Game/AI/placement.js seasForMap)
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
-//   weather   { seed, zones, freezing } where the scenario has seasons and weather (warSettings mechanics.weather): the
+//   manpowerShare  the scenario's share of a country's people that can be called up, in percent, or null (menOfPeople)
+//   mechanics the scenario's war switches the run reads (warSettings mechanics; forcesTurnCore.js settingFrom), each on
+//             unless it is false: muster (off, a call-up comes in at once), fatigue (off, nobody tires: run.js), walls (off, the world's fortified lines count for nothing:
+//             run.js), attrition (off, the weather wears nobody down: run.js)
+//   weather  { seed, zones, freezing } where the scenario has seasons and weather (warSettings mechanics.weather): the
 //             campaign's own seed, its climate zones and the water that freezes (runtime/forces/warWeather.js
 //             warWeatherOf; conditions.js); null for none
 //   script    more of what is to be so on which day, beside what the events say: [{ day, regionId | from, land }]
@@ -346,12 +365,14 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //             Boards out
 //   navies   whether the game keeps navies: what crosses the sea goes in its country's transports (forces/air.js)
 //   air      whether the game's war has aircraft (its wings are the forces' own: forces/wings.js)
+//   airTransport  whether the game carries troops by air (the Wars feature's air transport switch): no formation is
+//            flown anywhere where it does not (forces/air.js airlift)
 //   advised  the played countries whose advisor commands their war, and what their players have decided of it
 //            ({ land, sea, air, ask, answers }: runtime/forces/advised.js; Game/AI/advisorAutopilot.js advisedForces)
 //   within   one theatre of a war fought in theatres (runtime/forces/theatres.js: { keys | rest, not }): what happens on
 //            the period's days to its own countries alone (momentWithin), and what the story told their staffs. The
 //            run's input is restricted to it besides (theatres.js restrictInput: runTurnTheatre)
-export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false } = {}) => {
+export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, mechanics = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false, airTransport = true } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
   // them, and its merchant shipping: runtime/unitTypeSets.js.)
@@ -398,7 +419,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
-  const menOf = menOfPeople(readers, { military });
+  const menOf = menOfPeople(readers, { military, share: manpowerShare });
   const played = new Set(list(players).map((name) => nameKey(name)));
   for (const formation of stored.formations) underArms.set(fold(formation.owner), (underArms.get(fold(formation.owner)) ?? 0) + (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]);
   // Who was meant to lose, by the wars as they stand and as the ledger leaves them.
@@ -447,15 +468,24 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // aircraft are worth. A game without aircraft flies none of them.
     shipping: arms.shipping,
     airfields: airfieldsOf(world),
+    airTransport: airTransport !== false,
     airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1),
     fortifications: world.fortifications,
     terrainAreas,
+    // (Whether troops tire: the scenario's fatigue switch. run.js)
+    fatigue: mechanics?.fatigue !== false,
+    // (Whether the world's fortified lines count: the scenario's walls switch. run.js)
+    walls: mechanics?.walls !== false,
+    // (Whether the weather wears troops down: the scenario's attrition switch, the same that keeps its ledger,
+    // warAndPeace.js. run.js)
+    attrition: mechanics?.attrition !== false,
     // (Its edge's power is put on its troops as each is enlisted, through edgeOf: run.js. Not here too.)
     // (Each region's type, as the Workshop sets its going: counted whatever the terrain switch says. runtime/forces/conditions.js)
     regionTypes: world.regionTypes,
     // (The seasons and weather, where the scenario has them: { seed, zones, freezing }. runtime/forces/conditions.js skyOn)
     weather,
-    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
+    // (A country that keeps no army, land 0, has only what its author placed: they fight at the land arm's least.)
+    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: arms.unitTypes,
@@ -463,7 +493,9 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // (As many more or fewer as its edge's reserves say: tilt.js.)
     armySizeOf: (owner) => Math.round(armySizeOf(typeof readers.strengthOf === "function" ? readers.strengthOf(owner) : 1) * edgeFor(owner).reserves),
     edgeOf: edgeFor,
-    musterOf: readers.musterOf,
+    // (How long a call-up takes to come in, by its country's curve; with the scenario's muster switch off, at once:
+    // runtime/forces/muster.js calledUp of no table.)
+    musterOf: mechanics?.muster === false ? null : readers.musterOf,
     // The men it can still call on: all its people can give, less those under arms already.
     menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
     players,

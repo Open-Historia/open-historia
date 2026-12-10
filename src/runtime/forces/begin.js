@@ -113,7 +113,8 @@ export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units
 // given one is kept (state.js `mustered`): a country whose army has been destroyed, or stood down, is not given
 // another for nothing the next time this is asked. One that has formations already (carried over from an old
 // save, raised by a call-up) has its army, and is given none. Its army is as large as its weight says, and no
-// larger than its people can give (`menOf`), but never nothing.
+// larger than its people can give (`menOf`), but never nothing; save for a country that keeps no army at all (its
+// people give none: land 0, Game/AI/forcesTurn.js menOfPeople), which is given none and has only what was placed.
 //
 // Armies raised when a point of weight stood for fewer formations (state.js `perPoint`: a save from before they
 // were made four times as large) are made up once to what they would be now: each country that still holds ground
@@ -150,6 +151,8 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
     const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
     return Number.isFinite(most) ? Math.max(0, Math.floor((most - (underArms.get(nameKey(owner)) ?? 0)) / men)) : Infinity;
   };
+  // (A country that keeps no army, land 0, is one its people give none at all: Game/AI/forcesTurn.js menOfPeople.)
+  const keepsNone = (owner) => typeof menOf === "function" && !(Number(menOf(owner)) > 0);
   const holders = new Map();
   for (const region of atlas.regions) {
     const holder = clean(holderOf(region.index));
@@ -163,6 +166,9 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
   for (const key of [...holders.keys()].sort()) {
     if (known.has(key)) continue;
     const owner = holders.get(key);
+    // (One that keeps no army, its people giving none at all, is given none, and is not counted as given one: should
+    // the story give it an army's figures later, its peacetime army is raised then. menOf.)
+    if (keepsNone(owner)) continue;
     known.add(key);
     mustered.push(owner);
     if (armed.has(key)) continue;
@@ -220,6 +226,8 @@ const putRight = (forces, callupsIn, { owners, weight, menOf, men, trimOnly = fa
     const mine = byOwner.get(key);
     const owner = mine[0]?.owner ?? forces.guessed.find((name) => nameKey(name) === key) ?? key;
     const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
+    // (One that keeps no army has what it has, as its author placed it: nothing called up, nothing stood down.)
+    if (!(most > 0)) continue;
     const size = home?.atWar?.(owner) ? armySizeOf(weight(owner)) : standingSizeOf(weight(owner));
     const want = Math.max(1, Math.min(size, Number.isFinite(most) ? Math.floor(most / men) : Infinity));
     // (Its call-up of no type named: one of a troop type the story or the player asked for is theirs.)
@@ -284,9 +292,12 @@ const madeUp = (all, { holders, weight, peopleGive, except = new Set() }) => {
 // each where it lay (at the nearest open water, where that was ashore as the atlas reads the coast), of the scenario's
 // type it was of where it had one, else of its country's capital ships (what its ships were was a line of free text
 // nothing reads: no word of it is matched), its port its country's harbour nearest it. A fleet that was patrolling
-// patrols there still; any other's orders are its country's to give again. [forces, carried]
+// patrols there still; any other's orders are its country's to give again. [forces, carried, fleetOf]: `fleetOf`,
+// Map(old unit id => the id of the fleet it became), for the wings the designer put on its deck (airForces.js
+// wingsFromUnits).
 export const fleetsFromUnits = (forces, { atlas, units = [], holderOf = null, unitTypes = [] } = {}) => {
   const seeds = [];
+  const from = [];
   const arms = armsReader(unitTypes);
   for (const unit of list(units)) {
     const owner = clean(unit?.ownerCode ?? unit?.owner);
@@ -307,9 +318,20 @@ export const fleetsFromUnits = (forces, { atlas, units = [], holderOf = null, un
     const port = portOf(atlas, owner, holderOf, at);
     seeds.push({ owner, kind, unitType: figures?.id ?? "", name: clean(unit.name), lng: at[0], lat: at[1], strength: Number(unit.strength), ...(port ? { port } : {}), state: "at-sea",
       ...(clean(unit.posture) === "patrol" ? { order: { kind: "patrol", to: at, by: "player", state: "standing" } } : {}) });
+    from.push(clean(unit.id));
   }
-  const [next, added] = withFleets(normalizeForces(forces), seeds);
-  return [next, added.length];
+  let next = normalizeForces(forces);
+  const fleetOf = new Map();
+  let carried = 0;
+  // (One at a time, the ids given as they always were, so that each is known by the unit it was.)
+  seeds.forEach((seed, at) => {
+    const [more, added] = withFleets(next, [seed]);
+    next = more;
+    if (added.length === 0) return;
+    carried += 1;
+    if (from[at]) fleetOf.set(from[at], added[0].id);
+  });
+  return [next, carried, fleetOf];
 };
 
 // A country's harbour nearest a place, as the place off it a fleet puts into: null where it holds no coast.
@@ -509,6 +531,8 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
   const types = unitTypes ?? world.unitTypes;
   let forces = normalizeForces(world.forces);
   let carried = { taken: 0, left: 0 };
+  // (Which fleet each of the old list's ships became, for a wing put on its deck.)
+  let fleetOf = null;
   // (The old list of units, as the world was last read: gameState.js keeps what it had of land and sea for this door.)
   const former = list(world.formerUnits);
   if (forces.formations.length === 0 && (list(world.battlefields).length > 0 || former.some((unit) => LAND_KINDS.includes(unit?.type)))) {
@@ -517,7 +541,7 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
   if (navies) {
     if (forces.fleets.length === 0 && former.some((unit) => unit?.type === "naval")) {
       let fleets = 0;
-      [forces, fleets] = fleetsFromUnits(forces, { atlas, units: former, holderOf, unitTypes: types });
+      [forces, fleets, fleetOf] = fleetsFromUnits(forces, { atlas, units: former, holderOf, unitTypes: types });
       carried = { ...carried, fleets };
     }
     // (Fleets a save kept on land, or in a gap of the map: moved once to a harbour that is one.)
@@ -532,7 +556,7 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
     // this takes them off its list of units, Game/AI/forcesApply.js withTurnForces.)
     if (list(world.units).some((unit) => unit?.type === "air")) {
       let wings = 0;
-      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, cities, holderOf, unitTypes: types, marks: airfieldsOf(world) });
+      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, ships: former, fleetOf, cities, holderOf, unitTypes: types, marks: airfieldsOf(world) });
       carried = { ...carried, wings };
     }
     forces = raiseStandingAir(forces, { atlas, cities, holderOf, weightOf, airWorthOf, unitTypes: types, marks: airfieldsOf(world) });

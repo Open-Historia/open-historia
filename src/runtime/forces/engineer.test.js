@@ -43,3 +43,12 @@ test("an outmatched country's staff asks for a line behind its most threatened b
   assert.deepEqual(buildStaffLines(built, asked, { date: "2024-03-20", chart }).built, [], "nobody builds two at once");
   assert.deepEqual(buildStaffLines(world, asked, { date: "2024-03-15", chart, players: ["Aland"] }).built, [], "a played country draws its own");
 });
+
+test("where the scenario's lines count for nothing (its walls switch off), no staff asks for one", () => {
+  const kit = worldOf({ layout: ["AAAABBBB", "AAAABBBB", "AAAABBBB"], legend, wars: [war("Borduria", "Aland")], step: 0.5 });
+  for (let at = 0; at < 3; at += 1) kit.stand("Aland", at, 1);
+  for (let at = 0; at < 10; at += 1) kit.stand("Borduria", at % 3, 5 + (at % 3), { north: ((at % 4) - 1.5) * 0.08 });
+  const run = kit.begin({ staff: createStaff({ command: () => {} }), walls: false });
+  run.step();
+  assert.deepEqual(run.result().fortify, []);
+});

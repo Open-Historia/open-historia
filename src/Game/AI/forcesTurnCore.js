@@ -166,7 +166,9 @@ const capitalsOf = (world) => {
 //   campaignId  the campaign's own id: the seed its weather is drawn from (runtime/forces/warWeather.js)
 //   navies, air   whether the scenario's wars have navies and aircraft (the Wars feature: frontsGate.js naviesOn,
 //             airOn), read on the page and sent as data (forcesApply.js pageReadingsOf)
-export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false }) => {
+//   airTransport  whether it carries troops by air (the Wars feature's air transport, frontsGate.js transportMediaOn),
+//             the same way
+export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true }) => {
   const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups }), capitalOf: capitalsOf(world) };
   const settings = warSettingsOf(world);
   const military = settings.mechanics.military === true;
@@ -198,8 +200,15 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     weightOf: readers.strengthOf,
     weighed: readers.weighed,
     mixOf: (owner) => (military ? mixOf(readMilitary(readers.militaryOf(owner))) : null),
-    // All the men its people can give under arms: its peacetime army is raised within it.
-    menOf: menOfPeople(readers, { military }),
+    // All the men its people can give under arms, at the scenario's share or more (forcesTurn.js menOfPeople): its
+    // peacetime army is raised within it.
+    manpowerShare: settings.manpowerShare,
+    // Which of the scenario's war switches the run reads (runtime/warSettings.js mechanics; forcesTurn.js forcesInput):
+    // muster, whether a call-up comes in over the weeks of its country's curve (off: at once); fatigue, whether troops
+    // tire (off: never); walls, whether the world's fortified lines count in the war (off: not at all); attrition, whether
+    // the weather wears troops down (off: never, and the turn keeps no ledger of it: warAndPeace.js).
+    mechanics: { muster: settings.mechanics.muster, fatigue: settings.mechanics.fatigue, walls: settings.mechanics.walls, attrition: settings.mechanics.attrition },
+    menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
     // Whose sea the blockades the world records shut, and how short each country is (seaOpenOf, landShortagesOf).
@@ -214,6 +223,7 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     // world's air wings fly over the war (runtime/forces/air.js).
     navies: navies === true,
     air: air === true,
+    airTransport: airTransport !== false,
     seaWorthOf: (owner) => (military ? seaWorth(readMilitary(readers.militaryOf(owner))) : 1),
     airWorthOf: (owner) => (military ? airWorth(readMilitary(readers.militaryOf(owner))) : 1),
     seas: seasForMap({ regionAt: (point) => atlas.regionAt(Number(point?.[0]), Number(point?.[1])) >= 0, declared: world?.seas }),
@@ -312,6 +322,8 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   orderOwners: extras.orderOwners,
   access: setting.access,
   military: setting.military,
+  manpowerShare: setting.manpowerShare,
+  mechanics: setting.mechanics,
   difficulty: setting.difficulty,
   outcomes: setting.outcomes,
   // A blockade's shut sea and every country's shortage reach its land war (seaOpenOf, landShortagesOf); the shut sea
@@ -324,6 +336,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   seas: setting.seas,
   navies: setting.navies,
   air: setting.air,
+  airTransport: setting.airTransport,
   terrainAreas: setting.terrainAreas,
   weather: setting.weather,
   // (The agents a country nobody plays has inside its enemies' countries tell it what they mean to do: it digs in
@@ -381,15 +394,15 @@ export const forgetForecast = () => {
 // is fought in: a forecast fought in other weather is no checkpoint of the applied war.)
 // (And who commands the played countries' wars, with what their players have decided: a forecast fought under another
 // command is no checkpoint of the applied war.)
-const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.advised, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, hashOf(JSON.stringify(setting.weather ?? null))]);
+const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) => JSON.stringify([clean(campaignId), round, fromDate, setting.players, setting.advised, setting.era, setting.military, clean(mapKey), groups !== false, setting.navies, setting.air, setting.airTransport, hashOf(JSON.stringify(setting.weather ?? null))]);
 
 // A turn's run as forecastTurn, applyTurn and rehearseTurn fight it, from what each is asked with (all of it data, as a
 // worker is sent it): { runArgs, setting, extras, plan, ... }. The one making: a core fighting a theatre of the turn
 // (theatreTurn) makes the same run of it.
-const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null } = {}) => {
+const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null } = {}) => {
   const fromDate = clean(game?.gameDate);
   if (what === "rehearse") {
-    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
+    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
     const extras = extrasOf(world, setting, { espionage, operations });
     return { setting, extras, fromDate, runArgs: runArgsOf({ world, setting, extras, campaignId, round: (Number(game?.round) || 1) + 1, fromDate, toDate: "", requestedDays: days }) };
   }
@@ -397,7 +410,7 @@ const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", req
     const target = clean(toDate) || fromDate;
     const next = (Number(game?.round) || 1) + 1;
     const watched = watchedWorld(world);
-    const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air });
+    const setting = settingFrom({ world: watched.world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
     const extras = extrasOf(watched.world, setting, { espionage, operations });
     const plan = forcesPlanOf({ fromDate, toDate: target, requestedDays, events: [], warsBefore: world?.wars, fixed: extras.fixed });
     return {
@@ -407,7 +420,7 @@ const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", req
       checkpointBytes: checkpointBytesOf(),
     };
   }
-  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air });
+  const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
   const extras = extrasOf(world, setting, { espionage, operations, orderOwners });
   const plan = forcesPlanOf({ fromDate, toDate, requestedDays, events, warsBefore: world?.wars, warsAfter, postures, orderOwners: extras.orderOwners, fixed: extras.fixed });
   return { setting, extras, plan, fromDate, round, runArgs: runArgsOf({ world, setting, extras, campaignId, round, fromDate, toDate, requestedDays, events, warsAfter, postures, fidelity: groundFidelityOf(plan.days) }) };
@@ -497,7 +510,7 @@ export const theatreTurn = async (what, args, job, { onDay = null, pause = null,
 //   mapKey    the map's key as the engine reads it: the map's own and its waters' (forcesApply.js forcesMapKeyOf)
 //   player    the game's country; posts: whether Rostra's posts are written (the [Forces] block)
 //   espionage, operations             as extrasOf
-//   navies, air                       as settingFrom
+//   navies, air, airTransport         as settingFrom
 //   pool, data, key   the turn worker's cores, what it was asked with and its map's key: where a war fought in theatres
 //                     is fought (theatresOf). None: in this thread
 // `reading`: what the [Forces] block reads of the map, as data (readingOf), for the page to make it again for some of

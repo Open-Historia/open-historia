@@ -35,6 +35,14 @@
 //                  passive for the whole war
 //   the war        a front at war with no war between its sides in the ledger
 //                  has one written (fronts/scenarioFronts.js scenarioFrontWars)
+//   the generals   the names the author gave a side's generals, in the order
+//                  of their commands (the northernmost or westernmost first):
+//                  the side's formations on the front, taken along it from
+//                  that end, are shared out among them in as many stretches,
+//                  and each stretch is an army of its country's named for the
+//                  front, under its general (state.js withArmy; the war room
+//                  shows them by these names). A command left unnamed is
+//                  left as loose formations
 //
 // Done once, when a game made from the scenario is first opened, with no
 // request to any model (Game/AI/gameplay.js maybeOpenScenarioFronts).
@@ -46,7 +54,7 @@ import { FIELD_WORKS_MOST, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { borderLine, lineWants } from "./staff.js";
-import { PATH_POINTS_MOST, formationRecord, normalizeForces, withFormations, withOrder } from "./state.js";
+import { PATH_POINTS_MOST, formationRecord, normalizeForces, withArmy, withFormations, withOrder } from "./state.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -115,6 +123,37 @@ const spread = (places, count) => Array.from({ length: count }, (_, at) => place
 // At most PATH_POINTS_MOST of a stretch's places, for a line to hold.
 const lineOf = (places) => (places.length <= PATH_POINTS_MOST ? places : spread(places, PATH_POINTS_MOST));
 
+// A side's formations on a front made the armies of its generals (`names`, in the order of their commands: the
+// northernmost or westernmost body first): taken along the front from that end (west to east where the front runs
+// wider east and west than north and south, else north to south), shared out in as many stretches as there are names,
+// and each stretch an army of each country in it, named for the front, under that general. A stretch whose general has
+// no name is left as it is.
+const withGenerals = (forces, units, names, frontName, atlas) => {
+  if (!names.some(Boolean) || units.length === 0) return forces;
+  const wanted = new Set(units);
+  const mine = forces.formations.filter((formation) => wanted.has(formation.id));
+  if (mine.length === 0) return forces;
+  const lngs = mine.map((formation) => formation.lng);
+  const lats = mine.map((formation) => formation.lat);
+  const middle = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const wide = kmBetween(Math.min(...lngs), middle, Math.max(...lngs), middle, atlas.measure);
+  const tall = kmBetween(lngs[0], Math.min(...lats), lngs[0], Math.max(...lats), atlas.measure);
+  const along = [...mine].sort((one, other) => (wide >= tall ? one.lng - other.lng : other.lat - one.lat) || (one.id < other.id ? -1 : 1));
+  const commands = Math.min(names.length, along.length);
+  const shares = shareBy(along.length, Array.from({ length: commands }, () => 1));
+  let next = forces;
+  let from = 0;
+  shares.forEach((share, command) => {
+    const stretch = along.slice(from, from + share);
+    from += share;
+    const general = clean(names[command]);
+    if (!general) return;
+    const owners = [...new Set(stretch.map((formation) => formation.owner))];
+    for (const owner of owners) [next] = withArmy(next, { owner, name: frontName, general, units: stretch.filter((formation) => formation.owner === owner).map((formation) => formation.id) });
+  });
+  return next;
+};
+
 // A new game's forces with its scenario's fronts stood up on them, and the wars they are fought in.
 //   forces    the forces as the game first finds them (begin.js: every country's army at home)
 //   fronts    the scenario's fronts, read (fronts/scenarioFronts.js normalizeScenarioFronts)
@@ -124,10 +163,13 @@ const lineOf = (places) => (places.length <= PATH_POINTS_MOST ? places : spread(
 //   players   the countries people play
 //   date      the game's first day
 //   era       the era of the game's date
+//   menOf     (name) => all the men its people can give under arms (Game/AI/forcesTurn.js menOfPeople): a member that
+//             keeps no army (none at all: land 0) has none raised on the line, only its own formations stood there
 // Returns { forces, wars, stood: [{ front, owner, count, raised, stance }] }: `wars` the ledger with the fronts' wars
 // written into it.
-export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2 } = {}) => {
+export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2, menOf = null } = {}) => {
   const played = new Set(list(players).map(nameKey));
+  const keepsNone = (name) => typeof menOf === "function" && !(Number(menOf(name)) > 0);
   let next = normalizeForces(forces);
   const postures = [];
   const stood = [];
@@ -138,6 +180,7 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
       const stance = front.stance[side];
       const stretches = front.sides[side].map((member) => ({ member, stretch: stretchOf(atlas, era, holderOf, member, others) })).filter((entry) => entry.stretch);
       if (stretches.length === 0) continue;
+      const before = stood.length;
       const asked = front.troops[side] > 0 ? front.troops[side] : stretches.reduce((sum, entry) => sum + lineWants({ era }, entry.stretch.km), 0);
       const counts = shareBy(asked, stretches.map((entry) => entry.stretch.places.length));
       stretches.forEach(({ member, stretch }, at) => {
@@ -163,9 +206,10 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
             : formation)),
         });
         // (Too few of its own: the rest raised on the line.)
-        const [raisedForces, raised] = withFormations(next, places.slice(own.length).map((place) => ({ owner: spelled, kind: "infantry", lng: place[0], lat: place[1], strength: 100, stock: STOCK_DAYS[era] ?? STOCK_DAYS[2], works: FIELD_WORKS_MOST, mode: "defend" })));
+        const [raisedForces, raised] = withFormations(next, (keepsNone(member) ? [] : places.slice(own.length)).map((place) => ({ owner: spelled, kind: "infantry", lng: place[0], lat: place[1], strength: 100, stock: STOCK_DAYS[era] ?? STOCK_DAYS[2], works: FIELD_WORKS_MOST, mode: "defend" })));
         next = raisedForces;
         const units = [...own.map((formation) => formation.id), ...raised.map((formation) => formation.id)];
+        if (units.length === 0 && keepsNone(member)) return;
         const kind = front.war ? ORDER_OF_STANCE[stance] ?? "hold" : stance === "dig in" ? "dig" : "hold";
         const by = played.has(key) ? "player" : "story";
         const given = kind === "take"
@@ -176,6 +220,8 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
         if (front.war && !played.has(key) && STANCE_POSTURES[stance]) postures.push({ owner: spelled, posture: STANCE_POSTURES[stance], since: clean(date) });
         stood.push({ front: front.name, owner: spelled, count: units.length, raised: raised.length, stance, units });
       });
+      // (Its generals: the armies its formations there are put in.)
+      next = withGenerals(next, stood.slice(before).flatMap((entry) => entry.units), list(front.generals?.[side]), clean(front.name), atlas);
     }
   }
   next = normalizeForces(postures.length > 0 ? { ...next, postures: [...next.postures, ...postures] } : next);
