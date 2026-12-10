@@ -122,3 +122,16 @@ test("compiled starting military workspaces render authored records", () => {
   assert.match(renderMilitary(StartingFronts,world),/Test front/);
   assert.match(renderMilitary(Deployment,world),/Test formation/);
 });
+// Placed units are exactly as placed, said plainly; what the engine does not read is not offered, and stays in the data.
+test("the order of battle says placed units are exactly as placed, and neither tab offers what the war engine ignores", () => {
+  const world={
+    scenarioFronts:[{name:"Test front",war:true,sides:[["A"],["B"]],troops:[10,0],stance:["hold","hold"],generals:[[],[]],forms:["swarm",""]}],
+    units:[{id:"u1",name:"Test formation",ownerCode:"A",type:"infantry",strength:100,lng:1,lat:2,composition:"Three regiments",note:"Hold the river"}],
+  };
+  const deployment=renderMilitary(Deployment,world),fronts=renderMilitary(StartingFronts,world);
+  assert.match(deployment,/Placed units are exactly as placed/);
+  assert.match(deployment,/gets only what was placed for that arm, and no automatic force for it/);
+  assert.doesNotMatch(deployment,/Composition|Starting orders|Three regiments|Hold the river/);
+  assert.doesNotMatch(fronts,/Deployment form|What happens on day one|Front geometry|battlefield/i);
+  assert.match(fronts,/As many as it takes to hold its stretch of the border/);
+});
