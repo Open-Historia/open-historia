@@ -29,6 +29,7 @@
 //   march     a day's marching                                              (forces/march.js moveTroops, paceIn)
 //   fight     a day's fighting, to the toll                                  (forces/combat.js fightDay)
 //   settle    the evening's reading of the regions with ground taken in them (forces/taking.js settleGround)
+//   planner   the commander's reading of its war, and what it has learnt (forces/staff.js readWar, planner.js)
 //   fast      hash tables keyed by the core's own numbers, hashed fast
 //   ffi       the door other languages come in by
 //
@@ -56,6 +57,7 @@ pub mod nets;
 pub mod num;
 pub mod old;
 pub mod places;
+pub mod planner;
 pub mod pocket;
 pub mod project;
 pub mod quiet;

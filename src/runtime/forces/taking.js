@@ -336,6 +336,15 @@ export const rulesFor = (run, owners) => {
   }
   return { taking, rules };
 };
+// The run's taking in the core and its rules with what a look at an owner's war reads told (staff.js readingOf): his
+// rows (whom he is with, is hostile to, and whose ground he may enter) and the rows of whom the story gives a region to
+// (rules.rs takeable reads them).
+export const rulesForReading = (run, owner) => {
+  const found = rulesFor(run, owner > 0 ? [owner] : []);
+  const kept = rulesKept.get(run);
+  for (let region = 0; region < kept.regions; region += 1) if (kept.said[region] !== 0) rowOf(run, kept, kept.saidTo[region]);
+  return found;
+};
 // What the run keeps in the core for its rules, let go (run.js release).
 export const releaseRules = (run) => {
   releaseTaking(run);

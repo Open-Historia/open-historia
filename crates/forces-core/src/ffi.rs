@@ -64,7 +64,7 @@ macro_rules! parts {
 /// The door's number: raised when what it takes or gives changes.
 #[unsafe(no_mangle)]
 pub extern "C" fn fc_version() -> u32 {
-    22
+    23
 }
 
 #[unsafe(no_mangle)]
@@ -2272,6 +2272,66 @@ pub unsafe extern "C" fn fc_pocket_places(taking: *mut Taking, rules: *mut Rules
     taking.numbers.clear();
     taking.numbers.extend(places.iter().map(|at| *at as f64));
     taking.numbers.len()
+}
+
+// ---- the commander's reading of its war (planner.rs) ---------------------------------------------------------------
+
+/// A look at a war (planner.rs read; staff.js readWar, planner.js standingOf, situationOf, detailOf): `numbers` what it
+/// is told, as planner.rs Told::read reads them; the run's store, rules and ground. What it asked for, or what it stopped
+/// for, at fc_taking_numbers (planner.rs read says how); returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_plan_read(taking: *mut Taking, rules: *mut Rules, session: *mut Session, forces: *mut Forces, numbers: *const f64, length: usize) -> usize {
+    let (session, world) = parts!(session);
+    let taking = unsafe { &mut *taking };
+    let rules = unsafe { &*rules };
+    let told = crate::planner::Told::read(unsafe { list(numbers, length) }, world.regions.facts.len(), rules.owners);
+    let mut reads = crate::planner::Reads { forces: unsafe { &*forces }, ground: &mut session.ground, world, rules, measure: &taking.measure, told: &told };
+    crate::planner::read(&mut reads, &mut taking.numbers);
+    taking.numbers.len()
+}
+
+/// The line a region's border with the enemy is held on (planner.rs border_line; staff.js borderLine), on a taking's
+/// measure and a map: `enemy` 1 for each of the region's links, in order, whose region across is the enemy's. At
+/// fc_taking_numbers [km, points, then each lng, lat], or nothing where it has no such border; returns how many numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_border_line(taking: *mut Taking, world: *mut WorldHandle, region: u32, enemy: *const u8, length: usize, take_km: f64, path_points_most: f64) -> usize {
+    let taking = unsafe { &mut *taking };
+    let world = &unsafe { &*world }.world;
+    let flags = unsafe { list(enemy, length) };
+    let links = &world.links.of_region[region as usize];
+    let enemys = |other: usize| links.iter().zip(flags).any(|(link, flag)| *flag == 1 && world.links.across(*link as usize, region) as usize == other);
+    taking.numbers.clear();
+    if let Some((path, km)) = crate::planner::border_line(world, &taking.measure, region as usize, &enemys, take_km, path_points_most) {
+        taking.numbers.push(km);
+        taking.numbers.push(path.len() as f64);
+        for place in path {
+            taking.numbers.extend_from_slice(&place);
+        }
+    }
+    taking.numbers.len()
+}
+
+/// What a commander has learnt (planner.rs Policy; plannerPolicy.js), as planner.rs Policy::read reads it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_policy_new(numbers: *const f64, length: usize) -> *mut crate::planner::Policy {
+    Box::into_raw(Box::new(crate::planner::Policy::read(unsafe { list(numbers, length) })))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_policy_free(policy: *mut crate::planner::Policy) {
+    if !policy.is_null() {
+        drop(unsafe { Box::from_raw(policy) });
+    }
+}
+
+/// Each plan's worth for a reading (planner.rs Policy::worth; planner.js worthOf): `x` the summary (its first
+/// `features`) and the detail; `out` room for one a plan. Returns how many plans.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fc_policy_worth(policy: *mut crate::planner::Policy, x: *const f64, length: usize, features: usize, out: *mut f64) -> usize {
+    let policy = unsafe { &*policy };
+    let worth = policy.worth(unsafe { list(x, length) }, features);
+    unsafe { list_mut(out, worth.len()) }.copy_from_slice(&worth);
+    worth.len()
 }
 
 // ---- no two formations on one place (apart.rs) ----------------------------------------------------------------------

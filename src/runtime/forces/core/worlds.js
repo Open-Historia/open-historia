@@ -31,7 +31,7 @@ export const regionFacts = (atlas) => {
 
 // The map's links as supply and routes read them (supply.rs tell_links): each region's links in order, then each link's
 // two regions, its kind (1 crossed at places along it, a land border's with any: supply.js crossingsOf; plus 2 a land
-// border; plus 4 a strait), its gap, its two ends and those places.
+// border; plus 4 a strait), its gap, its two ends and those places; then each link's kilometres and each region's coast.
 export const linkFacts = (atlas) => {
   const out = [atlas.regions.length];
   for (const record of atlas.regions) {
@@ -44,6 +44,9 @@ export const linkFacts = (atlas) => {
     out.push(link.a, link.b, (crossed ? 1 : 0) + (link.kind === "land" ? 2 : 0) + (link.kind === "strait" ? 4 : 0), link.gapKm, link.from[0], link.from[1], link.to[0], link.to[1], crossed ? link.places.length : 0);
     if (crossed) for (const place of link.places) out.push(place[0], place[1]);
   }
+  // (And what the commander's reading reads, planner.rs: each link's kilometres, and whether each region has a coast.)
+  for (const link of atlas.links) out.push(link.km);
+  for (const record of atlas.regions) out.push(Array.isArray(record.coast) && record.coast.length > 0 ? 1 : 0);
   return out;
 };
 

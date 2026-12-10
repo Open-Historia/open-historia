@@ -54,14 +54,15 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { LAND_KINDS, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, STOCK_DAYS, TRIAL_FIDELITY } from "./constants.js";
+import { LAND_KINDS, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
 import { kmBetween } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
 import { deployAttack, deployDefence } from "./deploy.js";
-import { clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar } from "./staff.js";
+import { WHAT_LOOK, WHAT_STANDING, WHAT_WAR, clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar, readingOf, seatBehind } from "./staff.js";
+import { forcesCore } from "./core/forcesCoreReady.js";
 import { writeLevels } from "./supply.js";
 import { writeLines } from "./works.js";
 
@@ -82,80 +83,8 @@ const middleOf = (path) => path[Math.floor(path.length / 2)];
 //   capital         1 while its own capital is its side's; foeCapital, how many of the enemy's are
 //   strength        its side's share of all the strength in the war; numbers, of the formations
 //   ownCut, foeCut  the share of its formations, and of the enemy's, with no supply reaching them
-export const standingOf = (run, owner) => {
-  const { atlas, holders, relations, ground } = run;
-  const friend = (name) => Boolean(name) && relations.together(owner, name);
-  let homeAll = 0;
-  let homeHeld = 0;
-  let foeAll = 0;
-  let foeHeld = 0;
-  let ownTowns = 0;
-  let ownTownsHeld = 0;
-  let foeTowns = 0;
-  let foeTownsHeld = 0;
-  for (let region = 0; region < atlas.regions.length; region += 1) {
-    const lawful = holders.sovereign(region);
-    const ours = friend(lawful);
-    if (!ours && !relations.hostile(owner, lawful)) continue;
-    const area = atlas.regions[region].areaKm2;
-    const share = ground.has(region) ? ground.shareOf(region, friend) : friend(holders.holder(region)) ? 1 : 0;
-    if (ours) {
-      homeAll += area;
-      homeHeld += area * share;
-    } else {
-      foeAll += area;
-      foeHeld += area * share;
-    }
-    for (const town of run.townsIn(region)) {
-      const weight = town.capital ? 3 : 1;
-      if (ours) {
-        ownTowns += weight;
-        if (friend(town.holder)) ownTownsHeld += weight;
-      } else {
-        foeTowns += weight;
-        if (friend(town.holder)) foeTownsHeld += weight;
-      }
-    }
-  }
-  let own = 0;
-  let foe = 0;
-  let ownCount = 0;
-  let foeCount = 0;
-  let ownCut = 0;
-  let foeCut = 0;
-  const foes = new Map();
-  for (const troop of run.troops) {
-    if (troop.gone) continue;
-    if (friend(troop.owner)) {
-      own += troop.strength;
-      ownCount += 1;
-      if (troop.dry > 0) ownCut += 1;
-    } else if (relations.hostile(owner, troop.owner)) {
-      foe += troop.strength;
-      foeCount += 1;
-      if (troop.dry > 0) foeCut += 1;
-      foes.set(troop.key, troop.owner);
-    }
-  }
-  const seat = run.capitalRegionOf(owner);
-  let foeCapital = 0;
-  for (const name of relations.enemiesOf(owner)) {
-    const there = run.capitalRegionOf(name);
-    if (there >= 0 && friend(holders.holder(there))) foeCapital += 1;
-  }
-  return {
-    home: homeAll > 0 ? homeHeld / homeAll : 1,
-    taken: foeAll > 0 ? foeHeld / foeAll : 0,
-    ownTowns: ownTowns > 0 ? ownTownsHeld / ownTowns : 1,
-    foeTowns: foeTowns > 0 ? foeTownsHeld / foeTowns : 0,
-    capital: seat < 0 || friend(holders.holder(seat)) ? 1 : 0,
-    foeCapital,
-    strength: own + foe > 0 ? own / (own + foe) : 0.5,
-    numbers: ownCount + foeCount > 0 ? ownCount / (ownCount + foeCount) : 0.5,
-    ownCut: ownCount > 0 ? ownCut / ownCount : 0,
-    foeCut: foeCount > 0 ? foeCut / foeCount : 0,
-  };
-};
+// (The engine's core: planner.rs standing_of.)
+export const standingOf = (run, owner) => readingOf(run, owner, WHAT_STANDING).standing;
 
 // What a plan is worth: how the war stands after it, against how it stood, by the weights.
 export const valueOf = (weights, before, after) => {
@@ -224,11 +153,6 @@ const GAP_KINDS = Object.freeze(["blitzkrieg", "column"]);
 const RETAKE_KINDS = Object.freeze(["encirclement", "line"]);
 // The enemy's regions next to its own that could be taken, the weakest held first.
 const frontier = (war) => war.targets.filter((target) => !target.lawful).sort((one, other) => one.foe - other.foe || (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || (other.town ? 1 : 0) - (one.town ? 1 : 0) || one.region - other.region);
-// The capital region of whoever holds a region, where the game knows it and that holder still has it.
-const seatBehind = (run, region) => {
-  const seat = run.capitalRegionOf(run.holders.land(region) || run.holders.holder(region));
-  return seat >= 0 && run.relations.together(run.holders.holder(seat), run.holders.holder(region)) ? seat : -1;
-};
 // A thin line: a screen along every threatened border, with no more than it takes to be one.
 const screen = (run, owner, war) => holdLines(run, owner, war, Math.min(war.free.length, war.threatened.reduce((sum, entry) => sum + Math.max(1, Math.ceil(lineWants(run, entry.km) / 2)), 0)));
 
@@ -701,86 +625,8 @@ export const trialOf = (atlas, packet, job) => {
 //   foeDug        the share of the enemy's formations that are dug in
 //   reserve       the share of its army still to be called up
 export const FEATURE_NAMES = Object.freeze(["bias", "strength", "numbers", "frontOdds", "home", "taken", "intruded", "capitalNear", "gaps", "gapToSeat", "massed", "thin", "ownCut", "foeCut", "stock", "worn", "foeWorn", "foePressing", "foeDug", "reserve"]);
-const CAPITAL_FAR_KM = 500;
-
-export const situationOf = (run, owner, war = readWar(run, owner), standing = standingOf(run, owner)) => {
-  const { atlas, relations, era } = run;
-  const key = nameKey(owner);
-  const targets = frontier(war);
-  let free = 0;
-  for (const troop of war.free) free += troop.strength / 100;
-  let foeFront = 0;
-  let most = 0;
-  let empty = 0;
-  for (const target of targets) {
-    foeFront += target.foe;
-    if (target.foe > most) most = target.foe;
-    if (!(target.foe > 0)) empty += 1;
-  }
-  let inside = 0;
-  for (const entry of war.intruded) inside += entry.foe;
-  let wants = 0;
-  for (const entry of war.threatened) wants += lineWants(run, entry.km);
-  // An empty way to his capital: from one of his empty regions on its border.
-  let gapToSeat = 0;
-  const open = (region) => war.enemys(region) && !(war.foe[region] > 0);
-  for (const target of targets) {
-    if (gapToSeat || target.foe > 0) break;
-    const seat = seatBehind(run, target.region);
-    if (seat >= 0 && wayThrough(run, target.region, seat, (region) => open(region) || region === seat)) gapToSeat = 1;
-  }
-  const seat = run.capitalRegionOf(owner);
-  let nearest = Infinity;
-  let own = 0;
-  let ownStrength = 0;
-  let ownStock = 0;
-  let foes = 0;
-  let foeStrength = 0;
-  let pressing = 0;
-  let dug = 0;
-  for (const troop of run.troops) {
-    if (troop.gone) continue;
-    if (troop.key === key) {
-      own += 1;
-      ownStrength += troop.strength;
-      ownStock += troop.stock;
-    } else if (relations.hostile(owner, troop.owner)) {
-      foes += 1;
-      foeStrength += troop.strength;
-      if (troop.mode === "conquer" || troop.mode === "attack") pressing += 1;
-      if (troop.works >= 1) dug += 1;
-      if (seat >= 0 && troop.region >= 0) {
-        const place = atlas.regions[seat].at;
-        const km = kmBetween(troop.lng, troop.lat, place[0], place[1], atlas.measure);
-        if (km < nearest) nearest = km;
-      }
-    }
-  }
-  const reserve = run.reserveOf(owner);
-  const clamp = (value) => (value < 0 ? 0 : value > 1 ? 1 : value);
-  return [
-    1,
-    standing.strength,
-    standing.numbers,
-    free + foeFront > 0 ? free / (free + foeFront) : 0.5,
-    standing.home,
-    standing.taken,
-    clamp(own > 0 ? inside / own : 0),
-    clamp(1 - nearest / CAPITAL_FAR_KM),
-    targets.length > 0 ? empty / targets.length : 0,
-    gapToSeat,
-    foeFront > 0 ? most / foeFront : 0,
-    clamp(war.free.length > 0 ? wants / war.free.length : wants > 0 ? 1 : 0),
-    standing.ownCut,
-    standing.foeCut,
-    clamp(own > 0 ? ownStock / (own * STOCK_DAYS[era]) : 0),
-    clamp(own > 0 ? 1 - ownStrength / (own * 100) : 0),
-    clamp(foes > 0 ? 1 - foeStrength / (foes * 100) : 0),
-    foes > 0 ? pressing / foes : 0,
-    foes > 0 ? dug / foes : 0,
-    clamp(reserve + own > 0 ? reserve / (reserve + own) : 0),
-  ];
-};
+// (The engine's core: planner.rs situation_of. `war` and `standing` are read there again.)
+export const situationOf = (run, owner) => readingOf(run, owner, WHAT_LOOK).features;
 
 // The war read in detail, where its parts are, for a commander that decides by a network (worthOf, kind "net"):
 // what the summary above cannot say. A search sees where every enemy column is going; a sum of the whole front
@@ -805,97 +651,8 @@ export const DETAIL_NAMES = Object.freeze([
   "soft1Foe", "soft1Seat", "soft1Town", "soft1Capital", "soft2Foe", "soft2Seat", "soft2Town", "soft2Capital", "soft3Foe", "soft3Seat", "soft3Town", "soft3Capital",
   "foeMassed", "ownMassed", "homeMoved", "takenMoved", "strengthMoved", "free",
 ]);
-const RINGS_KM = [150, 300, 600];
-const DRIVE_KM = 300;
-export const detailOf = (run, owner, war = readWar(run, owner), standing = standingOf(run, owner), last = null) => {
-  const { atlas, relations } = run;
-  const { measure } = atlas;
-  const key = nameKey(owner);
-  const clamp = (value, least = 0, most = 1) => (value < least ? least : value > most ? most : value);
-  // The strongest enemy, whose capital is the one that counts.
-  const foeBy = new Map();
-  let own = 0;
-  let foe = 0;
-  const ownIn = new Float64Array(atlas.regions.length);
-  const ownDug = new Float64Array(atlas.regions.length);
-  const ownCount = new Float64Array(atlas.regions.length);
-  const live = [];
-  for (const troop of run.troops) {
-    if (troop.gone || troop.region < 0) continue;
-    const weight = troop.strength / 100;
-    if (troop.key === key) {
-      own += weight;
-      ownIn[troop.region] += weight;
-      ownDug[troop.region] += Math.min(1, troop.works || 0);
-      ownCount[troop.region] += 1;
-      live.push({ troop, weight, mine: true });
-    } else if (relations.hostile(owner, troop.owner)) {
-      foe += weight;
-      foeBy.set(troop.owner, (foeBy.get(troop.owner) ?? 0) + weight);
-      live.push({ troop, weight, mine: false });
-    }
-  }
-  const total = own + foe > 0 ? own + foe : 1;
-  let strongest = "";
-  let most = -1;
-  for (const [name, weight] of [...foeBy].sort((one, other) => (one[0] < other[0] ? -1 : 1))) {
-    if (weight > most) {
-      most = weight;
-      strongest = name;
-    }
-  }
-  const seatAt = (region) => (region >= 0 ? atlas.regions[region].at : null);
-  const seat = seatAt(run.capitalRegionOf(owner));
-  const foeSeat = strongest ? seatAt(run.capitalRegionOf(strongest)) : null;
-  const near = (place, wanted) => {
-    const sums = RINGS_KM.map(() => 0);
-    if (!place) return sums;
-    for (const { troop, weight, mine } of live) {
-      if (mine !== wanted) continue;
-      const km = kmBetween(troop.lng, troop.lat, place[0], place[1], measure);
-      RINGS_KM.forEach((ring, at) => {
-        if (km <= ring) sums[at] += weight;
-      });
-    }
-    return sums.map((value) => clamp(value / total));
-  };
-  let drive = 0;
-  if (seat) {
-    for (const { troop, weight, mine } of live) {
-      if (mine || troop.mode !== "conquer") continue;
-      if (kmBetween(troop.lng, troop.lat, seat[0], seat[1], measure) <= DRIVE_KM) drive += weight;
-    }
-  }
-  const kmTo = (region, place) => (place ? clamp(kmBetween(atlas.regions[region].at[0], atlas.regions[region].at[1], place[0], place[1], measure) / 1000) : 1);
-  // Its threatened borders, the most threatened first.
-  const borders = [...war.threatened].sort((one, other) => other.threat - one.threat || one.region - other.region).slice(0, 3);
-  const borderRows = [0, 1, 2].flatMap((at) => {
-    const entry = borders[at];
-    if (!entry) return [0, 0, 1, 0];
-    return [clamp(entry.threat / total), clamp(ownIn[entry.region] / total), kmTo(entry.region, seat), ownCount[entry.region] > 0 ? ownDug[entry.region] / ownCount[entry.region] : 0];
-  });
-  // His weakest ground on its border.
-  const soft = war.targets.filter((target) => !target.lawful).sort((one, other) => one.foe - other.foe || one.region - other.region).slice(0, 3);
-  const softRows = [0, 1, 2].flatMap((at) => {
-    const target = soft[at];
-    if (!target) return [0, 1, 0, 0];
-    return [clamp(target.foe / total), kmTo(target.region, foeSeat), target.town ? 1 : 0, target.capital ? 1 : 0];
-  });
-  let foeMost = 0;
-  for (let region = 0; region < war.foe.length; region += 1) if (war.foe[region] > foeMost) foeMost = war.foe[region];
-  let ownMost = 0;
-  for (let region = 0; region < ownIn.length; region += 1) if (ownIn[region] > ownMost) ownMost = ownIn[region];
-  const moved = (name) => (last ? clamp(standing[name] - last[name], -1, 1) : 0);
-  return [
-    ...near(seat, false), ...near(seat, true), clamp(drive / total),
-    ...near(foeSeat, true), ...near(foeSeat, false),
-    ...borderRows,
-    ...softRows,
-    foe > 0 ? clamp(foeMost / foe) : 0, own > 0 ? clamp(ownMost / own) : 0,
-    moved("home"), moved("taken"), moved("strength"),
-    war.own.length > 0 ? war.free.length / war.own.length : 0,
-  ];
-};
+// (The engine's core: planner.rs detail_of. `war` and `standing` are read there again.)
+export const detailOf = (run, owner, war = null, standing = null, last = null) => readingOf(run, owner, WHAT_LOOK, last).detail;
 
 // ---- deciding ----------------------------------------------------------------------------
 
@@ -906,28 +663,43 @@ export const detailOf = (run, owner, war = readWar(run, owner), standing = stand
 //            and the detail together (FEATURE_NAMES then DETAIL_NAMES): each reading scaled, through a layer of
 //            units that are nothing below nothing and themselves above it, to a worth a plan. Only sums and
 //            products: the same on every machine (tools/forces-arena/plan-net.mjs teaches it)
+// (The engine's core: planner.rs Policy, told once a policy.)
+const policies = new WeakMap();
+const letPoliciesGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+const zeroOr = (value) => Number(value) || 0;
+const policyNumbers = (policy) => {
+  const list = (values, read) => {
+    const all = Array.isArray(values) ? values : [];
+    return [all.length, ...all.map(read)];
+  };
+  if (policy.kind === "net") {
+    return [
+      1, policy.plans.length,
+      ...list(policy.mean, Number), ...list(policy.scale, Number),
+      policy.hidden.length, ...policy.hidden.flatMap((row) => list(row, zeroOr)),
+      ...list(policy.hiddenBias, zeroOr),
+      (policy.out ?? []).length, ...(policy.out ?? []).flatMap((row) => list(row ?? [], zeroOr)),
+      ...list(policy.outBias, zeroOr),
+    ];
+  }
+  const rows = Array.isArray(policy.weights) ? policy.weights : [];
+  return [0, policy.plans.length, rows.length, ...rows.flatMap((row) => list(row ?? [], zeroOr))];
+};
+const policyOf = (policy) => {
+  let made = policies.get(policy);
+  if (!made) {
+    made = forcesCore().policy(policyNumbers(policy));
+    policies.set(policy, made);
+    if (letPoliciesGo) letPoliciesGo.register(policy, made.free);
+  }
+  return made;
+};
 export const worthOf = (policy, features, detail = null) => {
   const plans = Array.isArray(policy?.plans) ? policy.plans : [];
-  if (policy?.kind === "net") {
-    const x = detail ? [...features, ...detail] : features;
-    const h = policy.hidden.map((row, unit) => {
-      let sum = Number(policy.hiddenBias[unit]) || 0;
-      for (let at = 0; at < x.length; at += 1) sum += (Number(row[at]) || 0) * ((x[at] - policy.mean[at]) / policy.scale[at]);
-      return sum > 0 ? sum : 0;
-    });
-    return plans.map((name, at) => {
-      const row = policy.out[at] ?? [];
-      let worth = Number(policy.outBias[at]) || 0;
-      for (let unit = 0; unit < h.length; unit += 1) worth += (Number(row[unit]) || 0) * h[unit];
-      return { name, worth };
-    });
-  }
-  return plans.map((name, at) => {
-    const row = policy.weights?.[at] ?? [];
-    let worth = 0;
-    for (let feature = 0; feature < features.length; feature += 1) worth += (Number(row[feature]) || 0) * features[feature];
-    return { name, worth };
-  });
+  if (plans.length === 0) return [];
+  const x = policy.kind === "net" && detail ? [...features, ...detail] : features;
+  const worths = policyOf(policy).worth(x, features.length);
+  return plans.map((name, at) => ({ name, worth: worths[at] }));
 };
 
 // The plan a commander gives: the one worth most, where that is more than `margin` better than leaving things
@@ -1062,11 +834,8 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     mobilise(run, owner);
     const byName = new Map(plans.map((plan) => [plan.name, plan]));
     const allowed = (name) => byName.has(name) && !(posture === "defend" && byName.get(name).attacks);
-    const war = readWar(run, owner);
-    const standing = standingOf(run, owner);
-    const features = situationOf(run, owner, war, standing);
     const memory = memoryOf(run, owner);
-    const detail = detailOf(run, owner, war, standing, memory.last ?? null);
+    const { war, standing, features, detail } = readingOf(run, owner, WHAT_WAR | WHAT_STANDING | WHAT_LOOK, memory.last ?? null);
     memory.last = lastOf(standing);
     const decided = choosePlan(policy, features, allowed, detail);
     // A game's small search: its judgement's first few, to be tried and weighed.

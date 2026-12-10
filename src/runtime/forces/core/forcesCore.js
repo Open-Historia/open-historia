@@ -26,7 +26,7 @@
 const FIELD = { kid: [0, Int32Array, 1], up: [1, Int32Array, 1], nb: [2, Int32Array, 3], ax: [3, Int32Array, 1], ay: [4, Int32Array, 1], dir: [5, Uint8Array, 1], depth: [6, Uint8Array, 1], reg: [7, Uint16Array, 1], hold: [8, Uint16Array, 1], flag: [9, Uint8Array, 1] };
 
 // The door's number this file was written against (crates/forces-core/src/ffi.rs fc_version).
-export const FORCES_CORE_VERSION = 22;
+export const FORCES_CORE_VERSION = 23;
 
 // The core from the module's bytes (or the module compiled), waiting on the compiling: in a page, a worker or node.
 export const instantiateForcesCore = async (source) => {
@@ -677,6 +677,21 @@ const coreOf = (x) => {
             return { feeds: f64(x.fc_supply_feeds(handle), count).slice(), seas: u8(x.fc_supply_seas(handle), count).slice() };
           },
         },
+        // The commander's reading of a war (planner.rs read; staff.js readingOf): `numbers` as planner.rs Told::read
+        // reads them, on the run's rules, ground and store. What it asked for, or what it stopped for (planner.rs read).
+        plan: (rules, ground, forces, numbers) => {
+          const at = roomFor(numbers.length * 8 + 8);
+          f64(at, numbers.length).set(numbers);
+          return out(x.fc_plan_read(handle, rules.handle, ground.handle, forces.handle, at, numbers.length));
+        },
+        // The line a region's border with the enemy is held on (planner.rs border_line; staff.js borderLine), `enemy` a
+        // Uint8Array, 1 for each of the region's links whose region across is the enemy's: [km, points, then each lng,
+        // lat], or [] where it has no such border.
+        borderLine: (world, region, enemy, takeKm, most) => {
+          const at = roomFor(enemy.length + 8);
+          u8(at, enemy.length).set(enemy);
+          return out(x.fc_border_line(handle, world.handle, region, at, enemy.length, takeKm, most));
+        },
         // The rule pockets fall by (pocket.rs; taking.js narrowReader): `tell(forces, numbers)` what it reads of the
         // evening (the formations: the run's store, store.js), `land(rules, ground, side)` what a side holds in all,
         // `falls(rules, ground, forces, numbers)` whoever ground shut in falls to (0 nobody), `numbers` as ffi.rs
@@ -1053,6 +1068,24 @@ const coreOf = (x) => {
     // (`tables(owners, regions)`: made the size asked, the relations cleared, each given to be written in place, good
     // until the next call), and asked of a ground: `ask(ground, what, owner, region)`, what 0 takeable, 1 reclaimable,
     // 2 wholly the owner's side's.
+    // What a commander has learnt (planner.rs Policy; planner.js worthOf), as Policy::read reads it: `worth(x,
+    // features)` each plan's worth for a reading (the summary's first `features`, then the detail).
+    policy: (numbers) => {
+      const at = x.fc_alloc(numbers.length * 8 + 8);
+      f64(at, numbers.length).set(numbers);
+      const handle = x.fc_policy_new(at, numbers.length);
+      x.fc_free(at, numbers.length * 8 + 8);
+      return {
+        worth: (values, features) => {
+          const room = roomFor(values.length * 8 + 4096);
+          f64(room, values.length).set(values);
+          const out = room + values.length * 8;
+          const count = x.fc_policy_worth(handle, room, values.length, features, out);
+          return Array.from(f64(out, count));
+        },
+        free: () => x.fc_policy_free(handle),
+      };
+    },
     rules: () => {
       const handle = x.fc_rules_new();
       return {

@@ -58,6 +58,10 @@ pub struct Links {
     pub places: Vec<Vec<[f64; 2]>>,
     /// Each region's links, in order.
     pub of_region: Vec<Vec<u32>>,
+    /// Each link's length in kilometres (a land border's: atlas.js link.km), and by region whether it has a coast
+    /// (atlas.js region.coast): what the commander's reading reads (planner.rs).
+    pub km: Vec<f64>,
+    pub coastal: Vec<bool>,
 }
 
 impl Links {
@@ -76,7 +80,7 @@ impl Links {
 impl World {
     /// The map's links (worlds.js linkFacts): [regions, then each region's (links, then their numbers), links, then
     /// each link's (a, b, kind (1 crossed at places, plus 2 a land border, plus 4 a strait), gap, from lng, lat, to lng,
-    /// lat, places, then each place's lng, lat)].
+    /// lat, places, then each place's lng, lat), then each link's km, then each region's coast (1 where it has one)].
     pub fn tell_links(&mut self, numbers: &[f64]) {
         let mut links = Links::default();
         let regions = numbers[0] as usize;
@@ -103,6 +107,10 @@ impl World {
             links.places.push((0..places).map(|k| [numbers[at + k * 2], numbers[at + k * 2 + 1]]).collect());
             at += places * 2;
         }
+        // (Then each link's kilometres, and each region's coast or none.)
+        links.km = numbers[at..at + count].to_vec();
+        at += count;
+        links.coastal = numbers[at..at + regions].iter().map(|coast| *coast == 1.0).collect();
         self.links = links;
     }
 }
@@ -660,8 +668,8 @@ mod tests {
     fn links_told_are_read_back() {
         let places = crate::places::Places::new(vec![Vec::new(), Vec::new()], Measure::PLAIN);
         let mut world = World::new(places);
-        // Two regions, one land link crossed at two places.
-        world.tell_links(&[2.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 3.0, 0.0, 2.0, 3.0, 4.0, 5.0, 2.0, 2.0, 3.0, 2.5, 3.5]);
+        // Two regions, one land link crossed at two places, 120 km long; the second region on the coast.
+        world.tell_links(&[2.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 3.0, 0.0, 2.0, 3.0, 4.0, 5.0, 2.0, 2.0, 3.0, 2.5, 3.5, 120.0, 0.0, 1.0]);
         let links = &world.links;
         assert_eq!(links.of_region, vec![vec![0], vec![0]]);
         assert_eq!((links.a[0], links.b[0], links.crossed[0], links.gap[0]), (0, 1, true, 0.0));
@@ -669,5 +677,6 @@ mod tests {
         assert_eq!(links.across(0, 1), 0);
         assert_eq!(links.place(0, 0), [2.0, 3.0]);
         assert_eq!(links.place(0, 1), [4.0, 5.0]);
+        assert_eq!((links.km.clone(), links.coastal.clone()), (vec![120.0], vec![false, true]));
     }
 }
