@@ -12,36 +12,42 @@
 //   fortifications   drawn with the Fortified line tool
 //   climateZones     drawn with the Climate zone tool
 //   freezingRegions  water regions marked "Can freeze" in the region inspector
+//   seas             the scenario's own named seas (world.seas: a name and a
+//                    point), placed with the Sea and air tool: what the story
+//                    and the war at sea call a water (Game/AI/placement.js
+//                    declaredSeas)
 //
 // The shapes are drawn on the map (OlMap.jsx, warGeographyLayers.js) and the
-// rest is edited in the War map panel (WarMapPanel.jsx). Pure; tested in
+// rest is edited in the War panel (WarMapPanel.jsx). Pure; tested in
 // warGeographyDoc.test.js.
 
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas } from "../runtime/warGeography.js";
 import { WEATHER_ODDS } from "../runtime/fronts/weather.js";
 import { waterTypeIds } from "../runtime/regionTypes.js";
 import { AIRFIELDS_MOST, SEA_MARKS_MOST, SEA_MARK_KM_MOST, normalizeAirfields, normalizeSeaMarks } from "../runtime/warSettings.js";
+import { declaredSeas } from "../Game/AI/placement.js";
 
 // The three tools, each named for the kind of shape it draws, and the
 // document list that kind lives in.
 export const WAR_TOOLS = Object.freeze(["terrain", "fortification", "climate"]);
 export const isWarTool = (tool) => WAR_TOOLS.includes(tool);
 export const WAR_LISTS = Object.freeze({ terrain: "terrainAreas", fortification: "fortifications", climate: "climateZones" });
-export const WAR_KEYS = Object.freeze(["terrainAreas", "fortifications", "climateZones", "freezingRegions"]);
+export const WAR_KEYS = Object.freeze(["terrainAreas", "fortifications", "climateZones", "freezingRegions", "seas"]);
 
-// The four lists of a stored document, of a scenario's world, or of the map a
+// The five lists of a stored document, of a scenario's world, or of the map a
 // scenario hands the Workshop when it opens, cleaned the way the game cleans
 // them. Anything else in `source` is ignored.
 //
 // Besides them, the scenario's war settings (world.warSettings,
 // runtime/warSettings.js) as the world keeps them, null for none: the
-// designer's sea and air marks live in them (the War map panel's Sea and air
+// designer's sea and air marks live in them (the War panel's Sea and air
 // tab), so the document holds them whole and a save hands them back whole.
 export const warGeographyOf = (source) => ({
   terrainAreas: normalizeTerrainAreas(source?.terrainAreas),
   fortifications: normalizeFortifications(source?.fortifications),
   climateZones: normalizeClimateZones(source?.climateZones),
   freezingRegions: normalizeFreezingRegions(source?.freezingRegions),
+  seas: seasForDocument(source?.seas),
   warSettings: warSettingsForDocument(source?.warSettings),
 });
 
@@ -63,6 +69,7 @@ export const warGeographyForGame = (doc, regionsFC) => {
   return {
     ...shapes,
     freezingRegions: lists.freezingRegions.filter((id) => waterRegions.has(id)),
+    seas: seasForGame(lists.seas),
     // Written only by a document that holds settings: one that never had any
     // leaves the world's as they are.
     ...(warSettings ? { warSettings } : {}),
@@ -87,7 +94,7 @@ export const warGeographyWorldPatch = (world) => ({
 
 const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
-// The tool that places them on the map, and the War map panel's tab for them.
+// The tool that places them on the map, and the War panel's tab for them.
 export const SEA_AIR_TOOL = "sea-air";
 export const SEA_AIR_TAB = "sea-air";
 // A harbour placed or taken away is a small mark on a coast; an area of water
@@ -97,8 +104,10 @@ export const WATER_MARK_KM = 150;
 // A mark this small or smaller is a harbour's (or a harbour's taken away).
 export const HARBOUR_MARK_KM_MOST = 40;
 
-// What each mark the tool places is: the list it goes in, and what it says.
+// What each mark the tool places is: the list it goes in, and what it says. A
+// named sea is a list of the document's own (seas), not of the war settings.
 export const SEA_AIR_KINDS = Object.freeze({
+  sea: Object.freeze({ list: "seas", yes: true }),
   harbour: Object.freeze({ list: "seaMarks", water: true, yes: true }),
   "no-harbour": Object.freeze({ list: "seaMarks", water: false, yes: false }),
   water: Object.freeze({ list: "seaMarks", water: true, yes: true, sized: true }),
@@ -106,10 +115,11 @@ export const SEA_AIR_KINDS = Object.freeze({
   airfield: Object.freeze({ list: "airfields", yes: true }),
   "no-airfield": Object.freeze({ list: "airfields", yes: false }),
 });
-export const SEA_AIR_LISTS = Object.freeze(["seaMarks", "airfields"]);
+export const SEA_AIR_LISTS = Object.freeze(["seaMarks", "airfields", "seas"]);
 
 // Which kind a kept mark is, for its glyph and its name in the list.
 export const seaAirKindOf = (list, row) => {
+  if (list === "seas") return "sea";
   if (list === "airfields") return row?.off === true ? "no-airfield" : "airfield";
   const small = Number(row?.km) <= HARBOUR_MARK_KM_MOST;
   if (row?.water === false) return small ? "no-harbour" : "not-water";
@@ -172,8 +182,9 @@ const at4 = (value) => Math.round(Number(value) * 1e4) / 1e4;
 
 // A new mark of `kind` (SEA_AIR_KINDS) where the map was clicked; `km` is the
 // size the designer set for a mark of an area of water.
-export const newSeaAirMark = (id, kind, { lng, lat }, km = WATER_MARK_KM) => {
+export const newSeaAirMark = (id, kind, { lng, lat }, km = WATER_MARK_KM, seas = []) => {
   const what = SEA_AIR_KINDS[kind] ?? SEA_AIR_KINDS.harbour;
+  if (what.list === "seas") return { id, name: `Sea ${numberAfter(seas)}`, lng: at4(lng), lat: at4(lat) };
   if (what.list === "airfields") return { id, lng: at4(lng), lat: at4(lat), ...(what.yes ? {} : { off: true }) };
   return { id, lng: at4(lng), lat: at4(lat), km: what.sized ? seaMarkKm(km) : HARBOUR_MARK_KM, water: what.water };
 };
@@ -194,6 +205,40 @@ export const patchSeaAirRow = (row, fields) => {
   if ("off" in fields && fields.off !== true) delete next.off;
   return next;
 };
+
+// ---------------------------------------------------------------------------
+// The scenario's own named seas (world.seas), as the document keeps them:
+// { id, name, lng, lat, aliases? }, at most SEAS_MOST. The world keeps
+// { name, point: [lng, lat], aliases? } (Game/AI/placement.js declaredSeas,
+// which reads both); a sea with no name or no point is no sea of the game's.
+export const SEAS_MOST = 120;
+export const SEA_NAME_MOST = 80;
+
+export const seasForDocument = (value) => {
+  const kept = [];
+  const seen = new Set();
+  for (const row of Array.isArray(value) ? value : []) {
+    if (kept.length >= SEAS_MOST) break;
+    const [sea] = declaredSeas([row]);
+    if (!sea) continue;
+    let id = typeof row?.id === "string" && row.id ? row.id : `sea-name-${kept.length + 1}`;
+    while (seen.has(id)) id = `${id}-${kept.length + 1}`;
+    seen.add(id);
+    const entry = { id, name: sea.name.slice(0, SEA_NAME_MOST), lng: at4(sea.point[0]), lat: at4(sea.point[1]), ...(sea.aliases.length ? { aliases: sea.aliases } : {}) };
+    kept.push(entry);
+  }
+  return kept;
+};
+
+// The document's seas as the world keeps them: a sea whose name was emptied is left out.
+export const seasForGame = (value) => (Array.isArray(value) ? value : []).flatMap((row) => {
+  const name = String(row?.name ?? "").replace(/\s+/g, " ").trim().slice(0, SEA_NAME_MOST);
+  const lng = Number(row?.lng);
+  const lat = Number(row?.lat);
+  if (!name || !Number.isFinite(lng) || !Number.isFinite(lat)) return [];
+  const aliases = (Array.isArray(row?.aliases) ? row.aliases : []).map((alias) => String(alias ?? "").trim()).filter(Boolean);
+  return [{ name, point: [lng, lat], ...(aliases.length ? { aliases } : {}) }];
+});
 
 // ---------------------------------------------------------------------------
 // New shapes, as the tools make them. Each is named and numbered after the

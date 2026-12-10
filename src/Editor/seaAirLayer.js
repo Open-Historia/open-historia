@@ -12,9 +12,11 @@
 //   airfield           a filled square in the accent colour with a runway across it
 //   no harbour, not water, no airfield
 //                      a grey square crossed out
+//   named sea          a hollow ring in the accent colour, with its name
+//                      (the document's own list of seas, world.seas)
 //
 // A mark's size (km) is never drawn: no circle, no radius ("make it so they
-// dont have those circles or radius stuff", the owner). The War map panel
+// dont have those circles or radius stuff", the owner). The War panel
 // lists it. The document is where the marks live; the source only shows it.
 
 import Feature from "ol/Feature";
@@ -60,7 +62,10 @@ const glyphStyle = (kind, selected, label) => {
     ? new Text({ text: label, font: "600 10.5px sans-serif", offsetY: -14, fill: new Fill({ color: "#fff" }), stroke: new Stroke({ color: OUTLINE, width: 3 }) })
     : undefined;
   const parts = [];
-  if (kind === "water") {
+  if (kind === "sea") {
+    parts.push(new Style({ image: new RegularShape({ points: 24, radius: 7, stroke: new Stroke({ color: selected ? SELECTED : OUTLINE, width: 4.5 }) }) }));
+    parts.push(new Style({ image: new RegularShape({ points: 24, radius: 7, stroke: new Stroke({ color: SEA_AIR_ACCENT, width: 2.2 }) }), text }));
+  } else if (kind === "water") {
     // Hollow: the accent ring over a dark one, so it reads on sea and land alike.
     parts.push(new Style({ image: square(null, selected ? SELECTED : OUTLINE, 4.5) }));
     parts.push(new Style({ image: square(null, SEA_AIR_ACCENT, 2.2), text }));
@@ -90,23 +95,24 @@ export const createSeaAirLayer = ({ getZoom, selectedKey }) => {
     style: (feature, resolution) => {
       const selected = selectedKey() === feature.getId();
       const name = feature.get("name") || "";
-      const label = name && (selected || getZoom(resolution) >= 5) ? name : "";
+      // (A named sea's name is what it is: shown from further off.)
+      const label = name && (selected || getZoom(resolution) >= (feature.get("kind") === "sea" ? 3 : 5)) ? name : "";
       return glyphStyle(feature.get("kind"), selected, label);
     },
   });
   layer.setZIndex(32);
 
-  // The source made to show the document's two lists.
-  const sync = (seaMarks, airfields) => {
+  // The source made to show the document's lists: the war settings' two, and its named seas.
+  const sync = (seaMarks, airfields, seas = []) => {
     const features = [];
-    for (const [list, rows] of [["seaMarks", seaMarks], ["airfields", airfields]]) {
+    for (const [list, rows] of [["seaMarks", seaMarks], ["airfields", airfields], ["seas", seas]]) {
       for (const row of Array.isArray(rows) ? rows : []) {
         const lng = Number(row?.lng);
         const lat = Number(row?.lat);
         if (!row?.id || !Number.isFinite(lng) || !Number.isFinite(lat)) continue;
         const feature = new Feature({ geometry: new Point(fromLonLat([lng, lat])) });
         feature.setId(seaAirFeatureId(list, row.id));
-        feature.setProperties({ list, kind: seaAirKindOf(list, row), name: list === "airfields" ? String(row.name || "") : "" });
+        feature.setProperties({ list, kind: seaAirKindOf(list, row), name: list === "airfields" || list === "seas" ? String(row.name || "") : "" });
         features.push(feature);
       }
     }
