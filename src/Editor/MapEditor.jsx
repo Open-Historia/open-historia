@@ -50,8 +50,10 @@ import CityPopup from "./CityPopup.jsx";
 import MarkerPopup from "./MarkerPopup.jsx";
 import { isMapFeature, markerToFeature, newMapFeature } from "./mapFeatures.js";
 import { addRowStep, membershipStep, patchRowStep, removeRowStep, removeRowsStep, replaceRowsStep } from "./documentUndo.js";
-import WarMapPanel, { FORCES_TAB, FRONTS_TAB } from "./WarMapPanel.jsx";
+import WarMapPanel, { FORCES_TAB, FRONTS_TAB, TRY_TAB } from "./WarMapPanel.jsx";
 import { useWarPreview } from "./useWarPreview.js";
+import { useRehearsal } from "./useTryIt.js";
+import { RehearsalPanel } from "./TryItPanels.jsx";
 import { navItemOf, panelOfNavItem } from "./editorWorkspaces.js";
 import { SEA_AIR_KINDS, SEA_AIR_TAB, SEA_AIR_TOOL, WAR_LISTS, WATER_MARK_KM, isWarTool, newClimateZone, newFortification, newSeaAirMark, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
 import SearchBar from "./SearchBar.jsx";
@@ -1843,7 +1845,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const warPreviewLayer = openPanel === "units"
     ? "forces"
     : openPanel === "war"
-      ? ({ [FRONTS_TAB]: "fronts", terrain: "ground", climate: "weather", [SEA_AIR_TAB]: "sea-air" }[warTab] ?? null)
+      ? ({ [FRONTS_TAB]: "fronts", terrain: "ground", climate: "weather", [SEA_AIR_TAB]: "sea-air", [TRY_TAB]: "try" }[warTab] ?? null)
       : null;
   const weatherRegion = warPreviewLayer === "weather" ? String(d.selection?.[0] ?? "") : "";
   const warPreview = useWarPreview({
@@ -1856,9 +1858,23 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     epoch: regionEpoch,
     params: warPreviewLayer === "weather" ? { regionId: weatherRegion, day: weatherDay } : null,
   });
-  const warOverlay = warPreview.value && warPreviewLayer !== "weather" && (warOverlayShown || warPreviewLayer === "fronts")
-    ? { layer: warPreviewLayer, value: warPreview.value }
-    : null;
+  // Try it: the scenario's war rehearsed (rehearsal.js, useTryIt.js), worked out in the same worker, and a day of it
+  // drawn on the map while the tab is open. A rehearsal asked for in the designer (its Try it tab's "Replay on the map":
+  // initialMap.tryIt { days, pretend }) opens the tab and is rehearsed at once.
+  const rehearsal = useRehearsal(warPreview.channel, { map: true });
+  const tryItIntent = useMemo(() => (initialMap?.tryIt ? { ...initialMap.tryIt, start: true } : null), [initialMap]);
+  const tryItHandled = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !tryItIntent || tryItHandled.current) return;
+    tryItHandled.current = true;
+    setWarTab(TRY_TAB);
+    setOpenPanel("war");
+  }, [hydrated, tryItIntent]);
+  const warOverlay = warPreviewLayer === "try"
+    ? (rehearsal.view?.frame ? { layer: "rehearsal", value: rehearsal.view.frame } : null)
+    : warPreview.value && warPreviewLayer !== "weather" && (warOverlayShown || warPreviewLayer === "fronts")
+      ? { layer: warPreviewLayer, value: warPreview.value }
+      : null;
   const polityNameOf = useCallback((key) => String(d.polities?.[key]?.name || key || ""), [d.polities]);
   const polityColorOf = useCallback((key) => {
     const rgb = d.colors?.[key];
@@ -2316,6 +2332,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           weatherDay={weatherDay}
           onWeatherDay={setWeatherDay}
           onLocateFront={locateFront}
+          tryIt={<RehearsalPanel info={warPreviewLayer === "try" ? warPreview.value : null} rehearsal={rehearsal} polityName={polityNameOf} colorOf={polityColorOf} initial={tryItIntent} busy={warPreview.busy && !warPreview.value} />}
           polityName={polityNameOf}
           colorOf={polityColorOf}
           onClose={() => {

@@ -17,15 +17,19 @@
 //   the overlay   asked once the edits have settled, one question at a time:
 //                 an answer that comes back after the map changed again is
 //                 followed by the question asked anew
+//   the channel   what else is asked of the worker (the Try it tab's
+//                 rehearsal: useTryIt.js), posted once the map and the
+//                 document as they now stand have been sent
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { previewDocumentOf } from "./warPreviewDoc.js";
 
 // How long the map and the document are left to settle before they are sent.
 export const PREVIEW_SETTLE_MS = 450;
 
-// The overlay `layer` of the map being edited, worked out in the worker: { value, layer, busy, error }. `layer` null
-// (no overlay shown) sends nothing and asks nothing.
+// The overlay `layer` of the map being edited, worked out in the worker: { value, layer, busy, error, channel }. `layer`
+// null (no overlay shown) sends nothing and asks nothing. `channel` ({ post, listen }: useTryIt.js) the rest of what the
+// worker is asked, and what it answers of it.
 //   api       the map (OlMap.jsx): `previewRegions(stamps)` gives the delta of its regions
 //   doc       the document; `context`, `unitTypes`, `colors` what the preview reads beside it (warPreview.js)
 //   epoch     moves whenever the regions change (MapEditor regionEpoch)
@@ -36,6 +40,9 @@ export const useWarPreview = ({ api, layer = null, doc, context = null, unitType
   const stampsRef = useRef(new Map());
   const askedRef = useRef({ id: 0, pending: false, want: null });
   const sentRef = useRef({ epoch: null, doc: null, context: null, unitTypes: null, colors: null });
+  const listenersRef = useRef(new Set());
+  const latestRef = useRef(null);
+  latestRef.current = { api, doc, context, unitTypes, colors, epoch };
   const paramsKey = JSON.stringify(params ?? null);
 
   // The worker, made the first time an overlay is shown and kept until the Workshop closes.
@@ -45,6 +52,10 @@ export const useWarPreview = ({ api, layer = null, doc, context = null, unitType
       const worker = new Worker(new URL("./warPreviewWorker.js", import.meta.url), { type: "module", name: "openhistoria-war-preview" });
       worker.onmessage = (event) => {
         const message = event?.data ?? {};
+        if (message.kind !== "answer" && message.kind !== "failed") {
+          for (const listener of [...listenersRef.current]) listener(message);
+          return;
+        }
         const asked = askedRef.current;
         if (message.id !== asked.id) return;
         asked.pending = false;
@@ -66,6 +77,7 @@ export const useWarPreview = ({ api, layer = null, doc, context = null, unitType
         console.warn("[war preview] the worker failed:", event?.message ?? event);
         askedRef.current.pending = false;
         setAnswer((current) => ({ ...current, busy: false, error: String(event?.message ?? "worker failed") }));
+        for (const listener of [...listenersRef.current]) listener({ kind: "worker-failed", error: String(event?.message ?? "worker failed") });
       };
       workerRef.current = worker;
     } catch (error) {
@@ -94,21 +106,42 @@ export const useWarPreview = ({ api, layer = null, doc, context = null, unitType
     workerRef.current = null;
   }, []);
 
+  // The map's regions and the document, as they now stand, sent where they changed since they were last sent.
+  const sendState = (worker) => {
+    const { api: map, doc: now, context: around, unitTypes: types, colors: tints, epoch: moved } = latestRef.current;
+    if (!map || !now) return;
+    const sent = sentRef.current;
+    if (sent.epoch !== moved && typeof map.previewRegions === "function") {
+      const delta = map.previewRegions(stampsRef.current);
+      if (delta.changed.length > 0 || delta.shapes || sent.epoch === null) worker.postMessage({ kind: "regions", ...delta });
+      sent.epoch = moved;
+    }
+    if (sent.doc !== now || sent.context !== around || sent.unitTypes !== types || sent.colors !== tints) {
+      worker.postMessage({ kind: "doc", doc: previewDocumentOf(now), context: around, unitTypes: types, colors: tints });
+      Object.assign(sent, { doc: now, context: around, unitTypes: types, colors: tints });
+    }
+  };
+
+  const channel = useMemo(() => ({
+    post: (message) => {
+      const worker = workerOf();
+      if (!worker) return;
+      sendState(worker);
+      worker.postMessage(message);
+    },
+    listen: (listener) => {
+      listenersRef.current.add(listener);
+      return () => listenersRef.current.delete(listener);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+
   useEffect(() => {
     if (!layer || !api || !doc) return undefined;
     const timer = setTimeout(() => {
       const worker = workerOf();
       if (!worker) return;
-      const sent = sentRef.current;
-      if (sent.epoch !== epoch && typeof api.previewRegions === "function") {
-        const delta = api.previewRegions(stampsRef.current);
-        if (delta.changed.length > 0 || delta.shapes || sent.epoch === null) worker.postMessage({ kind: "regions", ...delta });
-        sent.epoch = epoch;
-      }
-      if (sent.doc !== doc || sent.context !== context || sent.unitTypes !== unitTypes || sent.colors !== colors) {
-        worker.postMessage({ kind: "doc", doc: previewDocumentOf(doc), context, unitTypes, colors });
-        Object.assign(sent, { doc, context, unitTypes, colors });
-      }
+      sendState(worker);
       ask({ layer, params: params ?? null });
     }, PREVIEW_SETTLE_MS);
     return () => clearTimeout(timer);
@@ -116,5 +149,5 @@ export const useWarPreview = ({ api, layer = null, doc, context = null, unitType
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer, api, doc, context, unitTypes, colors, epoch, paramsKey]);
 
-  return answer.layer === layer ? answer : { layer, value: null, busy: Boolean(layer), error: "" };
+  return { ...(answer.layer === layer ? answer : { layer, value: null, busy: Boolean(layer), error: "" }), channel };
 };

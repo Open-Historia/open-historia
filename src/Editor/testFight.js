@@ -26,8 +26,11 @@
 import { worldOf, war } from "../runtime/forces/testKit.js";
 import { squareMap } from "../runtime/forces/testMap.js";
 import { normalizeUnitTypes } from "../runtime/unitTypes.js";
-import { troopTypesOf } from "../runtime/forces/troopTypes.js";
 import { LAND_KINDS } from "../runtime/forces/constants.js";
+import { FIGHT_DAYS_MOST, FIGHT_FORMATIONS_MOST, FIGHT_WORKS } from "./testFightChoices.js";
+
+export { FIGHT_DAYS_MOST, FIGHT_FORMATIONS_MOST, FIGHT_WORKS };
+export { fightTroopsOf } from "./testFightChoices.js";
 import { addGameDays, parseGameDate } from "../runtime/gameDates.js";
 import { normalizeClimateZones } from "../runtime/warGeography.js";
 
@@ -36,21 +39,9 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
 // The two sides, by the names the sandbox calls them (never shown: the page names each side by its troops).
 export const FIGHT_SIDES = Object.freeze(["Attackers", "Defenders"]);
-// The most formations a side, and days, a test fight takes.
-export const FIGHT_FORMATIONS_MOST = 60;
-export const FIGHT_DAYS_MOST = 365;
-// How deep the defenders may be dug in: none, a scrape, field works, a base's works (forces/constants.js works scale).
-export const FIGHT_WORKS = Object.freeze([0, 1, 2, 3]);
 // The sandbox: so many rows of squares, half a degree a side, the attackers' columns to the west.
 const STEP = 0.5;
 const COLUMNS = 3;
-
-// The kinds of troops a test fight may put in the field: the scenario's own troop types ({ type: id, name, kind }),
-// and an ordinary formation of each kind of the land army ({ kind }).
-export const fightTroopsOf = (unitTypes) => [
-  ...troopTypesOf(unitTypes).map((type) => ({ type: type.id, name: clean(type.name), kind: type.base })),
-  ...LAND_KINDS.map((kind) => ({ kind })),
-];
 
 // A side as asked: { type, kind } of fightTroopsOf (by `type` where it names one of the scenario's), and how many.
 const troopOf = (types, pick) => {

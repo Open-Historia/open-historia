@@ -44,6 +44,7 @@ export const EDITOR_WORKSPACES = Object.freeze([
       { id: "war:terrain", panel: "war", tab: "terrain", icon: "mountain", label: "Ground" },
       { id: "war:climate", panel: "war", tab: "climate", icon: "climate", label: "Climate" },
       { id: "war:sea-air", panel: "war", tab: "sea-air", icon: "globe", label: "Sea and air" },
+      { id: "war:try", panel: "war", tab: "try", icon: "play", label: "Try it" },
     ],
   },
   {

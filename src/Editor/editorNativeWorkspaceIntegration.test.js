@@ -50,12 +50,13 @@ test("every previous native panel remains discoverable from the new task navigat
   // The War workspace opens on Forces, the starting units' panel, and lists its tabs.
   const war=EDITOR_WORKSPACES.find(w=>w.id==="war");
   assert.equal(war?.panel,"units");
-  assert.deepEqual(war.items.map(item=>item.label),["Forces","Fronts","Lines","Ground","Climate","Sea and air"]);
+  assert.deepEqual(war.items.map(item=>item.label),["Forces","Fronts","Lines","Ground","Climate","Sea and air","Try it"]);
   assert.ok(!EDITOR_WORKSPACES.find(w=>w.id==="places").items.some(item=>item.id==="units"),"Starting units moved out of Places");
   assert.equal(workspaceOfPanel("units")?.id,"war");
   assert.equal(workspaceOfPanel("war:fronts")?.id,"war");
   assert.equal(workspaceOfPanel("war")?.id,"war");
   assert.deepEqual(panelOfNavItem("war:sea-air"),{panel:"war",tab:"sea-air"});
+  assert.deepEqual(panelOfNavItem("war:try"),{panel:"war",tab:"try"});
   assert.deepEqual(panelOfNavItem("units"),{panel:"units",tab:null});
   assert.equal(navItemOf("war","terrain"),"war:terrain");
   assert.equal(navItemOf("units","forces"),"units");
