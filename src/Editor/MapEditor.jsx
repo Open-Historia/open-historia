@@ -30,8 +30,16 @@ import ProvinceImportPanel from "./ProvinceImportPanel.jsx";
 import LayersPanel from "./LayersPanel.jsx";
 import ReferencePanel from "./ReferencePanel.jsx";
 import FeatureManager from "./FeatureManager.jsx";
-import UnitsPanel from "./UnitsPanel.jsx";
-import UnitPopup from "./UnitPopup.jsx";
+import StartingForcesPanel from "./StartingForcesPanel.jsx";
+import StartingForcePopup from "./StartingForcePopup.jsx";
+import FrontsTab from "./FrontsTab.jsx";
+import { memberRefusal, withFront, withMember } from "./frontsDoc.js";
+import {
+  armOfList, findPlaced, freshPlacedId, newPlacedRow, startingForcesOnMap, startingForcesStep, withArmyPatch, withNewArmy,
+  withPlacedPatch, withPlacedRow, withPlacesMoved, withoutPlaced,
+} from "./startingForcesDoc.js";
+import { emptyStartingForces } from "../runtime/startingForces.js";
+import { uiString } from "../runtime/translator.js";
 import { startingUnitMovePatch } from "../runtime/startingUnitAuthoring.js";
 import ClipboardPanel from "./ClipboardPanel.jsx";
 import {
@@ -240,7 +248,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const [deploymentFocus,setDeploymentFocus]=useState("");
   const [movingUnitId,setMovingUnitId]=useState("");
   const [unitMoveError,setUnitMoveError]=useState("");
-  const [unitPopup, setUnitPopup] = useState(null); // {id, x, y, isNew} — inline unit editor
+  const [unitPopup, setUnitPopup] = useState(null); // {id, x, y, isNew} — inline editor of a placed formation, fleet or wing
+  // Which arm the Unit tool places on the Forces tab: a formation, a fleet or a wing (startingForcesDoc.js).
+  const [forcesArm, setForcesArm] = useState("formation");
   const [featureSelection, setFeatureSelection] = useState([]); // feature ids ticked in the Features panel or box-selected on the map
   const [customBg, setCustomBg] = useState(null); // live background applied to the map
   // This modern street reference exists only for the current editing session;
@@ -345,19 +355,24 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     api.transformRegions(moveXY);
     d.setFeatures((list) => moveFeatureCoords(list, from, to));
     d.setUnits((list) => moveUnits(list, from, to));
+    d.setStartingForces((forces) => withPlacesMoved(forces, (rows) => moveUnits(rows, from, to)));
     moveWarGeography(from, to);
     d.patchMetadata({ projection: to, ...(plan.kind === "tiles" ? { customBackground: null } : {}) });
     if (nextBg !== background) setCustomBg(nextBg);
     api.fitToData?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, d.setFeatures, d.setUnits, d.patchMetadata]);
+  }, [api, d.setFeatures, d.setUnits, d.setStartingForces, d.patchMetadata]);
   const review = useSuggestionReview({ review: reviewSource, api, d, setBackground: setReviewBackground, convertProjection: convertForReview, regionEpoch });
   useSuggestionMarkup(api, review, regionEpoch);
   // The review opens beside the map once the scenario's map has loaded.
   useEffect(() => {
     if (hydrated && reviewSource) setOpenPanel("suggestions");
   }, [hydrated, reviewSource]);
-  const {units:deploymentUnits,setActiveTool:setDeploymentTool,activeTool:deploymentTool}=d;
+  // The placed formations, fleets and wings as the map draws them (startingForcesDoc.js), and as a link from the
+  // designer's Order of battle names them.
+  const placedOnMap=useMemo(()=>startingForcesOnMap(d.startingForces),[d.startingForces]);
+  const {setActiveTool:setDeploymentTool,activeTool:deploymentTool}=d;
+  const deploymentUnits=placedOnMap;
   useEffect(()=>{
     const intent=initialMap?.deploymentIntent;
     if(!hydrated||!api||!intent||reviewSource||deploymentHandled.current)return;
@@ -367,6 +382,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     if(intent.mode==="place"){setDeploymentTool("unit");return;}
     const unit=deploymentUnits.find(u=>u.id===intent.id);
     if(!unit)return;
+    setForcesArm(armOfList(unit.list));
     setDeploymentFocus(unit.id);
     api.locateFeature?.([unit.lng,unit.lat]);
     if(intent.mode==="move"){setMovingUnitId(unit.id);setDeploymentTool("unit");}
@@ -378,11 +394,20 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }
   },[movingUnitId,deploymentTool,openPanel,setDeploymentTool]);
   const startUnitMove=id=>{
-    if(!d.units.some(u=>u.id===id))return;
+    if(!findPlaced(d.startingForces,id))return;
     setUnitPopup(null);setMovingUnitId(id);setUnitMoveError("");d.setActiveTool("unit");
     api?.setLayerVisibility?.("units",true);
   };
   const cancelUnitMove=()=>{setMovingUnitId("");setUnitMoveError("");d.setActiveTool("select");};
+  // A new army of a country's, named for it, with a formation put in it where one asked for it.
+  const newArmyFor=(owner,formationId="")=>{
+    if(!owner)return;
+    const id=freshPlacedId(d.startingForces,"army",newId);
+    d.setStartingForces((forces)=>{
+      const [next]=withNewArmy(forces,{id,owner,name:uiString("{{country}} Army",{country:polityNameOf(owner)})});
+      return formationId?withPlacedPatch(next,formationId,{army:id}):next;
+    });
+  };
 
   // ---- the region clipboard: pieces of one map pasted into another ----------
   // The clipboard lives in regionClipboard.js (IndexedDB behind a module
@@ -729,6 +754,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         api.loadRegions({ type: "FeatureCollection", features: [] });
         d.setFeatures([]);
         d.setUnits([]);
+        d.setStartingForces(emptyStartingForces());
       } else if (!sameProjection(from, to)) {
         moveMapPlaces(from, to);
         moveWarGeography(from, to);
@@ -804,6 +830,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     }, { seamX });
     d.setFeatures((list) => moveFeatureCoords(list, from, to));
     d.setUnits((list) => moveUnits(list, from, to));
+    d.setStartingForces((forces) => withPlacesMoved(forces, (rows) => moveUnits(rows, from, to)));
   };
   const [projectionBusy, setProjectionBusy] = useState(false);
   // The Projection panel's scale line (ProjectionPanel.jsx): one just drawn
@@ -985,6 +1012,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     // The starting units and the groups: both were missing here, so a document's
     // units vanished on reopening it.
     units: d.units,
+    // The forces its author placed and the fronts it begins with (the War workspace's Forces and Fronts tabs).
+    startingForces: d.startingForces,
+    scenarioFronts: d.scenarioFronts,
     groups: d.groups,
     puppets: d.puppets,
     // The canonical starting diplomacy baseline and specifically staged edits.
@@ -1715,25 +1745,17 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     base.features.push(...(Array.isArray(initialMap.markers) ? initialMap.markers : [])
       .map((marker) => markerToFeature(marker, newId("feat")))
       .filter(Boolean));
-    // The scenario's starting units come back into the Workshop too, so a
-    // round-trip keeps them and the Units panel edits what the game starts with.
-    base.units = (Array.isArray(initialMap.units) ? initialMap.units : [])
-      .filter((u) => Number.isFinite(Number(u?.lng)) && Number.isFinite(Number(u?.lat)))
-      .map((u) => ({
-        id: String(u.id || newId("unit")),
-        name: String(u.name || "Unit"),
-        type: String(u.type || "infantry"),
-        // One of the scenario's own unit types, by its id (runtime/unitTypes.js).
-        ...(String(u.unitType || "").trim() ? { unitType: String(u.unitType).trim() } : {}),
-        // An air unit put on a ship's deck: that naval unit's id (exportPreset.js).
-        ...(String(u.type || "") === "air" && String(u.deck || "").trim() ? { deck: String(u.deck).trim() } : {}),
-        ownerCode: String(u.ownerCode || ""),
-        lng: Number(u.lng),
-        lat: Number(u.lat),
-        strength: Number.isFinite(Number(u.strength)) ? Number(u.strength) : 100,
-        composition: String(u.composition || ""),
-        note: String(u.note || ""),
-      }));
+    // The scenario's starting forces come back into the Workshop too, so a round-trip keeps them and the War
+    // workspace's Forces tab edits what the game starts with; an old list of starting units is moved into them
+    // (startingForcesDoc.js), and the units that stay the world's own are kept as they were.
+    Object.assign(base, startingForcesForWorkshop({
+      units: (Array.isArray(initialMap.units) ? initialMap.units : []).filter((u) => Number.isFinite(Number(u?.lng)) && Number.isFinite(Number(u?.lat))),
+      startingForces: initialMap.startingForces ?? null,
+      formerUnits: initialMap.formerUnits,
+      unitTypes: Array.isArray(initialMap.unitTypes) ? initialMap.unitTypes : null,
+    }));
+    // And its starting fronts, for the Fronts tab.
+    base.scenarioFronts = normalizeScenarioFronts(initialMap.scenarioFronts, { draft: true });
     d.setDoc(base);
     if (initialMap.colors) d.mergeColors(normalizePolityKeyedMap(initialMap.colors, initialMap.polities));
     // Some historical scenarios keep their authored colour only in the polity
@@ -1846,6 +1868,29 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       ? ({ [FRONTS_TAB]: "fronts", terrain: "ground", climate: "weather", [SEA_AIR_TAB]: "sea-air" }[warTab] ?? null)
       : null;
   const weatherRegion = warPreviewLayer === "weather" ? String(d.selection?.[0] ?? "") : "";
+  // The Fronts tab's side being picked on the map ({ front, side }, or null): a region clicked with the Select tool puts
+  // its holder there, the group in whose area it lies or else its country (as the engine reads who holds it).
+  const [frontPick, setFrontPick] = useState(null);
+  const frontsOpen = openPanel === "war" && warTab === FRONTS_TAB;
+  useEffect(() => {
+    if (!frontsOpen && frontPick) setFrontPick(null);
+  }, [frontsOpen, frontPick]);
+  const frontPickSeen = useRef("");
+  useEffect(() => {
+    const id = String(d.selection?.[0] ?? "");
+    if (!frontPick || !id || id === frontPickSeen.current) return;
+    frontPickSeen.current = id;
+    const region = api?.getRegionSummary?.(id);
+    const holder = String(region?.group || region?.owner || "").trim();
+    if (!holder || memberRefusal(d.scenarioFronts[frontPick.front], frontPick.side, holder)) return;
+    d.setScenarioFronts((rows) => withFront(rows, frontPick.front, (front) => withMember(front, frontPick.side, holder)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.selection, frontPick, api]);
+  // What may be put on a front's side: the countries, and the groups.
+  const frontChoices = useMemo(() => [
+    ...polityChoices,
+    ...Object.keys(normalizeGroups(d.groups)).sort((a, b) => a.localeCompare(b)).map((key) => ({ key, name: key, group: true })),
+  ], [polityChoices, d.groups]);
   const warPreview = useWarPreview({
     api,
     layer: warPreviewLayer,
@@ -2102,7 +2147,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         defaultTypeId={d.types[0]?.id || "land"}
         paintOwner={paintOwner}
         paintOnlyOwner={paintOnlyOwner}
-        units={d.units}
+        units={placedOnMap}
         groupColors={groupColors}
         featureSelectionIds={featureSelection}
         onFeatureSelectionChange={setFeatureSelection}
@@ -2152,13 +2197,16 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           if(movingUnitId){
             const patch=startingUnitMovePatch(partial.lng,partial.lat);
             if(!patch){setUnitMoveError("Choose a valid map position.");return;}
-            const step=patchRowStep(d.units,d.setUnits,movingUnitId,patch);
+            const step=startingForcesStep(d.startingForces,d.setStartingForces,(forces)=>withPlacedPatch(forces,movingUnitId,patch));
             if(step)api?.pushStep?.(step);
             cancelUnitMove();
             return;
           }
-          const id = newId("unit");
-          d.setUnits((list) => [...list, { id, name: "New unit", type: "infantry", strength: 100, composition: "", note: "", ...partial }]);
+          // A new formation, fleet or wing of the arm picked on the Forces tab, of the region's owner where it was put.
+          const id = freshPlacedId(d.startingForces, forcesArm, newId);
+          const row = newPlacedRow(forcesArm, { id, lng: partial.lng, lat: partial.lat, owner: partial.ownerCode });
+          const step = startingForcesStep(d.startingForces, d.setStartingForces, (forces) => withPlacedRow(forces, forcesArm, row));
+          if (step) api?.pushStep?.(step);
           setUnitPopup({ id, x: pixel?.[0] ?? 80, y: pixel?.[1] ?? 80, isNew: true });
         }}
         onUnitEdit={({ id, pixel }) => {
@@ -2166,7 +2214,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           setUnitPopup({ id, x: pixel[0], y: pixel[1], isNew: false });
         }}
         onUnitRemove={(id) => {
-          const step = removeRowStep(d.units, d.setUnits, id);
+          const step = startingForcesStep(d.startingForces, d.setStartingForces, (forces) => withoutPlaced(forces, id));
           setUnitPopup((p) => (p?.id === id ? null : p));
           return step;
         }}
@@ -2268,44 +2316,65 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           onSeaAirKind={setSeaAirKind}
           waterMarkKm={waterMarkKm}
           onWaterMarkKm={setWaterMarkKm}
-          // The Forces tab: the starting units' panel, shown in the War panel's column (Panel.jsx PanelEmbedded).
+          // The Fronts tab: the scenario's starting fronts, edited where they stand.
+          fronts={frontsOpen ? (
+            <FrontsTab
+              fronts={d.scenarioFronts}
+              setFronts={d.setScenarioFronts}
+              reading={warPreview.layer === "fronts" ? warPreview.value : null}
+              picking={frontPick}
+              onPicking={(next) => {
+                frontPickSeen.current = String(d.selection?.[0] ?? "");
+                setFrontPick(next);
+                if (next) d.setActiveTool("select");
+              }}
+              choices={frontChoices}
+              polityName={polityNameOf}
+              colorOf={polityColorOf}
+              onLocate={locateFront}
+            />
+          ) : null}
+          // The Forces tab: the starting forces' panel, shown in the War panel's column (Panel.jsx PanelEmbedded).
           forces={openPanel === "units" ? (
-            <UnitsPanel
-              units={d.units}
+            <StartingForcesPanel
+              forces={d.startingForces}
+              polities={polityChoices}
               unitTypes={initialMap?.unitTypes ?? []}
+              polityName={polityNameOf}
+              arm={forcesArm}
+              onArm={setForcesArm}
+              placing={d.activeTool === "unit" && !movingUnitId}
+              onPlace={() => d.setActiveTool(d.activeTool === "unit" ? "select" : "unit")}
               initialFocused={deploymentFocus}
               movingId={movingUnitId}
               moveError={unitMoveError}
               onMove={startUnitMove}
               onCancelMove={cancelUnitMove}
-              polityName={polityNameOf}
-              activeTool={d.activeTool}
-              setActiveTool={d.setActiveTool}
-              onLocate={(unit) => api?.locateFeature?.([unit.lng, unit.lat])}
-              onEdit={(id) => {
-                const unit = d.units.find((u) => u.id === id);
-                if (!unit) return;
-                api?.locateFeature?.([unit.lng, unit.lat]);
-                setUnitPopup({ id, x: Math.round((window.innerWidth || 1200) / 2), y: Math.round((window.innerHeight || 800) / 2) - 160, isNew: false });
-              }}
+              onLocate={(row) => api?.locateFeature?.([row.lng, row.lat])}
+              onPatch={(id, patch) => d.setStartingForces((forces) => withPlacedPatch(forces, id, patch))}
               onRemove={(id) => {
-                const step = removeRowStep(d.units, d.setUnits, id);
+                const step = startingForcesStep(d.startingForces, d.setStartingForces, (forces) => withoutPlaced(forces, id));
                 if (step) api?.pushStep?.(step);
               }}
               onRemoveAll={async () => {
-                if (removingAllUnitsRef.current || !d.units.length) return;
+                if (removingAllUnitsRef.current || placedOnMap.length === 0) return;
                 removingAllUnitsRef.current = true;
                 try {
-                  if (!(await confirmDialog(`Remove all ${d.units.length} starting units from this map? The map Undo button can restore them.`, { danger: true, confirmLabel: "Remove all" }))) return;
+                  if (!(await confirmDialog(uiString("Delete all {{count}} placed formations, fleets and wings, and their armies? The map Undo button can restore them.", { count: placedOnMap.length }), { danger: true, confirmLabel: "Delete all" }))) return;
                   const latest = liveClipboardContextRef.current;
                   const latestDoc = latest?.d || d;
                   const latestApi = latest?.api || api;
-                  if (!latestDoc.units.length) return;
-                  const step = removeRowsStep(latestDoc.units, latestDoc.setUnits, () => true);
+                  const step = startingForcesStep(latestDoc.startingForces, latestDoc.setStartingForces, () => emptyStartingForces());
                   if (step) latestApi?.pushStep?.(step);
                 } finally {
                   removingAllUnitsRef.current = false;
                 }
+              }}
+              onNewArmy={(owner, formationId = "") => newArmyFor(owner, formationId)}
+              onArmyPatch={(id, patch) => d.setStartingForces((forces) => withArmyPatch(forces, id, patch))}
+              onArmyRemove={(id) => {
+                const step = startingForcesStep(d.startingForces, d.setStartingForces, (forces) => withoutPlaced(forces, id));
+                if (step) api?.pushStep?.(step);
               }}
             />
           ) : null}
@@ -2577,18 +2646,21 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         />
       )}
 
-      {unitPopup && (
-        <UnitPopup
-          unit={d.units.find((u) => u.id === unitPopup.id)}
+      {unitPopup && findPlaced(d.startingForces, unitPopup.id) && (
+        <StartingForcePopup
+          arm={armOfList(findPlaced(d.startingForces, unitPopup.id).list)}
+          row={findPlaced(d.startingForces, unitPopup.id).row}
           x={unitPopup.x}
           y={unitPopup.y}
           isNew={unitPopup.isNew}
+          forces={d.startingForces}
           polities={polityChoices}
           unitTypes={initialMap?.unitTypes ?? []}
-          units={d.units}
-          onChange={(patch) => d.setUnits((list) => list.map((u) => (u.id === unitPopup.id ? { ...u, ...patch } : u)))}
+          onPatch={(patch) => d.setStartingForces((forces) => withPlacedPatch(forces, unitPopup.id, patch))}
+          onNewArmy={(row) => newArmyFor(row.owner, row.id)}
           onDelete={() => {
-            d.setUnits((list) => list.filter((u) => u.id !== unitPopup.id));
+            const step = startingForcesStep(d.startingForces, d.setStartingForces, (forces) => withoutPlaced(forces, unitPopup.id));
+            if (step) api?.pushStep?.(step);
             setUnitPopup(null);
           }}
           onClose={() => setUnitPopup(null)}

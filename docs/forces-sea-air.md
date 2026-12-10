@@ -158,9 +158,10 @@ Airfields are the towns a country holds unless the designer says otherwise: `war
 where there is no town (`{ lng, lat, name }`) or takes a town's away (`{ lng, lat, off: true }`, within 25 km).
 
 In the map editor's war panel, the "Sea and air" tab places and removes harbours and airfields, marks water navigable
-or not, and the unit popup puts an air unit on a ship's deck (`deck`: it goes aboard the carrier that ship becomes, found among the old list's ships, `formerUnits`, by the fleet it
-became: `begin.js fleetsFromUnits`, `airForces.js wingsFromUnits`; carried over on a later turn, its country's carrier
-nearest where that ship lay).
+or not, and the Forces tab puts a placed wing aboard one of its owner's carriers by name (`world.startingForces` wing
+`carrier`: it goes aboard the fleet that carrier becomes, `begin.js fleetsFromUnits`, `airForces.js wingsFromUnits`; an old
+scenario's air unit on a ship's `deck` the same way, its ship found among the old list's, `formerUnits`), and puts a placed
+fleet in port (its country's harbour nearest where it was put) or at sea, on patrol or not.
 Fleets in the list of units start in the harbour nearest them, and wings at the airfield nearest them.
 
 ## Map

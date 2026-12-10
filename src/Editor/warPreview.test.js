@@ -218,3 +218,38 @@ test("the worker makes again only what an edit reaches: an owner painted keeps t
   assert.equal(posted[4].value, null);
 });
 
+
+test("the opening shows the starting forces as the engine raises them: placed where placed, the rest raised, nobody topped up", () => {
+  const startingForces = {
+    formations: [
+      { id: "f1", owner: "Aland", kind: "armor", name: "Panzer Corps", strength: 90, lng: 10.5, lat: 49.5, mode: "defend", works: 2, army: "a1" },
+      { id: "f2", owner: "Aland", kind: "infantry", name: "", strength: 100, lng: 11.5, lat: 49.5 },
+    ],
+    armies: [{ id: "a1", owner: "Aland", name: "First Army", general: "Hoth" }],
+    fleets: [],
+    wings: [],
+  };
+  const { seed, atlas, setting } = stages({ doc: { ...docOf(), startingForces } });
+  assert.equal(seed.world.startingForces.formations.length, 2, "the document's starting forces reach the world");
+  const opening = openingOf({ world: seed.world, game: seed.game, atlas, setting });
+  const corps = opening.forces.formations.find((formation) => formation.name === "Panzer Corps");
+  assert.deepEqual([corps.kind, corps.mode, corps.works], ["armor", "defend", 2]);
+  assert.ok(opening.forces.armies.some((army) => army.name === "First Army" && army.general === "Hoth"));
+  const aland = talliesOf({ world: seed.world, opening }).find((row) => row.owner === "Aland");
+  // Both placed (one with no name), none raised at home; on the Western Front only what it placed stands, none raised.
+  assert.equal(aland.land.placed + aland.land.fronts, 2);
+  assert.equal(aland.land.home, 0);
+  assert.equal(aland.land.asPlaced, true);
+  assert.ok(opening.stood.filter((entry) => entry.owner === "Aland").every((entry) => entry.raised === 0));
+});
+
+test("the document's own fronts are the ones read, and each lists who may cross whose land by the world's agreements", () => {
+  const scenarioFronts = [{ name: "North", sides: [["Aland"], ["Borduria"]], war: true, troops: [0, 0], stance: ["hold", "hold"], generals: [[], []], counts: [{ Aland: 3 }, {}] }];
+  const context = warPreviewContextOf({ agreements: [{ id: "x", type: "alliance", status: "active", parties: ["Aland", "Cisland"], title: "Pact" }] }, { gameDate: "1916-02-21" });
+  const { seed, atlas, setting } = stages({ doc: { ...docOf(), scenarioFronts }, context });
+  assert.deepEqual(seed.world.scenarioFronts.map((front) => front.name), ["North"]);
+  const opening = openingOf({ world: seed.world, game: seed.game, atlas, setting });
+  const { fronts } = frontsOverlayOf({ opening, atlas, setting });
+  assert.equal(fronts[0].sides[0][0].count, 3, "Aland's own count");
+  assert.deepEqual(fronts[0].passage, [{ owner: "Aland", hosts: ["Cisland"] }]);
+});

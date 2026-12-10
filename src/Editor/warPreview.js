@@ -327,15 +327,25 @@ export const talliesOf = ({ world, opening }) => {
 };
 
 // The fronts as the Fronts tab lists them, and the lines of their stretches for the map:
-//   fronts   [{ name, war, sides: [[{ owner, km, count, raised, border }]], skipped: [side], alone: [{ owner, others }] }]
+//   fronts   [{ name, war, sides: [[{ owner, km, count, raised, border }]], skipped: [side], alone: [{ owner, others }],
+//            passage: [{ owner, hosts }] }]
 //            `alone`: a member that shares no border with the other side, and so stands nobody on this front, named
 //            with the other side's members (`land` false where it holds no land at all); `skipped`: a side none of
-//            whose members does, which the engine passes over whole (forces/scenarioFronts.js)
+//            whose members does, which the engine passes over whole (forces/scenarioFronts.js); `passage`: for each
+//            member, the others whose land its troops may cross, by the agreements of the world (an alliance either way:
+//            forcesTurnCore.js settingFrom `access`), none where it may cross nobody's
 //   lines    a FeatureCollection, a line a region's part of a stretch: { front, owner, rgb, side }
 export const frontsOverlayOf = ({ opening, atlas, setting, colors = {} }) => {
   const rgb = rgbOf(colors);
   const held = new Set();
-  for (const region of atlas.regions) held.add(nameKey(setting.holderOf(region.index)));
+  const holders = new Map();
+  for (const region of atlas.regions) {
+    const holder = clean(setting.holderOf(region.index));
+    held.add(nameKey(holder));
+    if (holder && !holders.has(nameKey(holder))) holders.set(nameKey(holder), holder);
+  }
+  const hosts = [...holders.values()].sort((one, other) => (nameKey(one) < nameKey(other) ? -1 : 1));
+  const passageOf = (owner) => (typeof setting.access === "function" ? hosts.filter((host) => nameKey(host) !== nameKey(owner) && setting.access(owner, host)) : []);
   const features = [];
   const fronts = opening.fronts.map((front, at) => {
     const alone = [];
@@ -359,7 +369,8 @@ export const frontsOverlayOf = ({ opening, atlas, setting, colors = {} }) => {
         };
       });
     });
-    return { name: front.name, war: front.war, stance: front.stance, sides, skipped, alone };
+    const passage = front.sides.flat().map((owner) => ({ owner, hosts: passageOf(owner) })).filter((entry) => entry.hosts.length > 0);
+    return { name: front.name, war: front.war, stance: front.stance, sides, skipped, alone, passage };
   });
   return { fronts, lines: { type: "FeatureCollection", features } };
 };

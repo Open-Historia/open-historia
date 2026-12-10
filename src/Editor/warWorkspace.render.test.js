@@ -22,6 +22,8 @@ const load = () => {
         'export { default as WarMapPanel, WAR_TABS } from "./WarMapPanel.jsx";',
         'export { default as Panel } from "./Panel.jsx";',
         'export * from "./WarPreviewPanels.jsx";',
+        'export { default as StartingForcesPanel } from "./StartingForcesPanel.jsx";',
+        'export { default as FrontsTab } from "./FrontsTab.jsx";',
         'export * from "./warPreviewLayers.js";',
         'export { default as VectorSource } from "ol/source/Vector";',
         'export { default as Feature } from "ol/Feature";',
@@ -42,7 +44,7 @@ const load = () => {
   new Function("require", "module", "exports", outputFiles[0].text)(require, module, module.exports);
   return module.exports;
 };
-const { WarMapPanel, WAR_TABS, Panel, FrontsList, OpeningForces, WeatherAhead, VectorSource, Feature, createWarPreviewLayers, goingFill, waterTint, WATER_TINTS } = load();
+const { WarMapPanel, WAR_TABS, Panel, FrontsList, OpeningForces, WeatherAhead, VectorSource, Feature, createWarPreviewLayers, goingFill, waterTint, WATER_TINTS, StartingForcesPanel, FrontsTab } = load();
 
 const text = (markup) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const panel = (props) => renderToStaticMarkup(h(WarMapPanel, { onClose: () => {}, onTab: () => {}, setActiveTool: () => {}, onPick: () => {}, onUnpick: () => {}, onZoom: () => {}, onRemove: () => {}, ...props }));
@@ -159,4 +161,56 @@ test("the overlays on the map: one at a time, the open tab's, the going styling 
   assert.match(goingFill(0), /^rgba\(150, 30, 30/);
   assert.equal(waterTint(0), WATER_TINTS[0]);
   assert.notEqual(waterTint(0), waterTint(1));
+});
+
+// ---- the Forces tab's starting forces, and the Fronts tab's fronts -------------------------------------------------
+
+const placed = {
+  formations: [
+    { id: "f1", owner: "Aland", kind: "armor", unitType: "", name: "Panzer Corps", strength: 90, lng: 1, lat: 2, mode: "defend", works: 2, army: "a1" },
+    { id: "f2", owner: "Borduria", kind: "infantry", unitType: "", name: "Border Guard", strength: 100, lng: 3, lat: 4, mode: "ease", works: 0, army: "" },
+  ],
+  armies: [{ id: "a1", owner: "Aland", name: "First Army", general: "Hoth" }],
+  fleets: [{ id: "s1", owner: "Aland", unitType: "carrier", name: "Ark Royal", strength: 100, lng: 5, lat: 5, at: "port", patrol: false }],
+  wings: [{ id: "w1", owner: "Aland", unitType: "", name: "Deck group", strength: 80, lng: 5, lat: 5, carrier: "s1", grounded: false }],
+};
+const forcesPanel = (props) => text(renderToStaticMarkup(h(StartingForcesPanel, { forces: placed, polities: [{ key: "Aland", name: "Aland" }, { key: "Borduria", name: "Borduria" }], onClose: () => {}, ...props })));
+
+test("the Forces tab places formations, fleets and wings, each line saying what it does, and edits the one picked", () => {
+  const markup = renderToStaticMarkup(h(StartingForcesPanel, { forces: placed, onClose: () => {} }));
+  assert.match(markup, /title="Exactly as placed: a country with any placed unit of an arm begins with only what was placed for that arm\."/);
+  const formations = forcesPanel({ arm: "formation", initialFocused: "f1" });
+  assert.ok(formations.includes("Formations 2") && formations.includes("Fleets 1") && formations.includes("Wings 1"));
+  assert.ok(formations.includes("Place formations on the map"));
+  assert.ok(formations.includes("Panzer Corps") && formations.includes("Armour · Aland · 90% · Defending · Field works · First Army"));
+  // Its armies, each a name and a general.
+  assert.ok(markup.includes('value="First Army"') && markup.includes('value="Hoth"'));
+  // The one picked, with its mode, how deep it is dug in and its army.
+  for (const label of ["Doing", "At ease", "Holding a base", "Defending", "Dug in", "A base", "Army", "In no army", "New army…"]) assert.ok(formations.includes(label), label);
+  const fleets = forcesPanel({ arm: "fleet", initialFocused: "s1" });
+  assert.ok(fleets.includes("Ark Royal") && fleets.includes("In port"));
+  assert.ok(!fleets.includes("On patrol"), "a fleet in port is offered no patrol");
+  const wings = forcesPanel({ arm: "wing", initialFocused: "w1" });
+  assert.ok(wings.includes("Deck group") && wings.includes("At the nearest airfield") && wings.includes("Kept on the ground"));
+  assert.ok(wings.includes("Ark Royal"), "aboard its carrier, by name");
+  assert.ok(!/s1|f1|a1/.test(formations + fleets + wings), "names, never ids");
+  const empty = forcesPanel({ forces: { formations: [], armies: [], fleets: [], wings: [] } });
+  assert.ok(empty.includes("No formations placed"));
+});
+
+test("the Fronts tab edits each side's members, counts, stances and armies, with what the engine finds of them", () => {
+  const fronts = [{ name: "The Western Front", sides: [["Aland", "Free Corps"], ["Borduria"]], war: true, troops: [0, 6], stance: ["dig in", "hold"], generals: [["Foch"], []], armies: [["Army of the North"], []], counts: [{ Aland: 4 }, {}] }];
+  const reading = { fronts: [{ name: "The Western Front", sides: [[{ owner: "Aland", km: 120, count: 4, raised: 0, border: true }, { owner: "Free Corps", km: 0, count: 0, raised: 0, border: false }], [{ owner: "Borduria", km: 130, count: 6, raised: 6, border: true }]], alone: [{ owner: "Free Corps", others: ["Borduria"], land: true }], passage: [{ owner: "Aland", hosts: ["Cisland", "Dorland"] }] }] };
+  const markup = renderToStaticMarkup(h(FrontsTab, { fronts, setFronts: () => {}, reading, choices: [{ key: "Cisland", name: "Cisland" }], picking: { front: 0, side: 1 }, onPicking: () => {} }));
+  const shown = text(markup);
+  assert.ok(shown.includes("First side") && shown.includes("Second side"));
+  assert.ok(shown.includes("Pick on the map") && shown.includes("Picking on the map"), "the second side is being picked on the map");
+  assert.ok(shown.includes("120 km of border · 4 formations"));
+  assert.ok(markup.includes('value="4"'), "Aland's own count");
+  assert.ok(markup.includes('placeholder="Shared"'));
+  assert.ok(markup.includes('value="Foch"') && markup.includes('value="Army of the North"'));
+  assert.ok(shown.includes("Free Corps shares no border with Borduria: it stands nobody on this front."));
+  assert.ok(shown.includes("Allied passage") && shown.includes("Aland may cross the land of Cisland and Dorland"));
+  assert.ok(shown.includes("Add an ally…"));
+  assert.ok(text(renderToStaticMarkup(h(FrontsTab, { fronts: [], setFronts: () => {} }))).includes("This scenario begins with no fronts."));
 });

@@ -178,7 +178,7 @@ test("an air unit put on a ship's deck keeps the ship's id to the game, and only
 test("every step is wired: the document saves its war settings, the Workshop keeps a unit's deck, the map draws the marks", () => {
   const mapEditor = read("./MapEditor.jsx");
   assert.match(mapEditor, /warSettings: d\.warSettings,/, "buildDocumentFields saves the war settings");
-  assert.match(mapEditor, /deck: String\(u\.deck\)\.trim\(\)/, "a scenario's air unit opens with its deck");
+  assert.match(mapEditor, /Object\.assign\(base, startingForcesForWorkshop\(\{/, "a scenario's starting forces open with it, a wing's carrier with them (startingForcesDoc.test.js)");
   assert.match(read("./useMapDocument.js"), /warSettings: null,/, "a new document has none");
   const olMap = read("./OlMap.jsx");
   assert.match(olMap, /seaAir\.layer/, "the marks' layer is on the map");
