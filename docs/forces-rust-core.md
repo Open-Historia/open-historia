@@ -826,9 +826,22 @@ The design: at each look, a commander given a level gives the plan its net puts 
 
 (`reach` in the net's own units, which are logits of how likely a plan is to be the teacher's best: 1.0 is a plan the net thinks about e times less likely to be best.) In the arena it is measured as fair matches of the commander at each level against every habit, so the owner sees the curve before it ships.
 
+**Measured with today's weights** (2026-12-09, `fa47c1d67`: planner.js createCommander `slip`, the arena's alone; strength.mjs `--slip`, `--seed-tag` so that every level fights on the same seeds; the game's champion, forge-3 generation 1, its network alone as a game has it; the arena's 12 test theatres, 60 days, 12 formations a side, both countries each; the Node arena, 6 threads at Idle priority, about a minute a level). Score against each habit (a theatre won 1, drawn half), and the mean margin of a theatre's two wars with two standard errors:
+
+| Level (slip, reach) | advance | straight | dig | encircle | plain |
+|---|---|---|---|---|---|
+| none | 38% (-4.4 ± 7.9) | 83% (+21.4 ± 13.9) | 46% (-0.9 ± 2.8) | 58% (+3.7 ± 9.1) | 50% (-0.2 ± 6.4) |
+| hard (0.05, 0.15) | 38% (-4.4 ± 7.9) | 83% (+21.4 ± 13.9) | 46% (-0.6 ± 2.9) | 50% (+2.3 ± 9.5) | 50% (-0.2 ± 6.4) |
+| medium (0.15, 0.3) | 38% (-4.1 ± 7.9) | 88% (+22.5 ± 12.5) | 46% (-0.4 ± 3.5) | 42% (+2.5 ± 7.8) | 50% (+0.4 ± 5.4) |
+| easy (0.3, 0.6) | 46% (-2.0 ± 6.8) | 88% (+23.6 ± 13.5) | 46% (-1.1 ± 3.3) | 50% (+3.1 ± 8.5) | 58% (+2.8 ± 6.2) |
+| very-easy (0.45, 1.0) | 50% (-0.8 ± 7.2) | 92% (+28.3 ± 9.4) | 46% (-0.1 ± 3.6) | 50% (+4.4 ± 10.8) | 50% (+0.6 ± 4.6) |
+
+**What it says:** with today's weights a slip costs nothing measurable; every difference is well inside the noise, and the lowest levels, if anything, did a little better. The network's first plan is not reliably better than the plans it ranks next (the same weakness the forge-3 report showed: alone, it is weak against four of the five habits). So a difficulty made of slips only works once the commander's first choice is measurably the best: it is measured again on the trained joint commander before it is proposed for the game. A lever that does not depend on how good the network is (looking at the war less often at lower levels, or a plain staff's plan in place of the network's now and then) is the owner's alternative.
+
 #### Decisions for the owner
 
-1. **Difficulty:** whether the slip stacks on the edge (proposed: yes, the edge stays as it is) and gives the commander only to those that fight a person, as the edge (proposed: yes; every other country nobody plays fights at full strength); the table above.
+1. **Difficulty:** whether the slip stacks on the edge (proposed: yes, the edge stays as it is) and gives the commander only to those that fight a person, as the edge (proposed: yes; every other country nobody plays fights at full strength); the table above. Measured with today's weights the slip changes nothing (above): either it waits for a stronger commander, or a lever that does not rest on the network's ranking is chosen.
+5. **Training before phase A is done:** phase A (the whole war native) is weeks of agent work. Training could start sooner on the Node arena (it already fights in threads, `worker_threads`), with the joint plans and theatres built behind the arena's flag, and move to the native arena when it is equal; or it waits for the native arena, as ruled.
 2. **The theatres' map:** exported once from Node as data (proposed), or `buildAtlas` ported so the arena reads the geojson itself (about 2 more days).
 3. **Strikes on supply:** with what the engine has (`interdict`, strikes on harbours and airfields), as proposed; or a new mission against the supply nets themselves, which is a change to the rules of war and would reach the game.
 4. **The joint net in the game:** once trained and approved, it plans land wars as well (the joint readings are neutral there): it replaces forge-3 only if it is no worse on the land gate. Proposed: one net, as he ruled.
