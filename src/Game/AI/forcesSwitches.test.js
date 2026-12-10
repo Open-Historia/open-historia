@@ -3,6 +3,7 @@
 // default the war is the one it always was.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createForcesRun } from "../../runtime/forces/run.js";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { forcesInput, menOfPeople, runTurnForces } from "./forcesTurn.js";
@@ -188,4 +189,32 @@ test("the air transport switch reaches the run: read on the page, sent as data, 
   assert.equal(setting({ airTransport: false }).airTransport, false);
   assert.equal(forcesInput(turnOf(kit, {})).airTransport, true);
   assert.equal(forcesInput(turnOf(kit, { airTransport: setting({ airTransport: false }).airTransport })).airTransport, false);
+});
+
+// ---- the same war, every time -----------------------------------------------------------------------------------
+
+test("with every switch off the war is the same every time, and a run gone on with from a checkpoint is the run fought whole", () => {
+  const kit = walled();
+  kit.forces = { ...kit.forces, formations: kit.forces.formations.map((formation, at) => (at === 0 ? { ...formation, tired: 0.6 } : formation)) };
+  kit.stand("Borduria", 0, 2);
+  const zones = [{ id: "steppe", name: "Steppe", rings: [[[18, 49], [26, 49], [26, 54], [18, 54], [18, 49]]], blendKm: 0, transitionDays: 0, seasons: [{ name: "Long winter", start: "01-01", end: "12-31", weather: { blizzard: 1 }, effects: {} }] }];
+  const inputOf = () => forcesInput(turnOf(kit, {
+    readers: { peopleOf: () => 4e7, strengthOf: () => 2, militaryOf: (name) => (name === "Borduria" ? { land: 0 } : null), musterOf: () => ({ table: [0.1, 0.2, 0.5, 1] }) },
+    weather: { seed: "campaign", zones },
+    manpowerShare: 20,
+    mechanics: { muster: false, fatigue: false, walls: false, attrition: false },
+    airTransport: false,
+  }));
+  const whole = createForcesRun(inputOf());
+  let checkpoint = null;
+  for (let day = 0; day < 12; day += 1) {
+    if (day === 5) checkpoint = whole.checkpoint();
+    whole.step();
+  }
+  const again = createForcesRun(inputOf());
+  for (let day = 0; day < 12; day += 1) again.step();
+  assert.equal(JSON.stringify(again.result()), JSON.stringify(whole.result()), "the same war twice");
+  const resumed = createForcesRun(inputOf(), checkpoint);
+  for (let day = 5; day < 12; day += 1) resumed.step();
+  assert.equal(JSON.stringify(resumed.result()), JSON.stringify(whole.result()), "gone on with from the sixth morning");
 });
