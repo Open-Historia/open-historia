@@ -36,13 +36,25 @@
 // A fleet's or a wing's order the story or a player gave is theirs while it stands: the staff leaves it alone. The
 // same order is not given again.
 //
+// A JOINT PLAN (the owner, 2026-12-09: "one net plans the whole joint war"). A commander's plan may say what its fleets
+// and wings do together with its army (planner.js JOINT_PLANS: a landing, a blockade, air massed for a thrust,
+// interdiction, a battle at sea, cutting his supply). The plan is kept with its staff's memory (run.staffs `joint`:
+// { plan, at }, `at` the region it is aimed at, or -1) until its commander next looks and gives another; while it
+// stands, this staff carries out its sea and air part (jointPlanOrders) in place of its own postures, at its own looks
+// and the day the plan is given. A plan's part for the fleets or the wings that it says nothing of is the hand rules'.
+//
+// THE COMMANDER'S JOINT READING (jointReadingOf, JOINT_NAMES): what a commander's network reads of the war at sea and
+// in the air, appended to its reading of the land war (planner.js), each 0 to 1. Where neither side has a fleet or a
+// wing it is JOINT_NEUTRAL, the same at every look.
+//
 // Pure, the same on every machine, and runs in bare node.
 
 import { weaponOn } from "./arms.js";
-import { inRange } from "./airWar.js";
-import { SEA_DETOUR, SEA_DETOUR_KM, STAFF_EVERY_DAYS } from "./constants.js";
+import { cutsSupply, inRange, lineTargets } from "./airWar.js";
+import { LOW_STOCK_DAYS, SEA_DETOUR, SEA_DETOUR_KM, STAFF_EVERY_DAYS } from "./constants.js";
+import { liftOf } from "./fleets.js";
 import { kmBetween } from "./globe.js";
-import { fleetCourse, harboursHeldBy, keepsInRange, offshoreOf, orderFleets, portOf, withinReach } from "./naval.js";
+import { fleetCourse, harboursHeldBy, keepsInRange, offshoreOf, opensOnSea, orderFleets, portOf, withinReach } from "./naval.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { harboursOf } from "./sealanes.js";
@@ -182,10 +194,290 @@ export const jointStaff = (run, { played = { sea: new Set(), air: new Set() } } 
     const sea = seaPosture(reading);
     const air = airPosture(reading);
     run.postures.set(key, { sea, air });
+    // (A joint plan its commander gave stands: its sea and air part in place of the postures.)
+    const joint = run.staffs?.get(key)?.joint;
+    if (joint && JOINT_PLAN_NAMES.includes(joint.plan)) {
+      given += planOrders(run, owner, fleets, wings, reading, joint);
+      continue;
+    }
     if (fleets.length > 0) given += seaOrders(run, owner, fleets, reading, sea);
     if (wings.length > 0) given += airOrders(run, owner, wings, reading, air);
   }
   return given;
+};
+
+// ---- the joint plans ---------------------------------------------------------------------------
+
+export const JOINT_PLAN_NAMES = Object.freeze(["landing", "blockade", "air-thrust", "interdict", "sea-battle", "cut-supply"]);
+
+// A country's fleets and wings its joint staff may order: not those its players command (run.playedSea, the run's own
+// reading of who commands what at sea; a wing likewise by its country's name: the run's `playedAir`).
+const ownArms = (run, owner) => {
+  const key = nameKey(owner);
+  const fleets = run.playedSea?.has?.(key) ? [] : (run.fleets ?? []).filter((ship) => !ship.gone && ship.key === key);
+  const wings = run.playedAir?.has?.(key) ? [] : (run.wings ?? []).filter((wing) => !wing.gone && wing.fig && wing.key === key);
+  return { fleets, wings };
+};
+
+// A joint plan's sea and air part, given now (planner.js, the day its commander gives it). Returns how many orders.
+//   joint   { plan, at }: the plan's name, and the region it is aimed at (-1 for none)
+export const jointPlanOrders = (run, owner, joint) => {
+  const { fleets, wings } = ownArms(run, owner);
+  if (fleets.length === 0 && wings.length === 0) return 0;
+  return planOrders(run, owner, fleets, wings, readWar(run, owner), joint);
+};
+
+const placeOf = (run, region) => {
+  const at = run.townOf?.[region] ?? run.atlas.regions[region].at;
+  return [Math.round(at[0] * 1e4) / 1e4, Math.round(at[1] * 1e4) / 1e4];
+};
+
+const planOrders = (run, owner, fleets, wings, reading, joint) => {
+  const { plan } = joint;
+  const at = Number.isInteger(joint.at) && joint.at >= 0 && joint.at < run.atlas.regions.length ? joint.at : -1;
+  let given = 0;
+  // The fleets.
+  if (fleets.length > 0) {
+    if (plan === "blockade") given += seaOrders(run, owner, fleets, reading, "blockade");
+    else if (plan === "sea-battle") given += seaOrders(run, owner, fleets, reading, "battle");
+    else if (plan === "landing" && at >= 0) given += landingFleets(run, owner, fleets, reading, at);
+    else given += seaOrders(run, owner, fleets, reading, seaPosture(reading));
+  }
+  // The wings: what the plan says of each, and the hand rules' for the rest.
+  if (wings.length > 0) {
+    const rest = [];
+    const free = wings.filter((wing) => !(wing.mission && wing.mission.state === "standing" && (wing.mission.by === "story" || wing.mission.by === "player")));
+    const give = (wing, mission) => {
+      const next = wingMissionOf({ ...mission, by: "staff", issued: run.dateOf(run.day), state: "standing" });
+      if (!next) return false;
+      const was = wing.mission;
+      if (was && was.state === "standing" && was.kind === next.kind && (!next.to || (was.to && was.to[0] === next.to[0] && was.to[1] === next.to[1]))) return true;
+      wing.mission = next;
+      given += 1;
+      return true;
+    };
+    const lines = plan === "cut-supply" ? lineTargets(run, owner) : [];
+    const foeShips = (run.fleets ?? []).filter((ship) => !ship.gone && run.relations.hostile(owner, ship.owner) && !ship.fig.hidden && run.found?.(owner, ship));
+    const foeBases = foeBasesOf(run, owner);
+    const front = plan === "interdict" ? foeFrontOf(run, owner) : [];
+    for (const wing of [...free].sort((one, other) => (one.id < other.id ? -1 : 1))) {
+      const fighter = Boolean(weaponOn(wing.fig, "aircraft")) && (wing.fig.role === "fighter" || !weaponOn(wing.fig, "bases"));
+      const bombs = Boolean(weaponOn(wing.fig, "troops") || weaponOn(wing.fig, "bases"));
+      const shipping = Boolean(weaponOn(wing.fig, "ships"));
+      const reach = (place) => Boolean(place) && inRange(run, wing, place);
+      let done = false;
+      if (plan === "landing" && at >= 0 && reach(placeOf(run, at))) {
+        const landing = run.atlas.regions[at].id;
+        if (fighter) done = give(wing, { kind: "patrol", to: placeOf(run, at), landing });
+        else if (weaponOn(wing.fig, "troops")) done = give(wing, { kind: "support", to: placeOf(run, at), landing });
+      } else if (plan === "air-thrust" && at >= 0 && reach(placeOf(run, at))) {
+        if (fighter) done = give(wing, { kind: "patrol", to: placeOf(run, at) });
+        else if (weaponOn(wing.fig, "troops")) done = give(wing, { kind: "support", to: placeOf(run, at) });
+      } else if (plan === "interdict" && !fighter && weaponOn(wing.fig, "troops")) {
+        const over = front.find((entry) => reach(entry.at));
+        if (over) done = give(wing, { kind: "interdict", to: over.at });
+        else {
+          const base = nearestIn(run, wing, foeBases);
+          if (base && weaponOn(wing.fig, "bases")) done = give(wing, { kind: "strike", to: base });
+        }
+      } else if (plan === "cut-supply" && !fighter && cutsSupply(wing.fig)) {
+        const line = lines.find((entry) => reach(entry.at));
+        if (line) done = give(wing, { kind: "supply", to: line.at });
+      } else if (plan === "cut-supply" && fighter) {
+        // (Its fighters over the line its bombers go for, to meet his.)
+        const line = lines.find((entry) => reach(entry.at));
+        if (line) done = give(wing, { kind: "patrol", to: line.at });
+      } else if ((plan === "blockade" || plan === "sea-battle") && shipping) {
+        const ship = nearestIn(run, wing, foeShips.map((entry) => [entry.lng, entry.lat]));
+        if (ship) done = give(wing, { kind: "ships", to: ship });
+      } else if (plan === "blockade" && bombs && weaponOn(wing.fig, "bases")) {
+        const base = nearestIn(run, wing, foeBases);
+        if (base) done = give(wing, { kind: "strike", to: base });
+      }
+      if (!done) rest.push(wing);
+    }
+    if (rest.length > 0) given += airOrders(run, owner, rest, reading, airPosture(reading));
+  }
+  return given;
+};
+
+// The nearest of some places within a wing's range of its base, rounded as the staff gives places; null for none.
+const nearestIn = (run, wing, places) => {
+  let best = null;
+  let least = Infinity;
+  for (const place of places) {
+    if (!inRange(run, wing, place)) continue;
+    const far = km(run, [wing.baseLng, wing.baseLat], place);
+    if (far < least) {
+      least = far;
+      best = place;
+    }
+  }
+  return best ? [Math.round(best[0] * 1e4) / 1e4, Math.round(best[1] * 1e4) / 1e4] : null;
+};
+// The enemy's airfields and his harbours with his ships in them.
+const foeBasesOf = (run, owner) => {
+  const places = [];
+  for (const wing of run.wings ?? []) if (!wing.gone && !wing.deck && run.relations.hostile(owner, wing.owner)) places.push([wing.baseLng, wing.baseLat]);
+  for (const ship of run.fleets ?? []) if (!ship.gone && ship.state === "in-port" && run.relations.hostile(owner, ship.owner)) places.push([ship.lng, ship.lat]);
+  return places;
+};
+// The regions the enemy faces the owner's side in, his strength there the most first: [{ region, at, foe }].
+const foeFrontOf = (run, owner) => {
+  const front = new Map();
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0 || !run.relations.hostile(owner, troop.owner) || run.danger?.get(troop.key)?.[troop.region] !== 1) continue;
+    front.set(troop.region, (front.get(troop.region) ?? 0) + troop.strength);
+  }
+  return [...front].map(([region, foe]) => ({ region, at: placeOf(run, region), foe })).sort((one, other) => other.foe - one.foe || one.region - other.region);
+};
+
+// A landing's fleets: those already carrying or escorting for it go on; its battle line shells the landing ground's
+// coast where its guns reach troops, else lies off it; its submarines keep the hand rules'.
+const landingFleets = (run, owner, mine, reading, region) => {
+  let given = 0;
+  const free = mine.filter((ship) => !(ship.order && LIVE.has(ship.order.state) && (ship.order.by === "story" || ship.order.by === "player" || ship.order.kind === "transport" || ship.order.kind === "escort")));
+  const line = free.filter((ship) => ship.fig.armed && !ship.fig.hidden && !(ship.fig.lift > 0));
+  const off = landingOff(run, region);
+  const shell = line.filter((ship) => weaponOn(ship.fig, "troops"));
+  const lie = line.filter((ship) => !weaponOn(ship.fig, "troops"));
+  const give = (ships, order) => {
+    const fresh = ships.filter((ship) => !sameOrder(ship.order, order));
+    if (fresh.length > 0) given += orderFleets(run, owner, fresh.map((ship) => ship.id), { ...order, by: "staff" }).length;
+  };
+  if (shell.length > 0) give(shell, { kind: "bombard", to: placeOf(run, region) });
+  if (lie.length > 0 && off) give(lie, { kind: "patrol", to: off });
+  const rest = free.filter((ship) => !line.includes(ship));
+  if (rest.length > 0) given += seaOrders(run, owner, rest, reading, seaPosture(reading));
+  return given;
+};
+// The water off a region's coast: of its harbours that open on the sea, the first's. null for none.
+const landingOff = (run, region) => {
+  const sea = harboursOf(run.atlas);
+  for (const at of sea.byRegion.get(region) ?? []) if (opensOnSea(run.atlas, at)) return offshoreOf(run.atlas, sea.nodes[at]);
+  return null;
+};
+
+// THE LANDING GROUND (planner.js `landing`): the enemy's coastal region its transports can put a landing force ashore
+// on: off the front (no region of its own side beside it), with the least of him in it, the nearest his capital first;
+// reachable by sea from one of its own harbours. With what its free transports lift. null where it has no transports
+// free, or none of LANDING_TRIES such regions is reachable.
+const LANDING_TRIES = 4;
+export const landingGround = (run, owner) => {
+  const key = nameKey(owner);
+  const transports = (run.fleets ?? []).filter((ship) => !ship.gone && ship.key === key && ship.fig.lift > 0 && ship.cargo.length === 0 && !(ship.order && LIVE.has(ship.order.state) && ship.order.kind === "transport"));
+  if (transports.length === 0) return null;
+  const lift = transports.reduce((sum, ship) => sum + liftOf(ship, run.arms), 0);
+  if (!(lift > 0)) return null;
+  const { atlas } = run;
+  const sea = harboursOf(atlas);
+  const foe = new Float64Array(atlas.regions.length);
+  let all = 0;
+  for (const troop of run.troops) {
+    if (troop.gone) continue;
+    all += troop.strength;
+    if (troop.region >= 0 && run.relations.hostile(owner, troop.owner)) foe[troop.region] += troop.strength;
+  }
+  const seats = new Map();
+  const seatOf = (holder) => {
+    if (!seats.has(holder)) seats.set(holder, run.capitalRegionOf(holder));
+    return seats.get(holder);
+  };
+  const found = [];
+  for (const [region, nodes] of sea.byRegion) {
+    const holder = run.holders.holder(region);
+    if (!holder || !run.relations.hostile(owner, holder) || !nodes.some((at) => opensOnSea(atlas, at))) continue;
+    const beside = atlas.regions[region].links.some((at) => {
+      const link = atlas.links[at];
+      const other = run.holders.holder(link.a === region ? link.b : link.a);
+      return Boolean(other) && (nameKey(other) === key || run.relations.together(owner, other));
+    });
+    if (beside) continue;
+    const seat = seatOf(holder);
+    const here = atlas.regions[region].at;
+    const there = seat >= 0 ? atlas.regions[seat].at : here;
+    found.push({ region, foe: foe[region], seatKm: km(run, here, there) });
+  }
+  found.sort((one, other) => one.foe - other.foe || one.seatKm - other.seatKm || one.region - other.region);
+  const harbours = harboursHeldBy(run, owner).map((harbour) => offshoreOf(atlas, harbour));
+  if (harbours.length === 0) return null;
+  for (const entry of found.slice(0, LANDING_TRIES)) {
+    const off = landingOff(run, entry.region);
+    if (!off) continue;
+    let nearest = Infinity;
+    for (const from of harbours) {
+      const way = run.courseKm?.(from, off);
+      if (way !== null && way !== undefined && way < nearest) nearest = way;
+    }
+    if (nearest < Infinity) return { ...entry, at: placeOf(run, entry.region), off, harbourKm: nearest, lift, share: all > 0 ? entry.foe / all : 0 };
+  }
+  return null;
+};
+
+// ---- the commander's joint reading ------------------------------------------------------------
+
+export const JOINT_NAMES = Object.freeze([
+  "seaShare", "lanesHeld", "coastExposed", "liftShare", "enemyLanding", "ownLanding", "airShare", "skyShare", "basesExposed", "airDefence", "reachEdge",
+  "preyFleets", "preyShipping", "preySubs", "ownFleets", "ownWings", "foeFleets", "foeWings",
+  "landingAny", "landingFoe", "landingSeat", "landingHarbour", "landingLift", "foeCoast", "foeSeaFed", "lineFed", "foeLow",
+]);
+// What it reads where neither side has a fleet or a wing.
+export const JOINT_NEUTRAL = Object.freeze(JOINT_NAMES.map((name) => ({ seaShare: 0.5, lanesHeld: 1, liftShare: 1, airShare: 0.5, airDefence: 1, reachEdge: 0.5 })[name] ?? 0));
+const unit = (value) => (value > 1 ? 1 : value < 0 ? 0 : value);
+//   landing    the best landing ground (landingGround): whether there is one; him in it, as a share of all the strength in
+//              the war; how far it is from his capital and from its nearest harbour by sea (thousands of km); what its
+//              transports lift, against the landing force a third of its formations would make
+//   his coast  the share of his regions that have a harbour; of his formations, the share fed by sea
+//   his lines  of his strength, the share a line within reach of its bombers feeds (lineTargets); the share of his
+//              formations low on supply
+export const jointReadingOf = (run, owner) => {
+  const key = nameKey(owner);
+  const live = (thing) => !thing.gone;
+  const anyFleet = (run.fleets ?? []).some((ship) => live(ship) && (ship.key === key || run.relations.hostile(owner, ship.owner)));
+  const anyWing = (run.wings ?? []).some((wing) => live(wing) && wing.fig && (wing.key === key || run.relations.hostile(owner, wing.owner)));
+  if (!anyFleet && !anyWing) return [...JOINT_NEUTRAL];
+  const reading = readWar(run, owner);
+  const has = (list, test) => (list ?? []).some((thing) => live(thing) && test(thing));
+  const ownFleets = has(run.fleets, (ship) => ship.key === key && ship.fig.armed);
+  const foeFleets = has(run.fleets, (ship) => run.relations.hostile(owner, ship.owner) && ship.fig.armed);
+  const ownWings = has(run.wings, (wing) => wing.fig && wing.key === key);
+  const foeWings = has(run.wings, (wing) => wing.fig && run.relations.hostile(owner, wing.owner));
+  const ground = landingGround(run, owner);
+  const own = run.troops.filter((troop) => live(troop) && troop.key === key && troop.region >= 0).length;
+  const force = Math.max(2, Math.ceil(own / 3));
+  // His coast and his supply.
+  const sea = harboursOf(run.atlas);
+  let foeRegions = 0;
+  let foeCoastal = 0;
+  for (let region = 0; region < run.atlas.regions.length; region += 1) {
+    const holder = run.holders.holder(region);
+    if (!holder || !run.relations.hostile(owner, holder)) continue;
+    foeRegions += 1;
+    if (sea.byRegion.has(region)) foeCoastal += 1;
+  }
+  let foeCount = 0;
+  let seaFed = 0;
+  let low = 0;
+  let foeStrength = 0;
+  for (const troop of run.troops) {
+    if (!live(troop) || !run.relations.hostile(owner, troop.owner)) continue;
+    foeCount += 1;
+    foeStrength += troop.strength;
+    if (troop.seaFed) seaFed += 1;
+    if (troop.stock < LOW_STOCK_DAYS) low += 1;
+  }
+  const bombers = (run.wings ?? []).filter((wing) => live(wing) && wing.fig && wing.key === key && cutsSupply(wing.fig));
+  let lineFed = 0;
+  if (bombers.length > 0) for (const line of lineTargets(run, owner)) if (bombers.some((wing) => inRange(run, wing, line.at))) lineFed = Math.max(lineFed, line.fed);
+  return [
+    reading.seaShare, reading.lanesHeld, reading.coastExposed, reading.liftShare, reading.enemyLanding, reading.ownLanding,
+    reading.airShare, reading.skyShare, reading.basesExposed, reading.airDefence / 2, reading.reachEdge / 2,
+    reading.preyFleets > 0 ? 1 : 0, reading.preyShipping > 0 ? 1 : 0, reading.preySubs > 0 ? 1 : 0,
+    ownFleets ? 1 : 0, ownWings ? 1 : 0, foeFleets ? 1 : 0, foeWings ? 1 : 0,
+    ground ? 1 : 0, ground ? unit(ground.share) : 0, ground ? unit(ground.seatKm / 1000) : 0, ground ? unit(ground.harbourKm / 1000) : 0, ground ? unit(ground.lift / force) : 0,
+    foeRegions > 0 ? foeCoastal / foeRegions : 0, foeCount > 0 ? seaFed / foeCount : 0,
+    foeStrength > 0 ? unit(lineFed / foeStrength) : 0, foeCount > 0 ? low / foeCount : 0,
+  ].map((value) => (Number.isFinite(value) ? value : 0));
 };
 
 // ---- the fleets ------------------------------------------------------------------------------

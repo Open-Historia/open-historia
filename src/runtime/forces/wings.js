@@ -25,6 +25,8 @@
 //   support    over its side's army about a place: the army there fights the harder, and the enemy's below it is hit
 //   strike     a target at a place: the enemy's troops there, else his harbour or airfield or works there
 //   interdict  over the enemy's ground about a place: his troops there march the slower and are hit on the march
+//   supply     cut supply: the enemy's supply line through the region of a place (supply.js), set back for as long as
+//              he takes to lay it again (airWar.js cutLine)
 //   ships      strike shipping: the nearest of the enemy's fleets its side has found, about a place
 //   hunt       hunt submarines about a place: the enemy's hidden ships it finds there
 //   scout      fly over a place to find what is there (sight.js)
@@ -36,7 +38,7 @@ import { AIR_ROLES } from "../unitTypes.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { pointOf } from "./state.js";
 
-export const WING_MISSIONS = Object.freeze(["patrol", "support", "strike", "interdict", "ships", "hunt", "scout", "grounded"]);
+export const WING_MISSIONS = Object.freeze(["patrol", "support", "strike", "interdict", "supply", "ships", "hunt", "scout", "grounded"]);
 export const WING_MISSION_STATES = Object.freeze(["standing", "done", "stopped"]);
 export const WING_GIVERS = Object.freeze(["player", "staff", "story"]);
 export const WINGS_MOST = 900;

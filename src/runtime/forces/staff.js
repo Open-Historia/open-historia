@@ -490,7 +490,8 @@ export const judgedPosture = (run, owner) => {
 //   players     the names of the countries (and groups) that players command: those are left alone
 //   advised     of them, those whose player has handed the war to the advisor (advised.js): their armies are led
 //               as a country's nobody plays, and where their player decides the large things, those wait for them
-//   every       how many days between a staff's looks at its war
+//   every       how many days between a staff's looks at its war; or (owner) => that, a country's own (the game's
+//               difficulty slows the commanders that fight a person: edge.js forcesRethinkOf)
 //   postureOf   (owner) => "defend" | "attack" | "all-out", what the story has told its staff, or "" where it has
 //               said nothing
 //   stanceOf    (owner) => the stance the scenario's author gave it (scenarioFronts.js scenarioStances), or ""
@@ -540,7 +541,7 @@ export const createStaff = ({ players = [], advised = null, every = STAFF_EVERY_
       const mark = struck.join("|");
       const foes = run.relations.enemiesOf(owner).map(nameKey).sort().join("|");
       const known = memory.get(key);
-      if (known && known.foes === foes && known.struck === mark && day - known.looked < every) continue;
+      if (known && known.foes === foes && known.struck === mark && day - known.looked < (typeof every === "function" ? every(owner) : every)) continue;
       memory.set(key, { mobilised: -Infinity, mobilisedDate: "", ...known, owner, looked: day, lookedDate: run.dateOf(day), foes, struck: mark });
       // It calls up what its war needs (mobilise) before it judges it, and whatever its command then does: those called
       // up count in its odds, and one with no formation on land calls them up all the same.

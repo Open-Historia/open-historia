@@ -750,6 +750,9 @@ const STAFFS_MOST = 4000;
 // (What a commander's look reads of how the war moved since the last: planner.js LAST_LOOK_NAMES. Named here too, so
 // this file imports nothing of the commander's.)
 const LAST_LOOK = Object.freeze(["home", "taken", "strength"]);
+// (And the joint plan its commander gave, which stands until it next looks: jointStaff.js JOINT_PLAN_NAMES, named here
+// too. { plan, at }: `at` the region it is aimed at, by its id, where it is aimed at one.)
+const JOINT_PLANS = Object.freeze(["landing", "blockade", "air-thrust", "interdict", "sea-battle", "cut-supply"]);
 const staffsOf = (value) => {
   const out = [];
   const seen = new Set();
@@ -764,7 +767,8 @@ const staffsOf = (value) => {
     const last = isRecord(entry?.last) && LAST_LOOK.every((name) => Number.isFinite(Number(entry.last[name])))
       ? Object.fromEntries(LAST_LOOK.map((name) => [name, Math.max(0, Math.min(1, Number(entry.last[name])))]))
       : null;
-    out.push({ ...record, ...(mobilised ? { mobilised } : {}), ...(last ? { last } : {}) });
+    const joint = isRecord(entry?.joint) && JOINT_PLANS.includes(entry.joint.plan) ? { plan: entry.joint.plan, ...(clean(entry.joint.at, 80) ? { at: clean(entry.joint.at, 80) } : {}) } : null;
+    out.push({ ...record, ...(mobilised ? { mobilised } : {}), ...(last ? { last } : {}), ...(joint ? { joint } : {}) });
   }
   return out;
 };
@@ -1078,7 +1082,7 @@ const hangarsOf = (value) => {
 // of it (airWar.js addPath). (Where the wings circled was kept here once, as `skies`, for the map's rings: drawn no
 // more, kept no more.)
 export const PATHS_MOST = 1200;
-const PATH_KINDS = Object.freeze(["patrol", "support", "strike", "interdict", "ships", "hunt", "scout", "bombard", "coast", "airlift"]);
+const PATH_KINDS = Object.freeze(["patrol", "support", "strike", "interdict", "supply", "ships", "hunt", "scout", "bombard", "coast", "airlift"]);
 const pathsOf = (value) => {
   const out = [];
   for (const entry of list(value)) {

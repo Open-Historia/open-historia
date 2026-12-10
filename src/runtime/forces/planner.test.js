@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/planner.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DETAIL_NAMES, FEATURE_NAMES, HABITS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
+import { DETAIL_NAMES, FEATURE_NAMES, HABITS, LAND_PLANS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createStaff } from "./staff.js";
@@ -125,7 +125,7 @@ test("in a game the commander decides and tries nothing out; its orders are thos
   assert.ok(seen.length > 0 && seen.every((entry) => entry.values === null));
 });
 
-test("the teacher tries every plan on a copy of the war, which the war itself never feels", () => {
+test("the teacher tries every plan on a copy of the war, which the war itself never feels; in a land war, every land plan (a joint plan is never offered)", () => {
   const { begin } = theatre();
   const run = begin();
   run.step();
@@ -133,14 +133,14 @@ test("the teacher tries every plan on a copy of the war, which the war itself ne
   const orders = run.orders.length;
   const day = run.day;
   const tried = rehearsePlans(run, "Aland");
-  assert.deepEqual(tried.map((entry) => entry.name), PLANS.map((plan) => plan.name));
+  assert.deepEqual(tried.map((entry) => entry.name), LAND_PLANS.map((plan) => plan.name));
   assert.ok(tried.every((entry) => Number.isFinite(entry.value)));
   const value = (name) => tried.find((entry) => entry.name === name).value;
   assert.ok(value("advance") > value("keep"), `going into ground he has left empty is worth more than standing (${value("advance")} against ${value("keep")})`);
   assert.equal(JSON.stringify(run.troops.map((troop) => [troop.id, troop.lng, troop.lat, troop.strength, troop.stock, troop.mode, troop.orderId])), before);
   assert.deepEqual([run.orders.length, run.day], [orders, day]);
   // Told to defend, no plan that attacks is tried.
-  assert.deepEqual(rehearsePlans(run, "Aland", "defend").map((entry) => entry.name), PLANS.filter((plan) => !plan.attacks).map((plan) => plan.name));
+  assert.deepEqual(rehearsePlans(run, "Aland", "defend").map((entry) => entry.name), LAND_PLANS.filter((plan) => !plan.attacks).map((plan) => plan.name));
   // The same question asked again has the same answer.
   assert.deepEqual(rehearsePlans(run, "Aland"), tried);
   // A copy stepped on its own leaves the war where it was, and nobody in a copy thinks twice.
@@ -175,7 +175,7 @@ test("in training the commander can be made to give what the teacher found best,
   assert.equal(mine.decided, "keep", "what it has learnt so far says nothing");
   const best = [...mine.values].sort((one, other) => other.value - one.value)[0];
   assert.equal(mine.values.find((entry) => entry.name === mine.chosen).value, best.value);
-  assert.equal(mine.values.length, PLANS.length);
+  assert.equal(mine.values.length, LAND_PLANS.length);
 });
 
 test("the basic strategies it is measured against each always do their one thing", () => {
@@ -251,7 +251,7 @@ test("how the war stood at a commander's last look is kept with the world, so th
 });
 
 test("a commander that has learnt a network decides by it, and its worth is the sums the trainer makes", async () => {
-  const names = PLANS.map((plan) => plan.name);
+  const names = LAND_PLANS.map((plan) => plan.name);
   const size = FEATURE_NAMES.length + DETAIL_NAMES.length;
   const policy = netPolicy(names, size, "hold");
   const features = Array.from({ length: FEATURE_NAMES.length }, (_, at) => (at === 0 ? 1 : 0.3));
@@ -265,7 +265,7 @@ test("a commander that has learnt a network decides by it, and its worth is the 
 });
 
 test("in a game it tries the plans its network puts first on a copy of the war, and gives the best of them", () => {
-  const names = PLANS.map((plan) => plan.name);
+  const names = LAND_PLANS.map((plan) => plan.name);
   const size = FEATURE_NAMES.length + DETAIL_NAMES.length;
   const policy = netPolicy(names, size, "advance");
   const decide = () => {

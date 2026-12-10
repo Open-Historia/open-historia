@@ -20,8 +20,21 @@
 //     aloft within what they find aircraft from of it; the side outweighed there loses the more (AIR_LOSS)
 //   2 anti-aircraft: the enemy's ships and shore batteries whose weapon for aircraft reaches it fire on it (FLAK_LOSS)
 //   3 bombs: what is left of it, and of the sky it holds, falls on its target: troops (on a strike, support or
-//     interdiction), a base (an airfield sets back the wings on it; a harbour hurts the ships in it), or a fleet its
-//     side has found (striking shipping, hunting submarines). A formation dug in or behind a line takes half (SHELTERED)
+//     interdiction), a base (an airfield sets back the wings on it; a harbour hurts the ships in it), a supply line (on
+//     a mission to cut supply: CUTTING SUPPLY, below), or a fleet its side has found (striking shipping, hunting
+//     submarines). A formation dug in or behind a line takes half (SHELTERED)
+//
+// CUTTING SUPPLY (the owner, 2026-12-09: "a new air mission that cuts supply lines directly"). A wing sent to cut supply
+// bombs the line the enemy feeds his troops along through the region of its mission's place: the region's laying
+// (supply.js: run.level, 0 to 1, a line laid in full at 1) is set back by BOMB_LINE times its weapon for bases or troops
+// (the stronger), times what got through. It flies, and pays, as any strike: within its range of its base, in weather it
+// flies in, set on by his fighters and fired on by his anti-aircraft first, and worn as any wing that flew. What it does
+// is the line's own rules: a region whose line is not laid in full passes no supply on (the ground beyond it is fed
+// only by another way, or not at all, until it is laid again), and one laid less than LINE_WORKS_AT feeds nobody there.
+// The enemy lays it again as he lays any line through his own ground (supply.js layLines: RAILHEAD_KM a day, HOME_RELINK
+// times that on his own land), so a cut line is repaired in days unless it is struck again. Only an enemy's line is
+// struck, and only one there is: a strike on ground that is not an enemy's, or whose line is already gone, falls on
+// nothing and is not drawn.
 // Every mission flown is kept as a PATH, from its base to its target, with what came of it (`run.airPaths`), for the
 // map to draw on its day.
 //
@@ -32,7 +45,7 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { weaponOn } from "./arms.js";
-import { FULL_STRENGTH } from "./constants.js";
+import { FULL_STRENGTH, LINE_WORKS_AT } from "./constants.js";
 import { AIRFIELD_OFF_KM } from "../warSettings.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
@@ -54,6 +67,8 @@ export const BOMB_SHIP = 4;
 // What a strike of power 1 on an airfield sets back the wings on it (readiness), and takes of ships in a harbour.
 export const BOMB_FIELD = 35;
 export const BOMB_HARBOUR = 4;
+// What a full wing's bombs of power 1 set a supply line back by in a region: a share of its laying (CUTTING SUPPLY).
+export const BOMB_LINE = 0.6;
 export const SHELTERED = 0.5;
 // The least readiness a wing flies at; what a day aloft costs; what a day on the ground gives back.
 export const READY_LEAST = 30;
@@ -367,10 +382,12 @@ export const airMissions = (run) => {
     if (!(wing.strength > 0)) result = "lost";
     else if (through <= 0.05) result = "turned back";
     else if (fleet) result = hitFleet(run, wing, fleet, through);
+    else if (mission === "supply") result = cutLine(run, wing, wing.region, through);
     else result = mission === "strike" ? bombPlace(run, wing, at, through) : hitTroops(run, wing, wing.region, through * (mission === "interdict" ? 0.5 : mission === "support" ? 0.6 : 1));
     const region = run.atlas.regionAt(at[0], at[1]);
     const victim = fleet ? fleet.owner : region >= 0 ? run.holders.holder(region) : "";
-    if (!run.relations.fights(wing.owner) || (mission === "strike" && result === "missed" && !fleet && !(victim && run.relations.hostile(wing.owner, victim)))) continue;
+    const fellOnNothing = (mission === "strike" || mission === "supply") && result === "missed" && !fleet && !(victim && run.relations.hostile(wing.owner, victim));
+    if (!run.relations.fights(wing.owner) || fellOnNothing) continue;
     addPath(run, { kind: mission, owner: wing.owner, victim, from: [wing.baseLng, wing.baseLat], to: at, result, by: wing.id, place: fleet ? "" : run.regionName(region), thing: wing });
   }
 };
@@ -429,6 +446,64 @@ const bombPlace = (run, wing, at, through) => {
     any = true;
   }
   return any ? "hit" : "missed";
+};
+
+// What a wing cuts a supply line with: the stronger of its weapons for bases and for troops, or null.
+const lineWeapon = (fig) => {
+  const bases = weaponOn(fig, "bases");
+  const troops = weaponOn(fig, "troops");
+  if (!bases || !troops) return bases ?? troops ?? null;
+  return bases.power >= troops.power ? bases : troops;
+};
+// Whether a wing's type can cut supply at all.
+export const cutsSupply = (fig) => Boolean(lineWeapon(fig));
+
+// Bombs on the enemy's supply line through a region (CUTTING SUPPLY): its laying set back. Returns what came of it.
+const cutLine = (run, wing, region, through) => {
+  const gun = lineWeapon(wing.fig);
+  if (!gun || region < 0 || !run.level) return "missed";
+  const holder = run.holders.holder(region);
+  if (!holder || !run.relations.hostile(wing.owner, holder)) return "missed";
+  const was = run.level[region];
+  if (!(was > 0)) return "missed";
+  run.level[region] = Math.max(0, was - BOMB_LINE * gun.power * through);
+  // (A line laid in full no longer is: the supply nets are made again in the morning, the ground beyond it fed only by
+  // another way.)
+  if (was >= 1) run.networksStale = true;
+  return "hit";
+};
+
+// The enemy's supply lines worth cutting, for a staff (jointStaff.js): of the regions his side holds whose line feeds
+// troops (laid at least LINE_WORKS_AT), those in or beside his troops, each with the strength it feeds there (his troops
+// that face the owner's side, run.danger, in full; the rest, which use less, at REAR_FED); behind his front first (a
+// region with none of his facing the owner's side in it), then by that strength, then by region. [{ region, at, fed }]
+const REAR_FED = 0.25;
+export const lineTargets = (run, owner) => {
+  if (!run.level) return [];
+  const { atlas } = run;
+  const front = new Float64Array(atlas.regions.length);
+  const facing = new Uint8Array(atlas.regions.length);
+  for (const troop of run.troops) {
+    if (troop.gone || troop.region < 0 || !run.relations.hostile(owner, troop.owner)) continue;
+    const faces = run.danger?.get(troop.key)?.[troop.region] === 1;
+    front[troop.region] += troop.strength * (faces ? 1 : REAR_FED);
+    if (faces) facing[troop.region] = 1;
+  }
+  const found = [];
+  for (let region = 0; region < atlas.regions.length; region += 1) {
+    if (!(run.level[region] >= LINE_WORKS_AT)) continue;
+    const holder = run.holders.holder(region);
+    if (!holder || !run.relations.hostile(owner, holder)) continue;
+    let fed = front[region];
+    for (const at of atlas.regions[region].links) {
+      const link = atlas.links[at];
+      fed += front[link.a === region ? link.b : link.a];
+    }
+    if (!(fed > 0)) continue;
+    const place = run.townOf?.[region] ?? atlas.regions[region].at;
+    found.push({ region, at: [round4(place[0]), round4(place[1])], fed, behind: facing[region] ? 0 : 1 });
+  }
+  return found.sort((one, other) => other.behind - one.behind || other.fed - one.fed || one.region - other.region);
 };
 
 // Bombs and torpedoes on a fleet its side found.

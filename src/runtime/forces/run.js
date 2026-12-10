@@ -541,6 +541,8 @@ export const createForcesRun = (input = {}, from = null) => {
     mobilised: dayOfDate(entry.mobilised),
     mobilisedDate: entry.mobilised ?? "",
     ...(entry.last ? { last: { ...entry.last } } : {}),
+    // (The joint plan its commander gave, standing until it next looks: jointStaff.js. Its region kept by its id.)
+    ...(entry.joint ? { joint: { plan: entry.joint.plan, at: atlas.indexOf.get(entry.joint.at) ?? -1 } } : {}),
   }]));
   // (A copy of the war trying a plan is told how many of its days off each is, `after`: planner.js.)
   run.formationParts = stored.parts.map(({ due, after, ...part }) => {
@@ -1202,6 +1204,8 @@ export const createForcesRun = (input = {}, from = null) => {
   const playedInAir = leftAlone(input.players, input.advised, "air");
   // (A country nobody plays sends troops by sea only where its side holds the water: air.js embarkRefusal.)
   run.playedSea = playedAtSea;
+  // (And whose wings: a joint plan's air part orders none of a played country's: jointStaff.js.)
+  run.playedAir = playedInAir;
   const rest = () => {
     muster();
     // (Ships done in the yards put to sea.)
@@ -1330,7 +1334,7 @@ export const createForcesRun = (input = {}, from = null) => {
       // (The parts still waiting to step off, each with the date it does: deploy.js.)
       parts: (run.formationParts ?? []).map(({ day, ...part }) => ({ ...part, due: dateOf(day) })),
       // (What each staff last did, its dates as written: staff.js.)
-      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}), ...(entry.last ? { last: { ...entry.last } } : {}) })),
+      staffs: [...run.staffs.values()].map((entry) => ({ owner: entry.owner, looked: entry.lookedDate, foes: entry.foes, struck: entry.struck, ...(entry.mobilisedDate ? { mobilised: entry.mobilisedDate } : {}), ...(entry.last ? { last: { ...entry.last } } : {}), ...(entry.joint ? { joint: { plan: entry.joint.plan, ...(entry.joint.at >= 0 ? { at: atlas.regions[entry.joint.at].id } : {}) } } : {}) })),
       // (Who has been given its peacetime army, and at what size, goes on as it came: begin.js reads it next turn.)
       mustered: stored.mustered,
       guessed: stored.guessed,

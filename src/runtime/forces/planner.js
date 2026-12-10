@@ -62,6 +62,10 @@ import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
 import { deployAttack, deployDefence } from "./deploy.js";
 import { WHAT_LOOK, WHAT_STANDING, WHAT_WAR, clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar, readingOf, seatBehind } from "./staff.js";
+import { cutsSupply, inRange, lineTargets } from "./airWar.js";
+import { weaponOn } from "./arms.js";
+import { harboursOf } from "./sealanes.js";
+import { JOINT_NAMES, JOINT_NEUTRAL, jointPlanOrders, jointReadingOf, landingGround } from "./jointStaff.js";
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { writeLevels } from "./supply.js";
 import { writeLines } from "./works.js";
@@ -155,6 +159,134 @@ const RETAKE_KINDS = Object.freeze(["encirclement", "line"]);
 const frontier = (war) => war.targets.filter((target) => !target.lawful).sort((one, other) => one.foe - other.foe || (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || (other.town ? 1 : 0) - (one.town ? 1 : 0) || one.region - other.region);
 // A thin line: a screen along every threatened border, with no more than it takes to be one.
 const screen = (run, owner, war) => holdLines(run, owner, war, Math.min(war.free.length, war.threatened.reduce((sum, entry) => sum + Math.max(1, Math.ceil(lineWants(run, entry.km) / 2)), 0)));
+
+// ---- the joint plans (docs/forces-rust-core.md, stage 6, phase C) --------------------------------------------------
+// "One net plans the whole joint war" (the owner, 2026-12-09). Each says what the army, the fleets and the wings do
+// together; the army's part is given here, the fleets' and wings' by its joint staff (jointStaff.js jointPlanOrders),
+// now and at each of its looks until the commander next looks and gives another. A joint plan is offered only where it
+// can be carried out (`offered`): never in a war where its side has no fleet or wing, so a land war is fought as it
+// was. Nothing new is added to the rules of war but the air's mission to cut supply (airWar.js CUTTING SUPPLY).
+//   landing      a screen along its threatened borders; a landing force (a third of its free formations, at least two,
+//                no more than its free transports lift) put ashore on his coast off the front (jointStaff.js
+//                landingGround), the rest holding; its battle line shells the landing ground, its fighters and bombers
+//                are over it from the day before the landing
+//   blockade     its army holds; its battle line and submarines close his coast; its aircraft strike his fleets found,
+//                else his harbours and airfields
+//   air-thrust   a thrust (as `thrust`), with its bombers over the head of it and its fighters holding the sky there
+//   interdict    its army holds and throws out what breaks in; its bombers slow and hit his troops where they face its
+//                side, the most of him first, else strike his bases
+//   sea-battle   its army as the plain staff; everything armed at sea goes after his fleets, its aircraft at his ships
+//   cut-supply   its army as the plain staff; its bombers cut the supply lines that feed the most of his front, its
+//                fighters over them
+const ownArmsOf = (run, owner) => {
+  const key = nameKey(owner);
+  return {
+    fleets: (run.fleets ?? []).filter((ship) => !ship.gone && ship.key === key),
+    wings: (run.wings ?? []).filter((wing) => !wing.gone && wing.fig && wing.key === key),
+  };
+};
+const armedShips = (fleets) => fleets.filter((ship) => ship.fig.armed && !(ship.fig.lift > 0));
+const setJoint = (run, owner, plan, at = -1) => {
+  memoryOf(run, owner).joint = { plan, at };
+  jointPlanOrders(run, owner, { plan, at });
+};
+const holdAll = (run, owner, war, odds) => {
+  clearIntruders(run, owner, war, odds);
+  holdLines(run, owner, war, war.free.length);
+};
+const JOINT_PLANS = Object.freeze([
+  {
+    name: "landing",
+    attacks: true,
+    joint: true,
+    offered: (run, owner) => ownArmsOf(run, owner).fleets.some((ship) => ship.fig.lift > 0) && Boolean(landingGround(run, owner)),
+    give: (run, owner, war) => {
+      const ground = landingGround(run, owner);
+      if (!ground) return;
+      screen(run, owner, war);
+      const force = nearestFree(run, war.free, ground.at, Math.min(ground.lift, Math.max(2, Math.ceil(war.free.length / 3))));
+      if (force.length > 0) run.landTroops(owner, { troops: force, region: ground.region, by: "staff" });
+      holdLines(run, owner, war, war.free.length);
+      setJoint(run, owner, "landing", ground.region);
+    },
+  },
+  {
+    name: "blockade",
+    attacks: false,
+    joint: true,
+    offered: (run, owner) => armedShips(ownArmsOf(run, owner).fleets).length > 0 && [...harboursOf(run.atlas).byRegion.keys()].some((region) => {
+      const holder = run.holders.holder(region);
+      return Boolean(holder) && run.relations.hostile(owner, holder);
+    }),
+    give: (run, owner, war) => {
+      holdAll(run, owner, war, STAFF_ALL_OUT_ODDS);
+      setJoint(run, owner, "blockade");
+    },
+  },
+  {
+    name: "air-thrust",
+    attacks: true,
+    joint: true,
+    offered: (run, owner, war) => {
+      const { wings } = ownArmsOf(run, owner);
+      if (wings.length === 0) return false;
+      const first = frontier(war())[0];
+      if (!first) return false;
+      const at = run.atlas.regions[first.region].at;
+      return wings.some((wing) => inRange(run, wing, at));
+    },
+    give: (run, owner, war, posture) => {
+      const first = frontier(war)[0];
+      if (!first) return;
+      PLANS_BY_NAME.get("thrust").give(run, owner, war, posture);
+      setJoint(run, owner, "air-thrust", first.region);
+    },
+  },
+  {
+    name: "interdict",
+    attacks: false,
+    joint: true,
+    offered: (run, owner) => {
+      const bombers = ownArmsOf(run, owner).wings.filter((wing) => wing.fig.role !== "fighter" && weaponOn(wing.fig, "troops"));
+      if (bombers.length === 0) return false;
+      for (const troop of run.troops) {
+        if (troop.gone || troop.region < 0 || !run.relations.hostile(owner, troop.owner) || run.danger?.get(troop.key)?.[troop.region] !== 1) continue;
+        if (bombers.some((wing) => inRange(run, wing, [troop.lng, troop.lat]))) return true;
+      }
+      return false;
+    },
+    give: (run, owner, war) => {
+      holdAll(run, owner, war, STAFF_ATTACK_ODDS);
+      setJoint(run, owner, "interdict");
+    },
+  },
+  {
+    name: "sea-battle",
+    attacks: false,
+    joint: true,
+    offered: (run, owner) => armedShips(ownArmsOf(run, owner).fleets).length > 0 && (run.fleets ?? []).some((ship) => !ship.gone && ship.fig.armed && run.relations.hostile(owner, ship.owner)),
+    give: (run, owner, war, posture) => {
+      plainStaff(run, owner, posture);
+      setJoint(run, owner, "sea-battle");
+    },
+  },
+  {
+    name: "cut-supply",
+    attacks: false,
+    joint: true,
+    offered: (run, owner) => {
+      const bombers = ownArmsOf(run, owner).wings.filter((wing) => cutsSupply(wing.fig));
+      if (bombers.length === 0) return false;
+      return lineTargets(run, owner).some((line) => bombers.some((wing) => inRange(run, wing, line.at)));
+    },
+    give: (run, owner, war, posture) => {
+      plainStaff(run, owner, posture);
+      setJoint(run, owner, "cut-supply");
+    },
+  },
+]);
+// (The land plans by name, for a joint plan whose army part is one of them.)
+const PLANS_BY_NAME = new Map();
 
 // The plans a commander weighs. `give(run, owner, war)` gives its orders; `attacks` marks those that go onto
 // the enemy's ground (a staff the story has told to defend proposes none of them).
@@ -269,7 +401,24 @@ export const PLANS = Object.freeze([
       for (const entry of near) deployDefence(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), each), war });
     },
   },
+  ...JOINT_PLANS,
 ]);
+// The plans of the land war alone: the nine a commander had before the joint plans (a commander given only these
+// plans no joint war, whatever it has at sea and in the air).
+export const LAND_PLANS = Object.freeze(PLANS.filter((plan) => !plan.joint));
+for (const plan of PLANS) PLANS_BY_NAME.set(plan.name, plan);
+// A plan given: where it is a land plan (but keeping things as they are), a joint plan that stood is over (jointStaff.js).
+export const givePlan = (run, owner, plan, war, posture) => {
+  if (!plan) return;
+  if (!plan.joint && plan.name !== "keep") {
+    const memory = run.staffs?.get(nameKey(owner));
+    if (memory?.joint) delete memory.joint;
+  }
+  plan.give(run, owner, war, posture);
+};
+// Whether a plan may be given in a war as it stands: a joint plan only where it can be carried out (`offered`). `war` is
+// the war as its staff reads it, or a function that reads it (asked only where a joint plan has fleets or wings to ask of).
+export const planOffered = (run, owner, plan, war) => !plan.offered || plan.offered(run, owner, typeof war === "function" ? war : () => war);
 
 // The basic strategies: a staff that always does one thing. What the commander is trained against and measured
 // by (tools/forces-arena), each as a staff's `command`.
@@ -350,6 +499,10 @@ const copyDataOf = (run, theatre) => {
     // (The parts of formations still waiting to step off step off in the copy on the same days as in the war: deploy.js.)
     parts: (run.formationParts ?? []).filter((part) => theatre.has(nameKey(part.owner))).map(({ day, ...part }) => ({ ...part, after: Math.max(0, day - base) })),
   };
+  // (And their wings, which fly as in the war: a joint plan is tried with its air part, and the enemy's wings fly against
+  // it. Only where there are any: a land war's copy is made as it was.)
+  const wings = (run.wings ?? []).filter((wing) => !wing.gone && theatre.has(wing.key));
+  if (wings.length > 0) forces.wings = wings.map((wing) => ({ id: wing.id, owner: wing.owner, kind: wing.kind, unitType: wing.unitType, name: wing.name, base: [wing.baseLng, wing.baseLat], deck: wing.deck, strength: wing.strength, ready: wing.ready, mission: wing.mission }));
   // (What each was in the middle of this morning: in a fight, pinned, and on the way it had found to where it is going,
   // so that the copy goes on along it as the war does, and does not find every formation's way again.)
   const midst = live.map((troop) => [troop.id, troop.fought, troop.pinned, troop.route && troop.routeGoal ? { route: troop.route, goal: troop.routeGoal, leg: troop.leg } : null]);
@@ -358,11 +511,13 @@ const copyDataOf = (run, theatre) => {
   const lines = writeLines(run.input.fortifications, run.lines);
   // Who holds each region in the records, and whose it is: what the copy is told of them.
   const held = atlas.regions.map((_, region) => `${holders.land(region)}\u001f${holders.sovereign(region)}\u001f${holders.group(region)}`);
-  return { base, forces, live, midst, script, settled, lines, held };
+  // The joint plans that stand, of those its war touches (jointStaff.js): carried on in the copy.
+  const joint = [...(run.staffs ?? new Map())].filter(([key, memory]) => memory.joint && theatre.has(key)).map(([, memory]) => [memory.owner, { ...memory.joint }]);
+  return { base, forces, live, midst, script, settled, lines, held, joint };
 };
 // A short print of everything a copy is made from, and of the war it is made in: the same print, the same copy.
 const printOf = (run, data) => {
-  const text = JSON.stringify([run.seed, run.day, run.wars, data.forces, data.midst, data.script, data.settled, data.lines, data.held]);
+  const text = JSON.stringify([run.seed, run.day, run.wars, data.forces, data.midst, data.script, data.settled, data.lines, data.held, ...(data.joint.length > 0 ? [data.joint] : [])]);
   // (FNV-1a, twice over with two offsets: 64 bits of it.)
   let one = 0x811c9dc5;
   let two = 0x01000193 ^ 0x5bd1e995;
@@ -502,6 +657,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     settled: data.settled,
     lines: data.lines,
     held: data.held,
+    ...(data.joint.length > 0 ? { joint: data.joint } : {}),
     countries,
     named,
     leave,
@@ -570,6 +726,8 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     staff,
   });
   copy.copied = true;
+  // (The joint plans that stood in the war stand in the copy.)
+  for (const [owner, joint] of packet.joint ?? []) memoryOf(copy, owner).joint = { ...joint };
   // What each was in the middle of this morning: the plan is given to the copy as it will be given to the war.
   const before = new Map(packet.midst.map(([id, fought, pinned, way]) => [id, { fought, pinned, way }]));
   for (const troop of copy.troops) {
@@ -596,7 +754,7 @@ export const trialOf = (atlas, packet, job) => {
   const staff = createStaff({ players: [job.owner], ...(job.reply && HABITS[job.reply] ? { command: HABITS[job.reply] } : {}) });
   const copy = copyFromPacket(atlas, packet, { staff, seed: job.seed });
   try {
-    plan?.give(copy, job.owner, readWar(copy, job.owner), job.posture);
+    givePlan(copy, job.owner, plan, readWar(copy, job.owner), job.posture);
     for (let day = 0; day < job.days; day += 1) copy.step();
     return standingOf(copy, job.owner);
   } finally {
@@ -651,8 +809,10 @@ export const DETAIL_NAMES = Object.freeze([
   "soft1Foe", "soft1Seat", "soft1Town", "soft1Capital", "soft2Foe", "soft2Seat", "soft2Town", "soft2Capital", "soft3Foe", "soft3Seat", "soft3Town", "soft3Capital",
   "foeMassed", "ownMassed", "homeMoved", "takenMoved", "strengthMoved", "free",
 ]);
+// And what it reads of the war at sea and in the air, after the detail (jointStaff.js jointReadingOf).
+export { JOINT_NAMES, JOINT_NEUTRAL };
 // (The engine's core: planner.rs detail_of. `war` and `standing` are read there again.)
-export const detailOf = (run, owner, war = null, standing = null, last = null) => readingOf(run, owner, WHAT_LOOK, last).detail;
+export const detailOf =(run, owner, war = null, standing = null, last = null) => readingOf(run, owner, WHAT_LOOK, last).detail;
 
 // ---- deciding ----------------------------------------------------------------------------
 
@@ -694,22 +854,25 @@ const policyOf = (policy) => {
   }
   return made;
 };
-export const worthOf = (policy, features, detail = null) => {
+// A network reads the joint reading (jointStaff.js JOINT_NAMES) after the detail, where it was taught on it: a network
+// taught before the joint plans reads as many readings as it has means for, and is the same network it was.
+export const worthOf = (policy, features, detail = null, joint = null) => {
   const plans = Array.isArray(policy?.plans) ? policy.plans : [];
   if (plans.length === 0) return [];
-  const x = policy.kind === "net" && detail ? [...features, ...detail] : features;
+  let x = policy.kind === "net" && detail ? [...features, ...detail, ...(joint ?? [])] : features;
+  if (policy.kind === "net" && Array.isArray(policy.mean) && x.length > policy.mean.length) x = x.slice(0, Math.max(features.length, policy.mean.length));
   const worths = policyOf(policy).worth(x, features.length);
   return plans.map((name, at) => ({ name, worth: worths[at] }));
 };
 
 // The plan a commander gives: the one worth most, where that is more than `margin` better than leaving things
 // as they are (a staff that changed its mind at every look would carry nothing through). Of those it may give.
-export const choosePlan = (policy, features, allowed = () => true, detail = null) => {
+export const choosePlan = (policy, features, allowed = () => true, detail = null, joint = null) => {
   // (A network says how much better than going on each plan is by its worth for going on: the plan worth most.)
-  if (policy?.kind === "net") return shortlistOf(policy, features, allowed, 1, detail)[0] ?? "keep";
+  if (policy?.kind === "net") return shortlistOf(policy, features, allowed, 1, detail, joint)[0] ?? "keep";
   let best = "keep";
   let most = Number(policy?.margin) || 0;
-  for (const { name, worth } of worthOf(policy, features, detail)) {
+  for (const { name, worth } of worthOf(policy, features, detail, joint)) {
     if (name === "keep" || !allowed(name) || !(worth > most)) continue;
     most = worth;
     best = name;
@@ -718,7 +881,7 @@ export const choosePlan = (policy, features, allowed = () => true, detail = null
 };
 
 // The `size` plans worth most, of those it may give, the most first (by name where two are worth the same).
-export const shortlistOf = (policy, features, allowed = () => true, size = 3, detail = null) => worthOf(policy, features, detail)
+export const shortlistOf = (policy, features, allowed = () => true, size = 3, detail = null, joint = null) => worthOf(policy, features, detail, joint)
   .filter((entry) => allowed(entry.name))
   .sort((one, other) => other.worth - one.worth || (one.name < other.name ? -1 : 1))
   .slice(0, Math.max(1, size))
@@ -764,8 +927,12 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
   const rows = [];
   const jobs = [];
   const keys = [];
+  // (A joint plan is tried only where it can be carried out: the war read for it only then.)
+  let read = null;
+  const war = () => read ?? (read = readWar(run, owner));
   for (const plan of plans) {
     if (posture === "defend" && plan.attacks) continue;
+    if (!planOffered(run, owner, plan, war)) continue;
     const cells = (answers.length > 0 ? answers : [""]).map((reply) => {
       const seed = `${run.seed}|look|${run.day}|${nameKey(owner)}${common ? "" : `|${plan.name}`}${reply ? `|${reply}` : ""}`;
       // (Where the very same copy has had this plan tried on it already, it came to the same.)
@@ -806,11 +973,11 @@ export const prepareLook = (run, owner, posture = "attack", { weights = PLANNER_
 // ---- the commander ---------------------------------------------------------------------
 
 // A worse plan given now and then (createCommander `slip`), never below the floor: the plan given in place of `decided`.
-const slipOf = (run, owner, slip, policy, features, detail, allowed, decided) => {
+const slipOf = (run, owner, slip, policy, features, detail, allowed, decided, joint = null) => {
   if (!slip || !(Number(slip.chance) > 0) || policy?.kind !== "net") return decided;
   const key = `${run.seed}|slip|${run.day}|${nameKey(owner)}`;
   if (!(drawFrom(key) < Number(slip.chance))) return decided;
-  const worths = worthOf(policy, features, detail).filter((entry) => allowed(entry.name));
+  const worths = worthOf(policy, features, detail, joint).filter((entry) => allowed(entry.name));
   const first = worths.find((entry) => entry.name === decided)?.worth ?? -Infinity;
   const plain = worths.find((entry) => entry.name === "plain")?.worth ?? -Infinity;
   const floor = Math.max(plain, first - Number(slip.reach));
@@ -860,21 +1027,32 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     if (!run.troops.some((troop) => !troop.gone && troop.key === nameKey(owner) && troop.region >= 0)) return null;
     mobilise(run, owner);
     const byName = new Map(plans.map((plan) => [plan.name, plan]));
-    const allowed = (name) => byName.has(name) && !(posture === "defend" && byName.get(name).attacks);
     const memory = memoryOf(run, owner);
     const { war, standing, features, detail } = readingOf(run, owner, WHAT_WAR | WHAT_STANDING | WHAT_LOOK, memory.last ?? null);
     memory.last = lastOf(standing);
-    const decided = slipOf(run, owner, slip, policy, features, detail, allowed, choosePlan(policy, features, allowed, detail));
+    // (What it reads of the war at sea and in the air: jointStaff.js. JOINT_NEUTRAL where neither side has a fleet or a
+    // wing.)
+    const joint = jointReadingOf(run, owner);
+    // (A joint plan it may give only where it can be carried out, asked once a look, and only of a plan it weighs.)
+    const offered = new Map();
+    const allowed = (name) => {
+      const plan = byName.get(name);
+      if (!plan || (posture === "defend" && plan.attacks)) return false;
+      if (!plan.offered) return true;
+      if (!offered.has(name)) offered.set(name, planOffered(run, owner, plan, war));
+      return offered.get(name);
+    };
+    const decided = slipOf(run, owner, slip, policy, features, detail, allowed, choosePlan(policy, features, allowed, detail, joint), joint);
     // A game's small search: its judgement's first few, to be tried and weighed.
-    const shortlist = searching ? shortlistOf(policy, features, allowed, Number(search.shortlist), detail) : [];
+    const shortlist = searching ? shortlistOf(policy, features, allowed, Number(search.shortlist), detail, joint) : [];
     const look = searching
       ? prepareLook(run, owner, posture, { days: Number(search.days) || LOOK_DAYS, plans: shortlist.map((name) => byName.get(name)), replies: search.replies ?? null, robust: Number(search.robust ?? 0.5) })
       : null;
-    return { byName, war, features, detail, decided, look };
+    return { byName, war, features, detail, joint, decided, look };
   };
   // What it gives, once the search's copies are tried (`afters`: the standing after each job of its look).
   const give = (run, owner, posture, reading, afters) => {
-    const { byName, war, features, detail, look } = reading;
+    const { byName, war, features, detail, joint, look } = reading;
     let { decided } = reading;
     if (look) {
       let most = -Infinity;
@@ -897,8 +1075,8 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
         }
       }
     }
-    byName.get(chosen)?.give(run, owner, war, posture);
-    if (typeof tell === "function") tell({ owner, day: run.day, features, detail, chosen, decided, values });
+    givePlan(run, owner, byName.get(chosen), war, posture);
+    if (typeof tell === "function") tell({ owner, day: run.day, features, detail, joint, chosen, decided, values });
   };
   const command = (run, owner, posture = "attack") => {
     // (In a copy nobody thinks twice: a plan is tried against the plain way of fighting.)

@@ -15,6 +15,7 @@
 // Pure, and runs in bare node.
 
 import { FAIR_EDGE, edgeOfDifficulty } from "../fronts/handicap.js";
+import { STAFF_EVERY_DAYS } from "./constants.js";
 import { nameKey } from "./parties.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -26,8 +27,16 @@ const live = (war) => String(war?.status ?? "").trim().toLowerCase() !== "ended"
 //   wars         the war ledger
 export const forcesEdgeOf = ({ difficulty = "", players = [], wars = [] } = {}) => {
   const edge = edgeOfDifficulty(difficulty);
+  if (edge === FAIR_EDGE) return () => FAIR_EDGE;
+  const weighed = weighedOf({ players, wars });
+  return (owner) => (weighed(owner) ? edge : FAIR_EDGE);
+};
+
+// (owner) => whether the difficulty weighs that country: nobody a person plays, at war with a country a person plays,
+// and on no side of any war beside one.
+const weighedOf = ({ players = [], wars = [] } = {}) => {
   const played = new Set(list(players).map(nameKey).filter(Boolean));
-  if (edge === FAIR_EDGE || played.size === 0) return () => FAIR_EDGE;
+  if (played.size === 0) return () => false;
   const against = new Set();
   const beside = new Set();
   for (const war of list(wars)) {
@@ -45,8 +54,28 @@ export const forcesEdgeOf = ({ difficulty = "", players = [], wars = [] } = {}) 
   }
   return (owner) => {
     const key = nameKey(owner);
-    return !played.has(key) && against.has(key) && !beside.has(key) ? edge : FAIR_EDGE;
+    return !played.has(key) && against.has(key) && !beside.has(key);
   };
+};
+
+// THE COMMANDER'S PACE. "On lower difficulty the commander re-thinks its plan less often, so it is slower to answer.
+// This applies only to commanders fighting a human player; AI-vs-AI wars play at full strength" (the owner,
+// 2026-12-09). How many days a commander leading a country the difficulty weighs (above) lets pass between its looks
+// at its war (staff.js `every`), by level; every other country's staff looks every STAFF_EVERY_DAYS, as on Hard and
+// above. A war begun, joined or ended is looked at the same day on every level. It stacks on the edge. The days were
+// chosen by fair matches in the arena of the commander so paced against itself at full pace (docs/forces-rust-core.md,
+// stage 6, "Difficulty"), as clearly graded steps.
+export const RETHINK_DAYS = Object.freeze({ "very-easy": 20, easy: 12, medium: 8, hard: STAFF_EVERY_DAYS, "very-hard": STAFF_EVERY_DAYS, impossible: STAFF_EVERY_DAYS });
+// (owner) => the days between its looks, for a staff's `every`; STAFF_EVERY_DAYS itself where nobody is slowed.
+//   difficulty, players, wars   as forcesEdgeOf's; "" (no level) as Hard and above
+//   except                      name keys of countries not led by the commander (a scenario's meant losers, led by the
+//                               plain staff: Game/AI/forcesTurn.js gameCommander): never slowed
+export const forcesRethinkOf = ({ difficulty = "", players = [], wars = [], except = new Set() } = {}) => {
+  const id = String(difficulty ?? "").trim().toLowerCase();
+  const days = Object.hasOwn(RETHINK_DAYS, id) ? RETHINK_DAYS[id] : STAFF_EVERY_DAYS;
+  if (days === STAFF_EVERY_DAYS) return STAFF_EVERY_DAYS;
+  const weighed = weighedOf({ players, wars });
+  return (owner) => (weighed(owner) && !except.has(nameKey(owner)) ? days : STAFF_EVERY_DAYS);
 };
 
 // The same edge as whole percentages, for the war room: { power } (100 on even terms), or null where it is none.

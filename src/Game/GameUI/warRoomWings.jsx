@@ -3,7 +3,7 @@
 // the player's wings (runtime/forces/wings.js), one to pick out, and for the one picked what it can be sent to do
 // (runtime/forces/ops.js `wing`, `rebase`, `buildwing`):
 //
-//   missions     hold the sky over a place, support the army there, strike a target, interdict, strike shipping, hunt
+//   missions     hold the sky over a place, support the army there, strike a target, interdict, cut supply, strike shipping, hunt
 //                submarines, scout: each a place clicked on the map (the line to the pointer is the accent's where it
 //                reaches, grey and broken where it does not: no range is drawn); stand down; call off
 //   its base     another airfield of the player's, clicked on the map, or a carrier of the player's with room
@@ -22,8 +22,8 @@ const smallKey = (on, disabled) => ({ ...keyStyle(on, disabled), fontSize: "0.7r
 const selectStyle = { backgroundColor: "rgba(0,0,0,0.5)", border: `1px solid ${STEEL.sunkLine}`, borderRadius: "8px", color: BONE, flex: 1, fontFamily: "inherit", fontSize: "0.78rem", minWidth: 0, padding: "0.3rem 0.4rem" };
 
 // The missions flown at a place clicked on the map, and what each needs of a wing's weapons.
-export const PLACED_MISSIONS = Object.freeze(["patrol", "support", "strike", "interdict", "ships", "hunt", "scout"]);
-const NEEDS = Object.freeze({ patrol: ["aircraft"], support: ["troops"], strike: ["troops", "bases"], interdict: ["troops"], ships: ["ships"], hunt: ["submarines"], scout: [] });
+export const PLACED_MISSIONS = Object.freeze(["patrol", "support", "strike", "interdict", "supply", "ships", "hunt", "scout"]);
+const NEEDS = Object.freeze({ patrol: ["aircraft"], support: ["troops"], strike: ["troops", "bases"], interdict: ["troops"], supply: ["bases", "troops"], ships: ["ships"], hunt: ["submarines"], scout: [] });
 // Whether a wing's type can fly a mission (`hits`: the kinds its weapons hit; `sees`: whether it finds anything).
 export const fliesMission = (mission, { hits = [], sees = false } = {}) => (mission === "scout" ? sees : NEEDS[mission].some((kind) => hits.includes(kind)));
 
@@ -32,6 +32,7 @@ const MissionWord = ({ kind }) => {
   if (kind === "support") return <>supporting the army</>;
   if (kind === "strike") return <>striking</>;
   if (kind === "interdict") return <>interdicting</>;
+  if (kind === "supply") return <>cutting supply</>;
   if (kind === "ships") return <>striking shipping</>;
   if (kind === "hunt") return <>hunting submarines</>;
   if (kind === "scout") return <>scouting</>;
@@ -43,6 +44,7 @@ const MissionKey = ({ kind }) => {
   if (kind === "support") return <>Support</>;
   if (kind === "strike") return <>Strike</>;
   if (kind === "interdict") return <>Interdict</>;
+  if (kind === "supply") return <>Cut supply</>;
   if (kind === "ships") return <>Strike shipping</>;
   if (kind === "hunt") return <>Hunt submarines</>;
   return <>Scout</>;
@@ -52,6 +54,7 @@ const MISSION_HINTS = Object.freeze({
   support: "Over your army about a place: click it on the map",
   strike: "The enemy's troops at a place, else the airfield or harbour there: click it on the map",
   interdict: "The enemy's troops on the march about a place: click it on the map",
+  supply: "The supply line the enemy feeds his troops along, where it runs through a place: click it on the map",
   ships: "The enemy's fleets found about a place: click it on the map",
   hunt: "The enemy's submarines about a place: click it on the map",
   scout: "Find what is about a place: click it on the map",

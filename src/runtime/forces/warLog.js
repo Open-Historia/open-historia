@@ -158,7 +158,7 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
   }
   const struck = new Set();
   for (const path of list(result.forces?.paths)) {
-    if (path?.r !== "hit" || !clean(path.p) || !clean(path.v) || !["strike", "support", "interdict", "bombard"].includes(path.k)) continue;
+    if (path?.r !== "hit" || !clean(path.p) || !clean(path.v) || !["strike", "support", "interdict", "supply", "bombard"].includes(path.k)) continue;
     const war = warBetween(live, path.o, path.v);
     const key = `${clean(war?.id, 64)}|${path.o}|${path.p}`;
     if (!war || struck.has(key)) continue;

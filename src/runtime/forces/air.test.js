@@ -100,6 +100,85 @@ test("fighters on patrol over a target set on the bombers that come, and flak fi
   assert.ok(flak.bomber < open.bomber, "the flak hurt it");
 });
 
+// CUTTING SUPPLY (airWar.js): a wing sent to cut supply sets back the enemy's line through the region it is sent to.
+const cut = ({ fighters = 0, at = [1, 6], days = 1, once = false, weather = null } = {}) => {
+  const world = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
+  world.stand("Aland", 1, 3);
+  const front = world.stand("Borduria", 1, 4);
+  const bomber = world.wing("Aland", 1, 0, { unitType: id("Bomber"), kind: "bomber", mission: { ...mission("supply", world.place(...at)), ...(once ? { once: true } : {}) } });
+  for (let k = 0; k < fighters; k += 1) world.wing("Borduria", 1, 7, { unitType: id("Fighter"), mission: mission("patrol", world.place(...at)) });
+  const run = world.begin(input({ players: ["Aland", "Borduria"] }));
+  if (weather) run.weatherAt = weather;
+  const levels = [];
+  for (let day = 0; day < days; day += 1) {
+    run.step();
+    levels.push(run.level[world.region(...at)]);
+  }
+  return { world, run, levels, front, bomber };
+};
+
+test("a wing sent to cut supply sets back the enemy's line in the region it is sent to, and the strike is drawn as a path to it", () => {
+  const { run, levels, bomber } = cut();
+  assert.ok(levels[0] < 1, `the line was set back to ${levels[0]}`);
+  const path = run.airPaths.find((entry) => entry.k === "supply");
+  assert.ok(path && path.o === "Aland" && path.v === "Borduria" && path.r === "hit" && path.by === bomber.id, "drawn from its base to the line, a hit");
+  assert.ok(run.wings.find((wing) => wing.id === bomber.id).ready < 100 || run.day > 0, "it flew");
+  // The same war is the same war.
+  assert.deepEqual(cut().levels, levels);
+});
+
+test("a cut line is laid again by its holder, day by day, once nobody strikes it", () => {
+  const { levels } = cut({ once: true, days: 10 });
+  assert.ok(levels[0] < 1, "cut on the first day");
+  for (let day = 1; day < levels.length; day += 1) assert.ok(levels[day] >= levels[day - 1], `day ${day}: ${levels[day]} after ${levels[day - 1]}`);
+  assert.equal(levels.at(-1), 1, "laid in full again");
+});
+
+test("a cut line holds back the supply of those it fed: troops in a region whose line feeds nobody are fed the less", () => {
+  const fedIn = (strike) => {
+    const world = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
+    world.stand("Aland", 1, 1);
+    const troop = world.stand("Borduria", 1, 6);
+    world.wing("Aland", 1, 0, { unitType: id("Bomber"), kind: "bomber", mission: mission(strike ? "supply" : "patrol", world.place(1, 6)) });
+    world.wing("Aland", 1, 0, { unitType: id("Bomber"), kind: "bomber", mission: mission(strike ? "supply" : "patrol", world.place(1, 6)) });
+    const run = world.begin(input({ players: ["Aland", "Borduria"] }));
+    run.step();
+    run.step();
+    return run.troops.find((entry) => entry.id === troop.id).feed;
+  };
+  const plain = fedIn(false);
+  const struck = fedIn(true);
+  assert.ok(struck < plain, `fed ${struck} on a cut line, ${plain} on a whole one`);
+});
+
+test("cutting supply pays as any strike: his fighters set on the bombers and less gets through; weather that grounds them grounds them", () => {
+  const open = cut();
+  const defended = cut({ fighters: 2 });
+  assert.ok(defended.levels[0] > open.levels[0], `under his fighters the line kept ${defended.levels[0]}, unopposed ${open.levels[0]}`);
+  const grounded = cut({ weather: () => ({ air: 0 }) });
+  assert.equal(grounded.levels[0], 1);
+  assert.equal(grounded.run.airPaths.length, 0);
+});
+
+test("only an enemy's line is cut: on its own side's ground the strike falls on nothing, and nothing is drawn", () => {
+  const own = cut({ at: [1, 2] });
+  assert.equal(own.levels[0], 1);
+  assert.ok(!own.run.airPaths.some((path) => path.k === "supply"));
+});
+
+test("a wing with nothing to bomb a line with cannot cut supply", async () => {
+  const { cutsSupply } = await import("./airWar.js");
+  const { armsReader } = await import("./arms.js");
+  const arms = armsReader(types);
+  assert.equal(cutsSupply(arms.of(id("Torpedo bomber"))), false);
+  assert.equal(cutsSupply(arms.of(id("Bomber"))), true);
+});
+
+test("the story may send wings to cut supply, as an air line's aim", () => {
+  const order = readForceOrder("air~Aland~2~region: Bx~supply");
+  assert.equal(order?.aim, "supply");
+});
+
 test("weather that grounds aircraft grounds them: nobody flies, nobody holds the sky", () => {
   const world = worldOf({ layout: land(), legend, step: 1, wars: [war("Aland", "Borduria")] });
   world.stand("Aland", 1, 3);

@@ -41,7 +41,7 @@ import { airfieldsOf } from "../../runtime/warSettings.js";
 import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
-import { forcesEdgeOf } from "../../runtime/forces/edge.js";
+import { forcesEdgeOf, forcesRethinkOf } from "../../runtime/forces/edge.js";
 import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { copier, sizeOf } from "../../runtime/forces/copy.js";
@@ -70,9 +70,10 @@ import { newsDate, newsList, newsWords } from "../../runtime/forcesNewsWords.js"
 // search is the arena's and the training's (planner.js `search`, `teacher`), never a turn's.
 //
 // The same commander at every difficulty, for those that fight a person and those that do not, and for a played
-// country whose advisor commands its army (runtime/forces/advised.js): what the difficulty gives is its edge alone
-// (runtime/forces/edge.js: how hard their troops strike, how fast they march, how many they field and how fast they
-// are made good). One is led otherwise: a country a scenario's designer meant to lose its war (meantLosers), by the
+// country whose advisor commands its army (runtime/forces/advised.js): what the difficulty gives is its edge (runtime/forces/edge.js:
+// how hard their troops strike, how fast they march, how many they field and how fast they are made good) and, on the
+// lower levels, the pace at which the commanders that fight a person look at their war again (edge.js forcesRethinkOf:
+// the same network, slower to answer). One is led otherwise: a country a scenario's designer meant to lose its war (meantLosers), by the
 // plain staff (runtime/forces/staff.js plainStaff), which reads no network at all, at every level.
 //
 // And the ground: a war's day works out the ground its troops take in full (every stroke, line and neck, the narrow
@@ -338,7 +339,8 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   spies     the world's agents, where the game has espionage: a country nobody plays digs in against the attacks
 //             its agents carry off (runtime/forces/intel.js forewarnStaff). [] where it has none
 //   difficulty  the game's difficulty (runtime/difficulty.js): the edge the countries that fight a person are given
-//             (runtime/forces/edge.js, the one table). It gives them no other commander
+//             (runtime/forces/edge.js, the one table), and on the lower levels the days between their commanders' looks
+//             (edge.js forcesRethinkOf). It gives them no other commander
 //   outcomes  the scenario's wars meant to end one way (warSettings outcomes): their losers are led by the plain staff
 //   edgeOf    (owner) => more of an edge, beside the difficulty's (a blockade's shortage: forcesApply.js), multiplied in
 //   orderOwners  (id) => who gave the player's order of that id (forcesMoments)
@@ -483,6 +485,9 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     staff: createStaff({
       players,
       advised,
+      // (On the lower levels the commanders that fight a person look at their war less often: edge.js forcesRethinkOf.
+      // Not a meant loser's plain staff, nor anybody in a war no person fights.)
+      every: forcesRethinkOf({ difficulty, players, wars, except: losers }),
       postureOf: (owner) => leaning.get(fold(owner)) ?? "",
       stanceOf: scenarioStances(world.scenarioFronts),
       command: typeof command === "function" ? command : gameCommander({ losers }),

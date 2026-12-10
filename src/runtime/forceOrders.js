@@ -47,7 +47,8 @@
 //   air~Germany~all~region: Kursk~strike~Stukas   its wings nearest there that reach it (all of them; of the type its
 //                                            scenario calls that, where one is named) sent to `patrol` (hold the sky
 //                                            there), `support` its troops there, `strike` what is there, `interdict`
-//                                            the enemy's troops there, strike `ships`, `hunt` submarines, `scout`, be
+//                                            the enemy's troops there, cut his `supply` lines there, strike `ships`,
+//                                            `hunt` submarines, `scout`, be
 //                                            kept `grounded`, or moved to the airfield nearest there (`base`)
 // A fleet line may also `hunt` (go after the enemy's troops at sea and his laden transports), `bombard` (shell a
 // place ashore from the water off it) and `mine` (its minelayers lay a field on the water there).
@@ -68,7 +69,7 @@ export const FORCE_ORDER_OPS = Object.freeze(["raise", "send", "posture", "withd
 export const FLEET_AIMS = Object.freeze(["patrol", "blockade", "attack", "escort", "port", "build", "hunt", "bombard", "mine"]);
 // What an air line may send its wings to do (the first, where it says none: forces/wings.js WING_MISSIONS), and `base`:
 // move them to the airfield nearest the place.
-export const AIR_AIMS = Object.freeze(["patrol", "support", "strike", "interdict", "ships", "hunt", "scout", "grounded", "base"]);
+export const AIR_AIMS = Object.freeze(["patrol", "support", "strike", "interdict", "supply", "ships", "hunt", "scout", "grounded", "base"]);
 export const FORCE_POSTURES = Object.freeze(["defend", "attack", "all-out"]);
 export const FORCE_SEND_AIMS = Object.freeze(["hold", "attack", "take"]);
 // The most of them an event carries, and the most formations one line may name.
