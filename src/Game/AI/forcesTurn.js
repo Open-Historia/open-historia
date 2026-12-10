@@ -341,7 +341,7 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   military  whether the scenario counts countries' own military figures (warSettings mechanics.military)
 //   manpowerShare  the scenario's share of a country's people that can be called up, in percent, or null (menOfPeople)
 //   mechanics the scenario's war switches the run reads (warSettings mechanics; forcesTurnCore.js settingFrom), each on
-//             unless it is false: muster (off, a call-up comes in at once)
+//             unless it is false: muster (off, a call-up comes in at once), fatigue (off, nobody tires: run.js)
 //   weather  { seed, zones, freezing } where the scenario has seasons and weather (warSettings mechanics.weather): the
 //             campaign's own seed, its climate zones and the water that freezes (runtime/forces/warWeather.js
 //             warWeatherOf; conditions.js); null for none
@@ -468,6 +468,8 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1),
     fortifications: world.fortifications,
     terrainAreas,
+    // (Whether troops tire: the scenario's fatigue switch. run.js)
+    fatigue: mechanics?.fatigue !== false,
     // (Its edge's power is put on its troops as each is enlisted, through edgeOf: run.js. Not here too.)
     // (Each region's type, as the Workshop sets its going: counted whatever the terrain switch says. runtime/forces/conditions.js)
     regionTypes: world.regionTypes,

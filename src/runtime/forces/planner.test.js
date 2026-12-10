@@ -285,3 +285,15 @@ test("in a game it tries the plans its network puts first on a copy of the war, 
   begin({ staff: createStaff({ command: createCommander({ policy, tell: (entry) => told.push(entry) }) }) }).step();
   assert.equal(told.find((entry) => entry.owner === "Aland").decided, "advance");
 });
+
+test("a copy of a war is fought under the war's own switches: where nobody tires, nobody tires in the copy either", () => {
+  const { begin } = theatre();
+  const both = new Map([["aland", "Aland"], ["borduria", "Borduria"]]);
+  const tiring = begin();
+  assert.notEqual(copyOf(tiring, both, { staff: createStaff() }).input.fatigue, false);
+  const fresh = begin({ fatigue: false });
+  const copy = copyOf(fresh, both, { staff: createStaff() });
+  assert.equal(copy.input.fatigue, false);
+  steps(copy, 3);
+  assert.ok(copy.troops.every((troop) => troop.tired === 0));
+});

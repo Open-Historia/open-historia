@@ -123,3 +123,24 @@ test("the setting reads the muster switch from the scenario's war settings", () 
   assert.equal(setting(undefined).mechanics.muster, true);
   assert.equal(setting({ mechanics: { muster: false } }).mechanics.muster, false);
 });
+
+// ---- the fatigue switch ---------------------------------------------------------------------------------------
+
+// Aland's army sent to take Borduria's ground, one of its formations come to the period tired.
+const invasion = () => {
+  const kit = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  const troops = [kit.stand("Aland", 0, 0, { north: 0.1 }), kit.stand("Aland", 0, 0, { north: -0.1 })];
+  kit.forces = { ...kit.forces, formations: kit.forces.formations.map((formation, at) => (at === 0 ? { ...formation, tired: 0.6 } : formation)) };
+  kit.order({ owner: "Aland", kind: "take", units: troops.map((troop) => troop.id), regions: [kit.id(0, 1)] });
+  return kit;
+};
+
+test("the fatigue switch: on, troops tire as they march and fight; off, nobody tires, and one that came tired is fresh", async () => {
+  const tiredness = (result) => result.forces.formations.filter((formation) => formation.owner === "Aland").map((formation) => formation.tired);
+  const on = await runTurnForces(turnOf(invasion(), { players: ["Aland", "Borduria"], toDate: "1941-06-25", mechanics: { fatigue: true } }));
+  assert.ok(tiredness(on).some((tired) => tired > 0), "on, they are tired");
+  const plain = await runTurnForces(turnOf(invasion(), { players: ["Aland", "Borduria"], toDate: "1941-06-25" }));
+  assert.deepEqual(plain.forces, on.forces, "on is the switch's default");
+  const off = await runTurnForces(turnOf(invasion(), { players: ["Aland", "Borduria"], toDate: "1941-06-25", mechanics: { fatigue: false } }));
+  assert.ok(tiredness(off).length > 0 && tiredness(off).every((tired) => tired === 0), "off, nobody is");
+});

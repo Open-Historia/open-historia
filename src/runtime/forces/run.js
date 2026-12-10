@@ -132,6 +132,8 @@ const terrainOf = (atlas, areas) => {
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
 //                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
 //                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
+//   fatigue          false where the scenario's fatigue switch is off: nobody tires (conditions.js tireDay), and one
+//                    that comes to the run tired is fresh. Anything else: troops tire and rest as ever
 //   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
 //                    Speed, makes its ground slow or fast going and worth the more to its defenders (conditions.js)
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
@@ -186,6 +188,8 @@ export const createForcesRun = (input = {}, from = null) => {
   // (The checkpoint copied for this run alone: it may be gone on from again.)
   const was = from ? resumedFrom(from, atlas) : null;
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
+  // (Whether troops tire: the scenario's fatigue switch, input.fatigue.)
+  const tiring = input.fatigue !== false;
   const stored = normalizeForces(input.forces);
   const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
   // The incursions made today ("owner|victim", by their names as compared: parties.js), read each morning
@@ -469,6 +473,8 @@ export const createForcesRun = (input = {}, from = null) => {
       quiet: 0,
       // Whether it is squeezed or shut in a pocket this morning, and the days it has been in one (pockets.js).
       cornered: "",
+      // (A war fought without fatigue: nobody is tired, whatever it was.)
+      ...(input.fatigue === false ? { tired: 0 } : {}),
       pocket: Number(formation.pocket) || 0,
       // (Where it came ashore from the sea, while nothing reaches it by land: naval.js supplyOverBeach.)
       beach: formation.beach ?? "",
@@ -1098,7 +1104,8 @@ export const createForcesRun = (input = {}, from = null) => {
       // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
       const sky = run.sky(troop.region);
       // (Advancing: it marched with the enemy about it, or fought where he is about. march.js wary)
-      tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
+      // (Not in a war fought without fatigue: input.fatigue.)
+      if (tiring) tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);

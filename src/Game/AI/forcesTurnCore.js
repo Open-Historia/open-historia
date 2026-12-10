@@ -202,8 +202,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     // peacetime army is raised within it.
     manpowerShare: settings.manpowerShare,
     // Which of the scenario's war switches the run reads (runtime/warSettings.js mechanics; forcesTurn.js forcesInput):
-    // muster, whether a call-up comes in over the weeks of its country's curve (off: at once).
-    mechanics: { muster: settings.mechanics.muster },
+    // muster, whether a call-up comes in over the weeks of its country's curve (off: at once); fatigue, whether troops
+    // tire (off: never).
+    mechanics: { muster: settings.mechanics.muster, fatigue: settings.mechanics.fatigue },
     menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
