@@ -1,7 +1,7 @@
 // Run: node --test src/Editor/warWorkspace.render.test.js
 //
 // The War workspace as it renders (WarMapPanel.jsx, WarPreviewPanels.jsx): its
-// six tabs, the starting units' panel as its Forces tab, and what the engine's
+// seven tabs, the starting units' panel as its Forces tab, and what the engine's
 // own reading of the map shows on each.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -49,10 +49,10 @@ const { WarMapPanel, WAR_TABS, Panel, FrontsList, OpeningForces, WeatherAhead, V
 const text = (markup) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const panel = (props) => renderToStaticMarkup(h(WarMapPanel, { onClose: () => {}, onTab: () => {}, setActiveTool: () => {}, onPick: () => {}, onUnpick: () => {}, onZoom: () => {}, onRemove: () => {}, ...props }));
 
-test("the War workspace's six tabs, without the standing introductions the old tabs carried", () => {
-  assert.deepEqual(WAR_TABS.map((tab) => tab.label), ["Forces", "Fronts", "Lines", "Ground", "Climate", "Sea and air"]);
+test("the War workspace's seven tabs, without the standing introductions the old tabs carried", () => {
+  assert.deepEqual(WAR_TABS.map((tab) => tab.label), ["Forces", "Fronts", "Lines", "Ground", "Climate", "Sea and air", "Try it"]);
   const ground = text(panel({ tab: "terrain" }));
-  for (const label of ["Forces", "Fronts", "Lines", "Ground", "Climate", "Sea and air"]) assert.ok(ground.includes(label), label);
+  for (const label of ["Forces", "Fronts", "Lines", "Ground", "Climate", "Sea and air", "Try it"]) assert.ok(ground.includes(label), label);
   assert.ok(!ground.includes("Ground troops cross more slowly"), "no standing introduction");
   assert.ok(ground.includes("Going"), "the going overlay's switch");
   assert.ok(!text(panel({ tab: "fortification" })).includes("Walls and lines of forts that troops have to break through"));
@@ -136,7 +136,7 @@ test("the overlays on the map: one at a time, the open tab's, the going styling 
   region.setId("r11");
   regionSource.addFeature(region);
   const layers = createWarPreviewLayers({ getZoom: () => 6, regionSource, regionIdOf: (feature) => String(feature.getId()) });
-  const [ground, lines, points] = layers.layers;
+  const [ground, lines, points, held] = layers.layers;
   assert.equal(ground.getSource(), regionSource, "the regions are styled, never copied");
   layers.show("ground", { going: { r11: 0.5 }, barred: [] });
   assert.deepEqual([ground.getVisible(), lines.getVisible(), points.getVisible()], [true, false, false]);
@@ -153,8 +153,17 @@ test("the overlays on the map: one at a time, the open tab's, the going styling 
   const styled = points.getSource().getFeatures().map((feature) => [feature.get("layerKind"), points.getStyleFunction()(feature, 1000)]);
   assert.ok(styled.filter(([kind]) => kind === "counter").every(([, style]) => style === null), "no counter from this far off");
   assert.ok(styled.filter(([kind]) => kind === "station" || kind === "army").every(([, style]) => style), "the bases and armies instead");
+  // A day of a rehearsal: the ground each side held in its colour, the seams where it changed hands, and the forces.
+  const square = { type: "MultiPolygon", coordinates: [[[[0, 0], [1, 0], [1, 1], [0, 0]]]] };
+  layers.show("rehearsal", {
+    forces: { counters: collection(2), stations: collection(1), armies: collection(0), wings: collection(0), bases: collection(0) },
+    ground: { fills: { type: "FeatureCollection", features: [{ type: "Feature", geometry: square, properties: { rgb: "rgb(200, 0, 0)" } }] }, borders: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "LineString", coordinates: [[0, 0], [1, 1]] }, properties: {} }] } },
+  });
+  assert.deepEqual([ground.getVisible(), held.getVisible(), points.getVisible(), points.getSource().getFeatures().length, held.getSource().getFeatures().length], [false, true, true, 3, 2]);
+  const heldFill = held.getSource().getFeatures().find((feature) => !feature.get("seam"));
+  assert.match(held.getStyleFunction()(heldFill).getFill().getColor(), /^rgba\(200, 0, 0, /);
   layers.show(null, null);
-  assert.deepEqual([ground.getVisible(), lines.getVisible(), points.getVisible()], [false, false, false]);
+  assert.deepEqual([ground.getVisible(), lines.getVisible(), points.getVisible(), held.getVisible()], [false, false, false, false]);
   // The going: the usual unfilled, slower deeper, nobody crosses dark red; each water its own tint.
   assert.equal(goingFill(1), null);
   assert.notEqual(goingFill(0.9), goingFill(0.3));

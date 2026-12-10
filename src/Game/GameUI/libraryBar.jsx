@@ -4021,7 +4021,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // saved or not (the world's settings where it holds none): what a country's
   // military figures left empty stand for in the Workshop. `unitTypes` likewise:
   // the unit types a unit placed there may be of.
-  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null } = {}) => {
+  // `tryIt`: a rehearsal of the scenario's war the designer's Try it tab asked to see on the map ({ days, pretend }:
+  // Editor/rehearsal.js), rehearsed there in the War workspace as it opens.
+  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null, tryIt = null } = {}) => {
     // (The rows a link from the designer's Order of battle may name: the scenario's starting forces, with an old list of
     // starting units moved into them as the Workshop opens them.)
     const intent=deploymentMapIntent(deploymentIntent,startingForcesOnMap(startingForcesForWorkshop({units:world.units,startingForces:world.startingForces,formerUnits:world.formerUnits,unitTypes:savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes)}).startingForces));
@@ -4107,6 +4109,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         customCities: Boolean(world.customCities),
         // A session-only focus request is not part of the map document.
         deploymentIntent: intent,
+        // Nor a rehearsal asked for.
+        ...(tryIt ? { tryIt } : {}),
         // The scenario's starting forces, so the War workspace's Forces tab edits what the game starts with (an old
         // list of starting units moved into them as it opens: Editor/startingForcesDoc.js), and the units that stay the
         // world's own.
@@ -5821,6 +5825,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         }}
         onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
           deploymentIntent: intent?.mode ? intent : null,
+          tryIt: intent?.tryIt ?? null,
           gameDate: editorState?.gameDate ?? editorDetails?.data?.game?.gameDate ?? "",
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,

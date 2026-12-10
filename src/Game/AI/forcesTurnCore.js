@@ -622,11 +622,13 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
   return { result: fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
 };
 
-// The war room's rehearsal: the days ahead under the orders that stand, nothing kept.
+// The war room's rehearsal, and the designer's (Editor/rehearsal.js): the days ahead under the orders that stand,
+// nothing kept.
 //   pool, data, key   as forecastTurn
-export const rehearseTurn = async ({ pool = null, data = null, key = "", pause = null, ...args }) => {
+//   onDay     (day, days, run) => void, as each day is done (forcesTurn.js runTurnForces)
+export const rehearseTurn = async ({ pool = null, data = null, key = "", pause = null, onDay = null, ...args }) => {
   const made = turnOf("rehearse", args);
-  const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
+  const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, onDay, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
   await drawn(result, args.atlas);
   return { fromDate: made.fromDate, days: result.days, result };
 };

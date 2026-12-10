@@ -19,6 +19,9 @@
 //                 the weather ahead at a region
 //   Sea and air   the designer's harbours, waters, airfields and named seas,
 //                 and the harbours, waters and airfields the engine finds
+//   Try it        the scenario's war rehearsed by the engine and the
+//                 commander for as many days as asked, played back on the
+//                 map a day at a time (TryItPanels.jsx RehearsalPanel)
 //
 // What the engine reads is worked out by the engine itself in a worker
 // (warPreview.js, useWarPreview.js) and only drawn (WarPreviewPanels.jsx,
@@ -53,6 +56,7 @@ import { FrontsList, GoingKey, OpeningForces, OverlaySwitch, PreviewStatus, SeaA
 // The tabs, by the ids the tools and the document know them by.
 export const FORCES_TAB = "forces";
 export const FRONTS_TAB = "fronts";
+export const TRY_TAB = "try";
 export const WAR_TABS = Object.freeze([
   { id: FORCES_TAB, label: "Forces" },
   { id: FRONTS_TAB, label: "Fronts" },
@@ -60,6 +64,7 @@ export const WAR_TABS = Object.freeze([
   { id: "terrain", label: "Ground" },
   { id: "climate", label: "Climate" },
   { id: SEA_AIR_TAB, label: "Sea and air" },
+  { id: TRY_TAB, label: "Try it" },
 ]);
 
 const DRAW_LABELS = {
@@ -840,6 +845,8 @@ const WarMapPanel = ({
   weatherDay = 0,
   onWeatherDay,
   onLocateFront,
+  // The Try it tab: the rehearsal's panel (TryItPanels.jsx RehearsalPanel), made where the rehearsal is held.
+  tryIt = null,
   polityName = (key) => key,
   colorOf = () => "#777",
   onClose,
@@ -877,7 +884,7 @@ const WarMapPanel = ({
           { label: "Sea and air marks", value: seaMarks.length + airfields.length + seas.length },
         ]}/>
       )}
-      {tab !== "fortification" && <PreviewStatus preview={preview} />}
+      {tab !== "fortification" && tab !== TRY_TAB && <PreviewStatus preview={preview} />}
 
       {tab === FORCES_TAB ? (
         <>
@@ -885,6 +892,11 @@ const WarMapPanel = ({
           <WorkspaceHeading title="Opening forces" />
           <OverlaySwitch label="On the map" title="The forces a game made from this map begins with, as the game draws them" value={overlayShown} onChange={onOverlayShown} />
           <OpeningForces value={preview?.value} polityName={polityName} colorOf={colorOf} />
+        </>
+      ) : tab === TRY_TAB ? (
+        <>
+          <PreviewStatus preview={preview} />
+          {tryIt}
         </>
       ) : tab === FRONTS_TAB ? (
         fronts ?? <FrontsList value={preview?.value} polityName={polityName} colorOf={colorOf} onLocate={onLocateFront} />

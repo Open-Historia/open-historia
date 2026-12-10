@@ -21,6 +21,10 @@
 //             harbours and airfields in use
 //   fronts    each starting front's stretches of border, a line in the colour
 //             of the side that stands on it
+//   rehearsal a day of the Try it tab's rehearsal (rehearsal.js
+//             rehearsalFrameOf): the ground each side held that evening in
+//             its colour, the lines where it changed hands inside a region,
+//             and the forces where they stood, drawn as the forces overlay
 //
 // The ground overlay draws the map's own region features with a style of its
 // own: nothing is copied.
@@ -159,6 +163,11 @@ const counterStyle = (feature, zoom) => {
   });
 };
 
+// The rehearsal's ground: each holder's in its colour, a little less than the map's own fill, so that the map's borders
+// show through; the lines inside a region where it changed hands, dark.
+const heldStyle = (feature) => cached(`held|${feature.get("rgb")}`, () => new Style({ fill: new Fill({ color: rgba(feature.get("rgb"), 0.82) }) }));
+const seamStyle = new Style({ stroke: new Stroke({ color: "rgba(10, 12, 16, 0.85)", width: 1.6 }) });
+
 const frontStyle = (feature) => cached(`front|${feature.get("rgb")}`, () => [
   new Style({ stroke: new Stroke({ color: "rgba(5, 8, 13, 0.85)", width: 6, lineCap: "round", lineJoin: "round" }) }),
   new Style({ stroke: new Stroke({ color: feature.get("rgb"), width: 3.2, lineCap: "round", lineJoin: "round" }) }),
@@ -216,16 +225,23 @@ export const createWarPreviewLayers = ({ getZoom, regionSource, regionIdOf }) =>
   const lineLayer = new VectorLayer({ source: lineSource, wrapX: false, visible: false, style: frontStyle });
   lineLayer.setZIndex(16);
 
+  // (A rehearsal's ground, over the map's regions and under the forces.)
+  const heldSource = new VectorSource({ wrapX: false });
+  const heldLayer = new VectorLayer({ source: heldSource, wrapX: false, visible: false, style: (feature) => (feature.get("seam") ? seamStyle : heldStyle(feature)) });
+  heldLayer.setZIndex(13);
+
   let shown = { layer: null, value: null };
   const show = (layer, value) => {
     if (shown.layer === layer && shown.value === value) return;
     shown = { layer, value };
     pointSource.clear();
     lineSource.clear();
+    heldSource.clear();
     going = null;
     groundLayer.setVisible(false);
     pointLayer.setVisible(false);
     lineLayer.setVisible(false);
+    heldLayer.setVisible(false);
     if (!value) return;
     if (layer === "ground") {
       going = { going: value.going ?? {}, barred: new Set(value.barred ?? []) };
@@ -238,6 +254,22 @@ export const createWarPreviewLayers = ({ getZoom, regionSource, regionIdOf }) =>
         ...(value.offings ?? []).map((place) => pointFeature(place.lng, place.lat, { overlay: "sea-air", kind: "offing", water: place.water })),
         ...(value.harbours ?? []).map((place) => pointFeature(place.lng, place.lat, { overlay: "sea-air", kind: "harbour", water: place.water })),
         ...(value.airfields ?? []).map((place) => pointFeature(place.lng, place.lat, { overlay: "sea-air", kind: "airfield", rgb: place.rgb })),
+      ];
+      if (features.length) pointSource.addFeatures(features);
+      pointLayer.setVisible(true);
+      return;
+    }
+    if (layer === "rehearsal") {
+      const held = [...readCollection(value.ground?.fills), ...readCollection(value.ground?.borders, { seam: true })];
+      if (held.length) heldSource.addFeatures(held);
+      heldLayer.setVisible(true);
+      const forces = value.forces ?? {};
+      const features = [
+        ...readCollection(forces.stations, { layerKind: "station" }),
+        ...readCollection(forces.armies, { layerKind: "army" }),
+        ...readCollection(forces.bases, { layerKind: "base" }),
+        ...readCollection(forces.counters, { layerKind: "counter" }),
+        ...readCollection(forces.wings, { layerKind: "wing" }),
       ];
       if (features.length) pointSource.addFeatures(features);
       pointLayer.setVisible(true);
@@ -262,5 +294,5 @@ export const createWarPreviewLayers = ({ getZoom, regionSource, regionIdOf }) =>
     }
   };
 
-  return { layers: [groundLayer, lineLayer, pointLayer], show };
+  return { layers: [groundLayer, lineLayer, pointLayer, heldLayer], show };
 };

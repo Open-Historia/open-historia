@@ -11,14 +11,16 @@ const isRecord = (value) => Boolean(value) && typeof value === "object" && !Arra
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
 // What a scenario keeps outside the Workshop that the engine reads at a game's start: each country's sheet (its people,
-// money and capital: how large an army it keeps in peace), its wars, agreements and starting fronts, the forces a scenario carried
-// from a game, an old list of units already carried over, sovereignty that differs from control, and what its towns are
-// called and how many live in them. (Its starting forces are the Workshop's own: the document's startingForces.)
+// money and capital: how large an army it keeps in peace), its wars and starting fronts, its agreements (who lets
+// whose troops through, who is bound to defend whom), its pre-history (the wars and agreements a new game writes on the
+// books before its first turn: the rehearsal, rehearsal.js), the forces a scenario carried from a game, an old list of
+// units already carried over, sovereignty that differs from control, and what its towns are called and how many live
+// in them. (Its starting forces are the Workshop's own: the document's startingForces.)
 export const WAR_PREVIEW_WORLD_KEYS = Object.freeze([
   "countryStats",
   "wars",
-  // (Who may cross whose land: an alliance either way. forcesTurnCore.js settingFrom `access`.)
   "agreements",
+  "prehistory",
   "scenarioFronts",
   "forces",
   "formerUnits",
