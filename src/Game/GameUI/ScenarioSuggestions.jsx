@@ -134,7 +134,7 @@ const DETAIL_FIELD_LABELS = {
   "game.gameDate": "Game Date",
   "game.difficulty": "Difficulty",
   "game.language": "Language",
-  "world.allowedUnitTypes": "Deployable Troop Types",
+  "world.allowedUnitTypes": "Players may place air wings",
   "world.labelFont": "Country Label Font",
   "world.labelTextColor": "Label Letter Color",
   "world.labelHaloColor": "Label Border Color",
