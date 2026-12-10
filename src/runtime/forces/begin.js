@@ -292,9 +292,12 @@ const madeUp = (all, { holders, weight, peopleGive, except = new Set() }) => {
 // each where it lay (at the nearest open water, where that was ashore as the atlas reads the coast), of the scenario's
 // type it was of where it had one, else of its country's capital ships (what its ships were was a line of free text
 // nothing reads: no word of it is matched), its port its country's harbour nearest it. A fleet that was patrolling
-// patrols there still; any other's orders are its country's to give again. [forces, carried]
+// patrols there still; any other's orders are its country's to give again. [forces, carried, fleetOf]: `fleetOf`,
+// Map(old unit id => the id of the fleet it became), for the wings the designer put on its deck (airForces.js
+// wingsFromUnits).
 export const fleetsFromUnits = (forces, { atlas, units = [], holderOf = null, unitTypes = [] } = {}) => {
   const seeds = [];
+  const from = [];
   const arms = armsReader(unitTypes);
   for (const unit of list(units)) {
     const owner = clean(unit?.ownerCode ?? unit?.owner);
@@ -315,9 +318,20 @@ export const fleetsFromUnits = (forces, { atlas, units = [], holderOf = null, un
     const port = portOf(atlas, owner, holderOf, at);
     seeds.push({ owner, kind, unitType: figures?.id ?? "", name: clean(unit.name), lng: at[0], lat: at[1], strength: Number(unit.strength), ...(port ? { port } : {}), state: "at-sea",
       ...(clean(unit.posture) === "patrol" ? { order: { kind: "patrol", to: at, by: "player", state: "standing" } } : {}) });
+    from.push(clean(unit.id));
   }
-  const [next, added] = withFleets(normalizeForces(forces), seeds);
-  return [next, added.length];
+  let next = normalizeForces(forces);
+  const fleetOf = new Map();
+  let carried = 0;
+  // (One at a time, the ids given as they always were, so that each is known by the unit it was.)
+  seeds.forEach((seed, at) => {
+    const [more, added] = withFleets(next, [seed]);
+    next = more;
+    if (added.length === 0) return;
+    carried += 1;
+    if (from[at]) fleetOf.set(from[at], added[0].id);
+  });
+  return [next, carried, fleetOf];
 };
 
 // A country's harbour nearest a place, as the place off it a fleet puts into: null where it holds no coast.
@@ -517,6 +531,8 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
   const types = unitTypes ?? world.unitTypes;
   let forces = normalizeForces(world.forces);
   let carried = { taken: 0, left: 0 };
+  // (Which fleet each of the old list's ships became, for a wing put on its deck.)
+  let fleetOf = null;
   // (The old list of units, as the world was last read: gameState.js keeps what it had of land and sea for this door.)
   const former = list(world.formerUnits);
   if (forces.formations.length === 0 && (list(world.battlefields).length > 0 || former.some((unit) => LAND_KINDS.includes(unit?.type)))) {
@@ -525,7 +541,7 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
   if (navies) {
     if (forces.fleets.length === 0 && former.some((unit) => unit?.type === "naval")) {
       let fleets = 0;
-      [forces, fleets] = fleetsFromUnits(forces, { atlas, units: former, holderOf, unitTypes: types });
+      [forces, fleets, fleetOf] = fleetsFromUnits(forces, { atlas, units: former, holderOf, unitTypes: types });
       carried = { ...carried, fleets };
     }
     // (Fleets a save kept on land, or in a gap of the map: moved once to a harbour that is one.)
@@ -540,7 +556,7 @@ export const beginForces = ({ world = {}, atlas, cities = [], holderOf, weightOf
     // this takes them off its list of units, Game/AI/forcesApply.js withTurnForces.)
     if (list(world.units).some((unit) => unit?.type === "air")) {
       let wings = 0;
-      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, cities, holderOf, unitTypes: types, marks: airfieldsOf(world) });
+      [forces, wings] = wingsFromUnits(forces, { atlas, units: world.units, ships: former, fleetOf, cities, holderOf, unitTypes: types, marks: airfieldsOf(world) });
       carried = { ...carried, wings };
     }
     forces = raiseStandingAir(forces, { atlas, cities, holderOf, weightOf, airWorthOf, unitTypes: types, marks: airfieldsOf(world) });

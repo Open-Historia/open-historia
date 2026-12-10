@@ -147,8 +147,12 @@ export const raiseStandingAir = (forces, { atlas, cities = [], holderOf, weightO
 // The forces with an old save's air units carried over as wings, once: each at its country's airfield nearest where it
 // stood, of the scenario's air type it was of, else of its country's fighters, its name, strength and mission kept.
 // [forces, how many]
-//   (An air unit the designer put on a ship's deck goes aboard its country's carrier nearest that ship.)
-export const wingsFromUnits = (forces, { atlas, units = [], cities = [], holderOf, unitTypes = [], marks = [] } = {}) => {
+//   (An air unit the designer put on a ship's deck goes aboard that very ship, where its fleet was carried over with it
+//   (`fleetOf`), else its country's carrier nearest where that ship lay.)
+//   ships     the old list's fleets (gameState.js formerUnits: no longer among the world's units), for where a ship lay
+//   fleetOf   Map(old unit id => the id of the fleet it became), of the fleets carried over with these wings
+//             (begin.js fleetsFromUnits)
+export const wingsFromUnits = (forces, { atlas, units = [], ships = [], fleetOf = null, cities = [], holderOf, unitTypes = [], marks = [] } = {}) => {
   const arms = armsReader(unitTypes);
   const all = normalizeForces(forces);
   const seeds = [];
@@ -161,9 +165,12 @@ export const wingsFromUnits = (forces, { atlas, units = [], cities = [], holderO
     const figures = type?.base === "air" ? type : arms.airRole("fighter", owner) ?? arms.air(owner)[0] ?? null;
     if (!figures) continue;
     if (clean(unit.deck)) {
-      const ship = list(units).find((other) => other?.id === unit.deck);
+      const decked = (fleet) => nameKey(fleet.owner) === nameKey(owner) && (arms.ship(fleet)?.deck ?? 0) > 0;
+      // (The ship it was put on: the fleet it became, else where it lay, of the old list's fleets or the world's units.)
+      const became = fleetOf instanceof Map ? fleetOf.get(clean(unit.deck)) : "";
+      const ship = [...list(ships), ...list(units)].find((other) => other?.type === "naval" && other?.id === unit.deck);
       const near = ship ? [Number(ship.lng), Number(ship.lat)] : [lng, lat];
-      const carrier = all.fleets.filter((fleet) => nameKey(fleet.owner) === nameKey(owner) && (arms.ship(fleet)?.deck ?? 0) > 0)
+      const carrier = all.fleets.find((fleet) => became && fleet.id === became && decked(fleet)) ?? all.fleets.filter(decked)
         .map((fleet) => ({ fleet, km: kmBetween(fleet.lng, fleet.lat, near[0], near[1], atlas.measure) }))
         .sort((one, other) => one.km - other.km || (one.fleet.id < other.fleet.id ? -1 : 1))[0]?.fleet;
       if (carrier) {

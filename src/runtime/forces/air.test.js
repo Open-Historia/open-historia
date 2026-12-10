@@ -420,3 +420,24 @@ test("troops at sea are caught only by wings free to go after them that find the
   assert.equal(grounded.caught, 0, "stood down it catches nothing");
   assert.ok(busy.caught < hunting.caught, `busy striking elsewhere it catches less: ${busy.caught} against ${hunting.caught}`);
 });
+
+test("a wing the designer put on a named carrier boards that very ship, though the old list's ships are no longer the world's units", async () => {
+  const { beginForces } = await import("./begin.js");
+  const world = worldOf({ layout: strait(), legend, step: 1 });
+  const holderOf = (region) => world.map.owners.get(world.atlas.regions[region].id) ?? "";
+  const [west, east] = [world.place(0, 3), world.place(2, 8)];
+  // (The fleets are the old list's, kept apart from the world's units as it is read: gameState.js formerUnits.)
+  const formerUnits = [
+    { id: "ark", name: "Ark Royal", type: "naval", unitType: id("Carrier"), ownerCode: "Aland", lng: west[0], lat: west[1], strength: 100 },
+    { id: "eagle", name: "Eagle", type: "naval", unitType: id("Carrier"), ownerCode: "Aland", lng: east[0], lat: east[1], strength: 100 },
+  ];
+  // Put on the Ark Royal's deck, though it was drawn beside the Eagle.
+  const units = [{ id: "group", type: "air", ownerCode: "Aland", unitType: id("Deck strike"), lng: east[0], lat: east[1], strength: 80, deck: "ark", name: "Deck group" }];
+  const { forces } = beginForces({ world: { formerUnits, units, unitTypes: types }, atlas: world.atlas, holderOf, weightOf: () => 1, navies: true, air: true, unitTypes: types });
+  const group = forces.wings.find((wing) => wing.name === "Deck group");
+  assert.equal(forces.fleets.find((fleet) => fleet.id === group.deck)?.name, "Ark Royal");
+  // Carried over on a later turn, its fleets made already: the carrier nearest where that ship lay.
+  const { wingsFromUnits } = await import("./airForces.js");
+  const [later] = wingsFromUnits({ ...forces, wings: [] }, { atlas: world.atlas, units, ships: formerUnits, holderOf, unitTypes: types });
+  assert.equal(later.fleets.find((fleet) => fleet.id === later.wings[0].deck)?.name, "Ark Royal");
+});
