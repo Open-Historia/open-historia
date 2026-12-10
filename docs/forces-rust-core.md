@@ -892,7 +892,16 @@ Fair matches of the game's commander (forge-3 generation 1, its network alone) l
 | 20 | 12 | 45 | 6 | 55% | +3.6 ± 3.7 |
 | 30 | 13 | 47 | 3 | 58% | +4.6 ± 4.2 |
 
-**What it says:** today's commander is not weaker for re-thinking less; if anything it is a little stronger (its changes of plan cost it more than they gain, as the slip measure found). No interval grades it, so RETHINK_DAYS keeps every level at 5 and the lever is in place, tested, inert. The same measure against the habits: tools/forces-arena/runs/strength/pace-habits-log.txt. It is to be measured again on the trained commander.
+The same commander so paced against each habit (the habits at 5; same theatres and seeds, `--seed-tag pace-habits`), score and mean:
+
+| Every | advance | straight | dig | encircle | plain |
+|---:|---|---|---|---|---|
+| 5 | 54% (+3.6 ± 6.3) | 85% (+29.7 ± 10.4) | 52% (-1.2 ± 3.3) | 53% (+0.9 ± 5.6) | 52% (-3.5 ± 6.4) |
+| 15 | 62% (+4.6 ± 6.2) | 81% (+27.4 ± 9.0) | 53% (-1.4 ± 3.2) | 51% (-1.0 ± 3.6) | 54% (-2.2 ± 4.6) |
+| 30 | 58% (+2.1 ± 6.2) | 76% (+23.5 ± 8.6) | 53% (-1.7 ± 3.1) | 52% (+2.1 ± 4.2) | 52% (-3.2 ± 5.7) |
+| 60 | 56% (+2.5 ± 5.4) | 72% (+19.8 ± 9.0) | 51% (-1.9 ± 3.0) | 48% (-0.4 ± 3.7) | 49% (-3.4 ± 5.1) |
+
+**What it says:** today's commander is not weaker for re-thinking less, against itself (if anything a little stronger: its changes of plan cost it about what they gain, as the slip measure found); against the habits only the drive straight for its capital is answered worse the slower it looks (85% to 72%), each step inside the noise; the rest are flat. No interval grades it clearly, so RETHINK_DAYS keeps every level at 5 and the lever is in place, tested, inert. To be measured again on the trained commander.
 
 #### Training: the run (2026-12-09)
 
@@ -901,6 +910,18 @@ Fair matches of the game's commander (forge-3 generation 1, its network alone) l
 ```powershell
 $p = Start-Process node -ArgumentList 'tools/forces-arena/forge2.mjs','--run','joint-1','--joint','--from','game','--gens','8','--workers','6' -RedirectStandardOutput tools\forces-arena\runs\joint-1\stdout.txt -RedirectStandardError tools\forces-arena\runs\joint-1\stderr.txt -WindowStyle Hidden -PassThru; $p.PriorityClass = 'Idle'
 ```
+
+**Generation 0** (2,812 looks: the full search leading, 216 wars; it beat every habit, mean margin a war: advance +6.2, straight +20.3, dig +0.1, encircle +6.9, plain +1.9, the game's commander +4.6). The network chosen: 16 units, temper 0.5; on wars kept out it gives the search's best plan of up to 15 at 21% of looks (38% where one is clearly best), giving up 0.300. At the gate (24 land and 6 joint theatres it never saw), head to head with the game's commander, both with the small search: won 6, drawn 21, lost 3, 55%, mean +15.7 ± 18.5; no worse against any habit: **promoted** (champion of the run; nothing written to the game). Its network alone, as a game runs it, at the gate:
+
+| Against | all 30 | land 24 | joint 6 |
+|---|---|---|---|
+| advance | 68% (+0.9 ± 9.4) | 73% (+5.2 ± 4.9) | 50% (-16.6 ± 42.4) |
+| straight | 93% (+37.5 ± 10.1) | 92% (+34.6 ± 11.9) | 100% (+49.2 ± 14.1) |
+| dig | 45% (+5.3 ± 11.1) | 40% (-2.0 ± 2.0) | 67% (+34.5 ± 51.7) |
+| encircle | 60% (+10.5 ± 10.8) | 54% (+4.2 ± 7.4) | 83% (+35.6 ± 41.4) |
+| plain | 47% (-2.3 ± 4.5) | 46% (-1.2 ± 2.7) | 50% (-6.8 ± 20.9) |
+
+Alone on the arena's 12 test theatres and the 6 joint gate theatres, the same seeds for both (`strength.mjs --theatres gate --seed-tag alone-gate`; runs/strength/alone-gate-log.txt), the game's commander / generation 0: advance 44% / 56%, straight 81% / 86%, dig 44% / 42%, encircle 56% / 50%, plain 58% / 42%; every difference inside two standard errors. On the joint theatres it gave every joint plan (in 653 looks: blockade 96, air-thrust 45, landing 38, sea-battle 38, interdict 20, cut-supply 11), and none on land.
 
 Check: `Get-Content tools\forces-arena\runs\joint-1\log.txt -Tail 40`. Stop: `Stop-Process -Id (Get-Content tools\forces-arena\runs\joint-1\pid.txt)` (its worker threads go with it). Resume: the same command; it goes on from the last generation finished (a generation stopped half way is collected again). Do not change the engine's JavaScript while it runs: each step's threads load it afresh.
 
