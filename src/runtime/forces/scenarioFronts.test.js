@@ -109,3 +109,19 @@ test("a front left at \"hold\", as the Workshop adds one, is the opening order o
   assert.equal(scenarioStances(front())("Aland"), "defend", "dig in is a stance the author chose: it stands");
   assert.equal(scenarioStances(front())("Borduria"), "attack");
 });
+
+test("land 0 is no army: a front's side that keeps none has nobody raised on its line, only its own stood there", () => {
+  const { world, holderOf } = scene();
+  // (Game/AI/forcesTurn.js menOfPeople: Aland's land figure is 0.)
+  const menOf = (name) => (name === "Aland" ? 0 : Infinity);
+  const stood = scenarioFrontsOnForces({ forces: world.forces, fronts: front(), atlas: world.atlas, holderOf, wars: [], date: "1916-02-21", era: 1, menOf });
+  const aland = stood.forces.formations.filter((formation) => formation.owner === "Aland");
+  assert.equal(aland.length, 2, "its own two, and none raised");
+  assert.ok(aland.every((formation) => formation.works > 0), "stood on the line");
+  assert.ok(stood.forces.formations.some((formation) => formation.owner === "Borduria"));
+  // One with none at all stands nobody there.
+  const bare = worldOf({ layout: ["AAABBB", "AAABBB"], legend, step: 1 });
+  const none = scenarioFrontsOnForces({ forces: bare.forces, fronts: front(), atlas: bare.atlas, holderOf: (index) => bare.map.owners.get(bare.atlas.regions[index].id) ?? "", wars: [], date: "1916-02-21", era: 1, menOf });
+  assert.equal(none.forces.formations.filter((formation) => formation.owner === "Aland").length, 0);
+  assert.ok(!none.forces.orders.some((order) => order.owner === "Aland"));
+});

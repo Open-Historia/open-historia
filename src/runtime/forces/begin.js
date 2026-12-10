@@ -113,7 +113,8 @@ export const forcesFromBattlefields = (forces, { atlas, battlefields = [], units
 // given one is kept (state.js `mustered`): a country whose army has been destroyed, or stood down, is not given
 // another for nothing the next time this is asked. One that has formations already (carried over from an old
 // save, raised by a call-up) has its army, and is given none. Its army is as large as its weight says, and no
-// larger than its people can give (`menOf`), but never nothing.
+// larger than its people can give (`menOf`), but never nothing; save for a country that keeps no army at all (its
+// people give none: land 0, Game/AI/forcesTurn.js menOfPeople), which is given none and has only what was placed.
 //
 // Armies raised when a point of weight stood for fewer formations (state.js `perPoint`: a save from before they
 // were made four times as large) are made up once to what they would be now: each country that still holds ground
@@ -150,6 +151,8 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
     const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
     return Number.isFinite(most) ? Math.max(0, Math.floor((most - (underArms.get(nameKey(owner)) ?? 0)) / men)) : Infinity;
   };
+  // (A country that keeps no army, land 0, is one its people give none at all: Game/AI/forcesTurn.js menOfPeople.)
+  const keepsNone = (owner) => typeof menOf === "function" && !(Number(menOf(owner)) > 0);
   const holders = new Map();
   for (const region of atlas.regions) {
     const holder = clean(holderOf(region.index));
@@ -163,6 +166,9 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
   for (const key of [...holders.keys()].sort()) {
     if (known.has(key)) continue;
     const owner = holders.get(key);
+    // (One that keeps no army, its people giving none at all, is given none, and is not counted as given one: should
+    // the story give it an army's figures later, its peacetime army is raised then. menOf.)
+    if (keepsNone(owner)) continue;
     known.add(key);
     mustered.push(owner);
     if (armed.has(key)) continue;
@@ -220,6 +226,8 @@ const putRight = (forces, callupsIn, { owners, weight, menOf, men, trimOnly = fa
     const mine = byOwner.get(key);
     const owner = mine[0]?.owner ?? forces.guessed.find((name) => nameKey(name) === key) ?? key;
     const most = typeof menOf === "function" ? Number(menOf(owner)) : Infinity;
+    // (One that keeps no army has what it has, as its author placed it: nothing called up, nothing stood down.)
+    if (!(most > 0)) continue;
     const size = home?.atWar?.(owner) ? armySizeOf(weight(owner)) : standingSizeOf(weight(owner));
     const want = Math.max(1, Math.min(size, Number.isFinite(most) ? Math.floor(most / men) : Infinity));
     // (Its call-up of no type named: one of a troop type the story or the player asked for is theirs.)

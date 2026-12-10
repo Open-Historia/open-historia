@@ -124,10 +124,13 @@ const lineOf = (places) => (places.length <= PATH_POINTS_MOST ? places : spread(
 //   players   the countries people play
 //   date      the game's first day
 //   era       the era of the game's date
+//   menOf     (name) => all the men its people can give under arms (Game/AI/forcesTurn.js menOfPeople): a member that
+//             keeps no army (none at all: land 0) has none raised on the line, only its own formations stood there
 // Returns { forces, wars, stood: [{ front, owner, count, raised, stance }] }: `wars` the ledger with the fronts' wars
 // written into it.
-export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2 } = {}) => {
+export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, wars = [], players = [], date = "", era = 2, menOf = null } = {}) => {
   const played = new Set(list(players).map(nameKey));
+  const keepsNone = (name) => typeof menOf === "function" && !(Number(menOf(name)) > 0);
   let next = normalizeForces(forces);
   const postures = [];
   const stood = [];
@@ -163,9 +166,10 @@ export const scenarioFrontsOnForces = ({ forces, fronts = [], atlas, holderOf, w
             : formation)),
         });
         // (Too few of its own: the rest raised on the line.)
-        const [raisedForces, raised] = withFormations(next, places.slice(own.length).map((place) => ({ owner: spelled, kind: "infantry", lng: place[0], lat: place[1], strength: 100, stock: STOCK_DAYS[era] ?? STOCK_DAYS[2], works: FIELD_WORKS_MOST, mode: "defend" })));
+        const [raisedForces, raised] = withFormations(next, (keepsNone(member) ? [] : places.slice(own.length)).map((place) => ({ owner: spelled, kind: "infantry", lng: place[0], lat: place[1], strength: 100, stock: STOCK_DAYS[era] ?? STOCK_DAYS[2], works: FIELD_WORKS_MOST, mode: "defend" })));
         next = raisedForces;
         const units = [...own.map((formation) => formation.id), ...raised.map((formation) => formation.id)];
+        if (units.length === 0 && keepsNone(member)) return;
         const kind = front.war ? ORDER_OF_STANCE[stance] ?? "hold" : stance === "dig in" ? "dig" : "hold";
         const by = played.has(key) ? "player" : "story";
         const given = kind === "take"

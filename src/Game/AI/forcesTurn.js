@@ -31,7 +31,7 @@
 
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
-import { airWorth, landWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
+import { airWorth, fieldedLandWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { fliesAsAircraft } from "../../runtime/strikes.js";
 import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
@@ -135,12 +135,18 @@ const MANPOWER_SHARE = 0.12;
 // scenario counts countries' military figures and it is more). Infinity for one whose people nobody knows: it is
 // held to nothing. What its peacetime army is raised within (forces/begin.js) and its call-ups and replacements
 // are drawn from (menLeft below).
+// NONE for a country that keeps no army: where the scenario counts countries' military figures and its land figure is
+// 0 ("land 0 is no army"). It is given no peacetime army (begin.js), calls up nobody (run.js callUp, its staff's, the
+// story's and the war room's alike: ops.js reserveLeft), stands nobody up on a scenario's front (scenarioFronts.js),
+// and what its author placed is all it has, never brought back up to strength.
 //   readers    peopleOf, militaryOf (frontTurn.js frontWorldReaders)
 //   military   whether the scenario counts countries' own military figures
 export const menOfPeople = (readers = {}, { military = true } = {}) => (owner) => {
+  const figures = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null) : null;
+  if (figures && !(figures.land > 0)) return 0;
   const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
   if (!(people > 0)) return Infinity;
-  const own = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null).manpowerShare : 0;
+  const own = figures ? figures.manpowerShare : 0;
   return people * (own > 0 ? Math.max(MANPOWER_SHARE, own / 100) : MANPOWER_SHARE);
 };
 // The engine's own reports gather the changes of hands of so many days into one event.
@@ -455,7 +461,8 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     regionTypes: world.regionTypes,
     // (The seasons and weather, where the scenario has them: { seed, zones, freezing }. runtime/forces/conditions.js skyOn)
     weather,
-    qualityOf: (owner) => (military ? landWorth(militaryOf(owner)) || 1 : 1),
+    // (A country that keeps no army, land 0, has only what its author placed: they fight at the land arm's least.)
+    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: arms.unitTypes,

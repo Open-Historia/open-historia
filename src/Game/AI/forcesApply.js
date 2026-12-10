@@ -143,6 +143,8 @@ export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = 
     players: setting.players,
     date: clean(game?.gameDate || game?.startDate),
     era: setting.era,
+    // (A side's member that keeps no army is given none on the line: forcesTurn.js menOfPeople.)
+    menOf: setting.menOf,
   });
 };
 
