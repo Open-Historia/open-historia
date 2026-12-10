@@ -54,6 +54,27 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "the scenario designer and map editor stuff need to be edited and built with the new war engine in mind"
+    // (the owner, 2026-12-09): the designer's military side and the Workshop's war tools, rebuilt around the forces
+    // engine. docs/advanced-scenario-designer.md, docs/map-editor.md.
+    id: "2026-12-designer-war-engine",
+    kind: "minor",
+    date: "2026-12-09",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War tools for scenario makers",
+        items: [
+          "The Workshop has a War workspace: place forces, see your fronts on their real borders, and check what each country starts with, its harbours and airfields, how hard each region is to cross and the weather ahead, all as the game will read them.",
+          "The designer's Military page offers only what the war really uses, says what each switch does, and lets you set land troop types' share and frontage and merchant shipping.",
+          "Placed units are exactly what a country gets for that arm, and the designer now says so.",
+          "A country with land at 0 has no army, the scenario's manpower share counts, and switching off mustering, fatigue, fortified lines, attrition or troops carried by air takes them out of the war.",
+          "Front generals lead their own named armies, and aircraft placed on a carrier start aboard that ship.",
+        ],
+      },
+    ],
+  },
+  {
     // "the whole [flag] editor needs a rework, make it so you can draw your own shapes and lines and things, and
     // so you can freeform, and so you dont just press a button to add a rectangle, but rather make the rectangle
     // with a rectangle creation tool like in actual vector art editors" (the owner, 2026-12-08); and the fix of
