@@ -88,7 +88,7 @@ export const testFightOf = ({ attackers = {}, defenders = {}, unitTypes = [], re
   // The weather: the zone picked laid over the whole sandbox, from the first day of its season picked.
   const [picked] = zone ? normalizeClimateZones([{ ...zone, rings: [box] }]) : [];
   const first = firstDayOf(date, picked?.seasons.find((entry) => entry.name === clean(season)) ?? null);
-  const world = worldOf({
+  const sandbox = worldOf({
     map,
     step: STEP,
     wars: [war(FIGHT_SIDES[0], FIGHT_SIDES[1])],
@@ -110,7 +110,7 @@ export const testFightOf = ({ attackers = {}, defenders = {}, unitTypes = [], re
     for (let at = 0; at < counts[side]; at += 1) {
       const row = at % rows;
       const deep = Math.floor(at / rows);
-      const formation = world.stand(FIGHT_SIDES[side], row, column, {
+      const formation = sandbox.stand(FIGHT_SIDES[side], row, column, {
         ...troops[side],
         east: (side === 0 ? -1 : 1) * (0.15 + 0.12 * deep),
         north: 0.25 - 0.5 * ((deep % 3) / 3),
@@ -124,9 +124,9 @@ export const testFightOf = ({ attackers = {}, defenders = {}, unitTypes = [], re
   const attacking = stand(0);
   const holding = stand(1);
   const theirs = map.regions.filter((region) => map.owners.get(region.id) === FIGHT_SIDES[1]).map((region) => region.id);
-  world.order({ owner: FIGHT_SIDES[0], kind: "attack", units: attacking, regions: theirs });
-  world.order({ owner: FIGHT_SIDES[1], kind: "hold", units: holding, stand: true });
-  const run = world.begin();
+  sandbox.order({ owner: FIGHT_SIDES[0], kind: "attack", units: attacking, regions: theirs });
+  sandbox.order({ owner: FIGHT_SIDES[1], kind: "hold", units: holding, stand: true });
+  const run = sandbox.begin();
   const total = Math.max(1, Math.min(FIGHT_DAYS_MOST, Math.round(Number(days) || 1)));
   const strength = [[], []];
   const formations = [[], []];
@@ -150,8 +150,8 @@ export const testFightOf = ({ attackers = {}, defenders = {}, unitTypes = [], re
   }
   const result = run.result();
   // The defenders' ground the attackers hold: their regions, and their share of its leaves (forces/tree/painted.js).
-  const taken = theirs.filter((id) => run.holders.holder(world.atlas.indexOf.get(id)) === FIGHT_SIDES[0]).length;
-  const share = groundShareOf(run, world, theirs);
+  const taken = theirs.filter((id) => run.holders.holder(sandbox.atlas.indexOf.get(id)) === FIGHT_SIDES[0]).length;
+  const share = groundShareOf(run, sandbox, theirs);
   return {
     days: total,
     from: first,
@@ -165,9 +165,9 @@ export const testFightOf = ({ attackers = {}, defenders = {}, unitTypes = [], re
 
 // The share of some regions' ground the attackers hold at the end: each region's share of its ground theirs, as the
 // ground measures it (forces/ground.js shareOf), the regions alike (the sandbox's squares are all but the same size).
-const groundShareOf = (run, world, ids) => {
+const groundShareOf = (run, sandbox, ids) => {
   if (ids.length === 0) return 0;
   let held = 0;
-  for (const id of ids) held += Math.max(0, Math.min(1, run.ground.shareOf(world.atlas.indexOf.get(id), (owner) => owner === FIGHT_SIDES[0])));
+  for (const id of ids) held += Math.max(0, Math.min(1, run.ground.shareOf(sandbox.atlas.indexOf.get(id), (owner) => owner === FIGHT_SIDES[0])));
   return Math.round((held / ids.length) * 1000) / 1000;
 };
