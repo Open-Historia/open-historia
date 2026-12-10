@@ -81,6 +81,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "forces-arena"
+version = "0.1.0"
+dependencies = [
+ "forces-core",
+]
+
+[[package]]
 name = "forces-core"
 version = "0.1.0"
 

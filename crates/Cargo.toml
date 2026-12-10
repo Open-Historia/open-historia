@@ -3,12 +3,14 @@
 # - `forces-core` is the forces war engine's core (docs/forces-rust-core.md): WebAssembly in the
 #   web, desktop and Android (web view) builds, native code linked into the Godot app's
 #   GDExtension, and a plain library for tests, the arena and training.
+# - `forces-arena` is the forces engine's native arena (docs/forces-rust-core.md, stage 6): where
+#   the commander is measured and trained, on threads, with the core linked as a library.
 # - `flagcraft` is the flag creator's editor core (docs/flag-creator.md), shared by the web build
 #   (through `flagcraft-wasm`, compiled to WebAssembly) and the native app (linked into its
 #   GDExtension). The VectorCraft crates it builds on are vendored under third_party/.
 [workspace]
 resolver = "3"
-members = ["flagcraft", "flagcraft-wasm", "forces-core"]
+members = ["flagcraft", "flagcraft-wasm", "forces-core", "forces-arena"]
 
 [workspace.package]
 version = "0.1.0"
