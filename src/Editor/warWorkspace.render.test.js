@@ -22,6 +22,9 @@ const load = () => {
         'export { default as WarMapPanel, WAR_TABS } from "./WarMapPanel.jsx";',
         'export { default as Panel } from "./Panel.jsx";',
         'export * from "./WarPreviewPanels.jsx";',
+        'export * from "./warPreviewLayers.js";',
+        'export { default as VectorSource } from "ol/source/Vector";',
+        'export { default as Feature } from "ol/Feature";',
       ].join(";"),
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
       loader: "jsx",
@@ -39,7 +42,7 @@ const load = () => {
   new Function("require", "module", "exports", outputFiles[0].text)(require, module, module.exports);
   return module.exports;
 };
-const { WarMapPanel, WAR_TABS, Panel, FrontsList, OpeningForces, WeatherAhead } = load();
+const { WarMapPanel, WAR_TABS, Panel, FrontsList, OpeningForces, WeatherAhead, VectorSource, Feature, createWarPreviewLayers, goingFill, waterTint, WATER_TINTS } = load();
 
 const text = (markup) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const panel = (props) => renderToStaticMarkup(h(WarMapPanel, { onClose: () => {}, onTab: () => {}, setActiveTool: () => {}, onPick: () => {}, onUnpick: () => {}, onZoom: () => {}, onRemove: () => {}, ...props }));
@@ -123,4 +126,37 @@ test("the Sea and air tab places named seas besides the marks, and lists them by
   assert.ok(shown.includes("Narrow Sea"));
   assert.ok(shown.includes("2 harbours on 2 waters · 1 airfields"));
   assert.ok(shown.includes("Found by the engine"));
+});
+
+test("the overlays on the map: one at a time, the open tab's, the going styling the map's own regions", () => {
+  const regionSource = new VectorSource();
+  const region = new Feature();
+  region.setId("r11");
+  regionSource.addFeature(region);
+  const layers = createWarPreviewLayers({ getZoom: () => 6, regionSource, regionIdOf: (feature) => String(feature.getId()) });
+  const [ground, lines, points] = layers.layers;
+  assert.equal(ground.getSource(), regionSource, "the regions are styled, never copied");
+  layers.show("ground", { going: { r11: 0.5 }, barred: [] });
+  assert.deepEqual([ground.getVisible(), lines.getVisible(), points.getVisible()], [true, false, false]);
+  const fill = ground.getStyleFunction()(region, 1000);
+  assert.equal(fill.getFill().getColor(), goingFill(0.5));
+  layers.show("sea-air", { harbours: [{ lng: 1, lat: 2, water: 0 }], offings: [{ lng: 3, lat: 4, water: 1 }], airfields: [{ lng: 5, lat: 6, rgb: "rgb(1, 2, 3)" }] });
+  assert.deepEqual([ground.getVisible(), points.getVisible(), points.getSource().getFeatures().length], [false, true, 3]);
+  const collection = (count) => ({ type: "FeatureCollection", features: Array.from({ length: count }, (_, at) => ({ type: "Feature", geometry: { type: "Point", coordinates: [at, at] }, properties: { rgb: "rgb(1, 2, 3)", glyph: "I", strength: 100 } })) });
+  const drawn = { counters: collection(5), stations: collection(2), armies: collection(1), wings: collection(3), bases: collection(1) };
+  layers.show("forces", drawn);
+  assert.equal(points.getSource().getFeatures().length, drawn.counters.features.length + drawn.stations.features.length + drawn.armies.features.length + drawn.wings.features.length + drawn.bases.features.length);
+  // Each is styled as the game draws it from that distance: the counters from close in, the bases and armies from
+  // further off (the Workshop's zoom 6 is the game's 5).
+  const styled = points.getSource().getFeatures().map((feature) => [feature.get("layerKind"), points.getStyleFunction()(feature, 1000)]);
+  assert.ok(styled.filter(([kind]) => kind === "counter").every(([, style]) => style === null), "no counter from this far off");
+  assert.ok(styled.filter(([kind]) => kind === "station" || kind === "army").every(([, style]) => style), "the bases and armies instead");
+  layers.show(null, null);
+  assert.deepEqual([ground.getVisible(), lines.getVisible(), points.getVisible()], [false, false, false]);
+  // The going: the usual unfilled, slower deeper, nobody crosses dark red; each water its own tint.
+  assert.equal(goingFill(1), null);
+  assert.notEqual(goingFill(0.9), goingFill(0.3));
+  assert.match(goingFill(0), /^rgba\(150, 30, 30/);
+  assert.equal(waterTint(0), WATER_TINTS[0]);
+  assert.notEqual(waterTint(0), waterTint(1));
 });

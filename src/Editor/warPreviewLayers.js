@@ -29,6 +29,7 @@ import Feature from "ol/Feature";
 import GeoJSON from "ol/format/GeoJSON";
 import Point from "ol/geom/Point";
 import VectorLayer from "ol/layer/Vector";
+import VectorImageLayer from "ol/layer/VectorImage";
 import VectorSource from "ol/source/Vector";
 import CircleStyle from "ol/style/Circle";
 import Fill from "ol/style/Fill";
@@ -181,9 +182,14 @@ const readCollection = (collection, extra = {}) => {
 // overlay styles them); `regionIdOf(feature)` a region feature's id.
 export const createWarPreviewLayers = ({ getZoom, regionSource, regionIdOf }) => {
   let going = null;
-  const groundLayer = new VectorLayer({
+  // (Drawn to an image, as the map's own regions are where it has no GPU: thousands of regions, redrawn when the view
+  // settles rather than every frame.)
+  const groundLayer = new VectorImageLayer({
     source: regionSource,
     visible: false,
+    imageRatio: 1.25,
+    updateWhileInteracting: false,
+    updateWhileAnimating: false,
     style: (feature) => {
       if (!going) return null;
       const id = regionIdOf(feature);

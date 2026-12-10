@@ -217,3 +217,4 @@ test("the worker makes again only what an edit reaches: an owner painted keeps t
   answerPreview({ kind: "ask", id: 5, layer: "nothing" }, { state, post });
   assert.equal(posted[4].value, null);
 });
+
