@@ -38,12 +38,16 @@ export const FEATURE_DEFINITIONS = Object.freeze([
   //   navies         fleets: raised, fighting at sea, blockading and carrying troops by sea
   //   railTransport  read only by the old battlefields (fronts/transports.js): `hidden`, so neither editor shows it,
   //                  and its value is kept in saves as every setting's is
+  //   seaTransport   read only by the old battlefields too: in the forces engine troops cross water by four ways at
+  //                  once (a march's sea route, a transport, a landing, the story's), so there is no one door to shut;
+  //                  `hidden` likewise. Navies off is what stops all carrying by sea.
+  //   airTransport   the forces engine's one door for flying troops (forces/air.js liftersOf, airlift)
   Object.freeze({
     key: "fronts",
     label: "Wars",
     toggleable: false,
     legacyEnabledSetting: "battlefields",
-    description: "How the game fights its wars itself. Each part has a switch: the land war, air units, navies, and troops carried by sea and air. What is switched off is left to the story: the simulator tells of it, and the game does not fight it.",
+    description: "How the game fights its wars itself. Each part has a switch: the land war, air units, navies, and troops carried by air. What is switched off is left to the story: the simulator tells of it, and the game does not fight it.",
     settings: Object.freeze([
       Object.freeze({
         key: "battlefields",
@@ -79,6 +83,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
       Object.freeze({
         key: "seaTransport",
         type: "toggle",
+        hidden: true,
         label: "Transport by sea",
         defaultValue: true,
         description: "Troops carried by ship to a coast their side has no border with, where they land and fight. Off, or with navies off: the War Room offers no transport by sea, nothing is shipped, and the simulator is not told of it.",
@@ -88,7 +93,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
         type: "toggle",
         label: "Transport by air",
         defaultValue: true,
-        description: "Troops flown straight to any place, into enemy land too, fewer of them than by rail or sea; over enemy land their aircraft can be intercepted. Off, or with air units off: the War Room offers no airlift, nothing is flown, and the simulator is not told of it.",
+        description: "Troops flown by aircraft that carry troops, from a field within their reach, and dropped from the air: the war room's drops, the staffs' airlifts and the story's alike. Off, or with air units off: no troops are flown.",
       }),
     ]),
   }),
