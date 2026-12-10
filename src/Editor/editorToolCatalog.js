@@ -37,7 +37,7 @@ export const TOOL_GROUPS = [
     label: "Places & units",
     tools: [
       { id: "feature", icon: "feature", label: "City tool (click map to add a city, click a city to edit it)", hotkey: "C" },
-      { id: "marker", icon: "pin", label: "Map feature tool (click the map to place a base, port, landmark or other feature; click one to edit it)", hotkey: "K" },
+      { id: "marker", icon: "pin", label: "Map feature tool (click the map to place a landmark, base, port or other feature the story reads; the war does not use them; click one to edit it)", hotkey: "K" },
       { id: "unit", icon: "unit", label: "Unit tool (click the map to place a starting unit, click one to edit it)", hotkey: "U" },
       { id: "feature-box", icon: "boxSelect", label: "Rectangle select cities & features (drag to select; Shift adds)", hotkey: "F" },
     ],

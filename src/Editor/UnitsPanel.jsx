@@ -2,6 +2,9 @@
  * Open Historia Map Editor - scenario starting forces workspace.
  * Source of truth: the existing editor units list -> world.units.
  */
+// Placed units are exactly as placed: a country with any placed unit of an arm (land, sea or air) gets only what was
+// placed for that arm, and no automatic force for it (runtime/forces/begin.js, airForces.js). A unit's composition and
+// orders are read by nothing in the forces engine and are not shown; what was saved for them is kept.
 import { useMemo, useRef, useState } from "react";
 import Panel from "./Panel.jsx";
 import { pillButton } from "./editorStyles.js";
@@ -11,6 +14,7 @@ import {
   WorkspaceSelect, WorkspaceStats, workspaceCard, workspaceMuted, workspaceRow,
 } from "./EditorWorkspaceControls.jsx";
 import { confirmDialog } from "../runtime/uiDialog.js";
+import { uiString } from "../runtime/translator.js";
 
 const TYPE_LABELS = { infantry: "Infantry", armor: "Armour", air: "Air", naval: "Naval", artillery: "Artillery", garrison: "Garrison" };
 
@@ -70,10 +74,7 @@ const UnitsPanel = ({
         </WorkspaceActions>
       }
     >
-      <WorkspaceHeading
-        title="Starting military deployment"
-        detail="Place and inspect the units physically present when a new campaign begins. Country military statistics are edited separately."
-      />
+      <WorkspaceHeading title="Starting military deployment" />
       <WorkspaceStats items={[
         { label: "Starting units", value: units.length },
         { label: "Polities fielding units", value: uniqueOwners },
@@ -88,16 +89,16 @@ const UnitsPanel = ({
       </button>
       {movingId&&<section style={{...workspaceCard,display:"grid",gap:6}}><strong>Repositioning formation</strong><span style={workspaceMuted}>Click an empty point on the map. Only the position changes. Undo restores the previous location.</span>{moveError&&<span role="alert" style={{color:"#f87171"}}>{moveError}</span>}</section>}
       <div style={workspaceMuted}>
-        The native unit editor lets you choose its owner, infantry/armour/air/naval/artillery/garrison type, strength, name, composition and orders. This list shows units already placed, not estimated national armed forces.
+        Placed units are exactly as placed. A country with any placed unit of an arm (land, sea or air) gets only what was placed for that arm, and no automatic force for it.
       </div>
       {units.length === 0 ? (
         <WorkspaceEmpty
           title="No units placed yet"
-          description="This scenario has no explicitly positioned starting units. It does not mean that every polity has zero military forces. Select Place a starting unit, then click a location on the map."
+          description="With none placed, every country raises its own forces when the game begins."
         />
       ) : (
         <>
-          <WorkspaceSearch value={query} onChange={(value) => { setQuery(value); setShown(WORKSPACE_PAGE_SIZE); }} placeholder="Find unit, country, type or composition…" />
+          <WorkspaceSearch value={query} onChange={(value) => { setQuery(value); setShown(WORKSPACE_PAGE_SIZE); }} placeholder="Find unit, country or type…" />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
             <WorkspaceSelect
               label="Polity"
@@ -126,7 +127,7 @@ const UnitsPanel = ({
                   <span style={{ flex: 1, display: "grid", gap: 4 }}>
                     <strong style={{ fontSize: 12.5 }}>{u.name || "Unnamed unit"}</strong>
                     <span style={workspaceMuted}>{labelOf(u)} · {polityName(u.ownerCode) || "Unassigned"} · {u.strength ?? 100}% strength</span>
-                    <span style={workspaceMuted}>{coords(u)}{u.composition ? ` · ${u.composition.slice(0, 95)}` : ""}</span>
+                    <span style={workspaceMuted}>{coords(u)}</span>
                   </span>
                   <span aria-hidden="true">›</span>
                 </button>
@@ -138,13 +139,11 @@ const UnitsPanel = ({
       )}
       {focusedUnit && (
         <section style={{ ...workspaceCard, display: "grid", gap: 8 }} aria-label="Unit inspector">
-          <WorkspaceHeading title={focusedUnit.name || "Unnamed unit"} detail="Selected starting formation" />
+          <WorkspaceHeading title={focusedUnit.name || "Unnamed unit"} />
           <div style={workspaceMuted}>
             <div>Deployed by: {polityName(focusedUnit.ownerCode) || "Unassigned"}</div>
             <div>Type: {labelOf(focusedUnit)} · Strength: {focusedUnit.strength ?? 100}%</div>
             <div>Coordinates: {coords(focusedUnit)}</div>
-            {focusedUnit.composition && <div>Composition: {focusedUnit.composition}</div>}
-            {focusedUnit.note && <div>Orders: {focusedUnit.note}</div>}
           </div>
           <WorkspaceActions>
             <button type="button" style={pillButton(true)} disabled={Boolean(movingId)} onClick={() => onEdit?.(focusedUnit.id)}>Edit formation</button>
@@ -157,7 +156,7 @@ const UnitsPanel = ({
                 if (confirmingRef.current||movingId) return;
                 confirmingRef.current = true;
                 try {
-                  if (await confirmDialog(`Delete "${focusedUnit.name || focusedUnit.id}" from this scenario's starting units?`, { danger: true, confirmLabel: "Delete" })) {
+                  if (await confirmDialog(uiString("Delete \"{{name}}\" from this scenario's starting units?", { name: focusedUnit.name || uiString("Unnamed unit") }), { danger: true, confirmLabel: "Delete" })) {
                     onRemove?.(focusedUnit.id);
                     setFocused("");
                   }

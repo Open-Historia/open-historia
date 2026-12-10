@@ -8,12 +8,13 @@
 // Mirrors CityPopup: Escape/Enter closes, Delete removes.
 //
 // Its kind, and then which of the scenario's own unit types (runtime/unitTypes.js,
-// set in the Scenario Editor under Wars) it is, if any: those of that kind (a
+// set in the Advanced Scenario Designer's unit library) it is, if any: those of that kind (a
 // type's base) its owner may field. A naval unit is one of the sea types, an
 // air unit one of the air types. An air unit of a type that flies from a deck
 // may be put on one of its owner's ships (deck: that naval unit's id), and goes
 // aboard the carrier nearest it at the game's start; otherwise it is at the
-// airfield nearest it.
+// airfield nearest it. A unit's composition and orders are read by nothing in
+// the forces engine and are not offered; what was saved for them is kept.
 
 import { useEffect, useRef, useState } from "react";
 import { panelSurface, inputStyle, pillButton } from "./editorStyles.js";
@@ -159,7 +160,7 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
               <optgroup label={uiString(DECK_GROUP_LABEL)}>
                 {deck && !ships.some((ship) => ship.id === deck) && <option value={deck}>A ship not on this map</option>}
                 {ships.map((ship) => (
-                  <option key={ship.id} value={ship.id} data-no-translate="">{ship.name || ship.id}</option>
+                  ship.name ? <option key={ship.id} value={ship.id} data-no-translate="">{ship.name}</option> : <option key={ship.id} value={ship.id}>{uiString("Unnamed ship")}</option>
                 ))}
               </optgroup>
             )}
@@ -175,26 +176,6 @@ const UnitPopup = ({ unit, x, y, isNew, polities = [], unitTypes = [], units = [
             <option key={p.key} value={p.key}>{p.name}</option>
           ))}
         </select>
-      </label>
-
-      <label style={{ display: "grid", gap: 4, color: "rgba(255,255,255,0.7)" }}>
-        <span style={{ fontSize: 10.5, fontWeight: 700 }}>Composition</span>
-        <input
-          value={unit.composition || ""}
-          onChange={(e) => onChange({ composition: e.target.value })}
-          placeholder="e.g. 3 tank regiments, 1 mechanised brigade"
-          style={{ ...inputStyle, padding: "5px 7px" }}
-        />
-      </label>
-
-      <label style={{ display: "grid", gap: 4, color: "rgba(255,255,255,0.7)" }}>
-        <span style={{ fontSize: 10.5, fontWeight: 700 }}>What it is doing</span>
-        <input
-          value={unit.note || ""}
-          onChange={(e) => onChange({ note: e.target.value })}
-          placeholder="One sentence, e.g. Holding the northern border"
-          style={{ ...inputStyle, padding: "5px 7px" }}
-        />
       </label>
 
       {editError&&<div role="alert" style={{color:"#f87171",fontSize:11}}>{uiString(editError)}</div>}
