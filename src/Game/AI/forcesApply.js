@@ -32,7 +32,7 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { seaMarksOf, warSettingsOf } from "../../runtime/warSettings.js";
-import { berthFleets } from "../../runtime/forces/begin.js";
+import { berthFleets, placedLandOf } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { seatForces } from "../../runtime/forces/separation.js";
 import { createGround } from "../../runtime/forces/ground.js";
@@ -143,8 +143,10 @@ export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = 
     players: setting.players,
     date: clean(game?.gameDate || game?.startDate),
     era: setting.era,
-    // (A side's member that keeps no army is given none on the line: forcesTurn.js menOfPeople.)
+    // (A side's member that keeps no army is given none on the line: forcesTurn.js menOfPeople. Nor is one whose army
+    // the scenario's author placed: it stands only what he placed, forces/begin.js placedArmsOf.)
     menOf: setting.menOf,
+    asPlaced: placedLandOf(world),
   });
 };
 
@@ -532,7 +534,8 @@ export const withForcesWar = (fronts, turnForces) => {
 // A world as the forces engine leaves it after a turn: its forces written, and
 // what the old engine and the old list of units kept of the same armies and
 // fleets let go (its battlefields, and the land units and fleets carried over,
-// which are formations and fleets now: gameState.js formerUnits).
+// which are formations and fleets now: gameState.js formerUnits), and the forces
+// its scenario's author placed, which are the engine's own now (startingForces).
 export const withTurnForces = (world, turnForces) => {
   if (!turnForces?.forces) return world;
   return {
@@ -541,6 +544,7 @@ export const withTurnForces = (world, turnForces) => {
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],
     formerUnits: [],
+    startingForces: null,
     // (An old save's air units, carried over as wings of the forces once their countries have air forces: the wings
     // are the war's now. runtime/forces/airForces.js)
     ...(list(turnForces.forces.wings).length > 0 && list(world.units).some((unit) => unit?.type === "air") ? { units: list(world.units).filter((unit) => unit?.type !== "air") } : {}),

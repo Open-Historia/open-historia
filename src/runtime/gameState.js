@@ -83,6 +83,7 @@ import { normalizeEventAgency } from "./eventAgency.js";
 import { storylineKindOf } from "./storylineKinds.js";
 import { isDissolvedPolity, buildOwnerAliasMap, createOwnerResolver, isRealCountryName, toCountryName } from "./ownerNames.js";
 import { foundPolityIfUnknown } from "./polityFounding.js";
+import { normalizeStartingForces } from "./startingForces.js";
 import { normalizeTerritoryBasis, screenTerritoryBasis } from "./territoryBasis.js";
 import { normalizeApplicationReceipt } from "./applicationReceipt.js";
 import { hasMalformedRelationSummary } from "./relationSummary.js";
@@ -4583,6 +4584,8 @@ export const normalizeWorldState = (world) => {
   // (Only air wings and story ships stay the world's units: the land units and fleets of an older save are kept
   // apart for the forces engine to carry over, once. worldUnitsOf)
   const [units, formerUnits] = worldUnitsOf(withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes), nextWorld.formerUnits);
+  // The forces the scenario's author placed (startingForces.js), until the forces engine first finds them.
+  const startingForces = normalizeStartingForces(nextWorld.startingForces, { types: unitTypes });
 
   // The ledgers resolve their polity names against the overrides computed above,
   // not the raw input, so a renamed polity folds onto one identity.
@@ -4856,6 +4859,9 @@ export const normalizeWorldState = (world) => {
     // The land units and fleets of an older list, waiting for the forces engine to carry them over (worldUnitsOf).
     // Only a world that has some keeps the key.
     ...(formerUnits.length > 0 ? { formerUnits } : {}),
+    // The forces the scenario's author placed, which the forces engine makes its own once (runtime/forces/begin.js) and
+    // the game then lets go (Game/AI/forcesApply.js withTurnForces: null). Only a world that has some keeps any.
+    ...(startingForces ? { startingForces } : Object.hasOwn(nextWorld, "startingForces") ? { startingForces: null } : {}),
     // Pruned against the units computed just above, on every read AND write, so
     // an order clears itself the moment its unit actually arrives — see
     // pruneSatisfiedUnitOrders.
@@ -6620,6 +6626,10 @@ export const dissolveGroup = (world, name, { heir = "", date = "", eventId = "" 
       : withoutPolityInForces(world.forces, key, {
         holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
       });
+  }
+  if (world.startingForces && typeof world.startingForces === "object") {
+    const rows = (field) => normalizeArray(world.startingForces[field]).flatMap((row) => (isIt(row?.owner) ? (successor ? [{ ...row, owner: successor }] : []) : [row]));
+    world.startingForces = { ...world.startingForces, formations: rows("formations"), armies: rows("armies"), fleets: rows("fleets"), wings: rows("wings") };
   }
   if (Array.isArray(world.formerUnits)) {
     world.formerUnits = successor

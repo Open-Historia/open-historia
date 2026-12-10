@@ -13,7 +13,7 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 // What a scenario keeps outside the Workshop that the engine reads at a game's start: each country's sheet (its people,
 // money and capital: how large an army it keeps in peace), its wars and starting fronts, the forces a scenario carried
 // from a game, an old list of units already carried over, sovereignty that differs from control, and what its towns are
-// called and how many live in them.
+// called and how many live in them. (Its starting forces are the Workshop's own: the document's startingForces.)
 export const WAR_PREVIEW_WORLD_KEYS = Object.freeze([
   "countryStats",
   "wars",

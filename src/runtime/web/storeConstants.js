@@ -114,6 +114,9 @@ export const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   // The fronts the scenario begins with (src/runtime/fronts/scenarioFronts.js):
   // built into battlefields the first time the game is opened, then dropped.
   "scenarioFronts",
+  // The forces its author placed (src/runtime/startingForces.js): made the
+  // forces engine's own the first time the game finds its forces, then dropped.
+  "startingForces",
   // How the scenario's wars are fought (src/runtime/warSettings.js).
   "warSettings",
   // Its own unit types (src/runtime/unitTypes.js).
