@@ -1,13 +1,16 @@
 /*! Scenario-wide warfare rules; all edits belong to the shared scenario form. */
+// The Military page's Rules tab: the era, the scenario's manpower share and the importance of technology, the default
+// mobilisation curve, the war engine's switches, the scripted outcomes and the merchant shipping (runtime/warSettings.js,
+// world.warSettings). What the forces engine does not read is not offered, but kept in the form as it was saved
+// (scenarioWarSettings.js keeps every field): the warfare model (fronts or swarms), the men a counter stands for, and
+// the "air in battles" and "marching" switches.
 import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {eraOf} from "../../runtime/unitMotion.js";
-import {MEN_PER_FORMATION_BY_ERA} from "../../runtime/fronts/constants.js";
 import {DEFAULT_MUSTER} from "../../runtime/mustering.js";
-import {ERA_LABELS,FRONTS_FROM_YEAR,WAR_MECHANICS,TECHNOLOGY_WEIGHT_MODERN,TECHNOLOGY_WEIGHT_MOST,MEN_PER_COUNTER_MOST,warSettingsOf,warfareOf} from "../../runtime/warSettings.js";
+import {ERA_LABELS,TECHNOLOGY_WEIGHT_MODERN,TECHNOLOGY_WEIGHT_MOST,warSettingsOf} from "../../runtime/warSettings.js";
 import {WAR_OUTCOMES_MOST} from "../../runtime/warOutcomes.js";
-import {withWarSettings,withWarMechanic,withWarNumber,withoutWarOutcome} from "./scenarioWarSettings.js";
-import {MECHANIC_LABELS,MECHANIC_HINTS} from "./ScenarioWarSettings.jsx";
+import {withWarSettings,withWarMechanic,withWarNumber,withoutWarOutcome,withShipping,withoutShipping,scenarioShippingOf,SHIPPING_FIELDS} from "./scenarioWarSettings.js";
 import {militaryProfileDraft,readMilitaryProfileDraft} from "./designerMilitaryDraft.js";
 import {appendDesignerWarOutcome} from "./designerMilitaryConfiguration.js";
 import {DesignerMusterCurve} from "./DesignerMusterCurve.jsx";
@@ -15,35 +18,49 @@ import {useDesignerScenarioFlags} from "./DesignerPoliticsPrimitives.jsx";
 import {CountryPicker,NumericControl,ConfigurationSave} from "./DesignerMilitaryControls.jsx";
 import "./designerMilitaryConfiguration.css";
 
+// The war engine's switches this tab offers (runtime/warSettings.js WAR_MECHANICS), each on unless the scenario turned
+// it off. "air" (air in battles) and "marching" (troops marching from home) belonged to the old battlefields and are not
+// offered; what a scenario saved for them is kept.
+export const MECHANIC_LABELS = Object.freeze({
+  fatigue: "Troop fatigue",
+  weather: "Seasons and weather",
+  terrain: "Terrain",
+  walls: "Fortified lines",
+  muster: "Mustering",
+  military: "Countries' military figures",
+  supply: "Supplies",
+  attrition: "Attrition",
+});
+// What each does, and what it is off: a switch's tooltip.
+export const MECHANIC_HINTS = Object.freeze({
+  fatigue: "Troops tire as they march and fight, and recover at rest. Off: troops never tire.",
+  weather: "The season and the day's weather slow, blunt and wear troops, on land and at sea.",
+  terrain: "The terrain areas drawn on the map slow the armies that cross them. A region type's own pace counts either way.",
+  walls: "Fortified lines drawn on the map must be broken through. Off: drawn lines don't count.",
+  muster: "A war's call-ups come in over weeks, along the mobilisation curve. Off: call-ups arrive at once.",
+  military: "Each country's own quality, technology, arms, unit mix and manpower, from its Countries entry. Off: every country fights with the ordinary figures.",
+  supply: "Building fortified lines uses up a country's war resources, which its funding refills; an army low on them fights worse.",
+  attrition: "Harsh weather and hard winters cost the armies out in them men, the more so tired, short of supply or cut off, and weigh on a country's will to fight. Off: the weather costs no men.",
+});
 const groups=[
- ["Battlefield",["terrain","walls","air"]],
- ["Army and logistics",["fatigue","muster","military","marching","supply"]],
- ["Environment",["weather","attrition"]],
+ ["Ground",["terrain","walls"]],
+ ["Armies",["fatigue","muster","military","supply"]],
+ ["Weather",["weather","attrition"]],
 ];
+const SHOWN_MECHANICS=groups.flatMap(([,keys])=>keys);
 const compactHints={
-  terrain:"Difficult ground slows advances.",
-  walls:"Fortified lines must be breached.",
-  air:"Air wings participate in battles below them.",
+  terrain:"Drawn terrain slows armies.",
+  walls:"Drawn fortified lines must be breached.",
   fatigue:"Marching and fighting tire troops; rest restores them.",
-  muster:"New levies arrive over time along the mobilisation curve.",
-  military:"Use each country's own military figures and unit mix.",
-  marching:"New troops march from within their own country.",
+  muster:"Call-ups arrive along the mobilisation curve.",
+  military:"Use each country's own military figures.",
   supply:"Low war resources reduce combat effectiveness.",
   weather:"Weather and seasons affect movement, combat and fatigue.",
-  attrition:"Harsh weather causes losses, especially when tired or cut off.",
+  attrition:"Harsh weather costs men, the more so tired or cut off.",
 };
-const warfareModes=[
- ["","Automatic","Use the scenario date"],
- ["front","Fronts","Continuous lines of contact"],
- ["swarm","Swarms","Independent army groups"],
-];
-function WarfareGlyph({kind}){
- return <svg viewBox="0 0 42 36" width="38" height="32" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
- {kind==="front"?<><path d="M22 1l-5 9 8 9-5 9 5 7" strokeWidth="2"/>{[3,14,25].map(y=><g key={y}><rect x="3" y={y} width="10" height="6" rx="1"/><rect x="29" y={y+2} width="10" height="6" rx="1"/></g>)}</>:kind==="swarm"?<>{[[3,3],[16,8],[6,15],[26,18],[17,28]].map(([x,y])=><rect key={x+":"+y} x={x} y={y} width="10" height="6" rx="1"/>)}</>:<><circle cx="21" cy="18" r="13"/><path d="M21 7v11l8 5"/></>}
- </svg>;
-}
-function RuleCard({title,description,children}){
- return <section className="oh-military-card"><header><h2>{title}</h2></header>{description&&<p>{description}</p>}{children}</section>;
+const shippingLabels={km:["Sailing speed","km a day"],lift:["Formations carried at once",""],feeds:["Formations fed per port",""]};
+function RuleCard({title,children}){
+ return <section className="oh-military-card"><header><h2>{title}</h2></header>{children}</section>;
 }
 function Toggle({label,description,on,disabled,onChange,children,hint}){
  return <div className="oh-war-toggle" title={hint?uiString(hint):undefined}><div><strong>{label}</strong><small>{description}</small>{children}</div><button type="button" className="oh-war-switch" role="switch" aria-label={uiString(label)} aria-checked={on} disabled={disabled} onClick={()=>onChange(!on)}><i/></button></div>;
@@ -58,11 +75,19 @@ function Outcomes({value,settings,onChange,countries,flags,busy}){
  <small data-no-translate>{rules.length} / {WAR_OUTCOMES_MOST}</small>
  </details>;
 }
-export default function DesignerWarfareRules({value,gameDate,onChange,countries=[],details,busy,dirty,saveDisabled,onSave}){
+// Merchant shipping (runtime/unitTypeSets.js `shipping`): what carries troops where no transport of a fleet's does, and
+// feeds the formations supplied through a port. The scenario's own, or, where it says none, what it is fought with.
+function Shipping({value,unitTypes,gameDate,onChange,busy}){
+ const {own,shipping}=scenarioShippingOf(value,unitTypes,gameDate);
+ return <RuleCard title="Merchant shipping">
+  <div className="oh-war-metrics">{SHIPPING_FIELDS.map(([key,most])=><div className="oh-war-metric" key={key}><NumericControl label={shippingLabels[key][0]} value={shipping[key]} min={1} max={most} step={1} unit={shippingLabels[key][1]} slider={false} disabled={busy} onChange={n=>onChange(withShipping(value,key,n,shipping))}/></div>)}</div>
+  <div className="oh-war-metric-footer"><small>{own?"Authored":"Default / inherited"}</small><button type="button" disabled={busy||!own} aria-label={uiString("Reset")+" "+uiString("Merchant shipping")} onClick={()=>onChange(withoutShipping(value))}>Reset</button></div>
+ </RuleCard>;
+}
+export default function DesignerWarfareRules({value,gameDate,unitTypes=[],onChange,countries=[],details,busy,dirty,saveDisabled,onSave}){
  const flags=useDesignerScenarioFlags(details,true);
  const settings=warSettingsOf({warSettings:value}),dateEra=eraOf(gameDate,null),era=settings.era??dateEra;
- const autoWarfare=warfareOf({warSettings:{...settings,warfare:null}},gameDate),warfare=warfareOf({warSettings:value},gameDate);
- const enabled=Object.values(settings.mechanics).filter(Boolean).length;
+ const enabled=SHOWN_MECHANICS.filter(key=>settings.mechanics[key]).length;
  const activeMuster=settings.mechanics.muster&&settings.mechanics.military;
  const muster=settings.muster??DEFAULT_MUSTER;
  const draft=militaryProfileDraft({muster:settings.muster});
@@ -75,32 +100,30 @@ export default function DesignerWarfareRules({value,gameDate,onChange,countries=
  const metric=(key,label,description,fallback,min,max,step,unit,slider=true)=><div className="oh-war-metric"><NumericControl label={label} description={description} value={settings[key]??fallback} min={min} max={max} step={step} unit={unit} slider={slider} disabled={busy} onChange={n=>{const result=withWarNumber(value,key,String(n));if(result.ok)onChange(result.settings);}}/><div className="oh-war-metric-footer"><small>{settings[key]===null?"Default / inherited":"Authored"}</small><button type="button" disabled={busy||settings[key]===null} aria-label={uiString("Reset")+" "+uiString(label)} onClick={()=>patch({[key]:null})}>Reset</button></div></div>;
  return <div className="oh-military-config oh-warfare-rules">
  <div className="oh-war-scroll"><div className="oh-war-page">
-  <header className="oh-war-heading"><div><small>Simulation configuration</small><h1>Warfare rules</h1><p>Define how wars are fought and how military forces behave across this scenario.</p></div><span className="oh-war-scope">Scenario-wide settings</span></header>
+  <header className="oh-war-heading"><div><h1>Warfare rules</h1></div><span className="oh-war-scope">Scenario-wide settings</span></header>
   <div className="oh-war-summary">
    <div><small>Era</small><strong>{ERA_LABELS[era]}</strong><span>{settings.era===null?"Automatic":"Explicit override"}</span></div>
-   <div><small>Warfare</small><strong>{warfare==="front"?"Fronts":"Swarms"}</strong><span>{settings.warfare?"Explicit override":"Automatic"}</span></div>
-   <div><small>Simulation mechanics</small><strong data-no-translate>{enabled} / {WAR_MECHANICS.length}</strong><span>Enabled</span></div>
+   <div><small>Simulation mechanics</small><strong data-no-translate>{enabled} / {SHOWN_MECHANICS.length}</strong><span>Enabled</span></div>
    <div><small>Default mobilisation</small><strong data-no-translate>{muster[1][1]} d</strong><span>{uiString("Second point")}: <span data-no-translate>{Math.round(muster[1][0]*1000)/10}%</span></span></div>
+   <div><small>Scripted outcomes</small><strong data-no-translate>{(settings.outcomes??[]).length}</strong><span>{uiString("of {{count}}",{count:WAR_OUTCOMES_MOST})}</span></div>
   </div>
   <div className="oh-war-dashboard">
    <div className="oh-war-column">
-    <RuleCard title="Warfare model">
+    <RuleCard title="Era">
      <div className="oh-war-era-label"><strong className="oh-war-label">Era</strong><small className="oh-war-muted">{uiString("Read off the game date:")} {uiString(ERA_LABELS[dateEra])}</small></div><div className="oh-war-era" role="group" aria-label="Era">{[["","Automatic"],...ERA_LABELS.map((label,i)=>[String(i),label])].map(([key,label])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.era===null?"":String(settings.era))===key} onClick={()=>patch({era:key===""?null:Number(key)})}>{label}</button>)}</div>
-     <div className="oh-war-forms" role="group" aria-label="Warfare">{warfareModes.map(([key,label,description])=><button type="button" key={key} disabled={busy} aria-pressed={(settings.warfare??"")===key} onClick={()=>patch({warfare:key||null})}><WarfareGlyph kind={key}/><div><strong>{label}</strong><small>{description}{key===""?" · "+uiString(autoWarfare==="front"?"Fronts":"Swarms"):""}</small></div></button>)}</div>
-     <small className="oh-war-muted">{uiString("Automatic warfare uses swarms before {{year}} and fronts thereafter. Players can still deploy either way in the war room.",{year:FRONTS_FROM_YEAR})}</small>
     </RuleCard>
-    <RuleCard title="Force scale and military power">
-     <div className="oh-war-metrics">{metric("menPerCounter","Men per counter","Personnel represented by a counter.",MEN_PER_FORMATION_BY_ERA[era],1,MEN_PER_COUNTER_MOST,1,"",false)}{metric("manpowerShare","Manpower (%)","Share of population available to fight.",12,1,100,.1,"%")}{metric("technologyWeight","Importance of technology","Weight of training, arms and funding relative to manpower.",TECHNOLOGY_WEIGHT_MODERN,0,TECHNOLOGY_WEIGHT_MOST,.1,"")}</div>
-     <p>At a technology weight of 0, only manpower counts. At 1, manpower and equipment count alike. Individual military profiles may override formation size and manpower.</p>
+    <RuleCard title="Manpower and military power">
+     <div className="oh-war-metrics">{metric("manpowerShare","Manpower (%)","Share of a country's people who can serve, for every country without its own.",12,1,100,.1,"%")}{metric("technologyWeight","Importance of technology","How far arms, training and funding outweigh numbers in a country's military power.",TECHNOLOGY_WEIGHT_MODERN,0,TECHNOLOGY_WEIGHT_MOST,.1,"")}</div>
     </RuleCard>
-    <RuleCard title="Default mobilisation curve" description="Applies to countries without an individual mobilisation override.">
-     {!settings.mechanics.muster&&<p className="oh-war-warning">Mustering is disabled. This curve is retained for when mustering is enabled.</p>}
+    <RuleCard title="Default mobilisation curve">
+     {!settings.mechanics.muster&&<p className="oh-war-warning">Mustering is off: call-ups arrive at once. This curve is kept for when it is on.</p>}
      <DesignerMusterCurve draft={draft} defaults={{muster:DEFAULT_MUSTER,scenarioMuster:false}} change={curveChange} editing={!busy} validOnly ownLabel="The scenario's curve" overrideLabel="Override game default"/>
      <Toggle label="Readiness affects mobilization" description="New call-ups may take up to 25% less or more time. Existing call-ups retain their pace." on={settings.readinessMuster===true} disabled={busy} onChange={on=>patch({readinessMuster:on})}>{!activeMuster&&<small className="oh-war-warning">Requires Mustering and Countries' military figures.</small>}</Toggle>
     </RuleCard>
+    <Shipping {...{value,unitTypes,gameDate,onChange,busy}}/>
    </div>
    <div className="oh-war-column">
-    <RuleCard title="Simulation mechanics" description="All ten native systems are on by default. Choose which apply to this scenario.">
+    <RuleCard title="Simulation mechanics">
      {groups.map(([label,keys])=><div key={label} className="oh-war-mechanic-group"><h3>{label}</h3>{keys.map(key=><Toggle key={key} label={MECHANIC_LABELS[key]} description={uiString(compactHints[key])} hint={MECHANIC_HINTS[key]} on={settings.mechanics[key]} disabled={busy} onChange={on=>onChange(withWarMechanic(value,key,on))}/>)}</div>)}
     </RuleCard>
     <Outcomes {...{value,settings,onChange,countries,flags,busy}}/>

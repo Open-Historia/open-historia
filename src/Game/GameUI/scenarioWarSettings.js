@@ -1,12 +1,13 @@
 /*! Open Historia — the Scenario Editor's war settings, as its form holds them © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// Wars and Fronts Pt.2. How a scenario's wars are fought (runtime/warSettings.js:
-// world.warSettings) is set at the top of the Scenario Editor's Fronts tab
-// (ScenarioWarSettings.jsx) and saved with the rest of the editor's form
-// (libraryBar.jsx buildScenarioEditorState, handleSave): its era, the men a
-// counter stands for, the share of people who can fight, the importance of
-// technology in a country's military power (militaryPower.js), its default mustering
-// curve, which of the engine's newer mechanics are on, and whether its wars'
-// troops come along fronts or as swarms (runtime/fronts/swarms.js).
+// How a scenario's wars are fought (runtime/warSettings.js: world.warSettings)
+// is set in the Advanced Scenario Designer's Military page, Rules tab
+// (DesignerWarfareRules.jsx), and saved with the rest of the editor's form
+// (libraryBar.jsx buildScenarioEditorState, handleSave): its era, the share of
+// people who can fight, the importance of technology in a country's military
+// power (militaryPower.js), its default mustering curve, which of the engine's
+// mechanics are on, and its merchant shipping. Fields the forces engine does not
+// read (the men a counter stands for, fronts or swarms, the "air" and "marching"
+// mechanics) are no longer offered, and are kept here as they were saved.
 //
 // The form holds them COMPACT: as normalizeWarSettings keeps them, but with a
 // mechanic that is on left out (one the scenario says nothing of is on), and
@@ -19,6 +20,8 @@
 
 import { MEN_PER_COUNTER_MOST, TECHNOLOGY_WEIGHT_MOST, normalizeWarSettings } from "../../runtime/warSettings.js";
 import { formatPopulationFigure, readPopulationFigure } from "../../runtime/populationFigure.js";
+import { armsOf, normalizeShipping } from "../../runtime/unitTypeSets.js";
+import { eraOf } from "../../runtime/unitMotion.js";
 
 const EMPTY = Object.freeze({ mechanics: {}, era: null, menPerCounter: null, manpowerShare: null, technologyWeight: null, muster: null, warfare: null });
 const within = (value, least, most) => Math.min(most, Math.max(least, value));
@@ -77,3 +80,27 @@ export const withWarNumber = (value, key, text) => {
     : key === "technologyWeight" ? within(number, 0, TECHNOLOGY_WEIGHT_MOST) : within(number, 1, 100);
   return { settings: withWarSettings(value, { [key]: held }), ok: true };
 };
+
+// Merchant shipping (runtime/unitTypeSets.js normalizeShipping): its fields, each with the most it may be.
+export const SHIPPING_FIELDS = Object.freeze([["km", 5000], ["lift", 500], ["feeds", 2000]]);
+
+// The merchant shipping a scenario's wars are fought with, as the engine reads it (armsOf): its own (`own` true), or,
+// where it says none, the shipping of the set it fights with: the carried-over set for its era where it has no sea or
+// air types and has never said where they came from, else the plain one.
+//   unitTypes  the form's unit types;  gameDate  the form's start date
+export const scenarioShippingOf = (value, unitTypes, gameDate = "") => {
+  const kept = normalizeWarSettings(value);
+  const date = String(gameDate ?? "");
+  const { shipping } = armsOf({ unitTypes, warSettings: value ?? {} }, { era: eraOf(date, kept?.era ?? null), date });
+  return { own: Boolean(kept?.shipping), shipping };
+};
+
+// The settings with one field of the merchant shipping set to `figure`, the others as `shown` (what the author sees,
+// the scenario's own or the default): the whole of it becomes the scenario's own. A figure that is no shipping's (0 or
+// below, or no figure) leaves the settings as they were.
+export const withShipping = (value, field, figure, shown) => {
+  const next = normalizeShipping({ ...(shown ?? {}), [field]: figure });
+  return next ? withWarSettings(value, { shipping: next }) : compactWarSettings(value);
+};
+// The settings with no shipping of their own: the default again.
+export const withoutShipping = (value) => withWarSettings(value, { shipping: null });
