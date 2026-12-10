@@ -15,6 +15,7 @@ import { captureTreasuryOpeningReview,captureTreasuryBudgetReview } from "../../
 import { projectFinancePrompt } from "../../runtime/projectFinanceWorld.js";
 import { treasuryFiscalContext } from "../../runtime/nationalTreasuryFiscalView.js";
 import { PUBLICATION_SOURCE, publicStatementContext, nextPublicStatementCursor } from "../../runtime/publicCommunications.js";
+import { attachCompiledPregameStorylines, attachStorylineIdsByIndexes, normalizeGeneratedEvent, scenarioPrehistoryApplied } from "./scenarioPrehistoryApply.js";
 import { callAI, geminiDeclaresTaskFunction, providerSupportsBatch, restoreAIBatch, retrieveAIBatch, sendDiplomaticMessageOnceOff, submitAIBatch } from "./main.jsx";
 import { forgetBatch, readStoredBatches, rememberBatch } from "./batchRegistry.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
@@ -8777,24 +8778,6 @@ const fallbackJumpSimulation = async ({ bundle, days, mode, targetDate }) => {
   };
 };
 
-const normalizeGeneratedEvent = (entry, index = 0) => {
-  const normalized = normalizeEvents([entry])[0];
-  if (!normalized) {
-    return null;
-  }
-
-  // Whether an event invites a reaction, and what came of it, is the Event
-  // Editor's to write. The schema has no such field, but not every provider
-  // holds a model to its schema.
-  const { npcReaction, interactiveTranscript: _interactiveTranscript, ...generated } = normalized;
-  delete generated.publicStatement;
-  if(generated.source===PUBLICATION_SOURCE)generated.source="ai";
-  return {
-    ...generated,
-    id: normalized.id || `generated-event-${index}`,
-  };
-};
-
 // At most twelve restore points, and no more than fit the server's limit for the archive
 // (runtime/restorePointBudget.js restorePointsWithin).
 
@@ -12716,29 +12699,6 @@ const maybeRepairWorldBreadthAfterCuration = async ({
     quietSlotCount: quietSlots.length,
     consequenceSignal,
   };
-};
-
-// Storyline ids ride on the events they establish (event.storylineIds); that
-// is how applyWorldStorylineUpdates links a record to canonical history.
-const attachStorylineIdsByIndexes = (events, decodedStorylineUpdates) => {
-  const resultEvents = normalizeArray(events).map((event) => ({
-    ...(event && typeof event === "object" ? event : {}),
-    storylineIds: normalizeArray(event?.storylineIds),
-  }));
-
-  for (const update of normalizeArray(decodedStorylineUpdates)) {
-    const storylineId = normalizeString(update?.id);
-    if (!storylineId) continue;
-    for (const eventIndex of normalizeArray(update?.eventIndexes)) {
-      if (!Number.isInteger(eventIndex) || eventIndex < 0 || eventIndex >= resultEvents.length) continue;
-      resultEvents[eventIndex].storylineIds = [...new Set([
-        ...normalizeArray(resultEvents[eventIndex].storylineIds).map(normalizeString).filter(Boolean),
-        storylineId,
-      ])].slice(0, 6);
-    }
-  }
-
-  return resultEvents;
 };
 
 const attachDecodedStorylineIds = (events, decodedStorylineUpdates, passLabel = "pass") =>
@@ -23065,99 +23025,14 @@ export const processPendingEventOutreach = async ({ debug = false } = {}) => {
 // Round Zero replays lifecycle records here and nowhere else: a model's own
 // answer is published through the compiler alone.
 
-// The semantic facts of a scenario's record, compiled against `world`. A
-// model's answer that does not compile is refused and asked for again. A record
-// cannot be asked again, and what held when it was generated may not hold in
-// the game that opens it: a polity renamed since, a start date moved back past
-// a fact's own. So a fact the compiler refuses is left out (`leftOut`), and the
-// rest are compiled without it. `compilation` is null when none could be;
-// `refused` says why when the refusal was no single fact's.
-const compileScenarioPrehistoryFacts = ({ facts, world, eventIdsByRef, startDate }) => {
-  let remaining = normalizeArray(facts).filter((fact) => fact && typeof fact === "object" && !Array.isArray(fact));
-  const leftOut = [];
-  while (remaining.length > 0) {
-    // What a fact points at may be gone: an event the designer removed or the
-    // start date overtook, a war fact left out on an earlier pass. The fact
-    // stands without it.
-    const warRefs = new Set(remaining
-      .filter((fact) => normalizeString(fact.kind).toLowerCase() === "war")
-      .map((fact) => normalizeString(fact.ref)));
-    const candidateFacts = remaining.map((fact) => {
-      const tidy = { ...fact };
-      if (Array.isArray(tidy.sourceEventRefs)) {
-        tidy.sourceEventRefs = tidy.sourceEventRefs.filter((ref) => eventIdsByRef.has(normalizeString(ref)));
-      }
-      if (tidy.distinctFromWarRef !== undefined && !warRefs.has(normalizeString(tidy.distinctFromWarRef))) {
-        delete tidy.distinctFromWarRef;
-      }
-      return tidy;
-    });
-    let compilation;
-    try {
-      compilation = compilePregameBootstrapCandidate({
-        candidate: buildPregameSemanticCandidate({ canonicalUpdates: candidateFacts }),
-        world,
-        eventIdsByRef,
-        startDate,
-        round: 1,
-      });
-    } catch (error) {
-      compilation = { ok: false, error: normalizeString(error?.message || error) };
-    }
-    if (compilation.ok) return { compilation, leftOut, refused: "" };
-
-    // The compiler names the fact it refused by its place in the list
-    // ("$.facts[3] ..."), or by its ref in the receipt.
-    const reason = normalizeString(compilation.error) || "The facts could not be compiled.";
-    const place = /^\$\.facts\[(\d+)\]/.exec(reason);
-    const refusedRef = normalizeString(
-      normalizeArray(compilation.receipt?.facts).find((entry) => entry?.outcome === "rejected")?.ref,
-    );
-    const index = place
-      ? Number(place[1])
-      : refusedRef ? remaining.findIndex((fact) => normalizeString(fact.ref) === refusedRef) : -1;
-    // Not one fact's doing (the subordinations taken together, a war's own
-    // storyline): none of them can be kept.
-    if (!(index >= 0 && index < remaining.length)) return { compilation: null, leftOut, refused: reason };
-    leftOut.push({ ref: normalizeString(remaining[index].ref), reason });
-    remaining = remaining.filter((_, at) => at !== index);
-  }
-  return { compilation: null, leftOut, refused: "" };
-};
-
 const applyScenarioPrehistory = async (payload, { startDate, campaignId }) => {
-  // A fact cites an event by the ref its generation gave it. The game's event
-  // never carries the ref: its id is what the ledgers keep.
-  const eventIdsByRef = new Map();
-  const generatedEvents = [];
-  normalizeArray(payload?.events).forEach((entry, index) => {
-    const { ref, ...stored } = entry && typeof entry === "object" ? entry : {};
-    const event = normalizeGeneratedEvent({ ...stored, impacts: undefined, source: "pregame" }, index);
-    if (!event) return;
-    generatedEvents.push(event);
-    const eventRef = normalizeString(ref);
-    if (eventRef && !eventIdsByRef.has(eventRef)) eventIdsByRef.set(eventRef, event.id);
-  });
-
-  // Round-zero ledgers: bind the Day-1 wars, relations and agreements to the
-  // backstory events and merge them into the world the game starts on, and
-  // stamp the ledger version on it.
-  // Storyline ids are attached to the backstory events first, so every Day-1
-  // process starts with real sourceEventIds and a last visible date.
-  const storylineUpdates = decodeWorldStorylineUpdates(payload?.storylineUpdates);
-  const bootstrapEvents = attachStorylineIdsByIndexes(generatedEvents, storylineUpdates);
-  const warUpdates = bindWarUpdatesToEvents(decodeWarUpdates(payload?.warUpdates), bootstrapEvents);
-  const relationUpdates = bindRelationUpdatesToEvents(decodeRelationUpdates(payload?.relationUpdates), bootstrapEvents);
-  const puppetUpdates = bindPuppetUpdatesToEvents(decodePuppetUpdates(payload?.puppetUpdates), bootstrapEvents);
-  const agreementUpdates = bindAgreementUpdatesToEvents(decodeAgreementUpdates(payload?.agreementUpdates), bootstrapEvents);
-  const summary = normalizeString(payload?.summary);
-
   // The player may have switched games since the record was read (the runtime
   // endpoints follow the ACTIVE game), and the world may have moved on (a unit
   // deployed, a stat sheet written). So the checks and the merge run on the
   // state as it stands when the write's turn comes, the server refuses the
   // commit if another game is active, and the events and the world land
-  // together or not at all.
+  // together or not at all. The merge itself is scenarioPrehistoryApply.js's,
+  // the one the designer's rehearsal of the scenario's war makes too.
   let committedEvents = null;
   const committed = await mutateCanonicalTurnState((latest) => {
     if (normalizeEvents(latest.events).length > 0) return null;
@@ -23165,90 +23040,21 @@ const applyScenarioPrehistory = async (payload, { startDate, campaignId }) => {
     if ((currentWorld.simulationHistory ?? []).length > 0) return null;
     if (normalizeString(latest.game.startDate || latest.game.gameDate) !== startDate) return null;
 
-    const warMerge = applyWarUpdates({
-      world: currentWorld,
-      updates: warUpdates,
-      events: bootstrapEvents,
-      stopDate: startDate,
-      round: 1,
-    });
-    const diplomaticMerge = applyDiplomaticUpdates({
-      world: warMerge.world,
-      relationUpdates,
-      agreementUpdates,
-      puppetUpdates,
-      events: bootstrapEvents,
-      stopDate: startDate,
-      round: 1,
-      allowUnboundBaseline: true,
-    });
-    const storylineMerge = applyWorldStorylineUpdates({
-      world: diplomaticMerge.world,
-      updates: storylineUpdates,
-      events: bootstrapEvents,
-      stopDate: startDate,
-      round: 1,
-    });
-
-    // The semantic facts, compiled on top of what the lifecycle records left.
-    // A record made by one generation holds one kind or the other.
-    const semantic = compileScenarioPrehistoryFacts({
-      facts: payload?.canonicalUpdates,
-      world: storylineMerge.world,
-      eventIdsByRef,
-      startDate,
-    });
-    for (const fact of semantic.leftOut) {
+    const applied = scenarioPrehistoryApplied(payload, { world: currentWorld, startDate });
+    for (const fact of applied.leftOut) {
       console.warn(`[ai] scenario pre-history: the Day-one fact ${fact.ref || "(no ref)"} was left out. ${fact.reason}`);
     }
-    if (semantic.refused) {
-      console.warn(`[ai] scenario pre-history: its Day-one facts were left out. ${semantic.refused}`);
+    if (applied.refused) {
+      console.warn(`[ai] scenario pre-history: its Day-one facts were left out. ${applied.refused}`);
     }
-    const compilation = semantic.compilation;
-    const hasSemanticBootstrap=Boolean(compilation||payload?.materializedDiplomacy==="semantic");
-    const compiledStorylineIds = compilation
-      ? [
-        ...normalizeArray(compilation.receipt?.facts).filter((entry) => normalizeString(entry?.kind) === "storyline"),
-        ...normalizeArray(compilation.receipt?.derived).filter((entry) => normalizeString(entry?.kind) === "war-storyline"),
-      ].map((entry) => normalizeString(entry?.canonicalId)).filter(Boolean)
-      : [];
-    const timelineEvents = compilation
-      ? attachCompiledPregameStorylines(bootstrapEvents, compilation.projectedWorld)
-      : bootstrapEvents;
-
-    const bootstrapWorld = {
-      ...(compilation ? compilation.projectedWorld : storylineMerge.world),
-      diplomaticLedgerVersion: Math.max(Number(diplomaticMerge.world.diplomaticLedgerVersion) || 0, DIPLOMATIC_LEDGER_VERSION),
-      ...(hasSemanticBootstrap ? { pregameBootstrapContractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION } : {}),
-    };
+    const { counts } = applied;
     console.info(
-      `[ai] pregame bootstrap: ${timelineEvents.length} event(s), ${storylineMerge.appliedIds.length} storyline(s), ${warMerge.appliedIds.length} war op(s), ` +
-      `${diplomaticMerge.appliedRelationIds.length} relation(s), ${diplomaticMerge.appliedAgreementIds.length} agreement(s)` +
-      `${compilation ? `, ${normalizeArray(compilation.receipt?.facts).length} semantic fact(s)` : ""}.`,
+      `[ai] pregame bootstrap: ${applied.events.length} event(s), ${counts.storylines} storyline(s), ${counts.wars} war op(s), ` +
+      `${counts.relations} relation(s), ${counts.agreements} agreement(s)` +
+      `${counts.facts > 0 ? `, ${counts.facts} semantic fact(s)` : ""}.`,
     );
-
-    bootstrapWorld.simulationHistory = [
-      {
-        date: startDate,
-        eventIds: timelineEvents.map((event) => event.id),
-        fallbackReason: "",
-        fromDate: normalizeString(timelineEvents[0]?.date) || startDate,
-        mode: "pregame",
-        plannedActions: [],
-        ...(hasSemanticBootstrap ? { pregameBootstrapContractVersion: PREGAME_BOOTSTRAP_CONTRACT_VERSION } : {}),
-        round: 1,
-        summary,
-        source: "scenario",
-        storylineIds: [...new Set([...storylineMerge.appliedIds, ...compiledStorylineIds])],
-        toDate: startDate,
-      },
-    ];
-    // The scenario's record has done its work: the events and the ledgers are
-    // the game's now, and the world file every panel polls need not carry a
-    // second copy of them.
-    delete bootstrapWorld.prehistory;
-    committedEvents = timelineEvents;
-    return { events: timelineEvents, world: bootstrapWorld };
+    committedEvents = applied.events;
+    return { events: applied.events, world: applied.world };
   }, { expectedGameId: campaignId });
   return committed?.skipped ? null : committedEvents;
 };
@@ -23336,28 +23142,6 @@ const buildPregameEventIdsByRef = (sourceEvents, persistedEvents = null) => {
     map.set(ref, id);
   }
   return { error: "", map };
-};
-
-const attachCompiledPregameStorylines = (events, world) => {
-  const eventIds = new Set(normalizeArray(events).map((event) => normalizeString(event?.id)).filter(Boolean));
-  const storylineIdsByEvent = new Map();
-  for (const storyline of normalizeArray(world?.storylines)) {
-    const storylineId = normalizeString(storyline?.id);
-    if (!storylineId) continue;
-    for (const sourceEventId of normalizeArray(storyline?.sourceEventIds)) {
-      const eventId = normalizeString(sourceEventId);
-      if (!eventIds.has(eventId)) continue;
-      if (!storylineIdsByEvent.has(eventId)) storylineIdsByEvent.set(eventId, new Set());
-      storylineIdsByEvent.get(eventId).add(storylineId);
-    }
-  }
-  return normalizeArray(events).map((event) => ({
-    ...event,
-    storylineIds: [...new Set([
-      ...normalizeArray(event?.storylineIds).map(normalizeString).filter(Boolean),
-      ...(storylineIdsByEvent.get(normalizeString(event?.id)) || []),
-    ])],
-  }));
 };
 
 const validatePregamePolityVocabulary = (candidate, { world = {}, canonicalPolities = [] } = {}) => {
