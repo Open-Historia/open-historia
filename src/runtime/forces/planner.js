@@ -816,11 +816,12 @@ const slipOf = (run, owner, slip, policy, features, detail, allowed, decided) =>
   const floor = Math.max(plain, first - Number(slip.reach));
   const others = worths.filter((entry) => entry.name !== decided && entry.worth >= floor).sort((one, other) => other.worth - one.worth || (one.name < other.name ? -1 : 1));
   if (others.length === 0) return decided;
+  // (Each half as likely as the one above: weights 1, 1/2, 1/4..., halved, which is exact.)
   let total = 0;
-  for (let at = 0; at < others.length; at += 1) total += 0.5 ** at;
+  for (let at = 0, weight = 1; at < others.length; at += 1, weight /= 2) total += weight;
   let left = drawFrom(`${key}|which`) * total;
-  for (let at = 0; at < others.length; at += 1) {
-    left -= 0.5 ** at;
+  for (let at = 0, weight = 1; at < others.length; at += 1, weight /= 2) {
+    left -= weight;
     if (left < 0) return others[at].name;
   }
   return others[others.length - 1].name;
