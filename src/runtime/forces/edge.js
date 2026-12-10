@@ -62,17 +62,22 @@ const weighedOf = ({ players = [], wars = [] } = {}) => {
 // This applies only to commanders fighting a human player; AI-vs-AI wars play at full strength" (the owner,
 // 2026-12-09). How many days a commander leading a country the difficulty weighs (above) lets pass between its looks
 // at its war (staff.js `every`), by level; every other country's staff looks every STAFF_EVERY_DAYS, as on Hard and
-// above. A war begun, joined or ended is looked at the same day on every level. It stacks on the edge. The days were
-// chosen by fair matches in the arena of the commander so paced against itself at full pace (docs/forces-rust-core.md,
-// stage 6, "Difficulty"), as clearly graded steps.
-export const RETHINK_DAYS = Object.freeze({ "very-easy": 20, easy: 12, medium: 8, hard: STAFF_EVERY_DAYS, "very-hard": STAFF_EVERY_DAYS, impossible: STAFF_EVERY_DAYS });
+// above. A war begun, joined or ended is looked at the same day on every level. It stacks on the edge.
+//
+// Every level at the staff's own pace, for now: measured in the arena (docs/forces-rust-core.md, stage 6, phase C,
+// "The difficulty's pace"), the game's commander as it stands (forge-3 generation 1) is NOT weaker for looking less
+// often: against itself at full pace it scored 51% looking every 8 days, 56% every 12, 55% every 20 and 58% every 30
+// (63 theatres, land and joint). Slowing it would make the lower levels a little harder, the opposite of what they are
+// for. The days per level wait for the owner's word, and for a commander whose re-thinking is worth something.
+export const RETHINK_DAYS = Object.freeze({ "very-easy": STAFF_EVERY_DAYS, easy: STAFF_EVERY_DAYS, medium: STAFF_EVERY_DAYS, hard: STAFF_EVERY_DAYS, "very-hard": STAFF_EVERY_DAYS, impossible: STAFF_EVERY_DAYS });
 // (owner) => the days between its looks, for a staff's `every`; STAFF_EVERY_DAYS itself where nobody is slowed.
 //   difficulty, players, wars   as forcesEdgeOf's; "" (no level) as Hard and above
 //   except                      name keys of countries not led by the commander (a scenario's meant losers, led by the
 //                               plain staff: Game/AI/forcesTurn.js gameCommander): never slowed
-export const forcesRethinkOf = ({ difficulty = "", players = [], wars = [], except = new Set() } = {}) => {
+//   table                       the days by level (RETHINK_DAYS)
+export const forcesRethinkOf = ({ difficulty = "", players = [], wars = [], except = new Set(), table = RETHINK_DAYS } = {}) => {
   const id = String(difficulty ?? "").trim().toLowerCase();
-  const days = Object.hasOwn(RETHINK_DAYS, id) ? RETHINK_DAYS[id] : STAFF_EVERY_DAYS;
+  const days = Object.hasOwn(table, id) ? table[id] : STAFF_EVERY_DAYS;
   if (days === STAFF_EVERY_DAYS) return STAFF_EVERY_DAYS;
   const weighed = weighedOf({ players, wars });
   return (owner) => (weighed(owner) && !except.has(nameKey(owner)) ? days : STAFF_EVERY_DAYS);

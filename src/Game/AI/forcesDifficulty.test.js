@@ -5,7 +5,7 @@
 // scenario's meant loser by the plain staff, and the story is told the edge.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { plainStaff } from "../../runtime/forces/staff.js";
+import { createStaff, plainStaff } from "../../runtime/forces/staff.js";
 import { createForcesRun } from "../../runtime/forces/run.js";
 import { DIFFICULTY_EDGES, FAIR_EDGE, shortEdge } from "../../runtime/forces/tilt.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
@@ -114,28 +114,31 @@ test("the story is told the level where it weighs the land war, and nothing at M
   assert.equal(forcesDifficultyRule("hard", { wars, players: ["Cisland"] }), "", "nobody fights a person");
 });
 
-test("on the lower levels the commanders that fight a person look at their war less often; nobody else is slowed", () => {
+test("the commanders that fight a person can be made to look at their war less often by level; nobody else is slowed", () => {
   const wars = [
     { id: "w1", status: "active", sideA: ["Aland", "Cisland"], sideB: ["Borduria"] },
     { id: "w2", status: "active", sideA: ["Dorland"], sideB: ["Eskaria"] },
   ];
-  // Graded: the lower the level, the longer between looks; Hard and above, and no level, at the staff's own pace.
+  // Never quicker on a lower level; Hard and above, and no level, at the staff's own pace. (Every level at the staff's
+  // pace for now: edge.js RETHINK_DAYS, measured.)
   const days = ["very-easy", "easy", "medium", "hard", "very-hard", "impossible"].map((level) => RETHINK_DAYS[level]);
   for (let at = 1; at < days.length; at += 1) assert.ok(days[at] <= days[at - 1], `${days}`);
   for (const level of ["hard", "very-hard", "impossible", ""]) assert.equal(forcesRethinkOf({ difficulty: level, players: ["Borduria"], wars }), STAFF_EVERY_DAYS, level || "no level");
-  const every = forcesRethinkOf({ difficulty: "very-easy", players: ["Borduria"], wars, except: new Set(["cisland"]) });
-  assert.equal(every("Aland"), RETHINK_DAYS["very-easy"], "a commander that fights the player is slowed");
+  // The lever, with a table of days that slows the lowest level.
+  const table = { ...RETHINK_DAYS, "very-easy": 20 };
+  const every = forcesRethinkOf({ difficulty: "very-easy", players: ["Borduria"], wars, except: new Set(["cisland"]), table });
+  assert.equal(every("Aland"), 20, "a commander that fights the player is slowed");
   assert.equal(every("Cisland"), STAFF_EVERY_DAYS, "a meant loser, led by the plain staff, is not");
   assert.equal(every("Dorland"), STAFF_EVERY_DAYS, "a war between countries nobody plays is fought at full strength");
   assert.equal(every("Borduria"), STAFF_EVERY_DAYS);
   // A turn's staff is given it: the commander facing the player looks on its first day and then not again for its days.
-  const looks = (difficulty) => {
-    const days = [];
-    const input = forcesInput(turnOf(invasion(), { players: ["Borduria"], difficulty, command: (run, owner) => { if (owner === "Aland") days.push(run.day); } }));
-    const run = createForcesRun(input);
+  const looks = (paced) => {
+    const seen = [];
+    const input = forcesInput(turnOf(invasion(), { players: ["Borduria"], difficulty: "very-easy", command: (run, owner) => { if (owner === "Aland") seen.push(run.day); } }));
+    const run = createForcesRun(paced ? { ...input, staff: createStaff({ players: ["Borduria"], every: forcesRethinkOf({ difficulty: "very-easy", players: ["Borduria"], wars: atWar, table }), command: (r, owner) => { if (owner === "Aland") seen.push(r.day); } }) } : input);
     for (let day = 0; day < 24; day += 1) run.step();
-    return days;
+    return seen;
   };
-  assert.deepEqual(looks("hard"), [0, 5, 10, 15, 20]);
-  assert.deepEqual(looks("very-easy"), [0, RETHINK_DAYS["very-easy"]]);
+  assert.deepEqual(looks(false), [0, 5, 10, 15, 20], "the game's table as it stands slows nobody");
+  assert.deepEqual(looks(true), [0, 20]);
 });
