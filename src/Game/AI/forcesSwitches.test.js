@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { plainStaff } from "../../runtime/forces/staff.js";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
-import { menOfPeople, runTurnForces } from "./forcesTurn.js";
+import { forcesInput, menOfPeople, runTurnForces } from "./forcesTurn.js";
 import { settingFrom } from "./forcesTurnCore.js";
 
 const legend = { A: "Aland", B: "Borduria", C: "Cisland" };
@@ -165,4 +165,16 @@ test("the walls switch: on, a drawn line bars the way; off, it counts for nothin
   const off = await runTurnForces(turnOf(walled(), { players: ["Aland", "Borduria"], toDate: "1941-07-02", mechanics: { walls: false } }));
   assert.ok(east(off).some((past) => past), "off, they march through where it stands");
   assert.deepEqual(off.fortifications, kit.fortifications, "the line itself is handed back as it came");
+});
+
+// ---- the attrition switch -------------------------------------------------------------------------------------
+
+test("the attrition switch reaches the run from the scenario's war settings, as fatigue and walls do", () => {
+  const kit = worldOf({ layout: ["AB"], legend });
+  const setting = (warSettings) => settingFrom({ world: { forces: kit.forces, wars: [], unitTypes: [], warSettings }, game: { gameDate: "1941-06-22" }, front: { baseOwners: kit.map.owners, map: { cities: [] } }, atlas: kit.atlas });
+  const input = (warSettings) => forcesInput(turnOf(kit, { mechanics: setting(warSettings).mechanics }));
+  const on = input(undefined);
+  assert.deepEqual([on.attrition, on.fatigue, on.walls], [true, true, true]);
+  const off = input({ mechanics: { attrition: false, fatigue: false, walls: false } });
+  assert.deepEqual([off.attrition, off.fatigue, off.walls], [false, false, false]);
 });

@@ -203,8 +203,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     manpowerShare: settings.manpowerShare,
     // Which of the scenario's war switches the run reads (runtime/warSettings.js mechanics; forcesTurn.js forcesInput):
     // muster, whether a call-up comes in over the weeks of its country's curve (off: at once); fatigue, whether troops
-    // tire (off: never); walls, whether the world's fortified lines count in the war (off: not at all).
-    mechanics: { muster: settings.mechanics.muster, fatigue: settings.mechanics.fatigue, walls: settings.mechanics.walls },
+    // tire (off: never); walls, whether the world's fortified lines count in the war (off: not at all); attrition, whether
+    // the weather wears troops down (off: never, and the turn keeps no ledger of it: warAndPeace.js).
+    mechanics: { muster: settings.mechanics.muster, fatigue: settings.mechanics.fatigue, walls: settings.mechanics.walls, attrition: settings.mechanics.attrition },
     menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),

@@ -134,6 +134,9 @@ const terrainOf = (atlas, areas) => {
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
 //                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
 //                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
+//   attrition        false where the scenario's attrition switch is off: the weather's cold and heat wear nobody down
+//                    (conditions.js weatherLossOf; the result's `attrition` is empty, and so the turn's ledger of it,
+//                    Game/AI/warAndPeace.js). Anything else: as ever. (The weather still slows, blunts and tires.)
 //   fatigue          false where the scenario's fatigue switch is off: nobody tires (conditions.js tireDay), and one
 //                    that comes to the run tired is fresh. Anything else: troops tire and rest as ever
 //   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
@@ -192,6 +195,8 @@ export const createForcesRun = (input = {}, from = null) => {
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
   // (Whether troops tire: the scenario's fatigue switch, input.fatigue.)
   const tiring = input.fatigue !== false;
+  // (Whether the weather wears troops down: the scenario's attrition switch, input.attrition.)
+  const wearing = input.attrition !== false;
   const stored = normalizeForces(input.forces);
   const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
   // The incursions made today ("owner|victim", by their names as compared: parties.js), read each morning
@@ -1113,7 +1118,7 @@ export const createForcesRun = (input = {}, from = null) => {
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
-      const weathered = sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
+      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
       if (weathered > 0) {
         const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
         entry.strength += Math.min(troop.strength, weathered);

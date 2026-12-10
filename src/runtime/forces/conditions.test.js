@@ -271,3 +271,21 @@ test("ice: one caught on it when it thaws gets back to the shore it set out from
   assert.ok(Math.abs(caught.troop.strength - 100 * (1 - THAW_LOSS)) < 1, `it lost ${(100 - caught.troop.strength).toFixed(1)}`);
   assert.ok(caught.troop.lng < 20.6, "back on the west shore");
 });
+
+test("the attrition switch: off, a blizzard's cold wears nobody down, though it slows the march as ever", () => {
+  const march = (more) => {
+    const world = worldOf({ layout: ["AAA"], legend, step: 1, era: 0, wars: atWar });
+    const troop = world.stand("Aland", 0, 1, { east: -0.4 });
+    world.order({ owner: "Aland", kind: "move", units: [troop.id], to: world.place(0, 1, 0.45) });
+    const run = world.begin({ dateOf: DATES, weather: { seed: "campaign", zones: zoneOf("blizzard") }, ...more });
+    run.step();
+    return { run, troop: of(run, troop) };
+  };
+  const on = march({});
+  assert.ok(on.troop.strength < 100);
+  assert.deepEqual(march({ attrition: true }).troop, on.troop, "on is the switch's default");
+  const off = march({ attrition: false });
+  assert.equal(off.troop.strength, 100, "off, the cold took nothing");
+  assert.deepEqual(off.run.result().attrition, []);
+  assert.deepEqual([off.troop.lng, off.troop.lat, off.troop.tired], [on.troop.lng, on.troop.lat, on.troop.tired], "and it went as far, as tired");
+});
