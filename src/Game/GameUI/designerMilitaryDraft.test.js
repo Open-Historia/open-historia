@@ -44,3 +44,10 @@ test("dragging either mobilisation point preserves the other and native precisio
  assert.deepEqual(moveMilitaryMusterPoint(points,1,4000,1,4000),[[.5,14],[1,3650]]);
  assert.deepEqual(moveMilitaryMusterPoint(points,0,NaN,.5,100),points);
 });
+test("a country's men per counter, no longer offered on the Countries tab, survives an edit of its profile",()=>{
+ const draft=militaryProfileDraft({menPerCounter:4000,quality:40});
+ const read=readMilitaryProfileDraft({...draft,quality:"60"});
+ assert.equal(read.error,"");
+ assert.equal(read.military.menPerCounter,4000);
+ assert.equal(read.military.quality,60);
+});

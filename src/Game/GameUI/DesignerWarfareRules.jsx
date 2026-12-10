@@ -58,7 +58,7 @@ const compactHints={
   weather:"Weather and seasons affect movement, combat and fatigue.",
   attrition:"Harsh weather costs men, the more so tired or cut off.",
 };
-const shippingLabels={km:["Sailing speed","km a day"],lift:["Formations carried at once",""],feeds:["Formations fed per port",""]};
+const shippingLabels={km:["Sailing speed (km a day)",""],lift:["Formations carried at once",""],feeds:["Formations fed per port",""]};
 function RuleCard({title,children}){
  return <section className="oh-military-card"><header><h2>{title}</h2></header>{children}</section>;
 }
