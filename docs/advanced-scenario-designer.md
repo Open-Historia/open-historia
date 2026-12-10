@@ -274,6 +274,30 @@ the Workshop's. Its tabs, in order:
   exactly as placed: a country with any placed unit of an arm gets only what was
   placed for that arm, and no automatic force for it.
 - **Generation**: the AI's military figures for every country.
+- **Try it** (`DesignerTryIt.jsx`): the scenario's war rehearsed by the real
+  forces engine and the trained commander for any number of days, and a test
+  fight between two of its kinds of troops. Nothing is asked of any model and
+  nothing is saved. It runs in a worker of its own (the War workspace's,
+  `Editor/warPreviewWorker.js`), sent the saved world with the editor's unsaved
+  war settings, unit types, date and features over it, and the scenario's map
+  and towns (its own files, or the default scenario's where it keeps none).
+  - **Rehearse**: the world a new game begins its first turn on, made as one is
+    (the scenario's pre-history written in by
+    `Game/AI/scenarioPrehistoryApply.js`, the game's own; then the opening and
+    the starting fronts stood up with their wars), with any pairs the designer
+    pretends are at war for the rehearsal alone; then one turn of so many days
+    with no story (`forcesTurnCore.js rehearseTurn`), nobody playing, stepped a
+    day at a time and called off between days (`Editor/rehearsal.js`). Its
+    result: each country's regions gained and lost by name, formations lost,
+    battles and pockets closed, by any day on a slider. **Replay on the map**
+    opens the Workshop's War workspace on its Try it tab and rehearses the same
+    there, played back on the map.
+  - **Test fight**: two kinds of troops (the scenario's land types, or an
+    ordinary formation of a kind) on a small sandbox of the engine's own tests
+    (`runtime/forces/testKit.js worldOf`): a region type or a level of hard
+    ground, a climate zone's season (or no weather), the defenders' dig-in, the
+    numbers on each side and the days; each side's strength day by day and the
+    defenders' ground the attackers hold (`Editor/testFight.js`).
 
 What the forces engine does not read is not offered, and is kept in the data as
 saved: the warfare model (fronts or swarms), men per counter, the "air in
