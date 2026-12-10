@@ -144,3 +144,25 @@ test("the fatigue switch: on, troops tire as they march and fight; off, nobody t
   const off = await runTurnForces(turnOf(invasion(), { players: ["Aland", "Borduria"], toDate: "1941-06-25", mechanics: { fatigue: false } }));
   assert.ok(tiredness(off).length > 0 && tiredness(off).every((tired) => tired === 0), "off, nobody is");
 });
+
+// ---- the walls switch -----------------------------------------------------------------------------------------
+
+// Aland's army sent east across a line Borduria drew, one nobody passes (level 10).
+const walled = () => {
+  const kit = worldOf({ layout: ["ABB"], legend, wars: atWar });
+  kit.fortifications = [{ id: "wall-1", name: "the Line", owner: "Borduria", level: 10, points: [[kit.place(0, 1)[0] - 0.05, 52.2], [kit.place(0, 1)[0] - 0.05, 51.3]], breaches: [], wear: [] }];
+  const troops = [0, 1, 2].map((index) => kit.stand("Aland", 0, 0, { east: 0.3, north: (index - 1) * 0.02, mode: "attack" }));
+  kit.order({ owner: "Aland", kind: "move", units: troops.map((troop) => troop.id), to: kit.place(0, 2) });
+  return kit;
+};
+
+test("the walls switch: on, a drawn line bars the way; off, it counts for nothing, and the world keeps it as it was", async () => {
+  const kit = walled();
+  const wall = kit.place(0, 1)[0] - 0.05;
+  const east = (result) => result.forces.formations.filter((formation) => formation.owner === "Aland").map((formation) => formation.lng > wall);
+  const on = await runTurnForces(turnOf(kit, { players: ["Aland", "Borduria"], toDate: "1941-07-02" }));
+  assert.ok(east(on).every((past) => !past), "on, nobody is past it");
+  const off = await runTurnForces(turnOf(walled(), { players: ["Aland", "Borduria"], toDate: "1941-07-02", mechanics: { walls: false } }));
+  assert.ok(east(off).some((past) => past), "off, they march through where it stands");
+  assert.deepEqual(off.fortifications, kit.fortifications, "the line itself is handed back as it came");
+});

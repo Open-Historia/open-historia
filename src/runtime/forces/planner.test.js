@@ -297,3 +297,13 @@ test("a copy of a war is fought under the war's own switches: where nobody tires
   steps(copy, 3);
   assert.ok(copy.troops.every((troop) => troop.tired === 0));
 });
+
+test("a copy of a war whose lines count for nothing has none", () => {
+  const { kit, begin } = theatre();
+  const both = new Map([["aland", "Aland"], ["borduria", "Borduria"]]);
+  const fortifications = [{ id: "wall-1", name: "the Line", owner: "Borduria", level: 10, points: [[kit.place(0, 2)[0] - 0.2, 52.2], [kit.place(0, 2)[0] - 0.2, 51.3]], breaches: [], wear: [] }];
+  assert.equal(copyOf(begin({ fortifications }), both, { staff: createStaff() }).lines.length, 1);
+  const copy = copyOf(begin({ fortifications, walls: false }), both, { staff: createStaff() });
+  assert.equal(copy.input.walls, false);
+  assert.equal(copy.lines.length, 0);
+});

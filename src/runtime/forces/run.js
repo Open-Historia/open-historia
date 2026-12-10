@@ -127,6 +127,8 @@ const terrainOf = (atlas, areas) => {
 //   controllerOf, sovereignOf, groupOf, isGroup, kinOf   who holds what as the run begins (parties.js)
 //   access           (owner, host) => whether host lets owner's troops onto its ground
 //   fortifications   the world's fortified lines (runtime/warGeography.js)
+//   walls            false where the scenario's walls switch is off: the lines count for nothing in the war (none bars,
+//                    shelters or is worn; a staff asks for none), and are handed back as they came
 //   terrainAreas     the scenario's hard ground
 //   weather          { seed, zones }, where the scenario has seasons and weather: the campaign's own seed (the map's
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
@@ -234,7 +236,9 @@ export const createForcesRun = (input = {}, from = null) => {
     incursionLog: new Map(),
     holders: holdersOf(atlas, input),
     level: readLevels(atlas, stored.lines),
-    lines: readLines(input.fortifications, atlas.measure),
+    // (None where the scenario's lines count for nothing: input.walls. The world's are handed back as they came, writeLines.)
+    walls: input.walls !== false,
+    lines: input.walls === false ? [] : readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
     // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in: a
