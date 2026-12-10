@@ -666,6 +666,8 @@ const OlMap = ({
   // ({ lng, lat }) and removing one do. The last two answer the undo step.
   seaMarks = NO_SHAPES,
   airfields = NO_SHAPES,
+  // The scenario's named seas (warGeographyDoc.js), placed and picked like the marks (list "seas").
+  seas = NO_SHAPES,
   seaAirSelection = null,
   onSeaAirSelect,
   onSeaAirPlace,
@@ -1274,7 +1276,7 @@ const OlMap = ({
       if (tool !== "select" && tool !== "delete" && tool !== "paint" && tool !== "feature" && tool !== "marker" && tool !== "dissolve" && tool !== "unit" && tool !== SEA_AIR_TOOL) return;
       if (tool === SEA_AIR_TOOL) {
         // Clicking a mark picks it; clicking the map places the mark of the
-        // kind the War map panel's Sea and air tab has chosen, as one undo step.
+        // kind the War panel's Sea and air tab has chosen, as one undo step.
         const mark = seaAir.markAt(map, evt.pixel);
         if (mark) {
           onSeaAirSelectRef.current?.(mark);
@@ -3439,8 +3441,8 @@ const OlMap = ({
   }, [warSelectedKey]);
   // The sea and air marks follow the document, and show the one picked.
   useEffect(() => {
-    seaAirRef.current?.sync(seaMarks, airfields);
-  }, [seaMarks, airfields]);
+    seaAirRef.current?.sync(seaMarks, airfields, seas);
+  }, [seaMarks, airfields, seas]);
   useEffect(() => {
     seaAirRef.current?.restyle();
   }, [seaAirSelectedKey]);

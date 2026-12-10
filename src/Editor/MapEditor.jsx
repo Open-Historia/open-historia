@@ -50,7 +50,9 @@ import CityPopup from "./CityPopup.jsx";
 import MarkerPopup from "./MarkerPopup.jsx";
 import { isMapFeature, markerToFeature, newMapFeature } from "./mapFeatures.js";
 import { addRowStep, membershipStep, patchRowStep, removeRowStep, removeRowsStep, replaceRowsStep } from "./documentUndo.js";
-import WarMapPanel from "./WarMapPanel.jsx";
+import WarMapPanel, { FORCES_TAB, FRONTS_TAB } from "./WarMapPanel.jsx";
+import { useWarPreview } from "./useWarPreview.js";
+import { navItemOf, panelOfNavItem } from "./editorWorkspaces.js";
 import { SEA_AIR_KINDS, SEA_AIR_TAB, SEA_AIR_TOOL, WAR_LISTS, WATER_MARK_KM, isWarTool, newClimateZone, newFortification, newSeaAirMark, newTerrainArea, warGeographyOf } from "./warGeographyDoc.js";
 import SearchBar from "./SearchBar.jsx";
 import BasemapPicker from "./BasemapPicker.jsx";
@@ -297,6 +299,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     // The sea and air marks too, each kept as { lng, lat } like a unit.
     if (d.seaMarks.length) d.setSeaMarks((list) => moveUnits(list, from, to));
     if (d.airfields.length) d.setAirfields((list) => moveUnits(list, from, to));
+    if (d.seas.length) d.setSeas((list) => moveUnits(list, from, to));
   };
   const convertForReview = useCallback((source, target, bounds = null) => {
     if (!api) return;
@@ -491,7 +494,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
 
   // ---- the war geography: terrain, fortified lines, climate zones ----------
   // (warGeographyDoc.js) The shape the designer has picked, { kind, id } or
-  // null, and the War map panel's tab. Drawing, reshaping and deleting a shape
+  // null, and the War panel's tab. Drawing, reshaping and deleting a shape
   // change the document and hand the map's undo stack the step that takes it
   // back (documentUndo.js); everything else is edited in the panel.
   const [warSelection, setWarSelection] = useState(null);
@@ -535,14 +538,38 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     if (warSelection && !warPickedRow) setWarSelection(null);
   }, [warSelection, warPickedRow]);
   // Terrain and climate zones are on the map only while the designer works on
-  // them: the War map panel open on their tab, or their tool picked.
+  // them: the War panel open on their tab, or their tool picked.
   const workingOnWar = (kind) => d.activeTool === kind || (openPanel === "war" && warTab === kind);
-  // Picking one of the war tools opens the War map panel on its tab.
+  // Picking one of the war tools opens the War workspace on its tab; the Unit
+  // tool opens it on Forces, the starting units' panel (openPanel "units").
   useEffect(() => {
+    if (d.activeTool === "unit") {
+      setOpenPanel((current) => (current === "units" ? current : "units"));
+      return;
+    }
     if (!isWarTool(d.activeTool) && d.activeTool !== SEA_AIR_TOOL) return;
     setWarTab(d.activeTool === SEA_AIR_TOOL ? SEA_AIR_TAB : d.activeTool);
     setOpenPanel("war");
   }, [d.activeTool]);
+  // The War workspace's tab on screen: Forces is the starting units' panel.
+  const shownWarTab = openPanel === "units" ? FORCES_TAB : warTab;
+  const openWarTab = (tab) => {
+    if (tab === FORCES_TAB) {
+      setOpenPanel("units");
+      return;
+    }
+    setWarTab(tab);
+    setOpenPanel("war");
+  };
+  // The navigation's items open a panel, or the War panel on a tab (editorWorkspaces.js).
+  const setPanelFromNav = (id) => {
+    const { panel, tab } = panelOfNavItem(id);
+    if (panel === "war" && tab) {
+      openWarTab(tab);
+      return;
+    }
+    setOpenPanel(panel);
+  };
 
   // ---- the sea and air marks (warGeographyDoc.js) --------------------------
   // Kept in the document's war settings: harbours placed and taken away, areas
@@ -555,8 +582,9 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const [seaAirSelection, setSeaAirSelection] = useState(null);
   const [seaAirKind, setSeaAirKind] = useState("harbour");
   const [waterMarkKm, setWaterMarkKm] = useState(WATER_MARK_KM);
-  const seaAirSetters = { seaMarks: d.setSeaMarks, airfields: d.setAirfields };
-  const seaAirRows = { seaMarks: d.seaMarks, airfields: d.airfields };
+  // (A named sea is placed by the same tool, into the document's own list of seas.)
+  const seaAirSetters = { seaMarks: d.setSeaMarks, airfields: d.setAirfields, seas: d.setSeas };
+  const seaAirRows = { seaMarks: d.seaMarks, airfields: d.airfields, seas: d.seas };
   const pickSeaAirMark = (choice) => {
     setSeaAirSelection(choice);
     if (!choice) return;
@@ -566,7 +594,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
   const placeSeaAirMark = (point) => {
     const list = SEA_AIR_KINDS[seaAirKind]?.list;
     if (!list) return null;
-    const row = newSeaAirMark(newId(list === "airfields" ? "airfield" : "sea"), seaAirKind, point, waterMarkKm);
+    const row = newSeaAirMark(newId(list === "airfields" ? "airfield" : list === "seas" ? "seaname" : "sea"), seaAirKind, point, waterMarkKm, d.seas);
     const step = addRowStep(seaAirSetters[list], row);
     setSeaAirSelection({ list, id: row.id });
     return step;
@@ -969,6 +997,7 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     fortifications: d.fortifications,
     climateZones: d.climateZones,
     freezingRegions: d.freezingRegions,
+    seas: d.seas,
     // The scenario's war settings, its sea and air marks in them (warGeographyDoc.js).
     warSettings: d.warSettings,
     // Without this the marker never persists, so a document migrates on every open,
@@ -1803,6 +1832,45 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, d.polities, d.regionCount, regionEpoch, paintOwner]);
 
+  // ---- what the forces engine reads of the map (the War workspace) ---------
+  // Worked out by the engine in a worker of its own (useWarPreview.js,
+  // warPreview.js) for the tab that is open, and drawn, never edited: the
+  // opening forces, the fronts, the going, the weather at the region picked,
+  // and the harbours, waters and airfields the engine finds. A tab's overlay
+  // can be taken off the map; the fronts' always show with their tab.
+  const [warOverlayShown, setWarOverlayShown] = useState(true);
+  const [weatherDay, setWeatherDay] = useState(0);
+  const warPreviewLayer = openPanel === "units"
+    ? "forces"
+    : openPanel === "war"
+      ? ({ [FRONTS_TAB]: "fronts", terrain: "ground", climate: "weather", [SEA_AIR_TAB]: "sea-air" }[warTab] ?? null)
+      : null;
+  const weatherRegion = warPreviewLayer === "weather" ? String(d.selection?.[0] ?? "") : "";
+  const warPreview = useWarPreview({
+    api,
+    layer: warPreviewLayer,
+    doc: d.doc,
+    context: initialMap?.warPreview ?? null,
+    unitTypes: initialMap?.unitTypes ?? null,
+    colors: d.colors,
+    epoch: regionEpoch,
+    params: warPreviewLayer === "weather" ? { regionId: weatherRegion, day: weatherDay } : null,
+  });
+  const warOverlay = warPreview.value && warPreviewLayer !== "weather" && (warOverlayShown || warPreviewLayer === "fronts")
+    ? { layer: warPreviewLayer, value: warPreview.value }
+    : null;
+  const polityNameOf = useCallback((key) => String(d.polities?.[key]?.name || key || ""), [d.polities]);
+  const polityColorOf = useCallback((key) => {
+    const rgb = d.colors?.[key];
+    return Array.isArray(rgb) ? `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})` : "rgb(120, 120, 120)";
+  }, [d.colors]);
+  // A front located: the middle of its first stretch.
+  const locateFront = (index) => {
+    const line = (warPreview.value?.lines?.features || []).find((feature) => feature.properties?.front === index);
+    const points = line?.geometry?.coordinates || [];
+    if (points.length) api?.locateFeature?.(points[Math.floor(points.length / 2)]);
+  };
+
   const scenarioButton = (primary, dim = Boolean(scenarioAction) || !hydrated) => ({
     alignItems: "center",
     background: primary ? "var(--oh-ui-accent, #2bc1f3)" : "var(--oh-ui-raised, rgba(255,255,255,0.06))",
@@ -2122,6 +2190,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         onWarShapeRemove={removeWarShape}
         seaMarks={d.seaMarks}
         airfields={d.airfields}
+        seas={d.seas}
+        warPreview={warOverlay}
         seaAirSelection={seaAirPickedRow ? seaAirSelection : null}
         onSeaAirSelect={pickSeaAirMark}
         onSeaAirPlace={placeSeaAirMark}
@@ -2140,15 +2210,16 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
       {openPanel === "types" && (
         <TypeManager types={d.types} setTypes={d.setTypes} usage={typeUsage} onClose={() => setOpenPanel(null)} />
       )}
-      {openPanel === "war" && (
+      {(openPanel === "war" || openPanel === "units") && (
         <WarMapPanel
-          tab={warTab}
+          tab={shownWarTab}
           onTab={(kind) => {
-            setWarTab(kind);
+            openWarTab(kind);
             // Drawing goes on with the new tab's kind of shape; placing marks
-            // stops with their tab, and is never what drawing turns into.
-            if (d.activeTool === SEA_AIR_TOOL) d.setActiveTool("select");
-            else if (isWarTool(d.activeTool)) d.setActiveTool(kind === SEA_AIR_TAB ? "select" : kind);
+            // or units stops with their tab, and is never what drawing turns into.
+            const drawsShapes = isWarTool(kind);
+            if (d.activeTool === SEA_AIR_TOOL || d.activeTool === "unit") d.setActiveTool("select");
+            else if (isWarTool(d.activeTool)) d.setActiveTool(drawsShapes ? kind : "select");
           }}
           terrainAreas={d.terrainAreas}
           fortifications={d.fortifications}
@@ -2178,8 +2249,10 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           freezingCount={freezingCount}
           seaMarks={d.seaMarks}
           airfields={d.airfields}
+          seas={d.seas}
           setSeaMarks={d.setSeaMarks}
           setAirfields={d.setAirfields}
+          setSeas={d.setSeas}
           seaAirSelection={seaAirPickedRow ? seaAirSelection : null}
           onSeaAirPick={(choice) => {
             pickSeaAirMark(choice);
@@ -2195,9 +2268,59 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           onSeaAirKind={setSeaAirKind}
           waterMarkKm={waterMarkKm}
           onWaterMarkKm={setWaterMarkKm}
+          // The Forces tab: the starting units' panel, shown in the War panel's column (Panel.jsx PanelEmbedded).
+          forces={openPanel === "units" ? (
+            <UnitsPanel
+              units={d.units}
+              unitTypes={initialMap?.unitTypes ?? []}
+              initialFocused={deploymentFocus}
+              movingId={movingUnitId}
+              moveError={unitMoveError}
+              onMove={startUnitMove}
+              onCancelMove={cancelUnitMove}
+              polityName={polityNameOf}
+              activeTool={d.activeTool}
+              setActiveTool={d.setActiveTool}
+              onLocate={(unit) => api?.locateFeature?.([unit.lng, unit.lat])}
+              onEdit={(id) => {
+                const unit = d.units.find((u) => u.id === id);
+                if (!unit) return;
+                api?.locateFeature?.([unit.lng, unit.lat]);
+                setUnitPopup({ id, x: Math.round((window.innerWidth || 1200) / 2), y: Math.round((window.innerHeight || 800) / 2) - 160, isNew: false });
+              }}
+              onRemove={(id) => {
+                const step = removeRowStep(d.units, d.setUnits, id);
+                if (step) api?.pushStep?.(step);
+              }}
+              onRemoveAll={async () => {
+                if (removingAllUnitsRef.current || !d.units.length) return;
+                removingAllUnitsRef.current = true;
+                try {
+                  if (!(await confirmDialog(`Remove all ${d.units.length} starting units from this map? The map Undo button can restore them.`, { danger: true, confirmLabel: "Remove all" }))) return;
+                  const latest = liveClipboardContextRef.current;
+                  const latestDoc = latest?.d || d;
+                  const latestApi = latest?.api || api;
+                  if (!latestDoc.units.length) return;
+                  const step = removeRowsStep(latestDoc.units, latestDoc.setUnits, () => true);
+                  if (step) latestApi?.pushStep?.(step);
+                } finally {
+                  removingAllUnitsRef.current = false;
+                }
+              }}
+            />
+          ) : null}
+          preview={warPreview}
+          overlayShown={warOverlayShown}
+          onOverlayShown={setWarOverlayShown}
+          weatherPicked={Boolean(weatherRegion)}
+          weatherDay={weatherDay}
+          onWeatherDay={setWeatherDay}
+          onLocateFront={locateFront}
+          polityName={polityNameOf}
+          colorOf={polityColorOf}
           onClose={() => {
             setOpenPanel(null);
-            if (isWarTool(d.activeTool) || d.activeTool === SEA_AIR_TOOL) d.setActiveTool("select");
+            if (isWarTool(d.activeTool) || d.activeTool === SEA_AIR_TOOL || d.activeTool === "unit") d.setActiveTool("select");
           }}
         />
       )}
@@ -2363,50 +2486,6 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
           onClose={() => {
             setOpenPanel(null);
             if (d.activeTool === "feature-box") d.setActiveTool("select");
-          }}
-        />
-      )}
-      {openPanel === "units" && (
-        <UnitsPanel
-          units={d.units}
-          unitTypes={initialMap?.unitTypes ?? []}
-          initialFocused={deploymentFocus}
-          movingId={movingUnitId}
-          moveError={unitMoveError}
-          onMove={startUnitMove}
-          onCancelMove={cancelUnitMove}
-          polityName={(key) => String(d.polities?.[key]?.name || key || "")}
-          activeTool={d.activeTool}
-          setActiveTool={d.setActiveTool}
-          onLocate={(unit) => api?.locateFeature?.([unit.lng, unit.lat])}
-          onEdit={(id) => {
-            const unit = d.units.find((u) => u.id === id);
-            if (!unit) return;
-            api?.locateFeature?.([unit.lng, unit.lat]);
-            setUnitPopup({ id, x: Math.round((window.innerWidth || 1200) / 2), y: Math.round((window.innerHeight || 800) / 2) - 160, isNew: false });
-          }}
-          onRemove={(id) => {
-            const step = removeRowStep(d.units, d.setUnits, id);
-            if (step) api?.pushStep?.(step);
-          }}
-          onRemoveAll={async () => {
-            if (removingAllUnitsRef.current || !d.units.length) return;
-            removingAllUnitsRef.current = true;
-            try {
-              if (!(await confirmDialog(`Remove all ${d.units.length} starting units from this map? The map Undo button can restore them.`, { danger: true, confirmLabel: "Remove all" }))) return;
-              const latest = liveClipboardContextRef.current;
-              const latestDoc = latest?.d || d;
-              const latestApi = latest?.api || api;
-              if (!latestDoc.units.length) return;
-              const step = removeRowsStep(latestDoc.units, latestDoc.setUnits, () => true);
-              if (step) latestApi?.pushStep?.(step);
-            } finally {
-              removingAllUnitsRef.current = false;
-            }
-          }}
-          onClose={() => {
-            setOpenPanel(null);
-            if (d.activeTool === "unit") d.setActiveTool("select");
           }}
         />
       )}
@@ -2584,8 +2663,8 @@ const MapEditor = ({ onClose, scenarioName, onApplyToScenario, initialMap, revie
         groupCount={groupCount}
         clipboardCount={clipboardCount}
         suggestionCount={review.active ? review.pendingCount : null}
-        openPanel={openPanel}
-        onSetPanel={setOpenPanel}
+        openPanel={navItemOf(openPanel, shownWarTab)}
+        onSetPanel={setPanelFromNav}
         onOpenBasemaps={() => setBasemapPickerOpen(true)}
         onOpenGenerator={() => setFmgOpen(true)}
         generatorAvailable={Boolean(fmgAvailable)}

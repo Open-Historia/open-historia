@@ -19,7 +19,8 @@
 //                     types and the owners' colours
 //   { kind: "ask", id, layer, params }
 //                     one overlay ("sea-air", "ground", "weather", "forces",
-//                     "fronts"), answered { kind: "answer", id, layer, value,
+//                     "fronts"; the weather's params { regionId, day }: the
+//                     region and so many days after the game's first), answered { kind: "answer", id, layer, value,
 //                     ms } or { kind: "failed", id, layer, error }
 //
 // Each stage is kept by what it is made from, so an edit makes again only what
@@ -33,6 +34,7 @@ import {
   forcesOverlayOf, frontsOverlayOf, goingOverlayOf, openingOf, previewAtlasOf, previewMapOf, previewSettingOf,
   previewWarsOf, previewWorldOf, seaAirOverlayOf, weatherOverlayOf,
 } from "./warPreview.js";
+import { addGameDays } from "../runtime/gameDates.js";
 
 export const PREVIEW_LAYERS = Object.freeze(["sea-air", "ground", "weather", "forces", "fronts"]);
 
@@ -79,8 +81,10 @@ export const previewLayer = (state, layer, params = {}) => {
     if (layer === "sea-air") return keptBy(state, "sea-air", settingKey, () => seaAirOverlayOf({ atlas, setting, world: seed.world, colors }), timings);
     if (layer === "ground") return keptBy(state, "ground", settingKey, () => goingOverlayOf({ atlas, setting, world: seed.world }), timings);
     if (layer === "weather") {
+      // (From so many days after the game's first.)
       const regionId = String(params?.regionId ?? "");
-      const from = String(params?.from ?? "") || seed.game.gameDate;
+      const day = Math.max(0, Math.round(Number(params?.day) || 0));
+      const from = (day > 0 ? addGameDays(seed.game.gameDate, day) : "") || seed.game.gameDate;
       return { ...weatherOverlayOf({ atlas, world: seed.world, regionId, from, days: Number(params?.days) || 14 }), start: seed.game.gameDate };
     }
     if (layer === "forces" || layer === "fronts") {

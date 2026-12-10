@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TOOL_GROUPS, TOOLS } from "./editorToolCatalog.js";
-import { EDITOR_WORKSPACES, EDITOR_PANEL_IDS, workspaceOfPanel } from "./editorWorkspaces.js";
+import { EDITOR_WORKSPACES, EDITOR_PANEL_IDS, navItemOf, panelOfNavItem, workspaceOfPanel } from "./editorWorkspaces.js";
 import { COUNTRY_DETAIL_TABS } from "./countryDetailTabs.js";
 const src = name => readFileSync(new URL(name, import.meta.url), "utf8");
 
@@ -42,12 +42,23 @@ test("every previous native panel remains discoverable from the new task navigat
   const sections=["overview","countries","territory","places","groups","war","appearance","import","review"];
   assert.deepEqual(EDITOR_WORKSPACES.map(x=>x.id),sections);
   for(const id of EDITOR_PANEL_IDS){
-    const nav=EDITOR_WORKSPACES.filter(w=>w.items.some(item=>item.id===id));
+    const nav=EDITOR_WORKSPACES.filter(w=>w.items.some(item=>(item.panel??item.id)===id));
     assert.ok(nav.length>=1, "Native panel missing from navigation: "+id);
     assert.ok(workspaceOfPanel(id), "Cannot resolve panel for "+id);
   }
   assert.equal(EDITOR_WORKSPACES.find(w=>w.id==="countries")?.panel,"polities");
-  assert.equal(EDITOR_WORKSPACES.find(w=>w.id==="war")?.panel,"war");
+  // The War workspace opens on Forces, the starting units' panel, and lists its tabs.
+  const war=EDITOR_WORKSPACES.find(w=>w.id==="war");
+  assert.equal(war?.panel,"units");
+  assert.deepEqual(war.items.map(item=>item.label),["Forces","Fronts","Lines","Ground","Climate","Sea and air"]);
+  assert.ok(!EDITOR_WORKSPACES.find(w=>w.id==="places").items.some(item=>item.id==="units"),"Starting units moved out of Places");
+  assert.equal(workspaceOfPanel("units")?.id,"war");
+  assert.equal(workspaceOfPanel("war:fronts")?.id,"war");
+  assert.equal(workspaceOfPanel("war")?.id,"war");
+  assert.deepEqual(panelOfNavItem("war:sea-air"),{panel:"war",tab:"sea-air"});
+  assert.deepEqual(panelOfNavItem("units"),{panel:"units",tab:null});
+  assert.equal(navItemOf("war","terrain"),"war:terrain");
+  assert.equal(navItemOf("units","forces"),"units");
   assert.equal(EDITOR_WORKSPACES.find(w=>w.id==="appearance")?.panel,"layers",
     "opening Maps & appearance must show native layers, not block the workspace behind the basemap modal");
   assert.equal(EDITOR_WORKSPACES.find(w=>w.id==="import")?.panel,"province-import");
@@ -67,7 +78,7 @@ test("every previous native panel remains discoverable from the new task navigat
   for(const panel of EDITOR_PANEL_IDS){
     assert.match(map, new RegExp('openPanel === "'+panel+'"'), "Original native panel lost: "+panel);
   }
-  assert.match(map,/onSetPanel=\{setOpenPanel\}/);
+  assert.match(map,/onSetPanel=\{setPanelFromNav\}/);
   assert.match(map,/onOpenBasemaps=\{\(\) => setBasemapPickerOpen\(true\)\}/);
   assert.match(map,/onOpenGenerator=\{\(\) => setFmgOpen\(true\)\}/);
 });

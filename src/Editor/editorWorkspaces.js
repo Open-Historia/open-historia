@@ -4,7 +4,9 @@
  */
 
 // A presentation-only directory over the existing native Map Editor panels.
-// Every panel ID maps back to its original stateful editor implementation.
+// Every panel ID maps back to its original stateful editor implementation. An
+// item may open a panel on one of its tabs: `panel` and `tab`, its id the two
+// together ("war:fronts"; navItemOf, panelOfNavItem).
 export const EDITOR_WORKSPACES = Object.freeze([
   { id: "overview", section: "Your world", icon: "map", label: "Overview", description: "Scenario and editing status", panel: null, items: [] },
   {
@@ -22,10 +24,9 @@ export const EDITOR_WORKSPACES = Object.freeze([
     ],
   },
   {
-    id: "places", section: "Edit the scenario", icon: "pin", label: "Places & units", description: "Cities, landmarks and armies", panel: "features",
+    id: "places", section: "Edit the scenario", icon: "pin", label: "Places", description: "Cities and landmarks", panel: "features",
     items: [
       { id: "features", icon: "pin", label: "Cities and map features" },
-      { id: "units", icon: "unit", label: "Starting units" },
     ],
   },
   {
@@ -33,8 +34,17 @@ export const EDITOR_WORKSPACES = Object.freeze([
     items: [{ id: "groups", icon: "users", label: "Group details" }],
   },
   {
-    id: "war", section: "Edit the scenario", icon: "mountain", label: "Terrain & war", description: "Climate and defensive lines", panel: "war",
-    items: [{ id: "war", icon: "mountain", label: "War geography" }],
+    // The War workspace: one panel (WarMapPanel.jsx), its Forces tab the
+    // starting units' panel.
+    id: "war", section: "Edit the scenario", icon: "mountain", label: "War", description: "Forces, fronts, lines and ground", panel: "units",
+    items: [
+      { id: "units", icon: "unit", label: "Forces" },
+      { id: "war:fronts", panel: "war", tab: "fronts", icon: "split", label: "Fronts" },
+      { id: "war:fortification", panel: "war", tab: "fortification", icon: "wall", label: "Lines" },
+      { id: "war:terrain", panel: "war", tab: "terrain", icon: "mountain", label: "Ground" },
+      { id: "war:climate", panel: "war", tab: "climate", icon: "climate", label: "Climate" },
+      { id: "war:sea-air", panel: "war", tab: "sea-air", icon: "globe", label: "Sea and air" },
+    ],
   },
   {
     id: "appearance", section: "Edit the scenario", icon: "layers", label: "Maps & appearance", description: "Layers, flags and projection", panel: "layers",
@@ -62,9 +72,19 @@ export const EDITOR_PANEL_IDS = Object.freeze([
   "layers", "reference", "projection", "province-import", "clipboard", "suggestions",
 ]);
 
+// The panel and tab a navigation item opens: { panel, tab } (tab null for a panel's own).
+export const panelOfNavItem = (id) => {
+  const text = String(id ?? "");
+  const at = text.indexOf(":");
+  return at > 0 ? { panel: text.slice(0, at), tab: text.slice(at + 1) || null } : { panel: text || null, tab: null };
+};
+// The navigation item of a panel open on a tab: the War panel's is its tab's.
+export const navItemOf = (panelId, tab = null) => (panelId === "war" && tab ? `war:${tab}` : panelId);
+
 export function workspaceOfPanel(panelId, preferredWorkspaceId = null) {
+  const panel = panelOfNavItem(panelId).panel;
   const matches = EDITOR_WORKSPACES.filter((workspace) =>
-    workspace.items.some((item) => item.id === panelId)
+    workspace.items.some((item) => item.id === panelId || (item.panel ?? item.id) === panel)
   );
   return matches.find((workspace) => workspace.id === preferredWorkspaceId) || matches[0] || null;
 }
