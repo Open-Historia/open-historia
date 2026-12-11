@@ -2,8 +2,6 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <!-- Visit counters: asked for first, loaded only after a yes (consent.js). -->
-  <script defer src="/consent.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#111113" />
   <link rel="icon" type="image/jpeg" href="/logo.png" />
@@ -112,7 +110,7 @@
     <h1>Saves, Rollback and Sharing</h1>
     <p class="tagline">How campaigns are stored, how to undo, how to clone, and how to move a game or scenario between machines.</p>
     
-    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#games-and-scenarios">Games and scenarios</a></li><li class="d2"><a href="#autosave">Autosave</a></li><li class="d2"><a href="#undo-and-rollback">Undo and rollback</a></li><li class="d2"><a href="#cloning">Cloning</a></li><li class="d2"><a href="#where-saves-live">Where saves live</a></li><li class="d2"><a href="#moving-a-campaign-between-machines">Moving a campaign between machines</a></li><li class="d2"><a href="#syncing-between-devices">Syncing between devices</a></li><li class="d2"><a href="#archiving-and-deleting">Archiving and deleting</a></li><li class="d2"><a href="#what-a-save-contains">What a save contains</a></li><li class="d2"><a href="#next">Next</a></li></ul></nav>
+    <nav class="wiki-toc" aria-label="On this page"><b>On this page</b><ul><li class="d2"><a href="#games-and-scenarios">Games and scenarios</a></li><li class="d2"><a href="#autosave">Autosave</a></li><li class="d2"><a href="#undo-and-rollback">Undo and rollback</a></li><li class="d2"><a href="#cloning">Cloning</a></li><li class="d2"><a href="#where-saves-live">Where saves live</a></li><li class="d2"><a href="#moving-a-campaign-between-machines">Moving a campaign between machines</a></li><li class="d2"><a href="#syncing-between-devices">Syncing between devices</a></li><li class="d2"><a href="#archiving-and-deleting">Archiving and deleting</a></li><li class="d2"><a href="#exporting-campaign-lore-beta">Exporting campaign lore (beta)</a></li><li class="d2"><a href="#what-a-save-contains">What a save contains</a></li><li class="d2"><a href="#next">Next</a></li></ul></nav>
     <p>Open Historia saves continuously. There is no save button, and there is no way to lose an hour
 of play to a crash.</p>
 <p><img src="/wiki/img/saves-library.jpg" alt="The games library">
@@ -218,7 +216,10 @@ you deleted. On the desktop the shelf is shown only on the computer the game run
 other devices on your network. An archived game's card also has its own <b>Delete</b>, and
 archiving or deleting the game you have open takes you back to the main menu. In <b>All
 Games</b>, the <b>Active</b>, <b>All</b> and <b>Archived</b> buttons choose which games are
-shown.</p><h2 id="what-a-save-contains">What a save contains</h2>
+shown.</p><h2 id="exporting-campaign-lore-beta">Exporting campaign lore (beta)</h2>
+<p>In an active single-player campaign, open the Game menu and choose <strong>Campaign Lore</strong> below Game Management. Choose the history scope and dates, optionally include your orders, conversations and completed interactive transcripts, then generate a preview. Download Markdown or JSON, or copy the record. This is an account of retained history, not a reloadable save. Private material is optional and excluded by default; review the exported text before sharing. Intelligence and hidden shared-seat records are excluded. Earlier retained events are included even when no longer in the recent-turn index.</p>
+<p>An optional AI chronicle summarizes the selected record through your configured provider. It is clearly labeled as generated, includes source references and does not edit the game. Large selections need a narrower date range or fewer optional sections. Native exports do not need an AI provider.</p>
+<h2 id="what-a-save-contains">What a save contains</h2>
 <p>For the curious: five documents per game — the world, the game state, the events, the actions
 queue and the chat history — plus siblings for colours, flags, tags, rollback snapshots, advisor
 history and intercepts. The map geometry is its scenario&#39;s.</p>
@@ -250,7 +251,6 @@ history and intercepts. The map geometry is its scenario&#39;s.</p>
     <a href="https://github.com/Open-Historia/open-historia" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://discord.gg/QaqAK7fQAg" target="_blank" rel="noopener">Discord</a> ·
     <a href="/privacy/">Privacy</a> ·
-    <a href="/privacy/#choices" data-consent-open>Privacy choices</a> ·
     <a href="/sitemap.xml">Sitemap</a>
     <p class="foot-legal">Open Historia is an independent, open-source project and is not affiliated with, endorsed, sponsored, approved, or authorized by Pax Historia. Pax Historia has no involvement in the development, operation, or distribution of Open Historia. Pax Historia™ and all associated trademarks, trade names, and logos are the exclusive property of Pax Historia.</p>
   </div>

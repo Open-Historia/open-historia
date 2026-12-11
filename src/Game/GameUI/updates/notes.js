@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Google Analytics and Umami removed from every build and every page (the owner, 2026-12-10: "remove umami and
+    // google analytics from everything"): the consent gate, its setting, the server switch and the policy section.
+    id: "2026-12-no-visit-counters",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "beta",
+    banners: [
+      {
+        title: "No more visit counters",
+        items: [
+          "Open Historia no longer counts visits. The game and the website load no analytics of any kind.",
+          "You are no longer asked whether your visits may be counted, and the setting for it is gone from Privacy.",
+          "The privacy policy says so.",
+        ],
+      },
+    ],
+  },
+  {
     // Orbital beams: runtime/strikes.js "orbital beam" (BEAM_WEAPONS), drawn by Map/strikeScene.js planBeam/beamItemsAt; the story is
     // told it in Game/AI/gameplay.js, and writes it by its name like every other weapon.
     id: "2026-11-orbital-beams",

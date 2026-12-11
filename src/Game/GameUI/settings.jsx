@@ -123,7 +123,6 @@ import { presenceAvailable } from "../../runtime/discordPresence.js";
 import { MUSIC_CREDIT, MUSIC_TRACKS, getNowPlaying, musicVolumeOf, subscribeNowPlaying } from "../../runtime/ambientMusic.js";
 import { creditSiteOf } from "../../runtime/scenarioMusic.js";
 import { clearKeptMusic, keptMusicUsage } from "../../runtime/keptMusic.js";
-import { setVisitConsent, useVisitConsent } from "../../runtime/visitConsent.js";
 import { inSharedGame, sharedGameRole, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import {
     APP_UPDATE_MANUAL_CHECK_RESULT_EVENT,
@@ -2852,13 +2851,10 @@ const SoundSection = ({ musicOn, onToggleMusic, effectsOn, onToggleEffects }) =>
 };
 
 // --- Privacy -------------------------------------------------------------------
-// The two things the game tells somebody else about the player that the player
-// can switch off, in one place, with the policy that describes the rest:
-// Discord's "Playing Open Historia" (runtime/discordPresence.js) and the visit
-// counters, whose answer public/consent.js keeps (runtime/visitConsent.js reads
-// it). Each row is shown only where the thing it switches exists: no Discord
-// row on the website or in the Android app, no visit row where nothing is
-// counted.
+// What the game tells somebody else about the player that the player can switch
+// off, with the policy that describes the rest: Discord's "Playing Open
+// Historia" (runtime/discordPresence.js), shown only where a Discord app can be
+// reached (not on the website or in the Android app). The game counts no visits.
 
 // A link is not a button: on a touch screen it centres its own text in the
 // height the tap class gives it (as SocialLinks does).
@@ -2878,35 +2874,18 @@ const PrivacyPolicyLink = () => {
 };
 
 const PrivacySection = ({ discordPresenceOn, onToggleDiscordPresence }) => {
-    const visits = useVisitConsent();
     const discord = presenceAvailable();
-    // On only after a yes: unanswered, and a no, both read off.
-    const counted = visits?.choice === "yes";
-    const toggleVisits = () => {
-        setVisitConsent(!counted);
-        logSettingChange("Count my visits", !counted);
-    };
-    // The browser's own signal stands in for an answer until the player gives one.
-    const signalNote = Boolean(visits?.refusedBySignal && visits.choice === "");
-    // The section ends on whichever line is last.
     const lastHelper = { ...settingsHelper, marginBottom: 0 };
     return (
         <SettingsSection title="Privacy" description="What the game tells other services about you, and the switches for it." right={<PrivacyPolicyLink />}>
             {discord && (
                 <>
                 <Toggle label="Show what I am playing on Discord" enabled={discordPresenceOn} onToggle={onToggleDiscordPresence} />
-                <div style={visits ? settingsHelper : lastHelper}>{"Discord shows the country you play, the scenario and the in-game date to people who can see your activity. Desktop app only."}</div>
+                <div style={lastHelper}>{"Discord shows the country you play, the scenario and the in-game date to people who can see your activity. Desktop app only."}</div>
                 </>
             )}
-            {visits && (
-                <>
-                <Toggle label="Count my visits" enabled={counted} onToggle={toggleVisits} />
-                <div style={signalNote ? settingsHelper : lastHelper}>{"Lets Google Analytics and Umami count that you played and which version. Google Analytics sets cookies. Off unless you say yes."}</div>
-                {signalNote && <div style={lastHelper}>{"Your browser asks sites not to track you, so this is off."}</div>}
-                </>
-            )}
-            {!discord && !visits && (
-                <div style={{ ...helperStyle, marginTop: 0 }}>{"Nothing to switch off here: this build does not count visits and cannot reach Discord."}</div>
+            {!discord && (
+                <div style={{ ...helperStyle, marginTop: 0 }}>{"Nothing to switch off here: this build cannot reach Discord."}</div>
             )}
         </SettingsSection>
     );

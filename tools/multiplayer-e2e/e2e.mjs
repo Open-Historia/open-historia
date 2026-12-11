@@ -253,13 +253,12 @@ const sentTools = [];
 // The host's AI settings: a Gemini key only the stand-in model ever sees.
 const AI_SETTING = `localStorage.setItem("api_provider", "gemini"); localStorage.setItem("gemini_api_key", "e2e-dummy-key"); localStorage.setItem("ai_limit_generation", "1");`;
 // A device's first opening is behind it: the first-time setup is done
-// (runtime/firstSetupDue.js), the question about counting visits is answered,
-// with a no (public/consent.js), and the newest update's notice has been seen
+// (runtime/firstSetupDue.js) and the newest update's notice has been seen
 // (GameUI/updates/updateNotices.js), so none is shown behind the vault door.
-// Each of the three sat over every screenshot (the door itself is opened by
+// Each sat over every screenshot (the door itself is opened by
 // its wheel, openVaultDoor below).
 const { NOTICE_UPDATES } = await import(pathToFileURL(path.join(REPO, "src", "Game", "GameUI", "updates", "notes.js")).href);
-const FIRST_OPENING_DONE = `localStorage.setItem("oh-first-setup", "1"); localStorage.setItem("oh:analytics-consent", JSON.stringify({ choice: "no", at: new Date().toISOString() })); localStorage.setItem("oh-update-note-seen", ${JSON.stringify(String(NOTICE_UPDATES[0]?.id ?? ""))});`;
+const FIRST_OPENING_DONE = `localStorage.setItem("oh-first-setup", "1"); localStorage.setItem("oh-update-note-seen", ${JSON.stringify(String(NOTICE_UPDATES[0]?.id ?? ""))});`;
 try {
   const TARGET = jumpTargetDate(ORIGIN, 30);
   const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
