@@ -17,6 +17,11 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/make-beta-icon.ps1 -Text MULTIPLAYER `
 #     -OutFile electron\multiplayer-assets\icon-multiplayer.png -Top "22,160,210" -Bottom "10,112,160" -Edge "5,60,90"
 #
+# And the alpha build's, in one flat amber:
+#
+#   powershell -ExecutionPolicy Bypass -File scripts/make-beta-icon.ps1 -Text ALPHA `
+#     -OutFile electron\alpha-assets\icon-alpha.png -Top "232,145,22" -Bottom "232,145,22" -Edge "110,60,5"
+#
 # Colours are "r,g,b" text: -File hands every argument over as a string.
 param(
   [string]$Text = "BETA",

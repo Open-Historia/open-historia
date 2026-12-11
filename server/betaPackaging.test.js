@@ -88,7 +88,7 @@ test("the beta is a different application from the stable build", () => {
   // The name is in electron/channel.cjs: the bootstrap needs it before main.cjs
   // runs, to find the beta's own data folder, and both take it from there.
   assert.equal(read("electron/channel.cjs").match(/BETA_APP_NAME\s*=\s*"([^"]+)"/)?.[1], productName);
-  assert.match(mainCjs, /const \{ BETA_APP_NAME, readChannel \} = require\("\.\/channel\.cjs"\);/);
+  assert.match(mainCjs, /const \{ BETA_APP_NAME, readChannel(?:, \w+)* \} = require\("\.\/channel\.cjs"\);/);
   assert.match(read("electron/bootstrap.cjs"), /if \(readChannel\(__dirname\) === "beta"\) app\.setName\(BETA_APP_NAME\);/);
 
   assert.notEqual(

@@ -16,8 +16,7 @@ const net = require("node:net");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { runLaunchUpdate } = require("./launchUpdate.cjs");
-const { BETA_APP_NAME, readChannel } = require("./channel.cjs");
-const { MULTIPLAYER_APP_NAME } = require("./channel.cjs");
+const { BETA_APP_NAME, readChannel, standaloneNameOf } = require("./channel.cjs");
 const { createLayeredUpdater } = require("./layeredUpdate.cjs");
 const { attachZoomKeys } = require("./zoomKeys.cjs");
 const { installMicrophonePermission } = require("./microphone.cjs");
@@ -49,12 +48,14 @@ app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
 // needs both before this file runs, and the two must agree.
 const CHANNEL = readChannel(__dirname);
 const IS_BETA = CHANNEL === "beta";
-// The multiplayer build (`npm run dist:win:multiplayer`) is a third application,
-// the same way: its own profile, saves, settings and map folder, beside the
-// official app and the beta, never over them. Its name is in
-// electron/channel.cjs with the beta's, for the same reason.
-const IS_MULTIPLAYER = CHANNEL === "multiplayer";
-const APP_NAME = IS_BETA ? BETA_APP_NAME : IS_MULTIPLAYER ? MULTIPLAYER_APP_NAME : "Open Historia";
+// The standalone builds (the multiplayer build, `npm run dist:win:multiplayer`,
+// and the alpha, `npm run dist:win:alpha`) are applications of their own the
+// same way: each its own profile, saves, settings and map folder, beside the
+// official app and the beta, never over them, and none takes updates. Their
+// names are in electron/channel.cjs with the beta's, for the same reason.
+const STANDALONE_NAME = standaloneNameOf(CHANNEL);
+const IS_STANDALONE = STANDALONE_NAME !== "";
+const APP_NAME = IS_BETA ? BETA_APP_NAME : IS_STANDALONE ? STANDALONE_NAME : "Open Historia";
 
 // Electron derives userData — the Chromium profile, and with it the single-instance
 // lock — from the app name, which for both builds would otherwise be package.json's
@@ -64,7 +65,7 @@ const APP_NAME = IS_BETA ? BETA_APP_NAME : IS_MULTIPLAYER ? MULTIPLAYER_APP_NAME
 // has to happen HERE, before anything reads a path: the installer's productName
 // does NOT reach Electron (it only names the exe, the install folder and the
 // shortcut).
-if (IS_BETA || IS_MULTIPLAYER) app.setName(APP_NAME);
+if (IS_BETA || IS_STANDALONE) app.setName(APP_NAME);
 
 // Where a beta build looks for ITS updates. server.js defaults the desktop track to
 // .../desktop-stable/latest.json, so without this override a tester would be offered
@@ -225,12 +226,12 @@ process.on("unhandledRejection", (reason) => {
 // this way rather than through a preload: attaching a preload to the game window is
 // what broke the app last time, and this adds nothing to how the window is created.
 //
-// The multiplayer build has no feed of its own to compare against, and the
-// official one would offer it the stable installer "as an update": a way out of
-// multiplayer, not a newer copy of it. So it never reads a build id, and the
-// banner never shows.
+// A standalone build (the multiplayer build, the alpha) has no feed of its own to
+// compare against, and the official one would offer it the stable installer "as
+// an update": a way out of that build, not a newer copy of it. So it never reads
+// a build id, and the banner never shows.
 try {
-  if (!IS_MULTIPLAYER) {
+  if (!IS_STANDALONE) {
     process.env.OH_DESKTOP_BUILD = String(
       JSON.parse(fs.readFileSync(path.join(__dirname, "build-id.json"), "utf8")).build || "",
     );
@@ -258,8 +259,8 @@ try {
 // certificate yet. Attempting it there produces an error and nothing else, so mac
 // keeps the manual download until there is a certificate to sign with.
 //
-// Nor does the multiplayer build update itself: it has no feed (see above).
-const AUTO_UPDATE_SUPPORTED = process.platform !== "darwin" && !IS_MULTIPLAYER;
+// Nor does a standalone build update itself: it has no feed (see above).
+const AUTO_UPDATE_SUPPORTED = process.platform !== "darwin" && !IS_STANDALONE;
 
 // What the banner polls. One object, replaced rather than mutated, so a read is
 // always internally consistent.
@@ -334,9 +335,9 @@ const payloadFeed = () => {
 const setupPayloadUpdater = () => {
   const build = String(process.env.OH_DESKTOP_BUILD || "");
   // An unstamped build is nobody's release: nothing published is its update.
-  // Nor is anything the multiplayer build's: the official app's chunks would
-  // put the official game in its place.
-  if (!app.isPackaged || !PAYLOAD_PLATFORM || !build || IS_MULTIPLAYER) return null;
+  // Nor is anything a standalone build's: the official app's chunks would put
+  // the official game in its place.
+  if (!app.isPackaged || !PAYLOAD_PLATFORM || !build || IS_STANDALONE) return null;
   return createPayloadUpdater({
     feed: payloadFeed(),
     manifestName: `payload-${PAYLOAD_PLATFORM}.json`,

@@ -29,7 +29,8 @@
     "dist:win:beta": "node scripts/stamp-channel.mjs beta && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win --config electron-builder.beta.yml",
     "dist:mac:beta": "node scripts/stamp-channel.mjs beta && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --mac --config electron-builder.beta.yml",
     "dist:linux:beta": "node scripts/stamp-channel.mjs beta && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --linux --config electron-builder.beta.yml",
-    "dist:win:multiplayer": "node scripts/stamp-channel.mjs multiplayer && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win --config electron-builder.multiplayer.yml"
+    "dist:win:multiplayer": "node scripts/stamp-channel.mjs multiplayer && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win --config electron-builder.multiplayer.yml",
+    "dist:win:alpha": "node scripts/stamp-channel.mjs alpha && node scripts/fetch-fmg.mjs && npm run build && node scripts/package-desktop.mjs --win --config electron-builder.alpha.yml"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",

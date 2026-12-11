@@ -18,6 +18,23 @@ const BETA_APP_NAME = "Open Historia Beta";
 // electron-builder.multiplayer.yml (server/multiplayerPackaging.test.js).
 const MULTIPLAYER_APP_NAME = "Open Historia Multiplayer";
 
+// The alpha build (`npm run dist:win:alpha`) is another, made from the `alpha`
+// branch for testers: its own profile, saves, settings and map folder, beside
+// the official app, the beta and the multiplayer build. It has to match
+// `productName` in electron-builder.alpha.yml.
+const ALPHA_APP_NAME = "Open Historia Alpha";
+
+// The builds that stand alone, by channel: each an application of its own with
+// no update feed. The official feed would offer one the stable installer "as an
+// update", a way out of that build rather than a newer copy of it; so a
+// standalone build never reads a build id, never starts the updater and never
+// runs a set of files an update put together (main.cjs, bootstrap.cjs). A tester
+// takes a newer one by installing the next installer they are given.
+// (server/standalonePackaging.test.js holds every one of them to this.)
+const STANDALONE_APP_NAMES = Object.freeze({ multiplayer: MULTIPLAYER_APP_NAME, alpha: ALPHA_APP_NAME });
+// The standalone build's name where `channel` is one, else "".
+const standaloneNameOf = (channel) => (Object.hasOwn(STANDALONE_APP_NAMES, channel) ? STANDALONE_APP_NAMES[channel] : "");
+
 // Which build this is. scripts/stamp-channel.mjs writes electron/channel.json for
 // the beta build (`npm run dist:win:beta` and the beta release workflow); the
 // stable build ships no such file, reads "stable", and every branch that asks is
@@ -34,4 +51,4 @@ const readChannel = (dir, env = process.env) => {
   }
 };
 
-module.exports = { BETA_APP_NAME, MULTIPLAYER_APP_NAME, readChannel };
+module.exports = { ALPHA_APP_NAME, BETA_APP_NAME, MULTIPLAYER_APP_NAME, STANDALONE_APP_NAMES, readChannel, standaloneNameOf };
