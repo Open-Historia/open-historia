@@ -1,7 +1,7 @@
 // Run: node --test src/runtime/forces/planner.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DETAIL_NAMES, FEATURE_NAMES, HABITS, LAND_PLANS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
+import { DETAIL_NAMES, FEATURE_NAMES, HABITS, JOINT_NAMES, LAND_PLANS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createStaff } from "./staff.js";
@@ -81,9 +81,10 @@ test("it gives the plan worth most by what it has learnt, where that is worth mo
   assert.ok(Number.isFinite(PLANNER_POLICY.margin) && PLANNER_POLICY.margin >= 0);
   const finite = (row) => row.every((value) => Number.isFinite(value));
   if (PLANNER_POLICY.kind === "net") {
-    // A network: from the summary and the detail together, a layer, a worth a plan.
-    const size = FEATURE_NAMES.length + DETAIL_NAMES.length;
-    assert.equal(PLANNER_POLICY.mean.length, size);
+    // A network: from the summary and the detail together (and the joint reading after them, where it was taught on
+    // it: planner.js), a layer, a worth a plan.
+    const size = PLANNER_POLICY.mean.length;
+    assert.ok([FEATURE_NAMES.length + DETAIL_NAMES.length, FEATURE_NAMES.length + DETAIL_NAMES.length + JOINT_NAMES.length].includes(size), `${size} readings`);
     assert.ok(PLANNER_POLICY.scale.length === size && PLANNER_POLICY.scale.every((value) => value > 0));
     assert.ok(PLANNER_POLICY.hidden.every((row) => row.length === size && finite(row)) && PLANNER_POLICY.hiddenBias.length === PLANNER_POLICY.hidden.length);
     assert.ok(PLANNER_POLICY.out.length === PLANNER_POLICY.plans.length && PLANNER_POLICY.out.every((row) => row.length === PLANNER_POLICY.hidden.length && finite(row)));
