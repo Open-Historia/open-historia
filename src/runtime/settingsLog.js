@@ -37,7 +37,6 @@ import { isRatingEnabled, isTelemetryEnabled } from "../Game/AI/telemetry.js";
 import { requestDay, requestSettings } from "../Game/AI/requestBudget.js";
 import { deviceProfileForLog } from "./deviceProfile.js";
 import { presenceAllowed, presenceAvailable } from "./discordPresence.js";
-import { describeVisitConsent, readVisitConsent } from "./visitConsent.js";
 import { musicEnabled, musicVolume } from "./ambientMusic.js";
 import { GAME_BASEMAP_PICK_PREFIX } from "./basemapPick.js";
 import { DEFAULT_BASEMAP_ID } from "./assets.js";
@@ -93,9 +92,6 @@ registerSettingsSnapshot("Sound", () => [
 
 registerSettingsSnapshot("Privacy", () => [
     ["Show what I am playing on Discord", discordPresenceState()],
-    // The answer the visit counters wait for (visitConsent.js): on only after
-    // a yes, and every other state says why it is off.
-    ["Count my visits", describeVisitConsent(readVisitConsent())],
 ]);
 
 const gamesWithOwnBasemapPick = () => {

@@ -74,7 +74,7 @@ jobs:
         run: nix build --print-build-logs .#default
       - name: Start the server
         run: |
-          export OH_DATA_DIR="$RUNNER_TEMP/oh-data" PORT=3123 OH_DISCORD_PRESENCE=0 OH_VISIT_COUNT=0
+          export OH_DATA_DIR="$RUNNER_TEMP/oh-data" PORT=3123 OH_DISCORD_PRESENCE=0
           ./result/bin/open-historia > "$RUNNER_TEMP/server.log" 2>&1 &
           for attempt in $(seq 1 60); do
             curl -sf "http://127.0.0.1:$PORT/" > /dev/null && break

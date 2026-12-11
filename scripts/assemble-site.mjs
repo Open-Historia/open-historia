@@ -25,7 +25,7 @@ export const ROOT_PAGES = [
   "wiki", "wiki.css",
   "guides", "get-started", "how-to-play", "ai-setup", "self-hosting",
   "pax-historia-alternative", "privacy", "sitemap", "save-move",
-  "guides.css", "consent.js", "fonts", "robots.txt", "sitemap.xml",
+  "guides.css", "fonts", "robots.txt", "sitemap.xml",
 ];
 
 // Image assets referenced with absolute "/…" paths by BOTH the root guide pages and

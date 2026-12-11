@@ -2,8 +2,6 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <!-- Visit counters: asked for first, loaded only after a yes (consent.js). -->
-  <script defer src="/consent.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b1020" />
   <link rel="icon" type="image/jpeg" href="/logo.png" />
@@ -40,7 +38,7 @@
     <img class="logo" src="/logo.png" alt="Open Historia logo" width="64" height="64" />
 
     <h1>Privacy Policy</h1>
-    <p class="tagline">Last updated and in effect from 9 November 2026</p>
+    <p class="tagline">Last updated and in effect from 10 December 2026</p>
 
     <p>Open Historia is a free, open-source strategy game. It runs on your own device: in the browser at openhistoria.com, as a desktop app for Windows, macOS and Linux, and as an Android app. This policy covers all of them, in their stable and beta versions. It explains what the game keeps on your device, what it sends elsewhere and to whom, what the project itself holds about you, and the rights you have.</p>
     <p><strong>Who is responsible.</strong> "We" means Nicholas Krol, an individual in the United States who runs the Open Historia project and its servers, and who is the data controller for what this policy describes. You can reach us at <a href="mailto:nichojkrol@gmail.com">nichojkrol@gmail.com</a>. Open Historia is a non-commercial project: it has no advertising, sells nothing and has no paid accounts.</p>
@@ -50,7 +48,7 @@
       <ul>
         <li><strong>There is no account.</strong> Your games, scenarios and settings stay on your device. We never see them.</li>
         <li><strong>You bring your own AI.</strong> Your AI key and the game's prompts go from your device to the AI provider you chose, not to us.</li>
-        <li><strong>Visits are counted only after you say yes.</strong> We would like to count visits with Google Analytics and Umami. Neither is loaded until you agree, saying no is one click, and you can <a href="#choices">change your answer</a> whenever you like. The Android app loads neither.</li>
+        <li><strong>No visit counters.</strong> The website and the game load no analytics: no Google Analytics, no Umami, nothing that counts or follows your visits (<a href="#choices">more below</a>).</li>
         <li><strong>Each install is counted once.</strong> Each app downloads one small file from GitHub once, after it is installed or updated, and GitHub's download count tells us how many installs there are. Nothing about you is sent with it (<a href="#install-counts">more below</a>).</li>
         <li><strong>A few other services are contacted</strong> to draw the map, check for updates and run the community hub. Each is listed below with what it receives.</li>
         <li><strong>We don't sell personal information,</strong> share it for advertising, or build profiles of anyone.</li>
@@ -73,8 +71,7 @@
       <li>the speech model for the Advisor's microphone, if you downloaded one (beta versions; see <a href="#microphone">The Advisor's Microphone</a>), kept in the game's storage until you clear it;</li>
       <li>the translation model, if you downloaded one (beta versions; see <a href="#translation-model">Translation on Your Device</a>): one language's, kept in the game's storage until you clear it, and, if you turn on "Translate with my AI", what your AI provider translated, kept beside it;</li>
       <li>what the related-events model found (beta versions; see <a href="#related-events">Related Past Events</a>): a list of numbers for each event of your games, kept in the game's storage until you delete the game;</li>
-      <li>if you use your own Agent (beta versions, on the desktop; see <a href="#your-ai">Your AI Provider</a>): a folder in the app's data folder holding the instructions the game writes for your Agent, and each prompt waiting for it, deleted as soon as it is answered or cancelled;</li>
-      <li>your answer about counting visits (see <a href="#choices">Counting Visits</a>).</li>
+      <li>if you use your own Agent (beta versions, on the desktop; see <a href="#your-ai">Your AI Provider</a>): a folder in the app's data folder holding the instructions the game writes for your Agent, and each prompt waiting for it, deleted as soon as it is answered or cancelled.</li>
     </ul>
     <p>You can delete any of it in the game, by clearing the site's data in your browser, or by uninstalling the app. On the desktop, uninstalling leaves the app's data folder in place: delete that folder too if you want everything gone.</p>
     <p><strong>Playing over your own network.</strong> If you turn on "Let other devices connect" in the desktop app, any device on your network can open, change and delete your games and scenarios and read the app's log, because the app's server has no password and no encryption. It is off unless you turn it on; use it only on a network you trust. If you run the game's server yourself, you are the one holding everything it stores.</p>
@@ -87,14 +84,12 @@
         </thead>
         <tbody>
           <tr><td>The game's own storage (local storage, IndexedDB, a cache of map files and a cache of scenario music)</td><td>The game</td><td>Needed to play: your games, scenarios, settings, AI keys, logs, map data, music a scenario plays, and a speech model or a translation model you downloaded, as listed above</td><td>Until you delete it</td></tr>
-          <tr><td><code>oh:analytics-consent</code> (local storage)</td><td>The website and the game</td><td>Needed to remember your answer about counting visits</td><td>180 days, then you are asked again</td></tr>
           <tr><td><code>oh:asset-sizes:v1</code> (local storage)</td><td>The website's front page</td><td>Remembers the download sizes it showed you, so they need not be fetched again. It identifies nobody</td><td>6 hours</td></tr>
-          <tr><td><code>_ga</code> and <code>_ga_H9EQ4JFZXZ</code> (cookies)</td><td>Google Analytics</td><td>To tell a returning visitor from a new one. <strong>Set only after you say yes</strong></td><td>Up to two years; deleted at once if you take your yes back</td></tr>
           <tr><td>A security cookie</td><td>Cloudflare, which hosts the website</td><td>Cloudflare may set one to tell people from automated traffic</td><td>Decided by Cloudflare</td></tr>
         </tbody>
       </table>
     </div>
-    <p>Umami sets no cookie and stores nothing on your device. Nothing else in Open Historia sets cookies.</p>
+    <p>Nothing else in Open Historia sets cookies.</p>
 
     <h2 id="your-ai">Your AI Provider</h2>
     <p>To play, you connect an AI provider: for example Google Gemini, OpenAI, Anthropic, Groq, OpenRouter or DeepSeek, or a model running on your own computer or network. The game sends that provider prompts built from your game: the state of the world, recent events, and what you type as orders, chat and diplomacy. It can also do this in the background while a game is open. The game is translated on your device, and never by your provider, unless you turn on "Translate with my AI" (beta versions): then, if you play in a language other than English, it also sends scenario text, names on the map, the titles and descriptions of community posts, and in some languages the game's own text, to be translated (see <a href="#translation-model">Translation on Your Device</a>). Your key is sent with every request.</p>
@@ -102,22 +97,12 @@
     <p><strong>Your own Agent (beta versions, on the desktop).</strong> Instead of a key, you can let an agent program you run yourself (Claude Code, Codex, OpenCode or Antigravity CLI) answer what you start. The game then writes each prompt as a file in a folder of its own inside the app's data folder, and your Agent reads it through the app's local server, which answers only this computer and only with the token the game writes into that folder. The file is deleted as soon as the prompt is answered or cancelled. Your Agent sends the prompt to its own provider under your account there, so that provider's terms apply, as above. The game never starts your Agent and never reads its sign-in.</p>
     <p>If you want nothing to leave your computer, use a local model through Ollama, LM Studio or llama.cpp. The <a href="/ai-setup/">AI setup guide</a> explains how.</p>
 
-    <h2 id="choices">Counting Visits</h2>
-    <p>We would like to know how many people visit and play, and which version they use. For that the website's pages, and the game itself on the website and in the desktop app, can load two visit counters, <strong>only after you say yes</strong>. The first time you open a page it asks; until you answer, and if you say no, neither counter is loaded and nothing is sent to either. Saying no costs you nothing: everything works the same.</p>
-    <p><button type="button" data-consent-open style="font:inherit;padding:0.5rem 0.9rem;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer">Change my answer</button></p>
-    <p>You can also change it in the game under Settings → General → Privacy, or with the Privacy choices link at the foot of each page. Taking a yes back switches both counters off at once and deletes Google's cookies. Your answer is kept on your device for 180 days, and then you are asked again.</p>
-    <p><strong>Global Privacy Control and Do Not Track.</strong> If your browser sends a Global Privacy Control or Do Not Track signal, we treat it as a no: neither counter is loaded and you are not asked.</p>
-    <p>If you say yes:</p>
-    <ul>
-      <li><strong>Google Analytics</strong> (Google LLC) receives the address of the page, where you came from, your browser and device type, screen size and language, and your IP address (Google says it uses the IP address to estimate your location and does not store it). It sets the cookies listed above. We use it only to count visits and to see which pages, platforms and versions are used: its advertising features, Google signals and ad personalisation are switched off. Google keeps the detailed data for the period set in our Google Analytics property, at most 14 months; the totals in our reports are kept longer. Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">privacy policy</a> applies.</li>
-      <li><strong>Umami</strong> (Umami Cloud, run by Umami Software, Inc.) receives the address of the page, where you came from, your browser, operating system and device type, screen size and language, and your IP address, which it uses to estimate your country, region and city and says it does not store. It tells one visitor from another with a scrambled value made from your IP address and browser details, which Umami says changes every month, so it does not follow you from month to month or from site to site. Umami's <a href="https://umami.is/privacy" target="_blank" rel="noopener">privacy policy</a> applies. Its servers are <code>cloud.umami.is</code> and <code>gateway.umami.is</code>.</li>
-    </ul>
-    <p>The game also tells Umami which application it is: the website, the desktop app, the desktop beta, or a copy of the game's server that you run yourself. That is how we count the players of each. From the desktop app the address the counters receive is only <code>localhost</code>. A server you run yourself is counted only when you open it on the same computer, never at any other address, and not at all if you start it with <code>OH_VISIT_COUNT=0</code>. Our Umami account is in the United States, and we keep these counts for as long as the project runs; nothing in them is your name, an email address, an IP address or a cookie.</p>
-    <p><strong>The Android app</strong> loads neither counter and never asks.</p>
-    <p><strong>Older versions.</strong> Desktop versions released before 13 October 2026 loaded both counters whenever the game was open and online, without asking. Updating the app ends that. In such a version, blocking <code>googletagmanager.com</code>, <code>google-analytics.com</code>, <code>cloud.umami.is</code> and <code>gateway.umami.is</code> in a firewall or DNS filter stops both.</p>
+    <h2 id="choices">No Visit Counting</h2>
+    <p>Open Historia does not count or track visits. Since 10 December 2026 no page of the website and no version of the game loads Google Analytics, Umami or any other analytics, and nobody is asked about it, because there is nothing to agree to.</p>
+    <p><strong>Older versions.</strong> Versions released before 10 December 2026 could load Google Analytics and Umami, on the website and in the desktop app only after you said yes (desktop versions released before 13 October 2026 loaded both without asking). Updating ends that. In such a version, blocking <code>googletagmanager.com</code>, <code>google-analytics.com</code>, <code>cloud.umami.is</code> and <code>gateway.umami.is</code> in a firewall or DNS filter stops both. What they counted before stays with Google Analytics (at most 14 months for the detailed data) and Umami Cloud; it holds no name, email address or game data.</p>
 
     <h2>Services the Game Contacts</h2>
-    <p>Any service you connect to sees your IP address and basic browser information. These are the services the game contacts besides your AI provider and, after a yes, the two visit counters:</p>
+    <p>Any service you connect to sees your IP address and basic browser information. These are the services the game contacts besides your AI provider:</p>
     <div class="table-scroll">
       <table class="comparison-table">
         <thead>
@@ -172,7 +157,7 @@
 
     <h3 id="install-counts">Install Counts</h3>
     <p>To know how many people install the game, each app downloads one small text file of its own from the game's GitHub releases: <code>main app.txt</code> (the desktop app), <code>beta app.txt</code> (the desktop beta), <code>native app.txt</code> (the native app), <code>android app.txt</code> and <code>android beta app.txt</code> (the two Android apps). It does this once, the first time it starts after being installed, or after being updated to the version that added this. GitHub counts how many times each file is downloaded, and those counts are public on the release page. The request carries nothing about you or your games: no identifier, no settings and nothing added to the address. As with any website, GitHub sees your IP address and basic details of the connection, and GitHub's <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">privacy statement</a> applies.</p>
-    <p>The app then notes on your device that it has done this (in its own data folder, or in the Android app's own settings) and never downloads the file again. If you are offline it tries again on a later start, until one download goes through. It happens once per install whatever you answered about counting visits, because it counts installs, not visits. Removing the app together with its data and installing it again counts again. The website, and a copy of the game run from its source code, never download these files.</p>
+    <p>The app then notes on your device that it has done this (in its own data folder, or in the Android app's own settings) and never downloads the file again. If you are offline it tries again on a later start, until one download goes through. It counts installs, not visits. Removing the app together with its data and installing it again counts again. The website, and a copy of the game run from its source code, never download these files.</p>
 
     <h3 id="import-counts">Import Counts</h3>
     <p>The Community tab shows how many players have imported each scenario. The first time you import a scenario from the hub, the game tells a counter we run on Cloudflare which scenario it was, together with a code made from the scenario's number and a random key that the game made for your install and keeps on your device. Every scenario gets a different code, so the counter can tell that your install has already counted a scenario, but cannot tell that two scenarios were imported by the same install. Importing a scenario again, or updating it, sends nothing, and downloading a scenario's file counts nothing.</p>
@@ -214,8 +199,6 @@
         </thead>
         <tbody>
           <tr><td>Your games, saves, keys and settings</td><td>Only on your device</td><td>Until you delete them; what happens to a deleted game or scenario is described under What Stays on Your Device</td></tr>
-          <tr><td>Analytics, if you said yes</td><td>Google Analytics, United States</td><td>At most 14 months for the detailed data</td></tr>
-          <tr><td>Visit counts, and which application was used, if you said yes</td><td>Umami Cloud, in the United States</td><td>For as long as the project runs. They hold no name, email address, IP address or cookie</td></tr>
           <tr><td>How many times each hub file was downloaded</td><td>GitHub (public)</td><td>While the hub shows them</td></tr>
           <tr><td>How many times each app's install file was downloaded</td><td>GitHub (public)</td><td>While the release holds the files. The counts are totals: no name, email address, IP address or cookie</td></tr>
           <tr><td>Hashed IP addresses from the old import counter</td><td>Our import counter on Cloudflare</td><td>Up to 365 days from when each was written; no new ones are written</td></tr>
@@ -236,7 +219,6 @@
           <tr><th>What</th><th>Legal basis</th></tr>
         </thead>
         <tbody>
-          <tr><td>Counting visits with Google Analytics and Umami, and the cookies Google Analytics sets</td><td><strong>Your consent.</strong> You can take it back at any time, as easily as you gave it</td></tr>
           <tr><td>Playing the setup video from YouTube</td><td><strong>Your consent,</strong> given by pressing Play</td></tr>
           <tr><td>Serving the website and the game's files, keeping them secure and available (Cloudflare)</td><td><strong>Our legitimate interest</strong> in running the site you asked to visit, safely</td></tr>
           <tr><td>Drawing the map, flags and emblems, place search, hub browsing and downloads, update checks and downloads</td><td><strong>Our legitimate interest</strong> in providing the features of the game you are using; each sends no more than the request itself</td></tr>
@@ -251,7 +233,7 @@
     <p>You never have to give us personal information to play, and there is no contract that requires it. We make no decisions about you by automated means and build no profiles.</p>
 
     <h2>Your Rights</h2>
-    <p>Most of what the game handles never reaches us, so you control it on your device. For anything we hold, email <a href="mailto:nichojkrol@gmail.com">nichojkrol@gmail.com</a>. We answer within 30 days, free of charge, and we may ask you to show that the data is yours (for an old account, by writing from its email address). Data held by Google Analytics, Umami, GitHub, Discord or your AI provider is covered by their own policies, but we will help where we can.</p>
+    <p>Most of what the game handles never reaches us, so you control it on your device. For anything we hold, email <a href="mailto:nichojkrol@gmail.com">nichojkrol@gmail.com</a>. We answer within 30 days, free of charge, and we may ask you to show that the data is yours (for an old account, by writing from its email address). Data held by GitHub, Discord or your AI provider is covered by their own policies, but we will help where we can.</p>
     <h3>In the European Economic Area, the United Kingdom and Switzerland</h3>
     <p>You have the right to:</p>
     <ul>
@@ -259,28 +241,27 @@
       <li>have it corrected or deleted;</li>
       <li>have its use restricted, and receive it in a form you can take elsewhere;</li>
       <li><strong>object</strong>, at any time, to anything we do on the basis of our legitimate interests. We then stop unless we have compelling grounds that the law accepts;</li>
-      <li><strong>withdraw consent</strong> at any time (see <a href="#choices">Counting Visits</a>). That does not undo what was counted before;</li>
       <li><strong>complain to a data-protection authority</strong>: the one where you live, work or think the law was broken. In the EU, the authorities are listed by the <a href="https://www.edpb.europa.eu/about-edpb/about-edpb/members_en" target="_blank" rel="noopener">European Data Protection Board</a>; in the UK it is the <a href="https://ico.org.uk/make-a-complaint/" target="_blank" rel="noopener">Information Commissioner's Office</a>; in Switzerland, the <a href="https://www.edoeb.admin.ch/" target="_blank" rel="noopener">FDPIC</a>. We would be glad to hear from you first.</li>
     </ul>
     <h3>In the United States</h3>
     <p>This section is the notice that the laws of California and of other US states ask for, whether or not those laws apply to a project of this size.</p>
     <ul>
-      <li><strong>What we collect.</strong> Identifiers and internet activity: your IP address and what you request, seen by the services listed above when you use them; and, only if you said yes, the visit information described under Counting Visits, from which the counters estimate a rough location (a city at most). For old website accounts: an email address. For code contributors: the details listed in their section. We collect no sensitive personal information.</li>
+      <li><strong>What we collect.</strong> Identifiers and internet activity: your IP address and what you request, seen by the services listed above when you use them. For old website accounts: an email address. For code contributors: the details listed in their section. We collect no sensitive personal information.</li>
       <li><strong>Where it comes from.</strong> From you and your device.</li>
-      <li><strong>Why.</strong> To run the game and its website, to count visits, and to answer you.</li>
+      <li><strong>Why.</strong> To run the game and its website, and to answer you.</li>
       <li><strong>Who receives it.</strong> The service providers named in this policy, each for the purpose given beside it. <strong>We do not sell personal information, and we do not share it for cross-context behavioural advertising.</strong> We have not done either in the past 12 months, and we do not knowingly do it with the information of anyone under 16.</li>
       <li><strong>Your rights.</strong> To know what we hold about you and get a copy, to have it deleted or corrected, and to opt out of sale or sharing (there is none). Email us to use them. You may use an authorised agent; we will ask for proof that the agent acts for you. We will not treat you differently for using your rights.</li>
-      <li><strong>Global Privacy Control.</strong> We honour it as described under Counting Visits.</li>
-      <li><strong>Do Not Track, and tracking by others.</strong> A Do Not Track signal is treated as a no to both counters. We do not follow you across other websites. If you say yes to counting, Google Analytics, as a third party, may collect information about your visits to this site over time; its advertising features are switched off here.</li>
+      <li><strong>Global Privacy Control.</strong> There is nothing for it to switch off: we count and sell nothing.</li>
+      <li><strong>Do Not Track, and tracking by others.</strong> We do not track you, on this site or across others, and no third-party analytics runs here.</li>
       <li>We do not disclose personal information to others for their own direct marketing.</li>
     </ul>
 
     <h2>Where Data Is Processed</h2>
-    <p>We are based in the United States, and so are most of the services above: Cloudflare, Google, Umami, GitHub, Hugging Face, Esri, Amazon, Discord, Microsoft, Apple and most AI providers. Komoot is in Germany. Your data may therefore be processed in the United States and other countries whose laws differ from yours.</p>
+    <p>We are based in the United States, and so are most of the services above: Cloudflare, Google, GitHub, Hugging Face, Esri, Amazon, Discord, Microsoft, Apple and most AI providers. Komoot is in Germany. Your data may therefore be processed in the United States and other countries whose laws differ from yours.</p>
     <p>For personal data from the European Economic Area, the United Kingdom and Switzerland, these transfers rest on the European Commission's and the UK's adequacy decisions for US companies certified under the Data Privacy Framework, where the provider is certified, and otherwise on standard contractual clauses in the provider's terms, or on the fact that the transfer is needed to do what you asked for, such as fetching a file. Email us if you would like to know which applies to a particular provider.</p>
 
     <h2>Children</h2>
-    <p>Open Historia isn't directed at children under 13, or under 16 where the law sets that age, and we don't knowingly collect personal information from children. The game has no accounts, no advertising and no profiling, and the visit counters stay off unless someone says yes. If you are under the age at which you can agree to that yourself where you live (13 in the United States and the United Kingdom, up to 16 in parts of Europe), please answer no, or ask a parent or guardian. If you believe a child's personal information has reached us, email us and we will delete it.</p>
+    <p>Open Historia isn't directed at children under 13, or under 16 where the law sets that age, and we don't knowingly collect personal information from children. The game has no accounts, no advertising and no profiling, and no visit counters. If you are under the age at which you can agree to that yourself where you live (13 in the United States and the United Kingdom, up to 16 in parts of Europe), please answer no, or ask a parent or guardian. If you believe a child's personal information has reached us, email us and we will delete it.</p>
 
     <h2>Keeping Your Keys Safe</h2>
     <p>Because your AI keys are stored on your device without encryption, don't share your device or browser profile with people you don't trust with them. Set a spending limit with your AI provider, and revoke a key there if you think someone else has it.</p>
@@ -294,7 +275,7 @@
     <a href="/" class="cta">Play Open Historia</a>
 
     <footer>
-      <p>Open Historia — free, open-source grand strategy game. <a href="https://github.com/Open-Historia/open-historia" target="_blank" rel="noopener">GitHub</a> · <a href="https://discord.gg/QaqAK7fQAg" target="_blank" rel="noopener">Discord</a> · <a href="/privacy/">Privacy</a> · <a href="/privacy/#choices" data-consent-open>Privacy choices</a> · <a href="/sitemap.xml">Sitemap</a></p>
+      <p>Open Historia — free, open-source grand strategy game. <a href="https://github.com/Open-Historia/open-historia" target="_blank" rel="noopener">GitHub</a> · <a href="https://discord.gg/QaqAK7fQAg" target="_blank" rel="noopener">Discord</a> · <a href="/privacy/">Privacy</a> · <a href="/sitemap.xml">Sitemap</a></p>
   <p class="foot-legal">Open Historia is an independent, open-source project and is not affiliated with, endorsed, sponsored, approved, or authorized by Pax Historia. Pax Historia has no involvement in the development, operation, or distribution of Open Historia. Pax Historia™ and all associated trademarks, trade names, and logos are the exclusive property of Pax Historia.</p>
     </footer>
   </div>
