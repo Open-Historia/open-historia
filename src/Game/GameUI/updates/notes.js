@@ -54,6 +54,26 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The accounts the 2026-12-accounts notice announced, open at last: every build made from alpha now points at the
+    // live cloud (api.openhistoria.com; .env.web, .env.android, .env.production). The owner, 2026-12-10: "On everywhere
+    // on alpha". Google sign-in waits on its client, so only email and password for now.
+    id: "2026-12-accounts-open",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Accounts are open",
+        items: [
+          "Make an Open Historia account from Account in the main menu, with an email and a password. Signing in is still optional.",
+          "With an account, press Sync to carry your games, scenarios and settings to your other devices, encrypted so that only you can read them.",
+          "The leaderboard is open: see who has played the most, and open a player's profile to see their achievements.",
+          "Signing in with Google comes later.",
+        ],
+      },
+    ],
+  },
+  {
     // The forces engine's core in Rust (docs/forces-rust-core.md), the joint plans and the supply mission, and the
     // commander retrained for the whole war on them (joint-1 generation 4; the owner, 2026-12-10: "ship it").
     id: "2026-12-joint-commander",
