@@ -2,8 +2,6 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <!-- Visit counters: asked for first, loaded only after a yes (consent.js). -->
-  <script defer src="/consent.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#111113" />
   <link rel="icon" type="image/jpeg" href="/logo.png" />
@@ -218,10 +216,6 @@ in front.</p>
 <td>Where the map binaries are read from.</td>
 </tr>
 <tr>
-<td><code>OH_VISIT_COUNT</code></td>
-<td>Set to <code>0</code> and the pages this server serves never load a visit counter and never ask.</td>
-</tr>
-<tr>
 <td><code>OH_DISCORD_PRESENCE</code></td>
 <td>Set to <code>0</code> and the server never tells Discord what you are playing.</td>
 </tr>
@@ -270,11 +264,7 @@ for changing a campaign — it goes through the same validation the game does.</
 <h2 id="privacy">Privacy</h2>
 <p>No accounts, and no game data leaves your machine. Your AI provider key is stored locally and
 sent only to the provider you configured.</p>
-<p>Nothing counts your visits until you say yes. A game page opened on this computer asks whether
-it may count visits with Google Analytics and Umami, and loads neither unless you agree;
-<strong>Settings → General → Privacy → Count my visits</strong> changes the answer, and <code>OH_VISIT_COUNT=0</code>
-stops the question altogether. A page opened from another device over the network is never
-counted. The count carries no game data.</p>
+<p>Nothing counts your visits: the game loads no analytics of any kind.</p>
 <p>If Discord is running on the same computer, the server tells it what you are playing, so your
 profile reads &quot;Playing Open Historia&quot; with your country, scenario and date. <strong>Show what I am
 playing on Discord</strong>, in the same Privacy section, turns it off.</p>
@@ -308,7 +298,6 @@ count of those downloads is what the hub shows as installs — the game reports 
     <a href="https://github.com/Open-Historia/open-historia" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://discord.gg/QaqAK7fQAg" target="_blank" rel="noopener">Discord</a> ·
     <a href="/privacy/">Privacy</a> ·
-    <a href="/privacy/#choices" data-consent-open>Privacy choices</a> ·
     <a href="/sitemap.xml">Sitemap</a>
     <p class="foot-legal">Open Historia is an independent, open-source project and is not affiliated with, endorsed, sponsored, approved, or authorized by Pax Historia. Pax Historia has no involvement in the development, operation, or distribution of Open Historia. Pax Historia™ and all associated trademarks, trade names, and logos are the exclusive property of Pax Historia.</p>
   </div>

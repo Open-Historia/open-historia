@@ -30,7 +30,7 @@ const outDir = path.join(root, "public", "wiki");
 const sitemapPath = path.join(root, "public", "sitemap.xml");
 
 const SITE = "https://openhistoria.com";
-const GTAG = "G-H9EQ4JFZXZ";               // same property as the landing page and the guides
+
 const OG_IMAGE = "https://raw.githubusercontent.com/Open-Historia/open-historia/main/public/loading_screen.jpg";
 
 // ---------------------------------------------------------------- helpers
@@ -200,8 +200,6 @@ const renderPage = (page, index, body, toc) => {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <!-- Visit counters: asked for first, loaded only after a yes (consent.js). -->
-  <script defer src="/consent.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#111113" />
   <link rel="icon" type="image/jpeg" href="/logo.png" />
@@ -281,7 +279,6 @@ ${breadcrumbJsonLd(page)}
     <a href="https://github.com/Open-Historia/open-historia" target="_blank" rel="noopener">GitHub</a> ·
     <a href="https://discord.gg/QaqAK7fQAg" target="_blank" rel="noopener">Discord</a> ·
     <a href="/privacy/">Privacy</a> ·
-    <a href="/privacy/#choices" data-consent-open>Privacy choices</a> ·
     <a href="/sitemap.xml">Sitemap</a>
     <p class="foot-legal">Open Historia is an independent, open-source project and is not affiliated with, endorsed, sponsored, approved, or authorized by Pax Historia. Pax Historia has no involvement in the development, operation, or distribution of Open Historia. Pax Historia™ and all associated trademarks, trade names, and logos are the exclusive property of Pax Historia.</p>
   </div>
