@@ -1,0 +1,123 @@
+# Builds the alpha desktop app ("Open Historia Alpha", electron-builder.alpha.yml)
+# from the `alpha` branch for Windows, macOS and Linux, for the owner to hand to
+# testers. It publishes nothing: the installers are this run's artifacts, and
+# no release, feed or tag a player's app reads is touched.
+#
+# The alpha is a standalone build (electron/channel.cjs STANDALONE_APP_NAMES): it
+# installs beside the official app, the beta and the multiplayer build, keeps its
+# own saves, and has no update feed. A tester takes a newer alpha by installing
+# the next installer they are given, which is why every build's version rises
+# (below).
+#
+# To start it, push a tag matching `desktop-alpha-v*` at a commit on `alpha`; a
+# tag push runs the workflow file from the tagged tree. The pattern matches
+# neither `desktop-v*` (desktop-installer.yml, the stable release) nor
+# `desktop-beta-v*` (desktop-beta.yml).
+name: Desktop alpha installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "desktop-alpha-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false # one platform failing must not throw away the other two
+      matrix:
+        include:
+          # Each installer must be built on its own OS: electron-builder shells out
+          # to platform tooling, and a macOS build cannot be produced anywhere but
+          # macOS.
+          - os: windows-latest
+            args: --win
+          - os: macos-latest
+            args: --mac
+          - os: ubuntu-latest
+            args: --linux
+    runs-on: ${{ matrix.os }}
+    # A build takes 3 to 15 minutes; a hang stops here instead of at six hours.
+    timeout-minutes: 45
+    steps:
+      # A dispatch run picks its own branch from a dropdown: anything but alpha
+      # would be packaged and called the alpha.
+      - name: Refuse to dispatch this from anything but alpha
+        if: github.event_name == 'workflow_dispatch' && github.ref_name != 'alpha'
+        shell: bash
+        run: |
+          echo "::error::Run this with 'Use workflow from: alpha'."
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      # Building a .dmg-style volume trips over Spotlight indexing it (as in the
+      # stable and beta workflows).
+      - name: Stop Spotlight indexing the build volume
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
+
+      - name: Install dependencies
+        run: npm ci
+
+      # What makes the packaged app behave as the alpha at RUNTIME: its own name,
+      # profile and save library, and no updater. No build id is stamped: a
+      # standalone build never reads one.
+      - name: Stamp the release channel
+        run: node scripts/stamp-channel.mjs alpha
+
+      # package.json ships 0.0.0, and Windows will not cleanly install one copy
+      # over another of the same version: every build's version rises. Each part
+      # of a Windows version must fit in 16 bits, so it is 0.<yyddd>.<hhmm> (UTC),
+      # as the owner's local builds are. `name` is stamped too: electron-builder
+      # names the .deb package after it, which would otherwise replace the
+      # official install on Linux instead of sitting beside it.
+      - name: Stamp the app version and package name
+        shell: bash
+        run: |
+          version="0.$((10#$(date -u +%y%j))).$((10#$(date -u +%H%M)))"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version='${version}';p.name='open-historia-alpha';fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
+          node -p "require('./package.json').name+' '+require('./package.json').version"
+
+      # The map editor's Generate drawer runs the game's own copy of the Fantasy
+      # Map Generator, and the installer packs it (build.files: fmg/dist/**).
+      - name: Vendor the map generator
+        run: node scripts/fetch-fmg.mjs --required
+
+      # The program the Advisor microphone hears the player through with the
+      # system's own speech recognition: C# on Windows, Swift on macOS; nothing on
+      # Linux, which has none.
+      - name: Build the system speech program
+        run: node scripts/build-speech-helpers.mjs ${{ matrix.args }} --required
+
+      - name: Build the client
+        run: npm run build
+
+      # electron-builder signs nothing here: there is no certificate for the alpha.
+      # (macOS gets the ad-hoc signature electron-builder.alpha.yml's afterPack
+      # gives every build.)
+      - name: Build the installer
+        run: node scripts/package-desktop.mjs ${{ matrix.args }} --config electron-builder.alpha.yml --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: open-historia-alpha-${{ matrix.os }}
+          # Only the finished installers; release/ also holds the unpacked app tree.
+          path: |
+            release/*.exe
+            release/*-mac-*.zip
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+          retention-days: 30

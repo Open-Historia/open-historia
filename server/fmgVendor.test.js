@@ -186,7 +186,7 @@ test("every installer packs the generator", () => {
 });
 
 test("a release workflow fetches the generator before it builds, and stops when it cannot", () => {
-  for (const file of ["../.github/workflows/desktop-installer.yml", "../.github/workflows/desktop-beta.yml"]) {
+  for (const file of ["../.github/workflows/desktop-installer.yml", "../.github/workflows/desktop-beta.yml", "../.github/workflows/desktop-alpha.yml"]) {
     const workflow = read(file);
     const vendor = workflow.indexOf("run: node scripts/fetch-fmg.mjs --required");
     assert.ok(vendor > 0, `${file} vendors the generator`);
