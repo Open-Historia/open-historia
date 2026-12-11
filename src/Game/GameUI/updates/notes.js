@@ -54,6 +54,25 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The forces engine's core in Rust (docs/forces-rust-core.md), the joint plans and the supply mission, and the
+    // commander retrained for the whole war on them (joint-1 generation 4; the owner, 2026-12-10: "ship it").
+    id: "2026-12-joint-commander",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War on land, at sea and in the air together",
+        items: [
+          "Countries the computer leads now plan their war on land, at sea and in the air as one: landings from the sea, blockades of an enemy's coast, bombers and fighters over the head of an attack, bombers holding back an enemy's advance, and fleets sent to sink the enemy's.",
+          "A new air mission cuts supply lines: from the war room's air wings, send bombers at the line an enemy feeds its troops along, and the troops it fed go short until it is laid again.",
+          "The computer's commanders have been trained again for the whole war, and answer most ways of fighting better than before.",
+          "Wars are worked out faster.",
+        ],
+      },
+    ],
+  },
+  {
     // The rest of the designer's war tools (the owner, 2026-12-09): starting forces authored as the engine raises them,
     // fronts picked on the map, and "Try it" (Editor/rehearsal.js, Editor/testFight.js).
     id: "2026-12-designer-forces-try-it",
