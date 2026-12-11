@@ -1,13 +1,20 @@
 # Builds the alpha desktop app ("Open Historia Alpha", electron-builder.alpha.yml)
 # from the `alpha` branch for Windows, macOS and Linux, for the owner to hand to
-# testers. It publishes nothing: the installers are this run's artifacts, and
-# no release, feed or tag a player's app reads is touched.
+# testers, and publishes its UPDATE CHUNKS but never its installers (the owner,
+# 2026-12-10: "publishing chunks for it but not the installers").
 #
-# The alpha is a standalone build (electron/channel.cjs STANDALONE_APP_NAMES): it
-# installs beside the official app, the beta and the multiplayer build, keeps its
-# own saves, and has no update feed. A tester takes a newer alpha by installing
-# the next installer they are given, which is why every build's version rises
-# (below).
+#   installers  this run's artifacts only, for the owner to hand out
+#   chunks      the `desktop-alpha-chunks` release: the app's files cut into
+#               chunks (scripts/build-update-chunks.mjs), each system's head
+#               (payload-<system>.json), and latest.json, the feed that names the
+#               newest build and no installer. An installed alpha reads it and
+#               takes the build by chunks (electron/channel.cjs
+#               STANDALONE_CHUNK_RELEASES, electron/main.cjs).
+#
+# The alpha is a standalone build: it installs beside the official app, the beta
+# and the multiplayer build, keeps its own saves, and never takes an installer as
+# an update. A build that needs what chunks cannot bring (another Electron) is
+# found by no installed alpha; its testers are given the next installer.
 #
 # To start it, push a tag matching `desktop-alpha-v*` at a commit on `alpha`; a
 # tag push runs the workflow file from the tagged tree. The pattern matches
@@ -21,8 +28,14 @@ on:
     tags:
       - "desktop-alpha-v*"
 
+# The chunk release is created and its files uploaded from here.
 permissions:
-  contents: read
+  contents: write
+
+env:
+  # The one release the alpha's chunks and feed live on. electron/channel.cjs
+  # names the same one (server/standalonePackaging.test.js holds the two together).
+  CHUNKS_TAG: desktop-alpha-chunks
 
 jobs:
   build:
@@ -42,6 +55,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # A build takes 3 to 15 minutes; a hang stops here instead of at six hours.
     timeout-minutes: 45
+    env:
+      # The client's build outgrows node's own heap limit on the macOS runner,
+      # which has the least memory of the three (it stopped there, out of memory).
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       # A dispatch run picks its own branch from a dropdown: anything but alpha
       # would be packaged and called the alpha.
@@ -68,9 +85,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The build's id: what an installed alpha compares with the feed's, and the
+      # name its chunks' head carries. The run id, which only ever goes up.
+      - name: Stamp the build id
+        shell: bash
+        run: |
+          echo "{\"build\":\"${{ github.run_id }}\"}" > electron/build-id.json
+          cat electron/build-id.json
+
       # What makes the packaged app behave as the alpha at RUNTIME: its own name,
-      # profile and save library, and no updater. No build id is stamped: a
-      # standalone build never reads one.
+      # profile and save library, its own chunks and feed, and no installer
+      # updater.
       - name: Stamp the release channel
         run: node scripts/stamp-channel.mjs alpha
 
@@ -121,3 +146,74 @@ jobs:
             release/*.deb
           if-no-files-found: error
           retention-days: 30
+
+      # The same files a second time, cut into chunks: an installed alpha updates
+      # by fetching the chunks that changed (electron/payloadUpdate.cjs). Unlike
+      # the beta's, a failure here fails the run: chunks are the alpha's only way
+      # to update.
+      - name: Cut the app's files into update chunks
+        shell: bash
+        run: |
+          case "${{ matrix.os }}" in
+            windows-latest) app="release/win-unpacked/resources/app.asar"; platform=win ;;
+            macos-latest) app="$(ls -d release/mac*/*.app | head -1)/Contents/Resources/app.asar"; platform=mac ;;
+            *) app="release/linux-unpacked/resources/app.asar"; platform=linux ;;
+          esac
+          node scripts/build-update-chunks.mjs --app "$app" --out update-chunks --platform "$platform" --channel alpha
+
+      # The chunk release, made once, as a pre-release that is never "Latest" and
+      # says that nothing on it is for downloading by hand. Three jobs race here,
+      # so a creation that finds it made already is fine.
+      - name: Make the chunk release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if ! gh release view "$CHUNKS_TAG" -R "${{ github.repository }}" --json tagName > /dev/null 2>&1; then
+            gh release create "$CHUNKS_TAG" -R "${{ github.repository }}" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Open Historia Alpha update chunks" \
+              --notes "The alpha desktop app's own files, cut into chunks. An installed Open Historia Alpha reads these to update itself by fetching only what changed. Nothing here is for downloading by hand, and there are no installers here: testers are given the alpha's installer directly." || true
+          fi
+
+      # Chunks and this system's head (scripts/publish-update-chunks.mjs uploads
+      # only what the release lacks, the head last).
+      - name: Publish the update chunks
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node scripts/publish-update-chunks.mjs --dir update-chunks --tag "$CHUNKS_TAG" --repo "${{ github.repository }}"
+
+      # The feed the banner and the launch update read: the newest build, and no
+      # installer. After the chunks, so an app told of this build finds them; only
+      # the Windows job writes it, so three racing jobs cannot each publish a
+      # different one. (A system whose chunks are not up yet still has its old
+      # head, and its apps find nothing newer they can take until they are.)
+      - name: Publish the alpha's feed
+        if: github.event_name == 'push' && matrix.os == 'windows-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          printf '{\n  "build": "%s",\n  "notes": "%s"\n}\n' "${{ github.run_id }}" "A newer Open Historia Alpha build is available." > latest.json
+          cat latest.json
+          gh release upload "$CHUNKS_TAG" latest.json --clobber -R "${{ github.repository }}"
+
+  # Once every system's build is up, the chunks no build names any more come off
+  # the chunk release, which holds 1,000 files at most (as the beta's do).
+  prune-chunks:
+    needs: build
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Remove the update chunks no build names any more
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-update-chunks.mjs --prune-only --tag "$CHUNKS_TAG" --repo "${{ github.repository }}"

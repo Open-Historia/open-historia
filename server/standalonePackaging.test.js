@@ -25,7 +25,7 @@ import test from "node:test";
 const read = (relative) => fs.readFileSync(new URL(`../${relative}`, import.meta.url), "utf8");
 const require = createRequire(import.meta.url);
 
-const { STANDALONE_APP_NAMES, BETA_APP_NAME, readChannel, standaloneNameOf } = require("../electron/channel.cjs");
+const { STANDALONE_APP_NAMES, STANDALONE_CHUNK_RELEASES, BETA_APP_NAME, readChannel, standaloneChunkReleaseOf, standaloneNameOf } = require("../electron/channel.cjs");
 const betaYml = read("electron-builder.beta.yml");
 const mainCjs = read("electron/main.cjs");
 const bootstrapCjs = read("electron/bootstrap.cjs");
@@ -116,7 +116,7 @@ test("the bootstrap names a standalone build before it asks for a data folder", 
   // and Electron keeps the first answer. Asked under the official app's name,
   // a standalone build would open the official app's saves, and would run a set
   // of files an update of the official app had left there.
-  assert.match(bootstrapCjs, /const \{ BETA_APP_NAME, readChannel, standaloneNameOf \} = require\("\.\/channel\.cjs"\);/);
+  assert.match(bootstrapCjs, /const \{ BETA_APP_NAME, readChannel, standaloneChunkReleaseOf, standaloneNameOf \} = require\("\.\/channel\.cjs"\);/);
   assert.match(bootstrapCjs, /const STANDALONE_NAME = standaloneNameOf\(readChannel\(__dirname\)\);/);
   const named = bootstrapCjs.indexOf("if (IS_STANDALONE) app.setName(STANDALONE_NAME);");
   const asked = bootstrapCjs.indexOf('app.getPath("userData")');
@@ -124,15 +124,46 @@ test("the bootstrap names a standalone build before it asks for a data folder", 
   assert.ok(asked > named, "the data folder is asked for before the build is named");
 });
 
-test("a standalone build never runs, or fetches, a set of files an update put together", () => {
+test("a standalone build that takes no updates never runs, or fetches, a set of files an update put together", () => {
   // The official app's chunks are the official game: taking them would put it
   // in this build's place. The bootstrap throws its own "no update" switch for
-  // these channels before it looks, and main.cjs makes no updater to fetch one.
-  const thrown = bootstrapCjs.indexOf('if (IS_STANDALONE) process.env.OH_NO_PAYLOAD = "1";');
+  // such a channel before it looks, and main.cjs makes no updater to fetch one.
+  assert.match(bootstrapCjs, /const TAKES_NO_UPDATES = IS_STANDALONE && standaloneChunkReleaseOf\(readChannel\(__dirname\)\) === "";/);
+  const thrown = bootstrapCjs.indexOf('if (TAKES_NO_UPDATES) process.env.OH_NO_PAYLOAD = "1";');
   const looked = bootstrapCjs.indexOf('if (app.isPackaged && process.env.OH_NO_PAYLOAD !== "1") {');
   assert.ok(thrown > -1, "the bootstrap would look for an update's files");
   assert.ok(looked > thrown, "the switch is thrown after the bootstrap has looked");
-  assert.match(mainCjs, /if \(!app\.isPackaged \|\| !PAYLOAD_PLATFORM \|\| !build \|\| IS_STANDALONE\) return null;/);
+  assert.match(mainCjs, /const TAKES_UPDATES = !IS_STANDALONE \|\| STANDALONE_CHUNKS !== "";/);
+  assert.match(mainCjs, /if \(!app\.isPackaged \|\| !PAYLOAD_PLATFORM \|\| !build \|\| !TAKES_UPDATES\) return null;/);
+});
+
+test("the alpha takes its updates by chunks, from a release of its own, and never by installer", () => {
+  // The owner (2026-12-10): its chunks are published, its installers are not.
+  assert.deepEqual(Object.keys(STANDALONE_CHUNK_RELEASES), ["alpha"]);
+  assert.equal(standaloneChunkReleaseOf("alpha"), "desktop-alpha-chunks");
+  for (const other of ["multiplayer", "stable", "beta", "", "toString"]) assert.equal(standaloneChunkReleaseOf(other), "", other);
+  // Its own release for the chunks and for the feed the banner and the launch
+  // update read; never the stable or the beta one.
+  assert.match(mainCjs, /IS_BETA \? "desktop-beta-chunks" : IS_STANDALONE \? STANDALONE_CHUNKS : "desktop-stable-chunks"/);
+  assert.match(mainCjs, /releases\/download\/\$\{STANDALONE_CHUNKS\}\/latest\.json/);
+  assert.match(mainCjs, /if \(STANDALONE_UPDATE_MANIFEST\) process\.env\.OH_DESKTOP_UPDATE_URL = STANDALONE_UPDATE_MANIFEST;/);
+  // No installer updater for any standalone build, and no beta offered on its update screen.
+  assert.match(mainCjs, /AUTO_UPDATE_SUPPORTED = [^;\n]*!IS_STANDALONE/);
+  assert.match(mainCjs, /betaOffer: !IS_BETA && !IS_STANDALONE/);
+});
+
+test("the alpha's workflow publishes its chunks and feed to the release the app reads, and no installer anywhere", () => {
+  const workflow = read(".github/workflows/desktop-alpha.yml");
+  assert.equal(value(workflow, "CHUNKS_TAG"), standaloneChunkReleaseOf("alpha"));
+  assert.match(workflow, /build-update-chunks\.mjs [^\n]*--channel alpha/);
+  assert.match(workflow, /publish-update-chunks\.mjs --dir update-chunks --tag "\$CHUNKS_TAG"/);
+  assert.match(workflow, /gh release upload "\$CHUNKS_TAG" latest\.json --clobber/);
+  // The build id an installed alpha compares with the feed's.
+  assert.match(workflow, /electron\/build-id\.json/);
+  // Every upload to a release is the chunks' feed: no installer is published.
+  const uploads = workflow.split(/\r?\n/).filter((line) => /gh release upload/.test(line));
+  assert.deepEqual(uploads.map((line) => line.trim()), ['gh release upload "$CHUNKS_TAG" latest.json --clobber -R "${{ github.repository }}"']);
+  assert.doesNotMatch(workflow, /--publish (?!never)/);
 });
 
 test("main.cjs goes by the name a standalone build was given, and starts no updater for it", () => {
@@ -140,7 +171,9 @@ test("main.cjs goes by the name a standalone build was given, and starts no upda
   assert.match(mainCjs, /const APP_NAME = IS_BETA \? BETA_APP_NAME : IS_STANDALONE \? STANDALONE_NAME : "Open Historia";/);
   assert.match(mainCjs, /if \(IS_BETA \|\| IS_STANDALONE\) app\.setName\(APP_NAME\);/);
   assert.match(mainCjs, /AUTO_UPDATE_SUPPORTED = [^;\n]*!IS_STANDALONE/, "the updater would start");
-  assert.match(mainCjs, /if \(!IS_STANDALONE\) \{\s*process\.env\.OH_DESKTOP_BUILD/, "a build id would bring up the stable banner");
+  // A build id is read only where the build takes updates: by the multiplayer
+  // build it would bring up the stable banner.
+  assert.match(mainCjs, /if \(TAKES_UPDATES\) \{\s*process\.env\.OH_DESKTOP_BUILD/, "a build id would bring up the stable banner");
 });
 
 test("no standalone build borrows the official app's map folder", () => {

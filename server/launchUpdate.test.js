@@ -221,7 +221,7 @@ test("the stable app's update screen offers the beta, opened in the player's bro
   const main = read("electron/main.cjs");
   const preload = read("electron/preload.cjs");
   const page = read("electron/setup.html");
-  assert.match(main, /send: \(payload\) => sendToSetup\("setup:update", \{ \.\.\.payload, betaOffer: !IS_BETA \}\)/, "offered by the stable build only");
+  assert.match(main, /send: \(payload\) => sendToSetup\("setup:update", \{ \.\.\.payload, betaOffer: !IS_BETA && !IS_STANDALONE \}\)/, "offered by the stable build only");
   assert.match(main, /ipcMain\.handle\("setup:open-beta", \(\) => shell\.openExternal\(BETA_DOWNLOAD_URL\)\)/);
   const url = /const BETA_DOWNLOAD_URL = process\.platform === "win32"\s*\? "([^"]+)"\s*: "([^"]+)";/.exec(main);
   assert.ok(url, "the beta's address is a constant in main.cjs");

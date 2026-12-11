@@ -24,16 +24,28 @@ const MULTIPLAYER_APP_NAME = "Open Historia Multiplayer";
 // `productName` in electron-builder.alpha.yml.
 const ALPHA_APP_NAME = "Open Historia Alpha";
 
-// The builds that stand alone, by channel: each an application of its own with
-// no update feed. The official feed would offer one the stable installer "as an
-// update", a way out of that build rather than a newer copy of it; so a
-// standalone build never reads a build id, never starts the updater and never
-// runs a set of files an update put together (main.cjs, bootstrap.cjs). A tester
-// takes a newer one by installing the next installer they are given.
+// The builds that stand alone, by channel: each an application of its own that
+// never takes an installer as an update. The official feed would offer one the
+// stable installer "as an update", a way out of that build rather than a newer
+// copy of it; so a standalone build never starts the installer's updater and
+// never reads the official feed (main.cjs, bootstrap.cjs).
 // (server/standalonePackaging.test.js holds every one of them to this.)
 const STANDALONE_APP_NAMES = Object.freeze({ multiplayer: MULTIPLAYER_APP_NAME, alpha: ALPHA_APP_NAME });
 // The standalone build's name where `channel` is one, else "".
 const standaloneNameOf = (channel) => (Object.hasOwn(STANDALONE_APP_NAMES, channel) ? STANDALONE_APP_NAMES[channel] : "");
+
+// The standalone builds that update themselves all the same, by chunks only
+// (electron/payloadUpdate.cjs), each from a release of its own that holds its
+// chunks and the small feed that names its newest build (latest.json, with no
+// installer in it): the owner publishes their chunks, never their installers
+// (2026-12-10). A standalone build not named here takes no updates at all: it
+// never reads a build id and never runs a set of files an update put together,
+// and a newer one comes as the next installer its player is given. Where a
+// newer build needs what chunks cannot bring (another Electron), the app finds
+// no update it can take, and its player is given the next installer.
+const STANDALONE_CHUNK_RELEASES = Object.freeze({ alpha: "desktop-alpha-chunks" });
+// The release a standalone build's chunks come from where it takes them, else "".
+const standaloneChunkReleaseOf = (channel) => (Object.hasOwn(STANDALONE_CHUNK_RELEASES, channel) && Object.hasOwn(STANDALONE_APP_NAMES, channel) ? STANDALONE_CHUNK_RELEASES[channel] : "");
 
 // Which build this is. scripts/stamp-channel.mjs writes electron/channel.json for
 // the beta build (`npm run dist:win:beta` and the beta release workflow); the
@@ -51,4 +63,4 @@ const readChannel = (dir, env = process.env) => {
   }
 };
 
-module.exports = { ALPHA_APP_NAME, BETA_APP_NAME, MULTIPLAYER_APP_NAME, STANDALONE_APP_NAMES, readChannel, standaloneNameOf };
+module.exports = { ALPHA_APP_NAME, BETA_APP_NAME, MULTIPLAYER_APP_NAME, STANDALONE_APP_NAMES, STANDALONE_CHUNK_RELEASES, readChannel, standaloneChunkReleaseOf, standaloneNameOf };
