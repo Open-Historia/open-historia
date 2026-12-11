@@ -662,7 +662,7 @@ app.post("/api/presence/answer", jsonParser, (req, res) => {
 
 // Which application this is: the desktop app (and whether it is the stable one,
 // the beta or the multiplayer build) or the server started by hand. Asked once by
-// the page's visit counter (src/runtime/visitCount.js), which counts each apart.
+// the page (src/runtime/buildId.js).
 // Nothing is looked up to answer it.
 app.get("/api/app-kind", (req, res) => {
   res.json(appKindOf(process.versions, process.env));
