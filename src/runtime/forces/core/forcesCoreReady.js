@@ -15,15 +15,30 @@
 
 import { instantiateForcesCore, instantiateForcesCoreSync } from "./forcesCore.js";
 
-const MODULE_URL = new URL("./wasm/forces_core.wasm", import.meta.url);
+// Where the module is, found when the core is first loaded, never when this file is imported: importing the engine
+// never fails (a page bundled without a place of its own, as a test's, imports it as any other), and a module that
+// cannot be found fails the war that needed it, saying so. (Written as one `new URL(..., import.meta.url)`, which
+// is how a build finds the file to ship.)
+const moduleUrl = () => {
+  try {
+    return new URL("./wasm/forces_core.wasm", import.meta.url);
+  } catch {
+    return null;
+  }
+};
+const located = () => {
+  const url = moduleUrl();
+  if (!url) throw new Error("The forces engine's core could not be loaded (this build does not say where it is).");
+  return url;
+};
 let core = null;
 let loading = null;
 
-const inNode = () => typeof globalThis.process?.getBuiltinModule === "function" && Boolean(globalThis.process?.versions?.node) && MODULE_URL.protocol === "file:";
+const inNode = () => typeof globalThis.process?.getBuiltinModule === "function" && Boolean(globalThis.process?.versions?.node) && moduleUrl()?.protocol === "file:";
 const readInNode = () => {
   const fs = globalThis.process.getBuiltinModule("node:fs");
   const { fileURLToPath } = globalThis.process.getBuiltinModule("node:url");
-  return instantiateForcesCoreSync(fs.readFileSync(fileURLToPath(MODULE_URL)));
+  return instantiateForcesCoreSync(fs.readFileSync(fileURLToPath(located())));
 };
 
 export const readyForcesCore = async () => {
@@ -33,7 +48,7 @@ export const readyForcesCore = async () => {
     return core;
   }
   loading ??= (async () => {
-    const response = await fetch(MODULE_URL);
+    const response = await fetch(located());
     if (!response.ok) throw new Error(`The forces engine's core could not be loaded (${response.status}).`);
     core = await instantiateForcesCore(await response.arrayBuffer());
     return core;
