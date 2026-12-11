@@ -923,6 +923,19 @@ $p = Start-Process node -ArgumentList 'tools/forces-arena/forge2.mjs','--run','j
 
 Alone on the arena's 12 test theatres and the 6 joint gate theatres, the same seeds for both (`strength.mjs --theatres gate --seed-tag alone-gate`; runs/strength/alone-gate-log.txt), the game's commander / generation 0: advance 44% / 56%, straight 81% / 86%, dig 44% / 42%, encircle 56% / 50%, plain 58% / 42%; every difference inside two standard errors. On the joint theatres it gave every joint plan (in 653 looks: blockade 96, air-thrust 45, landing 38, sea-battle 38, interdict 20, cut-supply 11), and none on land.
 
+**The run's end** (joint-1, 8 generations, 214 min): promoted at generations 0 (55% against the game's commander), 1 (57% against 0) and 4 (53% against 1); 2, 3, 5, 6 and 7 not (47%, 38%, 43%, 42%, 47%). Generation 4 is the champion. Its network alone, the same 18 theatres and seeds (`--seed-tag alone-gate`; runs/strength/alone-joint1-g4-log.txt), with the game's commander and generation 0 beside it:
+
+| Against | game's commander | generation 0 | generation 4 |
+|---|---|---|---|
+| advance | 44% | 56% | 69% (+6.7 ± 8.5) |
+| straight | 81% | 86% | 92% (+52.1 ± 28.9) |
+| dig | 44% | 42% | 44% (-0.9 ± 9.4) |
+| encircle | 56% | 50% | 61% (+10.2 ± 11.1) |
+| plain | 58% | 42% | 47% (-3.2 ± 11.9) |
+| the game's commander, alone | | | 56% (+5.5 ± 16.4; won 6, drawn 8, lost 4) |
+
+**What it says:** generation 4 alone is ahead of the game's commander against advance, straight and encircle and level against dig and plain; head to head 56%, inside two standard errors. Nothing written to the game; the weights wait on the owner.
+
 Check: `Get-Content tools\forces-arena\runs\joint-1\log.txt -Tail 40`. Stop: `Stop-Process -Id (Get-Content tools\forces-arena\runs\joint-1\pid.txt)` (its worker threads go with it). Resume: the same command; it goes on from the last generation finished (a generation stopped half way is collected again). Do not change the engine's JavaScript while it runs: each step's threads load it afresh.
 
 ### How to check a step
