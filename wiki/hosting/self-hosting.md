@@ -105,7 +105,6 @@ in front.
 | `OH_RATE_LIMIT` | Requests a minute allowed from each other device. Default `1200`. This machine is exempt. |
 | `OH_RELAY_TIMEOUT_MS` | How long the AI relay waits for a generation to finish. Default ten minutes. |
 | `OH_ASSETS_DIR` | Where the map binaries are read from. |
-| `OH_VISIT_COUNT` | Set to `0` and the pages this server serves never load a visit counter and never ask. |
 | `OH_DISCORD_PRESENCE` | Set to `0` and the server never tells Discord what you are playing. |
 | `OH_ALLOWED_HOSTS` | Beta only. Extra names the server answers to, comma-separated; `*` answers every name. |
 
@@ -166,11 +165,7 @@ for changing a campaign — it goes through the same validation the game does.
 No accounts, and no game data leaves your machine. Your AI provider key is stored locally and
 sent only to the provider you configured.
 
-Nothing counts your visits until you say yes. A game page opened on this computer asks whether
-it may count visits with Google Analytics and Umami, and loads neither unless you agree;
-**Settings → General → Privacy → Count my visits** changes the answer, and `OH_VISIT_COUNT=0`
-stops the question altogether. A page opened from another device over the network is never
-counted. The count carries no game data.
+Nothing counts your visits: the game loads no analytics of any kind.
 
 If Discord is running on the same computer, the server tells it what you are playing, so your
 profile reads "Playing Open Historia" with your country, scenario and date. **Show what I am

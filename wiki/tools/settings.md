@@ -160,7 +160,6 @@ your system's own reduced-motion setting.
 | Switch | |
 |---|---|
 | **Show what I am playing on Discord** | Desktop app only, on by default. Discord shows the country you play, the scenario and the in-game date to people who can see your activity. |
-| **Count my visits** | **Off unless you say yes.** Lets Google Analytics and Umami count that you played and which version; Google Analytics sets cookies. If your browser asks sites not to track you, it stays off until you answer yourself. Only shown where the build counts visits. |
 
 <p class="beta-note"><b>On beta</b>, Display also has <b>Show the vault door every time</b>, off by
 default: the door shows the first time the game opens after an update, and with this on, at every

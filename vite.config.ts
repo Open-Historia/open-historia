@@ -107,19 +107,15 @@ const emitWebVersion = (isWeb: boolean) => {
   }
 }
 
-// The Android app does not report to the website's Google Analytics: its
-// players never saw the site that set it up, a store listing would have to
-// declare it, and on a device with no network it was one more failed request
-// per start. No page carries a counter itself any more: the website and the
-// desktop add the gate that asks first (public/consent.js, through
-// src/runtime/visitCount.js), and the Android app never does. This keeps it so:
-// the android build fails if a counter, or the gate, is written into its page.
-const dropWebAnalytics = (isAndroid: boolean) => ({
+// Open Historia counts no visits: no Google Analytics and no Umami in any build
+// (removed 2026-12-10). This keeps it so: a build fails if a visit counter is
+// written into its page.
+const dropWebAnalytics = () => ({
   name: 'oh-drop-web-analytics',
   apply: 'build' as const,
   transformIndexHtml(html: string) {
-    if (isAndroid && /googletagmanager|gtag\(|umami|consent\.js/.test(html)) {
-      throw new Error('oh-drop-web-analytics: a visit counter is written into the Android index.html')
+    if (/googletagmanager|google-analytics|gtag\(|umami|consent\.js/i.test(html)) {
+      throw new Error('oh-drop-web-analytics: a visit counter is written into index.html')
     }
     return html
   },
@@ -204,7 +200,7 @@ export default defineConfig(({ mode }) => ({
     }),
     dropMapBinaries(mode === 'web' || mode === 'android'),
     emitWebVersion(mode === 'web'),
-    dropWebAnalytics(mode === 'android'),
+    dropWebAnalytics(),
     dropOnDeviceSpeech(mode === 'android'),
   ],
   // Proxy API calls to the Express server during `npm run dev` so the map editor's

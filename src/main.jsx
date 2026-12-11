@@ -15,7 +15,6 @@ import {
     withConsoleCaptureMuted,
 } from "./runtime/debugLog.js";
 import { buildLabel } from "./runtime/buildLabel.js";
-import { countVisit } from "./runtime/visitCount.js";
 import { startMusic } from "./runtime/ambientMusic.js";
 import { installMotionAttributes } from "./runtime/motion.js";
 // Registers the Logging file's settings snapshot (every setting's current value).
@@ -129,11 +128,6 @@ logDebugEvent("app", "Open Historia started.");
 // Reduce motion's categories as attributes on <html> (runtime/motion.js), set
 // before the Android app's boot screen and the first render, which read them.
 installMotionAttributes();
-
-// Counts the visit, and under which application (runtime/visitCount.js). Nothing
-// waits for it, and a development run counts nothing. The Android app loads no
-// analytics: asked here, so that its build carries none of the counter.
-if (!import.meta.env.VITE_OH_NATIVE) void countVisit({ env: import.meta.env });
 
 // The music (runtime/ambientMusic.js): it waits for the player's first click
 // or key press, and asks for a file only when it is about to play and only

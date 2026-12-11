@@ -75,28 +75,6 @@ test("Show what I am playing on Discord: the switch, and that it does nothing wh
     localStorage.removeItem(MAP_SETTING_KEYS.discordPresence);
 });
 
-test("Count my visits: on only after a yes, and why it is off otherwise", async () => {
-    // No consent.js on the page (the Android app): nothing is counted.
-    assert.equal(await line("Count my visits"), "Count my visits: off (visits are not counted here)");
-    const answer = { choice: "", signal: false };
-    const priorWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-    globalThis.window = {
-        ohConsent: { counted: () => true, get: () => answer.choice, refusedBySignal: () => answer.signal },
-    };
-    try {
-        assert.equal(await line("Count my visits"), "Count my visits: off (not answered)");
-        answer.signal = true;
-        assert.equal(await line("Count my visits"), "Count my visits: off (the browser asks not to be tracked)");
-        answer.choice = "yes";
-        assert.equal(await line("Count my visits"), "Count my visits: on");
-        answer.choice = "no";
-        assert.equal(await line("Count my visits"), "Count my visits: off");
-    } finally {
-        if (priorWindow) Object.defineProperty(globalThis, "window", priorWindow);
-        else delete globalThis.window;
-    }
-});
-
 test("Seasons and weather: on unless the player turned it off", async () => {
     assert.equal(await line("Seasons and weather"), "Seasons and weather: on");
     localStorage.setItem(MAP_SETTING_KEYS.seasonsWeather, "0");
