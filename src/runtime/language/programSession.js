@@ -137,10 +137,12 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
     return Object.entries(state).some(([id, entry]) => String(entry?.outcome ?? "").toLowerCase() === "fired" && fold(titles.get(id)?.title) === fold(name));
   };
 
-  const contextFor = (docs, facts) => ({
+  const contextFor = (docs, facts, { financeHidden = false } = {}) => ({
     player: facts.player,
-    game: { date: facts.date, startDate: facts.startDate, round: facts.round, difficulty: facts.difficulty, scenarioName: "", shared: false },
+    game: { date: facts.date, startDate: facts.startDate, round: facts.round, difficulty: facts.difficulty, scenarioName: "", shared: Boolean(game.shared) },
     readerFor: (entry) => createProgramReader({
+      shared: Boolean(game.shared),
+      financeHidden,
       facts,
       world: docs.world,
       game: docs.game ?? null,
@@ -211,10 +213,11 @@ export const createProgramSession = ({ game = {}, programEvents = [], mods = [],
       queued.push({ type: "mod_message", fromMod: from, payload: { from: clean(name, 80), text: clean(text, 600) } });
       return true;
     },
-    // What a mod's stage reads of the world now: { player, game, reader }.
-    stageContext(docs, modId) {
+    // What a mod's stage reads of the world now: { player, game, reader }. `financeHidden`: the
+    // newest time skip's events are still being shown (its finances read none, as the Treasury card).
+    stageContext(docs, modId, { financeHidden = false } = {}) {
       const facts = trail.factsOf(docs);
-      const context = contextFor(docs, facts);
+      const context = contextFor(docs, facts, { financeHidden });
       const entry = entries.find((candidate) => candidate.kind === "mod" && candidate.source?.modId === modId) ?? { source: { modId } };
       return { player: context.player, game: context.game, reader: context.readerFor(entry) };
     },

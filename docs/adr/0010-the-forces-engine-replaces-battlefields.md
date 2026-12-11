@@ -17,7 +17,7 @@ One engine, `runtime/forces/`, and one record, `world.forces` ([World State](../
 
 ## What was removed, and stays removed
 
-- The old list of land units and fleets beside the fronts. `world.units` holds air wings and a story's ship only (`gameState.js isWorldUnit`); a land unit or a fleet written there is kept apart as `world.formerUnits` for the engine to carry over when the game's forces begin.
+- The old list of land units and fleets beside the fronts (a scenario now places its forces as `world.startingForces`, in its author's terms, made the engine's own once by `forces/begin.js`; an old scenario's units are moved into them by the Workshop and the designer). `world.units` holds air wings and a story's ship only (`gameState.js isWorldUnit`); a land unit or a fleet written there is kept apart as `world.formerUnits` for the engine to carry over when the game's forces begin.
 - `runtime/naval/engine.js`, `admiral.js` and `fleetOps.js` (the old war at sea), `AI/navalPrompt.js` and `AI/storyMarch.js`. `runtime/naval/blockade.js` and `record.js` remain: the forces run uses their rules and records.
 - The play-time search of plans, the discs of commanded water on the map, and the old order language for battlefields in a game the forces engine fights.
 

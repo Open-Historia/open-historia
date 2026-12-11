@@ -11,7 +11,8 @@ import FlagCanvas from "./FlagCanvas.jsx";
 import { LayersList, Properties } from "./FlagLayersPanel.jsx";
 import { Icon } from "./flagCreatorIcons.jsx";
 import { C, accentButton, button, chosen, field, iconButton, section, sectionTitle } from "./flagCreatorStyle.js";
-import { SHAPES, SYMBOL_CATEGORIES, SYMBOL_NAMES, TEMPLATE_NAMES } from "./flagCreatorText.js";
+import { SYMBOL_CATEGORIES, SYMBOL_NAMES, TEMPLATE_NAMES } from "./flagCreatorText.js";
+import { isTyping, toolForKey, withGroups } from "./flagTools.js";
 import { loadFlagcraft, loadMissingFonts } from "./flagcraft.js";
 
 // A full vector flag creator: the editing core is crates/flagcraft (Rust, built
@@ -24,11 +25,19 @@ const ACCEPT = "image/svg+xml,.svg";
 const DESKTOP_TABS = [
     { id: "start", label: "Start" },
     { id: "symbols", label: "Symbols" },
-    { id: "shapes", label: "Shapes" },
     { id: "text", label: "Text" },
     { id: "import", label: "Import" },
 ];
 const PHONE_TABS = [...DESKTOP_TABS, { id: "layers", label: "Layers" }, { id: "edit", label: "Edit" }];
+
+// What Copy holds: layers as the state carries them, kept while the game runs so a
+// design can be carried from one flag to the next.
+let clipboard = null;
+const PASTE_OFFSET = 20;
+
+const DEFAULT_OPTIONS = { snap: true, grid: false, gridSize: 25, sides: 6, points: 5, inner: 0.382, corner: 0, scaleStrokes: false };
+const DEFAULT_STYLE = { fill: "#fcd116", stroke: "", strokeWidth: 6, strokeJoin: "round", strokeCap: "butt" };
+const solidOf = (fill) => (typeof fill === "string" && fill !== "none" ? fill : "#fcd116");
 
 const svgDataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 // The notices public/licenses/ holds (scripts/flagcraft/third-party.mjs).
@@ -72,7 +81,13 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
     const [about, setAbout] = useState(false);
     const [licences, setLicences] = useState(null);
     const [category, setCategory] = useState("all");
-    const [addColor, setAddColor] = useState("#fcd116");
+    const [tool, setTool] = useState("select");
+    const [options, setOptions] = useState(DEFAULT_OPTIONS);
+    const [drawStyle, setDrawStyle] = useState(DEFAULT_STYLE);
+    const [canPaste, setCanPaste] = useState(!!clipboard);
+    const canvasApi = useRef(null);
+    const addColor = solidOf(drawStyle.fill);
+    const setAddColor = (color) => setDrawStyle({ ...drawStyle, fill: color });
     const [words, setWords] = useState("");
     const [typeface, setTypeface] = useState("cinzel");
     const editorRef = useRef(null);
@@ -148,10 +163,28 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
     };
     useBackToClose(true, requestClose);
 
+    const selectedLayers = () => {
+        const st = stateRef.current;
+        const ids = st?.selection || [];
+        return (st?.doc?.layers || []).filter((l) => ids.includes(l.id));
+    };
+    const copy = () => {
+        const layers = selectedLayers().filter((l) => l.kind !== "image");
+        if (!layers.length) return false;
+        clipboard = layers;
+        setCanPaste(true);
+        return true;
+    };
+    const cut = () => {
+        if (copy()) run({ cmd: "delete", ids: stateRef.current.selection });
+    };
+    const paste = () => {
+        if (clipboard?.length) run({ cmd: "paste", layers: clipboard, dx: PASTE_OFFSET, dy: PASTE_OFFSET });
+    };
+
     useEffect(() => {
         const onKey = (event) => {
-            const t = event.target;
-            const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+            const typing = isTyping(event.target);
             const mod = event.ctrlKey || event.metaKey;
             const key = String(event.key || "").toLowerCase();
             // The creator is over everything: the keys it uses are its own, not the game's or the
@@ -160,16 +193,42 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
                 event.preventDefault();
                 event.stopPropagation();
             };
-            if (mod && (key === "z" || key === "y")) {
+            if (mod && (key === "z" || key === "y") && !typing) {
                 own();
-                run({ cmd: key === "y" || event.shiftKey ? "redo" : "undo" });
+                // Not in the middle of a drag (it is one step, undone once it ends); while the pen
+                // is drawing, undo takes back its last point.
+                if (canvasApi.current?.dragging?.()) return;
+                if (key === "z" && !event.shiftKey && canvasApi.current?.drawing?.()) canvasApi.current.onKey({ key: "Backspace" });
+                else run({ cmd: key === "y" || event.shiftKey ? "redo" : "undo" });
                 return;
             }
             if (typing) return;
-            const sel = stateRef.current?.selection || [];
+            if (canvasApi.current?.onKey?.(event)) {
+                own();
+                return;
+            }
+            const next = toolForKey(event);
+            if (next) {
+                own();
+                setTool(next);
+                return;
+            }
+            const st = stateRef.current;
+            const sel = st?.selection || [];
+            if (mod && key === "v") {
+                own();
+                paste();
+                return;
+            }
+            if (mod && key === "a") {
+                own();
+                run({ cmd: "select", ids: (st?.doc?.layers || []).filter((l) => !l.locked && !l.hidden).map((l) => l.id) });
+                return;
+            }
             if (event.key === "Escape") {
                 own();
                 if (sel.length) run({ cmd: "select", ids: [] });
+                else if (tool !== "select") setTool("select");
                 else requestClose();
                 return;
             }
@@ -177,15 +236,28 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
             if (event.key === "Delete" || event.key === "Backspace") {
                 own();
                 run({ cmd: "delete", ids: sel });
+            } else if (mod && key === "c") {
+                own();
+                copy();
+            } else if (mod && key === "x") {
+                own();
+                cut();
             } else if (mod && key === "d") {
                 own();
                 run({ cmd: "duplicate", ids: sel });
+            } else if (mod && key === "g") {
+                own();
+                if (event.shiftKey || sel.length > 1) run({ cmd: event.shiftKey ? "ungroup" : "group", ids: sel });
+            } else if (mod && (event.key === "]" || event.key === "[" || event.key === "}" || event.key === "{")) {
+                own();
+                const up = event.key === "]" || event.key === "}";
+                run({ cmd: "arrange", ids: sel, to: event.shiftKey ? (up ? "front" : "back") : up ? "forward" : "backward" });
             } else if (event.key.startsWith("Arrow")) {
                 own();
-                const step = event.shiftKey ? 20 : 2;
+                const step = event.shiftKey ? 10 : 1;
                 const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
                 const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
-                run({ cmd: "move", ids: sel, dx, dy });
+                run({ cmd: "move", ids: withGroups(sel, st?.doc?.layers || []), dx, dy });
             }
         };
         window.addEventListener("keydown", onKey, true);
@@ -343,17 +415,6 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
                     </div>
                 );
             }
-            case "shapes":
-                return (
-                    <div style={section}>
-                        {colorPick}
-                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.4rem" }}>
-                            {SHAPES.map((s) => (
-                                <button key={s.kind} type="button" className="oh-tap-row" onClick={() => run({ cmd: "add", kind: s.kind, fill: addColor })} style={button}>{s.label}</button>
-                            ))}
-                        </div>
-                    </div>
-                );
             case "text":
                 return (
                     <div style={{ ...section, display: "grid", gap: "0.55rem" }}>
@@ -383,7 +444,7 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
             case "layers":
                 return <LayersList state={state} run={run} multi={multi} setMulti={setMulti} />;
             case "edit":
-                return <Properties state={state} run={run} catalog={core.catalog} />;
+                return <Properties state={state} run={run} catalog={core.catalog} drawStyle={drawStyle} setDrawStyle={setDrawStyle} options={options} setOptions={setOptions} onCopy={copy} onCut={cut} onPaste={paste} canPaste={canPaste} />;
             default:
                 return null;
         }
@@ -448,7 +509,24 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
         </div>
     );
 
-    const canvas = <FlagCanvas editor={editorRef.current} state={state} svg={svg} guides={guides} run={run} multi={multi} />;
+    const canvas = (
+        <FlagCanvas
+            editor={editorRef.current}
+            state={state}
+            svg={svg}
+            guides={guides}
+            run={run}
+            multi={multi}
+            tool={tool}
+            setTool={setTool}
+            options={options}
+            setOptions={setOptions}
+            drawStyle={drawStyle}
+            setDrawStyle={setDrawStyle}
+            apiRef={canvasApi}
+            isMobile={isMobile}
+        />
+    );
 
     let body;
     if (failed) {
@@ -460,7 +538,7 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
     } else if (isMobile) {
         body = (
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                <div style={{ height: "38%", minHeight: 170, display: "flex", flex: "0 0 auto" }}>{canvas}</div>
+                <div style={{ height: "52%", minHeight: 240, display: "flex", flex: "0 0 auto" }}>{canvas}</div>
                 {tabStrip}
                 <div style={{ flex: 1, minHeight: 0, overflowY: "auto", background: C.surface }}>{panel(tab)}</div>
             </div>
@@ -475,7 +553,7 @@ const FlagCreator = ({ onClose, onSave, initialSvg = null, currentFlagUrl = null
                 {canvas}
                 <aside style={{ width: 318, flex: "0 0 auto", borderLeft: `1px solid ${C.line}`, background: C.surface, overflowY: "auto", minHeight: 0 }}>
                     <LayersList state={state} run={run} multi={multi} setMulti={setMulti} />
-                    <Properties state={state} run={run} catalog={core.catalog} />
+                    <Properties state={state} run={run} catalog={core.catalog} drawStyle={drawStyle} setDrawStyle={setDrawStyle} options={options} setOptions={setOptions} onCopy={copy} onCut={cut} onPaste={paste} canPaste={canPaste} />
                 </aside>
             </div>
         );

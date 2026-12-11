@@ -35,7 +35,10 @@
 export const FLAG_FILE_FORMAT = "oh-flag-file";
 export const FLAG_FILE_VERSION = 1;
 export const FLAG_DESIGN_FORMAT = "oh-flag";
-export const FLAG_DESIGN_VERSION = 1;
+// 2 (2026-12-08, the drawing tools): a fill may be "none"; an outline's
+// joins (strokeJoin) and ends (strokeCap); groups (group). A design that uses
+// none of these is still written as version 1.
+export const FLAG_DESIGN_VERSION = 2;
 export const FLAG_FILE_EXTENSION = ".ohflag.json";
 // The whole file, and its picture as a data URL (a 480 px PNG flag is far less).
 export const FLAG_FILE_MAX_BYTES = 1_500_000;
@@ -62,6 +65,8 @@ const FONT_KEY = /^[A-Za-z0-9 _-]{1,40}$/;
 const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/;
 // No control characters, and nothing that could start markup.
 const PLAIN = /^[^\u0000-\u001f\u007f<>]*$/;
+const STROKE_JOINS = new Set(["miter", "round", "bevel"]);
+const STROKE_CAPS = new Set(["butt", "round", "square"]);
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -97,7 +102,8 @@ const color = (value, where) => {
   return value;
 };
 
-const paint = (value, where) => {
+const paint = (value, where, version) => {
+  if (value === "none" && version >= 2) return value;
   if (typeof value === "string") return color(value, where);
   if (!isRecord(value)) refuse("bad-layer", where);
   const type = value.type ?? "linear";
@@ -114,7 +120,7 @@ const paint = (value, where) => {
 };
 
 // One layer, written again from its listed fields.
-const layerOf = (raw, index, span) => {
+const layerOf = (raw, index, span, version) => {
   const where = { layer: index + 1 };
   if (!isRecord(raw)) refuse("bad-layer", where);
   if (MARKUP_KINDS.has(raw.kind)) refuse("imported-artwork", where);
@@ -127,7 +133,7 @@ const layerOf = (raw, index, span) => {
     y: number(raw.y, -span, span, where),
     w: number(raw.w, 0.5, span, where),
     h: number(raw.h, 0.5, span, where),
-    fill: paint(raw.fill, where),
+    fill: paint(raw.fill, where, version),
   };
   if (raw.name !== undefined && raw.name !== "") layer.name = plain(raw.name, MAX_LAYER_NAME, where);
   if (raw.rot !== undefined) layer.rot = number(raw.rot, -3600, 3600, where);
@@ -138,6 +144,18 @@ const layerOf = (raw, index, span) => {
   }
   if (raw.stroke !== undefined && raw.stroke !== null) layer.stroke = color(raw.stroke, where);
   if (raw.strokeWidth !== undefined) layer.strokeWidth = number(raw.strokeWidth, 0, 200, where);
+  if (raw.strokeJoin !== undefined) {
+    if (version < 2 || !STROKE_JOINS.has(raw.strokeJoin)) refuse("bad-layer", where);
+    layer.strokeJoin = raw.strokeJoin;
+  }
+  if (raw.strokeCap !== undefined) {
+    if (version < 2 || !STROKE_CAPS.has(raw.strokeCap)) refuse("bad-layer", where);
+    layer.strokeCap = raw.strokeCap;
+  }
+  if (raw.group !== undefined) {
+    if (typeof raw.group !== "string" || !LAYER_ID.test(raw.group)) refuse("bad-layer", where);
+    layer.group = raw.group;
+  }
   if (raw.opacity !== undefined) layer.opacity = number(raw.opacity, 0, 1, where);
   if (raw.sides !== undefined) layer.sides = integer(raw.sides, 3, 12, where);
   if (raw.points !== undefined) layer.points = integer(raw.points, 3, 24, where);
@@ -178,7 +196,7 @@ export const readFlagDesign = (raw) => {
     if (!Array.isArray(raw.layers) || !raw.layers.length) refuse("empty-design");
     if (raw.layers.length > MAX_LAYERS) refuse("too-many-layers");
     const span = Math.max((FLAG_HEIGHT * w) / h, FLAG_HEIGHT) * 10;
-    const layers = raw.layers.map((layer, index) => layerOf(layer, index, span));
+    const layers = raw.layers.map((layer, index) => layerOf(layer, index, span, raw.version));
     return { ok: true, design: { format: FLAG_DESIGN_FORMAT, version: raw.version, ratio: { h, w }, layers } };
   } catch (error) {
     if (error instanceof Refused) return { ok: false, code: error.code, ...error.detail };

@@ -33,7 +33,9 @@ pub use editor::Editor;
 
 /// The `format` of a flag document.
 pub const FORMAT: &str = "oh-flag";
-/// The newest flag document version this build writes and reads.
-pub const VERSION: u32 = 1;
+/// The newest flag document version this build reads. A saved flag is written as the oldest
+/// version that holds it ([`FlagDoc::needed_version`]): 2 added no fill, an outline's joins and
+/// ends.
+pub const VERSION: u32 = 2;
 /// A flag's drawing height; its width follows the ratio.
 pub const FLAG_HEIGHT: f64 = 600.0;

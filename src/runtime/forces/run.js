@@ -16,7 +16,8 @@
 // A day:
 //   1. what happens today      the orders, wars and changes the caller put on this day (`onDay`), and what the
 //                              story has said of the ground: the troops it sends, the region that is another's
-//                              from today (director.js)
+//                              from today (director.js); the strikes whose day it is, from outside the countries'
+//                              own forces or the story's by aircraft (strikeFire.js)
 //   2. the staffs              a country nobody plays looks at its war and orders its own formations (`staff`)
 //   3. the lines               which formations stand in a line with which (lines.js)
 //   4. supply comes up         lines are laid a day further, every formation's supply is worked out (supply.js)
@@ -75,6 +76,7 @@ import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { enlistStrikes, fireStrikes, strikesLeft } from "./strikeFire.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -82,7 +84,8 @@ const ORDINARY = Object.freeze({ attack: 1, toughness: 1, speed: 1 });
 
 // The terrain level of each region: the hardest of the scenario's terrain
 // areas ([{ level, rings }], runtime/warGeography.js) that its inside place lies in.
-const terrainOf = (atlas, areas) => {
+// (Exported for the Workshop's Ground tab, which draws the going the run reads: Editor/warPreview.js.)
+export const terrainOf = (atlas, areas) => {
   const terrain = new Float64Array(atlas.regions.length);
   for (const area of list(areas)) {
     const level = Number(area?.level);
@@ -126,11 +129,20 @@ const terrainOf = (atlas, areas) => {
 //   controllerOf, sovereignOf, groupOf, isGroup, kinOf   who holds what as the run begins (parties.js)
 //   access           (owner, host) => whether host lets owner's troops onto its ground
 //   fortifications   the world's fortified lines (runtime/warGeography.js)
+//   walls            false where the scenario's walls switch is off: the lines count for nothing in the war (none bars,
+//                    shelters or is worn; a staff asks for none), and are handed back as they came
 //   terrainAreas     the scenario's hard ground
 //   weather          { seed, zones }, where the scenario has seasons and weather: the campaign's own seed (the map's
 //                    weather is drawn from it) and its climate zones; the day's weather in each region slows marches,
 //                    blunts attacks, tires and wears troops out in it, and grounds aircraft (conditions.js skyOn); and
 //                    `freezing`: [{ id, box }], the water it lets freeze, crossed on foot when frozen (iceOf)
+//   airTransport     false where the scenario carries no troops by air (its Wars feature's air transport switch): no
+//                    formation is flown anywhere, a player's drop, the story's airlift and a staff's alike (air.js)
+//   attrition        false where the scenario's attrition switch is off: the weather's cold and heat wear nobody down
+//                    (conditions.js weatherLossOf; the result's `attrition` is empty, and so the turn's ledger of it,
+//                    Game/AI/warAndPeace.js). Anything else: as ever. (The weather still slows, blunts and tires.)
+//   fatigue          false where the scenario's fatigue switch is off: nobody tires (conditions.js tireDay), and one
+//                    that comes to the run tired is fresh. Anything else: troops tire and rest as ever
 //   regionTypes      the scenario's region types (world.regionTypes): each region's type, by the Workshop's Pathfinding
 //                    Speed, makes its ground slow or fast going and worth the more to its defenders (conditions.js)
 //   qualityOf        (owner) => what its troops are worth against an ordinary country's (1)
@@ -159,6 +171,10 @@ const terrainOf = (atlas, areas) => {
 //                    makes it so (director.js)
 //   players          the countries people play: the script orders none of their formations
 //   onDay            (run, day) => what the caller puts on this day (orders through run.give, wars through run.setWars)
+//   strikes          strike orders for this run alone, besides those the forces keep (strikeOrders.js: each on its
+//                    day)
+//   waitingStrikes   the orders waiting, in place of the forces' own (a theatre's run is given them whole, not cut to
+//                    its own units as its forces are read: theatres.js restrictInput)
 //   staff            (run, day) => the orders of countries nobody plays
 //   heldOff          (owner, region) => whether the story pulled owner's troops back from that region, so its staff
 //                    sends none there (staff.js readWar)
@@ -181,6 +197,10 @@ export const createForcesRun = (input = {}, from = null) => {
   // (The checkpoint copied for this run alone: it may be gone on from again.)
   const was = from ? resumedFrom(from, atlas) : null;
   const era = Math.max(0, Math.min(3, Math.round(Number(input.era) || 0)));
+  // (Whether troops tire: the scenario's fatigue switch, input.fatigue.)
+  const tiring = input.fatigue !== false;
+  // (Whether the weather wears troops down: the scenario's attrition switch, input.attrition.)
+  const wearing = input.attrition !== false;
   const stored = normalizeForces(input.forces);
   const dateOf = typeof input.dateOf === "function" ? input.dateOf : (day) => `day ${day}`;
   // The incursions made today ("owner|victim", by their names as compared: parties.js), read each morning
@@ -225,7 +245,11 @@ export const createForcesRun = (input = {}, from = null) => {
     incursionLog: new Map(),
     holders: holdersOf(atlas, input),
     level: readLevels(atlas, stored.lines),
-    lines: readLines(input.fortifications, atlas.measure),
+    // (None where the scenario's lines count for nothing: input.walls. The world's are handed back as they came, writeLines.)
+    walls: input.walls !== false,
+    // (Whether troops are flown anywhere at all: input.airTransport, air.js.)
+    airTransport: input.airTransport !== false,
+    lines: input.walls === false ? [] : readLines(input.fortifications, atlas.measure),
     terrain: terrainOf(atlas, input.terrainAreas),
     cutOff: new Map(),
     // What fell this run for being surrounded (taking.js fillSurrounded), for the map to show closing in: a
@@ -482,6 +506,8 @@ export const createForcesRun = (input = {}, from = null) => {
       quiet: 0,
       // Whether it is squeezed or shut in a pocket this morning, and the days it has been in one (pockets.js).
       cornered: "",
+      // (A war fought without fatigue: nobody is tired, whatever it was.)
+      ...(input.fatigue === false ? { tired: 0 } : {}),
       pocket: Number(formation.pocket) || 0,
       // (Where it came ashore from the sea, while nothing reaches it by land: naval.js supplyOverBeach.)
       beach: formation.beach ?? "",
@@ -515,6 +541,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // aircraft are (`airOf`: 0 for a country with no air force: its wings fly as an ordinary country's).
   // (And the formations a player asked flown in, as time passes: air.js dropTroops.)
   run.drops = list(stored.drops);
+  // (And the strikes from outside the countries' own forces, a mod's, waiting for their day, with any the caller hands
+  // this run (`strikes`): strikeOrders.js, carried out by strikeFire.js each morning.)
+  enlistStrikes(run, Array.isArray(input.waitingStrikes) ? input.waitingStrikes : stored.strikes, input.strikes);
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
@@ -1124,11 +1153,12 @@ export const createForcesRun = (input = {}, from = null) => {
       // What the day did to how tired it is: marching, attacking, defending, or resting, in its weather (conditions.js).
       const sky = run.sky(troop.region);
       // (Advancing: it marched with the enemy about it, or fought where he is about. march.js wary)
-      tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
+      // (Not in a war fought without fatigue: input.fatigue.)
+      if (tiring) tireDay(troop, era, troop.wary || (troop.fought && troop.region >= 0 && run.danger.get(troop.key)?.[troop.region] === 1), sky);
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
-      const weathered = sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
+      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
       if (weathered > 0) {
         const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
         entry.strength += Math.min(troop.strength, weathered);
@@ -1184,6 +1214,8 @@ export const createForcesRun = (input = {}, from = null) => {
   // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
     if (typeof input.onDay === "function") input.onDay(run, run.day);
+    // (The strikes from outside whose day it is, after the day's moments: strikeFire.js.)
+    if (run.strikes.length > 0) fireStrikes(run);
     index(true);
     direct(run);
     // (The parts of formations laid out on an earlier day, or an earlier turn, whose day has come step off: deploy.js.
@@ -1353,6 +1385,7 @@ export const createForcesRun = (input = {}, from = null) => {
       airs: stored.airs,
       hangars: run.hangars.map(({ began: _began, ...entry }) => entry),
       drops: run.drops,
+      strikes: strikesLeft(run),
       mines: run.mines,
       paths: run.fidelity === TRIAL_FIDELITY ? [] : run.airPaths,
       sightings: hiddenSeen(run),

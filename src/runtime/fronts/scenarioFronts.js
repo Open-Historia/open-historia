@@ -1,20 +1,28 @@
 /*! Open Historia — fronts a scenario begins with © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // A scenario can begin with its fronts in place: the Western Front in a game
 // that opens in 1916, a fortified border in a cold war. Its author lists them
-// (the Workshop's Fronts tab, GameUI/ScenarioFrontsPanel.jsx) and they are kept
+// (the Advanced Scenario Designer's Military page, Fronts tab: GameUI/DesignerStartingFronts.jsx) and they are kept
 // with the scenario's world as `scenarioFronts`:
 //
 //   { name, sides: [[names], [names]], war, troops: [n, n], stance: [word, word],
-//     generals: [[names], [names]], forms?: [form, form] }
+//     generals: [[names], [names]], armies?: [[names], [names]], counts?: [{ name: n }, { name: n }],
+//     forms?: [form, form] }
 //
 //   war       true: the two sides are at war there from the first day (a war
 //             between them is written into the ledger if there is none);
 //             false: a border the two have fortified, at peace
 //   troops    how many formations each side begins with; 0 leaves it to the
-//             game, which counts them by the sides' size and the line's length
+//             game, which counts them by the sides' size and the line's length.
+//             Of the members a side's own count (`counts`) leaves to it
+//   counts    how many formations a member of a side stands on the front,
+//             by its name, where its author said: that member is left out of
+//             its side's `troops`. Kept only where one is said
 //   stance    what each side's troops are told from the first day
 //   generals  what each side's generals are called, in the order of their
-//             commands (the northernmost or westernmost body first)
+//             commands (the northernmost or westernmost body first): each
+//             command is an army of the forces engine's under that general
+//   armies    what each of those armies is called, in the same order ("" the
+//             front's own name). Kept only where one is named
 //   forms     how each side's troops stand there (swarms.js): "front" along
 //             the line, "swarm" in swarms behind it, each under a general of its
 //             own; "" (or none at all) as the scenario's wars are fought
@@ -81,13 +89,29 @@ const normalizeFront = (raw, { draft = false } = {}) => {
     return !war && word === "advance" ? "hold" : word;
   });
   const forms = SIDES.map((side) => (DEPLOY_FORMS.includes(fold(raw.forms?.[side])) ? fold(raw.forms[side]) : ""));
+  const generals = SIDES.map((side) => list(raw.generals?.[side]).slice(0, MAX_COMMANDS).map((name) => clean(name, GENERAL_NAME_MAX)));
+  // (An army's name for each command its side has: as many as its generals.)
+  const armies = SIDES.map((side) => generals[side].map((_, at) => clean(list(raw.armies?.[side])[at], BATTLEFIELD_NAME_MAX)));
+  // (A member's own count, by its name as the side spells it.)
+  const counts = SIDES.map((side) => {
+    const own = raw.counts?.[side] && typeof raw.counts[side] === "object" && !Array.isArray(raw.counts[side]) ? raw.counts[side] : {};
+    const kept = {};
+    for (const [name, value] of Object.entries(own)) {
+      const member = sides[side].find((other) => fold(other) === fold(name));
+      const count = Math.round(Number(value) || 0);
+      if (member && count > 0) kept[member] = Math.min(MAX_TROOPS_PER_SIDE, count);
+    }
+    return kept;
+  });
   return {
     name: clean(raw.name, BATTLEFIELD_NAME_MAX),
     sides,
     war,
     troops: SIDES.map((side) => Math.max(0, Math.min(MAX_TROOPS_PER_SIDE, Math.round(Number(raw.troops?.[side]) || 0)))),
     stance,
-    generals: SIDES.map((side) => list(raw.generals?.[side]).slice(0, MAX_COMMANDS).map((name) => clean(name, GENERAL_NAME_MAX))),
+    generals,
+    ...(armies.some((names) => names.some(Boolean)) ? { armies } : {}),
+    ...(counts.some((own) => Object.keys(own).length > 0) ? { counts } : {}),
     // (Kept only where a side is laid out otherwise than the scenario's wars are fought.)
     ...(forms.some(Boolean) ? { forms } : {}),
   };
@@ -101,6 +125,15 @@ export const normalizeScenarioFronts = (value, options) => {
     if (fronts.length >= MAX_SCENARIO_FRONTS) break;
   }
   return fronts;
+};
+
+// How many formations a member of a front's side stands there where its author said: 0 where he left it to its side.
+export const memberCount = (front, side, member) => {
+  const own = front?.counts?.[side];
+  if (!own || typeof own !== "object") return 0;
+  const key = fold(member);
+  for (const [name, count] of Object.entries(own)) if (fold(name) === key) return Number(count) || 0;
+  return 0;
 };
 
 // An empty front, as the Workshop adds one.

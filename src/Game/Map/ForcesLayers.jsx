@@ -64,6 +64,7 @@ import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, nets
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import ForcesArrows from "./ForcesArrows.jsx";
+import { BASE_RADII, COUNTER_ZOOMS, FLEET_RADII, MODE_RADII, RING_RADII, TROOP_RADII, armyRadius, zoomRadius } from "./forcesCounterLook.js";
 import { MOVING_TROOP_SOURCE, TROOP_SOURCE, useMarchReplay } from "./useMarchReplay.js";
 import { groundDayOf, isFresh, onGroundDay, playingOf, runKeyOf } from "./forcesPlay.js";
 import { pocketsDue } from "./forcesReveal.js";
@@ -93,56 +94,33 @@ const GROUP_COLOR = "#e11d48";
 const ACCENT = "#2bc1f3";
 
 
-// A counter, in px, as a battlefield's troops were drawn (FrontLayers.jsx): one with a name of its own draws larger.
-const TROOP_RADIUS = [
-  "interpolate", ["linear"], ["zoom"],
-  2.5, ["case", ["get", "named"], 2.6, 2],
-  4.75, ["case", ["get", "named"], 4.2, 3.1],
-  7, ["case", ["get", "named"], 7.2, 5.6],
-  10, ["case", ["get", "named"], 11, 9],
-];
+// A counter, in px, as a battlefield's troops were drawn (FrontLayers.jsx): one with a name of its own draws larger. Every
+// size and the distances they are shown from are forcesCounterLook.js's, which the Workshop's preview draws by too.
+const TROOP_RADIUS = zoomRadius(TROOP_RADII);
 // A fleet's counter: a little larger than a formation's.
-const FLEET_RADIUS = [
-  "interpolate", ["linear"], ["zoom"],
-  2.5, ["case", ["get", "named"], 4, 3.4],
-  4.75, ["case", ["get", "named"], 5.8, 4.7],
-  7, ["case", ["get", "named"], 8.8, 7.2],
-  10, ["case", ["get", "named"], 12.6, 10.6],
-];
+const FLEET_RADIUS = zoomRadius(FLEET_RADII);
 // Fleets in harbour more than one to a harbour (forcesFeatures.js: `stack`, how many), and every other counter.
 const STACKED = [">", ["coalesce", ["get", "stack"], 0], 1];
 const NOT_STACKED = ["!", STACKED];
 // The rampart round one that is dug in, and the ring round one picked out: this much wider than its counter.
-const TROOP_RING_RADIUS = [
-  "interpolate", ["linear"], ["zoom"],
-  2.5, ["case", ["get", "named"], 4.4, 3.6],
-  4.75, ["case", ["get", "named"], 6.4, 5.2],
-  7, ["case", ["get", "named"], 10.4, 8.6],
-  10, ["case", ["get", "named"], 15, 12.8],
-];
+const TROOP_RING_RADIUS = zoomRadius(RING_RADII);
 // The ring one of the player's own wears for its mode (forcesFeatures.js MODE_COLOURS), close round its counter.
-const TROOP_MODE_RADIUS = [
-  "interpolate", ["linear"], ["zoom"],
-  2.5, ["case", ["get", "named"], 3.5, 2.9],
-  4.75, ["case", ["get", "named"], 5.4, 4.3],
-  7, ["case", ["get", "named"], 8.8, 7.2],
-  10, ["case", ["get", "named"], 13, 11],
-];
+const TROOP_MODE_RADIUS = zoomRadius(MODE_RADII);
 // A base's mark, and from how far off it is shown.
-const BASE_RADIUS = ["interpolate", ["linear"], ["zoom"], 2.5, 3.5, 5.5, 8];
-const BASE_MIN_ZOOM = 2.6;
-const BASE_COUNT_MIN_ZOOM = 4;
+const BASE_RADIUS = zoomRadius(BASE_RADII);
+const BASE_MIN_ZOOM = COUNTER_ZOOMS.base;
+const BASE_COUNT_MIN_ZOOM = COUNTER_ZOOMS.baseCount;
 // An army's mark in the field, from too far off for its counters (forcesFeatures.js armyFeatures): larger the more
 // formations it has, and from how far off it is shown.
-const ARMY_RADIUS = ["interpolate", ["linear"], ["zoom"], 0, ["min", 7, ["+", 3, ["*", 0.6, ["sqrt", ["get", "count"]]]]], 5.5, ["min", 13, ["+", 6, ["*", 0.9, ["sqrt", ["get", "count"]]]]]];
+const ARMY_RADIUS = armyRadius();
 const ARMY_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 0, ["min", 12, ["+", 7, ["*", 0.6, ["sqrt", ["get", "count"]]]]], 5.5, ["min", 20, ["+", 11, ["*", 0.9, ["sqrt", ["get", "count"]]]]]];
-const ARMY_COUNT_MIN_ZOOM = 2;
+const ARMY_COUNT_MIN_ZOOM = COUNTER_ZOOMS.armyCount;
 // The pool of light a formation stands in while the war room points at its army or its order.
 const TROOP_LIT_RADIUS = ["interpolate", ["linear"], ["zoom"], 3, 7, 7, 13, 10, 19];
 // On the map at large a formation has its counter from this close in: every country's army seen from further off
 // is a swarm that hides the map. In the war room, and while the Events panel is open (troopDetail.js), from far off.
-const TROOP_MIN_ZOOM = 5.5;
-const TROOP_KIND_MIN_ZOOM = 8;
+const TROOP_MIN_ZOOM = COUNTER_ZOOMS.troop;
+const TROOP_KIND_MIN_ZOOM = COUNTER_ZOOMS.kind;
 const TROOP_NAME_MIN_ZOOM = 7.5;
 const ROOM_TROOP_MIN_ZOOM = 2.5;
 const ROOM_TROOP_KIND_MIN_ZOOM = 6.5;
@@ -837,7 +815,7 @@ const ForcesLayers = () => {
           {/* A fleet: a counter of its own, larger, its edge the colour of the sea; worn down it fades. Seen from further off
               than a formation, as a fleet is the more there is of it. (Among the counters, still or moving: a fleet that
               sails in a run being played goes with the moving, as smoothly as a formation marches.) */}
-          {/* Fleets in harbour, stacked: one counter a harbour on the harbour's square (SeaAirMarks.jsx), with the edge
+          {/* Fleets in harbour, stacked: one counter a harbour where the harbour is (no square under it), with the edge
               of another under it for a stack of more than one, and how many on its face. */}
           <Layer
             id={`forces-fleets-stack${suffix}`}

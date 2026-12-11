@@ -245,3 +245,24 @@ test("an army raised while nobody knew its country's people is put right once it
   // A country known from the start is never on the list.
   assert.deepEqual(beginForces({ world: {}, atlas: kit.atlas, holderOf, ...known, era: 2 }).forces.guessed, []);
 });
+
+test("land 0 is no army: a country whose people give no men at all is given no peacetime army, nor counted as given one", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB"], legend });
+  const holderOf = (region) => kit.map.owners.get(kit.atlas.regions[region].id);
+  // (Game/AI/forcesTurn.js menOfPeople gives 0 for a country whose land figure is 0.)
+  const menOf = (name) => (name === "Borduria" ? 0 : Infinity);
+  const forces = raiseStandingArmies(emptyForces(), { atlas: kit.atlas, holderOf, weightOf: () => 2, menOf, era: 2 });
+  assert.equal(forces.formations.filter((formation) => formation.owner === "Borduria").length, 0);
+  assert.equal(forces.formations.filter((formation) => formation.owner === "Aland").length, standingSizeOf(2));
+  assert.deepEqual(forces.mustered, ["Aland"]);
+  // Given an army's figures later, it is given its army then.
+  const later = raiseStandingArmies(forces, { atlas: kit.atlas, holderOf, weightOf: () => 2, menOf: () => Infinity, era: 2 });
+  assert.equal(later.formations.filter((formation) => formation.owner === "Borduria").length, standingSizeOf(2));
+  // A country that keeps none but has troops its author placed keeps them as placed: none stood down, none called up.
+  const placed = worldOf({ layout: ["AAB", "AAB"], legend });
+  for (let at = 0; at < 9; at += 1) placed.stand("Borduria", at % 2, 2);
+  const older = normalizeForces({ ...placed.forces, perPoint: FORMATIONS_PER_POINT * 4, mustered: ["Borduria"] });
+  const kept = raiseStandingArmies(older, { atlas: placed.atlas, holderOf: (region) => placed.map.owners.get(placed.atlas.regions[region].id), weightOf: () => 2, menOf, era: 2 });
+  assert.equal(kept.formations.filter((formation) => formation.owner === "Borduria").length, 9);
+  assert.ok(!kept.callups.some((callup) => callup.owner === "Borduria"));
+});

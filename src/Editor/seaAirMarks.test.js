@@ -6,7 +6,7 @@
 //
 // The designer's sea and air marks (warGeographyDoc.js): harbours and areas of
 // water (world.warSettings.seaMarks) and airfields (world.warSettings.airfields),
-// placed with the War map panel's Sea and air tab. They live in the scenario's
+// placed with the War panel's Sea and air tab. They live in the scenario's
 // war settings, so the Workshop opens with the world's settings whole, changes
 // only their marks, and hands them back whole; and an air unit put on a ship's
 // deck keeps the ship's id to the game.
@@ -33,7 +33,10 @@ import {
   warSettingsForDocument,
   warSettingsForGame,
   withSeaAirList,
+  seasForDocument,
+  seasForGame,
 } from "./warGeographyDoc.js";
+import { declaredSeas } from "../Game/AI/placement.js";
 
 const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), "utf8");
 const noRegions = { type: "FeatureCollection", features: [] };
@@ -175,10 +178,34 @@ test("an air unit put on a ship's deck keeps the ship's id to the game, and only
 test("every step is wired: the document saves its war settings, the Workshop keeps a unit's deck, the map draws the marks", () => {
   const mapEditor = read("./MapEditor.jsx");
   assert.match(mapEditor, /warSettings: d\.warSettings,/, "buildDocumentFields saves the war settings");
-  assert.match(mapEditor, /deck: String\(u\.deck\)\.trim\(\)/, "a scenario's air unit opens with its deck");
+  assert.match(mapEditor, /Object\.assign\(base, startingForcesForWorkshop\(\{/, "a scenario's starting forces open with it, a wing's carrier with them (startingForcesDoc.test.js)");
   assert.match(read("./useMapDocument.js"), /warSettings: null,/, "a new document has none");
   const olMap = read("./OlMap.jsx");
   assert.match(olMap, /seaAir\.layer/, "the marks' layer is on the map");
   // No circle or radius is drawn for a mark's size.
   assert.doesNotMatch(read("./seaAirLayer.js"), /ol\/geom\/Circle|circular|new Circle/);
+});
+
+test("named seas: placed with the Sea and air tool, named, and saved as the world declares them", () => {
+  // The tool places one numbered after those there, at the point clicked.
+  const sea = newSeaAirMark("s1", "sea", { lng: 3.123456, lat: 56.654321 }, 150, [{ id: "s0" }]);
+  assert.deepEqual(sea, { id: "s1", name: "Sea 2", lng: 3.1235, lat: 56.6543 });
+  assert.equal(SEA_AIR_KINDS.sea.list, "seas");
+  assert.equal(seaAirKindOf("seas", sea), "sea");
+  const named = patchSeaAirRow(sea, { name: "Narrow Sea" });
+  // The save writes the world's own form: a name and a point, without the document's id; the game reads it back.
+  const world = buildGameSeed({ ...createDocument(), seas: [named, { id: "s2", name: "", lng: 1, lat: 1 }] }, noRegions, {}).world;
+  assert.deepEqual(world.seas, [{ name: "Narrow Sea", point: [3.1235, 56.6543] }], "a sea left without a name is not saved");
+  assert.deepEqual(declaredSeas(world.seas), [{ name: "Narrow Sea", aliases: [], point: [3.1235, 56.6543] }]);
+  // A scenario's seas, written either way, open in the Workshop with ids, their other names kept; and go back the same.
+  const opened = warGeographyOf({ seas: [{ name: "Narrow Sea", aliases: ["the Narrows"], point: [3, 56] }, { name: "Summer Sea", lng: 10, lat: -5 }, { name: "", point: [0, 0] }] }).seas;
+  assert.deepEqual(opened.map(({ id: _id, ...rest }) => rest), [{ name: "Narrow Sea", lng: 3, lat: 56, aliases: ["the Narrows"] }, { name: "Summer Sea", lng: 10, lat: -5 }]);
+  assert.ok(opened.every((row) => typeof row.id === "string" && row.id));
+  assert.deepEqual(seasForGame(opened), [{ name: "Narrow Sea", point: [3, 56], aliases: ["the Narrows"] }, { name: "Summer Sea", point: [10, -5] }]);
+  assert.deepEqual(seasForDocument(seasForGame(opened)).map((row) => row.name), ["Narrow Sea", "Summer Sea"]);
+  // The save hands them to the scenario as the other lists are handed.
+  assert.deepEqual(warGeographyWorldPatch(world).seas, world.seas);
+  // And the Workshop keeps and draws them.
+  assert.match(read("./MapEditor.jsx"), /seas: d\.seas,/, "buildDocumentFields saves the seas");
+  assert.match(read("./OlMap.jsx"), /sync\(seaMarks, airfields, seas\)/);
 });

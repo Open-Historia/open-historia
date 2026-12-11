@@ -37,6 +37,8 @@ export const DOCUMENT_FIELDS = {
   fortifications: array,
   climateZones: array,
   freezingRegions: array,
+  // Its own named seas (the Sea and air tab: src/Editor/warGeographyDoc.js seasForDocument).
+  seas: array,
   // And how its wars are fought, with the designer's word on its waters and airfields (src/runtime/warSettings.js).
   warSettings: (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : null),
   ownerSchema: (value) => Number(value || 1),

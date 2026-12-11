@@ -1,14 +1,17 @@
 /*! Scoped saves for the native scenario fronts and starting units lists. */
-import {useEffect,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import {formDiffers} from "../../runtime/editorForm.js";
 import {loadScenarioDetails,saveScenario} from "../../runtime/library.js";
 import {usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
 import {useDesignerDraftNavigation} from "./useDesignerDraftNavigation.jsx";
 import {militaryList} from "./designerStartingMilitary.js";
 
-export function useDesignerStartingMilitary({details,field,read,plan,onDetailsChange,parentBusy,onDomainState,navigationRef}){
+// `sourceOf` (world => what is edited) where it is not the world's list under `field`: the order of battle, read of the
+// scenario's starting forces with any old list of starting units moved into them (designerStartingMilitary.js).
+export function useDesignerStartingMilitary({details,field,sourceOf=null,read,plan,onDetailsChange,parentBusy,onDomainState,navigationRef}){
  const world=details?.data?.world;
- const source=militaryList(world,field);
+ const sourceFrom=w=>sourceOf?sourceOf(w):militaryList(w,field);
+ const source=useMemo(()=>sourceFrom(world),[world]);// eslint-disable-line react-hooks/exhaustive-deps
  const [baseline,setBaseline]=useState(source);
  const [draft,setDraft]=useState(()=>read(source));
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -32,7 +35,7 @@ export function useDesignerStartingMilitary({details,field,read,plan,onDetailsCh
    const patch=plan(fresh.data.world,baseline,draft);
    if(patch.error)throw Error(patch.error);
    const next=await saveScenario(id,{worldPatch:patch.worldPatch});
-   onDetailsChange(next);reset(militaryList(next.data.world,field));return true;
+   onDetailsChange(next);reset(sourceFrom(next.data.world));return true;
   }catch(error){setMessage(String(error?.message??error));return false;}
   finally{setBusy(false);}
  };

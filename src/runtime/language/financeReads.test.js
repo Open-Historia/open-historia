@@ -124,3 +124,23 @@ test("the words check for a mod, an event and a stage, and an achievement has no
   const refused = achievement.program ? checkProgram(achievement.program, { kind: "achievement" }) : { ok: false };
   assert.equal(refused.ok, false);
 });
+
+// Review of 2026-12-08: in a shared game the reads showed the Treasury the game
+// hides there ("unavailable"), and the sprites read the money of a skip whose
+// events were still being shown, though the Treasury card hides it meanwhile.
+test("in a shared game, and while the newest skip's events are being shown, every finance read is none", async () => {
+  const { FINANCE_READ_OPS } = await import("./financeReads.js");
+  const base = borrowed(budgeted(world()));
+  const argsOf = (op) => ({ country: "France", line: op === "spendingLine" ? "Army" : "Land taxes" });
+  const open = createFinanceReader({ world: base, game });
+  for (const op of FINANCE_READ_OPS) assert.notEqual(open[op](argsOf(op)), null, `${op}: read in a game of one player`);
+  for (const options of [{ shared: true }, { hidden: true }]) {
+    const reader = createFinanceReader({ world: base, game, ...options });
+    for (const op of FINANCE_READ_OPS) assert.equal(reader[op](argsOf(op)), null, `${op} ${JSON.stringify(options)}`);
+  }
+  // Through a program's reader, as the game side and the sprites read.
+  const facts = buildFacts({ world: base, game: { country: "France", gameDate: date, startDate: date, round: 1 }, catalog: [] });
+  assert.equal(createProgramReader({ facts, world: base, game }).read("treasury", { country: "France" }), 1250 + 500);
+  assert.equal(createProgramReader({ facts, world: base, game, shared: true }).read("treasury", { country: "France" }), null);
+  assert.equal(createProgramReader({ facts, world: base, game, financeHidden: true }).read("debt", { country: "France" }), null);
+});

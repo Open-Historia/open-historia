@@ -9,7 +9,9 @@
 // sends nobody by sea where the enemy holds the water at the quay (naval.js seaHeld): a landing is made only where the
 // lane can be held.
 //
-// AIRLIFT. A country's wings of a type that carries troops fly its formations, so many at once (their type's `carries`
+// AIRLIFT. Where the scenario carries troops by air at all (its Wars feature's air transport: run.airTransport, the
+// one gate for a player's drop, the story's airlift and every staff's alike), a country's wings of a type that carries
+// troops fly its formations, so many at once (their type's `carries`
 // at their strength): only formations within range of a wing's base, to a place within range of it, and the wing
 // flies a sortie for them (it is worn as any wing that flies). They go straight over anything, as far as the wing's
 // range in a day, wait while the weather where they are bound grounds aircraft, and land where they were sent, on an
@@ -150,6 +152,8 @@ export const embarkRefusal = (run, troop) => {
 // enough to fly a sortie), each as { wing, km, room }: how far it flies from its base (its type's range) and how many
 // formations it takes at once (its type's count at its strength, less those it has in the air now).
 const liftersOf = (run, owner) => {
+  // (None where the scenario carries no troops by air.)
+  if (run.airTransport === false) return [];
   const key = nameKey(owner);
   const aloft = new Map();
   for (const troop of run.troops) if (!troop.gone && troop.flight?.wing) aloft.set(troop.flight.wing, (aloft.get(troop.flight.wing) ?? 0) + 1);
@@ -184,6 +188,7 @@ export const airliftMost = (run, owner) => airliftOf(run, owner)?.most ?? 0;
 // Each is taken up by a wing that carries troops whose base both it and the place lie within range of, with room for
 // it (the wings nearest it first): the wing flies the sortie, and is worn by it as by any (flyTroops).
 export const airlift = (run, owner, troops, place) => {
+  if (run.airTransport === false) return { flown: [], reason: ORDER_REASON_TEXTS.airliftOff };
   const lifters = liftersOf(run, owner);
   if (lifters.length === 0) return { flown: [], reason: ORDER_REASON_TEXTS.noAirlift };
   const key = nameKey(owner);

@@ -245,3 +245,70 @@ canonical kind/shares envelope before assessment or event validation.
 No missing keys, labels, unexpected IDs, fractional values, numeric strings,
 or wrong totals are repaired. Dynamic readings retain their explicit mode
 and envelope. World/storage validation remains unchanged.
+
+## Military page
+
+The Military page edits the scenario's war data as tables and rules; map work is
+the Workshop's. Its tabs, in order:
+
+- **Countries** (`DesignerMilitaryForces.jsx`): each country's and group's own
+  military figures (`military`): land, sea and air (0 is no army, navy or air
+  force), quality, technology, spending, readiness, weariness, manpower (empty is
+  the scenario's share), unit mix and mobilisation curve.
+- **Rules** (`DesignerWarfareRules.jsx`, `world.warSettings`): the era, the
+  scenario's manpower share (for every country without its own), the importance
+  of technology, the default mobilisation curve, the war engine's switches,
+  scripted outcomes and merchant shipping (`warSettings.shipping`, its default
+  the shipping of the set the scenario fights with: `scenarioWarSettings.js
+  scenarioShippingOf`).
+- **Unit types** (`DesignerUnitTypes.jsx`, `world.unitTypes`): the scenario's own
+  types; a land type's ground and share of the armies, a sea or air type's arms.
+  One switch, **Players may place air wings**, is what `world.allowedUnitTypes`
+  still says (players place air wings and nothing else). A scenario with no sea or
+  air types that never said where they come from is told it fights with the set
+  carried over for its era, and **Write it into the scenario** writes that set,
+  its mark and its shipping in (`designerMilitaryConfiguration.js carriedArmsOf`,
+  `unitTypeSets.js withArmsCarried`).
+- **Fronts** (`DesignerStartingFronts.jsx`, `world.scenarioFronts`): each side's
+  members (countries, or groups), a count of formations for a member where it is
+  given one, the side's stance, and its **Armies**, each a general and the army's
+  name. The Workshop's War workspace edits the same fronts on its map.
+- **Order of battle** (`DesignerDeployment.jsx`, `world.startingForces`): the
+  same starting forces the Workshop places (`runtime/startingForces.js`) as a
+  table by country, with tabs for formations, fleets, wings and armies; a row is
+  edited in the inspector and linked to the map (locate, move, place). An old
+  list of starting units (`world.units`) is moved into it as it opens
+  (`designerStartingMilitary.js orderOfBattleOf`). Placed units are exactly as
+  placed: a country with any placed unit of an arm begins with only what was
+  placed for that arm.
+- **Generation**: the AI's military figures for every country.
+- **Try it** (`DesignerTryIt.jsx`): the scenario's war rehearsed by the real
+  forces engine and the trained commander for any number of days, and a test
+  fight between two of its kinds of troops. Nothing is asked of any model and
+  nothing is saved. It runs in a worker of its own (the War workspace's,
+  `Editor/warPreviewWorker.js`), sent the saved world with the editor's unsaved
+  war settings, unit types, date and features over it, and the scenario's map
+  and towns (its own files, or the default scenario's where it keeps none).
+  - **Rehearse**: the world a new game begins its first turn on, made as one is
+    (the scenario's pre-history written in by
+    `Game/AI/scenarioPrehistoryApply.js`, the game's own; then the opening and
+    the starting fronts stood up with their wars), with any pairs the designer
+    pretends are at war for the rehearsal alone; then one turn of so many days
+    with no story (`forcesTurnCore.js rehearseTurn`), nobody playing, stepped a
+    day at a time and called off between days (`Editor/rehearsal.js`). Its
+    result: each country's regions gained and lost by name, formations lost,
+    battles and pockets closed, by any day on a slider. **Replay on the map**
+    opens the Workshop's War workspace on its Try it tab and rehearses the same
+    there, played back on the map.
+  - **Test fight**: two kinds of troops (the scenario's land types, or an
+    ordinary formation of a kind) on a small sandbox of the engine's own tests
+    (`runtime/forces/testKit.js worldOf`): a region type or a level of hard
+    ground, a climate zone's season (or no weather), the defenders' dig-in, the
+    numbers on each side and the days; each side's strength day by day and the
+    defenders' ground the attackers hold (`Editor/testFight.js`).
+
+What the forces engine does not read is not offered, and is kept in the data as
+saved: the warfare model (fronts or swarms), men per counter, the "air in
+battles" and "marching" switches, a front side's deployment form, a unit's
+composition and starting orders, and the Wars feature's rail transport switch
+(`hidden` in `server/gameFeatures.js`).

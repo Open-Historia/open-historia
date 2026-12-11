@@ -32,29 +32,36 @@ export const FEATURE_DEFINITIONS = Object.freeze([
   // fronts were on, and that is what its "enabled" reads as here
   // (legacyEnabledSetting). It costs no request: the orders ride in the one
   // answer a time skip already gives, and the engine asks nobody.
-  //   battlefields   land war on battlefields (src/runtime/fronts/; frontTurn.js runs it)
-  //   air            air units: raised and flown over battlefields (fronts/air.js) and on their missions (forces/airWar.js)
-  //   navies         fleets: raised, fighting at sea, blockading and carrying troops by sea (runtime/naval/)
+  //   battlefields   the land war, shown as "Land war" (the key keeps its old name, so saves read as before): the
+  //                  forces engine's armies on the map (src/runtime/forces/), or a game still on the old battlefields
+  //   air            air units: air wings raised, based and flown on their missions (forces/airWar.js)
+  //   navies         fleets: raised, fighting at sea, blockading and carrying troops by sea
+  //   railTransport  read only by the old battlefields (fronts/transports.js): `hidden`, so neither editor shows it,
+  //                  and its value is kept in saves as every setting's is
+  //   seaTransport   read only by the old battlefields too: in the forces engine troops cross water by four ways at
+  //                  once (a march's sea route, a transport, a landing, the story's), so there is no one door to shut;
+  //                  `hidden` likewise. Navies off is what stops all carrying by sea.
+  //   airTransport   the forces engine's one door for flying troops (forces/air.js liftersOf, airlift)
   Object.freeze({
     key: "fronts",
     label: "Wars",
     toggleable: false,
     legacyEnabledSetting: "battlefields",
-    description: "How the game fights its wars itself. Each part has a switch: land war on battlefields, air units, navies, and troops carried by rail, sea and air. What is switched off is left to the story: the simulator tells of it, and the game does not fight it.",
+    description: "How the game fights its wars itself. Each part has a switch: the land war, air units, navies, and troops carried by air. What is switched off is left to the story: the simulator tells of it, and the game does not fight it.",
     settings: Object.freeze([
       Object.freeze({
         key: "battlefields",
         type: "toggle",
-        label: "Fronts",
+        label: "Land war",
         defaultValue: true,
-        description: "Land war fought on battlefields. Where the two sides of a war hold land that touches, a battlefield opens by itself: each side is given troops by its size, the simulator gives them orders, and the game moves them and decides who holds the ground, a region changing hands as it is taken. Off: no battlefield opens, the simulator is asked for no front orders, and a land war is the formations it moves and the regions it hands over itself. A game switched back on finds its battlefields as it left them.",
+        description: "The land war, fought by the game. Every country has an army on the map, raised from its people; the simulator gives the orders, and the game marches, supplies and fights the armies and decides who holds the ground, a region changing hands as it is taken. Off: the game raises and fights no army, and a land war is what the simulator tells and the regions it hands over itself. A game switched back on finds its armies as it left them.",
       }),
       Object.freeze({
         key: "air",
         type: "toggle",
         label: "Air units",
         defaultValue: true,
-        description: "Air units on the map: they fly over the battlefields near them, and the War Room's Deploy Aircraft sends them to bomb troops, structures or cities, where they can be intercepted. Off: no air unit is raised or flown, the War Room has no aircraft, and the simulator is told the war has none.",
+        description: "Air wings on the map, based at airfields and on carriers: they fight for the sky, scout, and strike troops, ships, bases and cities, where they can be intercepted. Off: no air wing is raised or flown, the War Room has no aircraft, and the simulator is told the war has none.",
       }),
       Object.freeze({
         key: "navies",
@@ -68,6 +75,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
       Object.freeze({
         key: "railTransport",
         type: "toggle",
+        hidden: true,
         label: "Transport by rail",
         defaultValue: true,
         description: "Troops carried by train through land their side holds, to another front. Off: the War Room offers no rail, nothing is sent by it, and the simulator is not told of it.",
@@ -75,6 +83,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
       Object.freeze({
         key: "seaTransport",
         type: "toggle",
+        hidden: true,
         label: "Transport by sea",
         defaultValue: true,
         description: "Troops carried by ship to a coast their side has no border with, where they land and fight. Off, or with navies off: the War Room offers no transport by sea, nothing is shipped, and the simulator is not told of it.",
@@ -84,7 +93,7 @@ export const FEATURE_DEFINITIONS = Object.freeze([
         type: "toggle",
         label: "Transport by air",
         defaultValue: true,
-        description: "Troops flown straight to any place, into enemy land too, fewer of them than by rail or sea; over enemy land their aircraft can be intercepted. Off, or with air units off: the War Room offers no airlift, nothing is flown, and the simulator is not told of it.",
+        description: "Troops flown by aircraft that carry troops, from a field within their reach, and dropped from the air: the war room's drops, the staffs' airlifts and the story's alike. Off, or with air units off: no troops are flown.",
       }),
     ]),
   }),

@@ -95,6 +95,26 @@ export class FlagEditor {
         return ret !== 0;
     }
     /**
+     * The point of a layer's outline nearest to `x`, `y` (JSON: `{segment, t, x, y, distance}`).
+     * @param {string} id
+     * @param {number} x
+     * @param {number} y
+     * @returns {string | undefined}
+     */
+    nearest(id, x, y) {
+        const val2 = +x;
+        const val3 = +y;
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.flageditor_nearest(this.__wbg_ptr, ptr0, len0, val2, val3);
+        let v4;
+        if (ret[0] !== 0) {
+            v4 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v4;
+    }
+    /**
      * A new flag of `h`:`w` (flag notation, height first), white.
      * @param {number} h
      * @param {number} w
@@ -104,6 +124,23 @@ export class FlagEditor {
         this.__wbg_ptr = ret;
         FlagEditorFinalization.register(this, this.__wbg_ptr, this);
         return this;
+    }
+    /**
+     * A layer's outline as anchors in flag units (JSON), for the point editing tool; none for
+     * imported artwork and pictures.
+     * @param {string} id
+     * @returns {string | undefined}
+     */
+    nodes(id) {
+        const ptr0 = passStringToWasm0(id, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.flageditor_nodes(this.__wbg_ptr, ptr0, len0);
+        let v2;
+        if (ret[0] !== 0) {
+            v2 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v2;
     }
     /**
      * An editor holding the flag in `svg` (a saved flag opens as it was designed; any other SVG
@@ -119,6 +156,35 @@ export class FlagEditor {
             throw takeFromExternrefTable0(ret[1]);
         }
         return FlagEditor.__wrap(ret[0]);
+    }
+    /**
+     * A point snapped within `tol` flag units to the flag, the other layers and (with `grid` above
+     * 0) the grid, leaving out the layers whose ids `exclude` (a JSON array) lists. JSON:
+     * `{x, y, guides}`.
+     * @param {number} x
+     * @param {number} y
+     * @param {number} tol
+     * @param {number} grid
+     * @param {string} exclude
+     * @returns {string}
+     */
+    snap(x, y, tol, grid, exclude) {
+        let deferred6_0;
+        let deferred6_1;
+        try {
+            const val2 = +x;
+            const val3 = +y;
+            const val4 = +tol;
+            const val5 = +grid;
+            const ptr0 = passStringToWasm0(exclude, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ret = wasm.flageditor_snap(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0);
+            deferred6_0 = ret[0];
+            deferred6_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred6_0, deferred6_1, 1);
+        }
     }
     /**
      * @returns {string}

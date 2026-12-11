@@ -178,3 +178,20 @@ test("a blockade keeps its station on the water it is on: never off the enemy's 
   assert.ok(ship.order.to && !onLake(ship.order.to), `off Isla's coast on the sea: ${ship.order.to}`);
   assert.ok(!onLake([ship.lng, ship.lat]));
 });
+
+test("where the scenario carries no troops by air (its air transport switch off), a drop is refused, and so is the story's airlift", () => {
+  const world = worldOf({ layout: ["AAAAIIII", "AAAAIIII"], legend, step: 1, wars: [war("Aland", "Isla")] });
+  const paratroops = [world.stand("Aland", 0, 0), world.stand("Aland", 1, 0)];
+  world.wing("Aland", 0, 1, { unitType: of("Transport aircraft").id, kind: "transport" });
+  const drop = world.place(0, 7);
+  world.forces = applyForcesOp(world.forces, { op: "airborne", units: paratroops.map((troop) => troop.id), region: world.id(0, 7), at: drop }, { player: "Aland", date: "d0", unitTypes: carrierAge }).forces;
+  const flown = world.run(4, { arms: false, unitTypes: carrierAge, players: ["Aland", "Isla"] });
+  assert.ok(paratroops.some((troop) => flown.at(troop.id)?.lng > world.place(0, 6)[0]), "on, they are flown");
+  const off = world.run(4, { arms: false, unitTypes: carrierAge, players: ["Aland", "Isla"], airTransport: false });
+  assert.equal(off.forces.drops.length, 0, "the drop is done with");
+  assert.ok(paratroops.every((troop) => off.at(troop.id)?.lng < world.place(0, 2)[0]), "nobody was flown");
+  assert.ok(off.run.log.some((entry) => entry.k === "drop refused" && entry.why === "the scenario carries no troops by air"));
+  // The story's airlift goes by the same door.
+  const run = world.begin({ arms: false, unitTypes: carrierAge, airTransport: false });
+  assert.deepEqual(run.flyTo("Aland", { troops: run.troops.filter((troop) => troop.owner === "Aland"), place: { region: world.region(0, 7), at: drop } }), { done: false, reason: "the scenario carries no troops by air" });
+});

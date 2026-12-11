@@ -1622,7 +1622,7 @@ export const createGameHost = ({
         // (A call-up: as many as the seat's country can field, and its people can give: forces/ops.js reserveLeft.)
         const readers = sent.op === "callup" ? frontWorldReaders(world, { groups: isFeatureEnabled(features ?? getActiveFeatures(), "groups") }) : null;
         const fieldable = readers ? armySizeOf(readers.strengthOf(seat.country)) : 0;
-        const men = readers ? menOfPeople(readers, { military: warSettingsOf(world).mechanics.military === true })(seat.country) : Infinity;
+        const men = readers ? menOfPeople(readers, { military: warSettingsOf(world).mechanics.military === true, share: warSettingsOf(world).manpowerShare })(seat.country) : Infinity;
         // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
         const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, men, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country), unitTypes: armsOf(world, { era: eraOf(clean(game?.gameDate), eraSettingOf(world)), date: clean(game?.gameDate) }).unitTypes });
         if (result.error) {

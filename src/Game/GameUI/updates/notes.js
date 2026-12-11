@@ -54,6 +54,134 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The rest of the designer's war tools (the owner, 2026-12-09): starting forces authored as the engine raises them,
+    // fronts picked on the map, and "Try it" (Editor/rehearsal.js, Editor/testFight.js).
+    id: "2026-12-designer-forces-try-it",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Starting forces and Try it",
+        items: [
+          "Place each country's starting armies, fleets and air wings on the map: what each formation is doing, how dug in it is, its army and general, fleets in port or on patrol, and aircraft aboard a named carrier.",
+          "Pick a front's sides by clicking the map, give each member its own troops, and name its armies.",
+          "Try it: rehearse your scenario's war with the real war engine for as many days as you like, stop it whenever you want, and watch it play back on the map with what each country gained and lost.",
+          "Test fight: pit two kinds of troops against each other on the ground, in the weather and dug in as deep as you choose.",
+        ],
+      },
+    ],
+  },
+  {
+    // "the scenario designer and map editor stuff need to be edited and built with the new war engine in mind"
+    // (the owner, 2026-12-09): the designer's military side and the Workshop's war tools, rebuilt around the forces
+    // engine. docs/advanced-scenario-designer.md, docs/map-editor.md.
+    id: "2026-12-designer-war-engine",
+    kind: "minor",
+    date: "2026-12-09",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War tools for scenario makers",
+        items: [
+          "The Workshop has a War workspace: place forces, see your fronts on their real borders, and check what each country starts with, its harbours and airfields, how hard each region is to cross and the weather ahead, all as the game will read them.",
+          "The designer's Military page offers only what the war really uses, says what each switch does, and lets you set land troop types' share and frontage and merchant shipping.",
+          "Placed units are exactly what a country gets for that arm, and the designer now says so.",
+          "A country with land at 0 has no army, the scenario's manpower share counts, and switching off mustering, fatigue, fortified lines, attrition or troops carried by air takes them out of the war.",
+          "Front generals lead their own named armies, and aircraft placed on a carrier start aboard that ship.",
+        ],
+      },
+    ],
+  },
+  {
+    // "the whole [flag] editor needs a rework, make it so you can draw your own shapes and lines and things, and
+    // so you can freeform, and so you dont just press a button to add a rectangle, but rather make the rectangle
+    // with a rectangle creation tool like in actual vector art editors" (the owner, 2026-12-08); and the fix of
+    // the handles that did not resize. docs/flag-creator.md.
+    id: "2026-12-flag-drawing-tools",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "flagCreator",
+        scene: "tools",
+        title: "Draw your flag",
+        subtitle: "The flag creator is now a real drawing studio",
+        lead: "Pick a tool and draw: drag out rectangles, ellipses, polygons and stars, draw lines, lay down curves with the pen or draw freely with the pencil, then shape any of it point by point.",
+        sections: [
+          {
+            heading: "Tools to draw with",
+            icon: "star",
+            items: [
+              "Rectangle, ellipse, polygon and star tools: drag to draw, Shift for even sides, Alt from the centre",
+              "Lines, the pen for corners and curves, and the pencil for drawing freely, smoothed as you go",
+              "Edit points: move them, pull out their curves, add or remove them, make them smooth or sharp",
+              "An eyedropper, snapping to the flag, to other shapes and to a grid, and zoom with the wheel or two fingers",
+            ],
+          },
+          {
+            heading: "Shape and arrange",
+            icon: "flag",
+            items: [
+              "Resize from any handle, turn in steps, flip, and type exact positions and sizes",
+              "Select several with Shift or by dragging round them; group, align and space them evenly",
+              "Unite, subtract, intersect and exclude shapes, turn anything into a path, or an outline into a shape",
+              "Shapes with no fill, outlines with sharp, round or cut corners and flat, round or square ends",
+            ],
+          },
+          {
+            heading: "Fixed",
+            icon: "book",
+            items: [
+              "Dragging a selected symbol's or shape's handles resizes it again",
+              "Copy, cut and paste, keyboard shortcuts for every tool, and undo for every step",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Mods' strikes reach armies and fleets through the war engine's own rules, and mods press the game's buttons by
+    // themselves again (2026-12-08).
+    id: "2026-12-mod-strikes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mods can strike armies and fleets",
+        items: [
+          "A mod's strike now hits the armies and fleets where it lands, not only air wings, when time next passes.",
+          "Mods can strike the armies, the fleets or both of a unit, a region or a country, now or some days later.",
+          "Strikes follow the war's own rules: troops dug in lose less, worn-down troops fall back, and wrecked fleets sink.",
+          "Mods can press the game's buttons by themselves again, such as the time skip, without waiting for your click.",
+        ],
+      },
+    ],
+  },
+  {
+    // The fixes from the review of the mods' sprites, editors and new reads (2026-12-08): what a player would notice of them.
+    id: "2026-12-mod-fixes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mod fixes",
+        items: [
+          "A mod's sprite only takes the mouse where its picture is solid: through its see-through parts you drag, scroll and click the map and menus underneath.",
+          "Exit Game and the game menu always take your click, whatever a mod puts over them.",
+          "After you move the map, mods leave it alone for a few seconds, and never cut off the game's own moves such as a search's go to.",
+          "A mod's question says which mod is asking and never takes your keyboard: click into it to answer.",
+          "Text you have not finished in the mod editor is kept when you switch section, and renaming a sprite or a sound renames it in every script.",
+          "Mods no longer read government finances in shared games, or before a time skip's events have been shown.",
+        ],
+      },
+    ],
+  },
+  {
     // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
     id: "2026-12-war-engine-fixes",
     kind: "minor",

@@ -9,8 +9,9 @@
 // group: its troops' quality and technology, what it can do on land, at sea
 // and in the air ("zero meaning they can't use that at all"), how weary of war
 // it is when it first goes to one, the share of its people who can fight, its
-// unit mix, the men one of its counters stands for, and its own mustering
-// curve (MusterChart.jsx). What each does in a war: runtime/fronts/military.js.
+// unit mix and its own mustering curve (MusterChart.jsx). The men one of its
+// counters stood for is read by nothing in the forces engine and is no longer
+// offered; a figure saved for it is kept (militaryForm.js reads and writes it).
 //
 // Every field may be left empty, and an empty field is what every country has:
 // the placeholder says what that is in this scenario (militaryForm.js
@@ -24,7 +25,6 @@ import MusterChart from "./MusterChart.jsx";
 import { militaryFieldText, unitMixEra, withMilitaryField, withMilitaryMuster } from "./militaryForm.js";
 import { normalizeMilitaryStats } from "../runtime/militaryStats.js";
 import { DEFAULT_MUSTER } from "../runtime/mustering.js";
-import { formatPopulationFigure } from "../runtime/populationFigure.js";
 
 const fieldStyle = { ...inputStyle, flex: "0 0 64px", padding: "4px 6px", textAlign: "right", width: 64 };
 const hintStyle = { color: "rgba(255,255,255,0.45)", fontSize: 10.5, lineHeight: 1.45 };
@@ -131,14 +131,8 @@ const MilitaryFields = ({ recordKey = "", value, defaults = null, onChange, onRa
           {figure(
             "manpowerShare",
             "Manpower (%)",
-            "The share of its people who can fight, in percent. Every country had 12; the Night's Watch might have 60.",
+            "The share of its people who can fight, in percent; the Night's Watch might have 60. Empty: the scenario's share.",
             defaults ? String(defaults.manpowerShare) : "12",
-          )}
-          {figure(
-            "menPerCounter",
-            "Men per counter",
-            "The men one of its counters stands for. Empty: the scenario's, else the era's.",
-            defaults ? formatPopulationFigure(defaults.menPerCounter) : "By era",
           )}
           {figure("cavalryShare", horse, "The share of its counters that are horse (armour from 1850), in percent. Empty: the era's.", defaults ? percent(defaults.cavalryShare) : "By era")}
           {figure("siegeShare", siege, "The share of its counters that are siege engines (artillery from 1850), in percent. Empty: the era's.", defaults ? percent(defaults.siegeShare) : "By era")}

@@ -14,6 +14,13 @@
 // whose doNormalJob presses the button for real. Nothing a mod carries runs
 // as code here.
 //
+// The sprites take no pointer of their own (pointer-events: none): whether the
+// pointer is on one is asked of the engines, by its opaque pixels
+// (runtime/ui/spriteHits.js). Where a sprite is see-through, everything passes
+// to the game under it: a click, a drag of the map, the wheel, a scroll, hover
+// and a right click. Where it is opaque, the topmost sprite there (of whichever
+// mod) takes the press, and the game never hears it.
+//
 // A sprite attached to another (attachTo, scrollWith) comes with the box it is
 // cut to (`clip`): it is drawn inside a box of that place and size that hides
 // what spills out, its speech bubble too. A mod's message to the other mods
@@ -36,7 +43,8 @@
 // a mod: those parts are drawn above this layer, and a press on a mod's sprite
 // or on a part a mod moved, where one of them lies, goes to it
 // (guardReservedParts). One mod moves the map's camera at most twice a second,
-// and never while the player has the map in hand (mapBridge.js).
+// never while the player has the map in hand nor for a few seconds after
+// their last touch of it, and never over a move the game began (mapBridge.js).
 //
 // With no mod that has sprites or changes a button, this draws nothing and
 // leaves the game's style alone. One thing runs in every game: on a device
@@ -51,11 +59,13 @@ import { alongGreatCircle, createStageEngine, greatCircleKm, keyName, stageReads
 import { useActiveGameMods } from "../../../runtime/mods/activeGameMods.js";
 import { PROGRAM_MESSAGE_EVENT, PROGRAM_UI_EVENT, sendStageMessageToGame, sendStageMessageToMods, stagePlaceOf, stageWorldContext } from "../../../runtime/language/programRuntime.js";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../../../runtime/achievements/events.js";
-import { MOD_LAYER_ATTRIBUTE, applyParts, boardWasOpened, guardReservedParts, handedOn, partRect, pressAt, pressPart, rememberLayout, reservedAt, watchPartClicks, whenIdle } from "../../../runtime/ui/uiParts.js";
+import { MOD_LAYER_ATTRIBUTE, applyParts, boardWasOpened, guardReservedParts, handedOn, partRect, pressPart, rememberLayout, reservedAt, watchPartClicks, whenIdle } from "../../../runtime/ui/uiParts.js";
+import { SPRITE_UI_ATTRIBUTE, holdPointerForSprites, registerSpriteHits, spriteOwnerAt } from "../../../runtime/ui/spriteHits.js";
 import { wipeOldLooks } from "../../../runtime/ui/partLooks.js";
 import { createMapBridge, mapSpriteHost, setModDrawings, subscribeMapClicks, subscribeMapMoves, subscribeModMap } from "../../../runtime/ui/mapBridge.js";
 import { motionReduced } from "../../../runtime/motion.js";
 import { subscribeUiTheme, uiThemeForMods } from "../../../runtime/uiTheme.js";
+import { ModQuestion } from "./ModQuestion.jsx";
 
 const STEP = 1 / 30;
 const MOST_DECODED_PIXELS = 4_000_000;
@@ -150,7 +160,7 @@ const SpriteImage = ({ sprite, width, height, layer, info = null, shift = NO_SHI
       maskImage: `url("${sprite.picture}")`,
       maskSize: "100% 100%",
       opacity: (100 - sprite.ghost) / 100,
-      pointerEvents: "auto",
+      pointerEvents: "none",
       position: "absolute",
       top: height / 2 - sprite.y - shift.top,
       transform: `translate(-50%, -50%) rotate(${sprite.angle}deg) scale(${(sprite.mirrored ? -1 : 1) * (sprite.size / 100)}, ${sprite.size / 100})`,
@@ -171,7 +181,7 @@ const SpriteImage = ({ sprite, width, height, layer, info = null, shift = NO_SHI
       filter: sprite.brightness ? `brightness(${Math.max(0, 100 + sprite.brightness)}%)` : undefined,
       left: width / 2 + sprite.x - shift.left,
       opacity: (100 - sprite.ghost) / 100,
-      pointerEvents: "auto",
+      pointerEvents: "none",
       position: "absolute",
       top: height / 2 - sprite.y - shift.top,
       transform: `translate(-50%, -50%) rotate(${sprite.angle}deg) scale(${(sprite.mirrored ? -1 : 1) * (sprite.size / 100)}, ${sprite.size / 100})`,
@@ -257,12 +267,11 @@ const bubble = { background: "#ffffff", border: "1.5px solid #5a5a62", borderRad
  * `mapHost()` (the box of the page the sprites on the map are drawn in, or
  * null to draw them with the rest); `onDrawings(modId, drawings)`.
  */
-export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = null, onMessage = null, onToMods = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null, map = null, mapHost = null, onDrawings = null }) => {
+export const ModSprites = ({ mod, layerOrder = 0, screen, parts = null, live = true, onToGame = null, onMessage = null, onToMods = null, onParts = null, onLog = null, keysFrom = "window", inbox = null, clickSink = null, map = null, mapHost = null, onDrawings = null }) => {
   const stage = mod?.stage ?? null;
   const [decoded, setDecoded] = useState(null);
   const [shot, setShot] = useState(null);
   const [asking, setAsking] = useState(null);
-  const [typed, setTyped] = useState("");
   const engineRef = useRef(null);
   const boxRef = useRef(null);
   const input = useRef({ keysDown: new Set(), pressed: [], clicks: [], mouse: { x: 0, y: 0, down: false } });
@@ -411,6 +420,18 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     engineRef.current?.resize(screen.width, screen.height);
   }, [screen.width, screen.height]);
 
+  // In a game: whether a point of the page is on one of these sprites' opaque pixels.
+  useEffect(() => {
+    if (!stage || !live || keysFrom !== "window") return undefined;
+    return registerSpriteHits(mod.id, layerOrder, (clientX, clientY) => {
+      const engine = engineRef.current;
+      const box = boxRef.current?.getBoundingClientRect();
+      if (!engine || !box || !box.width) return false;
+      const scale = screen.width / box.width;
+      return Boolean(engine.hitAt((clientX - box.left) * scale - screen.width / 2, screen.height / 2 - (clientY - box.top) * scale));
+    });
+  }, [stage, live, keysFrom, mod?.id, layerOrder, screen.width]);
+
   // The keys, the pointer and the clicks.
   useEffect(() => {
     if (!stage) return undefined;
@@ -435,57 +456,48 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     const down = (event) => {
       // A click the page handed on (to what lies under a see-through sprite) was counted when it was made.
       if (handedOn(event)) return;
+      // A press in a script's question box is the box's.
+      if (event.target?.closest?.(`[${SPRITE_UI_ATTRIBUTE}]`)) return;
       const at = point(event);
       input.current.mouse = { ...at, down: true };
       // A press where the player's way out of the game lies is the game's, never a sprite's.
       if (live && reservedAt(event.clientX, event.clientY)) return;
-      // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead.
-      if (!event.target?.closest?.("[data-oh-part]")) input.current.clicks.push(at);
+      // In a game, the topmost opaque sprite at the point, of whichever mod, takes the press: when it
+      // is another mod's, this mod's sprites do not hear it.
+      const owner = live && keysFrom === "window" ? spriteOwnerAt(event.clientX, event.clientY) : "";
+      if (owner) {
+        if (owner === mod.id) input.current.clicks.push(at);
+        return;
+      }
+      // A click on one of the game's buttons a mod gave scripts comes through watchPartClicks instead (on the
+      // editor's stage, through the board's stand-in for the button: StageEditor.jsx Board).
+      if (!event.target?.closest?.("[data-oh-part], [data-oh-board-part]")) input.current.clicks.push(at);
     };
     const blur = () => input.current.keysDown.clear();
     target.addEventListener("keydown", keyDown);
     target.addEventListener("keyup", keyUp);
-    // The pointer is followed over the whole box the sprites live in (their own layer takes no clicks).
+    // The pointer is followed over the whole box the sprites live in (their own layer takes no
+    // pointer), in the capture phase: a move over a sprite is kept from the game, not from them.
     const area = keysFrom === "window" ? window : boxRef.current.parentElement ?? target;
-    area.addEventListener("pointermove", move);
+    area.addEventListener("pointermove", move, true);
     area.addEventListener("pointerdown", down, true);
     // Let go anywhere (off the box, or taken by something else): the mouse is up.
     const letGo = (event) => {
       input.current.mouse = { ...(event.clientX === undefined ? input.current.mouse : point(event)), down: false };
     };
-    window.addEventListener("pointerup", letGo);
-    window.addEventListener("pointercancel", letGo);
+    window.addEventListener("pointerup", letGo, true);
+    window.addEventListener("pointercancel", letGo, true);
     window.addEventListener("blur", blur);
     return () => {
       target.removeEventListener("keydown", keyDown);
       target.removeEventListener("keyup", keyUp);
-      area.removeEventListener("pointermove", move);
+      area.removeEventListener("pointermove", move, true);
       area.removeEventListener("pointerdown", down, true);
-      window.removeEventListener("pointerup", letGo);
-      window.removeEventListener("pointercancel", letGo);
+      window.removeEventListener("pointerup", letGo, true);
+      window.removeEventListener("pointercancel", letGo, true);
       window.removeEventListener("blur", blur);
     };
-  }, [stage, keysFrom, screen.width, screen.height, live]);
-
-  // A click on a see-through part of a sprite goes on to what is under it, as the pointer's own: pressed,
-  // let go and clicked at that point, so the map's canvas and an icon's shape hear it too. Where the
-  // player's way out of the game lies, the click is always its, sprite or not.
-  const through = (event) => {
-    if (handedOn(event)) return;
-    const engine = engineRef.current;
-    const box = boxRef.current?.getBoundingClientRect();
-    if (!engine || !box) return;
-    const reserved = live ? reservedAt(event.clientX, event.clientY) : null;
-    if (reserved) {
-      pressAt(reserved, event.clientX, event.clientY);
-      return;
-    }
-    const scale = screen.width / box.width;
-    if (engine.hitAt((event.clientX - box.left) * scale - screen.width / 2, screen.height / 2 - (event.clientY - box.top) * scale)) return;
-    const host = mapHost?.() ?? null;
-    const under = document.elementsFromPoint(event.clientX, event.clientY).find((element) => !boxRef.current.contains(element) && !host?.contains(element));
-    if (under) pressAt(under, event.clientX, event.clientY);
-  };
+  }, [stage, keysFrom, screen.width, screen.height, live, mod?.id]);
 
   if (!stage) return null;
   const sprites = shot?.sprites ?? [];
@@ -509,7 +521,7 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
     </>
   );
   return (
-    <div {...{ [MOD_LAYER_ATTRIBUTE]: "" }} onClick={through} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
+    <div {...{ [MOD_LAYER_ATTRIBUTE]: "" }} ref={boxRef} style={{ inset: 0, outline: "none", overflow: "hidden", pointerEvents: "none", position: "absolute" }} tabIndex={keysFrom === "self" ? 0 : undefined}>
       {host ? createPortal(mapLayer, host) : marks.map((mark) => <StrikeMark height={screen.height} key={mark.key} mark={mark} shift={NO_SHIFT} width={screen.width} />)}
       {sprites.map((sprite, layer) => (!onTheMap(sprite) && sprite.shown && sprite.picture ? (
         <Clipped clip={sprite.clip} height={screen.height} key={sprite.name} layer={layer + 1} width={screen.width}>
@@ -528,21 +540,16 @@ export const ModSprites = ({ mod, screen, parts = null, live = true, onToGame = 
         <div data-no-translate="" key={`text-${entry.label}`} style={{ color: "#ffffff", fontSize: "1rem", fontWeight: 750, left: screen.width / 2 + entry.x, pointerEvents: "none", position: "absolute", textShadow: "0 0 3px rgba(0,0,0,0.9), 0 1px 2px rgba(0,0,0,0.9)", top: screen.height / 2 - entry.y, transform: "translate(-50%, -50%)", whiteSpace: "nowrap", zIndex: 9001 }}>{entry.text}</div>
       ))}
       {asking ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            engineRef.current?.answer(typed);
-            setTyped("");
+        <ModQuestion
+          key={asking.id}
+          id={`oh-sprite-ask-${mod.id}`}
+          modName={mod.name}
+          onAnswer={(text) => {
+            engineRef.current?.answer(text);
             setAsking(null);
           }}
-          style={{ background: "rgba(20,20,23,0.96)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "12px", bottom: "12%", display: "grid", gap: "0.4rem", left: "50%", padding: "0.7rem", pointerEvents: "auto", position: "absolute", transform: "translateX(-50%)", width: "min(24rem, 90%)", zIndex: 9002 }}
-        >
-          <label data-no-translate="" htmlFor={`oh-sprite-ask-${mod.id}`} style={{ color: "#f4f4f5", fontSize: "0.85rem", fontWeight: 700 }}>{asking.question}</label>
-          <div style={{ display: "flex", gap: "0.4rem" }}>
-            <input autoFocus id={`oh-sprite-ask-${mod.id}`} maxLength={200} onChange={(event) => setTyped(event.target.value)} style={{ background: "rgba(0,0,0,0.3)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "8px", color: "#f8fafc", flex: 1, fontFamily: "inherit", fontSize: "0.85rem", minHeight: "2.2rem", padding: "0 0.6rem" }} value={typed} />
-            <button style={{ background: "rgba(43,193,243,0.16)", border: "1px solid rgba(43,193,243,0.5)", borderRadius: "8px", color: "#e6f7fe", cursor: "pointer", fontFamily: "inherit", fontWeight: 700, padding: "0 0.8rem" }} type="submit">OK</button>
-          </div>
-        </form>
+          question={asking.question}
+        />
       ) : null}
     </div>
   );
@@ -607,6 +614,8 @@ const SpriteLayer = ({ hidden = false }) => {
   useEffect(() => () => applyParts([]), []);
   // The player's way out is never covered by what a mod put on the page.
   useEffect(() => (hidden || !withSprites.length ? undefined : guardReservedParts()), [hidden, withSprites]);
+  // The pointer is the sprites' only where one is opaque (spriteHits.js).
+  useEffect(() => (hidden || !withSprites.length ? undefined : holdPointerForSprites(window)), [hidden, withSprites]);
   useEffect(() => {
     if (!withSprites.length) applyParts([]);
   }, [withSprites]);
@@ -626,8 +635,8 @@ const SpriteLayer = ({ hidden = false }) => {
   };
   return (
     <div style={{ inset: 0, pointerEvents: "none", position: "fixed", zIndex: LAYER_Z }}>
-      {withSprites.map((mod) => (
-        <GameModSprites engines={engines} inboxes={inboxes} key={mod.id} mod={mod} onParts={onParts} onToMods={onToMods} screen={screen} />
+      {withSprites.map((mod, order) => (
+        <GameModSprites engines={engines} inboxes={inboxes} key={mod.id} layerOrder={order} mod={mod} onParts={onParts} onToMods={onToMods} screen={screen} />
       ))}
     </div>
   );
@@ -637,7 +646,7 @@ const PAGE_PARTS = { rect: partRect, press: pressPart };
 // The game's map, as every mod's sprites are told of it.
 const GAME_MAP = createMapBridge({ placeOf: stagePlaceOf, reduceMotion: () => motionReduced("camera") });
 // One mod's sprites in the game: its inbox from its game side, its clicks on the game's buttons, achievements heard.
-const GameModSprites = ({ mod, screen, onParts, onToMods, inboxes, engines }) => {
+const GameModSprites = ({ mod, layerOrder, screen, onParts, onToMods, inboxes, engines }) => {
   const sink = useRef(null);
   const inbox = useMemo(() => {
     const listeners = new Set();
@@ -653,7 +662,7 @@ const GameModSprites = ({ mod, screen, onParts, onToMods, inboxes, engines }) =>
       all.delete(mod.id);
     };
   }, [mod.id, inbox, inboxes, engines]);
-  return <ModSprites clickSink={sink} inbox={inbox} map={GAME_MAP} mapHost={mapSpriteHost} mod={mod} onDrawings={setModDrawings} onParts={onParts} onToMods={(text) => onToMods(mod, text)} parts={PAGE_PARTS} screen={screen} />;
+  return <ModSprites clickSink={sink} inbox={inbox} layerOrder={layerOrder} map={GAME_MAP} mapHost={mapSpriteHost} mod={mod} onDrawings={setModDrawings} onParts={onParts} onToMods={(text) => onToMods(mod, text)} parts={PAGE_PARTS} screen={screen} />;
 };
 
 export default SpriteLayer;

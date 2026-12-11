@@ -323,21 +323,47 @@ const statementEvent = (id, polity, audience, extra = {}) => ({
   publicStatement: { title: "Our resolve", body: "Long words of the player's own", issuerId: "head", issuer: "President", polity, audience, audienceLabel: "", round: 1, draftId: `r:public:${id}`, ...extra },
 });
 
+// Read after the time skip that took them in (the next month, round 2): final, no longer to be withdrawn.
+const skipped = (events) => ({ events, date: "1900-02-01", round: 2 });
 test("statement_made: a public statement told by its record (who, to whom), never its words", () => {
   const before = { events: [] };
-  const made = one(changes({}, {}, before, { events: [statementEvent("s1", "France", { kind: "foreign-public", target: "Spain" })] }), "statement_made");
+  const made = one(changes({}, {}, before, skipped([statementEvent("s1", "France", { kind: "foreign-public", target: "Spain" })])), "statement_made");
   assert.deepEqual(made, { country: "France", audience: "foreign-public", to: "Spain", isPlayer: true });
   assert.equal(JSON.stringify(made).includes("Long words"), false);
   const institution = one(changes({}, { institutions: { byId: { un: { name: "League of Nations" } } } }, before,
-    { events: [statementEvent("s2", "France", { kind: "institution", target: "un" })] }), "statement_made");
+    skipped([statementEvent("s2", "France", { kind: "institution", target: "un" })])), "statement_made");
   assert.equal(institution.to, "League of Nations");
-  assert.deepEqual(one(changes({}, {}, before, { events: [statementEvent("s3", "Spain", { kind: "domestic", target: "" })] }), "statement_made"),
+  assert.deepEqual(one(changes({}, {}, before, skipped([statementEvent("s3", "Spain", { kind: "domestic", target: "" })])), "statement_made"),
     { country: "Spain", audience: "domestic", to: "", isPlayer: false });
   // Once: the same statement read again is nothing new; an ordinary event is no statement.
-  const after = { events: [statementEvent("s1", "France", { kind: "worldwide", target: "" })] };
+  const after = skipped([statementEvent("s1", "France", { kind: "worldwide", target: "" })]);
   assert.deepEqual(of(changes({}, {}, after, after), "statement_made"), []);
   assert.deepEqual(of(changes({}, {}, before, { events: [{ id: "e1", date: "1900-01-01", title: "A storm", tags: ["politics"] }] }), "statement_made"), []);
-  assert.equal(reading({}, { events: [statementEvent("s4", "France", { kind: "worldwide", target: "" })] }).statements.size, 1);
+  assert.equal(reading({}, skipped([statementEvent("s4", "France", { kind: "worldwide", target: "" })])).statements.size, 1);
+});
+
+// Review of 2026-12-08: a statement withdrawn before the time skip had been heard as made, and the
+// count of statements then dropped without a word.
+test("a statement is heard as made once it is final: one withdrawn before the time skip is never heard, never counted", async () => {
+  const { canCancelPublicStatement } = await import("../publicCommunications.js");
+  // As the game writes it: its id is the publication's of its draft.
+  const made = { ...statementEvent("s5", "France", { kind: "worldwide", target: "" }, { draftId: "draft-5", issuerId: undefined }), id: "event-publication-draft-5" };
+  const today = { events: [made], date: "1900-01-01", round: 1 };
+  // Made today, the skip not yet run: the player may still withdraw it, so it is nothing yet.
+  assert.equal(canCancelPublicStatement(made, {}, { gameDate: "1900-01-01", round: 1 }), true, "the game holds it withdrawable");
+  assert.deepEqual(of(changes({}, {}, { events: [] }, today), "statement_made"), []);
+  assert.equal(reading({}, today).statements.size, 0);
+  // Withdrawn (its event taken out of the history): nothing was heard, and the count never moved.
+  assert.deepEqual(changes({}, {}, today, { events: [], date: "1900-01-01", round: 1 }).filter((entry) => entry.type === "statement_made"), []);
+  // Kept, and taken in by the skip: heard once, then counted for good.
+  const after = { events: [made], date: "1900-02-01", round: 2 };
+  assert.equal(canCancelPublicStatement(made, {}, { gameDate: "1900-02-01", round: 2 }), false, "the game holds it final");
+  assert.equal(one(changes({}, {}, today, after), "statement_made").country, "France");
+  assert.equal(reading({}, after).statements.size, 1);
+  // A skip of the same day (the world's history says a skip ran after its round) makes it final too.
+  const sameDay = reading({ simulationHistory: [{ mode: "jump", round: 2, eventIds: [] }] }, { events: [made], date: "1900-01-01", round: 2 });
+  assert.equal(canCancelPublicStatement(made, { simulationHistory: [{ mode: "jump", round: 2, eventIds: [] }] }, { gameDate: "1900-01-01", round: 2 }), false);
+  assert.equal(sameDay.statements.size, 1);
 });
 
 test("a statement is known by the game's own mark and audiences (publicCommunications.js)", async () => {
@@ -353,13 +379,20 @@ test("loan_taken: a financing agreement signed, by its terms, once", () => {
     annualRateBps: 425, maturity: "1910-01-01", repaymentSource: "treasury", ...extra,
   });
   const market = one(changes({ projectFinance: { receipts: [] } }, { projectFinance: { receipts: [authorize("m1"), { id: "m1:draw", type: "draw", facilityId: "m1", date: "1900-01-01" }] } }), "loan_taken");
-  assert.deepEqual(market, { country: "France", amount: 500, interest: 4.25, years: 10, fromMarket: true, lender: "", isPlayer: true });
+  assert.deepEqual(market, { country: "France", amount: 500, interest: 4.25, years: 10, fromMarket: true, kind: "market", lender: "", isPlayer: true });
   const lent = one(changes({}, { projectFinance: { receipts: [authorize("p1", { lenderKind: "polity", lenderId: "Spain", borrower: "Portugal" })] } }), "loan_taken");
   assert.equal(lent.lender, "Spain");
   assert.equal(lent.fromMarket, false);
   assert.equal(lent.isPlayer, false);
   const after = { projectFinance: { receipts: [authorize("m1")] } };
   assert.deepEqual(of(changes(after, after), "loan_taken"), []);
+  // Review of 2026-12-08: a loan from the historical record runs from its contract's date, not the day
+  // it was booked (1900 to 1930, booked in 1912, is thirty years); every loan says which of the three kinds it is.
+  const recorded = one(changes({}, { projectFinance: { receipts: [authorize("r1", { date: "1912-01-01", contractDate: "1900-01-01", maturity: "1930-01-01" })] } }), "loan_taken");
+  assert.deepEqual([recorded.years, recorded.kind, recorded.fromMarket], [30, "recorded", true]);
+  const project = one(changes({}, { projectFinance: { receipts: [authorize("f1", { lenderKind: "institution", lenderId: "bank", repaymentSource: "projectAllowance" })] } }), "loan_taken");
+  assert.deepEqual([project.kind, project.fromMarket], ["project", false]);
+  assert.equal(lent.kind, "project", "a government's loan, not from the record, finances projects");
 });
 
 test("every trigger the world gives is covered here", () => {

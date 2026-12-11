@@ -649,3 +649,15 @@ test("a call-up of a country with no ground left to form up on is given up, and 
   assert.deepEqual(run.callups, []);
   assert.ok(run.log.some((entry) => entry.k === "call-up cut" && entry.why === "ground" && entry.count === 4));
 });
+
+test("the terrain level of each region is the hardest drawn area its inside place lies in (terrainOf, read by the Workshop's Ground tab too)", async () => {
+  const { terrainOf } = await import("./run.js");
+  const world = worldOf({ layout: ["AAAA"], legend: { A: "Aland" }, step: 1 });
+  const at = (column) => world.atlas.regions[world.region(0, column)].at;
+  const around = (column, pad = 0.4) => [[at(column)[0] - pad, at(column)[1] - pad], [at(column)[0] + pad, at(column)[1] - pad], [at(column)[0] + pad, at(column)[1] + pad], [at(column)[0] - pad, at(column)[1] + pad]];
+  const levels = terrainOf(world.atlas, [{ level: 4, rings: [around(1)] }, { level: 7, rings: [around(1, 0.2)] }, { level: 0, rings: [around(2)] }]);
+  assert.equal(levels.length, world.atlas.regions.length);
+  assert.equal(levels[world.region(0, 0)], 0);
+  assert.equal(levels[world.region(0, 1)], 7, "the hardest of the two");
+  assert.equal(levels[world.region(0, 2)], 0, "level 0 is no hard ground");
+});

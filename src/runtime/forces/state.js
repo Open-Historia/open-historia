@@ -94,6 +94,9 @@
 //     hangars     [{ owner, unitType, since, days, near? }]: aircraft a country is building, each a wing ready `days`
 //                 after `since` at its airfield nearest `near` (airWar.js launchWings)
 //     drops       [{ owner, units, region, at }]: formations a player asked flown into a region (ops.js airborne)
+//     strikes     [{ by, ref, hits, power, day, place?, at?, km?, of?, units? }]: strikes from outside the countries' own
+//                 forces (a mod's) waiting for time to pass, carried out by the run on their day (strikeOrders.js, where
+//                 the format is written; strikeFire.js). Left out where there are none
 //     sightings   { [name]: [fleet ids] }: the hidden fleets each country's side found on the last run's last day, or
 //                 that are its side's own (sight.js hiddenSeen): another country's submarine is seen only so
 //     mines       [{ id, owner, a, b, strength, since }]: the minefields on the sea lanes (mines.js)
@@ -161,6 +164,7 @@ import { fleetRecord, fleetsOf } from "./fleets.js";
 import { FULL_READY, wingRecord, wingsOf } from "./wings.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { strikesOf } from "./strikeOrders.js";
 
 export const FORCES_VERSION = 1;
 export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
@@ -898,7 +902,7 @@ const readForces = (value) => {
   }
   // (The ways of the fleets are kept with those of the formations.)
   const tracked = new Set([...seen, ...fleets.map((fleet) => fleet.id)]);
-  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), ...(tree ? { tree } : {}), ...(Object.keys(claims).length > 0 ? { claims } : {}), ...(days ? { days } : {}), bases: basesOf(value.bases, ofGround), shares: sharesOf(value.shares, ofGround), spots: spotsOf(value.spots, ofGround), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), wings, airs: musteredOf(value.airs), hangars: hangarsOf(value.hangars), drops: dropsOf(value.drops, seen), paths: pathsOf(value.paths), sightings: sightingsOf(value.sightings, new Set(fleets.map((fleet) => fleet.id))), mines: minesOf(value.mines), berthed: fleets.length === 0 || Number(value.berthed) >= 1 ? 1 : 0, ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}) });
+  return read({ v: FORCES_VERSION, next, formations, armies, orders, lines: linesOf(value.lines), clock: Math.round(numberIn(value.clock, 0, 1e7, 0)), ...(tree ? { tree } : {}), ...(Object.keys(claims).length > 0 ? { claims } : {}), ...(days ? { days } : {}), bases: basesOf(value.bases, ofGround), shares: sharesOf(value.shares, ofGround), spots: spotsOf(value.spots, ofGround), callups: callupsOf(value.callups), parts: partsOf(value.parts), staffs: staffsOf(value.staffs), mustered, guessed, perPoint: perPointOf(value.perPoint, mustered, formations), seated: seatedOf(value.seated, formations), filled: filledOf(value.filled), tracks: tracksOf(value.tracks, tracked), returned: returnedOf(value.returned), postures: posturesOf([...stancesOf(value.stances), ...staffStancesOf(value.staffs), ...list(value.postures)]), holdOff: holdOffOf(value.holdOff), fleets, navies: musteredOf(value.navies), yards: yardsOf(value.yards), seas: seasOf(value.seas), wings, airs: musteredOf(value.airs), hangars: hangarsOf(value.hangars), drops: dropsOf(value.drops, seen), paths: pathsOf(value.paths), sightings: sightingsOf(value.sightings, new Set(fleets.map((fleet) => fleet.id))), mines: minesOf(value.mines), berthed: fleets.length === 0 || Number(value.berthed) >= 1 ? 1 : 0, ...(sent.length > 0 ? { sent } : {}), ...(feints.length > 0 ? { feints } : {}), ...(known.length > 0 ? { known } : {}), ...strikesKept(value.strikes, seen, fleets) });
 };
 // The Board's operations kept as sent: as many as the Boards hold.
 const SENT_MOST = 240;
@@ -1021,6 +1025,14 @@ const seasOf = (value) => {
   return { battles, blockades, ...(log.length > 0 ? { log } : {}) };
 };
 const BERTH_NOTES_MOST = 60;
+
+// The strikes from outside the countries' own forces that wait for time to pass (strikeOrders.js): kept only where
+// there are any, those naming units only while they are there.
+const strikesKept = (value, formations, fleets) => {
+  if (!Array.isArray(value) || value.length === 0) return {};
+  const strikes = strikesOf(value, new Set([...formations, ...fleets.map((fleet) => fleet.id)]));
+  return strikes.length > 0 ? { strikes } : {};
+};
 
 // Formations a player asked flown into a region as time next passes (ops.js airborne): [{ owner, units, region, at }],
 // those of formations still kept (`formations`, a Set of ids).
@@ -1240,6 +1252,8 @@ export const forcesForViewer = (forces, viewer) => {
     }),
     hangars: all.hangars.filter((entry) => mine(entry.owner)),
     drops: all.drops.filter((entry) => mine(entry.owner)),
+    // (A strike waiting to land is its striker's to know of.)
+    ...(all.strikes ? { strikes: all.strikes.filter((entry) => entry.by && mine(entry.by)) } : {}),
     // (A path of fire is seen by the one who fired it, the one it fell on, and those whose side found what fired it.)
     paths: all.paths.filter((path) => mine(path.o) || mine(path.v) || list(path.w).some(mine)),
     // (A minefield is seen by its layer alone.)

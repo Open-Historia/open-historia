@@ -264,7 +264,7 @@ test("the room and the map read the engine's own reading of the game, and a game
   // A game that has been played on battlefields is never moved behind its player's back.
   assert.match(body, /const unplayed = \(Number\(bundle\.game\?\.round\) \|\| 1\) === 1 && normalizeArray\(world\.simulationHistory\)\.length === 0;/);
   assert.match(body, /if \(onBattlefields && !move && !unplayed\) return null;/);
-  assert.match(body, /return withArmsCarried\(onBattlefields \? withTurnForces\(current, made\) : \{ \.\.\.current, forces: made\.forces, formerUnits: \[\] \}, armsAt\);/, "one that only begins keeps its record as it was");
+  assert.match(body, /return withArmsCarried\(onBattlefields \? withTurnForces\(current, made\) : \{ \.\.\.current, forces: made\.forces, formerUnits: \[\], startingForces: null \}, armsAt\);/, "one that only begins keeps its record as it was");
   assert.match(panel, /const outcome = await maybeBeginForces\(\{ move: true \}\);/, "moved from the room, when the player says so");
   assert.match(panel, /\{moving === "sure" && \(/, "and asked twice, in the page");
   assert.doesNotMatch(panel, /window\.confirm|confirm\(/);

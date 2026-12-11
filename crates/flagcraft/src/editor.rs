@@ -4,16 +4,23 @@
 
 use std::collections::HashSet;
 
-use kurbo::{Point, Rect};
+use kurbo::{Affine, BezPath, ParamCurveNearest, Point, Rect, Vec2};
 use serde::{Deserialize, Serialize};
-use vectorcraft_geom::{FillRule, PathData};
+use vectorcraft_geom::{Anchor, FillRule, PathData, SubPath};
+use vectorcraft_pathops::{Cap, Join, outline_stroke};
 use vectorcraft_pathops::{BoolOp, boolean, unite_all};
 
-use crate::doc::{FlagDoc, Kind, Layer, MAX_LAYERS, Paint, Ratio};
+use crate::doc::{FlagDoc, Kind, Layer, MAX_LAYERS, Paint, Ratio, StrokeCap, StrokeJoin};
 use crate::svg_out::{self, unit_path_data};
 use crate::{FLAG_HEIGHT, geometry, sanitize, svg_in, symbols, templates, text};
 
 const MAX_UNDO: usize = 100;
+/// Most anchors a drawn path may have, and most points a freehand stroke may send.
+pub const MAX_NODES: usize = 5_000;
+/// How far a freehand stroke's smoothed path may stray from the points drawn (flag units).
+const FREEHAND_TOLERANCE: f64 = 2.0;
+/// How far along a freehand stroke the hand's wobble is evened out before it is fitted.
+const FREEHAND_SMOOTHING: f64 = 6.0;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +74,8 @@ pub struct Patch {
     pub points: Option<u32>,
     pub inner: Option<f64>,
     pub corner: Option<f64>,
+    pub stroke_join: Option<StrokeJoin>,
+    pub stroke_cap: Option<StrokeCap>,
     pub text: Option<String>,
     pub font: Option<String>,
     pub weight: Option<u32>,
@@ -92,6 +101,9 @@ pub enum Command {
         h: u32,
         w: u32,
     },
+    /// Add a shape, symbol or text. A drawing tool sends the box it was dragged out to (`w`, `h`)
+    /// and a `gesture`, then `set`s the box with the same gesture as the drag goes on: one undo
+    /// step for the whole drawing.
     Add {
         kind: Kind,
         #[serde(default)]
@@ -108,6 +120,131 @@ pub enum Command {
         y: Option<f64>,
         #[serde(default)]
         size: Option<f64>,
+        /// Everything else a `set` patch holds (`w`, `h`, `rot`, `sides`, `points`, `inner`,
+        /// `corner`, `stroke`, `strokeWidth`, `strokeJoin`, `strokeCap`, `opacity`, `name`),
+        /// applied to the new layer.
+        #[serde(default, flatten)]
+        patch: Box<Patch>,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// A path drawn with the pen or line tool: its anchors in flag units
+    /// (`{subpaths: [{anchors: [{p: [x, y], in?: [x, y], out?: [x, y]}], closed}]}`). An open path
+    /// gets no fill unless one is given; a path with neither fill nor outline gets an outline.
+    AddPath {
+        nodes: PathData,
+        #[serde(default)]
+        fill: Option<Paint>,
+        #[serde(default, flatten)]
+        patch: Box<Patch>,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// A freehand (pencil) stroke: the points drawn, in flag units, smoothed into a path.
+    Freehand {
+        points: Vec<[f64; 2]>,
+        #[serde(default)]
+        closed: bool,
+        #[serde(default)]
+        fill: Option<Paint>,
+        #[serde(default, flatten)]
+        patch: Box<Patch>,
+    },
+    /// Replace a layer's outline with these anchors (flag units); the layer becomes a path.
+    SetNodes {
+        id: String,
+        nodes: PathData,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// Move anchors (`[subpath, anchor]`) and their handles. With a `gesture` the offset is from
+    /// where they were when the gesture began, so a drag never drifts.
+    MoveNodes {
+        id: String,
+        nodes: Vec<[usize; 2]>,
+        dx: f64,
+        dy: f64,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// Place an anchor's outgoing (`out`) or incoming handle at a point; a smooth anchor turns its
+    /// other handle with it unless `independent`. Against the gesture's start, as `moveNodes`.
+    MoveHandle {
+        id: String,
+        node: [usize; 2],
+        out: bool,
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        independent: bool,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// Add an anchor on segment `segment` (`[subpath, segment]`) at `t` (0..1).
+    InsertNode {
+        id: String,
+        segment: [usize; 2],
+        t: f64,
+    },
+    DeleteNodes {
+        id: String,
+        nodes: Vec<[usize; 2]>,
+    },
+    /// Make an anchor smooth (handles in line) or a corner (no handles).
+    SmoothNode {
+        id: String,
+        node: [usize; 2],
+        smooth: bool,
+    },
+    /// Turn shapes, symbols and text into editable paths.
+    ToPath {
+        ids: Vec<String>,
+    },
+    /// Turn each layer's outline into a filled path of its own.
+    OutlineStroke {
+        ids: Vec<String>,
+    },
+    Group {
+        ids: Vec<String>,
+    },
+    Ungroup {
+        ids: Vec<String>,
+    },
+    /// Space three or more layers evenly between the outermost two.
+    Distribute {
+        ids: Vec<String>,
+        axis: Axis,
+    },
+    /// Scale layers by `sx`, `sy` about `ox`, `oy` (and their outlines too with `strokes`). With
+    /// a `gesture`, from the layers as the gesture began.
+    Scale {
+        ids: Vec<String>,
+        sx: f64,
+        sy: f64,
+        ox: f64,
+        oy: f64,
+        #[serde(default)]
+        strokes: bool,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// Turn layers by `angle` degrees about `ox`, `oy`. With a `gesture`, from the layers as the
+    /// gesture began.
+    Rotate {
+        ids: Vec<String>,
+        angle: f64,
+        ox: f64,
+        oy: f64,
+        #[serde(default)]
+        gesture: Option<String>,
+    },
+    /// Put copied layers (as the state carries them) on the flag, offset by `dx`, `dy`.
+    Paste {
+        layers: Vec<Layer>,
+        #[serde(default)]
+        dx: f64,
+        #[serde(default)]
+        dy: f64,
     },
     Set {
         ids: Vec<String>,
@@ -124,6 +261,9 @@ pub enum Command {
         gesture: Option<String>,
         #[serde(default)]
         snap: Option<f64>,
+        /// Also snap to a grid of this spacing (flag units).
+        #[serde(default)]
+        grid: Option<f64>,
     },
     Delete {
         ids: Vec<String>,
@@ -395,12 +535,32 @@ impl Editor {
             _ => {}
         }
         let gesture = match &cmd {
-            Command::Set { gesture, .. } | Command::Move { gesture, .. } => gesture.clone(),
+            Command::Set { gesture, .. }
+            | Command::Move { gesture, .. }
+            | Command::Add { gesture, .. }
+            | Command::AddPath { gesture, .. }
+            | Command::SetNodes { gesture, .. }
+            | Command::MoveNodes { gesture, .. }
+            | Command::MoveHandle { gesture, .. }
+            | Command::Scale { gesture, .. }
+            | Command::Rotate { gesture, .. } => gesture.clone(),
             _ => None,
         };
         let before = self.doc.clone();
         let before_selection = self.selection.clone();
-        let result = self.run(cmd);
+        // The document as this gesture began: what gesture-relative commands start from.
+        let continuing = gesture.is_some() && gesture == self.gesture;
+        let base = if continuing { self.undo.last().cloned().unwrap_or_else(|| before.clone()) } else { before.clone() };
+        let mut result = self.run(cmd, &base);
+        // No command may leave a layer a saved flag could not hold: every number finite and in the
+        // bounds a flag read back is held to (an overflowing scale or offset would be saved as
+        // `null`, and the flag would never open again).
+        if result.is_ok() {
+            let width = self.width();
+            if self.doc.layers.iter().any(|l| before.layer(&l.id) != Some(l) && !l.in_bounds(width)) {
+                result = Err("that would take a layer beyond the flag's bounds".into());
+            }
+        }
         match result {
             Ok(guides) => {
                 if self.doc != before {
@@ -438,7 +598,7 @@ impl Editor {
         self.doc.layers.iter().filter(|l| ids.contains(&l.id)).map(|l| l.id.clone()).collect()
     }
 
-    fn run(&mut self, cmd: Command) -> Result<Vec<Guide>, String> {
+    fn run(&mut self, cmd: Command, base: &FlagDoc) -> Result<Vec<Guide>, String> {
         match cmd {
             Command::Template { id, colors } => {
                 let layers = templates::build(&id, self.doc.ratio, &colors).ok_or("unknown template")?;
@@ -449,11 +609,13 @@ impl Editor {
                 self.selection.clear();
             }
             Command::Ratio { h, w } => self.set_ratio(Ratio { h, w }.normalized()),
-            Command::Add { kind, symbol, text: words, font, fill, x, y, size } => {
+            Command::Add { kind, symbol, text: words, font, fill, x, y, size, patch, .. } => {
                 if self.doc.layers.len() >= MAX_LAYERS {
                     return Err(format!("a flag holds at most {MAX_LAYERS} layers"));
                 }
-                let l = self.new_layer(kind, symbol, words, font, fill, x, y, size)?;
+                let mut l = self.new_layer(kind, symbol, words, font, fill, x, y, size)?;
+                let Patch { name, sides, points, inner, corner, stroke, stroke_width, stroke_join, stroke_cap, opacity, w, h, rot, .. } = *patch;
+                apply_patch(&mut l, &Patch { name, sides, points, inner, corner, stroke, stroke_width, stroke_join, stroke_cap, opacity, w, h, rot, ..Patch::default() });
                 let unfitted = l.kind == Kind::Text && !text_face_loaded(&l, &self.fonts);
                 let id = self.push_layer(l);
                 if unfitted {
@@ -470,7 +632,202 @@ impl Editor {
                     self.fit_text_boxes_of(&ids);
                 }
             }
-            Command::Move { ids, dx, dy, snap, .. } => return self.move_layers(&ids, dx, dy, snap),
+            Command::Move { ids, dx, dy, snap, grid, .. } => return self.move_layers(&ids, dx, dy, snap, grid),
+            Command::AddPath { nodes, fill, patch, .. } => self.add_path(&nodes, fill, &patch)?,
+            Command::Freehand { points, closed, fill, patch } => {
+                if points.len() > MAX_NODES {
+                    return Err("that stroke is too long".into());
+                }
+                let pts: Vec<Point> = points.iter().filter(|p| p[0].is_finite() && p[1].is_finite()).map(|p| Point::new(p[0], p[1])).collect();
+                if pts.len() < 2 {
+                    return Err("draw a longer stroke".into());
+                }
+                // Smoothed, and while the stroke is too detailed to keep, smoothed more and then
+                // also thinned (every other point dropped), until it fits.
+                let mut tolerance = FREEHAND_TOLERANCE;
+                let mut pts = pts;
+                loop {
+                    let line = PathData::single(SubPath::polyline(&pts, closed));
+                    let smooth = vectorcraft_pathops::simplify_with(
+                        &line,
+                        &vectorcraft_pathops::SimplifyOptions { tolerance, smooth: FREEHAND_SMOOTHING.max(tolerance), corner_angle_deg: 50.0, ..Default::default() },
+                    );
+                    let nodes = if smooth.anchor_count() >= 2 { smooth } else { line };
+                    match self.add_path(&nodes, fill.clone(), &patch) {
+                        Err(e) if e == geometry::TOO_DETAILED && pts.len() > 8 => {
+                            if tolerance < 32.0 {
+                                tolerance *= 2.0;
+                            } else {
+                                let last = pts.last().copied();
+                                pts = pts.iter().step_by(2).copied().chain(last).collect();
+                            }
+                        }
+                        done => break done?,
+                    }
+                }
+            }
+            Command::SetNodes { id, nodes, .. } => {
+                check_nodes(&nodes)?;
+                self.set_layer_path(&id, &nodes.to_bezpath())?;
+            }
+            Command::MoveNodes { id, nodes, dx, dy, .. } => {
+                if !(dx.is_finite() && dy.is_finite()) {
+                    return Err("bad offset".into());
+                }
+                let mut path = self.base_nodes(base, &id)?;
+                for [s, i] in nodes {
+                    if let Some(a) = path.subpaths.get_mut(s).and_then(|sp| sp.anchors.get_mut(i)) {
+                        a.translate(Vec2::new(dx, dy));
+                    }
+                }
+                self.set_layer_path(&id, &path.to_bezpath())?;
+            }
+            Command::MoveHandle { id, node: [s, i], out, x, y, independent, .. } => {
+                if !(x.is_finite() && y.is_finite()) {
+                    return Err("bad point".into());
+                }
+                let mut path = self.base_nodes(base, &id)?;
+                let a = path.subpaths.get_mut(s).and_then(|sp| sp.anchors.get_mut(i)).ok_or("no such point")?;
+                a.set_handle(out, Point::new(x, y), independent);
+                self.set_layer_path(&id, &path.to_bezpath())?;
+            }
+            Command::InsertNode { id, segment: [s, seg], t } => {
+                let mut path = self.layer_nodes(&id)?;
+                let sp = path.subpaths.get_mut(s).ok_or("no such segment")?;
+                if seg >= sp.segment_count() || !t.is_finite() {
+                    return Err("no such segment".into());
+                }
+                sp.insert_anchor(seg, t.clamp(0.01, 0.99));
+                check_nodes(&path)?;
+                self.set_layer_path(&id, &path.to_bezpath())?;
+            }
+            Command::DeleteNodes { id, nodes } => {
+                let mut path = self.layer_nodes(&id)?;
+                let mut picked = nodes;
+                // Highest first, so the indexes still to remove stay put.
+                picked.sort_unstable_by(|a, b| b.cmp(a));
+                picked.dedup();
+                for [s, i] in picked {
+                    if let Some(sp) = path.subpaths.get_mut(s) {
+                        vectorcraft_pathops::remove_anchor(sp, i);
+                    }
+                }
+                path.subpaths.retain(|sp| sp.anchors.len() >= 2);
+                if path.subpaths.is_empty() {
+                    self.doc.layers.retain(|l| l.id != id);
+                    self.selection.retain(|s| *s != id);
+                } else {
+                    self.set_layer_path(&id, &path.to_bezpath())?;
+                }
+            }
+            Command::SmoothNode { id, node: [s, i], smooth } => {
+                let mut path = self.layer_nodes(&id)?;
+                let sp = path.subpaths.get_mut(s).ok_or("no such point")?;
+                if i >= sp.anchors.len() {
+                    return Err("no such point".into());
+                }
+                if smooth {
+                    sp.smooth_anchor(i);
+                } else if let Some(a) = sp.anchors.get_mut(i) {
+                    a.retract();
+                }
+                self.set_layer_path(&id, &path.to_bezpath())?;
+            }
+            Command::ToPath { ids } => {
+                for id in self.ids_in_stack_order(&ids) {
+                    let Some(l) = self.doc.layer(&id) else { continue };
+                    if l.locked || matches!(l.kind, Kind::Path | Kind::Artwork | Kind::Image) {
+                        continue;
+                    }
+                    let path = geometry::layer_path(l, &self.fonts).ok_or("a layer has no outline yet")?;
+                    self.set_layer_path(&id, &path)?;
+                    self.pending_fit.remove(&id);
+                }
+            }
+            Command::OutlineStroke { ids } => self.outline_strokes(&ids)?,
+            Command::Group { ids } => {
+                let members = self.ids_in_stack_order(&ids);
+                if members.len() < 2 {
+                    return Err("pick two or more layers".into());
+                }
+                let group = self.fresh_group();
+                for l in self.doc.layers.iter_mut().filter(|l| members.contains(&l.id)) {
+                    l.group = Some(group.clone());
+                }
+            }
+            Command::Ungroup { ids } => {
+                let groups: HashSet<String> = self.doc.layers.iter().filter(|l| ids.contains(&l.id)).filter_map(|l| l.group.clone()).collect();
+                for l in self.doc.layers.iter_mut() {
+                    if l.group.as_ref().is_some_and(|g| groups.contains(g)) {
+                        l.group = None;
+                    }
+                }
+            }
+            Command::Distribute { ids, axis } => self.distribute(&ids, axis)?,
+            Command::Scale { ids, sx, sy, ox, oy, strokes, .. } => {
+                if ![sx, sy, ox, oy].iter().all(|v| v.is_finite()) || sx.abs() < 1e-4 || sy.abs() < 1e-4 {
+                    return Err("bad scale".into());
+                }
+                for id in &ids {
+                    let Some(from) = base.layer(id).cloned() else { continue };
+                    let Some(l) = self.doc.layer_mut(id) else { continue };
+                    if l.locked {
+                        continue;
+                    }
+                    *l = scaled(&from, sx, sy, Point::new(ox, oy), strokes);
+                }
+            }
+            Command::Rotate { ids, angle, ox, oy, .. } => {
+                if ![angle, ox, oy].iter().all(|v| v.is_finite()) {
+                    return Err("bad angle".into());
+                }
+                let turn = Affine::rotate_about(angle.to_radians(), Point::new(ox, oy));
+                for id in &ids {
+                    let Some(from) = base.layer(id).cloned() else { continue };
+                    let Some(l) = self.doc.layer_mut(id) else { continue };
+                    if l.locked {
+                        continue;
+                    }
+                    let c = turn * Point::new(from.x, from.y);
+                    l.x = c.x;
+                    l.y = c.y;
+                    l.rot = (from.rot + angle) % 360.0;
+                }
+            }
+            Command::Paste { layers, dx, dy } => {
+                if !(dx.is_finite() && dy.is_finite()) {
+                    return Err("bad offset".into());
+                }
+                if self.doc.layers.len() + layers.len() > MAX_LAYERS {
+                    return Err(format!("a flag holds at most {MAX_LAYERS} layers"));
+                }
+                let w = self.width();
+                let mut groups: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+                let mut made = Vec::new();
+                for l in layers {
+                    let Some(mut l) = l.validated(w) else { continue };
+                    l.x += dx;
+                    l.y += dy;
+                    l.locked = false;
+                    // A pasted group is a new group.
+                    if let Some(g) = l.group.take() {
+                        let fresh = match groups.get(&g) {
+                            Some(f) => f.clone(),
+                            None => {
+                                let f = self.fresh_group();
+                                groups.insert(g, f.clone());
+                                f
+                            }
+                        };
+                        l.group = Some(fresh);
+                    }
+                    made.push(self.push_layer(l));
+                }
+                if made.is_empty() {
+                    return Err("nothing to paste".into());
+                }
+                self.selection = made;
+            }
             Command::Delete { ids } => {
                 self.doc.layers.retain(|l| !ids.contains(&l.id));
                 self.selection.retain(|id| !ids.contains(id));
@@ -584,7 +941,61 @@ impl Editor {
         self.doc.layers.iter().filter(|l| ids.contains(&l.id)).filter_map(|l| geometry::bounds(l, &self.fonts)).reduce(|a, b| a.union(b))
     }
 
-    fn move_layers(&mut self, ids: &[String], dx: f64, dy: f64, snap: Option<f64>) -> Result<Vec<Guide>, String> {
+    /// What a moved box or a drawn point snaps to: the flag's edges, thirds and centre lines, the
+    /// edges and centres of the other layers, and (with `grid`) the grid's lines near `near`.
+    fn snap_targets(&self, exclude: &[String], grid: Option<f64>, near: Rect) -> (Vec<f64>, Vec<f64>) {
+        let w = self.width();
+        let h = FLAG_HEIGHT;
+        let mut xs = vec![0.0, w / 3.0, w / 2.0, 2.0 * w / 3.0, w];
+        let mut ys = vec![0.0, h / 3.0, h / 2.0, 2.0 * h / 3.0, h];
+        for l in self.doc.layers.iter().filter(|l| !exclude.contains(&l.id) && !l.hidden && l.kind != Kind::Image) {
+            if let Some(o) = geometry::bounds(l, &self.fonts) {
+                xs.extend([o.x0, o.center().x, o.x1]);
+                ys.extend([o.y0, o.center().y, o.y1]);
+            }
+        }
+        if let Some(g) = grid.filter(|g| g.is_finite() && *g >= 2.0) {
+            let lines = |lo: f64, hi: f64, out: &mut Vec<f64>| {
+                let (a, b) = ((lo / g).floor() as i64 - 1, (hi / g).ceil() as i64 + 1);
+                if b - a < 2000 {
+                    out.extend((a..=b).map(|k| k as f64 * g));
+                }
+            };
+            lines(near.x0, near.x1, &mut xs);
+            lines(near.y0, near.y1, &mut ys);
+        }
+        (xs, ys)
+    }
+
+    /// A point snapped (within `tol` flag units) to what [`Self::snap_targets`] lists, leaving out
+    /// the layers in `exclude`; the guides to show come with it.
+    pub fn snap_point(&self, x: f64, y: f64, tol: f64, grid: Option<f64>, exclude: &[String]) -> (f64, f64, Vec<Guide>) {
+        if !(x.is_finite() && y.is_finite() && tol.is_finite() && tol > 0.0) {
+            return (x, y, Vec::new());
+        }
+        let (xs, ys) = self.snap_targets(exclude, grid, Rect::new(x, y, x, y));
+        let mut guides = Vec::new();
+        let (mut sx, mut sy) = (x, y);
+        if let Some((at, d)) = vectorcraft_geom::snap::closest(x, xs.iter().copied(), tol) {
+            sx = x + d;
+            guides.push(Guide { axis: 'x', at });
+        }
+        if let Some((at, d)) = vectorcraft_geom::snap::closest(y, ys.iter().copied(), tol) {
+            sy = y + d;
+            guides.push(Guide { axis: 'y', at });
+        }
+        (sx, sy, guides)
+    }
+
+    /// [`Self::snap_point`] as JSON (`{x, y, guides}`), the layers to leave out given as a JSON
+    /// array of ids.
+    pub fn snap_json(&self, x: f64, y: f64, tol: f64, grid: Option<f64>, exclude: &str) -> String {
+        let exclude: Vec<String> = serde_json::from_str(exclude).unwrap_or_default();
+        let (x, y, guides) = self.snap_point(x, y, tol, grid, &exclude);
+        serde_json::json!({ "x": x, "y": y, "guides": guides }).to_string()
+    }
+
+    fn move_layers(&mut self, ids: &[String], dx: f64, dy: f64, snap: Option<f64>, grid: Option<f64>) -> Result<Vec<Guide>, String> {
         if !(dx.is_finite() && dy.is_finite()) {
             return Err("bad offset".into());
         }
@@ -592,16 +1003,7 @@ impl Editor {
         let mut guides = Vec::new();
         if let (Some(tol), Some(b)) = (snap.filter(|t| t.is_finite() && *t > 0.0), self.bounds_of(ids)) {
             let moved = Rect::new(b.x0 + dx, b.y0 + dy, b.x1 + dx, b.y1 + dy);
-            let w = self.width();
-            let h = FLAG_HEIGHT;
-            let mut xs = vec![0.0, w / 3.0, w / 2.0, 2.0 * w / 3.0, w];
-            let mut ys = vec![0.0, h / 3.0, h / 2.0, 2.0 * h / 3.0, h];
-            for l in self.doc.layers.iter().filter(|l| !ids.contains(&l.id) && !l.hidden && l.kind != Kind::Image) {
-                if let Some(o) = geometry::bounds(l, &self.fonts) {
-                    xs.extend([o.x0, o.center().x, o.x1]);
-                    ys.extend([o.y0, o.center().y, o.y1]);
-                }
-            }
+            let (xs, ys) = self.snap_targets(ids, grid, moved);
             let best = |cands: [f64; 3], targets: &[f64]| -> Option<(f64, f64)> {
                 cands.iter().filter_map(|&c| vectorcraft_geom::snap::closest(c, targets.iter().copied(), tol)).min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
             };
@@ -619,6 +1021,195 @@ impl Editor {
             l.y += dy;
         }
         Ok(guides)
+    }
+
+    fn fresh_group(&self) -> String {
+        let used: HashSet<&str> = self.doc.layers.iter().filter_map(|l| l.group.as_deref()).collect();
+        (1..=MAX_LAYERS + 1).map(|n| format!("g{n}")).find(|g| !used.contains(g.as_str())).unwrap_or_else(|| "g0".into())
+    }
+
+    fn nodes_of(&self, l: &Layer) -> Result<PathData, String> {
+        if matches!(l.kind, Kind::Artwork | Kind::Image) {
+            return Err("imported artwork and pictures have no points to edit".into());
+        }
+        geometry::flag_nodes(l, &self.fonts).ok_or_else(|| "that layer has no outline yet".into())
+    }
+
+    /// A layer's outline as anchors in flag units.
+    fn layer_nodes(&self, id: &str) -> Result<PathData, String> {
+        self.nodes_of(self.doc.layer(id).ok_or("no such layer")?)
+    }
+
+    /// [`Self::layer_nodes`] of the layer as it was in `base` (as a gesture began).
+    fn base_nodes(&self, base: &FlagDoc, id: &str) -> Result<PathData, String> {
+        self.nodes_of(base.layer(id).or_else(|| self.doc.layer(id)).ok_or("no such layer")?)
+    }
+
+    /// Give a layer this outline (flag units): it becomes a path, keeping its turn and paint.
+    fn set_layer_path(&mut self, id: &str, path: &BezPath) -> Result<(), String> {
+        let l = self.doc.layer_mut(id).ok_or("no such layer")?;
+        if l.locked {
+            return Err("that layer is locked".into());
+        }
+        if matches!(l.kind, Kind::Artwork | Kind::Image) {
+            return Err("imported artwork and pictures have no points to edit".into());
+        }
+        geometry::set_flag_path(l, path).map_err(String::from)
+    }
+
+    fn add_path(&mut self, nodes: &PathData, fill: Option<Paint>, patch: &Patch) -> Result<(), String> {
+        if self.doc.layers.len() >= MAX_LAYERS {
+            return Err(format!("a flag holds at most {MAX_LAYERS} layers"));
+        }
+        check_nodes(nodes)?;
+        let open = nodes.subpaths.iter().any(|sp| !sp.closed);
+        // An open path is a line unless a fill is asked for; a line gets an outline to be seen.
+        let fill = fill.unwrap_or_else(|| if open { Paint::none() } else { Paint::Solid("#fcd116".into()) });
+        let mut l = Layer { kind: Kind::Path, x: 0.0, y: 0.0, fill: fill.validated(), ..Layer::default() };
+        geometry::set_flag_path(&mut l, &nodes.to_bezpath())?;
+        apply_patch(&mut l, &Patch { x: None, y: None, w: None, h: None, rot: None, ..patch.clone() });
+        if l.fill.is_none() && l.stroke.is_none() {
+            l.stroke = Some("#000000".into());
+            l.stroke_width = 6.0;
+        }
+        let l = l.validated(self.width()).ok_or("that path could not be made")?;
+        let id = self.push_layer(l);
+        self.selection = vec![id];
+        Ok(())
+    }
+
+    fn outline_strokes(&mut self, ids: &[String]) -> Result<(), String> {
+        let mut made = Vec::new();
+        for id in self.ids_in_stack_order(ids) {
+            let Some(l) = self.doc.layer(&id).cloned() else { continue };
+            let (Some(color), true) = (l.stroke.clone(), l.stroke_width > 0.0) else { continue };
+            if l.locked || matches!(l.kind, Kind::Artwork | Kind::Image) {
+                continue;
+            }
+            let Some(path) = geometry::layer_path(&l, &self.fonts) else { continue };
+            let join = match l.stroke_join {
+                None | Some(StrokeJoin::Round) => Join::Round,
+                Some(StrokeJoin::Miter) => Join::Miter,
+                Some(StrokeJoin::Bevel) => Join::Bevel,
+            };
+            let cap = match l.stroke_cap {
+                None | Some(StrokeCap::Butt) => Cap::Butt,
+                Some(StrokeCap::Round) => Cap::Round,
+                Some(StrokeCap::Square) => Cap::Square,
+            };
+            let outline = outline_stroke(&PathData::from_bezpath(&path), l.stroke_width, cap, join, 4.0);
+            let mut ring = Layer {
+                id: String::new(),
+                name: String::new(),
+                kind: Kind::Path,
+                fill: Paint::Solid(color),
+                stroke: None,
+                stroke_width: 0.0,
+                stroke_join: None,
+                stroke_cap: None,
+                rot: 0.0,
+                flip_x: false,
+                flip_y: false,
+                evenodd: false,
+                ..l.clone()
+            };
+            if outline.is_empty() || geometry::set_flag_path(&mut ring, &outline.to_bezpath()).is_err() {
+                continue;
+            }
+            if l.fill.is_none() {
+                // Only the outline was drawn: the outline is the layer now.
+                ring.id.clone_from(&id);
+                ring.name.clone_from(&l.name);
+                if let Some(slot) = self.doc.layer_mut(&id) {
+                    *slot = ring;
+                }
+                made.push(id);
+                continue;
+            }
+            if self.doc.layers.len() >= MAX_LAYERS {
+                return Err(format!("a flag holds at most {MAX_LAYERS} layers"));
+            }
+            // The fill stays, without its outline, under the outline; the two are grouped.
+            let group = l.group.clone().unwrap_or_else(|| self.fresh_group());
+            ring.group = Some(group.clone());
+            ring.id = self.fresh_id();
+            let ring_id = ring.id.clone();
+            if let Some(slot) = self.doc.layer_mut(&id) {
+                slot.stroke = None;
+                slot.stroke_width = 0.0;
+                slot.stroke_join = None;
+                slot.stroke_cap = None;
+                slot.group = Some(group);
+            }
+            let at = self.doc.index_of(&id).map_or(self.doc.layers.len(), |i| i + 1);
+            self.doc.layers.insert(at, ring);
+            made.push(id);
+            made.push(ring_id);
+        }
+        if made.is_empty() {
+            return Err("pick a layer with an outline".into());
+        }
+        self.selection = made;
+        Ok(())
+    }
+
+    fn distribute(&mut self, ids: &[String], axis: Axis) -> Result<(), String> {
+        let mut items: Vec<(String, Rect)> = self
+            .doc
+            .layers
+            .iter()
+            .filter(|l| ids.contains(&l.id) && !l.locked)
+            .filter_map(|l| geometry::bounds(l, &self.fonts).map(|b| (l.id.clone(), b)))
+            .collect();
+        if items.len() < 3 {
+            return Err("pick three or more layers".into());
+        }
+        let lo = |r: &Rect| if axis == Axis::X { r.x0 } else { r.y0 };
+        let hi = |r: &Rect| if axis == Axis::X { r.x1 } else { r.y1 };
+        items.sort_by(|a, b| (lo(&a.1) + hi(&a.1)).total_cmp(&(lo(&b.1) + hi(&b.1))));
+        let first = lo(&items[0].1);
+        let last = items.iter().map(|i| hi(&i.1)).fold(f64::MIN, f64::max);
+        let sizes: f64 = items.iter().map(|i| hi(&i.1) - lo(&i.1)).sum();
+        let n = items.len();
+        let gap = (last - first - sizes) / (n - 1) as f64;
+        let mut at = first;
+        for (k, (id, r)) in items.into_iter().enumerate() {
+            let shift = if k == 0 || k == n - 1 { 0.0 } else { at - lo(&r) };
+            at += hi(&r) - lo(&r) + gap;
+            if let Some(l) = self.doc.layer_mut(&id) {
+                if axis == Axis::X {
+                    l.x += shift;
+                } else {
+                    l.y += shift;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A layer's outline as anchors in flag units, as JSON (`{subpaths: [{anchors, closed}]}`,
+    /// each anchor `{p: [x, y], in?: [x, y], out?: [x, y], kind?}`), for the node tool.
+    pub fn nodes_json(&self, id: &str) -> Option<String> {
+        serde_json::to_string(&self.layer_nodes(id).ok()?).ok()
+    }
+
+    /// The point of a layer's outline nearest to `x`, `y`: `{segment: [subpath, segment], t, x, y,
+    /// distance}` as JSON, for adding a point where the outline is clicked.
+    pub fn nearest_json(&self, id: &str, x: f64, y: f64) -> Option<String> {
+        let path = self.layer_nodes(id).ok()?;
+        let p = Point::new(x, y);
+        let mut best: Option<(usize, usize, f64, f64)> = None;
+        for (s, sp) in path.subpaths.iter().enumerate() {
+            for seg in 0..sp.segment_count() {
+                let n = sp.segment(seg).nearest(p, 1e-6);
+                if best.is_none_or(|b| n.distance_sq < b.3) {
+                    best = Some((s, seg, n.t, n.distance_sq));
+                }
+            }
+        }
+        let (s, seg, t, d2) = best?;
+        let at = kurbo::ParamCurve::eval(&path.subpaths.get(s)?.segment(seg), t);
+        Some(serde_json::json!({ "segment": [s, seg], "t": t, "x": at.x, "y": at.y, "distance": d2.sqrt() }).to_string())
     }
 
     fn arrange(&mut self, ids: &[String], to: Arrange) {
@@ -809,6 +1400,42 @@ impl Editor {
     }
 }
 
+fn check_nodes(nodes: &PathData) -> Result<(), String> {
+    if nodes.anchor_count() > MAX_NODES || nodes.subpaths.len() > MAX_NODES {
+        return Err("that path has too many points".into());
+    }
+    let ok = nodes.subpaths.iter().flat_map(|sp| sp.anchors.iter()).all(|a: &Anchor| {
+        [a.p, a.h_in, a.h_out].iter().all(|p| p.x.is_finite() && p.y.is_finite() && p.x.abs() < 1e6 && p.y.abs() < 1e6)
+    });
+    if !ok || nodes.anchor_count() < 2 {
+        return Err("a path needs two or more points".into());
+    }
+    Ok(())
+}
+
+/// `from` scaled by `sx`, `sy` about `o`. A turned layer's box keeps its turn and takes the scale
+/// along its own sides (exact for turns in quarters, close otherwise); a negative scale mirrors.
+fn scaled(from: &Layer, sx: f64, sy: f64, o: Point, strokes: bool) -> Layer {
+    let mut l = from.clone();
+    l.x = o.x + (from.x - o.x) * sx;
+    l.y = o.y + (from.y - o.y) * sy;
+    let (c, s) = (from.rot.to_radians().cos(), from.rot.to_radians().sin());
+    l.w = (from.w * (sx * c).hypot(sy * s)).max(geometry::MIN_SIDE);
+    l.h = (from.h * (sx * s).hypot(sy * c)).max(geometry::MIN_SIDE);
+    if sx < 0.0 {
+        l.flip_x = !l.flip_x;
+        l.rot = -l.rot;
+    }
+    if sy < 0.0 {
+        l.flip_y = !l.flip_y;
+        l.rot = -l.rot;
+    }
+    if strokes {
+        l.stroke_width = (from.stroke_width * (sx * sy).abs().sqrt()).clamp(0.0, 200.0);
+    }
+    l
+}
+
 fn text_face_loaded(l: &Layer, fonts: &text::Fonts) -> bool {
     text::face_for(text::family_or_default(l.font.as_deref()), l.weight.unwrap_or(400), l.italic).is_some_and(|f| fonts.has(f.key))
 }
@@ -857,6 +1484,12 @@ fn apply_patch(l: &mut Layer, p: &Patch) {
     }
     if let Some(v) = fin(p.corner) {
         l.corner = Some(v.clamp(0.0, 0.5));
+    }
+    if let Some(j) = p.stroke_join {
+        l.stroke_join = (j != StrokeJoin::Round).then_some(j);
+    }
+    if let Some(c) = p.stroke_cap {
+        l.stroke_cap = (c != StrokeCap::Butt).then_some(c);
     }
     if l.kind == Kind::Text {
         if let Some(t) = &p.text

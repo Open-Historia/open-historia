@@ -106,6 +106,8 @@ import { saveBlobToDisk } from "../../runtime/saveFile.js";
 import { acceptFor } from "../../runtime/fileAccept.js";
 import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "../../Editor/playerCountryAfterSave.js";
 import { warGeographyOf, warGeographyWorldPatch } from "../../Editor/warGeographyDoc.js";
+import { warPreviewContextOf } from "../../Editor/warPreviewDoc.js";
+import { startingForcesForWorkshop, startingForcesOnMap } from "../../Editor/startingForcesDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
 import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
@@ -677,10 +679,10 @@ const buildScenarioEditorState = (details) => {
     startingTimelineText: world.startingTimelineText ?? "",
     startingStatBaselines: world.startingStatBaselines ?? {},
     subtitle: scenario.subtitle ?? "",
-    // How its wars are fought (the Fronts tab: ScenarioWarSettings.jsx), compact:
+    // How its wars are fought (the designer's Military page, Rules tab: DesignerWarfareRules.jsx), compact:
     // null for a scenario that sets nothing (scenarioWarSettings.js).
     warSettings: compactWarSettings(world.warSettings),
-    // Its own unit types (the Features tab, under Wars: ScenarioUnitTypes.jsx); [] for none.
+    // Its own unit types (the designer's Military page, Unit types tab: DesignerUnitTypes.jsx); [] for none.
     unitTypes: formUnitTypes(world),
     // Its own achievements (the Achievements tab: ScenarioAchievementsPanel.jsx), as written; [] for none.
     achievements: Array.isArray(world.achievements?.list) ? world.achievements.list : [],
@@ -4019,8 +4021,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // saved or not (the world's settings where it holds none): what a country's
   // military figures left empty stand for in the Workshop. `unitTypes` likewise:
   // the unit types a unit placed there may be of.
-  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null } = {}) => {
-    const intent=deploymentMapIntent(deploymentIntent,Array.isArray(world.units)?world.units:[]);
+  // `tryIt`: a rehearsal of the scenario's war the designer's Try it tab asked to see on the map ({ days, pretend }:
+  // Editor/rehearsal.js), rehearsed there in the War workspace as it opens.
+  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null, tryIt = null } = {}) => {
+    // (The rows a link from the designer's Order of battle may name: the scenario's starting forces, with an old list of
+    // starting units moved into them as the Workshop opens them.)
+    const intent=deploymentMapIntent(deploymentIntent,startingForcesOnMap(startingForcesForWorkshop({units:world.units,startingForces:world.startingForces,formerUnits:world.formerUnits,unitTypes:savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes)}).startingForces));
     if(deploymentIntent&&!intent){setEditorError("The selected starting unit is no longer available.");return;}
     if(intent&&formDiffers(savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes),savedUnitTypes(world.unitTypes))){setEditorError("Save scenario unit types before opening deployment in the Map Editor.");return;}
     const isCurrent = mapEditorRequest.begin();
@@ -4103,8 +4109,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         customCities: Boolean(world.customCities),
         // A session-only focus request is not part of the map document.
         deploymentIntent: intent,
-        // The scenario's starting units, so the Units panel edits what the game starts with.
+        // Nor a rehearsal asked for.
+        ...(tryIt ? { tryIt } : {}),
+        // The scenario's starting forces, so the War workspace's Forces tab edits what the game starts with (an old
+        // list of starting units moved into them as it opens: Editor/startingForcesDoc.js), and the units that stay the
+        // world's own.
         units: Array.isArray(world.units) ? world.units : [],
+        startingForces: world.startingForces ?? null,
+        formerUnits: Array.isArray(world.formerUnits) ? world.formerUnits : [],
+        // Its starting fronts, for the War workspace's Fronts tab.
+        scenarioFronts: Array.isArray(world.scenarioFronts) ? world.scenarioFronts : [],
         // Its own unit types, which a unit placed there may be of (runtime/unitTypes.js).
         unitTypes: savedUnitTypes(unitTypes === undefined ? world.unitTypes : unitTypes),
         // Its structures, edited as map features that are not cities.
@@ -4123,8 +4137,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // fought in, and the scenario's own settings (militaryForm.js).
         militaryDefaults: militaryDefaultsFor(warSettings === undefined ? world.warSettings : warSettings, gameDate, { rules: world.simulationRules }),
         // What it draws on its map for war: terrain areas, fortified lines,
-        // climate zones and the water that can freeze, for the War map panel.
+        // climate zones, the water that can freeze and its named seas, for the
+        // War workspace.
         ...warGeographyOf(world),
+        // What the War workspace's preview of the forces engine reads besides
+        // (Editor/warPreviewDoc.js): the countries' sheets, wars and starting
+        // fronts, the scenario's features and its date. Read only.
+        warPreview: warPreviewContextOf(world, { features: scenario.features, gameDate }),
       });
     }).catch((error) => {
       if (!isCurrent()) return;
@@ -4378,8 +4397,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // Its other basemaps of its own; their payloads go to the
         // ownBasemapsData asset just below.
         ownBasemaps: seed.world?.ownBasemaps ?? null,
-        // The starting units placed in the Workshop (world.units, source "scenario").
+        // The units the scenario keeps of the world's own list, and the forces placed in the Workshop: it opened with
+        // the scenario's own (an old list of starting units moved into them), so what it saves is the whole of them.
         units: seed.world?.units ?? [],
+        startingForces: seed.world?.startingForces ?? null,
+        formerUnits: [],
+        // Its starting fronts, likewise opened with the scenario's own.
+        ...(Array.isArray(seed.world?.scenarioFronts) ? { scenarioFronts: seed.world.scenarioFronts } : {}),
         // The groups and their areas: the Workshop opened with the world's, so
         // what it saves is the whole of them.
         ...(seed.world?.groups ? { groups: seed.world.groups, groupAreas: seed.world.groupAreas ?? {} } : {}),
@@ -5801,6 +5825,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         }}
         onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
           deploymentIntent: intent?.mode ? intent : null,
+          tryIt: intent?.tryIt ?? null,
           gameDate: editorState?.gameDate ?? editorDetails?.data?.game?.gameDate ?? "",
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,

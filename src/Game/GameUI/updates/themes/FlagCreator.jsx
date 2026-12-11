@@ -125,6 +125,81 @@ const Patterns = ({ still }) => {
   );
 };
 
+// The drawing tools (2026-12-08, scene "tools"): "make it so you can draw your own shapes and lines and
+// things, and so you can freeform" (the owner). The tool bar down the side; on the flag, a rectangle
+// dragged out from its corner, a pen path laid point by point with a curve's handles pulled out, a
+// pencil stroke drawn free, and the points of a shape being edited.
+const TOOL_GLYPHS = [
+  "M-6-8l13 7-5 1.5-2.6 6.5z",
+  "M-7-6h14v12h-14z",
+  "M0-7c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z",
+  "M-7 7L7-7",
+  "M0 8l-5-6 5-9 5 9z",
+  "M-7 7l1-4 9-9 3 3-9 9z",
+];
+const Tools = ({ still }) => {
+  const x = 150;
+  const y = 40;
+  const w = 450;
+  const h = 300;
+  const draw = (length, ms, delay) => ({ strokeDasharray: length, "--oh-upd-length": length, ...motion(still, "ohUpdDraw", ms, delay, "cubic-bezier(0.45, 0, 0.2, 1)") });
+  const anchors = [[x + 250, y + 70], [x + 400, y + 60], [x + 370, y + 210], [x + 265, y + 190]];
+  return (
+    <g>
+      {/* The tool bar. */}
+      <rect fill={STUDIO_TABLE} height="300" rx="6" stroke={STUDIO_RULE} width="56" x="62" y="40" />
+      {TOOL_GLYPHS.map((d, i) => (
+        <g key={d} transform={`translate(90 ${74 + i * 44})`}>
+          <g style={motion(still, "ohUpdRise", 450, 200 + i * 90)}>
+            <rect fill={i === 4 ? STUDIO_INK : "none"} height="32" rx="5" stroke={i === 4 ? STUDIO_HANDLE : "none"} width="32" x="-16" y="-16" />
+            <path d={d} fill="none" stroke={i === 4 ? STUDIO_HANDLE : STUDIO_PARCHMENT} strokeLinejoin="round" strokeWidth="1.6" />
+          </g>
+        </g>
+      ))}
+      {/* The flag being drawn on. */}
+      <rect fill={STUDIO_NAVY} height={h} width={w} x={x} y={y} style={motion(still, "ohUpdFade", 500, 150)} />
+      {/* A rectangle dragged out from its corner: its box grows, then it is filled. */}
+      <g style={{ transformOrigin: `${x + 40}px ${y + 40}px`, transformBox: "view-box", ...motion(still, "ohUpdGrow", 900, 700) }}>
+        <rect fill={STUDIO_CRIMSON} height="110" width="150" x={x + 40} y={y + 40} />
+      </g>
+      {/* A pen path, point by point, closed on its first point. */}
+      <path d={`M${anchors[0]}L${anchors[1]}C${x + 440} ${y + 120} ${x + 420} ${y + 200} ${anchors[2]}L${anchors[3]}Z`} fill={STUDIO_GOLD} style={motion(still, "ohUpdFade", 500, 2900)} />
+      <path d={`M${anchors[0]}L${anchors[1]}C${x + 440} ${y + 120} ${x + 420} ${y + 200} ${anchors[2]}L${anchors[3]}Z`} fill="none" stroke={STUDIO_HANDLE} strokeWidth="2" style={draw(640, 1500, 1400)} />
+      <g style={motion(still, "ohUpdFade", 400, 2000)}>
+        <line stroke={STUDIO_HANDLE} strokeWidth="1.4" x1={x + 420} x2={x + 320} y1={y + 200} y2={y + 220} />
+        <circle cx={x + 420} cy={y + 200} fill={STUDIO_HANDLE} r="4" />
+        <circle cx={x + 320} cy={y + 220} fill={STUDIO_HANDLE} r="4" />
+      </g>
+      {anchors.map(([ax, ay], i) => (
+        <g key={`${ax}-${ay}`} style={motion(still, "ohUpdFade", 300, 1400 + i * 380)}>
+          <rect fill={i === 0 ? STUDIO_PARCHMENT : STUDIO_HANDLE} height="10" stroke={STUDIO_HANDLE} strokeWidth="1.4" width="10" x={ax - 5} y={ay - 5} />
+        </g>
+      ))}
+      {/* A pencil stroke, drawn free and smoothed. */}
+      <path d={`M${x + 40} ${y + 240}C${x + 90} ${y + 180} ${x + 130} ${y + 300} ${x + 180} ${y + 240}S${x + 260} ${y + 200} ${x + 300} ${y + 260}`} fill="none" stroke={STUDIO_PARCHMENT} strokeLinecap="round" strokeWidth="9" style={draw(420, 1600, 3300)} />
+      {/* Snap guides catching the stroke's end. */}
+      <g style={forever(still, "ohUpdTwinkle", 2600, 4600)}>
+        <line stroke={STUDIO_HANDLE} strokeDasharray="6 5" strokeWidth="1.2" x1={x + 300} x2={x + 300} y1={y - 14} y2={y + h + 14} />
+        <line stroke={STUDIO_HANDLE} strokeDasharray="6 5" strokeWidth="1.2" x1={x - 14} x2={x + w + 14} y1={y + 260} y2={y + 260} />
+      </g>
+      {/* Beside it, the path operations: two shapes become one. */}
+      <g transform="translate(660 120)">
+        <rect fill={STUDIO_TABLE} height="190" rx="8" stroke={STUDIO_RULE} width="110" x="-10" y="-40" />
+        <g style={motion(still, "ohUpdRise", 500, 3900)}>
+          <rect fill={STUDIO_GOLD} height="44" width="44" x="6" y="-24" />
+          <circle cx="62" cy="10" fill={STUDIO_GREEN} r="24" />
+        </g>
+        <path d="M45 46v18" stroke={STUDIO_PARCHMENT_SOFT} strokeWidth="2" style={motion(still, "ohUpdFade", 300, 4300)} />
+        <path d="M40 58l5 6 5-6" fill="none" stroke={STUDIO_PARCHMENT_SOFT} strokeWidth="2" style={motion(still, "ohUpdFade", 300, 4300)} />
+        <g style={motion(still, "ohUpdFade", 500, 4500)}>
+          <rect fill={STUDIO_GOLD} height="44" width="44" x="6" y="76" />
+          <circle cx="62" cy="110" fill={STUDIO_GOLD} r="24" />
+        </g>
+      </g>
+    </g>
+  );
+};
+
 const FlagCreatorBanner = ({ banner, update }) => {
   const still = useStill();
   const narrow = useNarrow();
@@ -141,9 +216,13 @@ const FlagCreatorBanner = ({ banner, update }) => {
           <svg aria-hidden="true" viewBox="0 0 800 350" style={{ display: "block", width: "100%", height: "auto" }}>
             {Array.from({ length: 21 }, (_, i) => <line key={`v${i}`} stroke={STUDIO_RULE} strokeWidth="0.6" x1={i * 40} x2={i * 40} y1="0" y2="350" />)}
             {Array.from({ length: 9 }, (_, i) => <line key={`h${i}`} stroke={STUDIO_RULE} strokeWidth="0.6" x1="0" x2="800" y1={i * 40 + 10} y2={i * 40 + 10} />)}
-            <Flag still={still} />
-            <Tray still={still} />
-            <Patterns still={still} />
+            {banner.scene === "tools" ? <Tools still={still} /> : (
+              <>
+                <Flag still={still} />
+                <Tray still={still} />
+                <Patterns still={still} />
+              </>
+            )}
           </svg>
         </div>
         {banner.lead && (

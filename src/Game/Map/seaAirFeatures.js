@@ -25,7 +25,9 @@ export const PATH_FADE_DAYS = 4;
 const HEAD_SHARE = 0.06;
 const HEAD_MOST = 0.16;
 
-// The squares of the harbours and airfields in use: [{ kind: "harbour" | "airfield", owner, rgb }], one a place.
+// The squares of the harbours and airfields in use: [{ kind: "harbour" | "airfield", owner, rgb }], one a place. A
+// harbour with a fleet lying in it has no square: the fleets' counter stands there alone ("Ship is showing a square
+// around it", the owner, 2026-12-08), and the harbour is marked by its square only while its fleets are at sea.
 //   colorOf   (owner) => its colour
 export const baseMarkFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)" } = {}) => {
   const seen = new Map();
@@ -35,7 +37,8 @@ export const baseMarkFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)" 
     if (seen.has(key)) return;
     seen.set(key, { type: "Feature", geometry: { type: "Point", coordinates: [point[0], point[1]] }, properties: { kind, owner, rgb: colorOf(owner) } });
   };
-  for (const fleet of list(forces?.fleets)) if (fleet?.port) add("harbour", fleet.port, fleet.owner);
+  const occupied = new Set(portStacks(forces?.fleets).map((stack) => keyOf(stack.port)));
+  for (const fleet of list(forces?.fleets)) if (fleet?.port && !occupied.has(keyOf(fleet.port))) add("harbour", fleet.port, fleet.owner);
   for (const wing of list(forces?.wings)) if (wing?.base && !wing.deck) add("airfield", wing.base, wing.owner);
   return collection([...seen.values()]);
 };

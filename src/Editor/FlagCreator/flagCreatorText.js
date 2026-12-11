@@ -64,13 +64,6 @@ export const SYMBOL_CATEGORIES = [
     { id: "shapes", label: "Shapes" },
 ];
 
-export const SHAPES = [
-    { kind: "rect", label: "Rectangle" },
-    { kind: "ellipse", label: "Ellipse" },
-    { kind: "polygon", label: "Polygon" },
-    { kind: "star", label: "Star" },
-];
-
 const KIND_NAMES = {
     rect: { label: "Rectangle" },
     ellipse: { label: "Ellipse" },

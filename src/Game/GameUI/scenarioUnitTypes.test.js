@@ -112,7 +112,7 @@ test("the editor writes them with the scenario, offers them under Wars, and hand
   assert.match(bar, /unitTypes: editorState\?\.unitTypes,/, "as the form holds them, saved or not");
   const editor = fs.readFileSync(path.join(here, "..", "..", "Editor", "MapEditor.jsx"), "utf8");
   assert.match(editor, /unitTypes=\{initialMap\?\.unitTypes \?\? \[\]\}/);
-  assert.match(editor, /\{ unitType: String\(u\.unitType\)\.trim\(\) \}/, "a unit placed of one keeps it when the Workshop opens again");
+  assert.match(editor, /unitTypes: Array\.isArray\(initialMap\.unitTypes\) \? initialMap\.unitTypes : null,/, "a unit placed of one keeps it when the Workshop opens again");
 });
 
 // "make it so they have customizable area of land they can take" (the owner, 2026-11-29).
@@ -142,12 +142,7 @@ test("the ground a land type takes and the share of armies it is raised as are w
   const ordinary = savedUnitTypes(withUnitType(types, "sappers", { ground: 1, share: 0 }));
   assert.equal("ground" in ordinary[0], false);
   assert.equal("share" in ordinary[0], false);
-  // The card offers them for a type of a land kind, in plain words.
-  const card = read("ScenarioUnitTypes.jsx");
-  assert.match(card, /LAND_UNIT_TYPES\.includes\(base\) \? \(/);
-  assert.match(card, /<label style=\{labelStyle\}>Ground it takes<\/label>/);
-  assert.match(card, /GROUND_LABELS = Object\.freeze\(\{ none: "None", narrow: "Narrow", normal: "Normal", wide: "Wide", "very wide": "Very wide" \}\)/);
-  assert.match(card, /label="Share of its armies \(%\)"/);
+  // (The Advanced Designer's unit library offers them for a type of a land kind: designerUnitTypesCompiler.test.js.)
 });
 
 // "dont do the 'eras' thing, because some scenarios might want f-22's in medival europe or whatever. that stuff should
@@ -285,10 +280,7 @@ test("a set of types to start from is added to the scenario's, which keeps its o
   const card = read("ScenarioUnitTypes.jsx");
   assert.match(card, /\{UNIT_TYPE_SETS\.map\(\(set\) => <option key=\{set\.id\} title=\{set\.note\} value=\{set\.id\}>\{set\.name\}<\/option>\)\}/);
   assert.match(card, /if \(typeof onSet === "function"\) onSet\(set\.id, set\);/);
-  // A domain switch, the land kinds for a land type, and weapons for a type of any arm.
-  assert.match(card, /<div aria-label="Domain" role="radiogroup"/);
-  assert.match(card, /onClick=\{\(\) => onChange\(withUnitTypeDomain\(types, type\.id, arm\)\)\}/);
-  assert.match(card, /\{LAND_UNIT_TYPES\.map\(\(kind\) => <option key=\{kind\} value=\{kind\}>\{BASE_LABELS\[kind\]\}<\/option>\)\}/);
+  // Weapons for a type of any arm.
   assert.match(card, /<Weapons onChange=\{\(next\) => onPatch\(\{ weapons: weaponsKept\(next\) \}\)\} touch=\{touch\} weapons=\{weapons\} \/>/);
   // The Advanced Designer's unit library offers the sets and shows a type's sea and air fields and weapons, a base of
   // another arm leaving the old arm's fields behind; the designer records the set added with its shipping.

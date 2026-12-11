@@ -549,7 +549,9 @@ let settingsMade = 0;
 const settingOf = (run) => {
   if (!run.trialSetting) {
     settingsMade += 1;
-    run.trialSetting = { id: `${settingsMade}|${run.seed}`, cities: Array.isArray(run.input.cities) ? run.input.cities : [], terrainAreas: run.input.terrainAreas ?? [], era: run.era };
+    // (And the scenario's switches the war is fought under: a copy of it tires its troops only where the war does, and its
+    // lines count only where the war's do.)
+    run.trialSetting = { id: `${settingsMade}|${run.seed}`, cities: Array.isArray(run.input.cities) ? run.input.cities : [], terrainAreas: run.input.terrainAreas ?? [], era: run.era, fatigue: run.input.fatigue !== false, walls: run.input.walls !== false };
   }
   return run.trialSetting;
 };
@@ -689,6 +691,8 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     era: setting.era,
     cities: setting.cities,
     terrainAreas: setting.terrainAreas,
+    fatigue: setting.fatigue !== false,
+    walls: setting.walls !== false,
     dateOf: (day) => packet.dates[day] ?? "",
     daysSince: given.daysSince ? (date) => (Object.hasOwn(packet.since, date) ? packet.since[date] : packet.base) : (date) => packet.base,
     controllerOf: (id) => region(id)[0],

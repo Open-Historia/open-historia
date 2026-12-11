@@ -109,3 +109,54 @@ test("a front left at \"hold\", as the Workshop adds one, is the opening order o
   assert.equal(scenarioStances(front())("Aland"), "defend", "dig in is a stance the author chose: it stands");
   assert.equal(scenarioStances(front())("Borduria"), "attack");
 });
+
+test("land 0 is no army: a front's side that keeps none has nobody raised on its line, only its own stood there", () => {
+  const { world, holderOf } = scene();
+  // (Game/AI/forcesTurn.js menOfPeople: Aland's land figure is 0.)
+  const menOf = (name) => (name === "Aland" ? 0 : Infinity);
+  const stood = scenarioFrontsOnForces({ forces: world.forces, fronts: front(), atlas: world.atlas, holderOf, wars: [], date: "1916-02-21", era: 1, menOf });
+  const aland = stood.forces.formations.filter((formation) => formation.owner === "Aland");
+  assert.equal(aland.length, 2, "its own two, and none raised");
+  assert.ok(aland.every((formation) => formation.works > 0), "stood on the line");
+  assert.ok(stood.forces.formations.some((formation) => formation.owner === "Borduria"));
+  // One with none at all stands nobody there.
+  const bare = worldOf({ layout: ["AAABBB", "AAABBB"], legend, step: 1 });
+  const none = scenarioFrontsOnForces({ forces: bare.forces, fronts: front(), atlas: bare.atlas, holderOf: (index) => bare.map.owners.get(bare.atlas.regions[index].id) ?? "", wars: [], date: "1916-02-21", era: 1, menOf });
+  assert.equal(none.forces.formations.filter((formation) => formation.owner === "Aland").length, 0);
+  assert.ok(!none.forces.orders.some((order) => order.owner === "Aland"));
+});
+
+test("a front's generals become named armies: each side's formations there, from the northernmost or westernmost, under each in turn", () => {
+  const { world, holderOf } = scene();
+  const fronts = front({ generals: [["Foch", "Pétain"], ["Falkenhayn"]] });
+  const { forces } = scenarioFrontsOnForces({ forces: world.forces, fronts, atlas: world.atlas, holderOf, wars: [], date: "1916-02-21", era: 1 });
+  const armyOf = (formation) => forces.armies.find((army) => army.id === formation.army);
+  const aland = forces.formations.filter((formation) => formation.owner === "Aland");
+  assert.deepEqual(forces.armies.map((army) => [army.owner, army.name, army.general]), [["Aland", "The Western Front", "Foch"], ["Aland", "The Western Front", "Pétain"], ["Borduria", "The Western Front", "Falkenhayn"]]);
+  // The line runs north and south: Foch has the northern half of Aland's four, Pétain the southern.
+  const by = (general) => aland.filter((formation) => armyOf(formation)?.general === general);
+  assert.deepEqual([by("Foch").length, by("Pétain").length], [2, 2]);
+  assert.ok(Math.min(...by("Foch").map((formation) => formation.lat)) >= Math.max(...by("Pétain").map((formation) => formation.lat)));
+  assert.ok(forces.formations.filter((formation) => formation.owner === "Borduria").every((formation) => armyOf(formation)?.general === "Falkenhayn"));
+  // A command left unnamed is left loose; a side with no names has no armies.
+  const loose = scenarioFrontsOnForces({ forces: world.forces, fronts: front({ generals: [["", "Pétain"], []] }), atlas: world.atlas, holderOf, wars: [], date: "1916-02-21", era: 1 }).forces;
+  assert.deepEqual(loose.armies.map((army) => army.general), ["Pétain"]);
+  assert.equal(loose.formations.filter((formation) => formation.owner === "Aland" && !formation.army).length, 2);
+  // Kept as the world keeps forces, and seen by its own country alone.
+  assert.deepEqual(normalizeForces(JSON.parse(JSON.stringify(forces))).armies, forces.armies);
+  assert.deepEqual(forcesForViewer(forces, "Borduria").armies.map((army) => army.general), ["Falkenhayn"]);
+});
+
+test("a member's stretch of a front: each of its border regions' own part of the line, and none where it shares no border", async () => {
+  const { stretchOf } = await import("./scenarioFronts.js");
+  const world = worldOf({ layout: ["AAABBB.CC", "AAABBB.CC"], legend: { ...legend, C: "Cisland" }, step: 1 });
+  const holderOf = (index) => world.map.owners.get(world.atlas.regions[index].id) ?? "";
+  const stretch = stretchOf(world.atlas, 1, holderOf, "Aland", new Set(["borduria"]));
+  // Its two regions on the border, each with a line of its own; together the places it stands on.
+  assert.equal(stretch.paths.length, 2);
+  assert.deepEqual(stretch.paths.flat(), stretch.places);
+  for (const path of stretch.paths) assert.ok(path.length >= 1);
+  assert.ok(stretch.km > 0);
+  // Cisland lies across the sea from Aland: the two share no border, and Aland stands nobody against it.
+  assert.equal(stretchOf(world.atlas, 1, holderOf, "Aland", new Set(["cisland"])), null);
+});

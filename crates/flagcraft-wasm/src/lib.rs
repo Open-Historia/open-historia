@@ -49,6 +49,24 @@ impl FlagEditor {
         self.inner.hit(x, y)
     }
 
+    /// A layer's outline as anchors in flag units (JSON), for the point editing tool; none for
+    /// imported artwork and pictures.
+    pub fn nodes(&self, id: &str) -> Option<String> {
+        self.inner.nodes_json(id)
+    }
+
+    /// The point of a layer's outline nearest to `x`, `y` (JSON: `{segment, t, x, y, distance}`).
+    pub fn nearest(&self, id: &str, x: f64, y: f64) -> Option<String> {
+        self.inner.nearest_json(id, x, y)
+    }
+
+    /// A point snapped within `tol` flag units to the flag, the other layers and (with `grid` above
+    /// 0) the grid, leaving out the layers whose ids `exclude` (a JSON array) lists. JSON:
+    /// `{x, y, guides}`.
+    pub fn snap(&self, x: f64, y: f64, tol: f64, grid: f64, exclude: &str) -> String {
+        self.inner.snap_json(x, y, tol, (grid > 0.0).then_some(grid), exclude)
+    }
+
     /// Hand in file `index` of font face `key` (see the catalog's `fonts`).
     #[wasm_bindgen(js_name = loadFont)]
     pub fn load_font(&mut self, key: &str, index: usize, bytes: Vec<u8>) -> bool {

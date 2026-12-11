@@ -1,7 +1,7 @@
 /*! Open Historia — a new scenario's ships and aircraft, chosen as it is made © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // "dont do the 'eras' thing ... that stuff should be left to the scenario designer" (the owner, 2026-12-07). A new
 // scenario has no navy and no air force until its designer says what it has: as it is made, the designer picks a set
-// to start from (runtime/unitTypeSets.js), or none, and edits it afterwards as any unit types (ScenarioUnitTypes.jsx).
+// to start from (runtime/unitTypeSets.js), or none, and edits it afterwards as any unit types (DesignerUnitTypes.jsx).
 
 import React from "react";
 import { UNIT_TYPE_SETS } from "../../runtime/unitTypeSets.js";

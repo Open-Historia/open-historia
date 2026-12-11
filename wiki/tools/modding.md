@@ -28,7 +28,10 @@ JPEG, GIF or WebP pictures, or quick shapes) and sounds (MP3, WAV or Ogg), drag 
 starts, and write its scripts in blocks or text. The **flag** runs the sprites right on the stage.
 
 A button is a sprite: "when this sprite is clicked" can show another sprite, which is how a menu or a
-mini-game appears. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
+mini-game appears. A sprite only takes the mouse where its picture is solid: through its
+see-through parts you click, drag, scroll and point at the game underneath as if it were not there.
+When a sprite asks a question, the box says which mod is asking, and it never takes your keyboard:
+click into it to answer. Sprites move, glide, turn, bounce, change costume, copy themselves, say things,
 play sounds, ask a question, and check keys, the mouse, what they touch and a timer. A sprite can
 read the game, but changes nothing itself: **tell the game** sends the mod a message, and the mod's
 programs may change the world from it.
@@ -42,7 +45,8 @@ tiles, or find one by name. Move it, size it, turn it, hide it or change its scr
 To change its look, open **Costumes** and **Replace the picture**: its first costume, "original", is
 the look the game gave it, and the costume you leave chosen is the one it starts in. Its script
 starts as "when this sprite is clicked, it does its normal job", so anything you leave alone works as
-it always has. (The War Room is not included. The game menu and the Exit Game button can be read and
+it always has. Any script can make a button do its normal job by itself, without the player clicking
+it, once a frame at most. (The War Room is not included. The game menu and the Exit Game button can be read and
 attached to, but never changed.)
 
 In the editor, the game's buttons and menus are drawn exactly as your game shows them. The game notes
@@ -82,7 +86,9 @@ the screen again. The editor has no map, so there the world is laid flat over th
 **Clicks and the camera.** "when the map is clicked" runs with the latitude and longitude of the
 click and the names of the country and region there (empty over the sea); the game still answers
 the click as usual. "fly the map to …" moves your view there and the script waits until it
-arrives; "look at …" jumps there at once.
+arrives; "look at …" jumps there at once. The map stays yours: a mod moves it at most twice a
+second, never while you are moving it, nor for 4 seconds after you last touched it, and never in
+the middle of a move the game makes itself (such as a search's "go to").
 
 **Drawing on the map.** "draw the line …" and "draw the circle …" put a line or a circle on the map
 under a name; draw it again under the same name to change it. "paint the region …" and "paint …"
@@ -94,10 +100,15 @@ so it does not affect achievements.
 **Strikes.** "fly a strike from … to … in … seconds" sends a bright dot with a trail across the
 map and leaves a ring where it lands; the script waits until it lands. What the strike does is up
 to your mod: the usual way is "tell the game …" right after it, and in the mod's own program "when
-this mod's sprites send a message" with actions such as "air wings within … km of latitude …
-longitude … lose … strength" (found under **Actions**; a wing left with no strength is destroyed;
-armies and fleets are not reached), a change of a figure, or an event. Those actions change the
-world, so they count for achievements like any other.
+this mod's sprites send a message" with actions such as "units within … km of latitude …
+longitude … lose … strength" (found under **Actions**: air wings there lose it at once, and a wing
+left with no strength is destroyed; the armies and fleets there are struck when time next passes),
+"strike the … of … for … strength, by …, in … days" (the armies, the fleets or both of a unit, a
+region or a country; write "unit: …", "region: …" or "country: …" when a name is more than one of
+them; the country striking, if you name one, never hits its own), a change of a figure, or an
+event. A strike on armies and fleets follows the war's own rules: an army dug in loses half, one
+worn down breaks and falls back, and a fleet worn to nothing sinks. At most 24 strikes wait at once.
+Those actions change the world, so they count for achievements like any other.
 
 **Copy and paste.** Select a block and press Ctrl+C (Cmd+C on a Mac) to copy it with everything
 inside and under it, Ctrl+X to cut, and Ctrl+V to paste. The same is in the right-click menu (Copy
@@ -150,8 +161,12 @@ made with, the game says so and carries on: without the missing one, and with th
   page shows them: the cash in the Treasury, revenue and ordinary spending per 30 days, a line of the
   budget by its name, what you owe on loans, how many loans and their interest, and what is left
   unpaid. Money is in millions of 2026 US dollars. Only your own country's books can be read, as only
-  yours are shown to you. "when a loan is taken" and "when a public statement is made" run when they
-  happen, and a program can count the public statements a country has made.
+  yours are shown to you, and none in a shared game; a sprite reads them only once the newest time
+  skip's events have all been shown. "when a loan is taken" runs for a loan from the market, a loan
+  from the historical record and a loan that finances projects, and says which kind it is. "when a
+  public statement is made" runs once the statement is final, when the next time skip takes it in:
+  until then you can still withdraw it, and a withdrawn statement is never heard or counted. A
+  program can count the public statements a country has made.
 * **Statistics**: the figures of a scenario's own statistics sheet are in the figure menu by their
   names.
 

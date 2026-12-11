@@ -330,7 +330,7 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
           />
         </Field>
         {allWater && onSetFreezing && (
-          <div title="Ices over in a season of its climate zone whose effects say Water freezes (the War map panel's Climate tab)." style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12.5 }}>
+          <div title="Ices over in a season of its climate zone whose effects say Water freezes (the War panel's Climate tab)." style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12.5 }}>
             <span style={{ color: "rgba(255,255,255,0.72)" }}>Can freeze</span>
             <Toggle value={allFreeze} onChange={(on) => onSetFreezing(summaries.map((s) => String(s.id)), on)} />
           </div>

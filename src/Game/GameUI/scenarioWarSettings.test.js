@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 
 import { formDiffers } from "../../runtime/editorForm.js";
 import { TECHNOLOGY_WEIGHT_MODERN, WAR_MECHANICS, warSettingsOf } from "../../runtime/warSettings.js";
-import { compactWarSettings, warNumberText, withWarMechanic, withWarNumber, withWarSettings } from "./scenarioWarSettings.js";
+import { PLAIN_SHIPPING, carriedOverSet } from "../../runtime/unitTypeSets.js";
+import { compactWarSettings, scenarioShippingOf, warNumberText, withShipping, withWarMechanic, withWarNumber, withWarSettings, withoutShipping } from "./scenarioWarSettings.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(here, name), "utf8").replace(/\r\n/g, "\n");
@@ -72,16 +73,43 @@ test("the Wars feature carries the settings, and Save writes them with the scena
   const designer = read("AdvancedScenarioDesigner.jsx");
   assert.match(designer, /<DesignerWarfareRules[^>]*value=\{form.warSettings\?\?null\}/);
   assert.doesNotMatch(library, /<ScenarioWarSettings/);
-  const panel = read("ScenarioWarSettings.jsx");
-  for (const label of ["Troop fatigue", "Seasons and weather", "Terrain", "Fortified lines", "Mustering", "Countries' military figures", "Air in battles", "Automatic (read off the date)"]) {
-    assert.ok(panel.includes(`"${label}"`) || panel.includes(`>${label}<`), label);
-  }
-  assert.ok(panel.includes("<MusterChart"));
-  // The importance of technology, the modern world's by default, and saying so: "by default set it to a multiplier
-  // good for modern day and have it say that by default its configured for the modern world" (the owner, 2026-11-04).
-  assert.ok(panel.includes(">Importance of technology<"));
-  assert.ok(panel.includes('onText={typed("technologyWeight")}'));
-  assert.ok(panel.includes(`>Empty: ${TECHNOLOGY_WEIGHT_MODERN}, configured for the modern world.<`));
+  assert.equal(fs.existsSync(path.join(here, "ScenarioWarSettings.jsx")), false, "the old drawer panel is gone");
+});
+
+// The Rules tab offers only what the forces engine reads; what it no longer offers is kept as the scenario saved it.
+test("fields the Rules tab no longer offers are kept through every edit it makes", () => {
+  const saved = { warfare: "swarm", menPerCounter: 4000, mechanics: { air: false, marching: false } };
+  let form = compactWarSettings(saved);
+  form = withWarMechanic(form, "fatigue", false);
+  form = withWarNumber(form, "manpowerShare", "20").settings;
+  form = withWarSettings(form, { era: 1 });
+  form = withShipping(form, "km", 900, PLAIN_SHIPPING);
+  form = withoutShipping(form);
+  const settings = warSettingsOf({ warSettings: form });
+  assert.deepEqual([settings.warfare, settings.menPerCounter, settings.mechanics.air, settings.mechanics.marching, settings.mechanics.fatigue], ["swarm", 4000, false, false, false]);
+  assert.deepEqual([settings.manpowerShare, settings.era], [20, 1]);
+  assert.equal(TECHNOLOGY_WEIGHT_MODERN > 0, true);
+});
+
+// The merchant shipping editor (warSettings.shipping): what the engine fights with where the scenario says none, and
+// the whole of it the scenario's own once one field is set.
+test("merchant shipping: the default is the set the scenario fights with, and one field set makes all three its own", () => {
+  // No sea or air types and no mark: the carried-over set for its era, as the engine reads it (unitTypeSets.js armsOf).
+  const old = scenarioShippingOf(null, [], "1916-07-01");
+  assert.deepEqual(old, { own: false, shipping: carriedOverSet(2, 1916).shipping });
+  // A scenario with a ship type of its own and no shipping: the plain shipping.
+  const ships = [{ id: "frigate", name: "Frigate", base: "naval", attack: 1, toughness: 1, speed: 1, icon: "", note: "", owners: [] }];
+  assert.deepEqual(scenarioShippingOf(null, ships, "1916-07-01"), { own: false, shipping: PLAIN_SHIPPING });
+  // One field typed: the scenario's own, with the others as they were shown.
+  const set = withShipping(null, "lift", 40, old.shipping);
+  assert.deepEqual(set.shipping, { ...old.shipping, lift: 40 });
+  assert.deepEqual(scenarioShippingOf(set, [], "1916-07-01"), { own: true, shipping: { ...old.shipping, lift: 40 } });
+  // Held to its bounds; a figure that is no shipping's changes nothing.
+  assert.equal(withShipping(set, "km", 99999, set.shipping).shipping.km, 5000);
+  assert.deepEqual(withShipping(set, "feeds", 0, set.shipping), set);
+  // Reset: the default again, and a scenario that said nothing else holds nothing.
+  assert.equal(withoutShipping(set), null);
+  assert.deepEqual(withoutShipping({ ...set, era: 2 }), { mechanics: {}, era: 2, menPerCounter: null, manpowerShare: null, technologyWeight: null, muster: null });
 });
 
 test("the drawer keeps what it does not edit: the set a scenario's ships and aircraft came from, its shipping, and the designer's marks on its waters and airfields", async () => {

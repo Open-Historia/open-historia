@@ -154,7 +154,7 @@ test("an invasion the story did not tell is reported by the engine as news, and 
   const report = reports.find((entry) => entry.id.startsWith("front-incursion-"));
   assert.ok(report, "the engine reports the incursion");
   assert.equal(report.title, "Aland's troops cross into Borduria");
-  assert.equal(report.description, "Aland's troops went into Borduria, a country at peace with Aland, on 1941-06-22 and pushed into Borduria 0-1, taking Borduria 0-1 whole. No war has been declared.");
+  assert.equal(report.description, "Aland's troops went into Borduria, a country at peace with Aland, on 22 June 1941. They pushed into Borduria 0-1. They took Borduria 0-1 whole. No war has been declared.");
   assert.deepEqual([report.importance, report.notable, report.playerRelated, report.source, report.date], ["major", true, true, FORCES_MARK, "1941-06-22"]);
   assert.ok(events.includes(report));
   // Who it involves, by what it records (what idle diplomacy and the skip's focus rank countries by).

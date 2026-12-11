@@ -398,6 +398,8 @@ export const plainStaff = (run, owner, posture = "attack") => {
 // built by the very op a player's war room sends, on the country's own ground only, at the highest level its treasury
 // and men build within ENGINEER_DAYS_MOST (forces/engineer.js buildStaffLines). One asking a run.
 const askForLine = (run, owner) => {
+  // (Not where the scenario's lines count for nothing: run.js `walls`.)
+  if (run.walls === false) return;
   const key = nameKey(owner);
   const asked = run.fortifyAsked ?? (run.fortifyAsked = []);
   if (asked.some((entry) => nameKey(entry.owner) === key)) return;
