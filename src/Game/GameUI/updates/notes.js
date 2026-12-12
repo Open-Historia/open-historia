@@ -54,11 +54,48 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The owner, 2026-12-12: "make it so the ai is able to change the flags for countries to other flags and is able to
+    // make its own flags by making svgs and having it convert to the OH editable flag format" (runtime/aiFlags.js).
+    id: "2026-12-ai-flags",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Countries can change their flags",
+        items: [
+          "When a revolution, a new regime or a union changes a country, the story can now change its flag too: to another country's flag, to one of your saved flags, or to a new flag it designs.",
+          "The event that changes it says so, and the new flag shows on the map at once.",
+          "A newly designed flag opens in the flag creator like any other, so you can edit it shape by shape.",
+          "It comes in the same answer as the rest of the time skip, so it costs no extra requests.",
+        ],
+      },
+    ],
+  },
+  {
+    // "startingForcesForWorkshop is not defined" (the owner's screenshot, 2026-12-12): MapEditor.jsx called it and
+    // normalizeScenarioFronts without importing either, so opening a map in the Workshop stopped with an error.
+    id: "2026-12-workshop-opens-again",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Workshop opens again",
+        items: [
+          "Opening a map in the Workshop no longer stops with \"Something went wrong\".",
+          "A scenario's starting forces and fronts open with it, ready to edit.",
+          "Basing an air wing aboard a carrier in the war room no longer stops with an error.",
+        ],
+      },
+    ],
+  },
+  {
     // Buildings in 3D close in, the scenario's choice of which (none unless it picks), dated by where cities had
     // reached, and ruins where strikes and fronts brought them down (the owner, 2026-12-11).
     id: "2026-12-cities-in-3d",
     kind: "major",
-    date: "2026-12-11",
+    date: "2026-12-12",
     channel: "alpha",
     banners: [
       {

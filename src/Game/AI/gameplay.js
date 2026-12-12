@@ -470,6 +470,8 @@ import {
   renamePolityInGame,
 } from "../../../server/polityRename.js";
 import { nameId } from "../../../server/nameId.js";
+import { savedFlagNames, takeFlagWork, withAiFlags } from "../../runtime/aiFlags.js";
+import { listFlags } from "../../runtime/flagLibrary.js";
 import { renderTemplateCached, staticPrefixEndOf } from "./promptLayout.js";
 import { attachAttemptOutcome, attachSkipTiming, finishAiRecord, normalizeParsedSummary } from "./telemetry.js";
 import {
@@ -1847,6 +1849,8 @@ const JUMP_LEVERS = [
   // Gemini wrote client states, wars and relations into an event's impacts, and the check cut them out).
   "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
   "• polityChanges: after a rename the country IS the new name everywhere, so address the change to its current name, never the new one; stats carry only the fields that changed, tags the complete new list. A government overthrown across the whole country (a coup, a revolution or a movement that takes power, a new republic or regime proclaimed in its place) leaves the same country under a new regime: rename it to the name the event gives and replace its government, never create a second country beside it that holds no land. A country founded with land gets that land in the same event, as transfer or control entries to it; one that replaces another country outright takes all of it, with dissolve for the old one. A better intelligence service is built over time: open it as a project, never as an instant rating.",
+  // A country's flag (runtime/aiFlags.js): on the entry of the event that changes it, in the same answer.
+  "• A country's flag changes only when the story changes it (a revolution, a new regime, a union, a flag adopted by law), never for decoration, on that event's polityChanges entry for the country (operation update, or the rename or create itself): flagOf names the flag it now flies, another country's (exactly as named) or one of the player's saved flags (listed under [Saved Flags] when there are any); or flagSvg designs a new one: one complete SVG under 4 KB, its viewBox the flag's proportions (\"0 0 900 600\"), plain filled shapes (rect, circle, ellipse, polygon, path), no text, pictures, links or scripts. The event's text says what the new flag is.",
   "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
   "• On an event completing a national Political World change, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Use ONLY these effect names, comma-separated: " + POLITICAL_CLAIM_WIRE_EFFECTS.join(", ") + ". No arguments or descriptions in claims; empty if none. legislative-election-result means final legislative results; executive results use the office effect. government-formation means formation, replacement or a structural government change, not administrative activity. For an announced or changed vote date, use election-schedule and write nextElection/electionResolution only in politicalActorOps. Explicit party/bloc policy changes use party-policy and their own policy patch. Durable national strategic realignment uses strategy and set-strategy on changed goals, fears or ambitions; faction policy changes only if established separately. Government formation is separate from results; no claim for ordinary campaigning, routine policy, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
@@ -3556,6 +3560,10 @@ ${briefs[0]}`);
   // And where the land war is the forces engine's, the period as that engine fought it (forcesApply.js forcesLiveBlock).
   if (variables.forcesForecast?.block) blocks.push(variables.forcesForecast.block);
   // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
+  // The player's saved flags, by name: what a flagOf may name beside a country (runtime/aiFlags.js).
+  const flagNames = savedFlagNames(await listFlags());
+  if (flagNames.length) blocks.push(`[Saved Flags]
+The player's saved flags, which a country's flagOf may name: ${flagNames.join("; ")}.`);
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
   // What the game itself does about alliances, weariness, peace and reparations (peacePrompt.js): "" in a world with none of them.
@@ -9709,7 +9717,11 @@ const applySimulationResult = async ({
     newEvents: acceptedTimeline.events,
     round: (baseGame.round || 1) + 1,
   });
-  const freshEvents = canonicalEventIdentity.events;
+  // A flag the answer designed is made one the flag creator can edit, and taken out of its event, which keeps only
+  // that it designed one (runtime/aiFlags.js): the work is set on the flags below, beside a rename's. One that cannot
+  // be used is dropped with a log line, and the rest of the answer stands.
+  const flagTurn = await takeFlagWork(canonicalEventIdentity.events);
+  const freshEvents = flagTurn.events;
   assertActorActionReferences(normalizeActions(baseActions),freshEvents,baseGame,baseWorld);
   const authoredNativeOutcomes = remapNativeScriptedOutcomes(result.scriptedNativeOutcomes, canonicalEventIdentity.idMap);
   const resolvedSceneEventId = result.sceneArchive
@@ -10084,11 +10096,12 @@ const applySimulationResult = async ({
   // (below), the flags, and the stock map's baked regions with no override.
   // The board pass adds the renames its Project completions make.
   const renamedPolities = [...normalizeArray(impactMerge.renamedPolities)];
-  // flags.json as it stood before the turn: undefined until a rename reads it,
-  // null when that read failed. Read once; the board pass's renames apply to
-  // the flags the events' renames already rewrote.
+  // flags.json as it stood before the turn: undefined until a rename or a flag
+  // change reads it, null when that read failed. Read once; the board pass's
+  // renames apply to the flags the events' renames and flags already rewrote.
+  // turnFlags: the flags as the turn leaves them, or null when it changes none.
   let flagsBefore;
-  let renamedFlags = null;
+  let turnFlags = null;
   const rekeyRenamedPolities = async (world, renames) => {
     if (!renames.length) return world;
     let rekeyed = world;
@@ -10099,13 +10112,26 @@ const applySimulationResult = async ({
       nextActions = renamePolityInActions(nextActions, from, to);
     }
     if (flagsBefore === undefined) flagsBefore = await readFlagsForRename();
-    const flagsToRename = renamedFlags ?? flagsBefore;
-    renamedFlags = flagsToRename
+    const flagsToRename = turnFlags ?? flagsBefore;
+    turnFlags = flagsToRename
       ? renames.reduce((flags, { from, to }) => renamePolityInFlags(flags, from, to), flagsToRename)
       : null;
     return rekeyed;
   };
   impactedWorld = await rekeyRenamedPolities(impactedWorld, renamedPolities);
+  // The flags the events changed (runtime/aiFlags.js), on the countries as the renames left them named.
+  if (flagTurn.work.length) {
+    if (flagsBefore === undefined) flagsBefore = await readFlagsForRename();
+    const flagsNow = turnFlags ?? flagsBefore;
+    if (flagsNow) {
+      const saved = flagTurn.work.some((item) => item.flagOf) ? await listFlags() : [];
+      const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: impactedWorld, saved });
+      if (set.applied.length) {
+        turnFlags = set.flags;
+        logDebugEvent("turn", `Flags: ${set.applied.map(({ polity, flagOf }) => (flagOf ? `${polity} now flies ${flagOf}'s flag` : `${polity} has a new flag`)).join("; ")}.`);
+      }
+    }
+  }
   // The formations the front engine took onto a battlefield, or gave back from
   // one (frontApply.js): before the standing orders advance, since a formation
   // on a battlefield keeps none, and before the unit caps, which leave it out.
@@ -11228,7 +11254,7 @@ const applySimulationResult = async ({
     chat: baseChats,
     colors: baseColors,
     intercepts: baseIntercepts,
-    flags: renamedFlags ? flagsBefore : null,
+    flags: turnFlags ? flagsBefore : null,
     turn: result.mode === "jump" || result.mode === "auto"
       ? journalTurn({
         events: freshEvents,
@@ -11289,14 +11315,14 @@ const applySimulationResult = async ({
   // another campaign open stops, rather than filing this campaign's flags,
   // reports and notices into it.
 
-  // Flags are presentation data rather than turn authority. A polity rename may
-  // update them, but a failed emblem write must not roll back an otherwise valid
-  // canonical generation.
-  if (renamedFlags && stillCampaign(campaignId)) {
+  // Flags are presentation data rather than turn authority. A polity rename or
+  // an event's flag change may update them, but a failed emblem write must not
+  // roll back an otherwise valid canonical generation.
+  if (turnFlags && stillCampaign(campaignId)) {
     try {
-      await writeJson(JSON_URLS.flags, renamedFlags, { pretty: true });
+      await writeJson(JSON_URLS.flags, turnFlags, { pretty: true });
     } catch (error) {
-      console.warn("[turn] renamed flags could not be persisted; canonical turn remains committed.", error);
+      console.warn("[turn] the turn's flags could not be persisted; canonical turn remains committed.", error);
     }
   }
 
@@ -22253,7 +22279,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       throw new Error("Current canonical validation would reinterpret this preview. Nothing was applied; regenerate it so the changed operation is visible before approval.");
     }
 
-    const events = normalizeArray(transaction.events).map((event) => cloneValue(event));
+    const authoredEvents = normalizeArray(transaction.events).map((event) => cloneValue(event));
     const priorEvents = normalizeEvents(bundle.events);
 
     // Ordinary turn de-duplication is intentionally prose-based because cheap models
@@ -22264,7 +22290,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
     // canonical duplicate here: same visible content AND same structured effects.
     const seenCanonicalEvents = new Set(priorEvents.map((event) => eventCanonicalKey(event)));
     let duplicateCanonicalEvent = null;
-    for (const event of events) {
+    for (const event of authoredEvents) {
       const key = eventCanonicalKey(event);
       if (seenCanonicalEvents.has(key)) {
         duplicateCanonicalEvent = event;
@@ -22278,8 +22304,12 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       );
     }
     const existingIds = new Set(priorEvents.map((event) => normalizeString(event?.id)).filter(Boolean));
-    const duplicateId = events.find((event) => existingIds.has(normalizeString(event?.id)));
+    const duplicateId = authoredEvents.find((event) => existingIds.has(normalizeString(event?.id)));
     if (duplicateId) throw new Error(`Authored GM event id ${duplicateId.id} already exists. Nothing was applied; regenerate the preview.`);
+    // A flag the transaction designed, made one the creator can edit and taken out of its event (runtime/aiFlags.js),
+    // as a turn's is; set on the flags below, beside a rename's.
+    const flagTurn = await takeFlagWork(authoredEvents);
+    const events = flagTurn.events;
 
     const impactMerge = applyEventImpactsToWorld({
       colors,
@@ -22313,6 +22343,16 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       renamedFlags = flagsBefore
         ? renamedPolities.reduce((flags, { from, to }) => renamePolityInFlags(flags, from, to), flagsBefore)
         : null;
+    }
+    // The flags the transaction's events changed (runtime/aiFlags.js), on the countries as the renames left them named.
+    if (flagTurn.work.length) {
+      if (!renamedPolities.length) flagsBefore = await readFlagsForRename();
+      const flagsNow = renamedFlags ?? flagsBefore;
+      if (flagsNow) {
+        const saved = flagTurn.work.some((item) => item.flagOf) ? await listFlags() : [];
+        const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: nextWorld, saved });
+        if (set.applied.length) renamedFlags = set.flags;
+      }
     }
 
     // Institution lifecycle operations in a GM-approved event use the same native

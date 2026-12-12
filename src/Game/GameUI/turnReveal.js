@@ -309,6 +309,9 @@ export const describeEventMapChanges = (event, { polityLookup = new Map(), regio
         if (change?.reputation != null && change.reputation !== "") details.push(`reputation ${change.reputation}`);
         if (change?.intelligence != null && change.intelligence !== "") details.push(`intelligence ${change.intelligence}`);
         if (Array.isArray(change?.tags) && change.tags.length) details.push(`tags ${change.tags.join(", ")}`);
+        // Its flag (runtime/aiFlags.js): one designed for it, or another it now flies.
+        if (change?.flagDesigned || change?.flagSvg) details.push("a new flag");
+        else if (change?.flagOf) details.push(`now flies the flag of ${polity(change.flagOf)}`);
         lines.push({ kind: "polity", text: `${name}: ${verb}${details.length ? ` (${details.join("; ")})` : ""}${note(change?.note)}` });
     }
     for (const op of listOf(impacts.unitOps)) {

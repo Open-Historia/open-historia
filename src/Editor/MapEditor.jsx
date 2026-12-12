@@ -34,8 +34,9 @@ import StartingForcesPanel from "./StartingForcesPanel.jsx";
 import StartingForcePopup from "./StartingForcePopup.jsx";
 import FrontsTab from "./FrontsTab.jsx";
 import { memberRefusal, withFront, withMember } from "./frontsDoc.js";
+import { normalizeScenarioFronts } from "../runtime/fronts/scenarioFronts.js";
 import {
-  armOfList, findPlaced, freshPlacedId, newPlacedRow, startingForcesOnMap, startingForcesStep, withArmyPatch, withNewArmy,
+  armOfList, findPlaced, freshPlacedId, newPlacedRow, startingForcesForWorkshop, startingForcesOnMap, startingForcesStep, withArmyPatch, withNewArmy,
   withPlacedPatch, withPlacedRow, withPlacesMoved, withoutPlaced,
 } from "./startingForcesDoc.js";
 import { emptyStartingForces } from "../runtime/startingForces.js";

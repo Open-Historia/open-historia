@@ -90,7 +90,7 @@ import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { WingsList, WingsPlate } from "./warRoomWings.jsx";
-import { FleetsList, FleetsPlate } from "./warRoomFleets.jsx";
+import { FleetsList, FleetsPlate, fleetTitle } from "./warRoomFleets.jsx";
 import { isTransport } from "../../runtime/forces/fleets.js";
 import { mayFieldUnitType } from "../../runtime/unitTypes.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
