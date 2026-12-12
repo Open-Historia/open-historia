@@ -57,6 +57,16 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 14. **Email verification** is off and has no sender. To turn it on later, an email provider must be wired into `cloud/src/` (none is), then `OH_MAIL_PROVIDER` and `OH_EMAIL_VERIFY = "on"`. Until then addresses are not verified; nothing is ever emailed.
 
+15. **The hub's token (optional): moderating Community posts.** Moderators and administrators manage the community hub's posts (GitHub issues of `Open-Historia/Open-historia-scenarios`) from the moderation page and the game's Community tab: put a post under review and take it off (moderators), pin it, give it any of the hub's existing labels, take it down (close) and restore it, lock its comments (administrators). The Worker does it through GitHub with a token of its own; without the token these tools say they are not set up and stay hidden, and nothing else changes. Make the token on GitHub, signed in as an account that may triage the hub repository (a maintainer's):
+    - **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.**
+    - **Resource owner:** `Open-Historia`. **Repository access:** *Only select repositories* → `Open-Historia/Open-historia-scenarios`, nothing else.
+    - **Repository permissions:** **Issues: Read and write**. Metadata: Read-only is added by GitHub on its own. Nothing else (no Contents, no Pull requests, no Actions, no Administration, no account permissions).
+    - **Expiration:** your choice (a year at most; GitHub asks). When it runs out the tools say GitHub refused the token: make a new one the same way and put it again.
+    - If the organization approves fine-grained tokens, approve it under the organization's Settings → Personal access tokens → Pending requests.
+    - Then, from `cloud/`: `npx wrangler secret put OH_HUB_TOKEN` and paste it. No deploy needed; the next request uses it.
+
+    A label or state changed with this token is the token owner's change on GitHub (the hub's timeline shows that account; the moderators' log records who asked and why), and it starts the hub's workflows (the index, Reviews, Background music, Detailed maps) exactly as a maintainer's click does: a change made with a workflow's own `GITHUB_TOKEN` would not. `OH_HUB_REPO` (a `[vars]` entry, `owner/name`) points the tools at another repository, for testing; it defaults to the hub.
+
 ## Settings you may change
 
 | Setting | Default | What |

@@ -91,6 +91,9 @@ OH_TURNSTILE_SITE_KEY = "0x4AAAAAAGm_2enjKEORo74X"
 #   OH_ADMIN_ACCOUNTS  account ids ("a…"), comma separated, set after sign-up
 #   OH_ADMIN_EMAILS    emails that count only for a GOOGLE sign-in, whose
 #                      address Google has verified; never for a password account
+# The community hub's posts are moderated through GitHub with a secret token,
+# OH_HUB_TOKEN (SETUP.md step 15: fine-grained, Issues read and write on
+# Open-Historia/Open-historia-scenarios only). Without it the hub tools hide.
 # Shown in a ban message and on the moderation page: where to appeal.
 OH_APPEAL_CONTACT = "https://discord.gg/QaqAK7fQAg"
 # Email verification: "off" (default), or "on" once an email sender is set up

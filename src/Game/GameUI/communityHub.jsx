@@ -47,6 +47,7 @@ import {
 import { newPublishKey } from "../../runtime/scenarioSuggestion.js";
 import { claimScenarioKey } from "../../account/stats.js";
 import { CommunitySkeleton } from "./menuSkeleton.jsx";
+import HubPostTools from "./account/HubPostTools.jsx";
 import TiledBasemapOffer from "../Map/TiledBasemapOffer.jsx";
 import DetailedMapsInstallOffer from "../Map/DetailedMapsInstallOffer.jsx";
 import { detailedMapOffers, lookUpDetailedMaps } from "../Map/detailedMapOffers.js";
@@ -532,6 +533,9 @@ const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, notice, error, t
         👍 Like / 💬 Comment ↗
       </a>
     </div>
+
+    {/* Moderators' controls (pin, review, take down); nothing for players. */}
+    <HubPostTools post={post} />
   </div>
 );
 

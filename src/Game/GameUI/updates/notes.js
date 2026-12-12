@@ -54,6 +54,25 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The owner, 2026-12-12: "can you make it so cloudflare can add and remove tags like pinned and review from the gh
+    // and manage scenarios?", and fuller account management for administrators (cloud/src/hub.js, HubPostTools.jsx).
+    id: "2026-12-moderators-manage-community-posts",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Moderators can look after the Community tab",
+        items: [
+          "Moderators signed in to their account now see moderation controls on a Community post's page: they can put a post under review, which takes it out of the tab until it is checked, and take it off review again.",
+          "Administrators can also pin a post to the top of the tab, take a post down and restore it.",
+          "Every change asks for a reason and is recorded. Players see none of these controls.",
+          "The moderation page has new Community and Accounts sections for the rest.",
+        ],
+      },
+    ],
+  },
+  {
     // "people should be able to login with their google accounts" (the owner, 2026-12-12): the cloud's Google
     // client set (cloud/wrangler.toml OH_GOOGLE_CLIENT_ID, the secret OH_GOOGLE_CLIENT_SECRET), so the Account
     // screen's Google button shows (config.google).

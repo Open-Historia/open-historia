@@ -9,7 +9,7 @@
 //   /v1/sync/*                                     the encrypted sync store (sync.js)
 //   /v1/stats, /v1/profile/achievements, /v1/hub/claim
 //   /v1/leaderboard, /v1/profiles/:id              public, cached at the edge
-//   /v1/reports, /v1/mod/*, /mod                   reports and moderation
+//   /v1/reports, /v1/mod/*, /mod                   reports and moderation (the hub's posts: hub.js)
 //   /v1/lobby/*                                    public multiplayer lobbies (the LobbyDO)
 //
 // Authorization is a bearer access token (tokens.js) whose session is read
@@ -31,7 +31,8 @@ import { googleCallback } from "./google.js";
 import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
 import { handleLobby } from "./lobbyRoutes.js";
 import { MOD_PAGE } from "./modPage.js";
-import { closeReport, fileReport, getModAccount, listReports, moderate, modLog, pruneModeration, searchAccounts } from "./moderation.js";
+import { actOnHubPost, getHubPost, hubStatus, listHubPosts } from "./hub.js";
+import { closeReport, fileReport, getModAccount, listAllAccounts, listReports, moderate, modLog, pruneModeration, searchAccounts } from "./moderation.js";
 import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats, writeStaleProfiles } from "./stats.js";
 import { collectGarbage, commitItems, downloadPacks, pruneTombstones, purgeDeleted, syncIndex, uploadPack } from "./sync.js";
 import { bearerOf, verifyJwt } from "./tokens.js";
@@ -67,7 +68,8 @@ const limitWrites = async (env, auth) => {
   if (!success) fail(429, "slow-down", "Too many changes at once. Wait a minute and try again.");
 };
 
-// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write: "sync" | "change" | "report"]
+// [method, pattern, handler(request, env, config, ctx, url, match), needs auth, a limited write: "sync" | "change" | "report" | "limit"]
+// ("limit": the per-minute limiter only, for reads that cost a call to GitHub.)
 // ("report": the leaderboard's daily report, which stats.js holds to one in 24
 // hours itself, refusing a second after one read and before any write: it is
 // not counted among the day's changes, which would be a row written each time.)
@@ -106,6 +108,12 @@ const ROUTES = [
   ["GET", /^\/v1\/mod\/accounts\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => getModAccount(r, e, c, a, m[1]), true],
   ["POST", /^\/v1\/mod\/actions$/, (r, e, c, x, u, m, a) => moderate(r, e, c, a, x), true],
   ["GET", /^\/v1\/mod\/log$/, (r, e, c, x, u, m, a) => modLog(r, e, c, a, u), true],
+  ["GET", /^\/v1\/mod\/admin\/accounts$/, (r, e, c, x, u, m, a) => listAllAccounts(r, e, c, a, u), true],
+  // The community hub's posts (hub.js): each GitHub call counted like a write.
+  ["GET", /^\/v1\/mod\/hub$/, (r, e, c, x, u, m, a) => hubStatus(r, e, c, a), true],
+  ["GET", /^\/v1\/mod\/hub\/posts$/, (r, e, c, x, u, m, a) => listHubPosts(r, e, c, a, u), true, "limit"],
+  ["GET", /^\/v1\/mod\/hub\/posts\/(\d{1,8})$/, (r, e, c, x, u, m, a) => getHubPost(r, e, c, a, m[1]), true, "limit"],
+  ["POST", /^\/v1\/mod\/hub\/posts\/(\d{1,8})$/, (r, e, c, x, u, m, a) => actOnHubPost(r, e, c, a, m[1]), true, "change"],
 ];
 
 const withCors = (response, cors) => {

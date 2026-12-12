@@ -15,6 +15,7 @@
 import { SANCTION_BIT, freeNameLike, loadAccount, nameKeyOf, nameTaken, nowSeconds, requireDisplayName, sanctionView, settleAdmin } from "./accounts.js";
 import { fail, json, readJson } from "./http.js";
 import { pushBan, pushMute, pushUnban } from "./lobbyRoutes.js";
+import { purgeAccountRows } from "./accountRoutes.js";
 import { clearSanction, pruneSanctions, recordSanction } from "./sanctions.js";
 import { writeProfileLogged } from "./stats.js";
 import { PERMANENT, newId } from "./tokens.js";
@@ -60,7 +61,7 @@ export const fileReport = async (request, env, config, auth) => {
 // The moderator, read again from the database, and an administrator from the
 // server's settings (settleAdmin): a role taken away counts at once, not at
 // the account's next renewal.
-const requireModerator = async (env, config, auth, { admin = false } = {}) => {
+export const requireModerator = async (env, config, auth, { admin = false } = {}) => {
   const stored = await loadAccount(env.DB, auth.sub);
   const row = stored ? await settleAdmin(env.DB, config, stored) : null;
   if (!row || !(row.role === "admin" || (!admin && row.role === "mod"))) fail(403, "not-moderator", "Only moderators can do that.");
@@ -95,7 +96,7 @@ export const listReports = async (request, env, config, auth, url) => {
   });
 };
 
-const log = (env, moderator, target, action, reason, detail = {}) => env.DB.prepare(
+export const logAction = (env, moderator, target, action, reason, detail = {}) => env.DB.prepare(
   "INSERT INTO mod_actions (id, moderator_id, moderator_name, account_id, account_name, action, reason, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 ).bind(newId("m"), moderator.id, moderator.display_name, target?.id || null, target?.display_name || null, action, reason || null, JSON.stringify(detail), nowSeconds()).run();
 
@@ -109,7 +110,7 @@ export const closeReport = async (request, env, config, auth, id) => {
   const note = clean(body.note, 500);
   await env.DB.prepare("UPDATE reports SET status = ?, resolved_at = ?, resolved_by = ?, resolution = ? WHERE id = ?")
     .bind(status, nowSeconds(), moderator.id, note || null, id).run();
-  await log(env, moderator, { id: report.reported_id, display_name: await nameOf(env.DB, report.reported_id) }, `report-${status}`, note, { report: id, category: report.category });
+  await logAction(env, moderator, { id: report.reported_id, display_name: await nameOf(env.DB, report.reported_id) }, `report-${status}`, note, { report: id, category: report.category });
   return json({ ok: true });
 };
 
@@ -139,6 +140,51 @@ export const searchAccounts = async (request, env, config, auth, url) => {
   const { results } = await env.DB.prepare("SELECT * FROM accounts WHERE name_key >= ? AND name_key < ? ORDER BY name_key LIMIT 20")
     .bind(q, `${q}￿`).all();
   return json({ accounts: await Promise.all((results || []).map((row) => accountSummary(env.DB, row))) });
+};
+
+// GET /v1/mod/admin/accounts?q=<the start of a name>&role=user|mod|admin&page=
+// Every account, newest first, fifty a page: for administrators only. Never
+// an email: the privacy policy shows an address to nobody but its owner.
+const ACCOUNTS_PAGE = 50;
+export const listAllAccounts = async (request, env, config, auth, url) => {
+  await requireModerator(env, config, auth, { admin: true });
+  const where = [];
+  const values = [];
+  const q = nameKeyOf(url.searchParams.get("q") || "");
+  if (q) {
+    where.push("a.name_key >= ? AND a.name_key < ?");
+    values.push(q, `${q}￿`);
+  }
+  const role = url.searchParams.get("role");
+  if (["user", "mod", "admin"].includes(role)) {
+    where.push("a.role = ?");
+    values.push(role);
+  }
+  const page = Math.min(10_000, Math.max(1, Math.floor(Number(url.searchParams.get("page")) || 1)));
+  const filter = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM accounts a ${filter}`).bind(...values).first();
+  const { results } = await env.DB.prepare(
+    `SELECT a.*, COALESCE(s.used_bytes, 0) AS used_bytes FROM accounts a LEFT JOIN sync_users s ON s.account_id = a.id
+     ${filter} ORDER BY a.created_at DESC, a.id LIMIT ? OFFSET ?`,
+  ).bind(...values, ACCOUNTS_PAGE + 1, (page - 1) * ACCOUNTS_PAGE).all();
+  const rows = results || [];
+  const now = nowSeconds();
+  return json({
+    accounts: rows.slice(0, ACCOUNTS_PAGE).map((row) => ({
+      id: row.id,
+      name: row.display_name,
+      role: row.role,
+      createdAt: row.created_at,
+      hidden: Boolean(row.hidden),
+      ban: sanctionView(row, "ban", now),
+      mute: sanctionView(row, "mute", now),
+      warning: row.warning || "",
+      storage: { used: Number(row.used_bytes || 0), quota: config.syncQuotaBytes },
+    })),
+    page,
+    more: rows.length > ACCOUNTS_PAGE,
+    total: Number(total?.n || 0),
+  });
 };
 
 export const getModAccount = async (request, env, config, auth, id) => {
@@ -171,6 +217,9 @@ export const modLog = async (request, env, config, auth, url) => {
 // not one that came with its address (sanctions.js).
 const OWN = (kind) => `sanction_inherited = sanction_inherited & ~${SANCTION_BIT[kind]}`;
 
+// What only an administrator may do to an account.
+const ADMIN_ACTIONS = new Set(["set-role", "delete-account"]);
+
 // "forever", or a number of days from now.
 const untilOf = (body) => {
   if (body.forever === true) return PERMANENT;
@@ -179,7 +228,7 @@ const untilOf = (body) => {
   return nowSeconds() + Math.round(days * 86_400);
 };
 
-const needReason = (body) => {
+export const needReason = (body) => {
   const reason = clean(body.reason, 300);
   if (reason.length < 3) fail(400, "need-reason", "Write the reason the player will be shown.");
   return reason;
@@ -188,7 +237,7 @@ const needReason = (body) => {
 // POST /v1/mod/actions { account, action, reason, days?, forever?, name?, role?, report? }
 export const moderate = async (request, env, config, auth, ctx) => {
   const body = await readJson(request);
-  const moderator = await requireModerator(env, config, auth, { admin: body.action === "set-role" });
+  const moderator = await requireModerator(env, config, auth, { admin: ADMIN_ACTIONS.has(body.action) });
   const db = env.DB;
   const target = await loadAccount(db, String(body.account ?? ""));
   if (!target) fail(404, "no-player", "That account no longer exists.");
@@ -271,11 +320,25 @@ export const moderate = async (request, env, config, auth, ctx) => {
       await db.prepare("UPDATE accounts SET role = ? WHERE id = ?").bind(body.role, target.id).run();
       break;
     }
+    case "delete-account": {
+      // An administrator's, for an account that breaks the rules: the same
+      // deletion the player's own Delete account makes (accountRoutes.js),
+      // so the account, its sessions, its sync index and packs, its numbers
+      // and its profile all go. Its bans and mutes stay under its identities
+      // (sanctions.js), so deleting it lifts nothing. The name typed again
+      // is the confirmation; the log keeps the name it had.
+      reason = needReason(body);
+      if (String(body.confirm ?? "").trim() !== target.display_name) fail(400, "confirm", "Type the player's name exactly to confirm.");
+      detail.storage = Number((await db.prepare("SELECT used_bytes FROM sync_users WHERE account_id = ?").bind(target.id).first())?.used_bytes || 0);
+      await logAction(env, moderator, target, "delete-account", reason, detail);
+      await purgeAccountRows(env, target.id);
+      return json({ ok: true, deleted: true });
+    }
     default:
       fail(400, "bad-action", "Unknown action.");
   }
   if (body.report) detail.report = clean(body.report, 40);
-  await log(env, moderator, target, body.action, reason, detail);
+  await logAction(env, moderator, target, body.action, reason, detail);
   return json({ ok: true, account: await accountSummary(db, await loadAccount(db, target.id)) });
 };
 

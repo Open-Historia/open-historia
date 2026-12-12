@@ -38,6 +38,11 @@ export const readConfig = (env = {}) => {
     // owner's address is not in the public repository.
     adminAccounts: new Set(list(env.OH_ADMIN_ACCOUNTS)),
     adminEmails: new Set(list(env.OH_ADMIN_EMAILS).map((email) => email.toLowerCase())),
+    // The community hub's posts, moderated through GitHub (hub.js): a
+    // fine-grained token with Issues read and write on the hub repository
+    // only (SETUP.md "The hub's token"). Without it the hub tools are off.
+    hubToken: String(env.OH_HUB_TOKEN || ""),
+    hubRepo: /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(env.OH_HUB_REPO || "")) ? String(env.OH_HUB_REPO) : "Open-Historia/Open-historia-scenarios",
     appealContact: String(env.OH_APPEAL_CONTACT || "").slice(0, 300),
     emailVerification: env.OH_EMAIL_VERIFY === "on" && Boolean(env.OH_MAIL_PROVIDER),
     mailProvider: String(env.OH_MAIL_PROVIDER || ""),
