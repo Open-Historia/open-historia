@@ -82,7 +82,7 @@ OH_PUBLIC_URL = "https://api.openhistoria.com"
 # Pages that may call the API (CORS): exact origins, or "http://localhost:*".
 OH_APP_ORIGINS = "https://openhistoria.com,https://www.openhistoria.com,http://app.openhistoria,http://localhost:*,http://127.0.0.1:*"
 # Google sign-in (OAuth 2.0 web client id). Empty: the Google button is hidden.
-OH_GOOGLE_CLIENT_ID = ""
+OH_GOOGLE_CLIENT_ID = "307274975258-7mh0hi4jjc7tv0br87ih8qok3f7l410v.apps.googleusercontent.com"
 # Cloudflare Turnstile site key. Empty: Turnstile is not asked for (development).
 OH_TURNSTILE_SITE_KEY = "0x4AAAAAAGm_2enjKEORo74X"
 # Administrators are NOT set here: this file is public, and an email in it

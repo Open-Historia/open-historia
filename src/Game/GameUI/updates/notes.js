@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "people should be able to login with their google accounts" (the owner, 2026-12-12): the cloud's Google
+    // client set (cloud/wrangler.toml OH_GOOGLE_CLIENT_ID, the secret OH_GOOGLE_CLIENT_SECRET), so the Account
+    // screen's Google button shows (config.google).
+    id: "2026-12-google-sign-in",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Sign in with Google",
+        items: [
+          "You can now make an Open Historia account, or sign in to one, with your Google account.",
+          "Your synced games stay encrypted so that only you can read them: the first time, you choose a passphrase that unlocks them on your other devices.",
+        ],
+      },
+    ],
+  },
+  {
     // "The engine could not read this map." (the owner's screenshot, 2026-12-12): the War workspace's worker never
     // loaded the forces engine's core (warPreviewWorker.js), so every overlay, Try it and Test fight failed.
     id: "2026-12-war-workspace-reads-maps",
