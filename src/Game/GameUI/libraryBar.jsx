@@ -3225,7 +3225,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   //
   // Signed in, the account server says which posts the account made (or
   // proved its own): a scenario of this device that is one of them is
-  // recognised here, on any device, with no "Link my post" and no sync
+  // recognised here, on any device, with nothing for the player to do and no sync
   // (account/hubPublish.js). A post this device made on GitHub while signed
   // in is proved the account's once, so its other devices find it too.
   const claimedPostsRef = useRef(new Set());
