@@ -337,6 +337,12 @@ const polityChangeSchema = {
     ),
     note: textSchema("Brief reason."),
     stats: statsUpdateSchema,
+    // Its flag (runtime/aiFlags.js), last, after the fields a change fills: the
+    // name of the flag it now flies, or a flag designed as one SVG. Bare, since
+    // a skip's function has no room for their notes (foldedSkipSent.test.js);
+    // the levers say them (gameplay.js JUMP_LEVERS).
+    flagOf: { type: "string" },
+    flagSvg: { type: "string" },
   },
   required: ["operation", "code"],
   additionalProperties: false,

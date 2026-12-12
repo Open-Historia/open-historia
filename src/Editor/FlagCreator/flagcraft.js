@@ -6,6 +6,7 @@
 // uses a shared flag (flagSvgOfDesign). So neither the script nor the .wasm
 // is fetched until one of those happens.
 import init, { FlagEditor, catalog, sanitizeSvg, templatePreview } from "./wasm/flagcraft.js";
+import { FLAG_SVG_MAX_IMPORT_BYTES, designedFlagSvg, sanitizeFlagSvg, svgFlagDataUrl } from "../../../server/flagSvg.js";
 
 let loading = null;
 
@@ -52,6 +53,34 @@ export const flagSvgOfDesign = async (designSvg) => {
     try {
         await loadMissingFonts(editor, core.catalog, JSON.parse(editor.state()).state?.missingFonts);
         return editor.exportSvg();
+    } finally {
+        editor.free?.();
+    }
+};
+
+/**
+ * An SVG made into a flag the creator can edit: the creator's own "Open an
+ * SVG and edit its shapes" (its import, replacing the design), saved as the
+ * creator saves one (exportSvg, then the game's cleaner). The answer carries
+ * its design in `<metadata id="oh-flag">`, so it opens in the creator again
+ * layer by layer. Throws, saying why, when the SVG cannot be used. The AI's
+ * own flags come this way (runtime/aiFlags.js). `core` and `fonts`: the
+ * loaded core and the font loader, which a test gives its own.
+ */
+export const designOfSvg = async (svgText, { core = null, fonts = loadMissingFonts } = {}) => {
+    const text = String(svgText ?? "");
+    if (!text.trim()) throw new Error("the SVG is empty");
+    if (new TextEncoder().encode(text).length > FLAG_SVG_MAX_IMPORT_BYTES) throw new Error(`the SVG is larger than ${Math.round(FLAG_SVG_MAX_IMPORT_BYTES / 1024)} KB`);
+    const loaded = core || await loadFlagcraft();
+    const editor = new loaded.FlagEditor(2, 3);
+    try {
+        const reply = JSON.parse(editor.apply(JSON.stringify({ cmd: "import", svg: text, replace: true })));
+        if (!reply.ok) throw new Error(reply.error || "the SVG could not be read");
+        await fonts(editor, loaded.catalog, JSON.parse(editor.state()).state?.missingFonts);
+        const clean = sanitizeFlagSvg(editor.exportSvg());
+        if (!clean.ok) throw new Error(clean.error);
+        if (!designedFlagSvg(svgFlagDataUrl(clean.svg))) throw new Error("the flag holds no design the creator can open");
+        return clean.svg;
     } finally {
         editor.free?.();
     }

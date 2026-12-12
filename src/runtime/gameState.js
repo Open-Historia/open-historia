@@ -1425,11 +1425,20 @@ const normalizePolityChange = (entry) => {
   const rawOperation = normalizeOptionalString(entry.operation || entry.op || entry.action).toLowerCase();
   const operation = POLITY_OPERATION_SET.has(rawOperation) ? rawOperation : "update";
 
+  // Its flag (runtime/aiFlags.js): flagOf names the flag it now flies, flagSvg
+  // is a flag the AI designed, which the turn takes out of the event before it
+  // is stored and marks flagDesigned. Each kept only when given.
+  const flagOf = normalizeOptionalString(entry.flagOf);
+  const flagSvg = typeof entry.flagSvg === "string" ? entry.flagSvg.trim() : "";
+
   return {
     aliases: normalizeActionParticipants(entry.aliases || entry.additionalNames),
     code,
     color: normalizeOptionalString(entry.color),
     name: normalizeOptionalString(entry.name || entry.newName),
+    ...(flagOf ? { flagOf } : {}),
+    ...(flagSvg ? { flagSvg } : {}),
+    ...(entry.flagDesigned === true ? { flagDesigned: true } : {}),
     intelligence,
     ...(military ? { military } : {}),
     note: normalizeOptionalString(entry.note || entry.reason),
