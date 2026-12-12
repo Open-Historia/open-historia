@@ -66,6 +66,7 @@ const NEW_UPDATES = [
         items: [
           "Opening a map in the Workshop no longer stops with \"Something went wrong\".",
           "A scenario's starting forces and fronts open with it, ready to edit.",
+          "Basing an air wing aboard a carrier in the war room no longer stops with an error.",
         ],
       },
     ],
