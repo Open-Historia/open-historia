@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "startingForcesForWorkshop is not defined" (the owner's screenshot, 2026-12-12): MapEditor.jsx called it and
+    // normalizeScenarioFronts without importing either, so opening a map in the Workshop stopped with an error.
+    id: "2026-12-workshop-opens-again",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Workshop opens again",
+        items: [
+          "Opening a map in the Workshop no longer stops with \"Something went wrong\".",
+          "A scenario's starting forces and fronts open with it, ready to edit.",
+        ],
+      },
+    ],
+  },
+  {
     // Google Analytics and Umami removed from every build and every page (the owner, 2026-12-10: "remove umami and
     // google analytics from everything"): the consent gate, its setting, the server switch and the policy's section.
     id: "2026-12-no-visit-counters",
