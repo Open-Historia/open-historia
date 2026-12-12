@@ -67,6 +67,7 @@ const NEW_UPDATES = [
           "When a revolution, a new regime or a union changes a country, the story can now change its flag too: to another country's flag, to one of your saved flags, or to a new flag it designs.",
           "The event that changes it says so, and the new flag shows on the map at once.",
           "A newly designed flag opens in the flag creator like any other, so you can edit it shape by shape.",
+          "Before it changes a flag, the story can look through every flag there is (each country's, the built-in ones and your saved flags) by colour or name, to choose one that fits.",
           "It comes in the same answer as the rest of the time skip, so it costs no extra requests.",
         ],
       },

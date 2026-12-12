@@ -28,6 +28,9 @@
 // other players of a shared game (flagPicture.js flagsForPlayers).
 
 import { flagValueForStorage, svgFlagDataUrl } from "../../server/flagSvg.js";
+import COUNTRY_NAMES from "./generated/countryNames.js";
+import { flagImageUrlFromGid } from "./countryFlags.js";
+import { buildPolityIdentityIndex } from "./polityIdentity.js";
 import { canonicalizeFlagMap, resolvePolityFlag, resolveWritablePolityKey } from "./polityFlags.js";
 
 const str = (value) => (typeof value === "string" ? value.trim() : "");
@@ -94,18 +97,65 @@ export const takeFlagWork = async (events, { design = designWithCreator, log = c
   return { events: out, work };
 };
 
+// ---- The flags there are to choose from --------------------------------------
+// One list, by name, read the same way by the list_flags lookup (what the AI
+// sees: Game/AI/flagLookup.js) and by flagOf (what it may name): a name the
+// lookup gives is exactly a name flagOf takes, and no other.
+//
+//   country   a country of this game, with the flag it flies here: each
+//             polity on record, each owner of a region, each country the
+//             game's flags name;
+//   built-in  each of the game's built-in country flags not already listed as
+//             a country of this game, by the country's name;
+//   saved     the player's saved flags ("My flags"), by their names; one
+//             whose name is already listed is "<name> (saved flag)".
+
+export const FLAG_SOURCES = Object.freeze(["country", "built-in", "saved"]);
+const SAVED_SUFFIX = " (saved flag)";
+
 /**
- * The flag a name stands for, or "" when none: a country's (the flag it flies
- * in this game, `flags`, or its built-in one), else a saved flag of exactly
- * that name (`saved`, "My flags": `[{ name, dataUrl }]`).
+ * Every flag there is to choose from: `[{ name, source, value }]`, value the
+ * flag as the game holds it. `world` and `flags` the game's, `saved` the
+ * player's saved flags (`[{ name, dataUrl }]`).
  */
-export const flagNamed = (name, { world, flags = {}, saved = [] } = {}) => {
-  const wanted = str(name);
+export const flagCatalog = ({ world = {}, flags = {}, saved = [] } = {}) => {
+  const out = [];
+  const taken = new Set();
+  const add = (name, source, value) => {
+    const key = fold(name);
+    if (!key || !value || taken.has(key) || name.length > AI_FLAG_NAME_MAX) return false;
+    taken.add(key);
+    out.push({ name, source, value });
+    return true;
+  };
+  const identityIndex = buildPolityIdentityIndex(world);
+  const countryNames = new Set();
+  for (const [key, record] of Object.entries(world?.polityOverrides ?? {})) countryNames.add(str(record?.name) || str(key));
+  for (const owner of [
+    ...Object.values(world?.regionOwnershipOverrides ?? {}),
+    ...Object.values(world?.regionSovereigntyOverrides ?? {}),
+  ]) countryNames.add(str(owner));
+  for (const key of Object.keys(flags && typeof flags === "object" ? flags : {})) countryNames.add(str(key));
+  for (const name of [...countryNames].filter(Boolean).sort((a, b) => a.localeCompare(b))) {
+    add(name, "country", resolvePolityFlag({ polity: name, world, flags, identityIndex }).imageUrl);
+  }
+  for (const [code, name] of Object.entries(COUNTRY_NAMES).sort((a, b) => a[1].localeCompare(b[1]))) {
+    add(str(name), "built-in", flagImageUrlFromGid(code));
+  }
+  for (const flag of Array.isArray(saved) ? saved : []) {
+    const name = str(flag?.name);
+    const value = str(flag?.dataUrl);
+    if (!name || !value) continue;
+    if (!add(name, "saved", value)) add(`${name}${SAVED_SUFFIX}`, "saved", value);
+  }
+  return out;
+};
+
+/** The flag a name stands for in `catalog` (flagCatalog), or "" when it names none. */
+export const flagNamed = (name, catalog) => {
+  const wanted = fold(name);
   if (!wanted) return "";
-  const country = resolvePolityFlag({ polity: wanted, world, flags }).imageUrl;
-  if (country) return country;
-  const mine = (Array.isArray(saved) ? saved : []).find((flag) => fold(flag?.name) === fold(wanted) && str(flag?.dataUrl));
-  return mine ? str(mine.dataUrl) : "";
+  return (Array.isArray(catalog) ? catalog : []).find((entry) => fold(entry.name) === wanted)?.value ?? "";
 };
 
 /**
@@ -113,10 +163,15 @@ export const flagNamed = (name, { world, flags = {}, saved = [] } = {}) => {
  * to the same country wins). Returns `{ flags, applied, dropped }`; `applied`
  * is `[{ polity, flagOf, designed }]`, `dropped` `[{ polity, why }]`, each
  * dropped one said to `log`. `world`: the world the turn leaves, whose names
- * the countries are found by.
+ * the countries are found by. `seen`: `{ world, flags }` as the answer saw
+ * them (before the turn), which a flagOf name is read against, as list_flags
+ * listed it; the flags given and `world` when there is none.
  */
-export const withAiFlags = ({ flags, work, world, saved = [], log = console.warn } = {}) => {
+export const withAiFlags = ({ flags, work, world, saved = [], seen = null, log = console.warn } = {}) => {
   const next = canonicalizeFlagMap(flags, world);
+  // Built once, from what the answer saw: a name means the flag the lookup showed.
+  const before = { ...next };
+  let catalog = null;
   const applied = [];
   const dropped = [];
   const drop = (polity, why) => {
@@ -130,7 +185,8 @@ export const withAiFlags = ({ flags, work, world, saved = [], log = console.warn
       drop(polity, "no such country");
       continue;
     }
-    const value = str(item?.design) || flagNamed(item?.flagOf, { world, flags: next, saved });
+    if (!str(item?.design)) catalog ??= flagCatalog({ world: seen?.world ?? world, flags: seen?.flags ?? before, saved });
+    const value = str(item?.design) || flagNamed(item?.flagOf, catalog);
     if (!value) {
       drop(polity, `no flag is called ${str(item?.flagOf) || "that"}`);
       continue;
@@ -152,8 +208,8 @@ export const withAiFlags = ({ flags, work, world, saved = [], log = console.warn
   return { flags: next, applied, dropped };
 };
 
-/** The names of the player's saved flags the AI may name in flagOf (for its prompt), at most `max`. */
-export const savedFlagNames = (saved, max = 40) => [...new Set((Array.isArray(saved) ? saved : [])
-  .map((flag) => str(flag?.name))
-  .filter((name) => name && name.length <= AI_FLAG_NAME_MAX))]
+/** The names of the player's saved flags as flagOf takes them (flagCatalog), at most `max`: for a prompt that has no lookup. */
+export const savedFlagNames = (catalog, max = 40) => (Array.isArray(catalog) ? catalog : [])
+  .filter((entry) => entry.source === "saved")
+  .map((entry) => entry.name)
   .slice(0, max);

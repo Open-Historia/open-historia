@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { initSync, FlagEditor, catalog } from "../Editor/FlagCreator/wasm/flagcraft.js";
 import { designOfSvg } from "../Editor/FlagCreator/flagcraft.js";
 import { designedFlagSvg, isSvgFlagValue, sanitizeFlagSvg, svgFlagDataUrl, svgFromFlagValue } from "../../server/flagSvg.js";
-import { flagNamed, savedFlagNames, takeFlagWork, withAiFlags } from "./aiFlags.js";
+import { flagCatalog, flagNamed, savedFlagNames, takeFlagWork, withAiFlags } from "./aiFlags.js";
 import { normalizeEvents } from "./gameState.js";
 import { GAME_MASTER_SCHEMA, GAMEPLAY_TOOLS } from "../Game/AI/gameplaySchemas.js";
 
@@ -126,12 +126,15 @@ const WORLD = {
 const RURITANIAN = "data:image/png;base64,UlVSSVRBTklB";
 
 test("a flag switched by name: a country's as it flies here, a built-in one, or a saved one", () => {
-  const saved = [{ name: "Old Banner", dataUrl: "data:image/png;base64,QkFOTkVS" }];
+  const saved = [{ name: "Old Banner", dataUrl: "data:image/png;base64,QkFOTkVS" }, { name: "France", dataUrl: "data:image/png;base64,RlI=" }];
   const flags = { Ruritania: RURITANIAN };
-  assert.equal(flagNamed("Ruritania", { world: WORLD, flags, saved }), RURITANIAN);
-  assert.equal(flagNamed("France", { world: WORLD, flags, saved }), "https://flagcdn.com/fr.svg");
-  assert.equal(flagNamed("old banner", { world: WORLD, flags, saved }), "data:image/png;base64,QkFOTkVS");
-  assert.equal(flagNamed("Nowhere At All", { world: WORLD, flags, saved }), "");
+  const catalog = flagCatalog({ world: WORLD, flags, saved });
+  assert.equal(flagNamed("Ruritania", catalog), RURITANIAN);
+  assert.equal(flagNamed("France", catalog), "https://flagcdn.com/fr.svg");
+  assert.equal(flagNamed("old banner", catalog), "data:image/png;base64,QkFOTkVS");
+  assert.equal(flagNamed("France (saved flag)", catalog), "data:image/png;base64,RlI=", "a saved flag named like a country is told apart");
+  assert.equal(flagNamed("Nowhere At All", catalog), "");
+  assert.equal(flagNamed("Freedonia", catalog), "", "a country with no flag is no flag to name");
 
   const logged = [];
   const out = withAiFlags({
@@ -153,6 +156,18 @@ test("a flag switched by name: a country's as it flies here, a built-in one, or 
   assert.deepEqual(flags, { Ruritania: RURITANIAN }, "the flags given are not changed in place");
 });
 
+test("a name is read as the answer saw it: a country renamed in the same turn still names its old flag", () => {
+  const renamed = { polityOverrides: { "Italian Republic": { name: "Italian Republic", aliases: ["Kingdom of Italy"] }, Freedonia: { name: "Freedonia" } } };
+  const out = withAiFlags({
+    flags: { "Italian Republic": RURITANIAN },
+    world: renamed,
+    seen: { world: { polityOverrides: { "Kingdom of Italy": { name: "Kingdom of Italy" }, Freedonia: { name: "Freedonia" } } }, flags: { "Kingdom of Italy": RURITANIAN } },
+    work: [{ polity: "Freedonia", flagOf: "Kingdom of Italy", design: "" }],
+    log: () => {},
+  });
+  assert.equal(out.flags.Freedonia, RURITANIAN);
+});
+
 test("a designed flag is set as the country's, cleaned and editable", async () => {
   const { work } = await takeFlagWork([event("e1", [{ operation: "update", code: "Freedonia", flagSvg: TRICOLOUR }])], { design });
   const out = withAiFlags({ flags: {}, world: WORLD, work, log: () => {} });
@@ -162,9 +177,11 @@ test("a designed flag is set as the country's, cleaned and editable", async () =
   assert.ok(layersOf(svgFromFlagValue(out.flags.Freedonia)).length >= 4);
 });
 
-test("the saved flags the prompt names: names only, once each, capped", () => {
-  assert.deepEqual(savedFlagNames([{ name: "A" }, { name: "A" }, { name: " " }, { name: "B", dataUrl: "x" }]), ["A", "B"]);
-  assert.equal(savedFlagNames(Array.from({ length: 90 }, (_, i) => ({ name: `F${i}` }))).length, 40);
+test("the saved flags a prompt without the lookup names: as flagOf takes them, capped", () => {
+  const catalog = flagCatalog({ world: WORLD, saved: [{ name: "A", dataUrl: "data:image/png;base64,QQ==" }, { name: "Ruritania", dataUrl: "data:image/png;base64,Ug==" }, { name: " ", dataUrl: "x" }], flags: { Ruritania: RURITANIAN } });
+  assert.deepEqual(savedFlagNames(catalog), ["A", "Ruritania (saved flag)"]);
+  const many = flagCatalog({ world: {}, saved: Array.from({ length: 90 }, (_, i) => ({ name: `F${i}`, dataUrl: "data:image/png;base64,QQ==" })) });
+  assert.equal(savedFlagNames(many).length, 40);
 });
 
 test("the polity change offers its flag last, in the skip and the Game Master's command", () => {

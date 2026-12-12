@@ -468,8 +468,9 @@ import {
   renamePolityInGame,
 } from "../../../server/polityRename.js";
 import { nameId } from "../../../server/nameId.js";
-import { savedFlagNames, takeFlagWork, withAiFlags } from "../../runtime/aiFlags.js";
+import { flagCatalog, savedFlagNames, takeFlagWork, withAiFlags } from "../../runtime/aiFlags.js";
 import { listFlags } from "../../runtime/flagLibrary.js";
+import { offersFlagLookup, withFlagLookup } from "./flagLookup.js";
 import { renderTemplateCached, staticPrefixEndOf } from "./promptLayout.js";
 import { attachAttemptOutcome, attachSkipTiming, finishAiRecord, normalizeParsedSummary } from "./telemetry.js";
 import {
@@ -1848,7 +1849,7 @@ const JUMP_LEVERS = [
   "Every change to the map, the units, the structures, a country or its politics rides in an event's impacts object, and no event's text may claim a change its impacts do not make. Wars, relations and agreements use the answer's own lines by event number. Client-state and storyline records belong directly on their causal event (puppetUpdates, storylineUpdates), outside impacts, with the event-number slot empty. Name the affected polities in concerns. Quiet storyline updates may be written at answer level with no event numbers. The output function describes each field; these need a word more, and every one of them is a list in an event's impacts:",
   "• polityChanges: after a rename the country IS the new name everywhere, so address the change to its current name, never the new one; stats carry only the fields that changed, tags the complete new list. A government overthrown across the whole country (a coup, a revolution or a movement that takes power, a new republic or regime proclaimed in its place) leaves the same country under a new regime: rename it to the name the event gives and replace its government, never create a second country beside it that holds no land. A country founded with land gets that land in the same event, as transfer or control entries to it; one that replaces another country outright takes all of it, with dissolve for the old one. A better intelligence service is built over time: open it as a project, never as an instant rating.",
   // A country's flag (runtime/aiFlags.js): on the entry of the event that changes it, in the same answer.
-  "• A country's flag changes only when the story changes it (a revolution, a new regime, a union, a flag adopted by law), never for decoration, on that event's polityChanges entry for the country (operation update, or the rename or create itself): flagOf names the flag it now flies, another country's (exactly as named) or one of the player's saved flags (listed under [Saved Flags] when there are any); or flagSvg designs a new one: one complete SVG under 4 KB, its viewBox the flag's proportions (\"0 0 900 600\"), plain filled shapes (rect, circle, ellipse, polygon, path), no text, pictures, links or scripts. The event's text says what the new flag is.",
+  "• A country's flag changes only when the story changes it (a revolution, a new regime, a union, a flag adopted by law), never for decoration, on that event's polityChanges entry for the country (operation update, or the rename or create itself): flagOf names the flag it now flies, exactly as list_flags gives it: look flags up first, by colour or name, to pick one that fits (without list_flags, another country's exact name or a saved flag listed under [Saved Flags]); or flagSvg designs a new one: one complete SVG under 4 KB, its viewBox the flag's proportions (\"0 0 900 600\"), plain filled shapes (rect, circle, ellipse, polygon, path), no text, pictures, links or scripts. The event's text says what the new flag is.",
   "• politicalActorOps {\"op\":\"<operation>\",\"polityKey\":\"<current full name; the new one if this event also renames it>\",\"argsJson\":\"<one JSON object, as a string>\"}: set-government, replace-leader, form-coalition / leave-coalition, create / update / set-party-*, create / update / set-power-bloc-*, set-political-system, set-strategy, set-traits, set-perceptions / remove-perception. Never guess the decoded argsJson shape: use the one given for the op below. Every change of government, leader or party carries these ops, or it changes only the story; stats.leader and stats.government never carry it.",
   "• On an event completing a national Political World change, write politicalClaims on the event itself: polity~effectsCSV, one line per polity. Use ONLY these effect names, comma-separated: " + POLITICAL_CLAIM_WIRE_EFFECTS.join(", ") + ". No arguments or descriptions in claims; empty if none. legislative-election-result means final legislative results; executive results use the office effect. government-formation means formation, replacement or a structural government change, not administrative activity. For an announced or changed vote date, use election-schedule and write nextElection/electionResolution only in politicalActorOps. Explicit party/bloc policy changes use party-policy and their own policy patch. Durable national strategic realignment uses strategy and set-strategy on changed goals, fears or ambitions; faction policy changes only if established separately. Government formation is separate from results; no claim for ordinary campaigning, routine policy, references or later consequences. Use the same polityKey as the causal event's operations. Claims never replace operations.",
   POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE,
@@ -2085,6 +2086,15 @@ const buildTaskLookups = (bundle, { maxRounds, audience = SIMULATION_AUDIENCE, m
   }, mapSource ? null : similarEventsSearch(bundle, { campaignId: activeCampaignId() })),
   mapSource ? null : pastTalksSearch(bundle, { campaignId: activeCampaignId() }));
 };
+
+// list_flags beside a task that may change a country's flag (flagLookup.js): the
+// time skip and the Game Master's command. Read from the bundle's world, the
+// game's flags and the player's saved flags as they stand when it is called.
+const withFlagLookupFor = (lookups, bundle) => withFlagLookup(lookups, async () => ({
+  world: normalizeWorldState(bundle?.world),
+  flags: await readJson(JSON_URLS.flags, { defaultValue: {} }).catch(() => ({})),
+  saved: await listFlags(),
+}));
 
 // The map and the campaign indexed for answering questions (lookupTools.js
 // buildLookupContext), built on first use. The lookup functions answer from it
@@ -3557,11 +3567,15 @@ ${briefs[0]}`);
   if (fronts) blocks.push(fronts);
   // And where the land war is the forces engine's, the period as that engine fought it (forcesApply.js forcesLiveBlock).
   if (variables.forcesForecast?.block) blocks.push(variables.forcesForecast.block);
-  // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
-  // The player's saved flags, by name: what a flagOf may name beside a country (runtime/aiFlags.js).
-  const flagNames = savedFlagNames(await listFlags());
-  if (flagNames.length) blocks.push(`[Saved Flags]
+  // The player's saved flags, by the names a flagOf takes (runtime/aiFlags.js flagCatalog), only where the skip has
+  // no list_flags to look them up with (flagLookup.js): its lookup functions are off, or did not fit beside it.
+  if (!offersFlagLookup(lookups)) {
+    const saved = await listFlags();
+    const flagNames = saved.length ? savedFlagNames(flagCatalog({ world, flags: await readJson(JSON_URLS.flags, { defaultValue: {} }).catch(() => ({})), saved })) : [];
+    if (flagNames.length) blocks.push(`[Saved Flags]
 The player's saved flags, which a country's flagOf may name: ${flagNames.join("; ")}.`);
+  }
+  // What its wars are fought without (the Wars feature): "" when the scenario has air units and navies.
   const warParts = warPartsOffBlock();
   if (warParts) blocks.push(warParts);
   // What the game itself does about alliances, weariness, peace and reparations (peacePrompt.js): "" in a world with none of them.
@@ -10119,7 +10133,7 @@ const applySimulationResult = async ({
     const flagsNow = turnFlags ?? flagsBefore;
     if (flagsNow) {
       const saved = flagTurn.work.some((item) => item.flagOf) ? await listFlags() : [];
-      const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: impactedWorld, saved });
+      const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: impactedWorld, saved, seen: { world: baseWorld, flags: flagsBefore } });
       if (set.applied.length) {
         turnFlags = set.flags;
         logDebugEvent("turn", `Flags: ${set.applied.map(({ polity, flagOf }) => (flagOf ? `${polity} now flies ${flagOf}'s flag` : `${polity} has a new flag`)).join("; ")}.`);
@@ -19317,7 +19331,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
       const skipTaskKey = mode === "auto" ? "autoJumpForward" : "jumpForward";
       const spending = skipRules();
       const baseSegmentLookups = withFrontOrderFunction(buildTaskLookups(segmentBundle, { enabled: spending.lookups }), frontOrderCall(context));
-      const richSegmentLookups = withPoliticalWorldLookups(baseSegmentLookups, {
+      // list_flags (flagLookup.js): optional, like the Political World's, so where the functions are declared beside the
+      // skip's it rides only when it fits under the ceiling with the riders already chosen.
+      const flaggedSegmentLookups = withFlagLookupFor(baseSegmentLookups, segmentBundle);
+      const richSegmentLookups = withPoliticalWorldLookups(flaggedSegmentLookups, {
         world: ledgerWorld, audience: SIMULATION_AUDIENCE, enabled: spending.lookups,
         originDate: state.segmentOrigin, targetDate: segmentTarget,
       });
@@ -19341,10 +19358,10 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           ...fitOptions,
           sizeOf: (carried) => skipDeclaredChars(foldJumpTool(baseTool, carried), baselineBeside),
         });
-        if (declaresLookupsBeside) segmentLookups = selectPoliticalLookupSet(baseSegmentLookups, richSegmentLookups, {
-          ceiling: foldedSkipCeiling,
-          measure: (tools) => skipDeclaredChars(foldJumpTool(baseTool, baselineFit.riders), tools),
-        });
+        if (declaresLookupsBeside) {
+          const optional = { ceiling: foldedSkipCeiling, measure: (tools) => skipDeclaredChars(foldJumpTool(baseTool, baselineFit.riders), tools) };
+          segmentLookups = selectPoliticalLookupSet(selectPoliticalLookupSet(baseSegmentLookups, flaggedSegmentLookups, optional), richSegmentLookups, optional);
+        }
         const declaredBeside = declaresLookupsBeside ? normalizeArray(segmentLookups?.tools) : [];
         const fit = fitSkipRiders({
           ...fitOptions,
@@ -21992,7 +22009,7 @@ export const previewGameMasterCommand = async (requestText, { mode = GM_AUTO_MOD
     };
 
     const { generation, payload, removed } = await runJsonTask("gameMaster", {
-      lookups: buildTaskLookups(bundle),
+      lookups: withFlagLookupFor(buildTaskLookups(bundle), bundle),
       userMessage: `Generate a ${selectedMode} GM transaction preview for the administrator request. Do not apply anything.`,
       // Each answer's notes are its own: the last one checked is the one kept.
       validatePayload: (candidate, { finalAttempt } = {}) => {
@@ -22344,7 +22361,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       const flagsNow = renamedFlags ?? flagsBefore;
       if (flagsNow) {
         const saved = flagTurn.work.some((item) => item.flagOf) ? await listFlags() : [];
-        const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: nextWorld, saved });
+        const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: nextWorld, saved, seen: { world: liveWorld, flags: flagsBefore } });
         if (set.applied.length) renamedFlags = set.flags;
       }
     }

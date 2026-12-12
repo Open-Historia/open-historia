@@ -192,7 +192,9 @@ test("a refused folded skip no longer turns folding off for the session", () => 
   assert.match(body, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\);/);
   assert.match(body, /const declaresLookupsBeside = spending\.declares \?\? geminiDeclaresTaskFunction\(skipTaskKey, \{ watched: Boolean\(showEvents\) \}\);/);
   assert.match(body, /const declaredBeside = declaresLookupsBeside \? normalizeArray\(segmentLookups\?\.tools\) : \[\];/);
-  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(foldJumpTool\(baseTool, baselineFit\.riders\), tools\),/);
+  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(foldJumpTool\(baseTool, baselineFit\.riders\), tools\) \};/);
+  // The optional functions (list_flags, then the Political World's) ride only where they fit beside the chosen riders.
+  assert.match(body, /segmentLookups = selectPoliticalLookupSet\(selectPoliticalLookupSet\(baseSegmentLookups, flaggedSegmentLookups, optional\), richSegmentLookups, optional\);/);
   assert.match(body, /lookups: segmentLookups,/);
   assert.match(gameplaySource, /const skipDeclaredChars = \(tool, beside = \[\]\) => geminiDeclaredChars\(\[tool, \.\.\.beside\]\);/);
   assert.match(functionBody("runJsonTask"), /const ratedTool = taskToolFor\(taskKey, statContract, variables\);/);
