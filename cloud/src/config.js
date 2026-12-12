@@ -40,9 +40,29 @@ export const readConfig = (env = {}) => {
     adminEmails: new Set(list(env.OH_ADMIN_EMAILS).map((email) => email.toLowerCase())),
     // The community hub's posts, moderated through GitHub (hub.js): a
     // fine-grained token with Issues read and write on the hub repository
-    // only (SETUP.md "The hub's token"). Without it the hub tools are off.
+    // only (SETUP.md "The hub's token"). The publisher app's token is used
+    // instead when the App is set up; without either the hub tools are off.
     hubToken: String(env.OH_HUB_TOKEN || ""),
     hubRepo: /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(env.OH_HUB_REPO || "")) ? String(env.OH_HUB_REPO) : "Open-Historia/Open-historia-scenarios",
+    // The "Open Historia Publisher" GitHub App (githubApp.js, SETUP.md "The
+    // publisher app"): its id, its private key (PEM) and its installation on
+    // the hub repository, all three secrets. Without them publishing through
+    // the server is off, and hub moderation uses OH_HUB_TOKEN.
+    ghApp: Object.freeze({
+      id: /^\d{1,12}$/.test(String(env.OH_GH_APP_ID || "").trim()) ? String(env.OH_GH_APP_ID).trim() : "",
+      key: String(env.OH_GH_APP_KEY || ""),
+      installation: /^\d{1,14}$/.test(String(env.OH_GH_APP_INSTALLATION || "").trim()) ? String(env.OH_GH_APP_INSTALLATION).trim() : "",
+    }),
+    // What publishing through the server may store (publish.js): one file at
+    // most OH_HUB_FILE_MB (25, GitHub's own limit for a file dragged into a
+    // post, so a post made either way holds the same), all files together
+    // OH_HUB_FILES_TOTAL_GB (they share R2's free 10 GB with sync), and what one
+    // account may send in a UTC day.
+    hubFileMaxBytes: number(env.OH_HUB_FILE_MB, 25, { min: 1, max: 95 }) * MB,
+    hubFilesTotalBytes: Math.floor(number(env.OH_HUB_FILES_TOTAL_GB, 1, { min: 0.001, max: 1_000_000 }) * 1024 * MB),
+    hubFilesPerDay: number(env.OH_HUB_FILES_PER_DAY, 20, { min: 1 }),
+    hubBytesPerDay: number(env.OH_HUB_MB_PER_DAY, 150, { min: 1 }) * MB,
+    hubPostsPerDay: number(env.OH_HUB_POSTS_PER_DAY, 10, { min: 1 }),
     appealContact: String(env.OH_APPEAL_CONTACT || "").slice(0, 300),
     emailVerification: env.OH_EMAIL_VERIFY === "on" && Boolean(env.OH_MAIL_PROVIDER),
     mailProvider: String(env.OH_MAIL_PROVIDER || ""),

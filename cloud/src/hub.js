@@ -9,80 +9,54 @@
 // starts the hub's workflows exactly as a maintainer's click would (one made
 // with a workflow's GITHUB_TOKEN would not).
 //
-// Who may do what (HUB_RIGHTS): a moderator may put a post under review and
-// take it off review, which is reversible and is what the label exists for;
-// an administrator may do everything else too: pin, any other label of the
-// hub, take a post down (close) and restore it, lock and unlock its comments.
-// The server checks it at every call (the role read again from the database);
-// the pages only hide what the server would refuse. Labels are only the hub's
+// Who may do what is a permission each (permissions.js): hub.review (put a
+// post under review and take it off, which the moderator preset holds),
+// hub.pin, hub.labels (any other label of the hub), hub.takedown (close a
+// post and restore it) and hub.lock (its comments). The server checks it at
+// every call (the account read again from the database); the pages only hide
+// what the server would refuse. Labels are only the hub's
 // existing ones: nothing here makes a new label.
 //
-// Without the token every route but the status says the tools are not set up
+// The token is the publisher app's when it is set up (githubApp.js), else
+// OH_HUB_TOKEN. Without either every route but the status says the tools are not set up
 // (503), and the status says so too, so the pages hide them; nothing else in
 // the Worker depends on it. Every change is a row of mod_actions with its
 // reason, as every other moderator's action is.
 
-import { requireModerator, logAction, needReason } from "./moderation.js";
+import { logAction, needReason } from "./moderation.js";
+import { appReady, githubCall } from "./githubApp.js";
 import { fail, json, readJson } from "./http.js";
+import { requirePermission } from "./permissions.js";
 
-const GITHUB = "https://api.github.com";
 export const HUB_REVIEW_LABEL = "review";
 export const HUB_PINNED_LABEL = "pinned";
 export const HUB_ACTIONS = Object.freeze(["add-label", "remove-label", "close", "reopen", "lock", "unlock"]);
+const HUB_PERMISSIONS = ["hub.review", "hub.pin", "hub.labels", "hub.takedown", "hub.lock"];
 const PAGE_SIZE = 30;
 
-// What a role may do to a post. Everything a moderator may not is an administrator's.
-export const hubRights = (role) => {
-  const admin = role === "admin";
-  return { view: true, review: true, pin: admin, labels: admin, close: admin, lock: admin };
+// What an account's permissions let it do to a post.
+export const hubRights = (permissions = []) => {
+  const has = (name) => permissions.includes(name);
+  const rights = { review: has("hub.review"), pin: has("hub.pin"), labels: has("hub.labels"), close: has("hub.takedown"), lock: has("hub.lock") };
+  return { view: Object.values(rights).some(Boolean), ...rights };
 };
-const allowed = (role, action, label) => {
-  const rights = hubRights(role);
+// The permission an action needs.
+export const hubPermissionFor = (action, label) => {
   if (action === "add-label" || action === "remove-label") {
-    if (label === HUB_REVIEW_LABEL) return rights.review;
-    if (label === HUB_PINNED_LABEL) return rights.pin;
-    return rights.labels;
+    if (label === HUB_REVIEW_LABEL) return "hub.review";
+    if (label === HUB_PINNED_LABEL) return "hub.pin";
+    return "hub.labels";
   }
-  if (action === "close" || action === "reopen") return rights.close;
-  return rights.lock;
+  if (action === "close" || action === "reopen") return "hub.takedown";
+  return "hub.lock";
 };
 
-const hubReady = (config) => Boolean(config.hubToken && config.hubRepo);
+const hubReady = (config) => Boolean((appReady(config) || config.hubToken) && config.hubRepo);
 const requireHub = (config) => {
   if (!hubReady(config)) fail(503, "hub-not-set-up", "The community hub tools are not set up on this server.");
 };
 
-// One GitHub REST call with the hub's token. GitHub's own words never reach
-// a moderator as they are: a refused token is the owner's to fix.
-const github = async (config, path, { method = "GET", body } = {}) => {
-  let response;
-  try {
-    response = await fetch(`${GITHUB}${path}`, {
-      method,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${config.hubToken}`,
-        "User-Agent": "open-historia-cloud",
-        "X-GitHub-Api-Version": "2022-11-28",
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-  } catch {
-    fail(502, "hub-unreachable", "GitHub could not be reached. Try again in a moment.");
-  }
-  if (response.status === 204) return null;
-  const data = await response.json().catch(() => null);
-  if (response.ok) return data;
-  if (response.status === 404) fail(404, "no-post", "That post is not on the hub.");
-  if (response.status === 401) fail(502, "hub-token", "GitHub refused the hub's token. The server's owner should check it.");
-  if (response.status === 403 || response.status === 429) {
-    const limited = response.headers.get("x-ratelimit-remaining") === "0" || response.status === 429;
-    fail(limited ? 429 : 502, limited ? "hub-busy" : "hub-token", limited ? "GitHub asks us to slow down. Try again in a few minutes." : "GitHub refused the hub's token for that. The server's owner should check its permissions.");
-  }
-  if (response.status === 422) fail(400, "hub-refused", "GitHub refused that change.");
-  fail(502, "hub-error", "GitHub answered with an error. Try again in a moment.");
-};
+const github = (config, path, options) => githubCall(config, path, options);
 
 const repoPath = (config) => `/repos/${config.hubRepo}`;
 
@@ -98,10 +72,15 @@ const hubLabels = async (config) => {
   return labels;
 };
 
+// A post the publisher app made names its player in its own lines (publish.js).
+const publisherName = (issue) => (issue.user?.type === "Bot" || /\[bot\]$/i.test(String(issue.user?.login ?? ""))
+  ? /^[ \t]*Open-Historia-Name:[ \t]*(.{1,40}?)[ \t]*$/im.exec(String(issue.body ?? ""))?.[1] ?? ""
+  : "");
+
 export const postOut = (issue) => ({
   number: Number(issue.number),
   title: String(issue.title ?? "").trim() || "A post with no title",
-  author: issue.user?.login || "a deleted GitHub account",
+  author: publisherName(issue) || issue.user?.login || "a deleted GitHub account",
   labels: (issue.labels ?? []).map((label) => String(label?.name ?? label)),
   state: issue.state === "closed" ? "closed" : "open",
   stateReason: issue.state_reason || "",
@@ -125,15 +104,16 @@ const loadIssue = async (config, number) => {
 
 // GET /v1/mod/hub: whether the tools are set up, and what this moderator may do.
 export const hubStatus = async (request, env, config, auth) => {
-  const moderator = await requireModerator(env, config, auth);
-  if (!hubReady(config)) return json({ ready: false, role: moderator.role, rights: hubRights(moderator.role), labels: [] });
+  const moderator = await requirePermission(env, config, auth, HUB_PERMISSIONS, { any: true });
+  const base = { role: moderator.role, permissions: moderator.permissions, rights: hubRights(moderator.permissions) };
+  if (!hubReady(config)) return json({ ready: false, ...base, labels: [] });
   let labels = [];
   try {
     labels = await hubLabels(config);
   } catch (error) {
-    return json({ ready: false, role: moderator.role, rights: hubRights(moderator.role), labels: [], problem: error?.message || "GitHub could not be reached." });
+    return json({ ready: false, ...base, labels: [], problem: error?.message || "GitHub could not be reached." });
   }
-  return json({ ready: true, role: moderator.role, rights: hubRights(moderator.role), labels, url: `https://github.com/${config.hubRepo}` });
+  return json({ ready: true, ...base, labels, url: `https://github.com/${config.hubRepo}` });
 };
 
 // What a search may hold, as GitHub's search reads it: words of the title,
@@ -142,7 +122,7 @@ const searchWords = (value) => String(value ?? "").replace(/["\\:]/g, " ").repla
 
 // GET /v1/mod/hub/posts?q=&label=&author=&state=open|closed|all&page=
 export const listHubPosts = async (request, env, config, auth, url) => {
-  await requireModerator(env, config, auth);
+  await requirePermission(env, config, auth, HUB_PERMISSIONS, { any: true });
   requireHub(config);
   const params = url.searchParams;
   const terms = [`repo:${config.hubRepo}`, "is:issue"];
@@ -170,7 +150,7 @@ export const listHubPosts = async (request, env, config, auth, url) => {
 
 // GET /v1/mod/hub/posts/:number
 export const getHubPost = async (request, env, config, auth, raw) => {
-  await requireModerator(env, config, auth);
+  await requirePermission(env, config, auth, HUB_PERMISSIONS, { any: true });
   requireHub(config);
   return json({ post: postOut(await loadIssue(config, postNumber(raw))) });
 };
@@ -178,13 +158,12 @@ export const getHubPost = async (request, env, config, auth, raw) => {
 // POST /v1/mod/hub/posts/:number { action, label?, reason }
 export const actOnHubPost = async (request, env, config, auth, raw) => {
   const body = await readJson(request, 8 * 1024);
-  const moderator = await requireModerator(env, config, auth);
-  requireHub(config);
-  const number = postNumber(raw);
   const action = String(body.action ?? "");
   if (!HUB_ACTIONS.includes(action)) fail(400, "bad-action", "Unknown action.");
   const label = action.endsWith("-label") ? String(body.label ?? "") : "";
-  if (!allowed(moderator.role, action, label)) fail(403, "not-administrator", "Only an administrator can do that.");
+  const moderator = await requirePermission(env, config, auth, hubPermissionFor(action, label));
+  requireHub(config);
+  const number = postNumber(raw);
   const reason = needReason(body);
   if (label && !(await hubLabels(config)).some((entry) => entry.name === label)) fail(400, "bad-label", "That is not one of the hub's labels.");
   const issue = await loadIssue(config, number);

@@ -15,6 +15,7 @@
 // own from somewhere else. A sign-in that fails says the same thing whether the email
 // exists or not, and prelogin answers a made-up salt for an unknown email.
 
+import { appReady } from "./githubApp.js";
 import {
   accountView,
   cleanEmail,
@@ -346,4 +347,8 @@ export const publicConfig = (config) => ({
   appeal: config.appealContact,
   quotaBytes: config.syncQuotaBytes,
   maxItemBytes: config.syncMaxItemBytes,
+  // Whether a signed-in player may publish to the hub in one click (publish.js):
+  // the publisher app is set up. Without it the game keeps the GitHub route.
+  publishing: accountsEnabled(config) && appReady(config),
+  hubFileMaxBytes: config.hubFileMaxBytes,
 });

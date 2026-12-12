@@ -16,6 +16,7 @@
 
 import { HttpError, fail } from "./http.js";
 import { PERMANENT, inForce, newId, randomToken, sha256Hex, signJwt } from "./tokens.js";
+import { permissionsOf } from "./permissions.js";
 
 export const nowSeconds = () => Math.floor(Date.now() / 1000);
 
@@ -156,12 +157,16 @@ export const accountView = (row, config, extra = {}) => {
     displayName: row.display_name,
     provider: row.verifier ? "password" : "google",
     role: row.role,
+    // What the account may do on the server (permissions.js): the game shows
+    // the moderation controls these allow, and the server checks each again.
+    permissions: permissionsOf(row),
     listed: Boolean(row.listed),
     hidden: Boolean(row.hidden),
     createdAt: row.created_at,
     vault: { exists: Boolean(row.vault_recovery), passphrase: Boolean(row.vault_passphrase) },
     ban: sanctionView(row, "ban", now, { appeal: config.appealContact }),
     mute: sanctionView(row, "mute", now),
+    hubBlock: inForce(row.hub_block_until, now) ? { until: Number(row.hub_block_until), forGood: Number(row.hub_block_until) >= PERMANENT, reason: row.hub_block_reason || "" } : null,
     warning: row.warning ? { text: row.warning, at: row.warning_at } : null,
     ...extra,
   };
@@ -222,6 +227,9 @@ export const accessClaims = (row, config, sessionId) => {
     sub: row.id,
     name: row.display_name,
     role: row.role,
+    // The permissions, as the session had them: what the game shows. Every
+    // route reads them again from the database (permissions.js).
+    ...(permissionsOf(row).length ? { perms: permissionsOf(row) } : {}),
     sid: sessionId,
     // A verified identity: Google's, or an email proved by a sender.
     ...(row.google_sub || row.email_verified ? { vi: 1 } : {}),

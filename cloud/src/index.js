@@ -9,7 +9,9 @@
 //   /v1/sync/*                                     the encrypted sync store (sync.js)
 //   /v1/stats, /v1/profile/achievements, /v1/hub/claim
 //   /v1/leaderboard, /v1/profiles/:id              public, cached at the edge
-//   /v1/reports, /v1/mod/*, /mod                   reports and moderation (the hub's posts: hub.js)
+//   /v1/hub/files, /v1/hub/publish, /v1/hub/mine   publishing to the hub through the account (publish.js)
+//   /v1/reports, /v1/mod/*, /mod                   reports and moderation (the hub's posts: hub.js;
+//                                                  what each moderator may do: permissions.js)
 //   /v1/lobby/*                                    public multiplayer lobbies (the LobbyDO)
 //
 // Authorization is a bearer access token (tokens.js) whose session is read
@@ -17,6 +19,7 @@
 // out, revoking a device, a password change and a deletion count at once.
 // Only the lobby checks its tokens without that read. Moderators' roles are
 // read again from the database, and an administrator's from the settings.
+// Moderators' permissions are read again from the database at every call too.
 //
 // What a signed-in player can make the Worker spend is counted per day
 // (budget.js): the sync store counts its own R2 and D1 operations, and every
@@ -32,7 +35,8 @@ import { corsHeaders, errorResponse, fail, html, json } from "./http.js";
 import { handleLobby } from "./lobbyRoutes.js";
 import { MOD_PAGE } from "./modPage.js";
 import { actOnHubPost, getHubPost, hubStatus, listHubPosts } from "./hub.js";
-import { closeReport, fileReport, getModAccount, listAllAccounts, listReports, moderate, modLog, pruneModeration, searchAccounts } from "./moderation.js";
+import { closeReport, fileReport, getModAccount, listAllAccounts, listReports, moderate, modLog, modMe, pruneModeration, searchAccounts } from "./moderation.js";
+import { claimHubPost, myHubPosts, publishToHub, serveHubFile, uploadHubFile } from "./publish.js";
 import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats, writeStaleProfiles } from "./stats.js";
 import { collectGarbage, commitItems, downloadPacks, pruneTombstones, purgeDeleted, syncIndex, uploadPack } from "./sync.js";
 import { bearerOf, verifyJwt } from "./tokens.js";
@@ -101,7 +105,13 @@ const ROUTES = [
   ["POST", /^\/v1\/stats$/, (r, e, c, x, u, m, a) => reportStats(r, e, c, a), true, "report"],
   ["POST", /^\/v1\/profile\/achievements$/, (r, e, c, x, u, m, a) => reportAchievements(r, e, c, a), true, "report"],
   ["POST", /^\/v1\/hub\/claim$/, (r, e, c, x, u, m, a) => claimScenario(r, e, c, a), true, "change"],
+  // Publishing to the hub through the account (publish.js): a file, then its post.
+  ["POST", /^\/v1\/hub\/files$/, (r, e, c, x, u, m, a) => uploadHubFile(r, e, c, a, u), true, "change"],
+  ["POST", /^\/v1\/hub\/publish$/, (r, e, c, x, u, m, a) => publishToHub(r, e, c, a), true, "change"],
+  ["GET", /^\/v1\/hub\/mine$/, (r, e, c, x, u, m, a) => myHubPosts(r, e, c, a), true],
+  ["POST", /^\/v1\/hub\/posts\/(\d{1,8})\/claim$/, (r, e, c, x, u, m, a) => claimHubPost(r, e, c, a, m[1]), true, "change"],
   ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true, "change"],
+  ["GET", /^\/v1\/mod\/me$/, (r, e, c, x, u, m, a) => modMe(r, e, c, a), true],
   ["GET", /^\/v1\/mod\/reports$/, (r, e, c, x, u, m, a) => listReports(r, e, c, a, u), true],
   ["POST", /^\/v1\/mod\/reports\/([A-Za-z0-9_-]{1,64})$/, (r, e, c, x, u, m, a) => closeReport(r, e, c, a, m[1]), true],
   ["GET", /^\/v1\/mod\/accounts$/, (r, e, c, x, u, m, a) => searchAccounts(r, e, c, a, u), true],
@@ -131,6 +141,9 @@ export const handleRequest = async (request, env, ctx) => {
   try {
     const path = url.pathname;
     if (path === "/v1/config" && request.method === "GET") return withCors(json(publicConfig(config), 200, { "Cache-Control": "public, max-age=300" }), cors);
+    // A published file is public and for good: served whatever else is on.
+    const published = /^\/v1\/hub\/files\/([0-9a-f]{64})\/([^/]{1,90})$/.exec(path);
+    if (published && (request.method === "GET" || request.method === "HEAD")) return await serveHubFile(request, env, published[1], published[2]);
     if (!accountsEnabled(config)) fail(503, "accounts-off", "Accounts are not switched on on this server yet.");
     if (path === "/v1/turnstile") return turnstilePage(url, config);
     if (path === "/v1/auth/google/callback") return googleCallback(url, config);

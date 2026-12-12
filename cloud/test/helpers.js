@@ -76,6 +76,8 @@ export const commitWithPack = (env, token, items, pack, chunks, { size = 10, hea
     body: encodeFrames([{ id: "commit", bytes: new TextEncoder().encode(JSON.stringify({ device, items })) }, { id: packId(pack), bytes: packBytes(chunks, size) }]),
   });
 
+// "mod": the moderator preset (permissions.js), as the migration gave every moderator.
 export const asRole = async (env, id, role) => {
-  await env.DB.prepare("UPDATE accounts SET role = ? WHERE id = ?").bind(role, id).run();
+  const permissions = role === "mod" ? "reports.read,sanctions.warn,sanctions.mute,sanctions.ban,stats.reset,names.rename,profiles.hide,hub.review" : "";
+  await env.DB.prepare("UPDATE accounts SET role = ?, permissions = ? WHERE id = ?").bind(role, permissions, id).run();
 };

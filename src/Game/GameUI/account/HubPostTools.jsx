@@ -70,7 +70,9 @@ const CONTROLS = {
 
 const HubPostTools = ({ post }) => {
   const { signedIn, account } = useAccount();
-  const moderator = signedIn && (account?.role === "mod" || account?.role === "admin");
+  // Shown to an account granted any of the hub's permissions; what each control
+  // needs is the server's answer (status.rights), checked again at every call.
+  const moderator = signedIn && (account?.role === "admin" || (Array.isArray(account?.permissions) && account.permissions.some((name) => String(name).startsWith("hub."))));
   const [status, setStatus] = useState(null);
   const [current, setCurrent] = useState(null);
   const [asking, setAsking] = useState("");
@@ -139,7 +141,7 @@ const HubPostTools = ({ post }) => {
   return (
     <section aria-label="Moderation" style={box}>
       <h4 style={heading}>Moderation</h4>
-      <p style={soft}>Only moderators see this. Every change is recorded with its reason.</p>
+      <p style={soft}>Only accounts with moderation permissions see this. Every change is recorded with its reason.</p>
       {current && (has("review") || has("pinned") || current.state === "closed") ? (
         <div style={row}>
           {has("pinned") && <span style={pill(false)}>Pinned</span>}

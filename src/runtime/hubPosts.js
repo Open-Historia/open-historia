@@ -44,8 +44,11 @@ export const hubPostUrl = (postId) => `${HUB_URL}/issues/${Number(postId)}`;
 // through the download-counted URL; the raw mirror below it serves old clients.
 // It is the post's file as the post names it, which is what the file's checked
 // copy is looked up by; the file itself is only ever downloaded from that copy.
+// A post the game's publisher app made for a signed-in player names its file at
+// the account server (cloud/src/publish.js); the hub takes such an address
+// only from the App's own posts, and the index holds a checked copy of no other.
 export const BUNDLE_LINK_PATTERN =
-  /https:\/\/(?:github\.com\/[^\s)<>"']+\/releases\/download\/[^\s)<>"']+\.(?:json|zip)|github\.com\/[^\s)<>"']+\/files\/[^\s)<>"']+|github\.com\/user-attachments\/files\/[^\s)<>"']+|raw\.githubusercontent\.com\/[^\s)<>"']+\.json)/i;
+  /https:\/\/(?:api\.openhistoria\.com\/v1\/hub\/files\/[0-9a-f]{64}\/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.zip|github\.com\/[^\s)<>"']+\/releases\/download\/[^\s)<>"']+\.(?:json|zip)|github\.com\/[^\s)<>"']+\/files\/[^\s)<>"']+|github\.com\/user-attachments\/files\/[^\s)<>"']+|raw\.githubusercontent\.com\/[^\s)<>"']+\.json)/i;
 
 // The cover is the body's first image hosted by GitHub (hubIssues.js
 // firstHubImage), shown from its checked copy in the hub's releases as the
@@ -57,6 +60,15 @@ export const BUNDLE_LINK_PATTERN =
 // i18n-ignore: a marker the hub's posts carry, never translated.
 export const SCENARIO_KEY_LINE = "Scenario-Key";
 const SCENARIO_KEY_PATTERN = /^\s*Scenario-Key:\s*([A-Za-z0-9-]{8,64})\s*$/im;
+
+// The player a post made through the account names, as the hub's index gives
+// it (open_historia, written only for the publisher app's posts): { account,
+// name }, or null.
+export const publisherOfIssue = (issue) => {
+  const account = String(issue?.open_historia?.account ?? "");
+  const name = String(issue?.open_historia?.name ?? "").trim().slice(0, 40);
+  return /^a[0-9a-f]{24}$/.test(account) && name ? { account, name } : null;
+};
 
 // Official = posted by someone with real access to the hub repo, as reported
 // by GitHub itself (author_association). Titles and body text can't fake this.
@@ -80,6 +92,9 @@ export const parsePost = (issue, hubIndex, importCounts = null) => {
     .replace(/^Basemap-(?:Hash|Kind):.*$/gim, "")   // stray hash/kind lines
     .replace(/^Flags-Count:.*$/gim, "")             // flag-pack tag (see communityFlags.js)
     .replace(/^Scenario-Key:.*$/gim, "")            // the publisher's key (below)
+    .replace(/^Open-Historia-(?:Account|Name):.*$/gim, "") // the player a post made through the account names
+    .replace(/^- \[[xX ]\] I release this scenario.*$/gim, "") // the licence box a post made through the account ticks
+    .replace(/^([ \t]*[A-Za-z-]+)\\:/gm, "$1:")     // a colon the account server escaped (a player's line that looked technical)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")            // images
     .replace(/<img[^>]*>/gi, "")
     .replace(/\[[^\]]*\]\([^)]*\)/g, "")             // markdown links (the dragged-in scenario file)
@@ -106,8 +121,12 @@ export const parsePost = (issue, hubIndex, importCounts = null) => {
   return {
     id: issue.number,
     title: String(issue.title ?? "").replace(/^\[Scenario\]\s*/i, "").trim() || `Scenario #${issue.number}`,
+    // For a post the publisher app made, the hub's index names the player by
+    // their Open Historia name, and `publisher` carries their account, which
+    // "Made by" links to their profile.
     author: issue.user?.login ?? "unknown",
     avatarUrl: issue.user?.avatar_url ?? null,
+    publisher: publisherOfIssue(issue),
     url: issue.html_url,
     createdAt: issue.created_at,
     // The "pinned" label can only be applied by hub collaborators: GitHub

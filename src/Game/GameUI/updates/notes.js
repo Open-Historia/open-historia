@@ -54,6 +54,27 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The owner, 2026-12-12: "can you use that so people can publish scenarios in one click by having cloudflare do
+    // it for them?", "if someone published a scenario, thats linked to their account so they can see suggestions to
+    // their scenario from any device on the account", "make specific perms be grantable to people"
+    // (cloud/src/publish.js, cloud/src/permissions.js, account/hubPublish.js).
+    id: "2026-12-one-click-publishing",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Publish to the Hub in one click",
+        items: [
+          "Signed in to your Open Historia account, Publish to Hub now posts your scenario for you: check its title and description, press Publish, and you are done. No GitHub account needed.",
+          "The post shows your Open Historia name, and pressing it opens your profile. Publishing the scenario again updates your post.",
+          "Your posts are linked to your account, so suggested changes to them reach every device you sign in on.",
+          "Moderation tools now go by permissions an administrator gives each moderator, one tool at a time.",
+        ],
+      },
+    ],
+  },
+  {
     // The owner, 2026-12-12: "can you make it so cloudflare can add and remove tags like pinned and review from the gh
     // and manage scenarios?", and fuller account management for administrators (cloud/src/hub.js, HubPostTools.jsx).
     id: "2026-12-moderators-manage-community-posts",

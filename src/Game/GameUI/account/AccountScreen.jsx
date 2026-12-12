@@ -1094,7 +1094,8 @@ export const AccountScreen = () => {
     );
   }
   const ban = activeBan(account.ban);
-  const moderator = account.role === "mod" || account.role === "admin";
+  // Any moderation permission at all (granted per account: cloud/src/permissions.js).
+  const moderator = account.role === "admin" || (Array.isArray(account.permissions) && account.permissions.length > 0);
   return (
     <div style={wrap}>
       {account.warning?.text ? <WarningCard warning={account.warning} /> : null}
