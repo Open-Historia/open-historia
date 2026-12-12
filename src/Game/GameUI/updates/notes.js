@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // "The engine could not read this map." (the owner's screenshot, 2026-12-12): the War workspace's worker never
+    // loaded the forces engine's core (warPreviewWorker.js), so every overlay, Try it and Test fight failed.
+    id: "2026-12-war-workspace-reads-maps",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Workshop's war tools work again",
+        items: [
+          "The War workspace no longer says the engine could not read the map.",
+          "Starting forces, fronts, ground, climate, sea and air, Try it and Test fight all show what the war engine makes of your map again.",
+        ],
+      },
+    ],
+  },
+  {
     // The owner, 2026-12-12: "make it so the ai is able to change the flags for countries to other flags and is able to
     // make its own flags by making svgs and having it convert to the OH editable flag format" (runtime/aiFlags.js).
     id: "2026-12-ai-flags",
