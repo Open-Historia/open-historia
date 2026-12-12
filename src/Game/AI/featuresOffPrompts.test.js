@@ -106,7 +106,7 @@ test("air units off: a strike's weapons are missiles only", () => {
     .replace(" | bombing run | orbital beam", " | orbital beam")
     .replace("how many missiles, aircraft or beams", "how many missiles or beams");
   assert.notEqual(replaced, levers);
-  assert.match(replaced, /weapon: silo missile \| submarine missile \(these two are nuclear\) \| missile strike \| orbital beam \(an ion cannon, a laser or any other beam from orbit\)\. from:/);
+  assert.match(replaced, /weapon: silo missile \| submarine missile \(these two are nuclear\) \| missile strike \(cruise missiles, rockets and drones\) \| orbital beam \(an ion cannon, a laser or any other beam from orbit\)\. from:/);
   assert.doesNotMatch(replaced, /bomber|bombing run|aircraft/);
   for (const piece of ["a missile launch or a bombing run the event tells of", " | nuclear bomber (these three are nuclear)", " | bombing run | orbital beam", "how many missiles, aircraft or beams"]) {
     assert.ok(gameplay.includes(`.replace("${piece}"`), `jumpLevers replaces ${piece}`);

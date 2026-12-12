@@ -322,6 +322,8 @@ import { applyTurnForces, berthedWorldForces, forcesAllowed, forcesForecastBetwe
 import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { applyTurnFronts, citiesFollowCountries, withFrontManpower, withBlockadeEconomy, turnBlockades, regionHoldingsOf, forecastTurnFronts, frontsListBlock, frontPlansBlock, frontPowers, frontRegionTest, frontWarJoins, frontWarStarts, frontsLiveBlock, openScenarioFronts, routesIntoOthers, transportWaysFor, readFrontCities, scenarioFrontsPending, warRoomChartFor, warRoomIntelText, withFrontUnits } from "./frontApply.js";
 import { STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes } from "../../runtime/strikes.js";
+import { withTurnRuins } from "../../runtime/ruins.js";
+import { fightingDamage } from "../../runtime/fronts/fightingRuins.js";
 import { answerPeaceProposal, offerPeace, playerDiplomacy, turnDays, turnWarAndPeace } from "./warAndPeace.js";
 import { breakAgreement, settleAgreementEnds, settleAgreementStarts, turnAgreements } from "./agreementEngine.js";
 import { GROUP_DIPLOMACY_RULE, describeGroupLeaderBrief, describeGroupStanding } from "./groupDealTalk.js";
@@ -1852,7 +1854,7 @@ const JUMP_LEVERS = [
   `When an election or a new government is the first settled politics of a young polity, set up its parties, governing force, system, goals and traits in the same event; while results are still being counted, narrate the count, not a result. Traits use only these keys: ${POLITICAL_TRAIT_KEYS.join(", ")}. Never use set-political-pressures or set-behavioral-disposition.`,
   "• institutionLifecycleOps: found, invite, apply, respond, withdraw, expel, suspend, reinstate or dissolve, each naming its actorPolity by exact current name; an existing institution by its exact institutionId, and respond with the pending caseId. Governments join, refuse or leave by their own interests and politics, never because relations are friendly, and never for the human player's own membership. An invitation or application is not membership: the institution's own rules decide it. A government that is already an observer, candidate, participant or associate may be invited to, or apply for, a higher status in the same institution; one that holds that status already, a full member and a suspended member may not.",
   "• markerOps: build (a specific name, a short kind such as city, military base, port, embassy or airfield, the owner's full name, `at`, a note), remove, rename (to newName) and population (the new total), each naming its place exactly. rename and population work on every city on the map.",
-  "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike | bombing run | orbital beam (an ion cannon, a laser or any other beam from orbit). from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles, aircraft or beams; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
+  "• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down. weapon: silo missile | submarine missile | nuclear bomber (these three are nuclear) | missile strike (cruise missiles, rockets and drones) | bombing run | orbital beam (an ion cannon, a laser or any other beam from orbit). from: where it is launched (city: X, structure: X, unit: X) or blank for the game to pick; target: the place hit; count: how many missiles, aircraft or beams; shot down: how many were intercepted on the way, a number or all | most | half | some | none, which an event telling of interceptions owes. It is drawn on the map and changes nothing itself: what it destroyed or took is the event's other operations. Example: A~missile strike~~city: X~12~some",
   "• groupOps: create founds a group (with its first regions if it holds any), update changes its name, description or colour, take adds regions to its area, release gives them back (all of them when regionIds is empty), dissolve erases it; regions as \"region: <name>\".",
   "• A civil war splits a country in ONE entry, never region by region: a regionControlOps control with regionId \"country: <the country>\", fromCode that country, toCode the breakaway state (a new name founds it), and part: the side it holds as one compass word (north, southeast) or the place its half centres on (\"city: Aleppo\"), with a share when it is not half (\"east 30%\"). The game picks the regions, leaves the government its capital, and starts the civil war; the government still claims what the breakaway holds.",
   "• regionClaims: the claimant by full name, and drop true when a claim is given up; the region stays striped until a transfer or a drop settles it.",
@@ -9871,6 +9873,8 @@ const applySimulationResult = async ({
       return [];
     })
     : [];
+  // Every strike of the turn: the fronts', the events' and the war room's air strikes.
+  const turnStrikes = [...(turnFronts?.strikes ?? []), ...eventStrikes];
 
   // The World stores sparse region overrides; a first legal cession can leave
   // its donor entirely in the rendered map's baked political ownership. The
@@ -9978,8 +9982,10 @@ const applySimulationResult = async ({
       // The missiles and bombing runs this answer told of, for the map to play; those of older turns are let go.
       // (And the ones the events tell of, above.)
       ...(turnFronts || eventStrikes.length
-        ? { strikes: withTurnStrikes(baseWorld?.strikes, [...(turnFronts?.strikes ?? []), ...eventStrikes], nextGame.round) }
+        ? { strikes: withTurnStrikes(baseWorld?.strikes, turnStrikes, nextGame.round) }
         : null),
+      // And where they and the ground fighting brought buildings down, kept until rebuilt (runtime/ruins.js).
+      ruins: withTurnRuins(baseWorld?.ruins, turnStrikes, { round: nextGame.round, gameDate: nextGame.gameDate, fighting: fightingDamage(turnFronts?.battlefields) }),
       // And the battles its fleets fought, for the map to mark (runtime/naval/record.js); those of older turns are let go.
       ...(turnSea || turnFronts ? { seaBattles: withTurnSeaBattles(baseWorld?.seaBattles, turnSea?.battles, nextGame.round) } : null),
       // And the walls as the fighting left them: their breaches and wear (runtime/fronts/walls.js).

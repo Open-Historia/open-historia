@@ -99,9 +99,9 @@ test("layer-order enforcement physically promotes tagged NatGeo references out f
   ];
   const layers = new Set(order);
   const map = {
-    getLayer: (id) => layers.has(id) ? { id } : undefined,
+    getLayer: (id) => layers.has(id) ? styleLayers.find((layer) => layer.id === id) ?? { id } : undefined,
     getLayersOrder: () => [...order],
-    getStyle: () => ({ layers: styleLayers }),
+    getStyle: () => { throw new Error("the style is not copied to find the order"); },
     moveLayer: (id) => {
       order = order.filter((item) => item !== id);
       order.push(id);

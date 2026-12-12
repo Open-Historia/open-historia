@@ -8,6 +8,8 @@
 .oh-presentation-asset .oh-ad-action-row{flex-shrink:0;margin:0}
 .oh-presentation-map-preview{display:grid;place-items:center;min-height:12rem;border-radius:8px;background:var(--oh-grey-bg);padding:1rem;text-align:center;overflow-wrap:anywhere}
 .oh-presentation-map-preview strong{font-size:1.4rem}
+.oh-presentation-buildings{margin-top:1rem}
+.oh-presentation .oh-ad-field select{width:100%;min-width:0;border:1px solid var(--oh-grey-border);border-radius:8px;padding:.7rem .8rem;font:inherit;color:var(--oh-grey-text);background:var(--oh-grey-bg);color-scheme:dark}
 .oh-designer-community{min-width:0;overflow-wrap:anywhere;border:0;padding:0;margin:0}
 .oh-designer-community .oh-tap-row{max-width:100%;white-space:normal}
 .oh-designer-community-card{--oh-community-button-bg:var(--oh-grey-raised);--oh-community-button-border:var(--oh-grey-border-strong);--oh-community-button-text:var(--oh-grey-text);--oh-community-primary-bg:var(--oh-ui-active);--oh-community-primary-border:var(--oh-ui-accent);--oh-community-muted:var(--oh-grey-muted);--oh-community-link:var(--oh-ui-accent)}

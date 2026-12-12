@@ -271,18 +271,21 @@ export const buildPoliticalBoundaryTopology = (
   }
 
   const regionIndexById = new Map(regionIds.map((id, index) => [String(id), index]));
+  // Read only from here on: typed arrays hold them without a grown list's spare room.
+  const fits = X_OFFSET <= 2 ** 31 - 1;
+  const packed = (list) => (fits ? Int32Array.from(list) : list);
 
   return {
     precision,
     regionIds,
     regionIndexById,
     baseOwners,
-    pointX,
-    pointY,
-    a,
-    b,
-    region1,
-    region2,
+    pointX: packed(pointX),
+    pointY: packed(pointY),
+    a: Int32Array.from(a),
+    b: Int32Array.from(b),
+    region1: Int32Array.from(region1),
+    region2: Int32Array.from(region2),
     extra,
     recoveredA,
     recoveredB,

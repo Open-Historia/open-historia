@@ -155,6 +155,7 @@ import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
 import { sharesHeld } from "./dividedRegions.js";
 import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
+import { normalizeRuins } from "./ruins.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
 import { sharedGameHostCountry } from "./humanPolities.js";
 import { foldPoliticsIntoActors } from "./politicalLandscapeFold.js";
@@ -256,6 +257,10 @@ export const WORLD_DEFAULTS = {
   labelFont: "",
   labelHaloColor: "",
   labelTextColor: "",
+  // The buildings drawn in 3D, set in the scenario settings (Map/BuildingLayers.jsx):
+  // "" or "off" none; "modern" today's; "urban-extents" or "gisa" today's but those on ground not yet built up by buildingsDate (empty: the game's date); "openhistoricalmap" those its mappers date as standing then; "auto" the finest of these for the date; "off" none.
+  buildingsSource: "",
+  buildingsDate: "",
   language: "English",
   lastJumpMode: "",
   lastJumpSummary: "",
@@ -369,6 +374,8 @@ export const WORLD_DEFAULTS = {
   // The missiles and bombing runs the last turns' events told of, for the map
   // to play (strikes.js). They change nothing by themselves.
   strikes: [],
+  // Where strikes brought buildings down, until rebuilt (runtime/ruins.js).
+  ruins: [],
   // The battles the last turns' fleets fought (naval/record.js), for the map to
   // mark. What a battle did to the fleets is on the fleets.
   seaBattles: [],
@@ -4653,6 +4660,8 @@ export const normalizeWorldState = (world) => {
     labelFont: normalizeOptionalString(nextWorld.labelFont),
     labelHaloColor: normalizeOptionalString(nextWorld.labelHaloColor),
     labelTextColor: normalizeOptionalString(nextWorld.labelTextColor),
+    buildingsSource: normalizeOptionalString(nextWorld.buildingsSource),
+    buildingsDate: normalizeOptionalString(nextWorld.buildingsDate),
     language: normalizeOptionalString(nextWorld.language) || WORLD_DEFAULTS.language,
     ...(Object.hasOwn(nextWorld,"cancelledPublicDrafts")?{cancelledPublicDrafts:normalizeCancelledPublicDrafts(nextWorld.cancelledPublicDrafts)}:{}),
     ...(Object.hasOwn(nextWorld,"publicStatementCursor")?{publicStatementCursor:Number.isSafeInteger(nextWorld.publicStatementCursor)&&nextWorld.publicStatementCursor>=0?nextWorld.publicStatementCursor:0}:{}),
@@ -4828,6 +4837,7 @@ export const normalizeWorldState = (world) => {
     forces: normalizeForces(nextWorld.forces),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
+    ruins: normalizeRuins(nextWorld.ruins),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),

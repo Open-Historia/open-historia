@@ -38,6 +38,8 @@ export const buildGroupAreaIndex = (topology) => {
     if (second >= 0) edgesByRegion[second]?.push(edge);
     for (const more of topology.extra?.get(edge) ?? []) edgesByRegion[more]?.push(edge);
   }
+  // Kept as typed arrays: a grown list holds spare room, and it is never added to again.
+  for (let region = 0; region < count; region += 1) edgesByRegion[region] = Int32Array.from(edgesByRegion[region]);
   const runsByRegion = Array.from({ length: count }, () => []);
   for (let run = 0; run < (topology?.recoveredA?.length ?? 0); run += 1) {
     runsByRegion[topology.recoveredRegion1[run]]?.push(run);

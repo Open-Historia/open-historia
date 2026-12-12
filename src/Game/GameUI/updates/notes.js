@@ -54,6 +54,79 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Buildings in 3D close in, the scenario's choice of which (none unless it picks), dated by where cities had
+    // reached, and ruins where strikes and fronts brought them down (the owner, 2026-12-11).
+    id: "2026-12-cities-in-3d",
+    kind: "major",
+    date: "2026-12-11",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "cities3d",
+        scene: "rise",
+        title: "Cities in 3D",
+        subtitle: "As they stood in your year",
+        lead: "Zoom in close on a city and its buildings stand up in 3D, each in a light shade of its country's colour. A scenario can show a city as it stood on its date, and the city grows as the years pass.",
+        sections: [
+          {
+            heading: "Buildings in 3D",
+            icon: "map",
+            items: [
+              "Buildings rise when you zoom in close on a city, on the flat map and on the globe.",
+              "Each building takes a light shade of the colour of the country that holds its ground, so a border runs through the streets.",
+              "Turn them on or off in Settings, under Map, in 3D map. They are on by default on computers, and off on phones, where they use a lot of memory.",
+            ],
+          },
+          {
+            heading: "As the city stood",
+            icon: "book",
+            items: [
+              "A scenario's maker chooses its buildings under World, in Buildings on the map: none, today's, or today's with those not yet built on the date left out.",
+              "Auto picks the best record for the date: how far cities had spread since 1870, then satellite pictures of built-up ground from 1972 to 2019, then today's buildings.",
+              "OpenHistoricalMap shows the buildings its volunteers mapped as standing on the date. Most places have few or none.",
+              "A date can be set, or left empty to follow the game's date so the city grows as time passes.",
+              "Scenarios show no buildings unless their maker picks some.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "cities3d",
+        scene: "ruins",
+        title: "Ruins",
+        subtitle: "War leaves its mark",
+        lead: "Where missiles, bombs and beams from orbit land, and where fronts are fought over, buildings come down. They stay down until the city is rebuilt in the years after.",
+        sections: [
+          {
+            heading: "Where strikes land",
+            icon: "swords",
+            items: [
+              "A strike that gets through brings buildings down where it lands: most at the centre, fewer toward the edge.",
+              "Missiles and beams each leave a crater of their own, where the map showed them land. Those shot down leave none.",
+              "A nuclear strike flattens a wide area.",
+            ],
+          },
+          {
+            heading: "On the fronts",
+            icon: "wall",
+            items: [
+              "Ground that changes hands on a front, and the line while it holds, wear down turn by turn. A line fought over for months is left in ruins.",
+            ],
+          },
+          {
+            heading: "Rebuilt in time",
+            icon: "gear",
+            items: [
+              "Cities are rebuilt over the years after, and their ruins thin out as the date moves on. After a nuclear strike it takes far longer.",
+              "Ruins are kept with your game, and every player of a shared game sees them.",
+            ],
+          },
+        ],
+        button: "Into the city",
+      },
+    ],
+  },
+  {
     // Google Analytics and Umami removed from every build and every page (the owner, 2026-12-10: "remove umami and
     // google analytics from everything"): the consent gate, its setting, the server switch and the policy's section.
     id: "2026-12-no-visit-counters",

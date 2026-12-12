@@ -254,7 +254,7 @@ test("what the turn's own lists do not have is asked of the game's reader of pla
 test("the story is told how a strike is written, on its event, in every skip", () => {
   const levers = read("./gameplay.js");
   assert.match(levers, /• strikes: a missile launch or a bombing run the event tells of, one line each: side~weapon~from~target~count~shot down\./);
-  assert.match(levers, /silo missile \| submarine missile \| nuclear bomber \(these three are nuclear\) \| missile strike \| bombing run \| orbital beam \(an ion cannon, a laser or any other beam from orbit\)/);
+  assert.match(levers, /silo missile \| submarine missile \| nuclear bomber \(these three are nuclear\) \| missile strike \(cruise missiles, rockets and drones\) \| bombing run \| orbital beam \(an ion cannon, a laser or any other beam from orbit\)/);
   assert.match(levers, /It is drawn on the map and changes nothing itself/);
   for (const block of [buildFrontsBlock({}), buildFrontsBlock({ period: { fromDate: "2024-03-01", toDate: "2024-03-11", battlefields: [], news: [], voyages: [{ k: "sailed", d: "2024-03-02", owner: "Aland", kind: "convoy", n: 4, to: "Brod" }], transports: [] } })]) {
     assert.match(block, /A missile launch or a bombing run is not a front order: it goes in the impacts\.strikes of the event that tells of it/);
@@ -290,7 +290,8 @@ test("an event's strike is placed and kept with the battlefields off, and the wo
   // And the turn places them whether the battlefields ran or not.
   const gameplay = read("./gameplay.js");
   assert.match(gameplay, /flatMap\(\(event\) => decodeEventStrikes\(event\?\.impacts\?\.strikes, event\?\.id\)\)/);
-  assert.match(gameplay, /\.\.\.\(turnFronts \|\| eventStrikes\.length\s*\n\s*\? \{ strikes: withTurnStrikes\(baseWorld\?\.strikes, \[\.\.\.\(turnFronts\?\.strikes \?\? \[\]\), \.\.\.eventStrikes\]/);
+  assert.match(gameplay, /const turnStrikes = \[\.\.\.\(turnFronts\?\.strikes \?\? \[\]\), \.\.\.eventStrikes\];/);
+  assert.match(gameplay, /\.\.\.\(turnFronts \|\| eventStrikes\.length\s*\n\s*\? \{ strikes: withTurnStrikes\(baseWorld\?\.strikes, turnStrikes, nextGame\.round\)/);
 });
 
 test("the world keeps its strikes, every player's map is given them, and the turn writes them", () => {
@@ -299,7 +300,11 @@ test("the world keeps its strikes, every player's map is given them, and the tur
   assert.deepEqual(kept, [{ id: "s1", eventId: "", date: "", round: 4, owner: "Aland", weapon: "bombing run", count: 12, down: 2, from: null, to: { name: "city: Brod", lng: 51, lat: 45 } }]);
   assert.ok(PUBLIC_WORLD_KEYS.includes("strikes"));
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /strikes: withTurnStrikes\(baseWorld\?\.strikes, \[\.\.\.\(turnFronts\?\.strikes \?\? \[\]\), \.\.\.eventStrikes\], nextGame\.round\)/);
+  assert.match(gameplay, /withTurnStrikes\(baseWorld\?\.strikes, turnStrikes, nextGame\.round\)/);
+  // And where they and the ground fighting brought buildings down, kept until rebuilt.
+  assert.match(gameplay, /ruins: withTurnRuins\(baseWorld\?\.ruins, turnStrikes, \{ round: nextGame\.round, gameDate: nextGame\.gameDate, fighting: fightingDamage\(turnFronts\?\.battlefields\) \}\)/);
+  assert.ok(PUBLIC_WORLD_KEYS.includes("ruins"));
+  assert.deepEqual(normalizeWorldState({}).ruins, []);
   assert.match(gameplay, /import \{ STRIKES_PER_TURN_MOST, fliesAsAircraft, withTurnStrikes \} from "\.\.\/\.\.\/runtime\/strikes\.js";/);
   // A run that could not be made tells of no strike rather than of none it knows.
   assert.match(read("./frontApply.js"), /voyages: \[\], strikes: \[\] \}/);
