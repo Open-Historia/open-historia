@@ -343,6 +343,7 @@ import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettl
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
 import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
+import { readPropagandaLines } from "../../runtime/warWeariness.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
@@ -10472,6 +10473,9 @@ const applySimulationResult = async ({
     // (The map's regions, for a peace that annexes a country or cedes regions by name, and broken-treaty area effects.)
     regions: peaceAndAgreementRegions,
     onRefused: (treaty) => logDebugEvent("turn", `The skip's peace between ${treaty.from} and ${treaty.to} was not made: ${treaty.reason}.`),
+    // The propaganda the skip says a government ran at home: it lowers that country's weariness (warWeariness.js withPropaganda).
+    propaganda: readPropagandaLines(result.propaganda),
+    onPropaganda: ({ country, before, after }) => logDebugEvent("turn", `Propaganda lowered ${country}'s war weariness from ${Math.round(before)} to ${Math.round(after)}.`),
     // A player's order to end their war: their offer of peace, put to the other side.
     proposals: playersWars.proposals,
     onProposed: ({ warId, from, to, offer, reason }) => {
@@ -11277,6 +11281,7 @@ const applySimulationResult = async ({
         summary: result.summary,
         outreach: result.outreach,
         peaceTreaties: result.peaceTreaties,
+        propaganda: result.propaganda,
         socialPosts: result.socialPosts,
         pollResults: result.pollResults,
         clearActions: result.clearActions,
@@ -20676,6 +20681,8 @@ const finishTimelineJump = async ({ context, signal, state }) => {
     spiesOnPlayerText: merged.spiesOnPlayerText,
     // The peaces two countries nobody plays made, a line each (peaceTerms.js readTreatyLines).
     peaceTreaties: merged.peaceTreaties,
+    // The propaganda a government ran at home, a line a country (warWeariness.js readPropagandaLines).
+    propaganda: merged.propaganda,
     // The figures the war needs of the countries that fight, a line a country (warFiguresPrompt.js).
     warFigures: merged.warFigures,
     // Who each occupation that outlived its war goes to (runtime/occupationSettlements.js).

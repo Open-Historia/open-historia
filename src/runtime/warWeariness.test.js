@@ -134,3 +134,30 @@ test("past a half it tells on a country's armies, and stands beside a blockade w
   // And it has a word, for whoever reads the game.
   assert.deepEqual([0, 19, 20, 45, 60, 85].map(wearinessWord), ["", "", "uneasy", "strained", "war-weary", "exhausted"]);
 });
+
+test("propaganda lowers weariness, by the points the skip judged, within what the period can give", async () => {
+  const { PROPAGANDA_RELIEF_MOST, PROPAGANDA_RELIEF_LEAST, propagandaReliefMost, readPropagandaLines, withPropaganda } = await import("./warWeariness.js");
+  // Lines as the skip writes them, records as a shelved line comes back; one with no country or no points is left out.
+  assert.deepEqual(readPropagandaLines("- Aland | 6 | newsreels of victories\nBorduria | 3 pts\n | 4\nCarpathia | 0"), [
+    { country: "Aland", points: 6, how: "newsreels of victories" },
+    { country: "Borduria", points: 3, how: "" },
+  ]);
+  assert.deepEqual(readPropagandaLines([{ country: "Aland", points: 2, how: "rallies" }]), [{ country: "Aland", points: 2, how: "rallies" }]);
+  // What a period can give: about a month's worth a month, never under the least nor over the most.
+  assert.equal(propagandaReliefMost(1), PROPAGANDA_RELIEF_LEAST);
+  assert.equal(propagandaReliefMost(60), 10);
+  assert.equal(propagandaReliefMost(3650), PROPAGANDA_RELIEF_MOST);
+  const kept = [{ country: "Aland", value: 40 }, { country: "Borduria", value: 3 }, { country: "Carpathia", value: 50 }];
+  const { weariness, applied } = withPropaganda(kept, [
+    { country: "aland", points: 6, how: "newsreels" },
+    { country: "Aland", points: 9 },
+    { country: "Borduria", points: 8 },
+    { country: "Nowhere", points: 8 },
+  ], { days: 60 });
+  // Aland's lines together, held to the period's 10; Borduria to nothing, and gone; Carpathia ran none.
+  assert.deepEqual(weariness, [{ country: "Aland", value: 30 }, { country: "Carpathia", value: 50 }]);
+  assert.deepEqual(applied, [
+    { country: "Aland", before: 40, after: 30, how: "newsreels" },
+    { country: "Borduria", before: 3, after: 0, how: "" },
+  ]);
+});

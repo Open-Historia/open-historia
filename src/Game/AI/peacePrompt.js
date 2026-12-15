@@ -19,18 +19,21 @@
 
 import { describeBonds } from "../../runtime/alliances.js";
 import { REPARATIONS_SHARE_CAP, REPARATIONS_YEARS_CAP, TERMS_FORM, describeReparation, describeTerms, normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "../../runtime/peaceTerms.js";
-import { normalizeWarWeariness, wearinessWord } from "../../runtime/warWeariness.js";
+import { PROPAGANDA_RELIEF_A_MONTH, PROPAGANDA_RELIEF_MOST, normalizeWarWeariness, wearinessWord } from "../../runtime/warWeariness.js";
 import { normalizeCallsToArms } from "../../runtime/alliances.js";
 import { WAR_STATS_MAX, buildWarStatsBlock } from "./warStatsPrompt.js";
 
 export const PEACE_BLOCK_HEADING = "[War Weariness, Peace and Alliances]";
 // (The rules took 250 more once terms were taught in the game's own form: the room for the rest is as it was.)
-export const PEACE_BLOCK_MAX = 2850 + WAR_STATS_MAX;
+// (And 600 for the propaganda rule, 2026-12-15.)
+export const PEACE_BLOCK_MAX = 3450 + WAR_STATS_MAX;
 export const WEARY_TOLD_FROM = 20;
 // How many turns back an offer turned down is still told.
 export const DECLINED_TOLD_ROUNDS = 3;
 // The skip's answer field for the peaces two countries nobody plays made (gameplaySchemas.js).
 export const PEACE_TREATIES_FIELD = "peaceTreaties";
+// The skip's answer field for the propaganda a government ran at home (gameplaySchemas.js), read by warWeariness.js readPropagandaLines.
+export const PROPAGANDA_FIELD = "propaganda";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -38,6 +41,8 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 const ALLIANCE_RULE = "Alliances bind, and the game acts on them. When a war begins, the country it was begun against is joined, as the period ends and by the game itself, by those bound to defend it: the other parties of an active alliance or mutual defence agreement, the guarantor of a guarantee, and the full members of a security alliance or defence pact it belongs to. Write no join for them. An ally that will not come breaks the treaty: tell that in an event and end or suspend the agreement in the same answer, and the game takes it off the breaker's reputation. A country a person plays is asked by the game and answers for itself.";
 const WEARY_RULE = "The game keeps how weary of its war each country is, from 0 (fresh) to 100 (spent): it rises with time, the men called up, ground lost and a blockade. Tell it at home, the more the higher: shortages, strikes, desertion, a government pressed to end the war. Its armies recover more slowly for it; the game does that. Once its wars are over it falls away, a little every month: a country at peace that is still weary is recovering from the war it fought, not fighting one.";
+// "make sure propoganda can lower war wearyness, and let the ai know that" (the owner, 2026-12-15).
+const PROPAGANDA_RULE = `Propaganda lowers weariness. A government that works on its people at home in this period (a press campaign, rallies, films, posters, censoring the losses; a player's order to do so, or a government nobody plays that would) gets a line in ${PROPAGANDA_FIELD}: country | points | what was done, and an event that tells it. Points are how much weariness it takes off, yours to judge by how much was done and how well it lands with a people in that state: about ${PROPAGANDA_RELIEF_A_MONTH} a month of a real campaign at most, never more than ${PROPAGANDA_RELIEF_MOST} in a period; the game takes them off after the rest of the period's weariness. A player's country gets a line only for its player's order.`;
 const PEACE_RULE = [
   `A war can end on terms: who keeps the ground, whether one side pays the other reparations, a share of its economy a year (at most ${Math.round(REPARATIONS_SHARE_CAP * 100)}%) for some years (at most ${REPARATIONS_YEARS_CAP}), and whatever else the two agree: one of them annexed whole, regions ceded, one made the other's puppet, any other condition. The game carries out a peace on terms, but never decides one: whether a country wants peace, when, and on what terms is yours to judge, from its figures under [War Situation] and its own interests and character. A weary or losing country may still fight on, and a strong one may still want peace.`,
   "A country nobody plays that offers a player peace does it in a letter: an entry of diplomaticOutreach from that country to the player, its leader's own words in openingMessage, with peaceOffer holding the terms (territory; reparationsPayer empty when nobody pays, else the payer with reparationsPercent and reparationsYears; moreTerms for any other term, written as in a peaceTreaties line). The player accepts or declines it in that chat. Write no event that the peace was made: it is made when the player accepts.",
@@ -74,7 +79,7 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
 
   const lines = [PEACE_BLOCK_HEADING];
   if (bonds.length > 0 || wars.length > 0) lines.push(ALLIANCE_RULE);
-  if (wars.length > 0 || weary.length > 0) lines.push(WEARY_RULE);
+  if (wars.length > 0 || weary.length > 0) lines.push(WEARY_RULE, PROPAGANDA_RULE);
   if (wars.length > 0 || treaties.length > 0) lines.push(PEACE_RULE);
   // Peace terms, calls to arms and alliance obligations are authoritative
   // turn instructions. Keep their existing priority; size the optional war

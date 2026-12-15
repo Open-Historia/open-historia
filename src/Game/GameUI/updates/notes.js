@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // Propaganda lowers war weariness (runtime/warWeariness.js withPropaganda, peacePrompt.js PROPAGANDA_RULE). The
+    // owner, 2026-12-15: "make sure propoganda can lower war wearyness, and let the ai know that".
+    id: "2026-12-propaganda-weariness",
+    kind: "minor",
+    date: "2026-12-15",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Propaganda eases war weariness",
+        items: [
+          "Order a propaganda campaign at home, such as newsreels, rallies or censored casualty lists, and your people grow less weary of the war.",
+          "How much it helps depends on how big the campaign is and how your people take it, and a short turn can only do so much.",
+          "Other countries run their own campaigns too, so a weary enemy may hold out longer than you expect.",
+        ],
+      },
+    ],
+  },
+  {
     // The owner, 2026-12-12: "can you use that so people can publish scenarios in one click by having cloudflare do
     // it for them?", "if someone published a scenario, thats linked to their account so they can see suggestions to
     // their scenario from any device on the account", "make specific perms be grantable to people"

@@ -1530,6 +1530,12 @@ export const JUMP_FORWARD_SCHEMA = {
       type: "string",
       description: "Peace between countries nobody plays; format in prompt. Empty if none.",
     },
+    // The propaganda a government ran at home (peacePrompt.js PROPAGANDA_FIELD),
+    // a line a country, read by warWeariness.js readPropagandaLines.
+    propaganda: {
+      type: "string",
+      description: "Propaganda; format in prompt.",
+    },
     // The canonical ledgers (nativeWarLedger.js, nativeDiplomaticDirector.js)
     // travel as compact text lines rather than nested objects: a large nested
     // schema is exactly what Gemini function calling and strict tool modes

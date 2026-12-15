@@ -212,6 +212,74 @@ export const shortagesTogether = (first, second) => {
   return 1 - (1 - a) * (1 - b);
 };
 
+// ---- propaganda ----
+// "make sure propoganda can lower war wearyness, and let the ai know that"
+// (the owner, 2026-12-15). A government that works on its people at home (a
+// press campaign, rallies, censorship of the casualty lists, a player's order
+// to do so) takes some of their weariness away. Whether it ran one, and how
+// well it worked, is the skip's to judge and tell: it writes a line in its
+// propaganda field (peacePrompt.js PROPAGANDA_FIELD) for each country that did,
+//   country | points | what was done
+// and the game takes the points off that country's weariness, after what the
+// period added, within what a period of its length can give.
+export const PROPAGANDA_RELIEF_A_MONTH = 5;
+export const PROPAGANDA_RELIEF_LEAST = 2;
+export const PROPAGANDA_RELIEF_MOST = 15;
+
+// The most propaganda can take off one country's weariness in a period of so many days.
+export const propagandaReliefMost = (days) => within(PROPAGANDA_RELIEF_A_MONTH * (Math.max(0, figure(days)) / 30), PROPAGANDA_RELIEF_LEAST, PROPAGANDA_RELIEF_MOST);
+
+// The skip's propaganda lines, one a line (or records { country, points, how }).
+// Returns [{ country, points, how }]; a line with no country or no points above 0 is left out.
+export const readPropagandaLines = (value) => {
+  const rows = Array.isArray(value) ? value : String(value ?? "").split(/\r?\n/);
+  const read = [];
+  for (const raw of rows) {
+    if (raw && typeof raw === "object") {
+      const country = clean(raw.country);
+      const points = figure(raw.points);
+      if (country && points > 0) read.push({ country, points, how: clean(raw.how, 200) });
+      continue;
+    }
+    const parts = String(raw ?? "").replace(/^\s*[-*]\s*/, "").split("|").map((part) => part.trim());
+    const country = clean(parts[0]);
+    const points = figure(String(parts[1] ?? "").replace(/[^0-9.]/g, ""));
+    if (!country || !(points > 0)) continue;
+    read.push({ country, points, how: clean(parts.slice(2).join(" | "), 200) });
+  }
+  return read;
+};
+
+// The world's weariness after the period's propaganda.
+//   weariness   world.warWeariness as the period left it
+//   lines       readPropagandaLines
+//   days        how long the period was
+// Returns { weariness, applied: [{ country, before, after, how }] }. A country's
+// lines are taken together and held to what the period can give; a country
+// that is not weary is left as it is.
+export const withPropaganda = (weariness, lines, { days = 0 } = {}) => {
+  const kept = normalizeWarWeariness(weariness);
+  const most = propagandaReliefMost(days);
+  const asked = new Map();
+  for (const line of list(lines)) {
+    const country = clean(line?.country);
+    const points = figure(line?.points);
+    if (!country || !(points > 0)) continue;
+    const key = fold(country);
+    const was = asked.get(key);
+    asked.set(key, { points: (was?.points ?? 0) + points, how: was?.how || clean(line?.how, 200) });
+  }
+  const applied = [];
+  const next = kept.map((entry) => {
+    const wanted = asked.get(fold(entry.country));
+    if (!wanted) return entry;
+    const after = Math.max(0, entry.value - Math.min(most, wanted.points));
+    applied.push({ country: entry.country, before: entry.value, after, how: wanted.how });
+    return { ...entry, value: after };
+  });
+  return { weariness: normalizeWarWeariness(next), applied };
+};
+
 // A word for how weary a country is, for whoever reads the game: "" under a fifth.
 export const WEARINESS_WORDS = Object.freeze([[80, "exhausted"], [60, "war-weary"], [40, "strained"], [20, "uneasy"]]);
 export const wearinessWord = (value) => {
