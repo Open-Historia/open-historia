@@ -680,7 +680,7 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     attrition: fronts?.attrition,
   });
   // (And what the period's propaganda took off it, after what the period added: warWeariness.js withPropaganda.)
-  const rallied = withPropaganda(weariness, propaganda, { days });
+  const rallied = withPropaganda(weariness, propaganda);
   if (typeof onPropaganda === "function") for (const entry of rallied.applied) onPropaganda(entry);
   next = { ...next, warWeariness: rallied.weariness };
   // What attrition has cost each country at war (runtime/attrition.js).

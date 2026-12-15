@@ -65,7 +65,7 @@ const NEW_UPDATES = [
         title: "Propaganda eases war weariness",
         items: [
           "Order a propaganda campaign at home, such as newsreels, rallies or censored casualty lists, and your people grow less weary of the war.",
-          "How much it helps depends on how big the campaign is and how your people take it, and a short turn can only do so much.",
+          "How much it helps depends on how big the campaign is, how long it runs and how your people take it.",
           "Other countries run their own campaigns too, so a weary enemy may hold out longer than you expect.",
         ],
       },

@@ -221,13 +221,8 @@ export const shortagesTogether = (first, second) => {
 // propaganda field (peacePrompt.js PROPAGANDA_FIELD) for each country that did,
 //   country | points | what was done
 // and the game takes the points off that country's weariness, after what the
-// period added, within what a period of its length can give.
-export const PROPAGANDA_RELIEF_A_MONTH = 5;
-export const PROPAGANDA_RELIEF_LEAST = 2;
-export const PROPAGANDA_RELIEF_MOST = 15;
-
-// The most propaganda can take off one country's weariness in a period of so many days.
-export const propagandaReliefMost = (days) => within(PROPAGANDA_RELIEF_A_MONTH * (Math.max(0, figure(days)) / 30), PROPAGANDA_RELIEF_LEAST, PROPAGANDA_RELIEF_MOST);
+// period added. How many is the skip's alone: "dont have these hard limits"
+// (the owner, 2026-12-15).
 
 // The skip's propaganda lines, one a line (or records { country, points, how }).
 // Returns [{ country, points, how }]; a line with no country or no points above 0 is left out.
@@ -253,13 +248,10 @@ export const readPropagandaLines = (value) => {
 // The world's weariness after the period's propaganda.
 //   weariness   world.warWeariness as the period left it
 //   lines       readPropagandaLines
-//   days        how long the period was
 // Returns { weariness, applied: [{ country, before, after, how }] }. A country's
-// lines are taken together and held to what the period can give; a country
-// that is not weary is left as it is.
-export const withPropaganda = (weariness, lines, { days = 0 } = {}) => {
+// lines are taken together; a country that is not weary is left as it is.
+export const withPropaganda = (weariness, lines) => {
   const kept = normalizeWarWeariness(weariness);
-  const most = propagandaReliefMost(days);
   const asked = new Map();
   for (const line of list(lines)) {
     const country = clean(line?.country);
@@ -273,7 +265,7 @@ export const withPropaganda = (weariness, lines, { days = 0 } = {}) => {
   const next = kept.map((entry) => {
     const wanted = asked.get(fold(entry.country));
     if (!wanted) return entry;
-    const after = Math.max(0, entry.value - Math.min(most, wanted.points));
+    const after = Math.max(0, entry.value - wanted.points);
     applied.push({ country: entry.country, before: entry.value, after, how: wanted.how });
     return { ...entry, value: after };
   });
