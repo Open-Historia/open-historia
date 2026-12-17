@@ -130,6 +130,9 @@ export const MAP_SETTING_KEYS = {
     // ON by default, and only while Seasons and weather is on; off, the
     // season's tint and the ice stay. Settings → Map.
     weatherEffects: "map_weather_effects",
+    // Buildings in 3D close in (Map/BuildingLayers.jsx). ON by default, off on a
+    // phone or a low-memory device. Settings → Map → 3D map.
+    buildings3d: "map_buildings_3d",
     // Translate with my AI (runtime/aiTranslation.js): what the translation
     // model would translate goes to the player's AI provider instead. OFF by
     // default — read with getMapSetting — and offered only in a language whose
@@ -174,7 +177,7 @@ export function getMapSetting(key) {
 // ambientMusic, soundEffects, seasonsWeather and weatherEffects ship on;
 // limitAiGeneration and chunkLongJumps, which used to, went default-off in the
 // beta.
-const OFF_IN_LOW_MEMORY = new Set([MAP_SETTING_KEYS.weatherEffects]);
+const OFF_IN_LOW_MEMORY = new Set([MAP_SETTING_KEYS.weatherEffects, MAP_SETTING_KEYS.buildings3d]);
 
 export function getMapSettingDefaultOn(key) {
     if (typeof localStorage === "undefined") return true;
@@ -215,6 +218,7 @@ const SETTING_LABELS = {
     [MAP_SETTING_KEYS.vaultDoorAlways]: "Vault door every time the game opens",
     [MAP_SETTING_KEYS.seasonsWeather]: "Seasons and weather",
     [MAP_SETTING_KEYS.weatherEffects]: "Weather effects",
+    [MAP_SETTING_KEYS.buildings3d]: "3D buildings",
     [MAP_SETTING_KEYS.defaultBasemapOn]: "Use my default basemap",
     [MAP_SETTING_KEYS.translateWithAi]: "Translate with my AI",
 };

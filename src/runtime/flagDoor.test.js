@@ -109,7 +109,7 @@ test("a roster's flags are taken only as flags cross between players: pictures a
 // --- the door is the only way ----------------------------------------------------------------
 
 test("the game's flags, the Workshop's and the resolver all hand out what the door made", () => {
-  assert.match(read("runtime/assets.js"), /export const getNationFlags = async[\s\S]{0,400}readJson\(JSON_URLS\.flags, \{ defaultValue: \{\}, force \}\)\.then\(drawableFlags\)/);
+  assert.match(read("runtime/assets.js"), /export const getNationFlags = async[\s\S]{0,400}readJson\(JSON_URLS\.flags, \{ defaultValue: \{\}, force, clone: false \}\)\.then\(drawableFlags\)/);
   const hook = read("Editor/useMapDocument.js");
   assert.match(hook, /\n {4}flags: drawableFlags\(doc\.flags\),\n {4}setFlag,/, "what the Workshop's panels draw from");
   assert.match(hook, /\n {6}flags: storableFlags\(doc\.flags\),/, "a document as it is opened");

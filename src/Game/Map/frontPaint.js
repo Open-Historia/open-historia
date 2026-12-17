@@ -180,10 +180,13 @@ export const landMask = (mask, { width, height, scale, cols, rows, state, shape,
       continue;
     }
     const base = row * cols;
-    for (let x = 0; x < width; x += 1) {
-      if (seen && x >= x0 && x < x1) mask[line + x] = shape[((y - y0) * seenWidth + x - x0) * 4 + 3];
-      else mask[line + x] = state[base + colOf[x]] === PAINT_WALL ? 0 : 255;
-    }
+    // The window may lie partly or wholly off the picture's sides.
+    const from = seen ? Math.min(width, Math.max(0, x0)) : width;
+    const to = seen ? Math.max(from, Math.min(width, x1)) : width;
+    for (let x = 0; x < from; x += 1) mask[line + x] = state[base + colOf[x]] === PAINT_WALL ? 0 : 255;
+    let read = ((y - y0) * seenWidth + from - x0) * 4 + 3;
+    for (let x = from; x < to; x += 1, read += 4) mask[line + x] = shape[read];
+    for (let x = to; x < width; x += 1) mask[line + x] = state[base + colOf[x]] === PAINT_WALL ? 0 : 255;
     lastRow = seen ? -1 : row;
   }
   return mask;

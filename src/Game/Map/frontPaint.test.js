@@ -392,7 +392,8 @@ test("a picture's land mask reads only the part on the screen, and is the same a
     const height = rows * scale;
     const state = Uint8Array.from({ length: cols * rows }, () => (random() < 0.3 ? PAINT_WALL : PAINT_OWN_A));
     const drawing = Uint8ClampedArray.from({ length: width * height * 4 }, () => Math.floor(random() * 256));
-    const windows = [[0, width, 0, height], [0, 0, 0, 0], [width, width, 0, height], [3, 3, 2, 9], [0, width, height, height]];
+    // The last two lie off the picture's right side, as a battlefield west of the screen gives.
+    const windows = [[0, width, 0, height], [0, 0, 0, 0], [width, width, 0, height], [3, 3, 2, 9], [0, width, height, height], [width + 30, width, 0, height], [width + 5, width, 2, 5]];
     for (let index = 0; index < 40; index += 1) {
       const a = Math.floor(random() * (width + 1));
       const b = Math.floor(random() * (height + 1));

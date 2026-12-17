@@ -22,6 +22,7 @@ import { AI_OVERHAUL_CHROME } from "./aiOverhaulChrome.js";
 import { AIR_RAID_CHROME } from "./airRaidChrome.js";
 import { BACK_CHANNELS_CHROME } from "./backChannelsChrome.js";
 import { CHRONICLE_CHROME } from "./chronicleChrome.js";
+import { CITIES_CHROME } from "./cities3dChrome.js";
 import { CODING_AGENTS_CHROME } from "./codingAgentsChrome.js";
 import { COMMAND_MAP_CHROME } from "./commandMapChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
@@ -64,4 +65,5 @@ export const THEMES = Object.freeze({
   seasonsAndWeather: { Page: lazy(() => import("./SeasonsAndWeather.jsx")), chrome: SEASONS_CHROME },
   music: { Page: lazy(() => import("./Music.jsx")), chrome: MUSIC_CHROME },
   chronicle: { Page: lazy(() => import("./Chronicle.jsx")), chrome: CHRONICLE_CHROME },
+  cities3d: { Page: lazy(() => import("./Cities3D.jsx")), chrome: CITIES_CHROME },
 });

@@ -269,6 +269,22 @@ const fallen = (shown, down) => {
   return set;
 };
 
+// Of a strike, how many are shown, which of them are shot down, and where each comes down (by its
+// index): the scene and the ruins it leaves (Map/ruinPlaces.js) by one measure. `to` is [lng, lat].
+export const salvoOf = (strike, to) => {
+  const beam = isBeam(strike.weapon);
+  const aircraft = !beam && fliesAsAircraft(strike.weapon);
+  const nuclear = isNuclear(strike.weapon);
+  const count = Math.max(1, Math.round(Number(strike.count) || 1));
+  const shown = Math.min(beam ? BEAMS_SHOWN_MOST : aircraft ? AIRCRAFT_SHOWN_MOST : MISSILES_SHOWN_MOST, count);
+  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
+  // As many of those shown are lost as their share of the whole: all, when all were.
+  const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, Math.max(1, shown - 1));
+  const spread = beam ? BEAM.spreadKm : aircraft ? (nuclear ? 6 : 24) : nuclear ? 16 : 9;
+  const lands = (index) => placeFrom(to, chance(strike.id, index, "bearing") * 360, spread * Math.sqrt(chance(strike.id, index, "off")) * (shown > 1 ? 1 : 0));
+  return { count, shown, down, lost: fallen(shown, down), lands };
+};
+
 // Lays a strike out. `from` and `to` are [lng, lat]; a strike without both is
 // not played. `flat` says the map it is played on has no up (see above), and
 // `kmPerPixel` how far out it is being looked from as it sets off.
@@ -281,16 +297,9 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   if (isBeam(strike.weapon)) return planBeam(strike, { from, to, km, flat, kmPerPixel });
   const aircraft = fliesAsAircraft(strike.weapon);
   const nuclear = isNuclear(strike.weapon);
-  const most = aircraft ? AIRCRAFT_SHOWN_MOST : MISSILES_SHOWN_MOST;
-  const count = Math.max(1, Math.round(Number(strike.count) || 1));
-  const shown = Math.min(most, count);
-  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
-  // As many of those shown are lost as their share of the whole: all, when all were.
-  const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, Math.max(1, shown - 1));
-  const lost = fallen(shown, down);
+  const { count, shown, down, lost, lands: landsOf } = salvoOf(strike, to);
   const seconds = aircraft ? AIRCRAFT_SECONDS : MISSILE_SECONDS;
   const flight = clamp(seconds[0] + km / (aircraft ? 1300 : 2400), seconds[0], seconds[1]) * (strike.weapon === "missile strike" ? 0.82 : 1);
-  const spread = aircraft ? (nuclear ? 6 : 24) : nuclear ? 16 : 9;
   const share = APOGEE_SHARE[strike.weapon] ?? APOGEE_SHARE["silo missile"];
   const bow = !aircraft && flat ? share * BOW_OF_HEIGHT * bowSide(from, to, share * BOW_OF_HEIGHT) : 0;
   const bearing = bearingOf(from, to);
@@ -300,7 +309,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
   const gapSeconds = aircraft ? Math.max(0.22, (gap * flight) / km) : 0;
   const units = [];
   for (let index = 0; index < shown; index += 1) {
-    const lands = placeFrom(to, chance(strike.id, index, "bearing") * 360, spread * Math.sqrt(chance(strike.id, index, "off")) * (shown > 1 ? 1 : 0));
+    const lands = landsOf(index);
     let way;
     let height;
     let start;
@@ -375,11 +384,7 @@ export const planStrike = (strike, { from, to, flat = false, kmPerPixel = 0 } = 
 // time from its first glow to the end of its hold; `down`, for one that is
 // deflected, is where along its way the shield stops it.
 const planBeam = (strike, { from, to, km, flat, kmPerPixel }) => {
-  const count = Math.max(1, Math.round(Number(strike.count) || 1));
-  const shown = Math.min(BEAMS_SHOWN_MOST, count);
-  const wanted = Math.max(0, Math.min(count, Math.round(Number(strike.down) || 0)));
-  const down = wanted >= count ? shown : wanted === 0 ? 0 : clamp(Math.round((wanted * shown) / count), 1, Math.max(1, shown - 1));
-  const lost = fallen(shown, down);
+  const { count, shown, down, lost, lands: landsOf } = salvoOf(strike, to);
   const looked = Number.isFinite(kmPerPixel) && kmPerPixel > 0 ? kmPerPixel : 0;
   // (From the side it was fired from; straight down from the north when it was fired from where it lands.)
   const side = km > 1 ? bearingOf(to, from) : 0;
@@ -388,7 +393,7 @@ const planBeam = (strike, { from, to, km, flat, kmPerPixel }) => {
   const high = flat ? 0 : BEAM.orbitKm;
   const units = [];
   for (let index = 0; index < shown; index += 1) {
-    const lands = placeFrom(to, chance(strike.id, index, "bearing") * 360, BEAM.spreadKm * Math.sqrt(chance(strike.id, index, "off")) * (shown > 1 ? 1 : 0));
+    const lands = landsOf(index);
     const top = placeFrom(lands, side + (chance(strike.id, index, "slant") - 0.5) * 24, slant);
     units.push({
       index,

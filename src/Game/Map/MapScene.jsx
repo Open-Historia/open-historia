@@ -23,6 +23,7 @@ import ModMapLayers from "./ModMapLayers.jsx";
 import WarGeographyLayers from "./WarGeographyLayers.jsx";
 import FrontWeatherLayers from "./FrontWeatherLayers.jsx";
 import GlobeEffects from "./GlobeEffects.jsx";
+import BuildingLayers from "./BuildingLayers.jsx";
 import RegionPopup from "../Selection/Regions";
 import CountryInfoPanel from "../Selection/CountryPanel.jsx";
 import UnitPopup from "../Selection/Units";
@@ -166,6 +167,7 @@ const MapScene = ({ isGlobe = false }) => {
       <SeasonLayers isGlobe={isGlobe} />
       <IceLayers />
       <WarGeographyLayers />
+      <BuildingLayers active />
       <Cities />
       <MarkersLayer />
       <ModMapLayers />

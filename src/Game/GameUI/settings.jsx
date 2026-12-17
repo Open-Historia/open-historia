@@ -3467,6 +3467,7 @@ const SettingsWorkspace = ({
                     <ExperimentalPill />
                     <GlobeToggle enabled={isGlobeEnabled} onToggle={onToggleGlobe} />
                     <Toggle label="3D Terrain" enabled={isTerrainEnabled} onToggle={onToggleTerrain} />
+                    <Toggle label="3D buildings" enabled={mapSettings.buildings3d} onToggle={() => updateMapSetting("buildings3d", MAP_SETTING_KEYS.buildings3d, !mapSettings.buildings3d)} />
                 </SettingsSection>
                 <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
                     <CameraBehaviorSwitches />
@@ -3745,6 +3746,8 @@ const SettingsMenu = ({
         // and the weather's patterns among them.
         seasonsWeather: getMapSettingDefaultOn(MAP_SETTING_KEYS.seasonsWeather),
         weatherEffects: getMapSettingDefaultOn(MAP_SETTING_KEYS.weatherEffects),
+        // On by default, off on a phone (Map → 3D map).
+        buildings3d: getMapSettingDefaultOn(MAP_SETTING_KEYS.buildings3d),
     }));
 
     const updateMapSetting = (stateKey, settingKey, value) => {

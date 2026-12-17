@@ -72,6 +72,70 @@ const PLAY_FRAMES_PER_SECOND_TOUCH = 12;
 const MASK_SOURCES = ["custom-regions-source", "custom-regions-repair-source"];
 const REMASK_STILL_MS = 300;
 
+// A region's decoded shape, kept per tile so a remask does not decode it again.
+// Keyed on the tile's own data, so a reloaded or dropped tile takes its shapes with it.
+let shapesByTile = new WeakMap();
+let shapesProjection = "";
+const flatRings = (polygon) => polygon.map((ring) => {
+  const flat = new Float64Array(ring.length * 2);
+  for (let index = 0; index < ring.length; index += 1) {
+    flat[index * 2] = ring[index][0];
+    flat[index * 2 + 1] = ring[index][1];
+  }
+  return flat;
+});
+// A shape's rings in one frame's cells, kept per frame while the rings live.
+const cellsByFrame = new WeakMap();
+const ringCells = (frame, toCell, ring) => {
+  let cellsOf = cellsByFrame.get(frame);
+  if (!cellsOf) {
+    cellsOf = new WeakMap();
+    cellsByFrame.set(frame, cellsOf);
+  }
+  let cells = cellsOf.get(ring);
+  if (!cells) {
+    const points = new Float64Array(ring.length);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let index = 0; index < ring.length; index += 2) {
+      const [x, y] = toCell(ring[index], ring[index + 1]);
+      points[index] = x;
+      points[index + 1] = y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    cells = { points, minX, maxX, minY, maxY };
+    cellsOf.set(ring, cells);
+  }
+  return cells;
+};
+const polygonsOfShape = (feature) => {
+  const { type, coordinates } = feature.geometry ?? {};
+  return type === "Polygon" ? [flatRings(coordinates)] : type === "MultiPolygon" ? coordinates.map(flatRings) : [];
+};
+const shapeOf = (feature) => {
+  const tileFeature = feature._vectorTileFeature;
+  const data = tileFeature?._pbf;
+  const at = tileFeature?._geometry;
+  if (!data || typeof data !== "object" || !(at >= 0)) return polygonsOfShape(feature);
+  let shapes = shapesByTile.get(data);
+  if (!shapes) {
+    shapes = new Map();
+    shapesByTile.set(data, shapes);
+  }
+  const key = `${feature._z}/${feature._x}/${feature._y}/${at}`;
+  let polygons = shapes.get(key);
+  if (!polygons) {
+    polygons = polygonsOfShape(feature);
+    shapes.set(key, polygons);
+  }
+  return polygons;
+};
+
 const UNOWNED_COLOR = "rgb(120, 120, 120)";
 const UNOWNED_RGB = [120, 120, 120];
 const CASING_COLOR = "rgba(5, 8, 13, 0.92)";
@@ -747,8 +811,7 @@ const FrontLayers = () => {
         const properties = feature.properties ?? {};
         const id = String(properties.GID_1 ?? properties.id ?? "");
         if (!members.has(fold(owners[id] ?? properties.owner))) return [];
-        const { type, coordinates } = feature.geometry ?? {};
-        return type === "Polygon" ? [coordinates] : type === "MultiPolygon" ? coordinates : [];
+        return shapeOf(feature);
       };
       let drawn = 0;
       // Off the screen all that matters is whether any of its land is loaded.
@@ -756,17 +819,25 @@ const FrontLayers = () => {
       for (const sourceId of onScreen ? MASK_SOURCES : []) {
         for (const feature of featuresOf(sourceId)) {
           for (const polygon of polygonsOf(feature)) {
+            drawn += 1;
+            const rings = polygon.map((ring) => ringCells(frame, toCell, ring));
+            // A shape wholly off the part read back changes none of it (2 pixels spare for the soft edge).
+            let missed = true;
+            for (const { minX, maxX, minY, maxY } of rings) {
+              if (maxX * scale >= x0 - 2 && minX * scale <= x1 + 2 && height - minY * scale >= y0 - 2 && height - maxY * scale <= y1 + 2) missed = false;
+            }
+            if (missed) continue;
             context.beginPath();
-            for (const ring of polygon) {
-              for (let index = 0; index < ring.length; index += 1) {
-                const [x, y] = toCell(ring[index][0], ring[index][1]);
+            for (const { points } of rings) {
+              for (let index = 0; index < points.length; index += 2) {
+                const x = points[index];
+                const y = points[index + 1];
                 if (index === 0) context.moveTo(x * scale, height - y * scale);
                 else context.lineTo(x * scale, height - y * scale);
               }
               context.closePath();
             }
             context.fill("evenodd");
-            drawn += 1;
           }
         }
       }
@@ -790,6 +861,12 @@ const FrontLayers = () => {
       maskedFor = key;
       maskedView = view;
       maskedOwners = ownersRef.current;
+      // The decoded shapes are in the projection's longitudes and latitudes.
+      const projection = JSON.stringify(mapInstance.getProjection?.() ?? null);
+      if (projection !== shapesProjection) {
+        shapesByTile = new WeakMap();
+        shapesProjection = projection;
+      }
       // Read once for every battlefield: the map's regions are the same for each.
       const queried = new Map();
       const featuresOf = (sourceId) => {
