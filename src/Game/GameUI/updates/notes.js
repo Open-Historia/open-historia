@@ -85,6 +85,7 @@ const NEW_UPDATES = [
         title: "Publish to the Hub in one click",
         items: [
           "Signed in to your Open Historia account, Publish to Hub now posts your scenario for you: check its title and description, press Publish, and you are done. No GitHub account needed.",
+          "It lists the scenarios you made or edited, so there is nothing else to look through.",
           "The post shows your Open Historia name, and pressing it opens your profile. Publishing the scenario again updates your post.",
           "Your posts are linked to your account, so suggested changes to them reach every device you sign in on.",
           "Moderation tools now go by permissions an administrator gives each moderator, one tool at a time.",

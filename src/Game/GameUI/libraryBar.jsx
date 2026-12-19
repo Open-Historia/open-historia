@@ -110,6 +110,7 @@ import { warPreviewContextOf } from "../../Editor/warPreviewDoc.js";
 import { startingForcesForWorkshop, startingForcesOnMap } from "../../Editor/startingForcesDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
+import { isOwnScenario } from "../../runtime/ownScenarios.js";
 import { claimHubPost, myHubPosts, publishedRecordFromAccount } from "../../account/hubPublish.js";
 import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
 import { readSuggestionFile } from "../../runtime/scenarioSuggestion.js";
@@ -4765,17 +4766,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     () => [...scenarios].sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))),
     [scenarios],
   );
-  // "Yours", by the rule the old dedicated shelf used: scenarios the player
-  // made or edited themselves — no hubOrigin (made here, or unlinked), or a
-  // hub import they have edited (editedAt: the link stays, so they can suggest
-  // their changes back). The stock built-in only counts once it has actually
-  // been touched.
-  const yourScenarios = useMemo(
-    () => scenarios.filter(
-      (scenario) => (!scenario.hubOrigin || scenario.hubOrigin.editedAt) && (scenario.id !== "default" || scenario.updatedAt !== scenario.createdAt),
-    ),
-    [scenarios],
-  );
+  // "Yours": the scenarios the player made or edited (ownScenarios.js), the
+  // same ones Publish to Hub offers.
+  const yourScenarios = useMemo(() => scenarios.filter(isOwnScenario), [scenarios]);
   const yourScenarioIds = useMemo(() => new Set(yourScenarios.map((scenario) => scenario.id)), [yourScenarios]);
 
   const recentScenarios = useMemo(() => {

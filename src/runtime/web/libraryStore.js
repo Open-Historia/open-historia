@@ -8,6 +8,7 @@
 import { STORES, idbGet, idbGetAll, idbGetAllKeys, idbGetMany, idbTransaction, idbDelete, idbDeletePair, idbMovePair, kvGet, kvPut, reconcileMetaIndex } from "./idb.js";
 import { serializeByKey, serializeWrite } from "./writeQueue.js";
 import { coarsenFeatureCollection } from "../../../server/coarseGeometry.js";
+import { builtInWasEdited } from "../ownScenarios.js";
 import { importedGameScenarioId, missingBasemapOfBundle } from "../../../server/hubProvenance.js";
 import { layOutScenarioBundle } from "../../../server/mapProjection.js";
 import {
@@ -2336,17 +2337,6 @@ const defaultScenarioSeedRecord = async () => {
 const builtInRevisionOf = (world) => {
   const value = Number(world?.builtInRevision);
   return Number.isInteger(value) && value > 0 ? value : 1;
-};
-
-// Whether the player edited the built-in scenario: a meta write of theirs moves
-// updatedAt (writeScenarioMeta). The seed used to take its two stamps from two
-// clock reads, so an untouched built-in can carry stamps a few milliseconds
-// apart, and nobody edits a scenario within a second of the boot that made it.
-const SEED_STAMP_SLACK_MS = 1000;
-const builtInWasEdited = (meta) => {
-  if (meta?.updatedAt === meta?.createdAt) return false;
-  const gap = Date.parse(meta?.updatedAt) - Date.parse(meta?.createdAt);
-  return !(gap >= 0 && gap <= SEED_STAMP_SLACK_MS);
 };
 
 // The seed carries newer content on the same map (its countries renamed, say).

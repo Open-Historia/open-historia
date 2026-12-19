@@ -20,6 +20,7 @@ globalThis.localStorage = {
 
 const { handleRequest } = await import("../../cloud/src/index.js");
 const { resetHubLabelCache } = await import("../../cloud/src/hub.js");
+const { PRESETS } = await import("../../cloud/src/permissions.js");
 const { cloudFetch, fakeCtx, fakeEnv } = await import("../../cloud/test/fakeCloud.js");
 const session = await import("./session.js");
 const hub = await import("./hubModeration.js");
@@ -61,7 +62,9 @@ const signedInAs = async (role, extra = {}) => {
   session.__resetAccountForTests();
   await session.signUp({ email: `${role}@example.test`, password: "a long enough password", displayName: `${role} one` });
   const id = session.getAccountState().account.id;
-  await env.DB.prepare("UPDATE accounts SET role = ? WHERE id = ?").bind(role, id).run();
+  // What an account may do is its permissions; the role only says it has some.
+  const permissions = role === "mod" ? PRESETS.moderator.join(",") : "";
+  await env.DB.prepare("UPDATE accounts SET role = ?, permissions = ? WHERE id = ?").bind(role, permissions, id).run();
   return id;
 };
 
@@ -74,13 +77,13 @@ test("a moderator's game reaches the hub tools and puts a post under review", as
   assert.equal((await hub.readHubPost(5)).title, "[Scenario] Rome");
   const post = await hub.actOnHubPost(5, { action: "add-label", label: "review", reason: "Checking its file" });
   assert.ok(post.labels.includes("review"));
-  await assert.rejects(hub.actOnHubPost(5, { action: "add-label", label: "pinned", reason: "Featured" }), /Only an administrator/);
+  await assert.rejects(hub.actOnHubPost(5, { action: "add-label", label: "pinned", reason: "Featured" }), /may not do that/);
 });
 
 test("a player's game is refused by the server, and GitHub is never asked", async () => {
   const id = await signedInAs("user");
-  await assert.rejects(hub.hubModerationStatus(id), /Only moderators/);
-  await assert.rejects(hub.actOnHubPost(5, { action: "add-label", label: "review", reason: "Checking it" }), /Only moderators/);
+  await assert.rejects(hub.hubModerationStatus(id), /may not do that/);
+  await assert.rejects(hub.actOnHubPost(5, { action: "add-label", label: "review", reason: "Checking it" }), /may not do that/);
   assert.deepEqual(githubCalls, []);
 });
 

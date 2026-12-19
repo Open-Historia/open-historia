@@ -44,6 +44,7 @@ import {
   hubCopiesByPostId,
   hubCopyStatus,
 } from "../../runtime/hubPosts.js";
+import { isOwnScenario } from "../../runtime/ownScenarios.js";
 import { newPublishKey } from "../../runtime/scenarioSuggestion.js";
 import { claimScenarioKey } from "../../account/stats.js";
 import { forgetMyHubPosts, myHubPosts, oneClickPublishing, publishScenarioToHub } from "../../account/hubPublish.js";
@@ -588,6 +589,8 @@ const installOffersFor = async (bundle) => {
 // library holds plays that copy.
 const CommunityPanel = ({ fullPage = false, onPlay }) => {
   const { scenarios } = useLibraryState();
+  // What Publish offers: the scenarios the player made or edited.
+  const ownScenarios = useMemo(() => scenarios.filter(isOwnScenario), [scenarios]);
   const touch = useTouchPrimary();
   const isMobile = useIsMobile();
   const [posts, setPosts] = useState(null);
@@ -1137,7 +1140,12 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
                 <a href={SCENARIO_LICENSE_URL} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.88)" }}>About CC BY 4.0 ↗</a>
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                {scenarios.map((scenario) => (
+                {ownScenarios.length === 0 && (
+                  <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.8rem" }}>
+                    You have no scenarios of your own yet. Scenarios you make or edit are listed here.
+                  </div>
+                )}
+                {ownScenarios.map((scenario) => (
                   <button key={scenario.id} type="button" className="oh-tap-row" onClick={() => handlePublish(scenario)} style={touchFit(pillButton, touch)}>
                     {scenario.name}
                   </button>
