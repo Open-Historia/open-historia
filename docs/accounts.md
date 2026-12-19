@@ -133,8 +133,8 @@ Not synced: restore points (twelve worlds each), downloaded tiles and basemaps, 
 | `GET /v1/leaderboard`, `GET /v1/profiles/:id?v=` | – | public, cached |
 | `POST /v1/reports` | yes | report a player |
 | `GET /v1/mod/reports`, `POST /v1/mod/reports/:id`, `GET /v1/mod/accounts?q=`, `GET /v1/mod/accounts/:id`, `POST /v1/mod/actions`, `GET /v1/mod/log`, `GET /v1/mod/me`, `GET /mod` | a permission each (`reports.read`; any permission for finding players, the log and `me`; each action its own) | moderation |
-| `POST /v1/hub/files?ext=zip\|png\|jpg\|webp`, `POST /v1/hub/publish`, `GET /v1/hub/mine`, `POST /v1/hub/posts/:n/claim` | access | publishing to the hub through the account (`cloud/src/publish.js`) |
-| `GET /v1/hub/files/:sha256/:name` | none (public, immutable) | a published file, as the hub's workflow downloads it |
+| `POST /v1/hub/files?ext=zip\|png\|jpg\|webp`, `POST /v1/hub/publish`, `GET /v1/hub/mine`, `POST /v1/hub/posts/:n/claim`, `POST /v1/hub/posts/:n/remove` | access | publishing to the hub through the account (`cloud/src/publish.js`) |
+| `GET /v1/hub/files/:sha256/:name` | none (public, immutable, until its post is removed) | a published file, as the hub's workflow downloads it |
 | `GET /v1/lobby/ws`, `GET /v1/lobby/rooms` | yes | public lobbies |
 
 ## Efficiency

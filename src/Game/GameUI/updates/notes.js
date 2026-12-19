@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    // The owner, 2026-12-19: "you should also be able to one click remove scenarios youve uploaded"
+    // (cloud/src/publish.js removeHubPost, communityHub.jsx RemoveFromHub).
+    id: "2026-12-remove-from-hub",
+    kind: "minor",
+    date: "2026-12-19",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Take your scenarios off the Hub",
+        items: [
+          "Open your scenario in the Community tab while signed in and press Remove from the Hub, then press it again to confirm.",
+          "Publish to Hub also lists the posts linked to your account, each with its own Remove button.",
+          "The scenario stays in your library, and you can publish it again whenever you like.",
+        ],
+      },
+    ],
+  },
+  {
     // Propaganda lowers war weariness (runtime/warWeariness.js withPropaganda, peacePrompt.js PROPAGANDA_RULE). The
     // owner, 2026-12-15: "make sure propoganda can lower war wearyness, and let the ai know that".
     id: "2026-12-propaganda-weariness",

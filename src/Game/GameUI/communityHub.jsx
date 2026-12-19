@@ -47,7 +47,8 @@ import {
 import { isOwnScenario } from "../../runtime/ownScenarios.js";
 import { newPublishKey } from "../../runtime/scenarioSuggestion.js";
 import { claimScenarioKey } from "../../account/stats.js";
-import { forgetMyHubPosts, myHubPosts, oneClickPublishing, publishScenarioToHub } from "../../account/hubPublish.js";
+import { forgetMyHubPosts, myHubPosts, oneClickPublishing, publishScenarioToHub, removeFromHub, wasRemovedFromHub } from "../../account/hubPublish.js";
+import { useAccount } from "../../account/session.js";
 import { CommunitySkeleton } from "./menuSkeleton.jsx";
 import HubPostTools from "./account/HubPostTools.jsx";
 import TiledBasemapOffer from "../Map/TiledBasemapOffer.jsx";
@@ -416,9 +417,27 @@ const StatusBanner = ({ notice, error }) => (
   </>
 );
 
+// Takes one of the player's own posts down: pressed once it asks, pressed again
+// it removes. `post` is the account's record of it ({ number, title }).
+const RemoveFromHub = ({ post, removal, touch }) => {
+  const armed = removal.armed === post.number;
+  return (
+    <button
+      type="button"
+      className="oh-tap-row"
+      disabled={removal.busy !== null}
+      onClick={() => (armed ? removal.remove(post) : removal.arm(post.number))}
+      onBlur={() => armed && removal.arm(null)}
+      style={touchFit({ ...pillButton, ...(armed ? { background: "rgba(248,113,113,0.16)", borderColor: "rgba(248,113,113,0.6)", color: "#fecaca" } : {}) }, touch)}
+    >
+      {removal.busy === post.number ? "Removing…" : armed ? "Click again to remove" : "Remove from the Hub"}
+    </button>
+  );
+};
+
 // With a copy already in the library the page plays that copy, and importing
 // another is the two-step side button; otherwise it imports, then plays.
-const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, onOpenProfile, notice, error, touch, library, armed }) => (
+const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, onOpenProfile, notice, error, touch, library, armed, own, removal }) => (
   <div style={{ color: "#fff" }}>
     <button
       type="button"
@@ -547,6 +566,7 @@ const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, onOpenProfile, n
       <a href={post.url} target="_blank" rel="noopener noreferrer" className="oh-tap-row" style={touchFit({ ...pillButton, textDecoration: "none" }, touch)}>
         👍 Like / 💬 Comment ↗
       </a>
+      {own && <RemoveFromHub post={own} removal={removal} touch={touch} />}
     </div>
 
     {/* Moderators' controls (pin, review, take down); nothing for players. */}
@@ -615,6 +635,16 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   const [publishConfirm, setPublishConfirm] = useState(null);
   const [publishing, setPublishing] = useState(false);
   const [oneClick, setOneClick] = useState(false);
+  // The posts this account made, which it can take down (account/hubPublish.js).
+  const accountId = useAccount().account?.id || "";
+  const [myPosts, setMyPosts] = useState([]);
+  const [removeArmed, setRemoveArmed] = useState(null);
+  const [removing, setRemoving] = useState(null);
+  const loadMyPosts = () => myHubPosts().then((list) => setMyPosts(list.filter((post) => post.kind === "scenario")));
+  useEffect(() => {
+    setMyPosts([]);
+    if (accountId) void loadMyPosts();
+  }, [accountId]);
   // The profile of a post's publisher, opened from its "by <name>": { id, name }.
   const [profile, setProfile] = useState(null);
   // Client-side filter over the already-fetched posts — title, author and
@@ -667,7 +697,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
     setError(null);
     fetchHubPosts({ force })
       .then((nextPosts) => {
-        setPosts(nextPosts);
+        setPosts(nextPosts.filter((post) => !wasRemovedFromHub(post.id)));
         // New uploads appear over time: hand their strings to the translator
         // so only the not-yet-translated ones cost anything.
         enqueueStrings(nextPosts.flatMap((post) => [post.title, post.description]));
@@ -678,6 +708,25 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   useEffect(() => {
     load(false);
   }, []);
+
+  const handleRemove = async (post) => {
+    if (removing !== null) return;
+    setRemoving(post.number);
+    clearBanners();
+    try {
+      await removeFromHub(post.number);
+      setPosts((list) => list && list.filter((entry) => Number(entry.id) !== post.number));
+      setMyPosts((list) => list.filter((entry) => entry.number !== post.number));
+      if (Number(selectedPostRef.current?.id) === post.number) backToGrid();
+      setNotice(`Removed "${post.title}" from the Hub. Everyone else stops seeing it within half an hour. Your scenario stays in your library.`);
+    } catch (nextError) {
+      setError(`The post could not be removed: ${nextError.message}`);
+    } finally {
+      setRemoving(null);
+      setRemoveArmed(null);
+    }
+  };
+  const removal = { armed: removeArmed, busy: removing, arm: setRemoveArmed, remove: handleRemove };
 
   // Search filter. Matches title, desc and author
   const filteredPosts = useMemo(() => {
@@ -1000,6 +1049,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
         requestId: confirm.requestId,
       });
       forgetMyHubPosts();
+      void loadMyPosts();
       rememberPublishKey(scenario, publishKey, [Number(post.number)]);
       setPublishConfirm(null);
       setPublishPostUrl(post.url);
@@ -1048,6 +1098,8 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
           onPlay={onPlay}
           library={libraryOf(selectedPost)}
           armed={armedId === selectedPost.id}
+          own={myPosts.find((post) => post.number === Number(selectedPost.id))}
+          removal={removal}
           onBack={backToGrid}
           notice={notice}
           error={error}
@@ -1105,6 +1157,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
                 setPublishPickerOpen((open) => !open);
                 // Whether Publish goes through the account, said in the picker.
                 void oneClickPublishing().then(setOneClick);
+                void loadMyPosts();
               }}
               style={touchFit({ ...pillButton, background: "rgba(255,255,255,0.15)", borderColor: "rgba(255,255,255,0.25)" }, touch)}
             >
@@ -1151,6 +1204,17 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
                   </button>
                 ))}
               </div>
+              {myPosts.length > 0 && (
+                <div style={{ borderTop: "1px solid rgba(255,255,255,0.1)", display: "grid", gap: "0.45rem", marginTop: "0.8rem", paddingTop: "0.7rem" }}>
+                  <div style={{ fontSize: "0.85rem", fontWeight: 700 }}>Your posts on the Hub</div>
+                  {myPosts.map((post) => (
+                    <div key={post.number} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+                      <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.88)", flex: "1 1 12rem", fontSize: "0.85rem", minWidth: 0, overflowWrap: "anywhere" }}>{post.title}</a>
+                      <RemoveFromHub post={post} removal={removal} touch={touch} />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

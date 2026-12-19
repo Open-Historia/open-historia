@@ -76,6 +76,17 @@ export const forgetMyHubPosts = () => {
   mine = { account: "", at: 0, posts: null };
 };
 
+// Takes one of the account's own posts off the hub. The hub's list is written
+// again within half an hour, so the game leaves the post out from now on itself
+// (wasRemovedFromHub).
+const removed = new Set();
+export const wasRemovedFromHub = (number) => removed.has(Number(number));
+export const removeFromHub = async (number) => {
+  await cloudRequest(`/v1/hub/posts/${Number(number)}/remove`, { method: "POST", body: {} });
+  removed.add(Number(number));
+  forgetMyHubPosts();
+};
+
 // A post made on GitHub, proved this account's own by its key (claimed while
 // signed in, before the post was made). True when the server agrees.
 export const claimHubPost = async (number, key) => {

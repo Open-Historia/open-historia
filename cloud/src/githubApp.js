@@ -105,6 +105,24 @@ export const hubAuthToken = async (config) => {
   return config.hubToken || "";
 };
 
+// Whether an issue of the hub is taken down. "Closed" alone does not say so:
+// the hub closes every post as completed once its file is released, and lists
+// it all the same. Closed as "not planned" (or as a duplicate) is what removes
+// a post and its file (the hub's scripts/lib/sync.mjs isOnHub).
+export const isTakenDown = (issue) => issue?.state === "closed" && ["not_planned", "duplicate"].includes(issue.state_reason);
+
+// Takes a post down, whatever state it is in. GitHub documents that a reason
+// may be ignored when the state does not change, so a post already closed as
+// completed is opened and closed again if its answer still says completed.
+export const takeDownIssue = async (config, number) => {
+  const path = `/repos/${config.hubRepo}/issues/${number}`;
+  const down = () => githubCall(config, path, { method: "PATCH", body: { state: "closed", state_reason: "not_planned" } });
+  const issue = await down();
+  if (isTakenDown(issue)) return issue;
+  await githubCall(config, path, { method: "PATCH", body: { state: "open" } });
+  return down();
+};
+
 // One REST call to GitHub with that token. GitHub's own words never reach a
 // player or moderator as they are: a refused token is the owner's to fix.
 export const githubCall = async (config, path, { method = "GET", body, token } = {}) => {

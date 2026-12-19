@@ -36,7 +36,7 @@ import { handleLobby } from "./lobbyRoutes.js";
 import { MOD_PAGE } from "./modPage.js";
 import { actOnHubPost, getHubPost, hubStatus, listHubPosts } from "./hub.js";
 import { closeReport, fileReport, getModAccount, listAllAccounts, listReports, moderate, modLog, modMe, pruneModeration, searchAccounts } from "./moderation.js";
-import { claimHubPost, myHubPosts, publishToHub, serveHubFile, uploadHubFile } from "./publish.js";
+import { claimHubPost, myHubPosts, publishToHub, removeHubPost, serveHubFile, uploadHubFile } from "./publish.js";
 import { claimScenario, countImports, getLeaderboard, getProfile, materializeLeaderboard, reportAchievements, reportStats, writeStaleProfiles } from "./stats.js";
 import { collectGarbage, commitItems, downloadPacks, pruneTombstones, purgeDeleted, syncIndex, uploadPack } from "./sync.js";
 import { bearerOf, verifyJwt } from "./tokens.js";
@@ -110,6 +110,7 @@ const ROUTES = [
   ["POST", /^\/v1\/hub\/publish$/, (r, e, c, x, u, m, a) => publishToHub(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/hub\/mine$/, (r, e, c, x, u, m, a) => myHubPosts(r, e, c, a), true],
   ["POST", /^\/v1\/hub\/posts\/(\d{1,8})\/claim$/, (r, e, c, x, u, m, a) => claimHubPost(r, e, c, a, m[1]), true, "change"],
+  ["POST", /^\/v1\/hub\/posts\/(\d{1,8})\/remove$/, (r, e, c, x, u, m, a) => removeHubPost(r, e, c, a, m[1]), true, "change"],
   ["POST", /^\/v1\/reports$/, (r, e, c, x, u, m, a) => fileReport(r, e, c, a), true, "change"],
   ["GET", /^\/v1\/mod\/me$/, (r, e, c, x, u, m, a) => modMe(r, e, c, a), true],
   ["GET", /^\/v1\/mod\/reports$/, (r, e, c, x, u, m, a) => listReports(r, e, c, a, u), true],
@@ -141,7 +142,7 @@ export const handleRequest = async (request, env, ctx) => {
   try {
     const path = url.pathname;
     if (path === "/v1/config" && request.method === "GET") return withCors(json(publicConfig(config), 200, { "Cache-Control": "public, max-age=300" }), cors);
-    // A published file is public and for good: served whatever else is on.
+    // A published file is public while its post is up: served whatever else is on.
     const published = /^\/v1\/hub\/files\/([0-9a-f]{64})\/([^/]{1,90})$/.exec(path);
     if (published && (request.method === "GET" || request.method === "HEAD")) return await serveHubFile(request, env, published[1], published[2]);
     if (!accountsEnabled(config)) fail(503, "accounts-off", "Accounts are not switched on on this server yet.");

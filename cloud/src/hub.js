@@ -24,7 +24,7 @@
 // reason, as every other moderator's action is.
 
 import { logAction, needReason } from "./moderation.js";
-import { appReady, githubCall } from "./githubApp.js";
+import { appReady, githubCall, isTakenDown, takeDownIssue } from "./githubApp.js";
 import { fail, json, readJson } from "./http.js";
 import { requirePermission } from "./permissions.js";
 
@@ -82,7 +82,8 @@ export const postOut = (issue) => ({
   title: String(issue.title ?? "").trim() || "A post with no title",
   author: publisherName(issue) || issue.user?.login || "a deleted GitHub account",
   labels: (issue.labels ?? []).map((label) => String(label?.name ?? label)),
-  state: issue.state === "closed" ? "closed" : "open",
+  // "closed" is taken down; a post the hub closed once released is still listed.
+  state: isTakenDown(issue) ? "closed" : "open",
   stateReason: issue.state_reason || "",
   locked: Boolean(issue.locked),
   comments: Number(issue.comments || 0),
@@ -127,7 +128,8 @@ export const listHubPosts = async (request, env, config, auth, url) => {
   const params = url.searchParams;
   const terms = [`repo:${config.hubRepo}`, "is:issue"];
   const state = params.get("state");
-  if (state === "open" || state === "closed") terms.push(`is:${state}`);
+  if (state === "closed") terms.push('reason:"not planned"');
+  if (state === "open") terms.push('-reason:"not planned"');
   const label = params.get("label") || "";
   if (label) {
     if (!(await hubLabels(config)).some((entry) => entry.name === label)) fail(400, "bad-label", "That is not one of the hub's labels.");
@@ -181,11 +183,14 @@ export const actOnHubPost = async (request, env, config, auth, raw) => {
       break;
     case "close":
       if (before.state === "closed") changed = false;
-      else await github(config, base, { method: "PATCH", body: { state: "closed", state_reason: "not_planned" } });
+      else await takeDownIssue(config, number);
       break;
     case "reopen":
       if (before.state === "open") changed = false;
-      else await github(config, base, { method: "PATCH", body: { state: "open" } });
+      else if (await env.DB.prepare("SELECT post FROM hub_posts WHERE post = ? AND removed_at IS NOT NULL").bind(number).first()) {
+        // Its player removed it, and its files with it (publish.js removeHubPost).
+        fail(409, "removed", "The player who published this post removed it, so it cannot be restored.");
+      } else await github(config, base, { method: "PATCH", body: { state: "open" } });
       break;
     case "lock":
       if (before.locked) changed = false;

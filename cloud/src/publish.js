@@ -8,7 +8,7 @@
 //
 //   POST /v1/hub/files?ext=zip|png|jpg|webp   the file's bytes; stored once in
 //        R2 under its SHA-256 (hub/files/<sha256>.<ext>) and served publicly,
-//        for good, at GET /v1/hub/files/<sha256>/<name>.<ext>: the address the
+//        until the post is removed, at GET /v1/hub/files/<sha256>/<name>.<ext>: the address the
 //        post names, which the hub's workflow downloads, checks and copies
 //        into its releases like any file dragged into a post.
 //   POST /v1/hub/publish   the post itself, made by the publisher app with the
@@ -27,6 +27,10 @@
 //        while signed in). The key is written in the post for everyone to
 //        read, so knowing it proves nothing by itself; a claim made before the
 //        post existed does.
+//   POST /v1/hub/posts/:n/remove   takes one of the account's own posts down
+//        (the owner, 2026-12-19: "you should also be able to one click remove
+//        scenarios youve uploaded"): closed as "not planned", which takes it
+//        and its file off the hub, and the files stored here deleted.
 //
 // Every write is one of the account's changes of the day (index.js), and is
 // bounded besides: files and bytes a day, posts a day, and what all published
@@ -34,7 +38,7 @@
 // (moderation.js "block-publishing"), is refused.
 
 import { loadAccount, nowSeconds } from "./accounts.js";
-import { appReady, githubCall, installationToken } from "./githubApp.js";
+import { appReady, githubCall, installationToken, takeDownIssue } from "./githubApp.js";
 import { fail, json, readJson } from "./http.js";
 import { inForce, sha256Hex, toHex } from "./tokens.js";
 
@@ -252,13 +256,13 @@ export const publishToHub = async (request, env, config, auth) => {
     // The account's own post, made through the server: the new file and words.
     const number = Number(body.post);
     const own = Number.isInteger(number) && number > 0
-      ? await db.prepare("SELECT * FROM hub_posts WHERE post = ? AND account_id = ? AND via = 'publisher'").bind(number, row.id).first()
+      ? await db.prepare("SELECT * FROM hub_posts WHERE post = ? AND account_id = ? AND via = 'publisher' AND removed_at IS NULL").bind(number, row.id).first()
       : null;
     if (!own) fail(404, "not-yours", "That post was not published through your account, so edit it on GitHub.");
     const repo = `/repos/${config.hubRepo}`;
     await githubCall(config, `${repo}/issues/${number}`, { method: "PATCH", body: { title: `${spec.titlePrefix}${title}`, body: text }, token: await installationToken(config) });
     // An edit sent twice is the same edit: nothing to guard.
-    await db.prepare("UPDATE hub_posts SET file_sha = ?, title = ?, scenario_key = COALESCE(?, scenario_key) WHERE post = ?").bind(named.sha, title, key || null, number).run();
+    await db.prepare("UPDATE hub_posts SET file_sha = ?, cover_sha = ?, title = ?, scenario_key = COALESCE(?, scenario_key) WHERE post = ?").bind(named.sha, coverNamed?.sha ?? null, title, key || null, number).run();
     return json({ ok: true, updated: true, post: postOut({ ...own, file_sha: named.sha, title }, config) });
   }
 
@@ -269,8 +273,8 @@ export const publishToHub = async (request, env, config, auth) => {
   // is on its way makes no second post.
   const reservation = -(Number.parseInt(toHex(crypto.getRandomValues(new Uint8Array(6))), 16) + 1);
   try {
-    await db.prepare("INSERT INTO hub_posts (post, account_id, kind, via, scenario_key, file_sha, request_id, title, created_at) VALUES (?, ?, ?, 'publisher', ?, ?, ?, ?, ?)")
-      .bind(reservation, row.id, kind, key || null, named.sha, requestId, title, now).run();
+    await db.prepare("INSERT INTO hub_posts (post, account_id, kind, via, scenario_key, file_sha, cover_sha, request_id, title, created_at) VALUES (?, ?, ?, 'publisher', ?, ?, ?, ?, ?, ?)")
+      .bind(reservation, row.id, kind, key || null, named.sha, coverNamed?.sha ?? null, requestId, title, now).run();
   } catch {
     fail(409, "publishing", "That is being published already. Wait a moment.");
   }
@@ -302,8 +306,36 @@ export const publishToHub = async (request, env, config, auth) => {
 
 // GET /v1/hub/mine
 export const myHubPosts = async (request, env, config, auth) => {
-  const { results } = await env.DB.prepare("SELECT * FROM hub_posts WHERE account_id = ? AND post > 0 ORDER BY created_at DESC LIMIT 200").bind(auth.sub).all();
+  const { results } = await env.DB.prepare("SELECT * FROM hub_posts WHERE account_id = ? AND post > 0 AND removed_at IS NULL ORDER BY created_at DESC LIMIT 200").bind(auth.sub).all();
   return json({ posts: (results || []).map((row) => postOut(row, config)), publishing: appReady(config) });
+};
+
+// POST /v1/hub/posts/:n/remove: the account's own post, off the hub for good.
+// A banned or blocked account may still take its own posts down. Sent again, it
+// answers the same; a post GitHub no longer has is gone already.
+export const removeHubPost = async (request, env, config, auth, raw) => {
+  const number = Number(raw);
+  const db = env.DB;
+  const own = number > 0 ? await db.prepare("SELECT * FROM hub_posts WHERE post = ? AND account_id = ?").bind(number, auth.sub).first() : null;
+  if (!own) fail(404, "not-yours", "That post is not linked to your account, so close it on GitHub.");
+  if (!own.removed_at) {
+    if (!appReady(config) && !config.hubToken) fail(503, "publishing-not-set-up", "Posts cannot be removed through this server. Close the post on GitHub instead.");
+    try {
+      await takeDownIssue(config, number);
+    } catch (error) {
+      if (error?.code !== "no-post") throw error;
+    }
+    await db.prepare("UPDATE hub_posts SET removed_at = ? WHERE post = ?").bind(nowSeconds(), number).run();
+  }
+  // Its files, but for one another post still uses.
+  for (const sha of new Set([own.file_sha, own.cover_sha].filter(Boolean))) {
+    const used = await db.prepare("SELECT post FROM hub_posts WHERE removed_at IS NULL AND (file_sha = ? OR cover_sha = ?) LIMIT 1").bind(sha, sha).first();
+    const file = used ? null : await db.prepare("SELECT ext FROM hub_files WHERE sha256 = ?").bind(sha).first();
+    if (!file) continue;
+    await env.BLOBS.delete(fileKey(sha, file.ext));
+    await db.prepare("DELETE FROM hub_files WHERE sha256 = ?").bind(sha).run();
+  }
+  return json({ ok: true });
 };
 
 const SCENARIO_KEY = /^\s*Scenario-Key:\s*([A-Za-z0-9-]{8,64})\s*$/im;
@@ -319,6 +351,7 @@ export const claimHubPost = async (request, env, config, auth, raw) => {
   const db = env.DB;
   const held = await db.prepare("SELECT * FROM hub_posts WHERE post = ?").bind(number).first();
   if (held) {
+    if (held.removed_at) fail(409, "removed", "That post was removed.");
     if (held.account_id === auth.sub) return json({ ok: true, post: postOut(held, config) });
     fail(409, "not-yours", "That post belongs to another account.");
   }

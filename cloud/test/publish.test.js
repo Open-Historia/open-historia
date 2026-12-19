@@ -26,7 +26,7 @@ const pngBytes = () => {
   return bytes;
 };
 
-const fakeGitHub = ({ dropLabels = false } = {}) => {
+const fakeGitHub = ({ dropLabels = false, keepReason = false } = {}) => {
   const issues = new Map();
   const calls = [];
   let next = 100;
@@ -68,7 +68,11 @@ const fakeGitHub = ({ dropLabels = false } = {}) => {
         issue.labels.push(...body.labels.map((name) => ({ name })));
         return answer(200, issue.labels);
       }
-      if (method === "PATCH") Object.assign(issue, body);
+      if (method === "PATCH") {
+        // keepReason: GitHub may ignore a reason when the state does not change.
+        const ignored = keepReason && body.state && body.state === issue.state;
+        Object.assign(issue, body, ignored ? { state_reason: issue.state_reason } : {});
+      }
       return answer(200, issue);
     }
     return answer(404, { message: "Not Found" });
@@ -270,4 +274,70 @@ test("deleting an account removes its link to its posts; the post stays on the h
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM hub_posts").first()).n, 0);
   assert.equal((await env.DB.prepare("SELECT account_id FROM hub_files").first()).account_id, null);
   assert.equal(hub.issues.size, 1);
+});
+
+test("a player takes their own post down: off the hub for good, its files deleted, and nobody else can", async () => {
+  for (const keepReason of [false, true]) {
+    hub = fakeGitHub({ keepReason });
+    globalThis.fetch = hub.fetchImpl;
+    resetAppTokenCache();
+    const env = fakeEnv(APP);
+    const pia = await makeAccount(env, { email: "p@example.test", name: "Pia", fill: 3 });
+    const bo = await makeAccount(env, { email: "b@example.test", name: "Bodil", fill: 9 });
+    const zip = await upload(env, pia.token, zipBytes());
+    const cover = await upload(env, pia.token, pngBytes(), "png");
+    const body = scenarioPost(zip.data.sha256, { cover: { sha256: cover.data.sha256 } });
+    assert.equal((await publish(env, pia.token, body)).status, 201);
+    // The hub closes a post as completed once its file is released, and still lists it.
+    Object.assign(hub.issues.get(101), { state: "closed", state_reason: "completed" });
+    const remove = (token) => call(env, "POST", "/v1/hub/posts/101/remove", { token, body: {} });
+    const file = () => call(env, "GET", `/v1/hub/files/${zip.data.sha256}/a.zip`);
+
+    assert.equal((await remove(bo.token)).status, 404);
+    assert.equal(hub.issues.get(101).state_reason, "completed");
+    const gone = await remove(pia.token);
+    assert.equal(gone.status, 200, JSON.stringify(gone.data));
+    assert.deepEqual([hub.issues.get(101).state, hub.issues.get(101).state_reason], ["closed", "not_planned"]);
+    assert.equal((await file()).status, 404);
+    assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM hub_files").first()).n, 0);
+    assert.deepEqual((await call(env, "GET", "/v1/hub/mine", { token: pia.token })).data.posts, []);
+    assert.equal((await remove(pia.token)).status, 200, "sent twice, it answers the same");
+    // It can be published again, as a new post; the removed one is not updated.
+    await upload(env, pia.token, zipBytes());
+    await upload(env, pia.token, pngBytes(), "png");
+    assert.equal((await publish(env, pia.token, { ...body, requestId: "req-0000000002", post: 101 })).status, 404);
+    assert.equal((await publish(env, pia.token, { ...body, requestId: "req-0000000003" })).status, 201);
+  }
+});
+
+test("removing a post keeps a file another post still uses, and works when GitHub no longer has the post", async () => {
+  const env = fakeEnv(APP);
+  const pia = await makeAccount(env, { email: "p@example.test", name: "Pia", fill: 3 });
+  const zip = await upload(env, pia.token, zipBytes());
+  await publish(env, pia.token, scenarioPost(zip.data.sha256));
+  await publish(env, pia.token, scenarioPost(zip.data.sha256, { requestId: "req-0000000002" }));
+  const remove = (number) => call(env, "POST", `/v1/hub/posts/${number}/remove`, { token: pia.token, body: {} });
+  assert.equal((await remove(101)).status, 200);
+  assert.equal((await call(env, "GET", `/v1/hub/files/${zip.data.sha256}/a.zip`)).status, 200);
+  hub.issues.delete(102);
+  assert.equal((await remove(102)).status, 200);
+  assert.equal((await call(env, "GET", `/v1/hub/files/${zip.data.sha256}/a.zip`)).status, 404);
+});
+
+test("a moderator takes down a post the hub had closed as completed, and cannot restore one its player removed", async () => {
+  const env = fakeEnv(APP);
+  const pia = await makeAccount(env, { email: "p@example.test", name: "Pia", fill: 3 });
+  const ada = await makeAccount(env, { email: "a@example.test", name: "Ada", fill: 5 });
+  await env.DB.prepare("UPDATE accounts SET role = 'mod', permissions = 'hub.takedown' WHERE display_name = 'Ada'").run();
+  const zip = await upload(env, pia.token, zipBytes());
+  await publish(env, pia.token, scenarioPost(zip.data.sha256));
+  Object.assign(hub.issues.get(101), { state: "closed", state_reason: "completed" });
+  const act = (action) => call(env, "POST", "/v1/mod/hub/posts/101", { token: ada.token, body: { action, reason: "Checking" } });
+  assert.equal((await call(env, "GET", "/v1/mod/hub/posts/101", { token: ada.token })).data.post.state, "open", "still listed");
+  const down = await act("close");
+  assert.equal(down.data.changed, true, JSON.stringify(down.data));
+  assert.equal(down.data.post.state, "closed");
+  assert.equal((await act("reopen")).data.post.state, "open");
+  await call(env, "POST", "/v1/hub/posts/101/remove", { token: pia.token, body: {} });
+  assert.equal((await act("reopen")).status, 409);
 });

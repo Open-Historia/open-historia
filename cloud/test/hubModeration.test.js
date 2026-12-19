@@ -157,7 +157,7 @@ test("posts are searched by title, label, author and state, pull requests left o
   assert.deepEqual(found.data.posts.map((post) => post.title), ["[Scenario] The Baltic, 1700"]);
   const search = hub.calls.find((entry) => entry.path === "/search/issues");
   const q = new URLSearchParams(search.search).get("q");
-  assert.match(q, new RegExp(`^repo:${REPO} is:issue is:closed label:"review" author:author1 `));
+  assert.match(q, new RegExp(`^repo:${REPO} is:issue reason:"not planned" label:"review" author:author1 `));
   assert.ok(!q.includes('"Baltic'), "a search cannot add to the query");
   assert.equal((await call(env, "GET", "/v1/mod/hub/posts?label=made-up", { token: mod.token })).status, 400);
   assert.equal((await call(env, "GET", "/v1/mod/hub/posts?author=a%20b", { token: mod.token })).status, 400);
