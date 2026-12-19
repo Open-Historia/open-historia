@@ -119,7 +119,7 @@ const countryIn = (world, name) => {
     ?? "";
 };
 const knownCountry = (world, name, context) => countryIn(world, name)
-  || list(context.regionCatalog).some((row) => fold(row?.country) === fold(name))
+  || clean(list(context.regionCatalog).find((row) => clean(name) && fold(row?.country) === fold(name))?.country)
   || (context.player && fold(context.player) === fold(name) ? clean(context.player) : "");
 
 const regionsNamed = (catalog, name) => {

@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-mods-countries-shared-flags",
+    kind: "minor",
+    date: "2026-12-19",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes for mods and shared flags",
+        items: [
+          "A mod that changes a country's figures, relations or wars now always reaches that country, even one the story has not touched yet.",
+          "In a shared game, a flag that could not be sent once is tried again, instead of staying missing until you restart the game.",
+        ],
+      },
+    ],
+  },
+  {
     // The owner, 2026-12-19: "you should also be able to one click remove scenarios youve uploaded"
     // (cloud/src/publish.js removeHubPost, communityHub.jsx RemoveFromHub).
     id: "2026-12-remove-from-hub",

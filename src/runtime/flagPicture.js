@@ -61,22 +61,30 @@ export const flagForPlayers = (value, { draw = flagPictureFromSvg } = {}) => {
     forPlayers.set(value, hit);
     return hit;
   }
+  let again = false;
   const job = (async () => {
-    const svg = svgFromFlagValue(value);
-    if (svg == null) return null;
+    const text = svgFromFlagValue(value);
+    const clean = text == null ? null : sanitizeFlagSvg(text);
+    if (!clean?.ok) return null;
     for (const width of PLAYERS_WIDTHS) {
       let png = null;
       try {
-        png = await draw(svg, width);
+        png = await draw(clean.svg, width);
       } catch {
+        png = null;
+      }
+      if (!isFlagForPlayers(png)) {
+        again = true;
         return null;
       }
-      if (!isFlagForPlayers(png)) return null;
       if (png.length <= FLAG_FOR_PLAYERS_MAX_CHARS) return png;
     }
     return null;
   })();
   forPlayers.set(value, job);
+  job.then(() => {
+    if (again && forPlayers.get(value) === job) forPlayers.delete(value);
+  }, () => {});
   if (forPlayers.size > FOR_PLAYERS_MAX) forPlayers.delete(forPlayers.keys().next().value);
   return job;
 };

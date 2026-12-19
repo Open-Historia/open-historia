@@ -311,3 +311,21 @@ test("N6: a general mod cannot take the id a scenario's mod runs under", async (
   // A copy of a scenario's mod that did not come through the scenario is read like any other mod.
   assert.equal(programEntriesFor({ mods: [JSON.parse(JSON.stringify(own[0]))] }).entries.length, 0);
 });
+
+test("a country known only by the land it holds at the start keeps its own name", () => {
+  const started = [...catalog, { id: "nor-1", name: "Oslo", country: "Norway" }, { id: "den-1", name: "Jutland", country: "Denmark" }];
+  const result = applyProgramActions({
+    world: baseWorld(),
+    context: { ...context, regionCatalog: started },
+    actions: [
+      { key: "a", source: eventSource, op: "startWar", args: { attacker: "norway", defender: "Denmark", name: "The Skagerrak War" } },
+      { key: "b", source: eventSource, op: "changeRelation", args: { a: "Norway", b: "France", by: 12 } },
+      { key: "c", source: eventSource, op: "moveRegion", args: { region: "Jutland", to: "norway" } },
+    ],
+  });
+  assert.deepEqual(result.refused, []);
+  const written = JSON.stringify(result.world);
+  assert.ok(result.world.wars.length === 1 && written.includes('"Norway"') && written.includes('"Denmark"'));
+  assert.ok(!written.includes('"true"') && !/:\s*\[true\]/.test(written), "no country is called true");
+  assert.ok(Object.values(result.world.regionOwnershipOverrides).includes("Norway"));
+});
