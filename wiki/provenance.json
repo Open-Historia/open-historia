@@ -433,8 +433,7 @@
       "src/Game/GameUI/ScriptedEventsEditor.jsx",
       "src/Game/GameUI/communityHub.jsx",
       "server/scenarioMusic.js",
-      "server/seed/default/regions.geojson",
-      "server/seed/earlier/fault-lines-2014-v1.geojson"
+      "server/seed/default/regions.geojson"
     ],
     "hosting/community-hub.md": [
       "src/Game/GameUI/communityHub.jsx",
