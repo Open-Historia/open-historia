@@ -26,9 +26,10 @@ into your library and behaves exactly like a built-in scenario from then on.
 
 **Modern Day is played on the real world's provinces** — 3,662 regions, 202 countries with their
 own colours and common English names, about 2,500 cities — starting on 1 January 2016, with the
-United States as the default country. Campaigns begun on the earlier hand-drawn map are not lost:
-they move to a copy called **Modern Day (classic map)** and carry on there, on the map they were
-started on.
+United States as the default country. Campaigns begun on an earlier
+Modern Day map are not lost: they are kept under a copy called **Modern Day (classic map)**. The map
+Modern Day had just before this one is no longer part of Open Historia. In the apps, campaigns begun
+on it keep the copy already saved on your device; on the website it can no longer be shown.
 
 If a scenario you imported gets updated by its author, an **Update** button appears on its
 card. Updating is safe — games already in progress keep working on the version they started on.
@@ -41,7 +42,7 @@ two tabs, **Pick a country** and **Create a faction** (on beta, **Pick a country
 
 ### Pick a country
 ![The country picker](/wiki/img/new-game-country-picker.jpg)
-*Pick a country, or switch to Create a faction to invent one.*
+*The country picker for Modern Day, drawn on its map.*
 
 
 A map and a searchable list of every country in the scenario. Click one on the map or pick it

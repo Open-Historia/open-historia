@@ -77,11 +77,13 @@
 <link rel="stylesheet" href="/story/vendor/maplibre-gl.css?v=761a1130f0" />
 <link rel="stylesheet" href="/story/story.css?v=aa6c4ca184" />
 <link rel="stylesheet" href="/story/game-ui.css?v=5abfb562f4" />
+<link rel="stylesheet" href="/story/door.css?v=a7fb69a1e7" />
 <script defer src="/story/vendor/maplibre-gl.js?v=28ab0f7e9d"></script>
 <script defer src="/story/map-data.js?v=b0c663183f"></script>
 <script defer src="/story/game-ui.js?v=6a36f67c9d"></script>
 <script defer src="/story/story.js?v=e4edd3a656"></script>
-<script defer src="/story/site.js?v=f08d2a3a48"></script>
+<script defer src="/story/site.js?v=7d995e59d0"></script>
+<script defer src="/story/door.js?v=3c477ed7fe"></script>
 </head>
 <body>
 
@@ -117,7 +119,9 @@
 <!-- The hero: four ages side by side. Each age is a scene clipped to its
      slanted frame (.scene) and a layer that is not clipped (.spill): the
      bombers and the searchlight, the red line, the dragon and the royal
-     ribbon are drawn there, so they cross the seams into the next age. -->
+     ribbon are drawn there, so they cross the seams into the next age.
+     story/door.js paints them across the two leaves of a blast door, whose
+     toothed seam splits the ages; "Demo in your browser" opens it. -->
 <section class="hero" id="top">
   <div class="realms">
 
@@ -695,7 +699,7 @@
     <div class="plate-side">
       <div class="cta-row">
         <a id="primaryDownload" class="btn btn-primary" href="#download" data-download-app><span class="i">⬇</span> Download the App</a>
-        <a class="btn btn-ghost" href="/play/"><span class="i">▶</span> Demo in your browser</a>
+        <a class="btn btn-ghost" href="/play/" data-door-open><span class="i">▶</span> Demo in your browser</a>
       </div>
       <p class="hero-note" id="heroNote">The browser version is a demo — it streams the world map over the network, so expect lag. The <a href="#download">desktop app</a> runs locally and is how the game is meant to be played.</p>
       <ul class="seals" aria-label="At a glance">
@@ -894,7 +898,7 @@
     <h2 class="rise">Not a mock-up. The game.</h2>
     <p class="lead rise">The map you just read is the map you play on. Click a photograph to see it full size.</p>
     <div class="reel" id="reel">
-      <figure class="shot rise"><span class="tape"></span><img src="/play/screenshots/screenshot.webp" alt="Open Historia gameplay — a strategic world map with events and nations" loading="lazy" decoding="async" /><figcaption><span class="no">Exhibit A</span>A world at play: events, nations and the map they change</figcaption></figure>
+      <figure class="shot rise"><span class="tape"></span><img src="/play/screenshots/screenshot.webp" alt="Europe in a Modern Day campaign, played as Poland" loading="lazy" decoding="async" /><figcaption><span class="no">Exhibit A</span>A world at play: Europe in a Modern Day campaign</figcaption></figure>
       <figure class="shot rise"><span class="tape"></span><img src="/play/screenshots/screenshot2.webp" alt="Europe on the globe in a World War II — 1939 campaign" loading="lazy" decoding="async" /><figcaption><span class="no">Exhibit B</span>Europe on the globe, 1939</figcaption></figure>
       <figure class="shot rise"><span class="tape"></span><img src="/play/screenshots/scenarios.webp" alt="The Community tab: scenarios players have shared, ready to import" loading="lazy" decoding="async" /><figcaption><span class="no">Exhibit C</span>The Community tab: scenarios players have shared</figcaption></figure>
       <figure class="shot rise"><span class="tape"></span><img src="/play/screenshots/economics.webp" alt="Advanced Statistics: a country's inflation charted over the years" loading="lazy" decoding="async" /><figcaption><span class="no">Exhibit D</span>Advanced Statistics: a country's economy over the years</figcaption></figure>
@@ -1028,6 +1032,8 @@
         <div class="meta">Everything on the device · <span data-size="open-historia.apk">~65 MB</span></div>
         <p>Install it and play, even offline. Your games, the scenario workshop and the whole world map are on the phone — no server to run, no download after install, nothing to set up.</p>
         <a class="btn btn-ghost" href="https://github.com/Open-Historia/open-historia/releases/download/android/open-historia.apk">⬇ Download APK</a>
+        <div class="beta-line"><b>Native</b> · runs smoothest, with the best performance. Android 7 or later; to update, install the newer APK over it.</div>
+        <a class="btn btn-ghost" data-native href="https://github.com/Open-Historia/open-historia/releases/download/native-experimental/Open-Historia-Native-Android-arm64-v8a.apk">⬇ Native APK</a>
         <div class="beta-line"><b>Beta</b> · the newest features first. A separate app with its own saves.</div>
         <a class="btn btn-ghost" data-beta href="https://github.com/Open-Historia/open-historia/releases/download/android-beta/open-historia-beta.apk">⬇ Beta APK</a>
       </div>
