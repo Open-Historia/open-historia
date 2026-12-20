@@ -18,7 +18,7 @@ name. That last fallback is why an invented faction always gets *a* colour even 
 picked one — and why two countries occasionally land on similar shades.
 
 ![The 3D globe](/wiki/img/world-map-globe.jpg)
-*The globe, with the real day/night terminator falling across the Atlantic and the starfield behind it.*
+*The globe, with night beginning along its eastern edge and the starfield behind it.*
 
 ## Striped regions mean a dispute
 
