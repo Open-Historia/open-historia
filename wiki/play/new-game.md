@@ -27,8 +27,8 @@ into your library and behaves exactly like a built-in scenario from then on.
 **Modern Day is played on the real world's provinces** — 3,662 regions, 202 countries with their
 own colours and common English names, about 2,500 cities — starting on 1 January 2016, with the
 United States as the default country. Campaigns begun on the earlier hand-drawn map are not lost:
-they move to a copy called **Modern Day (classic map)** and carry on there, on the map they were
-started on.
+they move to a copy called **Modern Day (classic map)** and carry on there. In the apps they keep the
+map they were started on; the website no longer has that map.
 
 If a scenario you imported gets updated by its author, an **Update** button appears on its
 card. Updating is safe — games already in progress keep working on the version they started on.

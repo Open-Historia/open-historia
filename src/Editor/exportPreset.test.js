@@ -172,11 +172,9 @@ test("fully custom generated worlds export colors for their own polities, not th
   assert.deepEqual(stockSeed.colors.StockCountry,palette.StockCountry);
 });
 
-test("a map started from the world map or the legacy world map saves its own regions, the stock world only its owners", () => {
+test("a map started from the world map saves its own regions, the stock world only its owners", () => {
   const regions = { type: "FeatureCollection", features: [{ type: "Feature", properties: { id: "MNG.18_1", owner: "Mongolia", typeId: "land" }, geometry: { type: "Polygon", coordinates: [[[106, 50], [107, 50], [107, 51], [106, 50]]] } }] };
-  for (const kind of ["fault-lines", "modern-day"]) {
-    assert.equal(buildGameSeed({ ...doc([]), metadata: { ...doc([]).metadata, kind } }, regions).world.customRegions, true, kind);
-  }
+  assert.equal(buildGameSeed({ ...doc([]), metadata: { ...doc([]).metadata, kind: "modern-day" } }, regions).world.customRegions, true);
   const stock = buildGameSeed(doc([]), regions);
   assert.equal(stock.world.customRegions, false);
   assert.equal(stock.world.regionOwnershipOverrides["MNG.18_1"], "Mongolia");
