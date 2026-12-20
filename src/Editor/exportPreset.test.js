@@ -137,9 +137,9 @@ test("the Projection panel's scale line is saved with the projection, on a freef
   assert.deepEqual(again.world.projection, sheet.world.projection);
 });
 
-test("a map started from the world map or the legacy world map saves its own regions, the stock world only its owners", () => {
+test("a map started from the world map saves its own regions, the stock world only its owners", () => {
   const regions = { type: "FeatureCollection", features: [{ type: "Feature", properties: { id: "MNG.18_1", owner: "Mongolia", typeId: "land" }, geometry: { type: "Polygon", coordinates: [[[106, 50], [107, 50], [107, 51], [106, 50]]] } }] };
-  for (const kind of ["fault-lines", "modern-day"]) {
+  for (const kind of ["modern-day"]) {
     assert.equal(buildGameSeed({ ...doc([]), metadata: { ...doc([]).metadata, kind } }, regions).world.customRegions, true, kind);
   }
   const stock = buildGameSeed(doc([]), regions);

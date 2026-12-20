@@ -1606,11 +1606,11 @@ const seedRegionsBytes = () => {
 // map, where a size is all there is to tell it by (its record lost beside it).
 const BUILT_IN_EARLIER_REGIONS_BYTES = [];
 
-const EARLIER_BUILT_IN_MAPS_DIR = path.join(PROJECT_ROOT, "server", "seed", "earlier");
-export const resolveEarlierBuiltInMap = (stamp) => {
-  const name = String(stamp || "");
-  const sourcePath = path.join(EARLIER_BUILT_IN_MAPS_DIR, `${name}.geojson`);
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(name) || !fs.existsSync(sourcePath)) throw new Error("There is no such map.");
+// The built-in's map as it ships, whatever this install's Modern Day has become:
+// the world a new map starts on in the map editor.
+export const resolveBuiltInMap = () => {
+  const sourcePath = path.join(BUILT_IN_SEED_DIR, "regions.geojson");
+  if (!fs.existsSync(sourcePath)) throw new Error("There is no built-in map.");
   return sourcePath;
 };
 

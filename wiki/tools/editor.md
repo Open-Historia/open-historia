@@ -217,10 +217,8 @@ The Documents menu — the 🗺️ button with the map's name, at the top left �
 map** and **New — blank map**, **Save now**, **Export JSON** and **Export for game**, and your
 saved maps. On beta it is the file button in the sidebar's header.
 
-<p class="beta-note"><b>On beta there are two world maps.</b> <b>New — world map</b> is the
-hand-drawn world map with the most regions, 4,848, and the one the standalone editor opens on;
-<b>New — legacy world map</b> is the map the built-in Modern Day scenario is played on, 3,662
-regions of the real world's provinces.</p>
+**New — world map** starts on the map the built-in Modern Day scenario is played on, 3,662 regions of
+the real world's provinces. The standalone editor opens on it too.
 
 ## Saving and playing
 

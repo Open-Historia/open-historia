@@ -10,7 +10,7 @@ import { errorResponse, jsonResponse } from "./util.js";
 import { handleMapEditor } from "./editorStore.js";
 import { handleBasemaps } from "./basemapStore.js";
 import { handleFlags } from "./flagStore.js";
-import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, earlierBuiltInMapUrl } from "./libraryStore.js";
+import { handleLibrary, handleScenarios, handleGames, handleTrash, handleRuntimeJson, handleRuntimeSnapshot, handleRuntimeTurnCommit, handleScenarioInstitutionLogo, handleRuntimeInstitutionLogo, getScenarioPmtilesOverride, builtInMapUrl } from "./libraryStore.js";
 import { handleLang, handleUiSettings } from "./settingsStore.js";
 import { mapArchiveUrl } from "../worldFiles.js";
 
@@ -89,9 +89,9 @@ const route = async (request, url) => {
     }));
   }
 
-  if (domain === "runtime" && segments[0] === "earlier-maps") {
-    const mapUrl = earlierBuiltInMapUrl(segments[1]);
-    if (!mapUrl) return errorResponse("There is no such map.", 404);
+  if (domain === "runtime" && segments[0] === "built-in-map") {
+    const mapUrl = builtInMapUrl();
+    if (!mapUrl) return errorResponse("There is no built-in map.", 404);
     return fetch(mapUrl, { cache: "force-cache" });
   }
 

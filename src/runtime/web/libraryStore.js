@@ -15,7 +15,7 @@ import {
   parseJsonValue, serializeJsonValue,
 } from "./util.js";
 import FALLBACK_COLORS from "./generated/fallbackColors.js";
-import { builtInMap as BUILT_IN_MAP, builtInRevision as BUILT_IN_REVISION, earlierMaps as EARLIER_BUILT_IN_MAPS, regionsUrl as BUILT_IN_REGIONS_URL } from "./generated/defaultScenarioMeta.js";
+import { builtInMap as BUILT_IN_MAP, builtInRevision as BUILT_IN_REVISION, regionsUrl as BUILT_IN_REGIONS_URL } from "./generated/defaultScenarioMeta.js";
 import { worldFileUrl } from "../worldFiles.js";
 import {
   DEFAULT_SCENARIO_ID, DEFAULT_GAME_ID, EMPTY_FEATURE_COLLECTION, COVER_IMAGE_ASSET_KEY,
@@ -622,14 +622,11 @@ const getActiveRuntimeScenarioRecord = async (known) => {
 // `builtInMap` stamp: the built-in itself, a clone of it, a scenario created
 // from scratch (all copy world.json). Everything else without a map of its own
 // renders on the STOCK world from the content origin below, as before.
-const bundledMapUrlOf = (record) => {
-  const stamp = record?.json?.world?.builtInMap;
-  if (!stamp) return null;
-  if (stamp === BUILT_IN_MAP) return BUILT_IN_REGIONS_URL || null;
-  return EARLIER_BUILT_IN_MAPS?.[stamp] || null;
-};
+const bundledMapUrlOf = (record) => (
+  BUILT_IN_MAP && record?.json?.world?.builtInMap === BUILT_IN_MAP ? BUILT_IN_REGIONS_URL || null : null
+);
 const usesBuiltInMap = (record) => Boolean(bundledMapUrlOf(record));
-export const earlierBuiltInMapUrl = (stamp) => (Object.prototype.hasOwnProperty.call(EARLIER_BUILT_IN_MAPS || {}, stamp) ? EARLIER_BUILT_IN_MAPS[stamp] : null);
+export const builtInMapUrl = () => BUILT_IN_REGIONS_URL || null;
 const builtInRegionsPromises = new Map();
 const fetchBuiltInRegionsBytes = (url) => {
   if (!builtInRegionsPromises.has(url)) {

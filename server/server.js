@@ -46,7 +46,7 @@ import {
   resolveScenarioCoarseRegionsAsset,
   resolveScenarioUploadAsset,
   resolveRuntimeBinaryAsset,
-  resolveEarlierBuiltInMap,
+  resolveBuiltInMap,
   setActiveGame,
   setActiveGameHold,
   setSelectedScenario,
@@ -1193,9 +1193,9 @@ app.put("/api/runtime/json/:assetKey", jsonParser, (req, res) => {
   }
 });
 
-app.get("/api/runtime/earlier-maps/:stamp", (req, res) => {
+app.get("/api/runtime/built-in-map", (req, res) => {
   try {
-    streamBinaryFile(req, res, resolveEarlierBuiltInMap(req.params.stamp), "application/geo+json");
+    streamBinaryFile(req, res, resolveBuiltInMap(), "application/geo+json");
   } catch (error) {
     sendError(res, 404, error);
   }
