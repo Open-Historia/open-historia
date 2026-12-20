@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-one-world-map",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "beta",
+    banners: [
+      {
+        title: "One world map in the map editor",
+        items: [
+          "A new map in the map editor starts on Modern Day's own map, the real world's provinces. The older hand-drawn world map is no longer part of the game.",
+          "Maps you saved in the map editor keep the regions you saved.",
+          "On the website, a campaign begun on the hand-drawn map can no longer show that map.",
+        ],
+      },
+    ],
+  },
+  {
     // Google Analytics and Umami removed from every build and every page (the owner, 2026-12-10: "remove umami and
     // google analytics from everything"): the consent gate, its setting, the server switch and the policy section.
     id: "2026-12-no-visit-counters",
@@ -3818,7 +3834,7 @@ const NEW_UPDATES = [
           "Archiving or deleting the game you have open takes you back to the menu, an archived game can be deleted from its card, emptying Recently deleted works everywhere, and a diplomacy message's copy button stays while you reach for it. In the Actions tab, the suggested actions and your own open one at a time. Your own Agent can be OpenCode as well.",
           "Create a faction is now part of Play as a group, and choosing a group's area shows the country picker's map.",
           "The map follows the story: a country that replaces another takes its land, an annexation you order reaches the map when the turn tells it, a war under an armistice can still be settled, and a war fought overseas opens a battlefield where your troops stand on the enemy's land.",
-          "The map editor is laid out anew in the menus' style, with its sidebar on the right or the left, quicker tools, smooth zooming even on very detailed maps, pasted regions kept to the map's own detail, a Simplify button, and fewer notes in the way. A new map starts on the world map, the hand-drawn one with the most regions, or on the legacy world map, Modern Day's own.",
+          "The map editor is laid out anew in the menus' style, with its sidebar on the right or the left, quicker tools, smooth zooming even on very detailed maps, pasted regions kept to the map's own detail, a Simplify button, and fewer notes in the way.",
           "The Community tab can show only the scenarios that begin between two dates, and publishing says when a scenario's file is too large for GitHub.",
           "Modern Day is played on the real world's provinces again, and campaigns begun on the hand-drawn map keep it as Modern Day (classic map); the Northern Forests climate zone is redrawn.",
         ],
