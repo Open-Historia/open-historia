@@ -2,7 +2,7 @@ Almost the entire screen is map. Everything else sits around the edges and gets 
 when you are not using it.
 
 ![The in-game HUD](/wiki/img/interface-hud.jpg)
-*The game menu, session pill and date pill along the top; the toolbar bottom left; your flag and the advisor bottom right. Everything else is map.*
+*The game menu, session pill and date pill along the top; the toolbar bottom left; your flag, the advisor and the map switch bottom right. Everything else is map.*
 
 ## The edges at a glance
 
