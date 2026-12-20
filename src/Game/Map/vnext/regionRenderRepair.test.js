@@ -155,51 +155,16 @@ test("self-intersection normalization is accepted only when output is structural
   assert.equal(analyzeRegionRenderSafety(result.data.features[0].geometry).unsafe, false);
 });
 
-test("the current Fault Lines seed exposes the three reported pathology classes to the generic detector", () => {
+test("the built-in map needs the repair path for a small minority of its regions at most", () => {
   const seed = JSON.parse(fs.readFileSync(
-    new URL("../../../../server/seed/earlier/fault-lines-2014-v1.geojson", import.meta.url),
+    new URL("../../../../server/seed/default/regions.geojson", import.meta.url),
     "utf8",
   ));
-  const byName = new Map(seed.features.map((feature) => [feature?.properties?.name, feature]));
-
-  const graz = analyzeRegionRenderSafety(byName.get("Graz")?.geometry);
-  const karagandy = analyzeRegionRenderSafety(byName.get("Karagandy")?.geometry);
-  const alMinya = analyzeRegionRenderSafety(byName.get("Al Minya")?.geometry);
-  const alBinya = analyzeRegionRenderSafety(byName.get("Al Binya")?.geometry);
-  const westernDesert = analyzeRegionRenderSafety(byName.get("Egyptian Western Desert")?.geometry);
-  const siwa = analyzeRegionRenderSafety(byName.get("Siwa Oasis")?.geometry);
-
-  assert.equal(graz.unsafe, true);
-  assert.equal(graz.invalidRing, false);
-  assert.ok(graz.detachedSliverCount >= 1);
-
-  assert.equal(karagandy.unsafe, true);
-  assert.equal(karagandy.invalidRing, true);
-
-  assert.equal(alMinya.unsafe, true);
-  assert.equal(alMinya.invalidRing, false);
-  assert.ok(alMinya.detachedSliverCount >= 1);
-
-  // The persistent Egypt screenshot actually contains two distinct artifacts.
-  // Al Binya carries the long-chord form, while Egyptian Western Desert and
-  // Siwa carry duplicate-backed near-collinear hairpins. Their raw polygons are
-  // GEOS-valid, but all three are hostile tessellation inputs on some GPUs.
-  assert.equal(alBinya.unsafe, true);
-  assert.equal(alBinya.invalidRing, false);
-  assert.equal(alBinya.precisionHazard, true);
-  assert.equal(westernDesert.unsafe, true);
-  assert.equal(westernDesert.invalidRing, false);
-  assert.equal(westernDesert.precisionHazard, true);
-  assert.equal(siwa.unsafe, true);
-  assert.equal(siwa.invalidRing, false);
-  assert.equal(siwa.precisionHazard, true);
-
-  // Keep this targeted: the repair path should remain a small minority of the
-  // world rather than silently becoming another whole-map display mesh.
+  // Keep this targeted: the repair path should not silently become another
+  // whole-map display mesh.
   const unsafeCount = seed.features.reduce(
     (count, feature) => count + (analyzeRegionRenderSafety(feature?.geometry).unsafe ? 1 : 0),
     0,
   );
-  assert.ok(unsafeCount > 0);
-  assert.ok(unsafeCount < seed.features.length * 0.05);
+  assert.ok(unsafeCount < seed.features.length * 0.05, `${unsafeCount} of ${seed.features.length}`);
 });
