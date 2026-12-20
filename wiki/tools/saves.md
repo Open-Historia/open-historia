@@ -20,10 +20,13 @@ draws its regions from its scenario's map, so a border you reshape in the
 
 That is also why, when an update replaces the built-in **Modern Day** scenario's map, the
 campaigns begun on the old map are not moved onto the new one: they go with the old map into a
-scenario of their own, **Modern Day (classic map)**, and carry on there. An update that only
-refreshes the built-in scenario's content on the same map leaves your campaigns where they are —
-unless you had edited the built-in scenario yourself, in which case your edited copy and the
-campaigns on it are kept as **Modern Day (your edited copy)**.
+scenario of their own, **Modern Day (classic map)**, and carry on there. One older map is no
+longer part of Open Historia: the apps keep the copy already saved on your device, but the website can
+no longer show it ([more about Modern Day's map](/wiki/new-game/)).
+
+An update that only refreshes the built-in scenario's content on the same map leaves your campaigns
+where they are — unless you had edited the built-in scenario yourself, in which case your edited copy
+and the campaigns on it are kept as **Modern Day (your edited copy)**.
 
 ## Autosave
 

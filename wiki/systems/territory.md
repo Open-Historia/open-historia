@@ -42,7 +42,7 @@ settles the ground as the terms say, even from a ceasefire or an armistice: what
 becomes its own, or every region goes back to whose it lawfully was.</p>
 
 ![Disputed territory on the map](/wiki/img/territory-dispute.jpg)
-*Western Sahara, between Morocco and Mauritania, drawn in faint diagonal stripes — a region more than one country claims.*
+*Western Sahara, south of Morocco, drawn in faint diagonal stripes — land more than one country claims.*
 
 ## Claims and disputes
 
