@@ -5246,7 +5246,7 @@ export const register = (ctx) => {
     },
     "workshop.documents.new": async ({ session: id, kind = "blank" } = {}) => {
       const s = need(id);
-      s.doc = mapDoc.createDocument({ name: kind === "blank" ? "Untitled Map" : kind === "modern-day" ? "Legacy World Map" : "World Map", kind });
+      s.doc = mapDoc.createDocument({ name: kind === "blank" ? "Untitled Map" : "World Map", kind });
       let feats = [];
       if (kind !== "blank") feats = await engine.wsRegionImport.loadSeedFeatures({ url: engine.wsRegionImport.seedUrlOf(kind) });
       s.source.clear();
