@@ -122,7 +122,7 @@ const cityNames = (root) => {
 };
 
 // The names of the built-in scenarios' regions (server/seed/<id>/regions.geojson:
-// 4,848 on the built-in map). The translator looks each one up in the pack
+// 3,662 on the built-in map). The translator looks each one up in the pack
 // before it would ask the AI, so a shipped name costs no request. As with
 // cities, a translation is the region's usual name in that language, and a
 // region without one keeps the name it has.
