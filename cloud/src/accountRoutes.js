@@ -110,6 +110,10 @@ export const purgeAccountRows = async (env, id) => {
     "DELETE FROM stats WHERE account_id = ?",
     "DELETE FROM profiles WHERE account_id = ?",
     "DELETE FROM hub_claims WHERE account_id = ?",
+    // Its posts stay on the hub (they were released under CC BY 4.0, with its
+    // name as their credit); the link from them to the account goes.
+    "DELETE FROM hub_posts WHERE account_id = ?",
+    "UPDATE hub_files SET account_id = NULL WHERE account_id = ?",
     "DELETE FROM reports WHERE reporter_id = ?",
     "DELETE FROM accounts WHERE id = ?",
   ].map((sql) => db.prepare(sql).bind(id));

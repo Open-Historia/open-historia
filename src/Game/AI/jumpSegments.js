@@ -259,6 +259,8 @@ export const mergeSegmentPayloads = (payloads, { targetDate = "" } = {}) => {
   const storylineUpdates = [];
   // The peaces two countries nobody plays made (peaceTerms.js readTreatyLines), a line each.
   const peaceTreaties = [];
+  // The propaganda a government ran at home (warWeariness.js readPropagandaLines), a line a country.
+  const propaganda = [];
   // The figures the war needs of the countries that fight (warFiguresPrompt.js), a line a country.
   const warFigures = [];
   // Who each occupation outliving its war goes to (runtime/occupationSettlements.js), a line a region.
@@ -293,6 +295,7 @@ export const mergeSegmentPayloads = (payloads, { targetDate = "" } = {}) => {
     frontOrders.push(...asLedgerRecords(payload.frontOrders));
     storylineUpdates.push(...asLedgerRecords(payload.storylineUpdates));
     peaceTreaties.push(...asLedgerRecords(payload.peaceTreaties));
+    propaganda.push(...asLedgerRecords(payload.propaganda));
     warFigures.push(...asLedgerRecords(payload.warFigures));
     if (payload.occupationSettlements && typeof payload.occupationSettlements === "object" && !Array.isArray(payload.occupationSettlements)) occupationSettlements.push(payload.occupationSettlements);
     else occupationSettlements.push(...asLedgerRecords(payload.occupationSettlements));
@@ -327,6 +330,7 @@ export const mergeSegmentPayloads = (payloads, { targetDate = "" } = {}) => {
     spiesOnPlayer,
     spiesOnPlayerText: spiesOnPlayerLines.join("\n"),
     peaceTreaties,
+    propaganda,
     warFigures,
     occupationSettlements,
     warEndings,

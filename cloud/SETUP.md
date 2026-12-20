@@ -57,6 +57,53 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 
 14. **Email verification** is off and has no sender. To turn it on later, an email provider must be wired into `cloud/src/` (none is), then `OH_MAIL_PROVIDER` and `OH_EMAIL_VERIFY = "on"`. Until then addresses are not verified; nothing is ever emailed.
 
+15. **The hub's token (optional): moderating Community posts.** Moderators and administrators manage the community hub's posts (GitHub issues of `Open-Historia/Open-historia-scenarios`) from the moderation page and the game's Community tab: put a post under review and take it off (moderators), pin it, give it any of the hub's existing labels, take it down (close) and restore it, lock its comments (administrators). The Worker does it through GitHub with a token of its own; without the token these tools say they are not set up and stay hidden, and nothing else changes. Make the token on GitHub, signed in as an account that may triage the hub repository (a maintainer's):
+    - **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.**
+    - **Resource owner:** `Open-Historia`. **Repository access:** *Only select repositories* → `Open-Historia/Open-historia-scenarios`, nothing else.
+    - **Repository permissions:** **Issues: Read and write**. Metadata: Read-only is added by GitHub on its own. Nothing else (no Contents, no Pull requests, no Actions, no Administration, no account permissions).
+    - **Expiration:** your choice (a year at most; GitHub asks). When it runs out the tools say GitHub refused the token: make a new one the same way and put it again.
+    - If the organization approves fine-grained tokens, approve it under the organization's Settings → Personal access tokens → Pending requests.
+    - Then, from `cloud/`: `npx wrangler secret put OH_HUB_TOKEN` and paste it. No deploy needed; the next request uses it.
+
+    A label or state changed with this token is the token owner's change on GitHub (the hub's timeline shows that account; the moderators' log records who asked and why), and it starts the hub's workflows (the index, Reviews, Background music, Detailed maps) exactly as a maintainer's click does: a change made with a workflow's own `GITHUB_TOKEN` would not. `OH_HUB_REPO` (a `[vars]` entry, `owner/name`) points the tools at another repository, for testing; it defaults to the hub.
+
+    Once the publisher app (step 16) is set up, the hub tools use the App's token instead and `OH_HUB_TOKEN` may be deleted (`npx wrangler secret delete OH_HUB_TOKEN`): a moderator's change then shows on GitHub as made by the App.
+
+16. **The publisher app (optional): publishing in one click.** A signed-in player publishes a scenario from the game without a GitHub account: the game sends the file to the Worker, which keeps it in R2 (`hub/files/<sha256>.<ext>`, served until its player removes the post at `https://api.openhistoria.com/v1/hub/files/<sha256>/<name>`), and the post is made on the hub by a GitHub App. The post names the player (its "Made by", and the lines `Open-Historia-Account` and `Open-Historia-Name`, which the hub's workflow trusts only on the App's posts), so the Community tab shows the player's Open Historia name and links to their profile. Without the App the game keeps the GitHub route and nothing else changes (`/v1/config` says `"publishing": false`). Make the App once, signed in as an owner of the `Open-Historia` organization:
+    - **github.com/organizations/Open-Historia/settings/apps → New GitHub App.**
+    - **GitHub App name:** `Open Historia Publisher`. **Homepage URL:** `https://openhistoria.com`.
+    - **Webhook:** untick **Active** (no webhook, no URL, no secret).
+    - **Repository permissions:** **Issues: Read and write**, and **Metadata: Read-only** (GitHub adds it with Issues). Nothing else: no Contents, no Pull requests, no Actions, no Administration, no organization or account permissions. No events to subscribe to.
+    - **Where can this GitHub App be installed?** *Only on this account*. Press **Create GitHub App**.
+    - On the App's page: note the **App ID** (a number, under "About"). Then **Private keys → Generate a private key**: a `.pem` file downloads. Keep it only as long as it takes to put it as a secret, then delete it.
+    - **Install App** (left menu) → **Install** on `Open-Historia` → **Only select repositories** → `Open-historia-scenarios` → **Install**. The page you land on is `github.com/organizations/Open-Historia/settings/installations/<number>`: that number is the **installation id**.
+    - From `cloud/`, the three secrets: `npx wrangler secret put OH_GH_APP_ID` (the App ID), `npx wrangler secret put OH_GH_APP_INSTALLATION` (the installation id), and the key, from the file: `npx wrangler secret put OH_GH_APP_KEY < path/to/the-key.pem` (on Windows PowerShell: `Get-Content -Raw path\to\the-key.pem | npx wrangler secret put OH_GH_APP_KEY`). GitHub's file begins `-----BEGIN RSA PRIVATE KEY-----` (PKCS#1); the Worker reads that as it is, and PKCS#8 (`-----BEGIN PRIVATE KEY-----`) too. To convert it anyway: `openssl pkcs8 -topk8 -nocrypt -in the-key.pem -out the-key-pkcs8.pem`.
+    - Check: `curl https://api.openhistoria.com/v1/config` answers `"publishing": true`. No deploy is needed for secrets.
+
+    The hub's workflow knows the App's posts by their author, the App's bot account `open-historia-publisher[bot]`; if the App is given another name, set the hub repository's Actions variable `HUB_PUBLISHER_LOGIN` to `<its-slug>[bot]`. A player banned or stopped from publishing by a moderator is refused. What a player may send is bounded by the settings below (`OH_HUB_*`); the files share R2's free 10 GB with sync (`OH_SYNC_TOTAL_GB` 8 + `OH_HUB_FILES_TOTAL_GB` 1). To stop the App at once: GitHub → the organization's Settings → GitHub Apps → Open Historia Publisher → **Suspend** (or delete the secrets).
+
+17. **Permissions.** What each moderator may do is a list of permissions an administrator grants from the moderation page (a player's page → Permissions: a box each, with "Moderator" and "Administrator's permissions" filling them in one click). Administrators are still only the settings' (step 13), and hold every permission. Every grant and revocation is in the log.
+
+    | Permission | Lets its holder |
+    |---|---|
+    | `reports.read` | read reports and close them |
+    | `sanctions.warn` | warn a player |
+    | `sanctions.mute` | mute in multiplayer, and stop an account publishing to the hub |
+    | `sanctions.ban` | ban from multiplayer |
+    | `stats.reset` | reset an account's stats |
+    | `names.rename` | rename an account |
+    | `profiles.hide` | hide a profile and show it again |
+    | `hub.review` | put a hub post under review and take it off |
+    | `hub.pin` | pin a hub post and unpin it |
+    | `hub.labels` | put the hub's other labels on a post and take them off |
+    | `hub.takedown` | take a hub post down and restore it |
+    | `hub.lock` | lock a post's comments and unlock them |
+    | `accounts.list` | list every account |
+    | `accounts.delete` | delete an account |
+    | `permissions.grant` | grant and take away permissions: only those they hold themselves, never their own, never another granter's; only an administrator grants this one |
+
+    "Moderator" is the first eight (what moderators could do before permissions existed: migration `0006` gave it to every moderator); "Administrator's permissions" is all of them, and still does not make anyone an administrator.
+
 ## Settings you may change
 
 | Setting | Default | What |
@@ -80,6 +127,11 @@ Until step 12 is done, every build hides accounts, sync, the leaderboard and pub
 | `OH_TURN_TTL_SECONDS` | 43200 | With a TURN relay, how long a credential lasts, and so how long a relayed game connection can last: the game does not renew one mid-game. 12 hours; at most 172800 (Cloudflare's 48 h). |
 | `OH_ACCESS_TTL_SECONDS` | 14400 | Access token lifetime: four hours, so a session of play renews its token once (a renewal is a request and three rows; at 30 minutes it was the largest single cost per player). Every signed-in request except the lobby's checks its session in the database, so signing out, revoking a device, a password change and a deletion count at once whatever this is. The lobby checks tokens without the database, and so keeps a token up to this long: a deleted account can still open the lobby's listing that long. A ban and a mute do not wait for it: both are pushed to the lobby, which closes or marks the account's open sockets at once and keeps its own list for the sockets opened later with a token made before. |
 | `OH_APP_ORIGINS` | the site, the apps, localhost | Pages allowed to call the API. |
+| `OH_HUB_FILE_MB` | 25 | The largest file a player may publish through the server (GitHub's own limit for a file dragged into a post; at most 95). Images (a cover) at most 10 MB. |
+| `OH_HUB_FILES_TOTAL_GB` | 1 | What every published file may take in R2 together. Past it publishing through the server says to publish on GitHub instead. |
+| `OH_HUB_FILES_PER_DAY` | 20 | Files one account may publish through the server in 24 hours (a scenario and its cover are two). |
+| `OH_HUB_MB_PER_DAY` | 150 | What those files may weigh together, per account and 24 hours. |
+| `OH_HUB_POSTS_PER_DAY` | 10 | Posts one account may make through the server in 24 hours. |
 
 ## The day's budget
 

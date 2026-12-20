@@ -111,6 +111,8 @@ import { warPreviewContextOf } from "../../Editor/warPreviewDoc.js";
 import { startingForcesForWorkshop, startingForcesOnMap } from "../../Editor/startingForcesDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
+import { isOwnScenario } from "../../runtime/ownScenarios.js";
+import { claimHubPost, myHubPosts, publishedRecordFromAccount } from "../../account/hubPublish.js";
 import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
 import { readSuggestionFile } from "../../runtime/scenarioSuggestion.js";
 import {
@@ -3253,13 +3255,41 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // on it is still waiting for the hub's check (runtime/hubPosts.js
   // refreshPublishedRecord). Unauthenticated GitHub allows 60 requests an hour.
   const suggestionsCheckedAtRef = useRef(0);
+  //
+  // Signed in, the account server says which posts the account made (or
+  // proved its own): a scenario of this device that is one of them is
+  // recognised here, on any device, with nothing for the player to do and no sync
+  // (account/hubPublish.js). A post this device made on GitHub while signed
+  // in is proved the account's once, so its other devices find it too.
+  const claimedPostsRef = useRef(new Set());
   useEffect(() => {
     if (!menuOpen || !loaded) return;
-    const mine = scenarios.filter((entry) => entry.hubPublished);
-    if (!mine.length || Date.now() - suggestionsCheckedAtRef.current < 5 * 60 * 1000) return;
+    const candidates = scenarios.filter((entry) => entry.hubPublished || entry.hubOrigin);
+    if (!candidates.length || Date.now() - suggestionsCheckedAtRef.current < 5 * 60 * 1000) return;
     suggestionsCheckedAtRef.current = Date.now();
     (async () => {
       try {
+        const accountPosts = await myHubPosts();
+        const adopted = new Map();
+        if (accountPosts.length) {
+          for (const scenario of candidates) {
+            const next = publishedRecordFromAccount(scenario, accountPosts);
+            if (!next) continue;
+            const details = await saveScenario(scenario.id, { hubPublished: next });
+            if (details?.scenario) adopted.set(scenario.id, details.scenario);
+          }
+        }
+        const known = new Set(accountPosts.map((post) => Number(post.number)));
+        for (const scenario of candidates) {
+          const record = scenario.hubPublished;
+          for (const postId of record?.key ? record.postIds ?? [] : []) {
+            if (known.has(Number(postId)) || claimedPostsRef.current.has(postId)) continue;
+            claimedPostsRef.current.add(postId);
+            await claimHubPost(postId, record.key);
+          }
+        }
+        const mine = candidates.map((entry) => adopted.get(entry.id) ?? entry).filter((entry) => entry.hubPublished);
+        if (!mine.length) return;
         const posts = await fetchHubPosts();
         for (const scenario of mine) {
           const { published, changed } = await refreshPublishedRecord(scenario.hubPublished, posts, {
@@ -4772,17 +4802,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     () => [...scenarios].sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))),
     [scenarios],
   );
-  // "Yours", by the rule the old dedicated shelf used: scenarios the player
-  // made or edited themselves — no hubOrigin (made here, or unlinked), or a
-  // hub import they have edited (editedAt: the link stays, so they can suggest
-  // their changes back). The stock built-in only counts once it has actually
-  // been touched.
-  const yourScenarios = useMemo(
-    () => scenarios.filter(
-      (scenario) => (!scenario.hubOrigin || scenario.hubOrigin.editedAt) && (scenario.id !== "default" || scenario.updatedAt !== scenario.createdAt),
-    ),
-    [scenarios],
-  );
+  // "Yours": the scenarios the player made or edited (ownScenarios.js), the
+  // same ones Publish to Hub offers.
+  const yourScenarios = useMemo(() => scenarios.filter(isOwnScenario), [scenarios]);
   const yourScenarioIds = useMemo(() => new Set(yourScenarios.map((scenario) => scenario.id)), [yourScenarios]);
 
   const recentScenarios = useMemo(() => {

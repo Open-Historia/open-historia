@@ -22,7 +22,8 @@
 //   alliances     the wars that began this turn call on those bound to defend
 //                 whoever was attacked: countries nobody plays come in or break
 //                 the treaty, and a person is asked
-//   weariness     every country's is moved by what the turn did to it
+//   weariness     every country's is moved by what the turn did to it, and
+//                 lowered by the propaganda the skip says its government ran
 //   peace         the peaces the skip says two sides nobody plays made are
 //                 made; offers whose war is over, or that stood too long,
 //                 lapse. The offers the skip's letters carry are added as the
@@ -70,7 +71,7 @@ import { startingWearinessOf } from "../../runtime/militaryStats.js";
 import { withTurnTreatyOffers } from "../../runtime/treatyOffers.js";
 import { landWeightsOf } from "../../runtime/militaryPower.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
-import { normalizeWarWeariness, wearinessGoingIn, wearinessOf, withTurnWeariness } from "../../runtime/warWeariness.js";
+import { normalizeWarWeariness, wearinessGoingIn, wearinessOf, withPropaganda, withTurnWeariness } from "../../runtime/warWeariness.js";
 import { economyRate, withTurnResources } from "../../runtime/warResources.js";
 import { withTurnAttrition } from "../../runtime/attrition.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
@@ -611,7 +612,10 @@ const withReparationsPaid = (world, days, deferredReparationIds = []) => {
 //               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
 //               checked before it is made
 //   onRefused   (treaty with its `reason`) => anything, for each one refused
-export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [], onPayment } = {}) => {
+//   propaganda  the propaganda the skip says a government ran at home:
+//               [{ country, points, how }] (warWeariness.js readPropagandaLines)
+//   onPropaganda ({ country, before, after, how }) => anything, for each one that lowered a weariness
+export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [], onPayment, propaganda = [], onPropaganda = null } = {}) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
   const turn = Math.max(0, Math.round(figure(round)));
   let next = withReparationsPaid(world, days, deferredReparationIds);
@@ -675,7 +679,10 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     // (And what attrition took, where the scenario's wars count it: runtime/fronts/attrition.js.)
     attrition: fronts?.attrition,
   });
-  next = { ...next, warWeariness: weariness };
+  // (And what the period's propaganda took off it, after what the period added: warWeariness.js withPropaganda.)
+  const rallied = withPropaganda(weariness, propaganda);
+  if (typeof onPropaganda === "function") for (const entry of rallied.applied) onPropaganda(entry);
+  next = { ...next, warWeariness: rallied.weariness };
   // What attrition has cost each country at war (runtime/attrition.js).
   if (warSettingsOf(next).mechanics.attrition) next = { ...next, attrition: withTurnAttrition(baseWorld?.attrition, { attrition: fronts?.attrition, wars: next.wars }) };
 

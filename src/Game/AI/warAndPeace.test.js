@@ -787,3 +787,17 @@ test("same-day separate peaces with one payer preserve both reparation obligatio
   assert.deepEqual(normalizeWorldState(JSON.parse(JSON.stringify(second))).reparations,second.reparations);
   assert.deepEqual(state,before);
 });
+
+test("the turn takes the skip's propaganda off a country's weariness, after what the period added", async () => {
+  const { turnWarAndPeace } = await import("./warAndPeace.js");
+  const war = { id: "w1", title: "The War", sideA: ["Aland"], sideB: ["Borduria"], status: "active" };
+  const baseWorld = { wars: [war], warWeariness: [{ country: "Aland", value: 40 }, { country: "Borduria", value: 40 }] };
+  const told = [];
+  const plain = turnWarAndPeace({ world: baseWorld, baseWorld, days: 30, date: "2026-02-01", round: 2 });
+  const rallied = turnWarAndPeace({ world: baseWorld, baseWorld, days: 30, date: "2026-02-01", round: 2, propaganda: [{ country: "Aland", points: 4, how: "posters" }], onPropaganda: (entry) => told.push(entry) });
+  const of = (world, name) => world.warWeariness.find((entry) => entry.country === name)?.value;
+  assert.ok(Math.abs(of(rallied, "Aland") - (of(plain, "Aland") - 4)) < 0.11);
+  assert.equal(of(rallied, "Borduria"), of(plain, "Borduria"));
+  assert.equal(told.length, 1);
+  assert.equal(told[0].country, "Aland");
+});

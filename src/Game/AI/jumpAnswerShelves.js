@@ -40,9 +40,9 @@ export const EVENT_IMPACT_KEYS = Object.freeze([
 ]);
 // The answer's ledgers whose readers take a record as a line or an object (nativeWarLedger.js
 // decodeWarUpdates, nativeDiplomaticDirector.js, nativeWorldDirector.js decodeWorldStorylineUpdates,
-// peaceTerms.js readTreatyLines).
+// peaceTerms.js readTreatyLines, warWeariness.js readPropagandaLines).
 export const ANSWER_LEDGER_KEYS = Object.freeze([
-  "warUpdates", "relationUpdates", "agreementUpdates", "puppetUpdates", "storylineUpdates", "peaceTreaties",
+  "warUpdates", "relationUpdates", "agreementUpdates", "puppetUpdates", "storylineUpdates", "peaceTreaties", "propaganda",
 ]);
 // The field of a ledger's line (split on ~, from 0) that names the events it rides on, as its reader
 // takes it: warId~op~actors~opponents~EVENTS~note, A~B~score~status~EVENTS~summary,

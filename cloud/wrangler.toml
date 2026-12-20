@@ -82,7 +82,7 @@ OH_PUBLIC_URL = "https://api.openhistoria.com"
 # Pages that may call the API (CORS): exact origins, or "http://localhost:*".
 OH_APP_ORIGINS = "https://openhistoria.com,https://www.openhistoria.com,http://app.openhistoria,http://localhost:*,http://127.0.0.1:*"
 # Google sign-in (OAuth 2.0 web client id). Empty: the Google button is hidden.
-OH_GOOGLE_CLIENT_ID = ""
+OH_GOOGLE_CLIENT_ID = "307274975258-7mh0hi4jjc7tv0br87ih8qok3f7l410v.apps.googleusercontent.com"
 # Cloudflare Turnstile site key. Empty: Turnstile is not asked for (development).
 OH_TURNSTILE_SITE_KEY = "0x4AAAAAAGm_2enjKEORo74X"
 # Administrators are NOT set here: this file is public, and an email in it
@@ -91,6 +91,15 @@ OH_TURNSTILE_SITE_KEY = "0x4AAAAAAGm_2enjKEORo74X"
 #   OH_ADMIN_ACCOUNTS  account ids ("a…"), comma separated, set after sign-up
 #   OH_ADMIN_EMAILS    emails that count only for a GOOGLE sign-in, whose
 #                      address Google has verified; never for a password account
+# The community hub's posts are moderated through GitHub with a secret token,
+# OH_HUB_TOKEN (SETUP.md step 15: fine-grained, Issues read and write on
+# Open-Historia/Open-historia-scenarios only). Without it the hub tools hide.
+# Publishing in one click (SETUP.md step 16) is the "Open Historia Publisher"
+# GitHub App's: three secrets, OH_GH_APP_ID, OH_GH_APP_KEY (its private key)
+# and OH_GH_APP_INSTALLATION. Without them the game keeps the GitHub route.
+# What a player may publish through the server: SETUP.md, OH_HUB_* (defaults
+# in src/config.js: 25 MB a file, 1 GB in all, 20 files, 150 MB and 10 posts
+# per account and day).
 # Shown in a ban message and on the moderation page: where to appeal.
 OH_APPEAL_CONTACT = "https://discord.gg/QaqAK7fQAg"
 # Email verification: "off" (default), or "on" once an email sender is set up

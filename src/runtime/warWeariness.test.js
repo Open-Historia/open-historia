@@ -134,3 +134,26 @@ test("past a half it tells on a country's armies, and stands beside a blockade w
   // And it has a word, for whoever reads the game.
   assert.deepEqual([0, 19, 20, 45, 60, 85].map(wearinessWord), ["", "", "uneasy", "strained", "war-weary", "exhausted"]);
 });
+
+test("propaganda lowers weariness by the points the skip judged, with no limit of the game's own", async () => {
+  const { readPropagandaLines, withPropaganda } = await import("./warWeariness.js");
+  // Lines as the skip writes them, records as a shelved line comes back; one with no country or no points is left out.
+  assert.deepEqual(readPropagandaLines("- Aland | 6 | newsreels of victories\nBorduria | 3 pts\n | 4\nCarpathia | 0"), [
+    { country: "Aland", points: 6, how: "newsreels of victories" },
+    { country: "Borduria", points: 3, how: "" },
+  ]);
+  assert.deepEqual(readPropagandaLines([{ country: "Aland", points: 2, how: "rallies" }]), [{ country: "Aland", points: 2, how: "rallies" }]);
+  const kept = [{ country: "Aland", value: 70 }, { country: "Borduria", value: 3 }, { country: "Carpathia", value: 50 }];
+  const { weariness, applied } = withPropaganda(kept, [
+    { country: "aland", points: 26, how: "newsreels" },
+    { country: "Aland", points: 9 },
+    { country: "Borduria", points: 8 },
+    { country: "Nowhere", points: 8 },
+  ]);
+  // Aland's lines together, all 35 of them; Borduria to nothing, and gone; Carpathia ran none.
+  assert.deepEqual(weariness, [{ country: "Aland", value: 35 }, { country: "Carpathia", value: 50 }]);
+  assert.deepEqual(applied, [
+    { country: "Aland", before: 70, after: 35, how: "newsreels" },
+    { country: "Borduria", before: 3, after: 0, how: "" },
+  ]);
+});

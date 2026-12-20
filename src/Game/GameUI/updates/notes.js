@@ -54,6 +54,149 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-one-world-map",
+    kind: "minor",
+    date: "2026-12-20",
+    channel: "alpha",
+    banners: [
+      {
+        title: "One world map in the map editor",
+        items: [
+          "A new map in the map editor starts on Modern Day's own map, the real world's provinces. The older hand-drawn world map is no longer part of the game.",
+          "Maps you saved in the map editor keep the regions you saved.",
+          "On the website, a campaign begun on the hand-drawn map can no longer show that map.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-mods-countries-shared-flags",
+    kind: "minor",
+    date: "2026-12-19",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes for mods and shared flags",
+        items: [
+          "A mod that changes a country's figures, relations or wars now always reaches that country, even one the story has not touched yet.",
+          "In a shared game, a flag that could not be sent once is tried again, instead of staying missing until you restart the game.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-19: "you should also be able to one click remove scenarios youve uploaded"
+    // (cloud/src/publish.js removeHubPost, communityHub.jsx RemoveFromHub).
+    id: "2026-12-remove-from-hub",
+    kind: "minor",
+    date: "2026-12-19",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Take your scenarios off the Hub",
+        items: [
+          "Open your scenario in the Community tab while signed in and press Remove from the Hub, then press it again to confirm.",
+          "Publish to Hub also lists the posts linked to your account, each with its own Remove button.",
+          "The scenario stays in your library, and you can publish it again whenever you like.",
+        ],
+      },
+    ],
+  },
+  {
+    // Propaganda lowers war weariness (runtime/warWeariness.js withPropaganda, peacePrompt.js PROPAGANDA_RULE). The
+    // owner, 2026-12-15: "make sure propoganda can lower war wearyness, and let the ai know that".
+    id: "2026-12-propaganda-weariness",
+    kind: "minor",
+    date: "2026-12-15",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Propaganda eases war weariness",
+        items: [
+          "Order a propaganda campaign at home, such as newsreels, rallies or censored casualty lists, and your people grow less weary of the war.",
+          "How much it helps depends on how big the campaign is, how long it runs and how your people take it.",
+          "Other countries run their own campaigns too, so a weary enemy may hold out longer than you expect.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-12: "can you use that so people can publish scenarios in one click by having cloudflare do
+    // it for them?", "if someone published a scenario, thats linked to their account so they can see suggestions to
+    // their scenario from any device on the account", "make specific perms be grantable to people"
+    // (cloud/src/publish.js, cloud/src/permissions.js, account/hubPublish.js).
+    id: "2026-12-one-click-publishing",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Publish to the Hub in one click",
+        items: [
+          "Signed in to your Open Historia account, Publish to Hub now posts your scenario for you: check its title and description, press Publish, and you are done. No GitHub account needed.",
+          "It lists the scenarios you made or edited, so there is nothing else to look through.",
+          "The post shows your Open Historia name, and pressing it opens your profile. Publishing the scenario again updates your post.",
+          "Your posts are linked to your account, so suggested changes to them reach every device you sign in on.",
+          "Moderation tools now go by permissions an administrator gives each moderator, one tool at a time.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-12: "can you make it so cloudflare can add and remove tags like pinned and review from the gh
+    // and manage scenarios?", and fuller account management for administrators (cloud/src/hub.js, HubPostTools.jsx).
+    id: "2026-12-moderators-manage-community-posts",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Moderators can look after the Community tab",
+        items: [
+          "Moderators signed in to their account now see moderation controls on a Community post's page: they can put a post under review, which takes it out of the tab until it is checked, and take it off review again.",
+          "Administrators can also pin a post to the top of the tab, take a post down and restore it.",
+          "Every change asks for a reason and is recorded. Players see none of these controls.",
+          "The moderation page has new Community and Accounts sections for the rest.",
+        ],
+      },
+    ],
+  },
+  {
+    // "people should be able to login with their google accounts" (the owner, 2026-12-12): the cloud's Google
+    // client set (cloud/wrangler.toml OH_GOOGLE_CLIENT_ID, the secret OH_GOOGLE_CLIENT_SECRET), so the Account
+    // screen's Google button shows (config.google).
+    id: "2026-12-google-sign-in",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Sign in with Google",
+        items: [
+          "You can now make an Open Historia account, or sign in to one, with your Google account.",
+          "Your synced games stay encrypted so that only you can read them: the first time, you choose a passphrase that unlocks them on your other devices.",
+        ],
+      },
+    ],
+  },
+  {
+    // "The engine could not read this map." (the owner's screenshot, 2026-12-12): the War workspace's worker never
+    // loaded the forces engine's core (warPreviewWorker.js), so every overlay, Try it and Test fight failed.
+    id: "2026-12-war-workspace-reads-maps",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Workshop's war tools work again",
+        items: [
+          "The War workspace no longer says the engine could not read the map.",
+          "Starting forces, fronts, ground, climate, sea and air, Try it and Test fight all show what the war engine makes of your map again.",
+        ],
+      },
+    ],
+  },
+  {
     // The owner, 2026-12-12: "make it so the ai is able to change the flags for countries to other flags and is able to
     // make its own flags by making svgs and having it convert to the OH editable flag format" (runtime/aiFlags.js).
     id: "2026-12-ai-flags",
@@ -67,6 +210,7 @@ const NEW_UPDATES = [
           "When a revolution, a new regime or a union changes a country, the story can now change its flag too: to another country's flag, to one of your saved flags, or to a new flag it designs.",
           "The event that changes it says so, and the new flag shows on the map at once.",
           "A newly designed flag opens in the flag creator like any other, so you can edit it shape by shape.",
+          "Before it changes a flag, the story can look through every flag there is (each country's, the built-in ones and your saved flags) by colour or name, to choose one that fits.",
           "It comes in the same answer as the rest of the time skip, so it costs no extra requests.",
         ],
       },
@@ -4939,7 +5083,7 @@ const NEW_UPDATES = [
           "Archiving or deleting the game you have open takes you back to the menu, an archived game can be deleted from its card, emptying Recently deleted works everywhere, and a diplomacy message's copy button stays while you reach for it. In the Actions tab, the suggested actions and your own open one at a time. Your own Agent can be OpenCode as well.",
           "Create a faction is now part of Play as a group, and choosing a group's area shows the country picker's map.",
           "The map follows the story: a country that replaces another takes its land, an annexation you order reaches the map when the turn tells it, a war under an armistice can still be settled, and a war fought overseas opens a battlefield where your troops stand on the enemy's land.",
-          "The map editor is laid out anew in the menus' style, with its sidebar on the right or the left, quicker tools, smooth zooming even on very detailed maps, pasted regions kept to the map's own detail, a Simplify button, and fewer notes in the way. A new map starts on the world map, the hand-drawn one with the most regions, or on the legacy world map, Modern Day's own.",
+          "The map editor is laid out anew in the menus' style, with its sidebar on the right or the left, quicker tools, smooth zooming even on very detailed maps, pasted regions kept to the map's own detail, a Simplify button, and fewer notes in the way.",
           "The Community tab can show only the scenarios that begin between two dates, and publishing says when a scenario's file is too large for GitHub.",
           "Modern Day is played on the real world's provinces again, and campaigns begun on the hand-drawn map keep it as Modern Day (classic map); the Northern Forests climate zone is redrawn.",
         ],

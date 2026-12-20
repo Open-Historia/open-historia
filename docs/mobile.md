@@ -101,7 +101,7 @@ Checked on 2026-09-22 on the Android 15 emulator (x86_64 Google APIs image, WebV
 
 - A wiped install shows "Everything is on this device" after about 4 s and the library after about 15 s; later launches take about as long (the startup preload is about 7 s of it).
 - A new game on Modern Day draws borders, curved country labels and cities, with region outlines at z7. Each archive is read exactly once, whole; no Range request leaves the page.
-- The Workshop opens in about 3 s with 4,848 regions, 202 countries and 2,527 features.
+- The Workshop opened in about 3 s with a map of about 5,000 regions, 202 countries and 2,527 features (a larger map than Modern Day's 3,662 regions).
 - A scenario (489 KB) and a game (23 KB) export through the share sheet and import back through the system picker.
 - 2026-09-24 (Android 15 emulator): a game export lands in `Download/Open Historia/modern-day-session-game.zip` with the notice, a second export of the same game as `modern-day-session-game (1).zip`, the notice's Share opens the share sheet on that file; the scenario's "Download .zip" and "Download JSON" land beside them; both zips import back through the picker from Downloads/Open Historia ("Modern Day Session (Imported)", a second "Modern Day" under Your Scenarios). With the library's import inputs unfiltered the picker lists `.geojson` and `.pmtiles` files too.
 - An update installed over the app keeps its library (same signing key).

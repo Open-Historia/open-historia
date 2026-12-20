@@ -11,7 +11,7 @@
 // exports the chosen scenario locally and opens a prefilled hub post where the
 // author drags the bundle in.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import {
@@ -44,9 +44,13 @@ import {
   hubCopiesByPostId,
   hubCopyStatus,
 } from "../../runtime/hubPosts.js";
+import { isOwnScenario } from "../../runtime/ownScenarios.js";
 import { newPublishKey } from "../../runtime/scenarioSuggestion.js";
 import { claimScenarioKey } from "../../account/stats.js";
+import { forgetMyHubPosts, myHubPosts, oneClickPublishing, publishScenarioToHub, removeFromHub, wasRemovedFromHub } from "../../account/hubPublish.js";
+import { useAccount } from "../../account/session.js";
 import { CommunitySkeleton } from "./menuSkeleton.jsx";
+import HubPostTools from "./account/HubPostTools.jsx";
 import TiledBasemapOffer from "../Map/TiledBasemapOffer.jsx";
 import DetailedMapsInstallOffer from "../Map/DetailedMapsInstallOffer.jsx";
 import { detailedMapOffers, lookUpDetailedMaps } from "../Map/detailedMapOffers.js";
@@ -55,6 +59,8 @@ import { dateRangeBound, startsBetween } from "../../runtime/scenarioDateRange.j
 import { LANGUAGES } from "../../runtime/i18n.js";
 
 const GITHUB_ATTACHMENT_LIMIT = 25 * 1000 * 1000;
+// A publisher's profile, opened from "by <name>" on a post made through their account.
+const ProfileView = lazy(() => import("./account/ProfileView.jsx").then((module) => ({ default: module.ProfileView })));
 
 // Reading the hub (the post list, a post's bundle, a post's comments) lives in
 // src/runtime/hubPosts.js, so the library can use it without this tab. The
@@ -411,9 +417,27 @@ const StatusBanner = ({ notice, error }) => (
   </>
 );
 
+// Takes one of the player's own posts down: pressed once it asks, pressed again
+// it removes. `post` is the account's record of it ({ number, title }).
+const RemoveFromHub = ({ post, removal, touch }) => {
+  const armed = removal.armed === post.number;
+  return (
+    <button
+      type="button"
+      className="oh-tap-row"
+      disabled={removal.busy !== null}
+      onClick={() => (armed ? removal.remove(post) : removal.arm(post.number))}
+      onBlur={() => armed && removal.arm(null)}
+      style={touchFit({ ...pillButton, ...(armed ? { background: "rgba(248,113,113,0.16)", borderColor: "rgba(248,113,113,0.6)", color: "#fecaca" } : {}) }, touch)}
+    >
+      {removal.busy === post.number ? "Removing…" : armed ? "Click again to remove" : "Remove from the Hub"}
+    </button>
+  );
+};
+
 // With a copy already in the library the page plays that copy, and importing
 // another is the two-step side button; otherwise it imports, then plays.
-const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, notice, error, touch, library, armed }) => (
+const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, onOpenProfile, notice, error, touch, library, armed, own, removal }) => (
   <div style={{ color: "#fff" }}>
     <button
       type="button"
@@ -437,7 +461,18 @@ const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, notice, error, t
       </h3>
     </div>
     <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.8rem", marginBottom: "0.9rem" }}>
-      by {post.author} · {new Date(post.createdAt).toLocaleDateString()}
+      {/* Published through an Open Historia account: the player's name, opening their profile. */}
+      by {post.publisher ? (
+        <button
+          type="button"
+          className="oh-tap-row"
+          onClick={() => onOpenProfile?.(post.publisher)}
+          title="Open their profile"
+          style={{ background: "none", border: "none", color: "var(--oh-accent, #2bc1f3)", cursor: "pointer", font: "inherit", fontWeight: 700, padding: 0 }}
+        >
+          {post.publisher.name}
+        </button>
+      ) : post.author} · {new Date(post.createdAt).toLocaleDateString()}
     </div>
     {library.status && (
       <div style={{ marginBottom: "0.9rem" }}>
@@ -531,7 +566,11 @@ const ScenarioDetail = ({ post, busy, onImport, onPlay, onBack, notice, error, t
       <a href={post.url} target="_blank" rel="noopener noreferrer" className="oh-tap-row" style={touchFit({ ...pillButton, textDecoration: "none" }, touch)}>
         👍 Like / 💬 Comment ↗
       </a>
+      {own && <RemoveFromHub post={own} removal={removal} touch={touch} />}
     </div>
+
+    {/* Moderators' controls (pin, review, take down); nothing for players. */}
+    <HubPostTools post={post} />
   </div>
 );
 
@@ -570,6 +609,8 @@ const installOffersFor = async (bundle) => {
 // library holds plays that copy.
 const CommunityPanel = ({ fullPage = false, onPlay }) => {
   const { scenarios } = useLibraryState();
+  // What Publish offers: the scenarios the player made or edited.
+  const ownScenarios = useMemo(() => scenarios.filter(isOwnScenario), [scenarios]);
   const touch = useTouchPrimary();
   const isMobile = useIsMobile();
   const [posts, setPosts] = useState(null);
@@ -590,6 +631,22 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   // The prefilled hub post a publish made, kept as a link: the export takes long
   // enough that a browser may block the page it tries to open by itself.
   const [publishPostUrl, setPublishPostUrl] = useState(null);
+  // One-click publishing's confirm: { scenario, title, description, own, asNew, requestId }.
+  const [publishConfirm, setPublishConfirm] = useState(null);
+  const [publishing, setPublishing] = useState(false);
+  const [oneClick, setOneClick] = useState(false);
+  // The posts this account made, which it can take down (account/hubPublish.js).
+  const accountId = useAccount().account?.id || "";
+  const [myPosts, setMyPosts] = useState([]);
+  const [removeArmed, setRemoveArmed] = useState(null);
+  const [removing, setRemoving] = useState(null);
+  const loadMyPosts = () => myHubPosts().then((list) => setMyPosts(list.filter((post) => post.kind === "scenario")));
+  useEffect(() => {
+    setMyPosts([]);
+    if (accountId) void loadMyPosts();
+  }, [accountId]);
+  // The profile of a post's publisher, opened from its "by <name>": { id, name }.
+  const [profile, setProfile] = useState(null);
   // Client-side filter over the already-fetched posts — title, author and
   // description. No extra network calls; the hub is only ever read by load().
   const [searchQuery, setSearchQuery] = useState("");
@@ -627,18 +684,20 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   const selectPost = (post) => {
     setSelectedPost(post);
     clearBanners();
+    setProfile(null);
   };
 
   const backToGrid = () => {
     setSelectedPost(null);
     clearBanners();
+    setProfile(null);
   };
 
   const load = (force) => {
     setError(null);
     fetchHubPosts({ force })
       .then((nextPosts) => {
-        setPosts(nextPosts);
+        setPosts(nextPosts.filter((post) => !wasRemovedFromHub(post.id)));
         // New uploads appear over time: hand their strings to the translator
         // so only the not-yet-translated ones cost anything.
         enqueueStrings(nextPosts.flatMap((post) => [post.title, post.description]));
@@ -649,6 +708,25 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
   useEffect(() => {
     load(false);
   }, []);
+
+  const handleRemove = async (post) => {
+    if (removing !== null) return;
+    setRemoving(post.number);
+    clearBanners();
+    try {
+      await removeFromHub(post.number);
+      setPosts((list) => list && list.filter((entry) => Number(entry.id) !== post.number));
+      setMyPosts((list) => list.filter((entry) => entry.number !== post.number));
+      if (Number(selectedPostRef.current?.id) === post.number) backToGrid();
+      setNotice(`Removed "${post.title}" from the Hub. Everyone else stops seeing it within half an hour. Your scenario stays in your library.`);
+    } catch (nextError) {
+      setError(`The post could not be removed: ${nextError.message}`);
+    } finally {
+      setRemoving(null);
+      setRemoveArmed(null);
+    }
+  };
+  const removal = { armed: removeArmed, busy: removing, arm: setRemoveArmed, remove: handleRemove };
 
   // Search filter. Matches title, desc and author
   const filteredPosts = useMemo(() => {
@@ -782,92 +860,135 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
     }
   };
 
-  // Publish: export the chosen scenario to disk, then open a prefilled hub post
-  // where the author drags the downloaded bundle into the description.
+  // The bundle Publish shares, either way: the scenario exported as one .zip,
+  // its cover beside it, and the technical lines its post carries.
+  const preparePublish = async (scenario) => {
+    const bundle = await exportScenarioBundle(scenario.id);
+    // If this scenario's custom basemap is already on the community hub,
+    // reference it instead of re-embedding the whole image (smaller bundle).
+    const dedup = await dedupeScenarioBundleBackground(bundle).catch(() => ({ referenced: false, needsPublish: false }));
+    const split = dedup.referenced ? null : await splitScenarioBundleImage(bundle).catch(() => null);
+    // ALWAYS ship a .zip. GitHub issue attachments reject a bare .json, so a
+    // scenario with no splittable image — e.g. a geometry-only preset like WWII,
+    // whose custom borders live in an embedded regions.geojson, not a basemap —
+    // could never actually be dragged into the post: the download looked fine, but
+    // the share was impossible. Wrapping scenario.json in a zip makes EVERY scenario
+    // attachable. A custom image basemap still rides alongside as a real file
+    // (scenario.json + basemap + preview) when there is one, instead of bloating the
+    // JSON as a base64 data URL.
+    const files = {};
+    let extra;
+    if (split) {
+      delete bundle.assets.backgroundData; // the image now rides in the zip as a real file
+      files[split.imageName] = split.imageBytes;
+      if (split.previewBytes) files[split.previewName] = split.previewBytes;
+      extra =
+        " Its custom basemap is bundled inside the .zip, so the scenario is self-contained — just drag the one file." +
+        " (To also list the basemap on its own in the community Basemaps tab, open the editor's Basemap picker and hit ⤴ on it.)";
+    } else {
+      extra = dedup.referenced
+        ? " Its custom basemap was reused from the community hub, so the file stays small."
+        : "";
+    }
+    // The cover rides inside the .zip as its own file (cover.<ext>) so the bundle is
+    // complete and browsable on its own. It ALSO goes up separately, because GitHub
+    // can't render an image that lives inside a .zip: the post shows that copy, and
+    // the hub reads it as the card cover — like a basemap/flag preview.
+    // The copy inside the .zip is what import reads, so the .zip stays self-contained.
+    let coverBlob = null;
+    let coverExt = "";
+    const cover = bundle.assets?.cover;
+    if (cover?.mode === "embedded" && cover.data) {
+      const ext = /png/i.test(cover.contentType || "") ? "png" : /webp/i.test(cover.contentType || "") ? "webp" : "jpg";
+      try {
+        coverBlob = await (await fetch(`data:${cover.contentType || "image/jpeg"};base64,${cover.data}`)).blob();
+        files[`cover.${ext}`] = new Uint8Array(await coverBlob.arrayBuffer());
+        coverExt = ext;
+      } catch { /* the cover is a nicety — never block the publish over it */ }
+    }
+    // The heavy assets ride as real entries rather than as base64 inside
+    // scenario.json, which is most of what a shared map weighs
+    // (src/runtime/bundleFiles.js).
+    const lifted = splitBundleFiles(bundle);
+    Object.assign(files, lifted.files);
+    files["scenario.json"] = JSON.stringify(lifted.bundle);
+    // Said in the file too, for whoever it reaches (scenarioLicense.js).
+    files[SCENARIO_LICENSE_FILE] = SCENARIO_LICENSE_TEXT;
+    const fileName = `${scenario.id}-scenario.zip`;
+    const zipped = await zipBundle(files);
+    // When the scenario carries a basemap, tag the post with the basemap hash so
+    // the community Basemaps browser (which surfaces scenario-carried basemaps) can
+    // dedupe it against dedicated posts. When it carries custom flags, tag the
+    // count so the flag picker's Community tab surfaces the post as an
+    // installable flag pack without downloading every bundle first. Harmless if
+    // the scenario form has no such field — GitHub ignores unknown prefills.
+    const customFlagCount = await countPublishableFlags(bundle.assets?.flags?.data);
+    // The scenario's publish key, written into the post: finding it there is
+    // how this install later learns which post is its player's own, and so
+    // which posts' comments to read for suggested changes. The same key for
+    // every post made of this scenario; the scenario keeps it, until its
+    // player unlinks the post. That is for good (server/hubProvenance.js):
+    // the record and its key go, so this mints another, and the post made
+    // now is followed while the unlinked one is never found again.
+    const publishKey = scenario.hubPublished?.key || newPublishKey();
+    const technical = [
+      ...(split ? [`Basemap-Hash: ${split.hash}`, `Basemap-Kind: ${split.kind}`] : []),
+      ...(customFlagCount > 0 ? [`Flags-Count: ${customFlagCount}`] : []),
+    ];
+    extra += describeScenarioTiledBasemap(bundle);
+    return { zipped, fileName, coverBlob, coverExt, publishKey, technical, extra };
+  };
+
+  // The key a publish wrote, kept with the scenario (after the post is on its
+  // way: this write is not worth losing the post over).
+  const rememberPublishKey = (scenario, publishKey, postIds = []) => {
+    if (scenario.hubPublished?.key && !postIds.length) return;
+    saveScenario(scenario.id, {
+      hubPublished: {
+        ...(scenario.hubPublished ?? {}),
+        key: publishKey,
+        publishedAt: scenario.hubPublished?.publishedAt || new Date().toISOString(),
+        ...(postIds.length ? { postIds: [...new Set([...postIds, ...(scenario.hubPublished?.postIds ?? [])])] } : {}),
+      },
+    }).catch((nextError) => console.warn("[hub] could not record the publish key:", nextError));
+  };
+
+  // Publish, chosen in the picker. Signed in, with the server's publisher set
+  // up: a confirm with the post's title and words, then one click publishes it
+  // (publishOneClick). Otherwise the GitHub route (publishOnGitHub).
   const handlePublish = async (scenario) => {
     setPublishPickerOpen(false);
     clearBanners();
+    if (!(await oneClickPublishing())) {
+      await publishOnGitHub(scenario);
+      return;
+    }
+    // The account's own post of this scenario, made through the account: Publish updates it.
+    const key = scenario.hubPublished?.key || "";
+    const own = key ? (await myHubPosts()).find((post) => post.via === "publisher" && post.kind === "scenario" && post.scenarioKey === key) : null;
+    setPublishConfirm({
+      scenario,
+      title: own?.title || scenario.name || "",
+      description: scenario.description || "",
+      own: own ? { number: own.number, title: own.title } : null,
+      asNew: false,
+      requestId: newPublishKey(),
+    });
+  };
+
+  // Export the chosen scenario to disk, then open a prefilled hub post where
+  // the author drags the downloaded bundle into the description.
+  const publishOnGitHub = async (scenario) => {
+    setPublishConfirm(null);
+    clearBanners();
     try {
-      const bundle = await exportScenarioBundle(scenario.id);
-      // If this scenario's custom basemap is already on the community hub,
-      // reference it instead of re-embedding the whole image (smaller bundle).
-      const dedup = await dedupeScenarioBundleBackground(bundle).catch(() => ({ referenced: false, needsPublish: false }));
-      const split = dedup.referenced ? null : await splitScenarioBundleImage(bundle).catch(() => null);
-      // ALWAYS ship a .zip. GitHub issue attachments reject a bare .json, so a
-      // scenario with no splittable image — e.g. a geometry-only preset like WWII,
-      // whose custom borders live in an embedded regions.geojson, not a basemap —
-      // could never actually be dragged into the post: the download looked fine, but
-      // the share was impossible. Wrapping scenario.json in a zip makes EVERY scenario
-      // attachable. A custom image basemap still rides alongside as a real file
-      // (scenario.json + basemap + preview) when there is one, instead of bloating the
-      // JSON as a base64 data URL.
-      const files = {};
-      let extra;
-      if (split) {
-        delete bundle.assets.backgroundData; // the image now rides in the zip as a real file
-        files[split.imageName] = split.imageBytes;
-        if (split.previewBytes) files[split.previewName] = split.previewBytes;
-        extra =
-          " Its custom basemap is bundled inside the .zip, so the scenario is self-contained — just drag the one file." +
-          " (To also list the basemap on its own in the community Basemaps tab, open the editor's Basemap picker and hit ⤴ on it.)";
-      } else {
-        extra = dedup.referenced
-          ? " Its custom basemap was reused from the community hub, so the file stays small."
-          : "";
-      }
-      // The cover rides inside the .zip as its own file (cover.<ext>) so the bundle is
-      // complete and browsable on its own. It ALSO downloads separately, because GitHub
-      // can't render an image that lives inside a .zip: the author drags that copy into
-      // the post, where the hub reads it as the card cover — like a basemap/flag preview.
-      // The copy inside the .zip is what import reads, so the .zip stays self-contained.
-      let hasCover = false;
-      let coverBlob = null;
-      let coverDownloadName = "";
-      const cover = bundle.assets?.cover;
-      if (cover?.mode === "embedded" && cover.data) {
-        const ext = /png/i.test(cover.contentType || "") ? "png" : /webp/i.test(cover.contentType || "") ? "webp" : "jpg";
-        try {
-          coverBlob = await (await fetch(`data:${cover.contentType || "image/jpeg"};base64,${cover.data}`)).blob();
-          files[`cover.${ext}`] = new Uint8Array(await coverBlob.arrayBuffer());
-          coverDownloadName = `${scenario.id}-cover.${ext}`;
-          hasCover = true;
-        } catch { /* the cover is a nicety — never block the publish over it */ }
-      }
-      // The heavy assets ride as real entries rather than as base64 inside
-      // scenario.json, which is most of what a shared map weighs
-      // (src/runtime/bundleFiles.js).
-      const lifted = splitBundleFiles(bundle);
-      Object.assign(files, lifted.files);
-      files["scenario.json"] = JSON.stringify(lifted.bundle);
-      // Said in the file too, for whoever it reaches (scenarioLicense.js).
-      files[SCENARIO_LICENSE_FILE] = SCENARIO_LICENSE_TEXT;
-      const fileName = `${scenario.id}-scenario.zip`;
-      const zipped = await zipBundle(files);
+      const { zipped, fileName, coverBlob, coverExt, publishKey, technical, extra } = await preparePublish(scenario);
       saveBlobToDisk(zipped, fileName);
-      if (coverBlob && coverDownloadName) saveBlobToDisk(coverBlob, coverDownloadName);
-      // When the scenario carries a basemap, tag the post with the basemap hash so
-      // the community Basemaps browser (which surfaces scenario-carried basemaps) can
-      // dedupe it against dedicated posts. When it carries custom flags, tag the
-      // count so the flag picker's Community tab surfaces the post as an
-      // installable flag pack without downloading every bundle first. Harmless if
-      // the scenario form has no such field — GitHub ignores unknown prefills.
-      const customFlagCount = await countPublishableFlags(bundle.assets?.flags?.data);
-      // The scenario's publish key, written into the post: finding it there is
-      // how this install later learns which post is its player's own, and so
-      // which posts' comments to read for suggested changes. The same key for
-      // every post made of this scenario; the scenario keeps it, until its
-      // player unlinks the post. That is for good (server/hubProvenance.js):
-      // the record and its key go, so this mints another, and the post made
-      // now is followed while the unlinked one is never found again.
-      const publishKey = scenario.hubPublished?.key || newPublishKey();
-      const technicalLines = [
-        ...(split ? [`Basemap-Hash: ${split.hash}`, `Basemap-Kind: ${split.kind}`] : []),
-        ...(customFlagCount > 0 ? [`Flags-Count: ${customFlagCount}`] : []),
-        `${SCENARIO_KEY_LINE}: ${publishKey}`,
-      ];
+      const hasCover = Boolean(coverBlob);
+      if (coverBlob) saveBlobToDisk(coverBlob, `${scenario.id}-cover.${coverExt}`);
       const scenarioUrl =
         `${HUB_NEW_POST_URL}&title=${encodeURIComponent(`[Scenario] ${scenario.name}`)}` +
-        `&technical=${encodeURIComponent(technicalLines.join("\n"))}`;
+        `&technical=${encodeURIComponent([...technical, `${SCENARIO_KEY_LINE}: ${publishKey}`].join("\n"))}`;
       // A browser lets a click open a window only for a moment, and the export
       // above can outlast it (web, Android), so the page may be blocked, and
       // with noopener window.open says nothing either way. Try anyway (the
@@ -876,16 +997,11 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
       window.open(scenarioUrl, "_blank", "noopener");
       // Signed in: the key is claimed for the player's account now, before the
       // post exists, so the scenario's imports count on the leaderboard
-      // (account/stats.js). Signed out, nothing is sent.
+      // (account/stats.js), and every device of the account finds the post.
+      // Signed out, nothing is sent.
       void claimScenarioKey(publishKey);
-      extra += describeScenarioTiledBasemap(bundle);
       setPublishPostUrl(scenarioUrl);
-      // After the page is open: this write is not worth losing the page over.
-      if (!scenario.hubPublished?.key) {
-        saveScenario(scenario.id, {
-          hubPublished: { ...(scenario.hubPublished ?? {}), key: publishKey, publishedAt: new Date().toISOString() },
-        }).catch((nextError) => console.warn("[hub] could not record the publish key:", nextError));
-      }
+      rememberPublishKey(scenario, publishKey);
       setNotice(
         `${hasCover ? `"${fileName}" and its cover image were` : `"${fileName}" was`} downloaded. ` +
           (hasCover
@@ -899,6 +1015,51 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
       }
     } catch (nextError) {
       setError(`Publish failed: ${nextError.message}`);
+    }
+  };
+
+  // One click: the file goes to the account server, and the post is made for
+  // the player, under their Open Historia name (account/hubPublish.js).
+  const publishOneClick = async () => {
+    const confirm = publishConfirm;
+    if (!confirm || publishing) return;
+    const title = confirm.title.trim();
+    if (title.length < 2) {
+      setError("Give the post a title.");
+      return;
+    }
+    setPublishing(true);
+    setError(null);
+    try {
+      const { scenario } = confirm;
+      const { zipped, fileName, coverBlob, coverExt, publishKey, technical } = await preparePublish(scenario);
+      if (zipped.size > GITHUB_ATTACHMENT_LIMIT) {
+        throw new Error(`"${fileName}" is ${(zipped.size / 1e6).toFixed(1)} MB, and the hub takes files of up to 25 MB. In the map editor select the scenario's most detailed regions, press Simplify, save, and publish again.`);
+      }
+      const updating = confirm.own && !confirm.asNew;
+      const post = await publishScenarioToHub({
+        zip: zipped,
+        fileName,
+        cover: coverBlob ? { bytes: coverBlob, ext: coverExt } : null,
+        title,
+        description: confirm.description,
+        technical,
+        scenarioKey: publishKey,
+        post: updating ? confirm.own.number : null,
+        requestId: confirm.requestId,
+      });
+      forgetMyHubPosts();
+      void loadMyPosts();
+      rememberPublishKey(scenario, publishKey, [Number(post.number)]);
+      setPublishConfirm(null);
+      setPublishPostUrl(post.url);
+      setNotice(updating
+        ? `Your post "${title}" now has this version. The Community tab shows it once the hub has checked the file, in a few minutes.`
+        : `Published "${title}" under your name. It appears in the Community tab once the hub has checked its file, in a few minutes.`);
+    } catch (nextError) {
+      setError(`Publish failed: ${nextError.message}`);
+    } finally {
+      setPublishing(false);
     }
   };
 
@@ -925,13 +1086,20 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
         />
       )}
       {selectedPost ? (
-        <ScenarioDetail
+        profile ? (
+          <Suspense fallback={null}>
+            <ProfileView id={profile.id} name={profile.name} onBack={() => setProfile(null)} />
+          </Suspense>
+        ) : <ScenarioDetail
           post={selectedPost}
+          onOpenProfile={(publisher) => setProfile({ id: publisher.account, name: publisher.name })}
           busy={busyId === selectedPost.id}
           onImport={handleImport}
           onPlay={onPlay}
           library={libraryOf(selectedPost)}
           armed={armedId === selectedPost.id}
+          own={myPosts.find((post) => post.number === Number(selectedPost.id))}
+          removal={removal}
           onBack={backToGrid}
           notice={notice}
           error={error}
@@ -985,7 +1153,12 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
             <button
               type="button"
               className="oh-tap-row"
-              onClick={() => setPublishPickerOpen((open) => !open)}
+              onClick={() => {
+                setPublishPickerOpen((open) => !open);
+                // Whether Publish goes through the account, said in the picker.
+                void oneClickPublishing().then(setOneClick);
+                void loadMyPosts();
+              }}
               style={touchFit({ ...pillButton, background: "rgba(255,255,255,0.15)", borderColor: "rgba(255,255,255,0.25)" }, touch)}
             >
               ⬆ Publish to Hub
@@ -1009,8 +1182,9 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
           {publishPickerOpen && (
             <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "14px", marginBottom: "0.9rem", padding: "0.8rem" }}>
               <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.8rem", marginBottom: "0.55rem" }}>
-                Pick a scenario to publish. Its bundle downloads to your computer, and a prefilled hub post opens —
-                drag the downloaded file into the Description box there and submit.
+                {oneClick
+                  ? "Pick a scenario to publish. You confirm its title and description next, and it is posted for you."
+                  : "Pick a scenario to publish. Its bundle downloads to your computer, and a prefilled hub post opens — drag the downloaded file into the Description box there and submit."}
               </div>
               {/* Said before the scenario is chosen: choosing one is what publishes it. */}
               <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", color: "rgba(255,255,255,0.88)", fontSize: "0.8rem", lineHeight: 1.5, marginBottom: "0.6rem", padding: "0.55rem 0.7rem" }}>
@@ -1019,11 +1193,82 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
                 <a href={SCENARIO_LICENSE_URL} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.88)" }}>About CC BY 4.0 ↗</a>
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-                {scenarios.map((scenario) => (
+                {ownScenarios.length === 0 && (
+                  <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.8rem" }}>
+                    You have no scenarios of your own yet. Scenarios you make or edit are listed here.
+                  </div>
+                )}
+                {ownScenarios.map((scenario) => (
                   <button key={scenario.id} type="button" className="oh-tap-row" onClick={() => handlePublish(scenario)} style={touchFit(pillButton, touch)}>
                     {scenario.name}
                   </button>
                 ))}
+              </div>
+              {myPosts.length > 0 && (
+                <div style={{ borderTop: "1px solid rgba(255,255,255,0.1)", display: "grid", gap: "0.45rem", marginTop: "0.8rem", paddingTop: "0.7rem" }}>
+                  <div style={{ fontSize: "0.85rem", fontWeight: 700 }}>Your posts on the Hub</div>
+                  {myPosts.map((post) => (
+                    <div key={post.number} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+                      <a href={post.url} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.88)", flex: "1 1 12rem", fontSize: "0.85rem", minWidth: 0, overflowWrap: "anywhere" }}>{post.title}</a>
+                      <RemoveFromHub post={post} removal={removal} touch={touch} />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {publishConfirm && (
+            <div style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "14px", display: "grid", gap: "0.55rem", marginBottom: "0.9rem", padding: "0.8rem" }}>
+              <div style={{ fontWeight: 800 }}>
+                {publishConfirm.own && !publishConfirm.asNew ? `Update your post "${publishConfirm.own.title}"` : `Publish "${publishConfirm.scenario.name}" to the Hub`}
+              </div>
+              <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.8rem" }}>
+                It is posted for you, under your Open Historia name, and linked to your account: every device you sign in on sees the suggested changes people make to it.
+              </div>
+              <label style={{ display: "grid", fontSize: "0.78rem", gap: "0.25rem" }}>
+                Title
+                <input
+                  type="text"
+                  className="oh-tap-row"
+                  value={publishConfirm.title}
+                  maxLength={100}
+                  onChange={(event) => setPublishConfirm({ ...publishConfirm, title: event.target.value })}
+                  style={{ ...searchInputStyle, width: "100%" }}
+                />
+              </label>
+              <label style={{ display: "grid", fontSize: "0.78rem", gap: "0.25rem" }}>
+                Description
+                <textarea
+                  value={publishConfirm.description}
+                  maxLength={6000}
+                  rows={4}
+                  onChange={(event) => setPublishConfirm({ ...publishConfirm, description: event.target.value })}
+                  placeholder="What is your scenario about: era, factions, twists?"
+                  style={{ ...searchInputStyle, minHeight: "5rem", resize: "vertical", width: "100%" }}
+                />
+              </label>
+              {publishConfirm.own && (
+                <label style={{ alignItems: "center", display: "flex", fontSize: "0.8rem", gap: "0.45rem" }}>
+                  <input type="checkbox" checked={publishConfirm.asNew} onChange={(event) => setPublishConfirm({ ...publishConfirm, asNew: event.target.checked })} />
+                  Publish as a new post instead
+                </label>
+              )}
+              <div style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "10px", color: "rgba(255,255,255,0.88)", fontSize: "0.8rem", lineHeight: 1.5, padding: "0.55rem 0.7rem" }}>
+                <div style={{ fontWeight: 700 }}>You release this scenario, and everything you made for it, under CC BY 4.0.</div>
+                <div>Only publish what you made yourself, or what you may share under this licence.</div>
+                <a href={SCENARIO_LICENSE_URL} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.88)" }}>About CC BY 4.0 ↗</a>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+                <button type="button" className="oh-tap-row" disabled={publishing} onClick={publishOneClick} style={touchFit({ ...pillButton, background: "rgba(255,255,255,0.15)", borderColor: "rgba(255,255,255,0.25)", fontWeight: 700 }, touch)}>
+                  {publishing ? "Publishing…" : publishConfirm.own && !publishConfirm.asNew ? "Update my post" : "Publish"}
+                </button>
+                <button type="button" className="oh-tap-row" disabled={publishing} onClick={() => setPublishConfirm(null)} style={touchFit(pillButton, touch)}>
+                  Cancel
+                </button>
+                <button type="button" className="oh-tap-row" disabled={publishing} onClick={() => publishOnGitHub(publishConfirm.scenario)} style={touchFit(pillButton, touch)}>
+                  Post it on GitHub myself
+                </button>
               </div>
             </div>
           )}
@@ -1031,7 +1276,7 @@ const CommunityPanel = ({ fullPage = false, onPlay }) => {
           <StatusBanner notice={notice} error={error} />
           {publishPostUrl && (
             <a href={publishPostUrl} target="_blank" rel="noopener noreferrer" className="oh-tap-row" style={touchFit({ ...pillButton, marginBottom: "0.9rem", textDecoration: "none" }, touch)}>
-              Open the GitHub post ↗
+              {publishPostUrl.includes("/issues/new") ? "Open the GitHub post ↗" : "See your post ↗"}
             </a>
           )}
 
