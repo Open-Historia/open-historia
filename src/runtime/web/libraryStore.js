@@ -27,7 +27,7 @@ import {
   readScenarioMeta, readGameMeta, readStoredImageContentType, resolveOrderedIds, normalizeId, normalizePlayCount,
   scenarioLooksLikeRuntimeSnapshot, buildFreshGameSeedFromScenario, buildFreshWorldSeedFromScenario,
   normalizeRuntimeWorld, COUNTRY_NAME_REGISTRY, normalizeHubOrigin,
-  fetchableHubOrigin, hubLinksAfterWrite, hubOriginForUpdate, normalizeHubReviews, pickHubProvenance,
+  fetchableHubOrigin, hubLinksAfterWrite, hubOriginForUpdate, normalizeHubReviews, pickScenarioBookkeeping,
   GAME_BUNDLE_SCHEMA, ACCEPTED_GAME_BUNDLE_SCHEMAS, GAME_BUNDLE_DATA_KEYS,
   OPTIONAL_GAME_BUNDLE_KEYS, BUILT_IN_SCENARIO_IDS, missingBasemapField, scenarioMusicField, scenarioLanguagesField,
 } from "./models.js";
@@ -1500,7 +1500,7 @@ const updateScenarioNow = async (id, body = {}, { bundleReplacement = false } = 
   const musicBefore = musicOfRecord(record);
   // A write that only records hub bookkeeping is not an edit: no updatedAt, and
   // a downloaded copy is not marked as changed.
-  const provenance = pickHubProvenance(body);
+  const provenance = pickScenarioBookkeeping(body);
   const edits = SCENARIO_EDIT_KEYS.some((key) => body[key] !== undefined);
   if (edits || !Object.keys(provenance).length) {
     if (!bundleReplacement) assertScenarioDiplomaticHistoryPatch(jsonAsset(record,"world"),jsonAsset(record,"game"),body);

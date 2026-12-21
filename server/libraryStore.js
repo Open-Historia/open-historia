@@ -51,7 +51,7 @@ import {
   normalizeHubReviews,
   normalizeHubUnlinked,
   normalizeMissingBasemap,
-  pickHubProvenance,
+  pickScenarioBookkeeping,
 } from "./hubProvenance.js";
 import { planRestorePointSlots, publicRestorePointIndex } from "./restorePoints.js";
 import { scenarioMusicField } from "./scenarioMusic.js";
@@ -922,6 +922,8 @@ const readScenarioMeta = (scenarioId) => {
     hubOrigin: normalizeHubOrigin(raw?.hubOrigin),
     hubPublished: normalizeHubPublished(raw?.hubPublished),
     hubReviews: normalizeHubReviews(raw?.hubReviews),
+    // Put away by the player (pickScenarioBookkeeping). Only there while it is.
+    ...(raw?.archived === true ? { archived: true } : {}),
     hubUnlinked: normalizeHubUnlinked(raw?.hubUnlinked),
     id: scenarioId,
     ...missingBasemapField(raw?.missingBasemap),
@@ -2644,7 +2646,7 @@ const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {
 
   // A write that only records hub bookkeeping is not an edit: it must not stamp
   // updatedAt, and must not mark a downloaded copy as changed.
-  const provenance = pickHubProvenance(body);
+  const provenance = pickScenarioBookkeeping(body);
   const edits = [accentColor, countryNameOverrides, description, eyebrow, features, game, gamePatch, heroSubtitle,
     heroTitle, languages, music, name, prompts, promptsPatch, storage, statsDefinition, subtitle, world, worldPatch].some((value) => value !== undefined);
   if (Object.keys(provenance).length && !edits) {

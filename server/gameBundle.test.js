@@ -327,6 +327,20 @@ test("the sender's scenario hints survive an ordinary meta write", () => {
   assert.equal(result.importedScenarioName, "Someone Else's Map");
 });
 
+test("a scenario put away on the desktop is not an edit, and comes back", () => {
+  const root = buildDataDir({ scenarioId: "old-map", scenarioExists: true });
+  const result = runStore(root, `
+    const card = () => store.getScenarioCatalog().scenarios.find((entry) => entry.id === "old-map");
+    const before = card().updatedAt;
+    store.updateScenario("old-map", { archived: true });
+    const away = { archived: card().archived, same: card().updatedAt === before };
+    const bundled = "archived" in store.exportScenarioBundle("old-map").scenario;
+    store.updateScenario("old-map", { archived: false });
+    ${report(`{ away, bundled, back: card().archived ?? null }`)}
+  `);
+  assert.deepEqual(result, { away: { archived: true, same: true }, bundled: false, back: null });
+});
+
 test("no API key and no home-folder path ever reaches a bundle", () => {
   // The drift guard. Nothing writes a key or a path into a game today — settings
   // live in localStorage, not in the game — so this passes on an ordinary save.

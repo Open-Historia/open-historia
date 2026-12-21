@@ -1077,7 +1077,7 @@ const UPDATE_UNCHECKED_NOTE = "This copy was downloaded before the community hub
 // only ever asked for the old link, and keeps New Game: its Update is a button
 // of its own beside the reason, and asks before it replaces their changes
 // (handleScenarioUpdate).
-const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false }) => {
+const ScenarioCard = ({ onArchive, onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false }) => {
   const updateAvailable = Boolean(updateReason);
   const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt;
   const isBuiltIn = scenario.id === "default";
@@ -1330,6 +1330,25 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
                 type="button"
               >
                 <ButtonIcon kind="clone" /> Clone Scenario
+              </button>
+              <button
+                aria-label={scenario.archived ? "Unarchive" : "Archive"}
+                className="oh-tap-row"
+                onClick={() => onArchive(scenario)}
+                style={touchFit({
+                  ...themeButtonStyle,
+                  background: "rgba(255,255,255,0.06)",
+                  borderColor: "rgba(255,255,255,0.12)",
+                  borderRadius: "9px",
+                  flex: "0 0 auto",
+                  fontSize: "0.78rem",
+                  minHeight: "2rem",
+                  padding: "0 0.6rem",
+                }, touch)}
+                title={scenario.archived ? "Unarchive" : "Archive"}
+                type="button"
+              >
+                <ButtonIcon kind="archive" />
               </button>
             </div>
           </div>
@@ -3494,6 +3513,17 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     }
   };
 
+  // Put a scenario away, or take it back out: it stays whole, and its games go
+  // on playing it.
+  const handleScenarioArchive = async (scenario) => {
+    setEditorError(null);
+    try {
+      await saveScenario(scenario.id, { archived: !scenario.archived });
+    } catch (nextError) {
+      setEditorError(nextError.message);
+    }
+  };
+
   const gameDeleteQuestion = (name) => (!trash ? `Delete the game "${name}"?`
     : trash.keepCount ? `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days, while it is among the last ${trash.keepCount} things you deleted.`
       : `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days.`);
@@ -4772,7 +4802,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const yourScenarioIds = useMemo(() => new Set(yourScenarios.map((scenario) => scenario.id)), [yourScenarios]);
 
   const recentScenarios = useMemo(() => {
-    const byId = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
+    const byId = new Map(scenarios.filter((scenario) => !scenario.archived).map((scenario) => [scenario.id, scenario]));
     const seen = new Set();
     const recent = [];
     for (const game of lastPlayedGames) {
@@ -4783,7 +4813,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       if (recent.length >= (isMobile ? 5 : 6)) break;
     }
     for (const scenario of lastUpdatedScenarios) {
-      if (seen.has(scenario.id)) continue;
+      if (scenario.archived || seen.has(scenario.id)) continue;
       seen.add(scenario.id);
       recent.push(scenario);
       if (recent.length >= (isMobile ? 5 : 6)) break;
@@ -4793,10 +4823,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   const browsedScenarios = useMemo(() => {
     const query = scenarioSearch.trim().toLowerCase();
-    let base = scenarios;
-    if (scenarioView === "yours") base = scenarios.filter((scenario) => yourScenarioIds.has(scenario.id));
-    else if (scenarioView === "community") base = scenarios.filter((scenario) => Boolean(scenario.hubOrigin));
-    else if (scenarioView === "updates") base = scenarios.filter((scenario) => scenarioUpdateReason(scenario));
+    let base = scenarios.filter((scenario) => Boolean(scenario.archived) === (scenarioView === "archived"));
+    if (scenarioView === "yours") base = base.filter((scenario) => yourScenarioIds.has(scenario.id));
+    else if (scenarioView === "community") base = base.filter((scenario) => Boolean(scenario.hubOrigin));
+    else if (scenarioView === "updates") base = base.filter((scenario) => scenarioUpdateReason(scenario));
     let filtered = query
       ? base.filter((scenario) => [scenario.name, scenario.heroTitle, scenario.subtitle, scenario.description]
         .some((value) => String(value || "").toLowerCase().includes(query)))
@@ -5735,6 +5765,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     {recentScenarios.map((scenario) => (
                       <ScenarioCard
                         key={scenario.id}
+                        onArchive={handleScenarioArchive}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}
@@ -5758,7 +5789,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <input aria-label="Search scenarios" onChange={(event) => setScenarioSearch(event.target.value)} placeholder="Search scenarios…" value={scenarioSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", overflowX: isMobile ? "auto" : undefined, width: isMobile ? "100%" : "auto" }}>
                         <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
-                          {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates']].map(([value, label]) => (
+                          {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates'], ['archived', 'Archived']].map(([value, label]) => (
                             <BrowsePill key={value} active={scenarioView === value} onClick={() => setScenarioView(value)} style={isMobile ? { flex: "1 0 auto", justifyContent: "center", padding: "0 0.45rem" } : undefined}>{label}</BrowsePill>
                           ))}
                         </div>
@@ -5779,6 +5810,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     ? browsedScenarios.map((scenario) => (
                       <ScenarioCard
                         key={scenario.id}
+                        onArchive={handleScenarioArchive}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}

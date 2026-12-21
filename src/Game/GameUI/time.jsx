@@ -34,7 +34,7 @@ import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
 import { documentsForEvent } from "../../runtime/reportDelivery.js";
-import { unseenEvents } from "../../runtime/unseenEvents.js";
+import { UNSEEN_EVENTS_CHANGED, unseenEvents } from "../../runtime/unseenEvents.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 const LazyInteractiveTranscript = React.lazy(() => import("./interactive.jsx").then(module => ({ default: module.InteractiveTranscript })));
 import { olderLedgerEvents, filterOlderEvents, olderEventPage, uniqueLedgerEvent, projectTimelineHistory, OLDER_EVENT_PAGE_SIZE } from "./olderEventHistory.js";
@@ -3769,7 +3769,11 @@ const DateWidget = ({
             }
             return;
         }
-        setVisibleEventCount(latestTurnRecord?.sceneAppendCount ? Math.max(1, ids.length) : Math.max(1, ids.length - unseenEvents.unseenInTurn(ids).size));
+        const shown = latestTurnRecord?.sceneAppendCount ? Math.max(1, ids.length) : Math.max(1, ids.length - unseenEvents.unseenInTurn(ids).size);
+        setVisibleEventCount(shown);
+        // Every card there is, is on screen: the reveal is over, and there is no
+        // "Next event" left to press that would say so.
+        if (ids.length && shown >= ids.length) unseenEvents.markSeenThrough(ids, shown);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [latestTurnRecord?.id, writtenEventCount, skipInFlight]);
 
@@ -3944,6 +3948,19 @@ const DateWidget = ({
             if (!liveTurnRecord && latestTurnRecord?.id) setRevealSkippedFor(latestTurnRecord.id);
         }
     };
+
+    // Ended from elsewhere: playing an offered event out shows the rest first
+    // (interactive.jsx).
+    useEffect(() => {
+        const onChanged = () => {
+            const ids = turnEventIdsInOrder();
+            if (ids.length < 2 || visibleEventCount >= ids.length || unseenEvents.unseenInTurn(ids).size) return;
+            setVisibleEventCount(ids.length);
+            if (latestTurnRecord?.id) setRevealSkippedFor(latestTurnRecord.id);
+        };
+        window.addEventListener(UNSEEN_EVENTS_CHANGED, onChanged);
+        return () => window.removeEventListener(UNSEEN_EVENTS_CHANGED, onChanged);
+    });
 
     // The land war on the map goes with the reveal (Map/forcesReveal.js): it stands as it stood on the day of the
     // event being read, and moves on to the next one's as the player does. Only for the newest written turn, read

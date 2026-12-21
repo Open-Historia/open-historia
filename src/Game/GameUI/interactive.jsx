@@ -23,6 +23,7 @@ import { formatGameDateReadable, isGameDate } from "../../runtime/gameDates.js";
 import { canRewindInteractiveTo, interactiveChoiceTexts, isSceneInProgress } from "../AI/interactiveRewind.js";
 import { advanceActiveInteractive, createInteractive, declineInteractiveOffer, endActiveInteractive, rewindActiveInteractive, setAsideActiveInteractive } from "../AI/gameplayLazy.js";
 import { sceneCompletionTitle } from "../AI/interactiveCompletion.js";
+import { latestTurnEventIds, unseenEvents } from "../../runtime/unseenEvents.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { interactiveTranscriptIsComplete } from "../../runtime/interactiveTranscript.js";
 import { showEventOnTimeline } from "./turnReveal.js";
@@ -31,6 +32,8 @@ const YELLOW = "#facc15";
 // A scene the player never took up (one a time skip proposed, before skips
 // stopped proposing them) is no scene here: the next skip clears it.
 const selectScene = (world) => (isSceneInProgress(world?.activeInteractive) ? world.activeInteractive : null);
+// A primitive, so the panel wakes only when the newest turn changes.
+const selectTurnKey = (world) => latestTurnEventIds(world).join("\n");
 const selectOffer = (world) => world?.interactiveOffer ?? null;
 
 const panelStyle = {
@@ -171,6 +174,8 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
     const offer = useRuntimeState("world", selectOffer);
     const events = useRuntimeState("events");
     const unseen = useUnseenEventIds();
+    const turnKey = useRuntimeState("world", selectTurnKey);
+    const turnEventIds = turnKey ? turnKey.split("\n") : [];
     const [angle, setAngle] = useState("");
     const [move, setMove] = useState("");
     const [busy, setBusy] = useState("");
@@ -213,6 +218,9 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
 
     const begin = () => run("Writing the scene…", async () => {
         setFinished(null);
+        // The scene starts from the end of the skip, so what is left of its
+        // reveal is shown now (the Events panel follows, time.jsx).
+        unseenEvents.markSeenThrough(turnEventIds, turnEventIds.length);
         await createInteractive({ eventId: offerShown?.id, angle });
         setAngle("");
     });
@@ -362,9 +370,9 @@ export const InteractivePanel = ({ open = true, onClose, onOpenTimeline }) => {
                                 placeholder="Who you are in the room, what you are after… Leave it empty and the scene is built on the event as it stands."
                                 style={inputStyle}
                             />
-                            {revealing && <div style={{ ...caption, color: "#fde68a" }}>Finish revealing the last time skip first: a scene starts from what you have seen.</div>}
+                            {revealing && <div style={{ ...caption, color: "#fde68a" }}>The last time skip has more events to show. Playing this out shows them all first.</div>}
                             <div style={{ alignItems: "center", display: "flex", gap: "0.75rem", flexWrap: "wrap", borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: "1rem" }}>
-                                <button data-oh-part="scene.begin" type="button" className="oh-tap-row" onClick={begin} disabled={!idle || revealing} style={primaryButton(!idle || revealing)}>Play it out</button>
+                                <button data-oh-part="scene.begin" type="button" className="oh-tap-row" onClick={begin} disabled={!idle} style={primaryButton(!idle)}>Play it out</button>
                                 <button data-oh-part="scene.letPass" type="button" className="oh-tap-row" onClick={letPass} disabled={!idle} title="Let the moment pass as it happened — free" style={quietButton(!idle)}>Let it pass</button>
                                 <span style={{ ...caption, flexBasis: "100%" }}>Playing it out is one AI request, and each move is one more. Ending it yourself is one more; a scene that reaches its own end is usually written up with its last move. Letting it pass costs nothing.</span>
                             </div>

@@ -83,11 +83,22 @@ const idsOf = (turnEventIds) => asArray(turnEventIds).map(asText).filter(Boolean
 // The newest turn's events, in the order the reveal shows them.
 export const latestTurnEventIds = (world) => idsOf(world?.simulationHistory?.[0]?.eventIds);
 
+// The reveal of a turn, by its first event. The panel's list can lack one the
+// record names (the event log keeps one of two that say the same), its first
+// included, so a reveal is also found by any event of it still unseen.
+const revealOf = (state, ids) => {
+  const turns = asArray(state?.turns);
+  if (!ids.length) return undefined;
+  const inTurn = new Set(ids);
+  return turns.find((turn) => turn.key === ids[0])
+    ?? turns.find((turn) => turn.unseen.some((id) => inTurn.has(id)));
+};
+
 // Which of a turn's events are still unseen.
 export const unseenIn = (state, turnEventIds) => {
   const ids = idsOf(turnEventIds);
   if (!ids.length) return new Set();
-  const entry = asArray(state?.turns).find((turn) => turn.key === ids[0]);
+  const entry = revealOf(state, ids);
   if (!entry) return new Set();
   const inTurn = new Set(ids);
   return new Set(entry.unseen.filter((id) => inTurn.has(id)));
@@ -101,13 +112,16 @@ export const withTurnUnseen = (state, turnEventIds, { shown = 1 } = {}) => {
   return { turns: [{ key: ids[0], unseen: ids.slice(Math.max(0, shown)) }, ...rest].slice(0, TURNS_KEPT) };
 };
 
-// The reveal has reached the `count`-th event of the turn.
+// The reveal has reached the `count`-th event of the turn. At the last one
+// nothing of the turn is left to show, whatever the record still names: an
+// event with no card would otherwise stay unseen for good, and with it
+// everything that waits for the reveal to end.
 export const withSeenThrough = (state, turnEventIds, count) => {
   const ids = idsOf(turnEventIds);
-  const entry = ids.length ? asArray(state?.turns).find((turn) => turn.key === ids[0]) : null;
+  const entry = revealOf(state, ids);
   if (!entry) return state;
   const seen = new Set(ids.slice(0, Math.max(0, count)));
-  const unseen = entry.unseen.filter((id) => !seen.has(id));
+  const unseen = count >= ids.length ? [] : entry.unseen.filter((id) => !seen.has(id));
   if (unseen.length === entry.unseen.length) return state;
   return { turns: state.turns.map((turn) => (turn === entry ? { ...turn, unseen } : turn)) };
 };
