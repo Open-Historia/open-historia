@@ -341,3 +341,30 @@ test("a rename carries a country's force with it: the group is its force under t
   assert.deepEqual(next.groups.Cartel, world.groups.Cartel);
   assert.deepEqual(next.groupAreas, world.groupAreas);
 });
+
+test("a renamed country keeps its seats, and every other place it stands by name (#1095)", () => {
+  const world = {
+    polityOverrides: { Egypt: { name: "Egypt" }, France: { name: "France" } },
+    institutions: { schemaVersion: 1, byId: { egypt: { id: "egypt", name: "Egypt", members: [{ polity: "France" }] }, league: {
+      id: "league", name: "League", leaders: ["Egypt"], members: [{ polity: "Egypt", role: "leader" }, { polity: "France", role: "member" }],
+      proposals: { p: { title: "Egypt", createdBy: "Egypt", voting: { eligibleVoters: ["Egypt", "France"], ballots: { Egypt: { polity: "Egypt", vote: "yes" } } } } },
+    } } },
+    powerStatus: { byPolity: { Egypt: { polityKey: "Egypt" } } },
+    politicalActors: { byPolity: { Egypt: { polityKey: "Egypt", name: "Egypt" }, France: { polityKey: "France", perceptions: { Egypt: { trust: 4 } } } } },
+    socialFeed: [{ id: "post-1", country: "Egypt", text: "Egypt" }],
+    peaceOffers: [{ from: "Egypt", to: "France" }],
+  };
+  const { world: next } = renamePolityInWorld(world, "Egypt", "Kemet");
+  const { league, egypt } = next.institutions.byId;
+  assert.deepEqual(league.members.map((member) => member.polity), ["Kemet", "France"]);
+  assert.deepEqual(league.leaders, ["Kemet"]);
+  assert.deepEqual(league.proposals.p.voting, { eligibleVoters: ["Kemet", "France"], ballots: { Kemet: { polity: "Kemet", vote: "yes" } } });
+  assert.equal(league.proposals.p.createdBy, "Kemet");
+  assert.equal(league.proposals.p.title, "Egypt", "what a record says is not a reference");
+  assert.equal(egypt.name, "Egypt", "an institution called after it is not it");
+  assert.equal(next.powerStatus.byPolity.Kemet.polityKey, "Kemet");
+  assert.deepEqual(next.politicalActors.byPolity.France.perceptions, { Kemet: { trust: 4 } });
+  assert.deepEqual([next.socialFeed[0].country, next.socialFeed[0].text], ["Kemet", "Egypt"]);
+  assert.equal(next.peaceOffers[0].from, "Kemet");
+  assert.equal(world.institutions.byId.league.leaders[0], "Egypt", "the world given is left as it was");
+});

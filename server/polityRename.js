@@ -68,6 +68,33 @@ const mapFront = (front, from, to) => ({
   ...(Array.isArray(front.sides) ? { sides: front.sides.map((side) => mapList(side, from, to)) } : {}),
   ...(Array.isArray(front.counts) ? { counts: front.counts.map((own) => mapKeys(own, from, to)) } : {}),
 });
+// A store whose records hold the name at any depth: an institution's seats, its
+// leaders, the ballots and cases before it. Every key and every whole value that
+// IS the name, exactly as the game writes it, moves; an id made from a name is
+// not the name (a slug is in small letters), and what a record is called or says
+// is not a reference to the country.
+const OWN_WORDS = new Set(["id", "name", "shortName", "title", "label", "aliases", "text", "note", "summary", "description", "reason"]);
+const mapDeep = (value, from, to) => {
+  if (value === from) return to;
+  if (Array.isArray(value)) {
+    const out = value.map((entry) => mapDeep(entry, from, to));
+    return out.every((entry) => typeof entry === "string") ? [...new Set(out)] : out;
+  }
+  if (!isRecord(value)) return value;
+  const out = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === to && Object.prototype.hasOwnProperty.call(value, from)) continue;
+    out[key === from ? to : key] = OWN_WORDS.has(key) ? entry : mapDeep(entry, from, to);
+  }
+  return out;
+};
+// The world's stores read that way. Without them the country went on under its
+// new name with no seat in any institution, no standing among the powers and no
+// say in a blockade or an offer of peace it was a party to (issue #1095).
+// (`peaceTreaties` and the other records of what was signed keep the name it was
+// signed under.)
+const DEEP_STORES = ["institutions", "powerStatus", "politicalSimulation", "cityPopulationBasis", "countryStatsTracking",
+  "blockades", "callsToArms", "naviesRaised", "peaceOffers", "strikes", "warSettings", "socialFeed", "reports"];
 // The key a name resolves to in a registry keyed by names, or "".
 export const findPolityKey = (polityOverrides, name) =>
   Object.keys(isRecord(polityOverrides) ? polityOverrides : {}).find((key) => samePolityName(key, name)) ?? "";
@@ -183,6 +210,10 @@ const rekeyPoliticalActors = (politicalActors, fromKey, to) => {
     if (key !== sourceKey) byPolity[key] = value;
   }
   byPolity[to] = moved;
+  // What every other country thinks of it is kept under its name too.
+  for (const [key, actor] of Object.entries(byPolity)) {
+    if (isRecord(actor?.perceptions)) byPolity[key] = { ...actor, perceptions: mapKeys(actor.perceptions, fromKey, to) };
+  }
   return { ...politicalActors, byPolity };
 };
 
@@ -327,6 +358,7 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   for (const field of ["countryStats", "countryStatsHistory", "countryTags", "internationalReputation", "intelligence", "playerGoals"]) {
     put(field, mapKeys(world?.[field], fromKey, to));
   }
+  for (const field of DEEP_STORES) if (world?.[field]) put(field, mapDeep(world[field], fromKey, to));
   put("politicalActors", rekeyPoliticalActors(world?.politicalActors, fromKey, to));
   const groups = renameGroupKey(world?.groups, fromKey, to);
   if (groups !== world?.groups) {
