@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-advisor-drawer-fixes",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "beta",
+    banners: [
+      {
+        title: "Advisor fixes",
+        items: [
+          "The advisor drawer can be made narrow again after it was widened, and its close button stays on screen.",
+          "The advisor no longer proposes an action for work it has already handed you as a project, a draft or a statement.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-one-world-map",
     kind: "minor",
     date: "2026-12-20",

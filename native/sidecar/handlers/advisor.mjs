@@ -1231,9 +1231,11 @@ export const register = (ctx) => {
         const completion = await engine.advisorActionCompleteness.completeAdvisorActionReply({
           reply: rawReply,
           canPropose: minister,
-          check: () => engine.aiMain.checkAdvisorActionCompleteness({
+          check: ({ delivered }) => engine.aiMain.checkAdvisorActionCompleteness({
             playerRequest: question,
             advisorReply: engine.advisorReply.parseAdvisorReply(rawReply).text,
+            // What the reply already handed over (a project, a draft, a statement): never proposed twice.
+            delivered,
           }),
         });
         if (leftCampaign()) {

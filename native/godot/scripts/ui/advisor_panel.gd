@@ -1046,7 +1046,10 @@ func _follow() -> void:
 
 
 func _list_width() -> float:
-	var width := scroll.size.x
+	# Never wider than the drawer: the list cannot be narrower than its messages, so
+	# messages laid out to the list kept a widened drawer wide, its close button past
+	# the window's edge.
+	var width := minf(scroll.size.x, _width - 1.0)
 	if width <= 0.0:
 		width = _width - 1.0
 	return max(120.0, width - 28.0)
