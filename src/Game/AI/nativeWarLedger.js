@@ -13,6 +13,7 @@
 
 import { normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
+import { isBoundToDefend } from "../../runtime/alliances.js";
 import {
   LIVE_WAR_STATUSES,
   MAX_WAR_SIDE_MEMBERS,
@@ -584,7 +585,8 @@ const matchingWarForCombatants = (wars, combatants, statuses = LIVE_WAR_STATUSES
 //     parties written on one side are one on each);
 //   - a start of a war already being fought is its newcomers' join, or nothing;
 //     of one in ceasefire, its resumption; a new id started between two sides
-//     already at war is that war; a resumption of a war being fought, and a
+//     already at war is that war, and so is one started against the enemy of
+//     a sworn ally's war; a resumption of a war being fought, and a
 //     ceasefire in one already holding, are nothing;
 //   - a start of a war that is over is a new war that renews it, under an id
 //     of its own, and the answer's events of that id are the new war's; a
@@ -800,6 +802,24 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
       // Its opponents are all of one side of a live war and one of its own is
       // of the other: whoever else it names is joining that war.
       const matches = wars.filter((entry) => entry.status !== "ended" && faces(entry));
+      if (matches.length === 1) {
+        war = matches[0];
+        retag(update.id, war.id);
+      }
+    }
+    if (!war) {
+      // The same enemy, already being fought by a country it is bound by
+      // treaty or pact to defend, or that is bound to defend it: the allies'
+      // war, which it is entering. France back in against Germany beside the
+      // United Kingdom had a second war of its own, off their front (#1090).
+      // Nobody else's war is assumed: without such a bond it stays its own.
+      const allied = (mine, side) => mine.some((name) => side.some((ally) => isBoundToDefend(world, name, ally) || isBoundToDefend(world, ally, name)));
+      const against = (mine, theirs, side, enemy) => theirs.every((name) => holds(enemy, name)) && !mine.some((name) => holds(enemy, name)) && allied(mine, side);
+      const enters = (entry) => against(update.actors, update.opponents, entry.sideA, entry.sideB)
+        || against(update.actors, update.opponents, entry.sideB, entry.sideA)
+        || against(update.opponents, update.actors, entry.sideA, entry.sideB)
+        || against(update.opponents, update.actors, entry.sideB, entry.sideA);
+      const matches = prior?.status === "ended" ? [] : wars.filter((entry) => entry.status === "active" && enters(entry));
       if (matches.length === 1) {
         war = matches[0];
         retag(update.id, war.id);

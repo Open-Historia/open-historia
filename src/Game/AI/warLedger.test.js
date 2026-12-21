@@ -671,3 +671,28 @@ test("a record with no id is named for what it is, never for its place among the
   settled(candidate, atWar);
   assert.equal(byId(merged(candidate, atWar).wars, "war-0").status, "active");
 });
+
+// #1090: France, bound to the United Kingdom by a pact, went back to war with
+// Germany and got a second war of its own beside the coalition's.
+test("a war begun against the enemy of a sworn ally's war is that war; without a bond it is its own", () => {
+  const coalition = {
+    id: "war-coalition", title: "European War", status: "active",
+    sideA: ["United Kingdom", "Poland"], sideB: ["German Reich"], startedDate: "1939-09-01",
+  };
+  const pact = {
+    id: "edp", name: "European Defense Pact", kind: "defense_pact", status: "active",
+    members: [{ polity: "French Republic", status: "member" }, { polity: "United Kingdom", status: "member" }],
+  };
+  const settle = (institutions) => {
+    const bound = { ...world, wars: [coalition], institutions: { byId: institutions } };
+    const events = [{ id: "e1", date: "1943-06-01", title: "France returns to the war", description: "Paris declares war.", kind: "diplomacy", warId: "war-france-reich-1943" }];
+    const candidate = { events, warUpdates: "war-france-reich-1943~start~French Republic~German Reich~1~The pact's resolution" };
+    settleWarLedger(candidate, { world: bound });
+    return applyWarUpdates({ world: bound, updates: candidate.warUpdates, events: candidate.events, stopDate: "1943-06-30", round: 9 }).wars;
+  };
+  const joined = settle({ edp: pact });
+  assert.equal(joined.length, 1);
+  assert.deepEqual(joined[0].sideA, ["United Kingdom", "Poland", "French Republic"]);
+  assert.deepEqual(joined[0].sideB, ["German Reich"]);
+  assert.equal(settle({}).length, 2);
+});
