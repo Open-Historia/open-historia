@@ -1,7 +1,14 @@
 // This is the boundary between an already-completed project and the canonical
 // map/sovereignty writer. It owns no map or fiscal state, and has no persistence.
-// The entire turn must be held if a mandatory territorial effect cannot land;
-// otherwise its project completion latch would persist while the land did not.
+//
+// Land that cannot be GIVEN is not a failure of the turn: the region a plan
+// named is not on the map, or its holder lost it while the work ran. Nothing
+// the player or the model does later makes such a completion land, so a turn
+// held for one was held for good, every skip refused with the same words
+// (issue #1103). A caller that passes `onUnresolved` is told of each and the
+// rest goes on; the caller marks it on the project as not carried out
+// (gameState.js refuseProjectTerritory), so the completion never claims it.
+// What WAS found and then did not land is still a failure, and holds the turn.
 import { sameName } from "../../server/nameKey.js";
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
@@ -85,6 +92,10 @@ export const settleProjectTerritoryWorld = async ({
   // async ({ entries, containers, world }) => void: may narrow each
   // container's regionTransfers and each entry's polityChanges by rule.
   keepTerritory = null,
+  // ({ entry, claim, effectIndex, reason }) => void: a transfer (or claim) of
+  // `entry` that cannot be placed; `effectIndex` is its place in the entry's
+  // regionTransfers (or regionClaims). Without it, one unresolved holds the turn.
+  onUnresolved = null,
 } = {}) => {
   if (!asArray(entries).length) return { world, colors, renamedPolities: [] };
   if (typeof resolveTransfers !== "function" || typeof applyWorldImpacts !== "function") {
@@ -99,8 +110,35 @@ export const settleProjectTerritoryWorld = async ({
     },
     path: `projects[${index}]`,
   }));
-  const unresolved = await resolveTransfers(containers, world, { renderedRegions });
-  assertProjectTerritoryResolved(entries, containers, unresolved);
+  let unresolved = await resolveTransfers(containers, world, { renderedRegions });
+  let wanted = entries;
+  if (typeof onUnresolved === "function" && Array.isArray(unresolved)) {
+    const left = [];
+    const lost = new Map();
+    for (const item of unresolved) {
+      const index = containers.findIndex((container) => container.path === label(item?.path));
+      const effectIndex = Number.isInteger(item?.transferIndex) ? item.transferIndex : -1;
+      // One the resolver does not say the place of cannot be marked: it holds the turn.
+      if (index === -1 || effectIndex === -1) { left.push(item); continue; }
+      lost.set(index, (lost.get(index) ?? new Set()).add(effectIndex));
+      onUnresolved({ entry: entries[index], claim: false, effectIndex, reason: label(item.reason) || label(item.label) });
+    }
+    unresolved = left;
+    // A claim that names nothing on the map is dropped by the resolver itself.
+    wanted = entries.map((entry, index) => {
+      const claims = asArray(entry.regionClaims);
+      const noClaim = claims.length && !asArray(containers[index].impacts.regionClaims).length;
+      if (noClaim) claims.forEach((_claim, effectIndex) => onUnresolved({ entry, claim: true, effectIndex, reason: "no region of that name" }));
+      // Nothing left to move and nothing refused: the land is the receiver's already.
+      const given = asArray(containers[index].impacts.regionTransfers).length > 0;
+      return {
+        ...entry,
+        regionTransfers: given ? asArray(entry.regionTransfers).filter((_transfer, at) => !lost.get(index)?.has(at)) : [],
+        regionClaims: noClaim ? [] : claims,
+      };
+    });
+  }
+  assertProjectTerritoryResolved(wanted, containers, unresolved);
 
   // What a rule (not a failure) leaves out — a region or polity a person plays
   // is theirs to give — is settled here, after the resolution was verified

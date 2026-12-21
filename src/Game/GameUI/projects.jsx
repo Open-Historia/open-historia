@@ -532,6 +532,7 @@ const EFFECT_REFUSAL_TEXT = {
   noSheet: "no figures are kept for that country",
   sameCountry: "a country has no relations with itself",
   noPlace: "it had no place on the map",
+  noRegion: "that land was not there to be given",
   noChange: "too small to change anything",
   noCountry: "no such country",
 };

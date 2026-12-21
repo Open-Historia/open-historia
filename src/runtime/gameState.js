@@ -2661,6 +2661,9 @@ const resolveProjectOpOwner = (raw, resolveOwner) => {
     : { ...raw, [alias]: owner };
 };
 
+// The ids on the recovery shelf (projectRecovery.js).
+const archivedProjectIds = (world) => normalizeArray(world?.projectRecoveryArchive).map((entry) => normalizeOptionalString(entry?.id)).filter(Boolean);
+
 // Apply a batch of project ops (pure).
 //
 // `ctx`:
@@ -2670,11 +2673,13 @@ const resolveProjectOpOwner = (raw, resolveOwner) => {
 //                          (projectEngine.js boundPlanForOwner); identity where
 //                          the caller has no world to read;
 //   engine                 the engine's own ops (the covert-operation sync and
-//                          the doubt), which may also set a status.
+//                          the doubt), which may also set a status;
+//   archivedIds            the ids on the recovery shelf, which no new entry takes.
 export const applyProjectOps = (projects, ops, ctx = {}) => {
-  const { date = "", eventId = "", round = 0, engine = false, host = "", allowBudgetCeiling = false, boundPlan = (plan) => plan, onRefusal = () => {} } = ctx;
+  const { date = "", eventId = "", round = 0, engine = false, host = "", allowBudgetCeiling = false, boundPlan = (plan) => plan, onRefusal = () => {}, archivedIds = [] } = ctx;
   const stamp = new Date().toISOString();
   let next = normalizeProjects(projects);
+  const archived = new Set(archivedIds);
 
   const indexOf = (op) => findProjectIndexForOp(next, op);
   const withPlan = (project) => {
@@ -2767,8 +2772,22 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
         onRefusal(op.project.id, "project board is full");
         continue;
       }
+      // A create that says no id is given one made from its owner, title and
+      // summary, so work archived earlier and begun again under the same words
+      // came out with the archived entry's id, and the world was refused for it
+      // at the end of the skip (issue #1097). It is a new entry with an id of
+      // its own. (A covert operation's id is its deployment's, and stays.)
+      let newId = op.project.id;
+      if (archived.has(newId)) {
+        if (nativeSpyCreate) {
+          onRefusal(newId, "project is archived");
+          continue;
+        }
+        for (let n = 2; archived.has(newId) || next.some((project) => project.id === newId); n += 1) newId = `${op.project.id}-${n}`;
+      }
       next = [...next, touch(withPlan({
         ...op.project,
+        id: newId,
         startedAt: op.project.startedAt || date,
         createdAt: stamp,
       }))];
@@ -7223,7 +7242,7 @@ export const applyEventImpactsToWorld = ({
         nextWorld.projects,
         event.impacts.projectOps.map((op) => resolveProjectOpOwner(op, resolveOwner)),
         // A plan an event opens is held to its owner's means as the world stands.
-        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, boundPlan: projectPlanBounder(nextWorld, "", statDefinition) },
+        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, archivedIds: archivedProjectIds(nextWorld), boundPlan: projectPlanBounder(nextWorld, "", statDefinition) },
       );
     }
   }
@@ -7362,6 +7381,7 @@ export const applyProjectOpsToWorld = ({
     eventId,
     round,
     host: player,
+    archivedIds: archivedProjectIds(nextWorld),
     engine: actor === "engine",
     allowBudgetCeiling: reviewedPlan && actor === "player",
     boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player"),
@@ -7799,8 +7819,9 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
         const region = `region: ${effect.region}`;
         if (effect.claim) regionClaims.push({ regionId: region, claimantCode: effect.country, note: project.name });
         else regionTransfers.push({ regionId: region, toCode: effect.country, note: project.name });
-        // Settled with the turn's map (gameplay.js settleProjectTerritoryWorld),
-        // which holds the turn rather than lose it.
+        // Settled with the turn's map (gameplay.js settleProjectTerritoryWorld).
+        // Land that cannot be found, or that its holder no longer holds, comes
+        // back as refused (refuseProjectTerritory below).
         book.results.push({ status: "applied", effect, date: when });
       }
     }
@@ -7809,6 +7830,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     const legacy = phase !== "stats" && project.onComplete && !project.onCompleteAppliedAt ? project.onComplete : null;
     if (regionTransfers.length || regionClaims.length || legacy) {
       territory.push({
+        projectId: project.id,
         project: project.name,
         owner,
         date: outcome.date,
@@ -7826,6 +7848,29 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
   }
   return { projects, applied, refused, territory };
 };
+
+// Land a completion was booked as giving (above) and the turn's map could not
+// give (projectTerritorySettlement.js onUnresolved): its result on the project
+// is refused, not applied.
+//   lost   [{ projectId, claim, effectIndex }], the place among the plan's own
+//          territory effects of that kind; one past them is a legacy
+//          completion's (onComplete), which keeps no result
+export const refuseProjectTerritory = (world, lost) => ({
+  ...world,
+  projects: normalizeArray(world?.projects).map((project) => {
+    const mine = normalizeArray(lost).filter((entry) => entry.projectId === project.id);
+    if (!mine.length) return project;
+    const results = normalizeArray(project.effectResults);
+    const planned = normalizeArray(project.plan?.effects).filter((effect) => effect.type === "territory").length;
+    // This completion's territory rows are the last the project keeps.
+    const rows = planned ? results.map((row, index) => ({ row, index })).filter(({ row }) => row.effect?.type === "territory").slice(-planned) : [];
+    const refused = new Set(mine.map(({ claim, effectIndex }) => rows.filter(({ row }) => Boolean(row.effect.claim) === Boolean(claim))[effectIndex]?.index));
+    return {
+      ...project,
+      effectResults: results.map((row, index) => (refused.has(index) ? { ...row, status: "refused", reason: "noRegion" } : row)),
+    };
+  }),
+});
 
 // A prepared accepted turn is an in-memory capability, not a serializable
 // World field or an AI-supplied list of effects. The frozen-base native tick

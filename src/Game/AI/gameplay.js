@@ -494,6 +494,7 @@ import {
   advanceProjectsInWorld,
   prepareProjectTurn,
   applyProjectOutcomesToWorld,
+  refuseProjectTerritory,
   findProjectIndexForOp,
   confirmResolvedDeployments,
   lastUnitMoveDates,
@@ -7343,6 +7344,7 @@ const resolveRegionTransfers = async (containers, world, {
           candidates: [],
           unknownOwner,
           knownOwners: knownOwnerLabels,
+          transferIndex,
         });
         continue;
       }
@@ -7447,6 +7449,7 @@ const resolveRegionTransfers = async (containers, world, {
           path,
           candidates: regionsHeldBy(transfer?.fromCode),
           reason: `implicit whole-country expansion would move ${expanded.length} regions; use wholeCountry:true or an exact region`,
+          transferIndex,
         });
         continue;
       }
@@ -9369,8 +9372,15 @@ const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, h
     // map mutation must be part of the SAME unwritten turn: a failed region
     // resolution or rejected legal transfer holds the turn, never publishes
     // stats/effectsAppliedAt while losing the intended territorial result.
+    const landless = [];
     const settled = await settleProjectTerritoryWorld({
       entries: released.territory,
+      // Land a plan named that cannot be given (no such region, or its holder no longer holds it): that part of the
+      // completion is not carried out, and the project says so.
+      onUnresolved: ({ entry, claim, effectIndex, reason }) => {
+        landless.push({ projectId: entry.projectId, claim, effectIndex });
+        logDebugEvent("turn", `"${entry.project}" was finished, but the land it named could not be given: ${reason}. That part of its completion was left out.`, undefined, { problem: true });
+      },
       world: nextWorld,
       colors: nextColors,
       round,
@@ -9400,7 +9410,7 @@ const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, h
         }
         : null,
     });
-    nextWorld = settled.world;
+    nextWorld = landless.length ? refuseProjectTerritory(settled.world, landless) : settled.world;
     nextColors = settled.colors;
     renamedPolities.push(...normalizeArray(settled.renamedPolities));
   }

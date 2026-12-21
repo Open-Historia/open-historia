@@ -152,9 +152,13 @@ const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
   let booked, remainder;
   const cap = dailyCeilingMinor(project.plan);
   if (cash === null && cap === null) {
-    const accrued = prior + carry + paid;
-    booked = round2(accrued);
-    remainder = accrued - booked;
+    // The cents already booked are kept apart from the day's own: added to a
+    // programme that has spent tens of billions, a payment's sub-cent part is
+    // lost in the sum's own rounding, and the remainder read back from it could
+    // pass half a cent. The same day then refused every skip (issue #1114).
+    const today = carry + paid;
+    booked = round2(round2(prior) + round2(today));
+    remainder = today - round2(today);
   } else {
     // In a settled account the restricted loan portion is already an exact
     // receipt. Round only the ordinary payment plus its existing carry, then
@@ -179,9 +183,12 @@ const bookProjectPayment = (project, paid, cash = null, loanMinor = 0) => {
     if (projectCumulativeMinor(booked) !== Number(exact)) throw new RangeError("Treasury: Project payment cannot represent exact cents.");
     remainder = accrued - Number(increment) / 100;
   }
-  if (!Number.isFinite(booked) || booked < 0 || !Number.isFinite(remainder) || Math.abs(remainder) > 0.00500001) {
+  // Half a cent, and what floating point adds to it for a payment of this size.
+  const noise = Math.max(1e-8, paid * Number.EPSILON * 4);
+  if (!Number.isFinite(booked) || booked < 0 || !Number.isFinite(remainder) || Math.abs(remainder) > 0.005 + noise) {
     throw new RangeError("Project payment amount cannot be represented safely.");
   }
+  remainder = within(remainder, -0.005, 0.005);
   project.spent = booked;
   project.spentRemainder = Math.abs(remainder) < 1e-10 ? 0 : remainder;
 };
@@ -453,7 +460,8 @@ export const EFFECT_RESULT_STATUSES = Object.freeze(["applied", "waiting", "refu
 //   noPlace     a structure with no place to stand (no coordinates, no focus)
 //   noChange    held to nothing by its bound
 //   noCountry   it names a country the world does not have
-export const EFFECT_REFUSALS = Object.freeze(["noFigure", "noSheet", "sameCountry", "noPlace", "noChange", "noCountry"]);
+//   noRegion    land that is not on the map, or not its holder's to give
+export const EFFECT_REFUSALS = Object.freeze(["noFigure", "noSheet", "sameCountry", "noPlace", "noChange", "noCountry", "noRegion"]);
 export const EFFECT_RESULTS_KEPT = 16;
 
 // One effect's result as a project keeps it; null for none.
