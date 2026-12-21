@@ -1139,12 +1139,12 @@ async function listServedModelIds(endpoint, headers, signal) {
 // The models a connection's server offers, for the model field's suggestions
 // (settings.jsx). None where there is no such list, or it cannot be read: the
 // field takes any name all the same.
-export async function servedModelSuggestions({ provider = "", endpoint = "", apiKey = "" } = {}, { signal } = {}) {
+export async function servedModelSuggestions({ provider = "", endpoint = "", apiKey: givenKey = "" } = {}, { signal } = {}) {
     const address = normalizeEndpoint(endpoint);
     if (!address || !providerSupportsModelDiscovery(provider)) return [];
-    const key = String(apiKey ?? "").trim();
+    const apiKey = String(givenKey ?? "").trim();
     try {
-        const ids = await listServedModelIds(address, { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal);
+        const ids = await listServedModelIds(address, { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }, signal);
         return [...new Set(ids ?? [])].sort((a, b) => a.localeCompare(b));
     } catch {
         return [];

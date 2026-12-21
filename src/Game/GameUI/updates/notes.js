@@ -54,6 +54,25 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-fixes-from-reports",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes from your reports",
+        items: [
+          "A project that cannot be paid for or cannot hand over its land no longer stops a time skip.",
+          "\"Play it out\" works as soon as an event is offered, even while the rest of the turn is still being shown.",
+          "Scenarios can be archived, as games can. Archived ones wait under Archived in the Scenario Library.",
+          "Going to war with an enemy your sworn allies are already fighting puts you in their war, instead of opening a second one.",
+          "Settings suggests the models your own AI server offers, and lets you choose how many times a busy model is asked again.",
+          "A renamed country keeps its new name everywhere, and advisors propose actions and projects more reliably.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-one-world-map",
     kind: "minor",
     date: "2026-12-20",
