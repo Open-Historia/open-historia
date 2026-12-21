@@ -1,6 +1,8 @@
 // Native continuity gate for scenario-defined National Stats. An AI may judge
 // values when there is new target-country canon, but elapsed time alone does
 // not authorize rewriting an established sheet.
+import { compareGameDates, isGameDate } from "../../runtime/gameDates.js";
+
 const clean = (value) => String(value ?? "").trim();
 const array = (value) => Array.isArray(value) ? value : [];
 const MAX_EVIDENCE_IDS = 96;
@@ -28,6 +30,14 @@ const hash = (value) => {
   return (n >>> 0).toString(36);
 };
 
+// What a sheet with no fingerprint has already taken in, when it says what day it
+// was assessed: everything up to that day, and what it names as accounted. A
+// scenario's own starting figures are such a sheet, assessed on the first day.
+// Without this nothing was ever new to one, and its figures stood still for the
+// whole campaign (issue #1077: the same GDP, population and indices after four
+// years). One that does not say its day keeps the older rule (legacy-baseline).
+const datedBaseline = (prior) => !clean(prior?.customStatFingerprint) && isGameDate(clean(prior?.assessedDate));
+
 // `concernsTarget(event)`: whether the event is about the country, by its
 // structure (statsEventEvidence.js eventConcernsTarget): the parties its
 // operations name, its combatants, its places, the player's own events. Never
@@ -44,7 +54,12 @@ export const buildCustomStatContinuity = ({
   }
   const tracked = [...new Map(eligible.map(event => [clean(event.id), event])).values()].slice(-MAX_EVIDENCE_IDS);
   const trackedIds = tracked.map(event => clean(event.id));
-  const priorIds = array(prior?.customStatEvidenceIds).map(clean).filter(Boolean);
+  const dated = datedBaseline(prior);
+  const accounted = new Set(array(prior?.accountedEventIds).map(clean));
+  const priorIds = dated
+    ? tracked.filter((event) => accounted.has(clean(event.id)) || !isGameDate(clean(event.date))
+      || compareGameDates(clean(event.date), clean(prior.assessedDate)) <= 0).map((event) => clean(event.id))
+    : array(prior?.customStatEvidenceIds).map(clean).filter(Boolean);
   const before = new Set(priorIds);
   const newEvents = tracked.filter((event) => !before.has(clean(event.id)));
   // Consolidation removes old individual events from the live events list.
@@ -60,6 +75,7 @@ export const buildCustomStatContinuity = ({
     trackedIds,
     currentState,
     newEventCount: newEvents.length,
+    sinceBaseline: dated,
   };
 };
 
@@ -68,13 +84,13 @@ export const buildCustomStatContinuity = ({
 // prior saves need no migration. First baseline establishment is different:
 // the current canon is its anchor, not a historical sequence to replay.
 export const acceptedCustomStatContinuity = (evidence, shown, { prior = null, reason = "" } = {}) => {
-  if (!clean(prior?.customStatFingerprint)) return {
+  if (!clean(prior?.customStatFingerprint) && !(evidence.sinceBaseline && array(shown).length)) return {
     customStatFingerprint: evidence.fingerprint,
     customStatEvidenceIds: evidence.evidenceIds,
   };
   // Repairing missing independent readings is not a reassessment of already
   // established values. Keep pending evidence available for a later assessment.
-  if (reason === "incomplete-baseline") return {
+  if (reason === "incomplete-baseline" && clean(prior?.customStatFingerprint)) return {
     customStatFingerprint: prior.customStatFingerprint,
     customStatEvidenceIds: array(prior.customStatEvidenceIds),
   };
@@ -100,6 +116,7 @@ export const customStatRefreshDecision = ({
   if (requiredKeys.length && requiredKeys.some((key) => !Object.hasOwn(previousValues, key))) {
     return { regenerate: true, reason: "incomplete-baseline" };
   }
+  if (current?.sinceBaseline && current.newEventCount) return { regenerate: true, reason: "changed-canonical-evidence" };
   if (!clean(prior?.customStatFingerprint)) return { regenerate: false, migrate: true, reason: "legacy-baseline" };
   if (!current?.newEventCount && prior.customStatFingerprint === current?.fingerprint) {
     return { regenerate: false, migrate: false, reason: "unchanged-canonical-evidence" };
