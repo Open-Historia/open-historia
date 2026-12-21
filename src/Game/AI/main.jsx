@@ -6,6 +6,7 @@ import {
     fallbackStateStore,
     getConnections,
     getEntryStatus,
+    getProviderTries,
     getRateLimitPolicy,
     getReasoningEnabled,
     getResolvedFallbackList,
@@ -1133,6 +1134,21 @@ async function listServedModelIds(endpoint, headers, signal) {
         .filter((id) => typeof id === "string" && id.trim());
     servedModelsCache.set(endpoint, { at: Date.now(), ids });
     return ids;
+}
+
+// The models a connection's server offers, for the model field's suggestions
+// (settings.jsx). None where there is no such list, or it cannot be read: the
+// field takes any name all the same.
+export async function servedModelSuggestions({ provider = "", endpoint = "", apiKey = "" } = {}, { signal } = {}) {
+    const address = normalizeEndpoint(endpoint);
+    if (!address || !providerSupportsModelDiscovery(provider)) return [];
+    const key = String(apiKey ?? "").trim();
+    try {
+        const ids = await listServedModelIds(address, { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal);
+        return [...new Set(ids ?? [])].sort((a, b) => a.localeCompare(b));
+    } catch {
+        return [];
+    }
 }
 
 async function matchServedModel(provider, configuredModel, { endpoint = "", headers = {}, providerLabel = provider, signal } = {}) {
@@ -3019,6 +3035,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         entrySettings: entry,
                         canFallBack,
                         rateLimitPolicy: getRateLimitPolicy(),
+                        retries: getProviderTries(),
                         koboldCpp,
                         onActivity: timer.note,
                         onTransport: noteTransport,

@@ -1208,6 +1208,25 @@ export function setRateLimitPolicy(policy) {
     notifyFallbackChange();
 }
 
+// How many times one model is asked before it is given up on, while its server
+// says it is busy or rate limiting it. With a backup to hand the call to, a
+// busy model is not asked again at all (providerErrors.js shouldRetryProviderFailure).
+export const PROVIDER_TRIES_CHOICES = Object.freeze([1, 2, 3, 5, 8, 12]);
+export const PROVIDER_TRIES_DEFAULT = 3;
+const PROVIDER_TRIES_KEY = "ai_provider_tries";
+
+export function getProviderTries() {
+    const stored = typeof localStorage === "undefined" ? NaN : Number(localStorage.getItem(PROVIDER_TRIES_KEY));
+    return PROVIDER_TRIES_CHOICES.includes(stored) ? stored : PROVIDER_TRIES_DEFAULT;
+}
+
+export function setProviderTries(value) {
+    const next = PROVIDER_TRIES_CHOICES.includes(Number(value)) ? Number(value) : PROVIDER_TRIES_DEFAULT;
+    localStorage.setItem(PROVIDER_TRIES_KEY, String(next));
+    logDebugEvent("setting", `Times a busy model is asked: ${next}.`);
+    notifyFallbackChange();
+}
+
 // --- Recent models ---
 //
 // The last ten models each provider actually ran with, newest first, offered

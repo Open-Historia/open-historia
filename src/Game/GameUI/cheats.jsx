@@ -608,6 +608,8 @@ const editorFieldStyle = {
     padding: "0.55rem",
 };
 
+// The figures the Country Editor puts on its Economy & Treasury page; every other one is on Stats.
+const ECONOMY_PAGE_METRICS = ["treasuryCash", "gdp", "gdpPerCapita", "totalPopulation", "annualPopulationGrowth", "gdpGrowth", "gdpGrowthMonthly", "inflation", "unemployment", "publicDebt", "budgetBalance"];
 const editorSectionLabelStyle = {
     color: "var(--oh-ui-muted, rgba(255,255,255,0.55))",
     fontSize: "0.63rem",
@@ -1518,11 +1520,17 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 A blank metric is unset, not zero. Native bindings use their canonical sources; independent metrics keep their own values.
                                 Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.
                             </div>
+                            {page==="economy" && !(baseline?.statsDefinition?.sections || []).some(section=>section.stats.some(stat=>ECONOMY_PAGE_METRICS.includes(stat.nativeMetric))) && (
+                                <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", fontSize: "0.7rem", gap: "0.5rem" }}>
+                                    <span>This scenario keeps its economic figures with its other statistics.</span>
+                                    <button data-oh-part="cheats.button" type="button" onClick={() => selectPage("stats")} style={{ ...inputStyle, cursor: "pointer", width: "auto" }}>{uiString("Stats")}</button>
+                                </div>
+                            )}
                             {(baseline?.statsDefinition?.sections || []).map((section) => {
                                 const rows = section.stats.filter(stat =>
                                     stat.key !== "intelligenceService"
                                     && !["intelligenceService", "militaryPower", "militaryReadiness"].includes(stat.nativeMetric)
-                                    && ((page==="economy") === ["treasuryCash","gdp","gdpPerCapita","totalPopulation","annualPopulationGrowth","gdpGrowth","gdpGrowthMonthly","inflation","unemployment","publicDebt","budgetBalance"].includes(stat.nativeMetric)));
+                                    && ((page==="economy") === ECONOMY_PAGE_METRICS.includes(stat.nativeMetric)));
                                 return rows.length > 0 && (
                                 <div key={section.key} style={{ marginTop: "0.75rem" }}>
                                     <div style={{ ...editorSectionLabelStyle, color: "var(--oh-ui-text, rgba(255,255,255,0.72))", marginBottom: "0.4rem" }}>
@@ -1581,7 +1589,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             marginTop: "0.65rem",
                             padding: "0.62rem 0.7rem",
                         }}>
-                            This country does not yet have a component-backed canonical Stats baseline. Identity can be edited now; open Stats → Economy once to establish the national baseline before editing GDP, population, or macro values here.
+                            This country has no national figures yet. Its identity can be edited now; open the Economy tab of its statistics once, and its GDP, population and other figures can be edited here.
                         </div>
                     ) : (
                         <>

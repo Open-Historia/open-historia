@@ -20,6 +20,9 @@ import {
     getEntryStatus,
     getFallbackList,
     getProviderMeta,
+    PROVIDER_TRIES_CHOICES,
+    getProviderTries,
+    setProviderTries,
     getRateLimitPolicy,
     getReasoningEnabled,
     getRecentModels,
@@ -968,6 +971,7 @@ const readFallbackView = () => {
             status: getEntryStatus(entry.id, at),
         })),
         rateLimitPolicy: getRateLimitPolicy(),
+        providerTries: getProviderTries(),
     };
 };
 
@@ -1356,13 +1360,33 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
     );
 };
 
+// What a connection's own server says it offers (issue #1104), asked for once
+// the player has stopped typing its address and key.
+const useServedModels = (connection) => {
+    const [served, setServed] = useState({ key: "", ids: [] });
+    const { provider = "", endpoint = "", apiKey = "" } = connection ?? {};
+    const key = JSON.stringify([provider, endpoint, apiKey]);
+    useEffect(() => {
+        if (!endpoint) return undefined;
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+            const { servedModelSuggestions } = await import("../AI/main.jsx");
+            const ids = await servedModelSuggestions({ provider, endpoint, apiKey }, { signal: controller.signal });
+            if (!controller.signal.aborted) setServed({ key, ids });
+        }, 700);
+        return () => { clearTimeout(timer); controller.abort(); };
+    }, [key, provider, endpoint, apiKey]);
+    return served.key === key ? served.ids : [];
+};
+
 // One entry: its Connection (and that Connection's fields, where a rejected key
 // is fixed), its model, and the per-model knobs.
 const EntryEditor = ({ entry, connections, entries }) => {
     const connection = connections.find((candidate) => candidate.id === entry.connectionId) ?? null;
     const provider = connection?.provider ?? DEFAULT_PROVIDER;
     const sharedBy = entries.filter((other) => other.connectionId === entry.connectionId).length;
-    const suggestions = [...new Set([connection?.suggestedModel, ...getRecentModels(provider)].filter(Boolean))];
+    const served = useServedModels(connection);
+    const suggestions = [...new Set([connection?.suggestedModel, ...getRecentModels(provider), ...served].filter(Boolean))];
     const set = (field) => (value) => updateEntry(entry.id, { [field]: value });
     const touch = useTouchPrimary();
     return (
@@ -1539,6 +1563,13 @@ const FallbackListSection = () => {
         over by the next call — which starts at the top of the list again. Waiting
         instead keeps your backups' daily allowance, at the cost of a slower turn.
         </div>
+        </div>
+        <div style={fieldGroupStyle}>
+        <label style={labelStyle}>Times a busy model is asked before giving up</label>
+        <select value={view.providerTries} onChange={(event) => setProviderTries(event.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
+        {PROVIDER_TRIES_CHOICES.map((count) => <option key={count} value={count} style={{ color: "black" }}>{count}</option>)}
+        </select>
+        <div style={helperStyle}>With a backup in the list, a busy model hands over to it at once instead.</div>
         </div>
         <div style={{ ...helperStyle, marginBottom: 0 }}>
         Mix a free key with a paid one, or with a local model. Each key is used under its provider's terms.

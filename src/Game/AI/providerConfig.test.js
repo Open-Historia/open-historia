@@ -819,3 +819,12 @@ test("a shared game's rounds are answered by the first entry that has what it ne
   assert.equal(config.sharedRoundRefusal([]), config.SHARED_GAME_NEEDS_AI_MESSAGE);
   assert.equal(config.sharedRoundRefusal([harness]), "");
 });
+
+test("how many times a busy model is asked is the player's to set (#1086)", () => {
+  config.setProviderTries(3);
+  assert.equal(config.getProviderTries(), 3);
+  config.setProviderTries("8");
+  assert.equal(config.getProviderTries(), 8);
+  config.setProviderTries(1000);
+  assert.equal(config.getProviderTries(), config.PROVIDER_TRIES_DEFAULT);
+});

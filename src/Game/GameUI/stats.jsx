@@ -136,6 +136,9 @@ const withoutBackendFields = (sheet) => {
     const checked = { ...sheet };
     delete checked.military;
     delete checked.statAssessmentReceipts;
+    // Kept from a sheet of the scenario's own the game no longer uses (issue #1067). Every caller here is asking about
+    // the standard sheet, which has none.
+    delete checked.customStats;
     return checked;
 };
 

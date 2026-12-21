@@ -52,7 +52,19 @@ const TABS = [
 ];
 
 const fmtInt = (value) => (Number.isFinite(Number(value)) && value !== null && value !== "" ? Number(value).toLocaleString() : "—");
-const fmtMs = (value) => (Number.isFinite(Number(value)) && value !== null ? `${(Number(value) / 1000).toFixed(1)}s` : "—");
+// Reply times in seconds, or in minutes and seconds: the player's pick (the
+// toolbar), kept on the device.
+const TIMES_KEY = "ai_debug_times";
+let timesInMinutes = (() => {
+    try { return localStorage.getItem(TIMES_KEY) === "minutes"; } catch { return false; }
+})();
+const fmtMs = (value) => {
+    if (!Number.isFinite(Number(value)) || value === null) return "—";
+    const seconds = Number(value) / 1000;
+    if (!timesInMinutes) return `${seconds.toFixed(1)}s`;
+    const whole = Math.round(seconds);
+    return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
+};
 const fmtTime = (ms) => {
     if (!Number.isFinite(ms)) return "—";
     const date = new Date(ms);
@@ -520,6 +532,12 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
     const [statusFilter, setStatusFilter] = useState("all");
     const [search, setSearch] = useState("");
     const [sortBy, setSortBy] = useState("newest");
+    const [times, setTimes] = useState(timesInMinutes ? "minutes" : "seconds");
+    const pickTimes = (value) => {
+        timesInMinutes = value === "minutes";
+        try { localStorage.setItem(TIMES_KEY, value); } catch { /* the pick lasts until the page closes */ }
+        setTimes(value);
+    };
     const [expandedGroupTurns, setExpandedGroupTurns] = useState(() => new Set());
     const toggleGroupTurn = (id) => setExpandedGroupTurns((current) => {
         const next = new Set(current);
@@ -712,7 +730,7 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
                     ))}
                 </div>
 
-                <div style={{ flex: 1, overflow: "hidden", minHeight: 0 }}>
+                <div key={times} style={{ flex: 1, overflow: "hidden", minHeight: 0 }}>
                     {activeTab === "generations" && (
                         <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
                             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.4rem", padding: "0.4rem 0.8rem", backgroundColor: COLORS.bg, borderBottom: `1px solid ${COLORS.border}`, flexShrink: 0 }}>
@@ -732,6 +750,10 @@ export const DebugConsole = ({ open, onClose, allowWorldExport=true }) => {
                                 <select className="oh-tap-row" value={sortBy} onChange={(event) => setSortBy(event.target.value)} style={selectStyle}>
                                     <option value="newest">Newest first</option>
                                     <option value="requests">Most requests first</option>
+                                </select>
+                                <select className="oh-tap-row" value={times} onChange={(event) => pickTimes(event.target.value)} style={selectStyle}>
+                                    <option value="seconds">Times in seconds</option>
+                                    <option value="minutes">Times in minutes</option>
                                 </select>
                                 <input
                                     className="oh-tap-row"

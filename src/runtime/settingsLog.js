@@ -29,6 +29,7 @@ import {
     endpointHostForLog,
     getEntryStatus,
     getProviderMeta,
+    getProviderTries,
     getRateLimitPolicy,
     getReasoningEnabled,
     getResolvedFallbackList,
@@ -172,6 +173,7 @@ registerSettingsSnapshot("AI", () => {
         items.push(["Status", describeStatus(entry)]);
     });
     items.push(["When a model is rate limited", getRateLimitPolicy() === "next" ? "try the next one" : "wait"]);
+    items.push(["Times a busy model is asked", String(getProviderTries())]);
     // Only the tasks with a pick of their own; every other task starts at the top.
     const picks = AI_TASK_ROUTING
         .map(({ key, label }) => [`${label} model`, list.find((entry) => entry.id === getTaskPick(key))?.label ?? ""])
