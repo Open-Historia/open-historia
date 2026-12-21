@@ -13,7 +13,7 @@ import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, vali
 import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
-import { stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
+import { fenceBareActionLists, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
 import { extractAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
 import { CARRY_OUT_FENCE } from "../AI/advisorCarryOut.js";
 import { ADVISOR_ASK_FENCE } from "../AI/advisorAutopilot.js";
@@ -110,7 +110,7 @@ const extractActionBlocks = (rawText, { streaming }) => {
 // `streaming`: the reply is still arriving, so an open fence is hidden rather
 // than salvaged (advisorBlocks.js extractFencedJson).
 export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming = false, canPlaceDeployments = true } = {}) => {
-  const budget = extractAdvisorBudgetRecommendation(rawText,{streaming});
+  const budget = extractAdvisorBudgetRecommendation(streaming ? rawText : fenceBareActionLists(rawText),{streaming});
   const { rest: chartRest, json: chartJson, reason: chartReason } = extractFencedJson(budget.rest, "chart");
   const unclosedChart = !chartJson && !chartReason && UNCLOSED_CHART.test(chartRest);
   const afterChart = unclosedChart ? chartRest.replace(UNCLOSED_CHART, "") : chartRest;

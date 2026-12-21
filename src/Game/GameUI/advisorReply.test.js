@@ -550,3 +550,18 @@ test("N028: prompt, rendering and persisted diagnostics agree with the existing 
  assert.match(panel,/deployProblems\?\.length > 0/);
  assert.match(panel,/activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD/);
 });
+
+test("a list of orders written without its fence is still offered (#1078)", () => {
+  const orders = [{ title: "Brief the Cabinet [oil]", text: "Report on \"Tampico\".", kind: "action" }, { title: "Enforce the minute", text: "Close the gap." }];
+  const list = JSON.stringify(orders, null, 2);
+  for (const written of [`Below are the orders.\n\n${list}\n\nShall we proceed?`, `Below are the orders.\n\`\`\`json\n${list}\n\`\`\`\nShall we proceed?`, `Below are the orders.\n\`\`\`\n${list}\n\`\`\`\nShall we proceed?`]) {
+    const parsed = parseAdvisorReply(written);
+    assert.deepEqual(parsed.actionsProposal, orders);
+    assert.doesNotMatch(parsed.text, /Tampico/);
+    assert.match(parsed.text, /Shall we proceed\?/);
+  }
+  // Not an order list, not on lines of its own, not whole, or in a block of its own kind.
+  for (const written of ['[{"title":"A","body":"B"}]', '[{"title":"A"}]', "[1, 2]", "[a note]", `So: ${JSON.stringify(orders)}`, list.slice(0, -1), `\`\`\`publicstatement\n${list}\n\`\`\``]) {
+    assert.equal(parseAdvisorReply(written).actionsProposal, null);
+  }
+});

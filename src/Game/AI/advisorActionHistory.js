@@ -20,6 +20,75 @@ export const stripAdvisorActionHistoryAnnotations = (text) =>
       .trim()
     : text;
 
+// A list of orders the advisor wrote without its ```actions fence: bare in the
+// prose, or in a fence with no name or another format's. It drew no Proceed
+// buttons, so the player asked again and was shown the same list again (issue
+// #1078). It is told by what it is: a whole JSON list standing on lines of its
+// own, every entry an order with a title and a text and no key an order lacks.
+// Anything else stays the prose it was written as.
+const ORDER_KEYS = new Set(["title", "text", "kind", "id", "remove", "fiscalIntent"]);
+const written = (value) => typeof value === "string" && Boolean(value.trim());
+const orderListIn = (source) => {
+  let list = null;
+  try { list = JSON.parse(source); } catch { return false; }
+  return Array.isArray(list) && list.length > 0 && list.every((entry) => entry && typeof entry === "object" && !Array.isArray(entry)
+    && written(entry.title) && written(entry.text) && Object.keys(entry).every((key) => ORDER_KEYS.has(key)));
+};
+// Where the list opening at `start` closes, or -1: brackets outside strings.
+const listEnd = (text, start) => {
+  let depth = 0, quoted = false;
+  for (let at = start; at < text.length; at += 1) {
+    const char = text[at];
+    if (quoted) {
+      if (char === "\\") at += 1;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === "[" || char === "{") depth += 1;
+    else if (char === "]" || char === "}") {
+      depth -= 1;
+      if (depth === 0) return at + 1;
+    }
+  }
+  return -1;
+};
+export const fenceBareActionLists = (text) => {
+  if (typeof text !== "string" || !text.includes("[")) return text;
+  let out = "", at = 0, moved = false;
+  while (at < text.length) {
+    const newline = text.indexOf("\n", at);
+    const next = newline === -1 ? text.length : newline + 1;
+    const line = text.slice(at, next);
+    const fence = /^[ \t]{0,3}```/.test(line);
+    if (fence) {
+      // A fence is read whole: its contents are never taken for a bare list.
+      const close = /^[ \t]{0,3}```[ \t]*\r?$/m.exec(text.slice(next));
+      const end = close ? next + close.index + close[0].length : text.length;
+      const body = close ? text.slice(next, next + close.index).trim() : "";
+      const named = /^[ \t]{0,3}```[ \t]*(?:json)?[ \t]*\r?\n$/i.test(line);
+      if (named && orderListIn(body)) {
+        out += "```actions\n" + body + "\n```";
+        moved = true;
+      } else out += text.slice(at, end);
+      at = end;
+      continue;
+    }
+    if (/^[ \t]*\[/.test(line)) {
+      const start = at + line.indexOf("[");
+      const end = listEnd(text, start);
+      const alone = end !== -1 && /^[ \t]*(?:\r?\n|$)/.test(text.slice(end));
+      if (alone && orderListIn(text.slice(start, end))) {
+        out += "```actions\n" + text.slice(start, end) + "\n```";
+        moved = true;
+        at = end;
+        continue;
+      }
+    }
+    out += line;
+    at = next;
+  }
+  return moved ? out : text;
+};
+
 // Also consume an unfinished historical fence so malformed old output cannot
 // become a reusable edit example after reload or a partial-generation retry.
 // A past ```carryout block (advisorCarryOut.js) went the same way: what it did
@@ -27,7 +96,7 @@ export const stripAdvisorActionHistoryAnnotations = (text) =>
 // still to do.
 export const redactHistoricalAdvisorActionBlocks = (text) =>
   typeof text === "string"
-    ? stripAdvisorActionHistoryAnnotations(text.replace(/```(?:actions|carryout)\b[\s\S]*?(?:```|$)/gi, ""))
+    ? stripAdvisorActionHistoryAnnotations(fenceBareActionLists(text).replace(/```(?:actions|carryout)\b[\s\S]*?(?:```|$)/gi, ""))
     : text;
 
 // The current queue, pending-draft inventory and stored review cards already

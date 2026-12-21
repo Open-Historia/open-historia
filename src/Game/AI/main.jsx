@@ -420,22 +420,23 @@ function pickLikelyChatModel(models) {
 // Qwen/DeepSeek thinking models emit reasoning either in a separate field or inline in
 // <think>...</think>. Strip the think block so we return the actual answer; an unclosed
 // <think> means the stream was cut mid-thought, leaving no answer, so drop it too.
+// A server whose template opens the block itself sends only the </think> that ends
+// it: what stands before one is thinking as well.
 function stripThinking(value) {
     if (typeof value !== "string") return "";
-    let out = value.replace(/<think>[\s\S]*?<\/think>/gi, "");
+    let out = value.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^[\s\S]*<\/think>/i, "");
     const open = out.search(/<think>/i);
     if (open !== -1) out = out.slice(0, open);
     return out.trim();
 }
 
-// `reasoningFallback`: a reply in words whose content came back empty is given
-// its reasoning rather than an error (#540). A structured task is NOT: its
-// reasoning is the model planning, and handing that to the JSON reader as the
-// answer is how a time skip failed with "$.events is required." over thirty
+// The answer alone, never the reasoning in its place. A structured task given
+// its reasoning failed a time skip with "$.events is required." over thirty
 // thousand characters of thinking that had small JSON in it (a player's log,
-// 2026-10-12). Such a task gets the content alone, and the reasoning beside it
-// (extractOpenAIReasoning), marked as what it is.
-function extractOpenAIMessageText(data, { reasoningFallback = true } = {}) {
+// 2026-10-12); a reply in words given it (#540) put the model's planning into a
+// diplomatic conversation as the other country's words (issue #1096). What the
+// model thought is read apart (extractOpenAIReasoning), as what it is.
+function extractOpenAIMessageText(data) {
     const message = data?.choices?.[0]?.message;
     const raw = message?.content;
     let text = "";
@@ -452,10 +453,7 @@ function extractOpenAIMessageText(data, { reasoningFallback = true } = {}) {
         .join("");
     }
 
-    text = stripThinking(text);
-    // All reasoning, no answer (#540): fall back to the reasoning text rather than error.
-    if (!text && reasoningFallback) text = stripThinking(message?.reasoning);
-    return text;
+    return stripThinking(text);
 }
 
 // What the model thought, where the provider returns it apart from the answer:
@@ -1829,8 +1827,8 @@ async function callOpenAIStyleChatCompletions({
         // extractOpenAIMessageText): `reasoningText` goes back with an answer
         // that has no content, so the task can say the model wrote only its
         // reasoning, and is never parsed as the answer itself.
-        const text = extractOpenAIMessageText(data, { reasoningFallback: !tool });
-        const reasoningText = tool && !text ? extractOpenAIReasoning(data) : "";
+        const text = extractOpenAIMessageText(data);
+        const reasoningText = !text ? extractOpenAIReasoning(data) : "";
         const thoughtOnly = reasoningText ? { reasoningText } : {};
 
         // Some gateways put "the request does not fit the context window" in a
@@ -1967,6 +1965,13 @@ async function callOpenAIStyleChatCompletions({
                 retriedAfterOverload = true;
                 console.warn(`[ai] ${providerLabel} reported "${bufferedDetail}"; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
+                continue;
+            }
+            // Thought, and never answered: more room and one more ask, as the
+            // streamed reply above gets, before it is an error.
+            if (!bufferedError && reasoningText && !liftedCapForReasoning) {
+                liftedCapForReasoning = true;
+                console.warn(`[ai] ${providerLabel} returned only reasoning; retrying with the token cap lifted`);
                 continue;
             }
             const bufferedMessage = bufferedError
@@ -4297,7 +4302,7 @@ export async function sendMessage(userMessage, options) {
                 mode: requestMode, context: { ...typedContext, monthlyCeilingMinor }, assertCurrent,
                 ask: async ({ tool, correction, attempt }) => {
                     const repair = correction ? [{
-                        role: "user", parts: [{ text: "[One native format correction. Preserve the requested scope and established facts; fix only the invalid draft. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
+                        role: "user", parts: [{ text: "[One native format correction. Keep to what the player asked for and to established facts, and change whatever the problem named below requires. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
                     }] : [];
                     const answer = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history, ...repair],
                         { maxTokens: 8192, ...opts, onChunk: undefined, tool, languageMode: "chat", logLabel: "advisor " + requestMode + (attempt ? " correction" : ""),
