@@ -9,7 +9,7 @@ import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { applyTurn, forecastTurn, forgetForecast, rehearseTurn, settingFrom } from "./forcesTurnCore.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
 import { gameCommander } from "./forcesTurn.js";
-import { advisedForces, pendingAdvisorQuestions, withAdvisorAutopilot, withAutopilotOp, withWarAsks } from "./advisorAutopilot.js";
+import { advisedForces, advisorAutopilotDue, advisorAutopilotOn, advisorHandles, commanderLeads, pendingAdvisorQuestions, withAdvisorAutopilot, withAutopilotOp, withWarAsks } from "./advisorAutopilot.js";
 
 const legend = { A: "Aland", B: "Borduria" };
 const FROM = "1941-06-22";
@@ -49,6 +49,46 @@ test("the engine is told who is advised from the game: the player's own menu, ea
   assert.deepEqual(advisedForces(withAdvisorAutopilot(on({ country: "Aland" }), false)).land, []);
   // The army's switch off alone: its fleets may still be led.
   assert.deepEqual(advisedForces(withAutopilotOp(on({ country: "Aland" }), { kind: "army", value: false })), { land: [], sea: ["Aland"], air: ["Aland"], ask: [], answers: [] });
+});
+
+test("the war room gives the commander the war alone, and takes it back, with the advisor's own switch as it was", () => {
+  const game = { country: "Aland", round: 3 };
+  const led = withAutopilotOp(game, { war: true });
+  assert.deepEqual(advisedForces(led), { land: ["Aland"], sea: ["Aland"], air: ["Aland"], ask: [], answers: [] });
+  assert.deepEqual(commanderLeads(led), { army: true, navy: true, air: true });
+  // Nothing of the advisor's own is switched on: no turn of its is due, so no request is made.
+  assert.equal(advisorAutopilotOn(led), false);
+  assert.equal(advisorAutopilotDue(led), false);
+  assert.equal(advisorHandles(led, "diplomacy"), false);
+  // An arm at a time, and the large decisions asked.
+  const fleetsOnly = withAutopilotOp(led, { kind: "army", value: false });
+  assert.deepEqual(commanderLeads(fleetsOnly), { army: false, navy: true, air: true });
+  assert.deepEqual(advisedForces(withAutopilotOp(led, { mode: "ask" })).ask, ["Aland"]);
+  const asks = [{ owner: "Aland", kind: "offensive", key: "offensive|borduria", foes: ["Borduria"], proposes: "attack", date: FROM }];
+  assert.equal(pendingAdvisorQuestions(withWarAsks(withAutopilotOp(led, { mode: "ask" }), asks)).length, 1);
+  // Taken back, nobody but the player leads it, and the menu the advisor would run by is whole.
+  const back = withAutopilotOp(led, { war: false });
+  assert.deepEqual(advisedForces(back), { land: [], sea: [], air: [], ask: [], answers: [] });
+  assert.deepEqual(advisedForces(on(back)).land, ["Aland"]);
+  // Taken back while the advisor runs the country, the advisor keeps the rest of it.
+  const kept = withAutopilotOp(on(game), { war: false });
+  assert.deepEqual(advisedForces(kept).land, []);
+  assert.equal(advisorHandles(kept, "diplomacy"), true);
+  // The advisor's switch off gives the player everything back, the war with it, however it was handed over.
+  assert.deepEqual(commanderLeads(withAdvisorAutopilot(on(led), false)), { army: false, navy: false, air: false });
+  // A shared game's player hands over their own war and nobody else's.
+  const shared = withAutopilotOp(game, { war: true }, "Borduria");
+  assert.deepEqual(advisedForces(shared, ["Aland", "Borduria"]).land, ["Borduria"]);
+});
+
+test("a war handed over in the war room is fought as one the advisor's switch hands over", async () => {
+  const fought = async (menu) => {
+    forgetForecast();
+    return (await applyTurn(applied(setup(menu)))).result;
+  };
+  const room = await fought((game) => withAutopilotOp(game, { war: true }));
+  assert.ok(staffOrders(room, "Aland").length > 0, "the commander gives its orders");
+  assert.equal(same(room), same(await fought(on)));
 });
 
 test("an advised country is led by the one commander every country nobody plays is, whatever the difficulty", () => {

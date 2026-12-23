@@ -58,7 +58,8 @@ import { getLibraryState } from "../../runtime/library.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { TURN_RUNNING_NOTE, assertNoTurnRunning, isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, isSharedMultiplayerSession, requestFromHost, sharedAdvisorRefusal, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
-import { advisorAsksFirst, advisorAutopilotDue, advisorAutopilotKinds, advisorAutopilotMode, advisorAutopilotNotes, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, advisorDecisionLine, advisorKindsOfReply, advisorOwnAnswerOrder, advisorProjectsOfReply, askOfOperation, askOfPeace, claimAdvisorAutopilotRound, operationNameOf, readAdvisorAskBlock, withAdvisorQuestions, withAutopilotOp } from "../AI/advisorAutopilot.js";
+import { advisorAsksFirst, advisorAutopilotDue, advisorAutopilotKinds, advisorAutopilotMode, advisorAutopilotNotes, advisorAutopilotOn, advisorAutopilotRound, advisorAutopilotTurnText, advisorDecisionLine, advisorKindsOfReply, advisorOwnAnswerOrder, advisorProjectsOfReply, askOfOperation, askOfPeace, commanderLeads, claimAdvisorAutopilotRound, operationNameOf, readAdvisorAskBlock, withAdvisorQuestions, withAutopilotOp } from "../AI/advisorAutopilot.js";
+import { changeAutopilot } from "./autopilotWrites.js";
 import { AdvisorDecidedCard, AdvisorQuestionCard, AutopilotMenu, autopilotKindsShown, operationQuestionWords, peaceQuestionWords, questionWords, usePendingAdvisorQuestions } from "./advisorQuestions.jsx";
 import { airOn, forcesAllowed, naviesOn } from "../AI/frontsGate.js";
 import { carryOutAdvisorDeeds, readCarryOutBlock } from "../AI/advisorCarryOut.js";
@@ -2276,18 +2277,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     }, [autopilotOn, autopilotPaused, hasBootstrapped, loadFailed, saveFailed]);
 
     const [autopilotSaving, setAutopilotSaving] = useState(false);
-    // One change to the menu (AI/advisorAutopilot.js applyAutopilotOp). In a shared game each
-    // player's menu is their own and the host keeps it: it is asked to make the change.
-    const changeAutopilot = async (op) => {
-        if (inSharedGame()) {
-            const answer = await requestFromHost("autopilot", { op });
-            if (!answer.ok) throw new Error(answer.error || uiString("The host could not save that. Try again."));
-            return;
-        }
-        await mutateGameData((game) => withAutopilotOp(game, op));
-    };
-    const autopilotMenuState = useRuntimeState("game", (game) => JSON.stringify([advisorAutopilotKinds(game), advisorAutopilotMode(game)]));
-    const [autopilotKinds, autopilotMode] = React.useMemo(() => JSON.parse(autopilotMenuState), [autopilotMenuState]);
+    const autopilotMenuState = useRuntimeState("game", (game) => JSON.stringify([advisorAutopilotKinds(game), advisorAutopilotMode(game), commanderLeads(game)]));
+    const [autopilotKinds, autopilotMode, armsLed] = React.useMemo(() => JSON.parse(autopilotMenuState), [autopilotMenuState]);
     const [autopilotMenuOpen, setAutopilotMenuOpen] = useState(false);
     const closeAutopilotMenu = React.useCallback(() => setAutopilotMenuOpen(false), []);
     const saveAutopilot = async (op) => {
@@ -2855,6 +2846,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             <AutopilotMenu
             on={autopilotOn}
             kinds={autopilotKinds}
+            led={armsLed}
             mode={autopilotMode}
             shown={autopilotKindsShown({ shared: inSharedGame(), statements: advisorCanMakeStatements(), forces: forcesAllowed(), navies: naviesOn(), air: airOn() })}
             busy={autopilotSaving}

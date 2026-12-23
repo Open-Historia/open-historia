@@ -76,9 +76,20 @@ const kindsOf = (value) => {
   return kinds;
 };
 const modeOf = (value) => (value?.mode === "ask" ? "ask" : "full");
+// Which arms of the war the commander leads, of one player's menu: those handed over, while the advisor runs the
+// country (`on`) or the player gave the commander the war alone, from the war room (`warLed`: "have an option in the
+// war room where the trained model runs your war for you", the owner, 2026-12-23). The war alone costs no request:
+// nothing of the advisor's own turn reads `warLed`.
+const ledArms = (menu) => {
+  const kinds = kindsOf(menu);
+  const led = menu?.on === true || menu?.warLed === true;
+  return Object.fromEntries(AUTOPILOT_WAR_KINDS.map((kind) => [kind, led && kinds[kind]]));
+};
 
 export const advisorAutopilotKinds = (game) => kindsOf(record(game));
 export const advisorAutopilotMode = (game) => modeOf(record(game));
+// The arms of this game's player's war the commander leads now: { army, navy, air }.
+export const commanderLeads = (game) => ledArms(record(game));
 // Whether the advisor handles a kind now: the switch on, and that kind's.
 export const advisorHandles = (game, kind) => advisorAutopilotOn(game) && kindsOf(record(game))[kind] === true;
 // Whether it puts the large decisions to the player.
@@ -87,10 +98,7 @@ export const advisorAsksFirst = (game) => advisorAutopilotOn(game) && modeOf(rec
 // The game with the switch set. Turning it on again leaves the round it last
 // ran for, so flicking it off and on within one turn does not spend a second
 // request on the same turn.
-export const withAdvisorAutopilot = (game, on) => ({
-  ...(game && typeof game === "object" ? game : {}),
-  [ADVISOR_AUTOPILOT_FIELD]: { ...record(game), on: on === true },
-});
+export const withAdvisorAutopilot = (game, on) => withAutopilotOp(game, { on: on === true });
 
 // The fields of game.json the player sets while a skip may be running: the switch and the round the advisor claimed.
 // A skip builds the game it writes from the game as it began (gameplay.js applySimulationResult) and writes it whole,
@@ -356,7 +364,9 @@ export const advisorDecisionLine = (question, answer, note = "") => `[Decision] 
 
 // One player's menu, changed by one thing they did (`op`), as plain data: the page's own in single player, and what a
 // shared game's host is asked to do for the player who sent it (so the two cannot differ):
-//   { on }                 the switch
+//   { on }                 the switch. Off, the player has everything back, the war with it
+//   { war }                the war room's: the commander given every arm of the war, or the war taken back, whatever
+//                          else the advisor handles left as it is
 //   { kind, value }        one kind's switch
 //   { mode }               "full" | "ask"
 //   { answer: { id, option } }          a question answered by its option of that place (from 0)
@@ -373,7 +383,18 @@ export const advisorDecisionLine = (question, answer, note = "") => `[Decision] 
 export const applyAutopilotOp = (value, op) => {
   const was = isRecord(value) ? value : {};
   if (!isRecord(op)) return was;
-  if (typeof op.on === "boolean") return { ...was, on: op.on };
+  if (typeof op.on === "boolean") {
+    const { warLed: _led, ...rest } = was;
+    return op.on ? { ...was, on: true } : { ...rest, on: false };
+  }
+  if (typeof op.war === "boolean") {
+    const { warLed: _led, ...rest } = was;
+    const arms = { ...kindsOf(was), ...Object.fromEntries(AUTOPILOT_WAR_KINDS.map((kind) => [kind, op.war])) };
+    if (op.war) return { ...rest, warLed: true, kinds: arms };
+    // (While the advisor runs the country the arms are its menu's too, and are switched off there. Otherwise the menu
+    // is left as the player had it.)
+    return was.on === true ? { ...rest, kinds: arms } : rest;
+  }
   if (AUTOPILOT_KINDS.includes(op.kind) && typeof op.value === "boolean") return { ...was, kinds: { ...kindsOf(was), [op.kind]: op.value } };
   if (AUTOPILOT_MODES.includes(op.mode)) return { ...was, mode: op.mode };
   if (op.read === true) {
@@ -590,7 +611,7 @@ export const operationNameOf = (op) => clean((isRecord(op?.project) ? op.project
 export const orderCommandsTroops = (action, game, owner = "") => {
   if (action?.byAdvisor !== true) return true;
   const menu = autopilotRecordOf(game, owner);
-  return menu.on === true && kindsOf(menu).army === true;
+  return ledArms(menu).army;
 };
 
 // A peace the advisor would have put, as the question it is put to the player as: its first option offers those
@@ -701,8 +722,7 @@ export const advisedForces = (game, players = null, { navies = true, air = true 
     if (!name || seen.has(fold(name))) continue;
     seen.add(fold(name));
     const menu = autopilotRecordOf(game, name);
-    if (menu.on !== true) continue;
-    const kinds = kindsOf(menu);
+    const kinds = ledArms(menu);
     if (kinds.army) advised.land.push(name);
     if (kinds.navy && navies) advised.sea.push(name);
     if (kinds.air && air) advised.air.push(name);
@@ -722,7 +742,7 @@ export const withWarAsks = (game, asks, { idOf = (ask) => `war-${ask.kind}-${ask
   for (const ask of list(asks)) {
     const owner = nameOf(ask?.owner);
     const menu = autopilotRecordOf(next, owner);
-    if (!owner || menu.on !== true || modeOf(menu) !== "ask" || !kindsOf(menu).army) continue;
+    if (!owner || modeOf(menu) !== "ask" || !ledArms(menu).army) continue;
     next = withAdvisorQuestions(next, [{ id: idOf(ask), source: "war", kind: ask.kind, owner, key: ask.key, foes: ask.foes, proposes: ask.proposes, asked: clean(ask.date) || asked, round }], owner);
   }
   return next;

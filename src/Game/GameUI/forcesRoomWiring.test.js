@@ -56,6 +56,15 @@ test("what the room tells the player goes through the translation: an order refu
   }
 });
 
+test("the commander is given the war from the head of the drawer, and the change goes where the advisor's menu's does", () => {
+  assert.match(panel, /<ForcesCommand game=\{game\} navies=\{navies\} air=\{aircraft\} \/>/);
+  const command = read("forcesCommand.jsx");
+  assert.match(command, /onToggle=\{\(\) => change\(\{ war: !on \}\)\}/);
+  assert.match(command, /await changeAutopilot\(op\);/);
+  assert.match(read("advisor.jsx"), /import \{ changeAutopilot \} from "\.\/autopilotWrites\.js";/);
+  assert.match(read("autopilotWrites.js"), /requestFromHost\("autopilot", \{ op \}\)/);
+});
+
 test("the room's accent, where the theme does not give one, is the game's: #2bc1f3", () => {
   assert.equal(look.AMBER, "#2bc1f3");
   for (const file of ["forcesRoom.jsx", "forcesRail.jsx", "forcesGeneral.jsx", "forcesPlates.jsx"]) {

@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-commander-runs-war",
+    kind: "minor",
+    date: "2026-12-23",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Let your commander run the war",
+        items: [
+          "The War Room has a new switch, \"Commander runs my war\". The game's trained commander then leads your forces in every time skip.",
+          "Hand over everything, or only your army, your fleets or your wings.",
+          "Orders you give yourself still stand, and you can take command back at any time.",
+          "It can ask you before it goes on the offensive or calls up more men than you keep in peace.",
+          "It uses no AI requests, and the rest of your country stays in your hands.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-fixes-from-reports",
     kind: "minor",
     date: "2026-12-21",

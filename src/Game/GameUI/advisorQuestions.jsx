@@ -16,7 +16,7 @@
 // what it is, and worded here, in the player's language; the advisor's own are the model's words, left as written.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AUTOPILOT_MODEL_KINDS, advisorWarChoices, pendingAdvisorQuestions } from "../AI/advisorAutopilot.js";
+import { AUTOPILOT_MODEL_KINDS, AUTOPILOT_WAR_KINDS, advisorWarChoices, pendingAdvisorQuestions } from "../AI/advisorAutopilot.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { uiString } from "../../runtime/translator.js";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
@@ -96,7 +96,7 @@ export const peaceQuestionWords = (name) => ({
 
 // ---- the menu ---------------------------------------------------------------------------------------------------
 
-const Switch = ({ on, busy = false, small = false }) => (
+export const Switch = ({ on, busy = false, small = false }) => (
   <span aria-hidden="true" style={{ position: "relative", width: small ? "2rem" : "2.3rem", height: small ? "1.1rem" : "1.3rem", borderRadius: "9999px", flexShrink: 0, padding: "2px", boxSizing: "border-box", backgroundColor: on ? ACCENT : "rgba(255,255,255,0.14)", transition: "background-color 150ms ease", opacity: busy ? 0.6 : 1 }}>
     <span style={{ display: "block", width: small ? "0.85rem" : "1.05rem", height: small ? "0.85rem" : "1.05rem", borderRadius: "50%", backgroundColor: "#ffffff", boxShadow: "0 1px 3px rgba(0,0,0,0.35)", transform: on ? `translateX(${small ? "0.9rem" : "1rem"})` : "translateX(0)", transition: "transform 150ms cubic-bezier(0.2, 0, 0, 1)" }} />
   </span>
@@ -133,8 +133,10 @@ const MODE_ROWS = [
 ];
 
 // The menu. `shown`: which kinds this game has ({ [kind]: boolean }); a kind it has not is not listed.
+//   led    the arms of the war the commander leads ({ army, navy, air }: commanderLeads), which it may with the
+//          advisor's own switch off, given the war from the war room
 //   onOp   (op) => void: one change, as AI/advisorAutopilot.js applyAutopilotOp reads it
-export const AutopilotMenu = ({ on, kinds, mode, shown, busy, onOp, onClose }) => {
+export const AutopilotMenu = ({ on, kinds, led = null, mode, shown, busy, onOp, onClose }) => {
   const panelRef = useRef(null);
   useEffect(() => {
     const onKey = (event) => {
@@ -151,6 +153,8 @@ export const AutopilotMenu = ({ on, kinds, mode, shown, busy, onOp, onClose }) =
       document.removeEventListener("pointerdown", onDown, true);
     };
   }, [onClose]);
+  const warLed = AUTOPILOT_WAR_KINDS.some((kind) => led?.[kind] === true);
+  const live = on || warLed;
   const rows = KIND_ROWS.filter(([kind]) => shown?.[kind] !== false);
   return (
     <div data-oh-part="advisor.autopilotWindow"
@@ -163,9 +167,10 @@ export const AutopilotMenu = ({ on, kinds, mode, shown, busy, onOp, onClose }) =
       <SwitchRow strong label="Advisor runs my country" on={on} disabled={busy} onToggle={() => onOp({ on: !on })} hint="Your advisor acts for you every turn, without being asked" />
       <div style={{ height: 1, backgroundColor: LINE, margin: "0.3rem 0.4rem" }} />
       <div style={{ padding: "0.3rem 0.5rem 0.15rem", fontSize: "0.66rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: FAINT }}>Handles</div>
-      {rows.map(([kind, label, hint]) => (
-        <SwitchRow key={kind} label={label} hint={hint} on={on && kinds[kind] === true} disabled={busy || !on} onToggle={() => onOp({ kind, value: !kinds[kind] })} />
-      ))}
+      {rows.map(([kind, label, hint]) => {
+        const war = AUTOPILOT_WAR_KINDS.includes(kind);
+        return <SwitchRow key={kind} label={label} hint={hint} on={war ? led?.[kind] === true : on && kinds[kind] === true} disabled={busy || !(war ? live : on)} onToggle={() => onOp({ kind, value: !kinds[kind] })} />;
+      })}
       <div style={{ height: 1, backgroundColor: LINE, margin: "0.3rem 0.4rem" }} />
       <div style={{ padding: "0.3rem 0.5rem 0.15rem", fontSize: "0.66rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: FAINT }}>Decisions</div>
       <div role="radiogroup" aria-label="Decisions">
@@ -178,13 +183,13 @@ export const AutopilotMenu = ({ on, kinds, mode, shown, busy, onOp, onClose }) =
               role="radio"
               aria-checked={picked}
               className="oh-tap-row"
-              disabled={busy || !on}
+              disabled={busy || !live}
               onClick={() => onOp({ mode: value })}
               title={hint}
-              style={{ display: "flex", alignItems: "center", gap: "0.6rem", width: "100%", minHeight: "2.6rem", background: picked && on ? ADVISOR_DONE_TINT : "none", border: `1px solid ${picked && on ? ADVISOR_DONE_EDGE : "transparent"}`, borderRadius: "8px", padding: "0.35rem 0.5rem", color: picked && on ? "#ffffff" : FAINT, cursor: busy || !on ? "default" : "pointer", fontFamily: "sans-serif", fontSize: "0.8rem", fontWeight: picked ? 600 : 500, textAlign: "left", opacity: on ? 1 : 0.5 }}
+              style={{ display: "flex", alignItems: "center", gap: "0.6rem", width: "100%", minHeight: "2.6rem", background: picked && live ? ADVISOR_DONE_TINT : "none", border: `1px solid ${picked && live ? ADVISOR_DONE_EDGE : "transparent"}`, borderRadius: "8px", padding: "0.35rem 0.5rem", color: picked && live ? "#ffffff" : FAINT, cursor: busy || !live ? "default" : "pointer", fontFamily: "sans-serif", fontSize: "0.8rem", fontWeight: picked ? 600 : 500, textAlign: "left", opacity: live ? 1 : 0.5 }}
             >
-              <span aria-hidden="true" style={{ width: "0.95rem", height: "0.95rem", borderRadius: "50%", border: `2px solid ${picked && on ? ACCENT : "rgba(255,255,255,0.35)"}`, boxSizing: "border-box", display: "grid", placeItems: "center", flexShrink: 0 }}>
-                {picked && <span style={{ width: "0.4rem", height: "0.4rem", borderRadius: "50%", backgroundColor: on ? ACCENT : "rgba(255,255,255,0.35)" }} />}
+              <span aria-hidden="true" style={{ width: "0.95rem", height: "0.95rem", borderRadius: "50%", border: `2px solid ${picked && live ? ACCENT : "rgba(255,255,255,0.35)"}`, boxSizing: "border-box", display: "grid", placeItems: "center", flexShrink: 0 }}>
+                {picked && <span style={{ width: "0.4rem", height: "0.4rem", borderRadius: "50%", backgroundColor: live ? ACCENT : "rgba(255,255,255,0.35)" }} />}
               </span>
               <span>{label}</span>
             </button>
