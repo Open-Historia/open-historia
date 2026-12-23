@@ -569,6 +569,9 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   // The maps players may switch to (runtime/basemapPick.js).
   "allowedBasemaps",
   "ownBasemaps",
+  // Its buildings in 3D: today's, today's but those where the cities had not reached by a date (the urban extents), or none (Map/BuildingLayers.jsx).
+  "buildingsSource",
+  "buildingsDate",
   "canonModelVersion",
   "canonContext",
   // Explicit scenario Projects funding basis. Non-monetary scenarios need no

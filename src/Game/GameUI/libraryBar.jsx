@@ -60,6 +60,7 @@ import { groupRegions, normalizeGroupAreas, normalizeGroups } from "../../runtim
 import FeaturesSectionEditor from "./FeaturesSectionEditor.jsx";
 import { normalizeStatsEditorValue } from "./StatsSheetEditor.jsx";
 import AdvancedScenarioDesigner from "./AdvancedScenarioDesigner.jsx";
+import { BUILDINGS_DATE_PLACEHOLDER, BUILDINGS_DATE_TITLE, BUILDINGS_SHOWN_NOTE, BUILDING_SOURCE_OPTIONS, buildingsSourceNote, datedBuildingsSource, shownBuildingsSource } from "./buildingSources.js";
 import ScenarioStartingConditions from "./ScenarioStartingConditions.jsx";
 import { authoringCardStyle } from "./scenarioAuthoringStyles.js";
 import { confirmDialog } from "../../runtime/uiDialog.js";
@@ -676,6 +677,8 @@ const buildScenarioEditorState = (details) => {
     labelFont: world.labelFont ?? "",
     labelHaloColor: world.labelHaloColor ?? "",
     labelTextColor: world.labelTextColor ?? "",
+    buildingsSource: world.buildingsSource ?? "",
+    buildingsDate: world.buildingsDate ?? "",
     simulationRules: world.simulationRules ?? "",
     projectFundingMode: world.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy",
     startingTimelineText: world.startingTimelineText ?? "",
@@ -716,6 +719,8 @@ const buildGameEditorState = (details) => {
     labelFont: world.labelFont ?? "",
     labelHaloColor: world.labelHaloColor ?? "",
     labelTextColor: world.labelTextColor ?? "",
+    buildingsSource: world.buildingsSource ?? "",
+    buildingsDate: world.buildingsDate ?? "",
     simulationRules: world.simulationRules ?? "",
     startingTimelineText: world.startingTimelineText ?? "",
     subtitle: gameMeta.subtitle ?? "",
@@ -2431,6 +2436,33 @@ const EditorDrawer = ({
               </div>
             </div>
           </div>
+          <div style={editorCardStyle}>
+            <div style={editorCardTitleStyle}>Buildings on the map</div>
+            <div style={{ display: "grid", gap: "0.8rem", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)" }}>
+              <div>
+                <label style={fieldLabelStyle}>3D buildings</label>
+                <select style={inputStyle} value={shownBuildingsSource(formState.buildingsSource)} onChange={(event) => onChange("buildingsSource", event.target.value)}>
+                  {BUILDING_SOURCE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+              {datedBuildingsSource(formState.buildingsSource) && (
+                <div>
+                  <label style={fieldLabelStyle}>Buildings standing on</label>
+                  <input
+                    style={inputStyle}
+                    value={formState.buildingsDate}
+                    onChange={(event) => onChange("buildingsDate", event.target.value)}
+                    placeholder={BUILDINGS_DATE_PLACEHOLDER}
+                    title={BUILDINGS_DATE_TITLE}
+                  />
+                </div>
+              )}
+            </div>
+            <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.5rem" }}>
+              <div>{BUILDINGS_SHOWN_NOTE}</div>
+              {buildingsSourceNote(formState.buildingsSource) && <div>{buildingsSourceNote(formState.buildingsSource)}</div>}
+            </div>
+          </div>
         </>
       )}
 
@@ -3798,6 +3830,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             labelFont: editorState.labelFont,
             labelHaloColor: editorState.labelHaloColor,
             labelTextColor: editorState.labelTextColor,
+            buildingsSource: editorState.buildingsSource,
+            buildingsDate: editorState.buildingsDate,
             language: editorState.language,
             simulationRules: editorState.simulationRules,
             projectFundingMode: editorState.projectFundingMode === "nonmonetary" ? "nonmonetary" : "gdp-proxy",
@@ -3839,6 +3873,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           "labelFont",
           "labelHaloColor",
           "labelTextColor",
+          "buildingsSource",
+          "buildingsDate",
           "language",
           "simulationRules",
           "startingTimelineText",

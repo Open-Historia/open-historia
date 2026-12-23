@@ -126,6 +126,8 @@ registerSettingsSnapshot("Map", () => [
     ["Show detailed maps", onOff(getMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain) !== "painted")],
     ["3D Globe", onOff(storedBoolean("Globe", false))],
     ["3D Terrain", onOff(storedBoolean("Terrain", true))],
+    // Ships on, off on a phone or low-memory device: the panel's own read.
+    ["3D buildings", onOff(getMapSettingDefaultOn(MAP_SETTING_KEYS.buildings3d))],
     ["Hide country labels", onOff(getMapSetting(MAP_SETTING_KEYS.hideCountryLabels))],
     // Ships on: an absent key is on.
     ["Seasons and weather", onOff(getMapSettingDefaultOn(MAP_SETTING_KEYS.seasonsWeather))],

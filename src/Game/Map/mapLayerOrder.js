@@ -30,6 +30,9 @@ export const MAP_LAYER_ORDER = [
   // Where the land war is the forces engine's, a region with ground taken inside it is drawn part by part in
   // place of its fill (ForcesLayers.jsx): with the fills too, under the hairlines and the stripes of a dispute.
   "forces-ground-fill",
+  // A phone's low buildings, flat (BuildingLayers.jsx): pale footprints on the
+  // ground, under every border and line.
+  "buildings-flat",
   "custom-regions-local-outline",
   "custom-regions-repair-local-outline",
   "custom-regions-disputed-vnext",
@@ -174,6 +177,10 @@ export const MAP_LAYER_ORDER = [
   "diplomatic-lines-ceasefire",
   "diplomatic-seat",
 
+  // Buildings in 3D close in (BuildingLayers.jsx): over the map's
+  // ground and borders, under its lines and every label.
+  "buildings-3d",
+
   // Draped standing-order lines belong above map cartography but below symbols.
   "units-heading",
   "units-station",
@@ -310,8 +317,16 @@ export const MAP_LAYER_ORDER = [
 
 const NATGEO_REFERENCE_TIER_METADATA_KEY = "openhistoria:natgeo-reference-tier";
 
+// The style's layers in order, read from the map itself: getStyle() copies the whole style, sources and all.
+const styleLayersOf = (map) => {
+  if (typeof map?.getLayersOrder === "function" && typeof map.getLayer === "function") {
+    return map.getLayersOrder().map((id) => map.getLayer(id));
+  }
+  return map?.getStyle?.()?.layers;
+};
+
 const getNatGeoReferenceLayerIds = (map) => {
-  const styleLayers = map?.getStyle?.()?.layers;
+  const styleLayers = styleLayersOf(map);
   if (!Array.isArray(styleLayers)) return { lines: [], labels: [] };
   const lines = [];
   const labels = [];

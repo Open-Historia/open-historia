@@ -70,7 +70,7 @@ const copy = (value) => (value === undefined ? undefined : JSON.parse(JSON.strin
 // What every government knows: the map, who owns and claims it, the wars, the
 // scenario's own text, and what anyone can count or read in a newspaper.
 export const PUBLIC_WORLD_KEYS = Object.freeze([
-  "allowedBasemaps", "allowedUnitTypes", "author", "background", "basemap", "cityPopulations", "cityRenames",
+  "allowedBasemaps", "allowedUnitTypes", "author", "background", "basemap", "buildingsDate", "buildingsSource", "cityPopulations", "cityRenames",
   "countryTags", "customCities", "customRegions", "difficulty", "diplomaticLedgerVersion",
   "defunctGroups", "groupAreas", "groups", "internationalReputation", "labelFont", "labelHaloColor",
   "labelTextColor", "language", "lastJumpMode", "lastJumpTargetDate", "mapCredit", "markers",
@@ -83,6 +83,7 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
   // The figures the host's mods keep for each country (runtime/language/ledgers.js):
   // shown in every player's country panel, as the country's other figures are.
   "modStats",
+  "ruins",
   "seaBattles",
   "blockades",
   // War weariness, and the peaces made (Game/AI/warAndPeace.js): what every

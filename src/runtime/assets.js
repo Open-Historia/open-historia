@@ -1676,7 +1676,8 @@ export const getNationFlags = async ({ force = false } = {}) => {
 
   if (force || !nationFlagsPromise || nationFlagsPromiseKey !== cacheKey) {
     nationFlagsPromiseKey = cacheKey;
-    const promise = readJson(JSON_URLS.flags, { defaultValue: {}, force }).then(drawableFlags).catch((error) => {
+    // Not cloned: every caller shares this one promise already, and only reads it (drawableFlags makes its own). A copy doubled a file of images.
+    const promise = readJson(JSON_URLS.flags, { defaultValue: {}, force, clone: false }).then(drawableFlags).catch((error) => {
       console.warn("Failed to load nation flags (will retry):", error);
       if (nationFlagsPromise === promise) nationFlagsPromise = null;
       return drawableFlags({});
