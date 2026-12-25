@@ -36,6 +36,7 @@ import { renderRelatedPastEvents } from "./relatedEvents.js";
 import { chatArchiveContext, partitionChats, renderArchivedChats } from "./chatArchive.js";
 import { openConversationId } from "../../runtime/openConversation.js";
 import { leaderOf } from "../../runtime/socialFeed.js";
+import { selectDiplomaticEvidence } from "./diplomaticEvidence.js";
 
 const normalizeString = (value) => String(value ?? "").trim();
 const normalizeArray = (value) => (Array.isArray(value) ? value : []);
@@ -846,17 +847,22 @@ export const sortDiplomaticChatsByRecentActivity = (chats) =>
     })
     .map((entry) => entry.chat);
 
-const buildSingleChatHistoryText = (chat, { messageLimit = 10 } = {}) => {
+export const buildSingleChatHistoryText = (chat, { messageLimit = 10, maxChars = 10000 } = {}) => {
   if (!chat) return "No chat history.";
 
   const memoryLine = buildDiplomaticMemoryLine(chat);
-  const recentMessages = normalizeArray(chat.messages)
-    .slice(-messageLimit)
+  const evidence = selectDiplomaticEvidence(chat.messages, {
+    messageLimit,
+    maxChars: Math.max(0, maxChars - memoryLine.length - 180),
+    measure: (message) => buildDiplomaticMessageLine(message).length,
+  });
+  const recentMessages = evidence.messages
     .map(buildDiplomaticMessageLine)
     .join("\n");
 
   return [
     memoryLine,
+    evidence.omitted ? `[${evidence.omitted} older spoken messages omitted; the saved transcript remains available. Current recorded agreements take precedence over this historical memory.]` : "",
     recentMessages || "No messages yet.",
   ].filter(Boolean).join("\n");
 };

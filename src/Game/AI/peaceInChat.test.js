@@ -79,7 +79,25 @@ test("a country at war is told its own war: weariness, ground, battlefields, sup
   for (const id of ["war-1", "pact-1", "b2", "a1"]) assert.equal(block.includes(id), false, id);
   // Held to its room: what does not fit is counted.
   const tight = buildWarStatsBlock({ world: world(), countries: ["Borduria", "Aland"], max: 1200 });
-  assert.ok(tight.length <= 1200 && tight.endsWith("(1 more country at war not told for room.)"), tight);
+  assert.ok(tight.length <= 1200 && tight.includes("Further war details omitted for room"), tight);
+  assert.ok(tight.includes("Borduria:\n- The Border War:"), "room limits must not erase the first speaker's war");
+});
+
+test("a complicated war still reaches a leader's 1800-character briefing without forcing surrender", () => {
+  const dense = world({
+    wars: Array.from({ length: 3 }, (_, i) => ({ ...WAR, id: `war-${i}`, title: `War ${i}` })),
+    callsToArms: [],
+    peaceOffers: [],
+  });
+  const text = buildWarStatsBlock({ world: dense, countries: ["Borduria"], max: 1800 });
+  assert.ok(text.length > 0 && text.length <= 1800);
+  assert.match(text, /Borduria:\n- War 0:.*enemy holds 2 of its own; weariness 74/);
+  assert.match(text, /Supplies.*18 of 100/);
+  assert.match(text, /Blockaded by Aland/);
+  assert.match(text, /concessions/);
+  assert.match(text, /threat alone proves neither the claimed capability nor automatic surrender/);
+  assert.match(text, /Nothing here obliges it/);
+  assert.equal(buildWarStatsBlock({ world: dense, countries: ["Borduria"], max: 100 }), "", "a tiny budget does not emit a cut factual claim");
 });
 
 test("the war's figures are in every prompt where a country at war speaks or decides its diplomacy", () => {
@@ -125,8 +143,8 @@ test("a leader at war with the player is told what is on the table, and how to s
   const accepted = answerPeaceProposal(put, { from: "Borduria", to: "Aland", verdict: { verdict: "accept" }, players: ["Aland"], date: "1915-01-12", round: 8 });
   assert.equal(accepted.world.wars[0].status, "ended");
   const chat = read("../GameUI/chat.jsx");
-  assert.ok(chat.includes("const { reply, reaction, memorySummary, peace } = await sendDiplomaticMessage("));
-  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })"));
+  assert.ok(chat.includes("const { reply, reaction, memorySummary, peace } = await sendDiplomaticMessageOnceOff("));
+  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id, expectedGameId: request.campaignId })"));
 });
 
 test("a skip's answer with a peace offer lands as a chat message carrying its terms, and only when the skip says so", () => {

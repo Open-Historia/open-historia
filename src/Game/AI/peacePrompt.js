@@ -69,8 +69,6 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
     const sides = [list(war.sideA), list(war.sideB)].map((members) => members.map(clean).filter(Boolean));
     return sides.flatMap((members, index) => (members.some((member) => human.some((name) => fold(name) === fold(member))) ? sides[1 - index] : []));
   });
-  const situation = buildWarStatsBlock({ world, countries: [...human, ...enemiesOfPlayers, ...fighting], max: WAR_STATS_MAX });
-
   const lines = [PEACE_BLOCK_HEADING];
   if (bonds.length > 0 || wars.length > 0) lines.push(ALLIANCE_RULE);
   if (wars.length > 0 || weary.length > 0) lines.push(WEARY_RULE);
@@ -94,9 +92,12 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
   section("Calls to arms that wait for a player's answer (theirs to give):", calls.map((call) => `${call.ally} is called on to defend ${call.defender} against ${call.attackers.join(" and ") || "its attacker"}${call.via.title ? `, under ${call.via.title}` : ""}.`));
   section("Reparations being paid (the game moves the money; tell what paying them does to the country):", owed.map((entry) => `${describeReparation(entry)}.`));
   section("Bound to defend:", bonds.map((line) => `${line}.`));
-  // (Countries at war have theirs in the situation below; the rest are told here.)
-  const toldBelow = new Set(situation ? fighting.map(fold) : []);
+  // Fit the facts to the room actually left by treaty terms. A separately
+  // budgeted 3,200-character briefing could be discarded wholesale at the end,
+  // and its existence still suppressed everyone's weariness as "already told".
+  const situation = buildWarStatsBlock({ world, countries: [...human, ...enemiesOfPlayers, ...fighting], max: Math.min(WAR_STATS_MAX, room() - 1) });
+  if (situation) lines.push(situation);
+  const toldBelow = new Set(fighting.filter((country) => situation.includes(`\n${country}:\n`)).map(fold));
   section("War weariness:", weary.filter((entry) => !toldBelow.has(fold(entry.country))).slice(0, 12).map((entry) => `${entry.country} ${Math.round(entry.value)}, ${wearinessWord(entry.value)}`));
-  if (situation && situation.length + 1 <= room()) lines.push(situation);
   return lines.join("\n");
 };

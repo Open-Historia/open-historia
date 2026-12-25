@@ -15685,7 +15685,7 @@ export const runChatActionBatch = async ({
       const speaker = aiParticipants.find((name) => regionKey(name) === regionKey(who));
       if (!speaker || !said.length || !warsOf(bundle.world, speaker).length) continue;
       const lastSaid = [...outcome.events].reverse().find((event) => event.kind === "message" && regionKey(event.by) === regionKey(speaker));
-      await answerPeaceInChat({ speaker, line: said.join("|"), player, chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id) });
+      await answerPeaceInChat({ speaker, line: said.join("|"), player, chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), expectedGameId: campaign });
     }
   }
   let committedInstitution = null;
@@ -16094,14 +16094,27 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, chatId 
 //   player      the person it answered (the game's own country when blank)
 //   chatId, messageId   the thread and the leader's message, where its offer is shown
 // Resolves { outcome, reason } (warAndPeace.js answerPeaceProposal).
-export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", chatId = "", messageId = "" } = {}) => {
+export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", chatId = "", messageId = "", expectedGameId = activeCampaignId() } = {}) => {
+  // The lazy caller can outlive a campaign switch before this module loads,
+  // and accepting terms may await the map before writing. Keep the identity
+  // from the reply throughout both reads and through the store's commit guard.
+  const campaignId = normalizeString(expectedGameId);
+  const runtimeGameUrl = JSON_URLS.game;
+  const assertCurrent = () => {
+    assertCampaignUnchanged(campaignId, activeCampaignId(), "peace answer");
+    if (JSON_URLS.game !== runtimeGameUrl) throw new Error("The campaign changed before the peace answer could be recorded.");
+  };
+  assertCurrent();
   const game = await readGameData();
+  assertCurrent();
   const person = normalizeString(player) || normalizeString(game?.country);
   const verdict = readPeaceVerdict(line, { from: speaker, to: person });
   if (!verdict) return { outcome: "", reason: "unread" };
   const regions = verdict.verdict === "accept" ? await peaceRegionCatalog() : [];
+  assertCurrent();
   let answer = { outcome: "", reason: "" };
-  await mutateWorldState((world) => {
+  await mutateCanonicalTurnState(({ world }) => {
+    assertCurrent();
     answer = answerPeaceProposal(world, {
       from: normalizeString(speaker),
       to: person,
@@ -16113,8 +16126,8 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
       messageId,
       regions: filterToRenderedRegions(regions, world),
     });
-    return answer.outcome ? answer.world : null;
-  });
+    return answer.outcome ? { world: answer.world } : null;
+  }, { expectedGameId: campaignId });
   logDebugEvent("diplomacy", answer.outcome
     ? `${speaker} on peace with ${person}: ${verdict.verdict} (${answer.outcome}).`
     : `${speaker} said "${normalizeString(line)}" of peace with ${person}; nothing was done: ${answer.reason}.`);

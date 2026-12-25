@@ -86,6 +86,7 @@ import {
 } from "./turnReveal.js";
 import { prehistoryHasContent } from "../../runtime/scenarioPrehistory.js";
 import { rememberSkipLength, scheduleFrontsPrethink, stopFrontsPrethink } from "../AI/frontPrethink.js";
+import { RealtimeControls, useRealtimeWorld } from "./realtime.jsx";
 
 dayjs.extend(advancedFormat);
 
@@ -1514,6 +1515,7 @@ const useRestorePointReading = (read, initial, deps) => {
 };
 
 const TimelineSkipPanel = ({
+    realtime,
     canUndo,
     currentDate,
     error,
@@ -1795,6 +1797,8 @@ const TimelineSkipPanel = ({
         )}
         <RequestsTodayCaption />
         </div>
+
+        <RealtimeControls clock={realtime} disabled={blocked || Boolean(held) || parkedHeld || Boolean(offeredInteractive)} />
 
         {/* The events are in the Events panel; this is for a player who came back to cancel.
             A held turn's retry shows it too: it can run for minutes, and its
@@ -2769,7 +2773,8 @@ const DateWidget = ({
 
     // retryDirective: a whole skip run again from a turn held on the player's
     // events, telling the model what failed the first time.
-    const runJump = async (days, mode = "jump", { retryDirective = "" } = {}) => {
+    const runJump = async (days, mode = "jump", { retryDirective = "", realtime = false } = {}) => {
+        if (!realtime) realtimeWorld.stop();
         // A held turn's retry holds the controller too: a skip started under it
         // would run a second turn from the same pre-jump world, and the later
         // write would replace the earlier. The panel greys the buttons out
@@ -2803,12 +2808,12 @@ const DateWidget = ({
         // throw before the try would leave the panel live for good.
         const landingDate = mode === "auto" ? "" : jumpTargetDate(currentDate, days);
         // Settings, AI: off leaves the skip behind the Timeline panel's spinner.
-        const live = getMapSettingDefaultOn(MAP_SETTING_KEYS.liveSkipEvents);
+        const live = getMapSettingDefaultOn(MAP_SETTING_KEYS.liveSkipEvents) && (!realtime || openPanel === "history");
 
         // Watched from the Events panel, which fills as the model writes and
         // carries the spinner underneath. A failed or held turn goes back to the
         // Timeline panel, where those notices live.
-        setPanel(live ? "history" : "skip");
+        if (!realtime) setPanel(live ? "history" : "skip");
         setIsLoading(true);
         setSkipInFlight(live);
         setJumpProgress("");
@@ -2922,7 +2927,8 @@ const DateWidget = ({
                 summary: lastTurn?.summary || "",
             }, { verbose: true });
 
-            setPanel("history");
+            if (!realtime) setPanel("history");
+            return result.generation?.source !== "fallback";
         } catch (jumpError) {
             // Every notice that explains why lives in the Timeline panel, so go
             // back rather than leave the player on a panel that stopped filling.
@@ -2969,6 +2975,12 @@ const DateWidget = ({
         cancelledRequestRef.current = requestActivity.current();
         controller.abort(new DOMException("Timeline jump cancelled.", "AbortError"));
     }, []);
+
+    const realtimeWorld = useRealtimeWorld({
+        advance: () => runJump(1, "jump", { realtime: true }),
+        blocked: !gameData || !worldState || mainMenuOpen || turnRunning,
+        stop: Boolean(error || held || parkedHeld || sceneInProgress || worldState?.interactiveOffer || modeSuggestion),
+    });
 
     // "Cancel all AI requests" (Settings → AI requests) stops a skip, or a held
     // turn's retry, the way its own Cancel does. On its own the stop reaches only
@@ -3210,6 +3222,7 @@ const DateWidget = ({
     // hide the very thing the player just acted on. The Timeline panel's own
     // undo button still switches, since that is where it is already looking.
     const runUndo = async ({ stayOnHistory = false } = {}) => {
+        realtimeWorld.stop();
         // Never under a skip or a retry still running: it would write its turn
         // on top of the one this rolls back to.
         if (isLoading || jumpAbortRef.current || undoCount <= 0) {
@@ -3866,6 +3879,7 @@ const DateWidget = ({
     return (
         <>
         <TimelineSkipPanel
+        realtime={realtimeWorld}
         canUndo={undoCount > 0}
         currentDate={currentDate}
         error={error}
@@ -4016,6 +4030,11 @@ const DateWidget = ({
             </div>
         )}
         </div>
+
+        {realtimeWorld.enabled && (
+            <button type="button" aria-label="Pause real time" title="Pause real time" onClick={realtimeWorld.stop}
+            style={{ ...buttonStyle, color: "#87d8ba", fontSize: "0.9rem" }}>Ⅱ</button>
+        )}
 
         <button
         type="button"

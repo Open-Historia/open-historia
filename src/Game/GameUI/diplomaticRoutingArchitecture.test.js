@@ -21,7 +21,7 @@ test("standalone nextSpeaker AI routing is fully retired from executable diploma
 test("group diplomacy has one canonical action-batch path with no sequential fallback", () => {
   const chat = read("./chat.jsx");
   // An institution's Council takes it too, even with a single AI member.
-  assert.match(chat, /if \(isGroup \|\| isInstitutional \|\| isLifecycleConversation\) \{[\s\S]*?await runGroupTurn\(text, nextMessages\);[\s\S]*?return;/);
+  assert.match(chat, /if \(isGroup \|\| isInstitutional \|\| isLifecycleConversation\) \{[\s\S]*?await runGroupTurn\(text, nextMessages, \{\}, request\);[\s\S]*?return;/);
   assert.match(chat, /no legacy sequential fallback exists/);
   assert.doesNotMatch(chat, /falling back to the rotation|MAX_GROUP_NPC_RESPONSES_PER_PLAYER_MESSAGE|Let .* speak/);
 });
@@ -29,7 +29,7 @@ test("group diplomacy has one canonical action-batch path with no sequential fal
 test("one-on-one diplomacy selects the sole AI counterpart natively", () => {
   const chat = read("./chat.jsx");
   assert.match(chat, /const counterpart = countries\.find\(\(country\) => !isPlayerCountry\(country\)\);/);
-  assert.match(chat, /await fetchLeaderResponse\(counterpart, text\);/);
+  assert.match(chat, /await fetchLeaderResponse\(counterpart, text, request\);/);
   assert.doesNotMatch(chat, /runJsonTask\(["']nextSpeaker["']/);
 });
 

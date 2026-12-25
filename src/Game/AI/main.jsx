@@ -84,6 +84,7 @@ import { ANSWER_SENTINEL_DIRECTIVE } from "./jsonSalvage.js";
 import { unmarkedEndVerdict } from "./toolResponsePayload.js";
 import { createModeObserver, nextStructuredMode, startingStructuredMode } from "./structuredMode.js";
 import { createTemperatureMemory, temperatureBody, temperatureRefusalKey } from "./sampling.js";
+import { createReasoningEffortPolicy, isToolReasoningConflict } from "./openAIReasoning.js";
 import { isForcedToolChoiceRefusal, refusesForcedToolChoice, structuredToolChoice, toolCallReminder, withToolCallReminder } from "./anthropicToolChoice.js";
 import { isEnabledThinkingRefusal, thinkingFor, thinksAdaptive } from "./anthropicThinking.js";
 import { nativeHttpAvailable, nativeHttpFetch } from "../../runtime/native/http.js";
@@ -1397,7 +1398,9 @@ async function callOpenAIStyleChatCompletions({
         const parts = Array.isArray(message?.parts) ? message.parts : [];
         return total + (parts.length ? parts.reduce((sum, part) => sum + String(part?.text ?? "").length, 0) : String(message?.content ?? "").length);
     }, 0);
-    let disableToolReasoning = false;
+    // A model that requires reasoning may reject function tools on this API
+    // Use the existing JSON ladder rather than forcing unsupported effort "none"
+    let reasoningToolFallback = false;
     // Set once the model has proved it needs more room than the caller asked for
     // (see the all-reasoning retry below). Lifting the cap entirely hands the
     // model its own maximum, which is what the no-cap branch below already does.
@@ -1423,17 +1426,15 @@ async function callOpenAIStyleChatCompletions({
     const ownTemperature = temperatureBody(taskKey);
     let disableTemperature = temperatureRefusals.refuses(samplingKey);
     const wantsReasoning = getReasoningEnabled();
+    const reasoningPolicy = createReasoningEffortPolicy({ enabled: wantsReasoning, customParams });
 
     let attempt = 1;
     while (attempt <= retries) {
-        const requestCustomParams = { ...customParams };
+        const requestCustomParams = reasoningPolicy.parameters();
         // Declared while the model may still ask; left out on the round that
         // must answer, since the chat-completions API takes the earlier calls in
         // the history without the tools declared.
         const chatTools = requireOutputTool ? [] : chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
-        if (disableToolReasoning) {
-            delete requestCustomParams.reasoning;
-        }
         // In the non-tool modes the answer arrives as ordinary content, so a model
         // that narrates its plan first has nowhere to put it but in the payload.
         // ANSWER_SENTINEL gives it a defined moment to stop thinking and start
@@ -1471,24 +1472,14 @@ async function callOpenAIStyleChatCompletions({
             payload: {
                 model,
                 ...(streamThisRequest ? { stream: true } : {}),
-                messages: toOpenAIMessages(requestSystemPrompt, chatToolsRefused ? flattenLookupRounds(history) : history),
-                // Reasoning toggle (settings) — honored by o-series/gpt-5 models and
-                // most OpenAI-compatible gateways. Sent in EVERY mode, tool calls
-                // included: local backends (textgen/oobabooga, llama.cpp) map it onto
-                // the model's thinking mode, and omitting it in tool mode silently
-                // turned reasoning off for every turn once tool calls started
-                // succeeding (#367 — before the tool_choice fix those requests
-                // fell back to non-tool modes, which DID carry it). Providers that
-                // reject the tools+reasoning combination surface the documented
-                // error below and the call retries without it.
-                ...(getReasoningEnabled() && !disableToolReasoning ? { reasoning_effort: "medium" } : {}),
+                messages: toOpenAIMessages(requestSystemPrompt, chatToolsRefused || (tool && structuredMode !== "tool") ? flattenLookupRounds(history) : history),
                 // Thinking-class local models (Qwen3, Seed-OSS) key on
                 // enable_thinking, not reasoning_effort — textgen/oobabooga
                 // honors it per-request, llama.cpp/LM Studio ignore unknown
                 // fields. Local endpoints only: strict cloud APIs reject
                 // unknown parameters. Sent only when the toggle is ON so a
                 // server-side --enable-thinking default is never overridden.
-                ...(streamLocalEndpoint && getReasoningEnabled() && !disableToolReasoning ? { enable_thinking: true } : {}),
+                ...(streamLocalEndpoint && wantsReasoning ? { enable_thinking: true } : {}),
                 // No cap unless a caller asked for a specific budget: omit the field so
                 // the provider uses the model's own maximum (long turns aren't truncated).
                 //
@@ -1510,7 +1501,6 @@ async function callOpenAIStyleChatCompletions({
                 ...(disableTemperature ? {} : ownTemperature),
                 ...(promptCacheKey ? { prompt_cache_key: promptCacheKey } : {}),
                 ...requestCustomParams,
-                ...(structuredMode === "tool" && disableToolReasoning ? { reasoning_effort: "none" } : {}),
                 ...(structuredMode === "tool" ? {
                     tools: [{ type: "function", function: {
                         name: tool.name,
@@ -1569,6 +1559,11 @@ async function callOpenAIStyleChatCompletions({
             // walking the ladder would spend a request per rung finding that out.
             if (failure.kind === "tooBig") throw providerFailureError(contextWindowMessage(providerLabel, errorMessage, requestChars), failure);
 
+            if (reasoningPolicy.repair(errorMessage)) {
+                console.warn(`[ai] ${providerLabel} refused the reasoning effort; retrying with a supported value`);
+                continue;
+            }
+
             const sentOwnTemperature = Object.keys(ownTemperature).length > 0
                 && requestCustomParams.temperature === undefined;
             if (!disableTemperature && sentOwnTemperature && isTemperatureRefusal(errorMessage)) {
@@ -1599,14 +1594,11 @@ async function callOpenAIStyleChatCompletions({
             }
 
             if (structuredMode === "tool") {
-                const reasoningConflict = /function tools.*reasoning_effort.*not supported|reasoning_effort.*not supported.*function tools/i.test(errorMessage);
-
-                if (!disableToolReasoning && reasoningConflict) {
-                    disableToolReasoning = true;
-                    continue;
-                }
-
-                if (allowJsonSchemaFallback) {
+                // OpenAI itself also needs this fallback: newer models require
+                // reasoning but cannot combine it with functions on this API
+                // Keep the selected model and reasoning, with the same schema
+                reasoningToolFallback = isToolReasoningConflict(errorMessage);
+                if (allowJsonSchemaFallback || reasoningToolFallback) {
                     structuredMode = "json_schema";
                     continue;
                 }
@@ -1614,12 +1606,12 @@ async function callOpenAIStyleChatCompletions({
                 throw providerFailureError(errorMessage, failure);
             }
 
-            if (structuredMode === "json_schema" && allowJsonSchemaFallback) {
+            if (structuredMode === "json_schema" && (allowJsonSchemaFallback || reasoningToolFallback)) {
                 structuredMode = "json_object";
                 continue;
             }
 
-            if (structuredMode === "json_object" && allowJsonSchemaFallback) {
+            if (structuredMode === "json_object" && (allowJsonSchemaFallback || reasoningToolFallback)) {
                 structuredMode = "text_json";
                 continue;
             }
@@ -4288,15 +4280,15 @@ export async function buildDiplomaticEvaluationRequest({
     };
 }
 
-// A one-off diplomatic exchange for callers with no live ConversationView
-// mounted — the Advisor's "Send message to <country>" button (advisor.jsx,
-// via gameplay.js's sendAdvisorDraftedMessage). Builds its OWN local history
+// An isolated diplomatic exchange for both the panel and the Advisor's
+// "Send message to <country>" button (advisor.jsx, via gameplay.js's
+// sendAdvisorDraftedMessage). Builds its OWN local history
 // from the target chat's own saved messages instead of touching the
 // module-level `diplomaticHistory` above, which always reflects whichever
 // chat a ConversationView currently has open in the Diplomacy panel — reusing
 // it here would splice this unrelated exchange into whatever chat the player
 // happens to be mid-reading.
-export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, participantNames, playerCountry, priorMessages = [], chatId = "", opts }) {
+export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, participantNames, playerCountry, priorMessages = [], chatId = "", source = "advisor", opts }) {
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     const request = await buildDiplomaticEvaluationRequest({
         playerMessage, speakingAs, participantNames, playerCountry, priorMessages, chatId,
@@ -4304,17 +4296,16 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
     const freshPrompt = request.systemPrompt;
     const historyWithInstruction = request.history;
 
-    // Marked as the advisor's send rather than the panel's, because this is the
-    // path where "the letter the advisor drafted is not what arrived" happens —
-    // and the text logged here is the one that was actually transmitted, after
-    // whatever the player edited in the composer.
+    // The panel now uses the same isolated request, so retain the originating
+    // surface in diagnostics instead of marking every message as an advisor draft
+    const messageSource = source === "chat" ? "chat" : "advisor draft";
     const startedAt = Date.now();
     logDebugEvent("diplomacy",
-        `Player → ${speakingAs} via an advisor-drafted message (table: ${participantLabel(participantNames)}, ${String(playerMessage ?? "").length} chars).`,
+        `Player → ${speakingAs} via ${messageSource} (table: ${participantLabel(participantNames)}, ${String(playerMessage ?? "").length} chars).`,
         playerMessage, { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
+        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (${messageSource}) → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
         const parsed = parseDiplomaticEnvelope(raw);
         if (!parsed.memorySummary && priorMemory?.summary) parsed.memorySummary = priorMemory.summary;
         logDebugEvent("diplomacy",
@@ -4323,7 +4314,7 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
             { verbose: true });
         return parsed;
     } catch (err) {
-        logDebugEvent("diplomacy", `${speakingAs} failed to answer the advisor-drafted message after ${elapsedSeconds(startedAt)}.`, err);
+        logDebugEvent("diplomacy", `${speakingAs} failed to answer the ${messageSource} message after ${elapsedSeconds(startedAt)}.`, err);
         throw err;
     }
 }

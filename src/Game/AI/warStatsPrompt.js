@@ -52,7 +52,7 @@ const sidesOf = (war) => [list(war?.sideA).map(clean).filter(Boolean), list(war?
 const joined = (names) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 // What the block tells a model to do with it.
-export const WAR_STATS_RULE = "These are the facts of each country's wars as the game keeps them, and its government knows them. Let them shape what it says and does in diplomacy, as its own interests and character would: supplies running short, thin reserves or a blockade are reasons to ask its allies or others for help; heavy weariness and ground lost are reasons to seek peace or a ceasefire; a war going its way is a reason to ask more or turn terms down. Nothing here obliges it to anything: what it does is its own decision.";
+export const WAR_STATS_RULE = "These are the current recorded facts of each country's wars, ahead of older rhetoric or memory. Ground lost, thin reserves, low supplies, a blockade and heavy weariness make a ceasefire, concessions or help worth considering. A winning side may demand more. Compare the cost of fighting on with concrete terms, allied support and survival; a proud public voice can still negotiate. A threat alone proves neither the claimed capability nor automatic surrender, and omitted facts are unknown. Nothing here obliges it to anything: what it does is its own decision.";
 
 // The wars a country is in and still fighting.
 export const warsOf = (world, country) => list(world?.wars).filter((war) => settleable(war) && sidesOf(war).some((members) => members.some((member) => fold(member) === fold(country))));
@@ -182,25 +182,48 @@ export const describeWarStats = (world, country, { held = null } = {}) => {
 //   max         the most characters
 export const buildWarStatsBlock = ({ world = {}, countries = [], held = null, max = WAR_STATS_MAX, heading = WAR_STATS_HEADING } = {}) => {
   const seen = new Set();
-  const told = [];
-  let length = heading.length + WAR_STATS_RULE.length + 2;
-  let left = 0;
+  const rows = [];
   for (const country of list(countries)) {
     const key = fold(country);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const lines = describeWarStats(world, country, { held });
     if (lines.length === 0) continue;
-    const text = lines.join("\n");
-    if (length + text.length + 1 > max) {
-      left += 1;
-      continue;
-    }
-    told.push(text);
-    length += text.length + 1;
+    rows.push(lines);
   }
-  if (told.length === 0) return "";
-  return [heading, WAR_STATS_RULE, ...told, ...(left > 0 ? [`(${left} more ${left === 1 ? "country" : "countries"} at war not told for room.)`] : [])].join("\n");
+  if (!rows.length) return "";
+  const prefix = [heading, WAR_STATS_RULE].join("\n");
+  const full = [prefix, ...rows.flat()].join("\n");
+  const budget = Math.max(0, Math.floor(Number(max) || 0));
+  if (full.length <= budget) return full;
+
+  // A busy war used to make its country's entire briefing disappear: the
+  // one-to-one caller has only 1,800 characters. Keep each country's first war
+  // before spending room on detail, then favour supply, blockade and offers.
+  // Whole factual lines survive; a clipped clause could reverse a peace term.
+  const omittedNote = "(Further war details omitted for room; their absence says nothing about the situation.)";
+  let room = budget - prefix.length - omittedNote.length - 2;
+  const selected = rows.map(() => new Set());
+  for (let index = 0; index < rows.length; index += 1) {
+    const essential = rows[index].slice(0, 2);
+    const cost = essential.reduce((sum, line) => sum + line.length + 1, 0);
+    if (cost > room) continue;
+    selected[index].add(0).add(1);
+    room -= cost;
+  }
+  const candidates = rows.flatMap((lines, country) => selected[country].size
+    ? lines.slice(2).map((text, index) => ({ country, index: index + 2, text }))
+    : []);
+  const priority = (text) => /^- (Supplies|Blockaded|.*(?:offered|called on))/.test(text) ? 0 : text.startsWith("- ") ? 1 : 2;
+  candidates.sort((a, b) => priority(a.text) - priority(b.text));
+  for (const entry of candidates) {
+    const cost = entry.text.length + 1;
+    if (cost > room) continue;
+    selected[entry.country].add(entry.index);
+    room -= cost;
+  }
+  const kept = rows.flatMap((lines, country) => lines.filter((_, index) => selected[country].has(index)));
+  return kept.length ? [prefix, ...kept, omittedNote].join("\n") : "";
 };
 
 // ---- peace in a chat ------------------------------------------------------------------------

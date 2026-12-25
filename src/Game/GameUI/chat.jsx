@@ -1,12 +1,12 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { dedupeByName, landHolderNames, pickableCountries } from "../../runtime/countryList.js";
 import ReactDOM from "react-dom";
-import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
+import { sendDiplomaticMessageOnceOff, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
 import { answerPeaceInChat, checkDemandReply, ensureCountryAssessed, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { describeTerms, warBetween } from "../../runtime/peaceTerms.js";
@@ -15,6 +15,7 @@ import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { describeChatCutIn, planChatReveal, randomChatRevealPauseMs } from "../AI/chatActions.js";
 import { logForNextStep, startChatReveal } from "./chatReveal.js";
+import { chatRequests, mergeChatMessageUpdate, mergeChatThreadUpdate, runChatRequest } from "./chatRequests.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
 import {
@@ -46,7 +47,7 @@ import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { readChatsState, writeChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
-import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
+import { buildThreadCatchUp, withCatchUp } from "../AI/conversationCatchUp.js";
 import { spyOperationOps } from "../../runtime/projects.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { chatTextDirection } from "../../runtime/i18n.js";
@@ -1236,7 +1237,22 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // what the leader is sent. The stored thread keeps it all along.
     const unseen = useUnseenEventIds();
     const [visibleMessageLimit, setVisibleMessageLimit] = useState(CHAT_INITIAL_RENDER_WINDOW);
-    const [isLoading, setIsLoading]             = useState(false);
+    const [localLoading, setIsLoading]          = useState(false);
+    const requestCampaign = useRef(activeCampaignNow()).current;
+    const requestPending = useSyncExternalStore(chatRequests.subscribe,
+        () => chatRequests.has(requestCampaign, chat.id), () => false);
+    const isLoading = localLoading || requestPending;
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => { mountedRef.current = false; };
+    }, []);
+    // Take the lock before even reading the current date. Otherwise a double
+    // click, or leaving and reopening during that read, can submit two turns.
+    const withThreadRequest = (work) => runChatRequest({
+        campaignId: requestCampaign, chatId: chat.id,
+        currentCampaign: activeCampaignNow, runtimeKey: () => JSON_URLS.game,
+    }, work);
     const [playerInput, setPlayerInput]         = useState("");
     const [pollComposerOpen, setPollComposerOpen] = useState(false);
     const [pollQuestion, setPollQuestion] = useState("");
@@ -1371,13 +1387,12 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const appendThreadEvents = (newEvents) => {
         if (!newEvents?.length) return;
         const current = chatRef.current ?? chat;
-        const events = [
-            ...(current.events?.length ? current.events : eventsFromLegacyChat({ ...current, messages: messagesRef.current })),
-            ...newEvents,
-        ];
+        const previousEvents = current.events?.length ? current.events : eventsFromLegacyChat({ ...current, messages: messagesRef.current });
+        const events = [...previousEvents, ...newEvents];
         const projected = projectChatThread(events);
         onThreadUpdate?.(current.id, {
             events,
+            previousEvents,
             countries: projected.countries,
             title: projected.title,
             polls: projected.polls,
@@ -1525,9 +1540,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         }, [presentedMessageCount, isLoading, typingNext]);
 
         const pushMessages = (updated) => {
+            const previous = messagesRef.current;
             messagesRef.current = updated;
             setMessages(updated);
-            onMessagesUpdate(chat.id, updated);
+            onMessagesUpdate(chat.id, updated, previous);
         };
 
         const presentCommittedLifecycleReplies = async (fullMessages, newMessageIds) => {
@@ -1588,23 +1604,32 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 if (onScreen && String(live?.id) === String(reveal.chatId)) setMessages(viewMessagesOf(projectChatThread(reveal.events)));
                 return true;
             }
-            const events = [
-                ...logForNextStep({ turnLog: reveal.events, wroteAny: reveal.written, chatId: reveal.chatId, liveChatId: live?.id, liveLog: live?.events }),
-                ...newEvents,
-            ];
+            const previousEvents = logForNextStep({ turnLog: reveal.events, wroteAny: reveal.written, chatId: reveal.chatId, liveChatId: live?.id, liveLog: live?.events });
+            const events = [...previousEvents, ...newEvents];
             reveal.events = events;
             reveal.written = true;
             const projected = projectChatThread(events);
             const shown = viewMessagesOf(projected);
-            if (onScreen && String(live?.id) === String(reveal.chatId)) pushMessages(shown);
-            else onMessagesUpdate(reveal.chatId, shown);
-            onThreadUpdate?.(reveal.chatId, { events, countries: projected.countries, title: projected.title, polls: projected.polls, demands: projected.demands, ...(cursors ? { cursors } : {}) });
+            if (onScreen && String(live?.id) === String(reveal.chatId)) {
+                messagesRef.current = shown;
+                setMessages(shown);
+            }
+            // The parent projects and saves the log and messages together.
+            // Saving messages first would briefly put a reply before its join
+            // or leave event and give readers the wrong membership boundary.
+            onThreadUpdate?.(reveal.chatId, { events, previousEvents, countries: projected.countries, title: projected.title, polls: projected.polls, demands: projected.demands, ...(cursors ? { cursors } : {}) });
             return true;
         };
 
         // The rest of a group turn, a line at a time (chatReveal.js): each
         // speaker is seen typing for a fresh 1-3 second pause, then says the line.
         const sayLater = (reveal, steps) => {
+            // A reply may finish after unmount cleanup already ran. With no
+            // screen to pace, deliver the rest now rather than orphaning timers.
+            if (!mountedRef.current) {
+                addTurnEvents(reveal, steps.flatMap((step) => step.events), { onScreen: false });
+                return;
+            }
             revealRef.current = reveal;
             reveal.controller = startChatReveal({
                 steps,
@@ -1653,7 +1678,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         const isPlayerCountry = (country) => countryMatchesIdentity(country, playerCountry);
 
-        const fetchLeaderResponse = async (country, playerMessage) => {
+        const fetchLeaderResponse = async (country, playerMessage, request = null) => {
+            if (!request) return withThreadRequest((held) => fetchLeaderResponse(country, playerMessage, held));
+            if (!request.isCurrent()) return;
             if (isPlayerCountry(country)) {
                 return;
             }
@@ -1665,7 +1692,20 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const asked = [...messagesRef.current].reverse().find((msg) => msg.role === "user" && msg.text === playerMessage);
             const repliedOn = asked?.time || gameDate;
             try {
-                const { reply, reaction, memorySummary, peace } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "" });
+                // Snapshot this thread, not whichever thread is open when the
+                // async date/prompt reads finish. The builder adds the question,
+                // so exclude its stored copy from the supplied history.
+                const questionIndex = messagesRef.current.lastIndexOf(asked);
+                const priorMessages = withoutUnseenMessages(
+                    questionIndex < 0 ? messagesRef.current : messagesRef.current.slice(0, questionIndex), unseen,
+                );
+                const { reply, reaction, memorySummary, peace } = await sendDiplomaticMessageOnceOff({
+                    playerMessage: withCatchUp(playerMessage, asked?.catchUp),
+                    speakingAs: country.name,
+                    participantNames: countries.map((entry) => entry.name),
+                    playerCountry, priorMessages, chatId: chat.id, source: "chat",
+                });
+                if (!request.isCurrent()) return;
                 // The thread's rolling durable memory rides on the reply that
                 // produced it, so a reopened thread, the advisor's one-off sends
                 // and the world director read the same continuity. Its id is set
@@ -1703,17 +1743,18 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         messageId: leaderMessage.id,
                         time: repliedOn,
                     })
-                        .then((events) => appendThreadEvents(events))
+                        .then((events) => { if (request.isCurrent()) appendThreadEvents(events); })
                         .catch((error) => logDebugEvent("diplomacy", `Demand check on ${country.name}'s reply failed; nothing recorded.`, error));
                 }
                 // What the leader decided of peace with the player, its reply's
                 // hidden PEACE line: carried out by the game, its offer shown on
                 // this reply. No request: the line came with the reply.
                 if (peace && !isGroup) {
-                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })
+                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id, expectedGameId: request.campaignId })
                         .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
                 }
             } catch (err) {
+                if (!request.isCurrent()) return;
                 pushMessages([...messagesRef.current, {
                     role: "error", speaker: country.name, code: country.code, text: err.message, time: repliedOn,
                     // Everything handleRetry needs to re-issue this exact turn.
@@ -1734,12 +1775,14 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // someone in, who calls a vote — instead of a separate speaker-selection
         // request followed by one request per leader. This is the only group-chat
         // response path; failure is surfaced rather than reviving the old sequence.
-        const runGroupTurn = async (text, nextMessages, { lifecycleResponseRequested = false, formalBusinessRequested = false, formalBusinessInteractive = false, institutionDebateRequested = false, institutionProposalId = "", chatOverride = null } = {}) => {
+        const runGroupTurn = async (text, nextMessages, { lifecycleResponseRequested = false, formalBusinessRequested = false, formalBusinessInteractive = false, institutionDebateRequested = false, institutionProposalId = "", chatOverride = null } = {}, request = null) => {
+            if (!request) return withThreadRequest((held) => runGroupTurn(text, nextMessages, { lifecycleResponseRequested, formalBusinessRequested, formalBusinessInteractive, institutionDebateRequested, institutionProposalId, chatOverride }, held));
+            if (!request.isCurrent()) return false;
             setIsLoading(true);
             // The player's line, with the catch-up it carries and its moment.
             const asked = nextMessages.at(-1);
             // The campaign this turn belongs to: nothing is written after a switch.
-            const campaignId = activeCampaignNow();
+            const campaignId = request.campaignId;
             try {
                 const outcome = await runChatActionBatch({
                     agentKind: "diplomacy",
@@ -1755,6 +1798,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     institutionProposalId,
                     expectedGameId: campaignId,
                 });
+                if (!request.isCurrent()) return false;
                 const newEvents = outcome?.newEvents ?? [];
                 const spoken = newEvents.filter((event) => event.kind === "message");
                 const lifecycleApplied = Array.isArray(outcome?.lifecycle) && outcome.lifecycle.length > 0;
@@ -1857,6 +1901,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 }
                 return true;
             } catch (error) {
+                if (!request.isCurrent()) return false;
                 const message = error?.message || "The group response could not be generated.";
                 logDebugEvent("diplomacy", `The one-request chat turn failed in chat #${chat.id}; no legacy sequential fallback exists.`, error, { problem: true });
                 pushMessages([...nextMessages, {
@@ -1925,7 +1970,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             messagesRef.current = projectedMessages;
             setMessages(projectedMessages);
             onThreadUpdate?.(current.id, {
-                events, countries: projected.countries, title: projected.title,
+                events, previousEvents: existing, countries: projected.countries, title: projected.title,
                 polls: projected.polls, demands: projected.demands,
             });
             setPollComposerOpen(false);
@@ -1941,12 +1986,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             if (!poll?.id || !optionId) return;
             const already = Object.keys(poll.votes ?? {}).some((voter) => voter.toLowerCase() === String(playerCountry ?? "").toLowerCase());
             if (already) return;
+            const previousEvents = chat.events?.length ? chat.events : eventsFromLegacyChat({ ...chat, messages: messagesRef.current });
             const events = [
-                ...(chat.events?.length ? chat.events : eventsFromLegacyChat({ ...chat, messages: messagesRef.current })),
+                ...previousEvents,
                 { id: `vote-${poll.id}-${playerCountry}`, kind: "poll_vote_cast", time: gameDate, by: playerCountry, pollId: poll.id, optionId },
             ];
             const projected = projectChatThread(events);
-            onThreadUpdate?.(chat.id, { events, countries: projected.countries, title: projected.title, polls: projected.polls });
+            onThreadUpdate?.(chat.id, { events, previousEvents, countries: projected.countries, title: projected.title, polls: projected.polls });
             logDebugEvent("diplomacy", `${playerCountry} voted in chat #${chat.id}.`, { poll: poll.question, optionId }, { verbose: true });
         };
 
@@ -2055,14 +2101,19 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // id — which is what a demand made by this line is attached to.
         // `id`: the message's own, when something already points at it (the
         // player's terms of peace, kept with the war, name it).
-        const submitPlayerText = async (text, { onSent = null, id = "" } = {}) => {
-            if (!text || isLoading) return;
+        const submitPlayerText = async (text, { onSent = null, id = "" } = {}, request = null) => {
+            if (!text) return;
+            if (!request) {
+                if (isLoading) return;
+                return withThreadRequest((held) => submitPlayerText(text, { onSent, id }, held));
+            }
             // Speaking while the table is still talking cuts it off.
             cutIn();
             // What the world did since this thread last spoke, told to the
             // leaders with the player's line and kept on it (AI/conversationCatchUp.js
             // buildThreadCatchUp), dated from the moment the player is looking at.
             const moment = await readSeenChatMoment(gameDate);
+            if (!request.isCurrent()) return;
             const catchUp = buildLeaderCatchUp(messagesRef.current, chat, playerCountry, moment);
             const messageId = id || newThreadId("msg");
             const nextMessages = [...messagesRef.current, {
@@ -2079,7 +2130,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             // An institution's Council is never that, even with one AI member: it
             // has an agenda, a charter and votes, which only the batch can act on.
             if (isGroup || isInstitutional || isLifecycleConversation) {
-                await runGroupTurn(text, nextMessages);
+                await runGroupTurn(text, nextMessages, {}, request);
                 return;
             }
             const counterpart = countries.find((country) => !isPlayerCountry(country));
@@ -2090,7 +2141,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             logDebugEvent("diplomacy",
                 `Player sent in chat #${chat.id}; one-on-one counterpart: ${counterpart.name}.`,
                 undefined, { verbose: true });
-            await fetchLeaderResponse(counterpart, text);
+            await fetchLeaderResponse(counterpart, text, request);
         };
 
         const handleLifecycleContinue = async () => {
@@ -2138,8 +2189,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         // Re-sends the message that failed. The error bubble is dropped first so
         // a successful retry leaves the thread reading as if nothing went wrong;
-        // a second failure just pushes a fresh one. sendDiplomaticMessage already
-        // rolls its own history back on error, so the model sees no duplicate.
+        // a second failure just pushes a fresh one. The request takes the saved
+        // history before its question, so the model sees no duplicate.
         const handleRetry = async (index) => {
             if (isLoading) return;
             const retry = messagesRef.current[index]?.retry;
@@ -3897,11 +3948,11 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // read yet, and marks the thread new when it arrives.
     const shownActiveCount = shownVersion(activeChat)?.messages?.length ?? 0;
     useEffect(() => {
-        if (!activeChat) return;
+        if (!isOpen || !activeChat) return;
         if (heldUnreadId === String(activeChat.id)) return;
         setChatReadState(shownVersion(activeChat), true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeChat?.id, shownActiveCount, heldUnreadId]);
+    }, [isOpen, activeChat?.id, shownActiveCount, heldUnreadId]);
 
     // Leaving a chat ends the hold — the next visit is an ordinary read.
     useEffect(() => {
@@ -3951,11 +4002,12 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
     // Chats created OUTSIDE this panel — a jump's diplomatic invitations, the
     // idle outreach drip — used to be invisible until a full page reload (the
-    // list loaded exactly once). The store publishes the stored list while the
-    // panel is open and additions are merged in; the active conversation object
+    // list loaded exactly once). Keep following the store while hidden too: a
+    // pending reply must not save an old list over background arrivals. The
+    // active conversation object
     // is left alone so an in-flight exchange is never clobbered mid-reply.
     useEffect(() => {
-        if (!isOpen || !hasLoadedInitialData) return;
+        if (!hasLoadedInitialData) return;
 
         let cancelled = false;
         const sync = (saved) => {
@@ -4026,12 +4078,15 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         }
     };
 
-    const handleMessagesUpdate = (chatId, newMessages) => {
+    const handleMessagesUpdate = (chatId, newMessages, previousMessages = null) => {
         if (newMessages?.at(-1)?.role === "user") recordRecentDiplomaticOutgoing(chatId);
         setChats(prev => {
-            const updated = prev.map(c => sameChatId(c.id, chatId) ? { ...c, messages: newMessages } : c);
+            const updated = prev.map(c => sameChatId(c.id, chatId) ? {
+                ...c,
+                messages: previousMessages ? mergeChatMessageUpdate(c.messages, previousMessages, newMessages) : newMessages,
+            } : c);
             persistChats(updated);
-            setActiveChat(ac => sameChatId(ac?.id, chatId) ? { ...ac, messages: newMessages } : ac);
+            setActiveChat(ac => sameChatId(ac?.id, chatId) ? updated.find(c => sameChatId(c.id, chatId)) ?? ac : ac);
             return updated;
         });
     };
@@ -4040,10 +4095,12 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // itself (the truth of the thread), the roster after a join or a departure,
     // the title, the polls, and each speaker's cross-chat cursors. The cursors
     // live in world state, so they are written there rather than on the chat.
-    const handleThreadUpdate = (chatId, { events, countries, title, polls, demands, cursors, committed = false }) => {
+    const handleThreadUpdate = (chatId, { events, previousEvents = [], countries, title, polls, demands, cursors, committed = false }) => {
         setChats((prev) => {
             const updated = prev.map((c) => (sameChatId(c.id, chatId)
-                ? { ...c, events, countries: countries ?? c.countries, title: title || c.title, polls: polls ?? c.polls, demands: demands ?? c.demands }
+                ? committed
+                    ? { ...c, events, countries: countries ?? c.countries, title: title || c.title, polls: polls ?? c.polls, demands: demands ?? c.demands }
+                    : mergeChatThreadUpdate(c, previousEvents, events)
                 : c));
             // Institutional one-request turns are already committed atomically
             // with their legal governance/world/event changes in gameplay.js.

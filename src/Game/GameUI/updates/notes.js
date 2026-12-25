@@ -54,6 +54,37 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-steadier-world",
+    kind: "major",
+    date: "2026-12-25",
+    banners: [
+      {
+        theme: "chronicle",
+        scene: "timeline",
+        title: "A steadier world",
+        subtitle: "Time moves at your pace",
+        lead: "Let the world advance in the background while you stay in command of its pace and your AI usage",
+        palette: { accent: "#87d8ba", ground: "#10242a", ink: "#edf6f1", soft: "#b3c9c6", font: "sans" },
+        sections: [
+          { heading: "Set the pace", icon: "gear", items: [
+            "Turn on real time in the Timeline to advance one day every two, five or ten minutes",
+            "The clock uses no tokens between updates and waits while the app is hidden or another request is running",
+            "Pause whenever you like, with automatic updates stopping at errors and pending decisions",
+          ] },
+          { heading: "Keep the conversation", icon: "people", items: [
+            "Replies keep arriving after you close a conversation, and reopening it remembers a reply still being written",
+            "Long conversations keep a compact recent history and their saved memory, with current world facts taking priority",
+            "War briefings keep losses and territorial pressure in view so negotiations can respond to the country's actual situation",
+          ] },
+          { heading: "Keep playing", icon: "chess", items: [
+            "Newer OpenAI models can plan without being forced to use an unsupported reasoning setting",
+            "Ordinary fictional game orders are clearly distinguished from requests for real-world instructions",
+          ] },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-one-world-map",
     kind: "minor",
     date: "2026-12-20",
