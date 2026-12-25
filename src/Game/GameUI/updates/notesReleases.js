@@ -48,7 +48,7 @@ export const RELEASES = [
         highlights: [
           { heading: "Formations", text: "Pick out your formations, gather them into armies and give each one a general. Only troops sent to conquer take ground." },
           { heading: "Close the ring", text: "Surround the enemy and the ground inside falls. Weather, terrain and supply decide how far an army can go." },
-          { heading: "Your staff, your war", text: "Draw the plan on the map, rehearse the days ahead, or let your commander run the war for you." },
+          { heading: "Autopilot", text: "Let your advisor run the war, diplomacy or projects for you, and ask you about the big decisions. Or hand your forces to the game's trained commander." },
           { heading: "The home front", text: "Newsreels and rallies ease a weary people, and a war ends with a loser, a peace and land handed back." },
         ],
         updates: [
