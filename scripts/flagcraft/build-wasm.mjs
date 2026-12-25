@@ -43,6 +43,9 @@ const script = [
   // A check builds from nothing (no cached build), so it proves the bytes come from the source.
   `export CARGO_TARGET_DIR=${check ? "/tmp/fresh-target" : "/target"}`,
   "export CARGO_ENCODED_RUSTFLAGS=\"$(printf -- '--remap-path-prefix=/build/crates=/flagcraft\\037--remap-path-prefix=/usr/local/cargo=/cargo')\"",
+  // The workspace's release profile is the war core's, built for speed (crates/Cargo.toml). This module is
+  // built for size throughout: the crates it stands on too, which the profile's per-package lines do not reach.
+  "export CARGO_PROFILE_RELEASE_OPT_LEVEL=z",
   "cargo build --locked --release --target wasm32-unknown-unknown -p flagcraft-wasm",
   "wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir /out --out-name flagcraft \"$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/flagcraft_wasm.wasm\"",
   "rustc --version > /out/rustc.txt",
