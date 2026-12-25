@@ -202,9 +202,9 @@ export const LookRule = ({ look, flip = false }) => {
 // The name in blackletter across the top, and under it, between rules, the
 // issue's number (the turn), the day, and what the paper is.
 export const NewspaperMasthead = ({ date, round, actions }) => (
-  <div className="rostra-masthead" style={{ flexShrink: 0, padding: "0.35rem 0.85rem 0", position: "relative" }}>
+  <div data-oh-part="rostra.header" className="rostra-masthead" style={{ flexShrink: 0, padding: "0.35rem 0.85rem 0", position: "relative" }}>
     <div style={{ alignItems: "center", display: "flex", gap: "0.3rem", position: "absolute", right: "0.6rem", top: "0.45rem" }}>{actions}</div>
-    <div data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: "2.45rem", fontWeight: 400, lineHeight: 1.08, padding: "0.15rem 4.4rem 0.2rem", textAlign: "center" }}>Rostra</div>
+    <div data-oh-part="rostra.title" data-no-translate style={{ color: INK, fontFamily: TITLE_FONT, fontSize: "2.45rem", fontWeight: 400, lineHeight: 1.08, padding: "0.15rem 4.4rem 0.2rem", textAlign: "center" }}>Rostra</div>
     <div style={{ alignItems: "center", borderBottom: `3px double ${INK_SOFT}`, borderTop: `1px solid ${INK_SOFT}`, color: INK_SOFT, display: "grid", fontSize: "0.6rem", gap: "0.4rem", gridTemplateColumns: "1fr auto 1fr", letterSpacing: "0.06em", padding: "0.22rem 0.1rem", textTransform: "uppercase" }}>
       <span data-no-translate>{round > 0 ? `№ ${round}` : ""}</span>
       <span style={{ fontStyle: "italic", letterSpacing: "0.02em", textTransform: "none", whiteSpace: "nowrap" }}>What the world is saying</span>

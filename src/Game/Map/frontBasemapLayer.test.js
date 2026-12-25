@@ -279,7 +279,8 @@ test("the war room's tools look for a troop where the map shows it, and tell a r
   assert.ok(tools.includes("const inFrame = (place) => [unwrapLng(place.lng, frameLngRef.current), place.lat];"));
   assert.equal(tools.split("const shown = onScreen(").length - 1, 2, "the click and the box both");
   assert.equal(tools.includes("const shown = map.project("), false);
-  assert.ok(tools.includes("return inFrame(map.unproject([x, y]));"));
+  // (What is drawn is kept as places on the map as it is put down, and told in the frame's longitudes when done.)
+  assert.ok(tools.includes("const way = done.way.map(([lng, lat]) => inFrame({ lng, lat }));"));
 });
 
 test("the battlefield layer uses the pair, and clears to grey only where the map cannot be copied", () => {

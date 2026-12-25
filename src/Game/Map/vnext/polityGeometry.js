@@ -25,21 +25,13 @@ const stableFeatureId = (prefix, value) => {
   return `${prefix}-${(hash >>> 0).toString(36)}`;
 };
 
-const buildGroups = (regions, ownershipOverrides = {}, ownerFilter = null) => {
+// A region with ground taken inside it by the forces engine's troops (Map/ForcesLayers.jsx) is held in pieces:
+// `partsByRegion` (regionId -> [{ owner, polygons }]) gives each piece to the country that holds it, in place of the
+// whole region to its holder in the records, so that a country's name lies on the ground it holds.
+const buildGroups = (regions, ownershipOverrides = {}, ownerFilter = null, partsByRegion = null) => {
   const groups = new Map();
   const features = Array.isArray(regions?.features) ? regions.features : [];
-
-  for (let index = 0; index < features.length; index += 1) {
-    const feature = features[index];
-    const properties = feature?.properties ?? {};
-    const regionId = String(properties.id ?? properties.GID_1 ?? feature?.id ?? index);
-    const owner = toCountryName(ownershipOverrides?.[regionId] ?? properties.owner ?? "");
-    if (!owner || (ownerFilter && !ownerFilter.has(owner))) continue;
-
-    const polygons = polygonsOf(feature?.geometry).filter(usablePolygon);
-    if (!polygons.length) continue;
-
-    const gadm0 = String(properties.gid0 ?? properties.GID_0 ?? "").trim().toUpperCase();
+  const add = (owner, polygons, gadm0) => {
     const group = groups.get(owner);
     if (group) {
       // Do not deep-clone millions of coordinates. The worker's cached source
@@ -66,6 +58,31 @@ const buildGroups = (regions, ownershipOverrides = {}, ownerFilter = null) => {
         polygonGadm0: polygons.map(() => gadm0),
       });
     }
+  };
+
+  for (let index = 0; index < features.length; index += 1) {
+    const feature = features[index];
+    const properties = feature?.properties ?? {};
+    const regionId = String(properties.id ?? properties.GID_1 ?? feature?.id ?? index);
+    const gadm0 = String(properties.gid0 ?? properties.GID_0 ?? "").trim().toUpperCase();
+    // (Told as a list of pieces, or as { parts } with what else the teller keeps of it.)
+    const told = partsByRegion?.get?.(regionId);
+    const parts = Array.isArray(told) ? told : Array.isArray(told?.parts) ? told.parts : null;
+    if (parts) {
+      for (const part of parts) {
+        const owner = toCountryName(part?.owner ?? "");
+        if (!owner || (ownerFilter && !ownerFilter.has(owner))) continue;
+        const polygons = (Array.isArray(part?.polygons) ? part.polygons : []).filter(usablePolygon);
+        if (polygons.length) add(owner, polygons, gadm0);
+      }
+      continue;
+    }
+    const owner = toCountryName(ownershipOverrides?.[regionId] ?? properties.owner ?? "");
+    if (!owner || (ownerFilter && !ownerFilter.has(owner))) continue;
+
+    const polygons = polygonsOf(feature?.geometry).filter(usablePolygon);
+    if (!polygons.length) continue;
+    add(owner, polygons, gadm0);
   }
 
   return groups;
@@ -92,16 +109,17 @@ const collectionFromGroups = (groups) => ({
   })),
 });
 
-export const aggregatePolityGeometry = (regions, ownershipOverrides = {}) => {
+export const aggregatePolityGeometry = (regions, ownershipOverrides = {}, partsByRegion = null) => {
   const features = Array.isArray(regions?.features) ? regions.features : [];
   if (!features.length) return EMPTY_FEATURE_COLLECTION;
-  return collectionFromGroups(buildGroups(regions, ownershipOverrides));
+  return collectionFromGroups(buildGroups(regions, ownershipOverrides, null, partsByRegion));
 };
 
 export const aggregatePolityGeometryForOwners = (
   regions,
   ownershipOverrides = {},
   affectedOwners = [],
+  partsByRegion = null,
 ) => {
   const requested = new Set(
     [...affectedOwners].map((owner) => toCountryName(owner)).filter(Boolean),
@@ -109,5 +127,5 @@ export const aggregatePolityGeometryForOwners = (
   if (!requested.size || !Array.isArray(regions?.features) || !regions.features.length) {
     return EMPTY_FEATURE_COLLECTION;
   }
-  return collectionFromGroups(buildGroups(regions, ownershipOverrides, requested));
+  return collectionFromGroups(buildGroups(regions, ownershipOverrides, requested, partsByRegion));
 };

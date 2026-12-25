@@ -1,5 +1,7 @@
 # Subscription agents answer through the game, and only the player starts them
 
+**Superseded** (2026-12-01) by [ADR 0009](0009-coding-agents-answer-as-providers.md): coding agents now answer every call as providers, run by the local server, and the Agent Connection described here is removed.
+
 Players want to play on the subscription they already pay for (Claude Pro/Max, ChatGPT Plus/Pro, Google AI Pro) instead of an API key, and free Gemini keys are running out sooner and are busier than they were. API keys stay the primary way to play; this adds a second way on desktop.
 
 An **Agent Connection** is a new kind of Connection. It sits in the Fallback list like any other, but nothing is sent to a provider from the browser: the game puts the request it built into the **Agent queue** on the local server and waits for an **Agent** to answer it. The game then checks and applies the answer exactly as it applies one from an API, so validation, salvage, the application receipt, rollback snapshots and the staged reveal all still run. **The agent never writes the save.** `world.json` and its siblings are written by the game alone.

@@ -14,7 +14,7 @@ import { setSharedRequester } from "../multiplayer/client/sharedGameBridge.js";
 import { startRemoteRuntime, stopRemoteRuntime } from "../multiplayer/client/remoteRuntime.js";
 import { setRuntimeAssetEndpoints } from "./assets.js";
 import { readWorldState } from "./gameState.js";
-import { TURN_RUNNING_REFUSAL, sendFleetOp, sendFortifyOp } from "./warRoomWrites.js";
+import { TURN_RUNNING_REFUSAL, sendFortifyOp } from "./warRoomWrites.js";
 
 const store = new Map();
 globalThis.fetch = async (url, init = {}) => {
@@ -74,22 +74,6 @@ test("a line is built on the world as it stands, held to the map read for it, an
   assert.deepEqual((await readWorldState({ force: true })).fortifications, []);
 });
 
-test("a fleet's order is written for the player's own fleet, and the map is read only for one that sends it somewhere", async () => {
-  reset();
-  const posture = reading();
-  await sendFleetOp({ op: "posture", unit: "u1", posture: "holding" }, { readChart: posture.readChart });
-  assert.equal(posture.reads.length, 0);
-  assert.equal((await readWorldState({ force: true })).units[0].posture, "holding");
-  const sail = reading();
-  await sendFleetOp({ op: "station", unit: "u1", to: [3, 56], order: "move" }, { readChart: sail.readChart });
-  assert.equal(sail.reads.length, 1);
-  const world = await readWorldState({ force: true });
-  assert.deepEqual(world.pendingUnitOrders.map((order) => [order.unitId, order.kind, order.toLng, order.toLat, order.issuedRound]), [["u1", "move", 3, 56, 3]]);
-  assert.deepEqual([world.units[0].posture, world.units[0].status], ["transit", "moving"]);
-  await assert.rejects(sendFleetOp({ op: "station", unit: "u1", to: [3, 50] }, { readChart: sail.readChart }), /not at sea/);
-  await assert.rejects(sendFleetOp({ op: "posture", unit: "u1", posture: "holding" }, { turnRunning: () => true }), new RegExp(TURN_RUNNING_REFUSAL.slice(0, 30)));
-});
-
 test("in a shared game the host is asked, with the op cut to its fields, and its own map is its own to read", async () => {
   reset();
   const asked = [];
@@ -103,11 +87,11 @@ test("in a shared game the host is asked, with the op cut to its fields, and its
     const map = reading();
     await assert.rejects(sendFortifyOp({ ...LINE, extra: "x", owner: "Aland" }, { readChart: map.readChart, turnRunning: () => true }), /The host says no/, "the host says whether a round is being resolved");
     answer = { ok: true };
-    await sendFleetOp({ op: "blockade", unit: "u1", country: " Borduria ", to: [1, 2] }, { readChart: map.readChart });
+    await sendFortifyOp({ op: "unfortify", id: "line-1", extra: "x" }, { readChart: map.readChart });
     assert.equal(map.reads.length, 0, "the page reads no map for the host");
     assert.deepEqual(asked, [
       ["fortify", { op: { op: "fortify", points: LINE.points, level: 5, name: "The Line", owner: "Aland" } }],
-      ["fleet", { op: { op: "blockade", unit: "u1", country: "Borduria" } }],
+      ["fortify", { op: { op: "unfortify", id: "line-1" } }],
     ]);
   } finally {
     stopRemoteRuntime();

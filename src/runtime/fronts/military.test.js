@@ -5,7 +5,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { militaryLookup, normalizeMilitaryStats } from "../militaryStats.js";
-import { runNaval } from "../naval/engine.js";
 import { decodeTroops } from "./codec.js";
 import { runFronts } from "./engine.js";
 import { MILITARY_NEUTRAL, airWorth, landWorth, mixOf, readMilitary, seaWorth, statFactor } from "./military.js";
@@ -108,12 +107,3 @@ test("a country's own unit mix, and a country with no army raises none", () => {
   assert.equal(counts(unarmed, "Aland").n, 0);
 });
 
-test("a country with no navy fields no fleet and is given none", () => {
-  const fleet = (id, ownerCode, lng, lat) => ({ id, name: id, type: "naval", ownerCode, strength: 100, lng, lat, posture: "patrol" });
-  const sea = (extra = {}) => runNaval({ fromDate: "1914-08-01", days: 30, seed: "a seed", wars: [{ id: "war-1", status: "active", sideA: ["Albion"], sideB: ["Teutonia"] }], units: [fleet("u1", "Albion", 2, 56), fleet("u2", "Teutonia", 6, 55)], strengthOf: () => 13, ...extra });
-  assert.ok(sea().battles.length > 0, "they meet");
-  const landlocked = sea({ militaryOf: (name) => (name === "Teutonia" ? { sea: 0 } : null) });
-  assert.deepEqual(landlocked.battles, []);
-  assert.deepEqual(landlocked.fleets.map((entry) => entry.name), ["u1"]);
-  assert.equal(landlocked.commissioned.length, 0);
-});

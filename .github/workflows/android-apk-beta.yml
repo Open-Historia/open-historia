@@ -30,6 +30,11 @@ name: Build Android APK (Beta)
 
 on:
   workflow_dispatch:
+    inputs:
+      emergency:
+        description: "Emergency update: every older install must update at once, with no way to skip (docs/emergency-updates.md)"
+        type: boolean
+        default: false
   push:
     tags: ["android-beta-v*"]
 
@@ -203,4 +208,15 @@ jobs:
           Build: ${{ github.run_number }}"
           gh release create android-beta --title "Android app — Beta" --prerelease --notes "$NOTES" 2>/dev/null \
             || gh release edit android-beta --prerelease --notes "$NOTES"
+          # An emergency update (docs/emergency-updates.md). With the input ticked
+          # this build becomes the oldest safe one, and every older install must
+          # take it. Otherwise the mark the published feed carries is kept, so an
+          # install older than an earlier emergency is still made to update.
+          # No pipe into grep: under pipefail a grep that stops early fails the
+          # pipe, and the mark would be dropped without a word.
+          published="$(gh release view android-beta --json assets --jq '.assets[].name' | tr -d '\r')"
+          if grep -qx update.json <<<"$published"; then
+            gh release download android-beta -p update.json -O previous-feed.json --clobber
+          fi
+          node scripts/emergency-update.mjs feed --file update.json --previous previous-feed.json ${{ inputs.emergency == true && '--mark' || '' }}
           gh release upload android-beta $ASSETS --clobber

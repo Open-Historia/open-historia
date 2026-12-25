@@ -31,6 +31,7 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { useDiplomaticView } from "./useDiplomaticView.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { TROOP_STATES } from "../../runtime/fronts/constants.js";
 import { latToY, projectorOf, yToLat } from "../../runtime/fronts/frame.js";
 import { useWorldState } from "./useWorldState.js";
@@ -877,8 +878,8 @@ const FrontLayers = () => {
       }
 
       stop();
-      // Nothing to play, or nobody watching: draw where it ends.
-      if (!(longest > 0) || typeof document === "undefined" || document.visibilityState !== "visible") {
+      // Nothing to play, nobody watching, or Reduce motion's Troops marching (runtime/motion.js): draw where it ends.
+      if (!(longest > 0) || typeof document === "undefined" || document.visibilityState !== "visible" || motionReduced("troops")) {
         for (const entry of next.values()) entry.day = entry.until;
         paint(true);
         settle();

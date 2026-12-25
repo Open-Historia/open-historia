@@ -1,12 +1,12 @@
 /*! Open Historia — portions (server relay for OpenAI-style APIs + reasoning toggle) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import {
-    AGENT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
+    HARNESS_PROVIDER,
     OPENAI_DEFAULT_MODEL,
-    entryServesCall,
     fallbackStateStore,
     getConnections,
     getEntryStatus,
+    getProviderTries,
     getRateLimitPolicy,
     getReasoningEnabled,
     getResolvedFallbackList,
@@ -14,6 +14,7 @@ import {
     providerSupportsModelDiscovery,
     saveRecentModel,
     sharedRoundAnswerer,
+    taskStartsOnHarness,
     updateEntry,
 } from "./providerConfig.js";
 import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallbackRunner.js";
@@ -21,12 +22,11 @@ import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, r
 import { requestActivity } from "./requestActivity.js";
 import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
 import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
-import { agentClient } from "./agentConnection.js";
-import { onSimulationsIdle, isSimulationBusy } from "./simulationStatus.js";
+import { callHarness } from "./harnessConnection.js";
+import { isSimulationBusy } from "./simulationStatus.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { normalizeAdvisorRequestMode, permitsTypedAdvisorRequest, typedAdvisorRequestDirective, typedAdvisorQuestion, runTypedAdvisorRequest, typedProjectHistory } from "./advisorRequestModes.js";
-import { hostingSharedGame } from "../../runtime/humanPolities.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import {
     DEFAULT_ANSWER_RESERVE_TOKENS,
@@ -53,6 +53,9 @@ import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import { describeGroupLeaderBrief } from "./groupDealTalk.js";
 import { describeTreatyTalk } from "./treatyTalk.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import { TERMS_FORM } from "../../runtime/peaceTerms.js";
+import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
+import { advisorCanMakeStatements } from "./advisorPublicStatement.js";
 import { describePuppetBriefing, describeRole, livePuppetsFor, puppetBriefingFor } from "../../runtime/puppets.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import {
@@ -199,14 +202,6 @@ import { describeLeaderStanding, describeOurFigures, describeTerritoryForConvers
 import { OWN_WARS_HEADING, buildWarStatsBlock, describePeaceTalk } from "./warStatsPrompt.js";
 import { beginAiRequestScope } from "./aiRequestControl.js";
 import { answerOf, carriedCall, failureOf, payProfileOf, payerCallOf } from "./roundCarrier.js";
-
-// A time skip the player's Agent was answering is over once the game stops
-// simulating, so the Agent's `/skip` stops too (ADR 0008).
-onSimulationsIdle(() => { void agentClient.finishSkip(); });
-// A page that loads afresh has no skip running: whatever an earlier page left
-// waiting in the Agent queue (a reload mid-skip) is dropped, so `/skip` neither
-// answers it nor waits on it.
-if (typeof window !== "undefined" && !import.meta.env?.VITE_OH_WEB) void agentClient.dropStaleSkips();
 
 // main.jsx - AI chat module
 // Supports Gemini, OpenAI, Anthropic, and OpenAI-compatible endpoints
@@ -426,22 +421,23 @@ function pickLikelyChatModel(models) {
 // Qwen/DeepSeek thinking models emit reasoning either in a separate field or inline in
 // <think>...</think>. Strip the think block so we return the actual answer; an unclosed
 // <think> means the stream was cut mid-thought, leaving no answer, so drop it too.
+// A server whose template opens the block itself sends only the </think> that ends
+// it: what stands before one is thinking as well.
 function stripThinking(value) {
     if (typeof value !== "string") return "";
-    let out = value.replace(/<think>[\s\S]*?<\/think>/gi, "");
+    let out = value.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^[\s\S]*<\/think>/i, "");
     const open = out.search(/<think>/i);
     if (open !== -1) out = out.slice(0, open);
     return out.trim();
 }
 
-// `reasoningFallback`: a reply in words whose content came back empty is given
-// its reasoning rather than an error (#540). A structured task is NOT: its
-// reasoning is the model planning, and handing that to the JSON reader as the
-// answer is how a time skip failed with "$.events is required." over thirty
+// The answer alone, never the reasoning in its place. A structured task given
+// its reasoning failed a time skip with "$.events is required." over thirty
 // thousand characters of thinking that had small JSON in it (a player's log,
-// 2026-10-12). Such a task gets the content alone, and the reasoning beside it
-// (extractOpenAIReasoning), marked as what it is.
-function extractOpenAIMessageText(data, { reasoningFallback = true } = {}) {
+// 2026-10-12); a reply in words given it (#540) put the model's planning into a
+// diplomatic conversation as the other country's words (issue #1096). What the
+// model thought is read apart (extractOpenAIReasoning), as what it is.
+function extractOpenAIMessageText(data) {
     const message = data?.choices?.[0]?.message;
     const raw = message?.content;
     let text = "";
@@ -458,10 +454,7 @@ function extractOpenAIMessageText(data, { reasoningFallback = true } = {}) {
         .join("");
     }
 
-    text = stripThinking(text);
-    // All reasoning, no answer (#540): fall back to the reasoning text rather than error.
-    if (!text && reasoningFallback) text = stripThinking(message?.reasoning);
-    return text;
+    return stripThinking(text);
 }
 
 // What the model thought, where the provider returns it apart from the answer:
@@ -1141,6 +1134,21 @@ async function listServedModelIds(endpoint, headers, signal) {
         .filter((id) => typeof id === "string" && id.trim());
     servedModelsCache.set(endpoint, { at: Date.now(), ids });
     return ids;
+}
+
+// The models a connection's server offers, for the model field's suggestions
+// (settings.jsx). None where there is no such list, or it cannot be read: the
+// field takes any name all the same.
+export async function servedModelSuggestions({ provider = "", endpoint = "", apiKey: givenKey = "" } = {}, { signal } = {}) {
+    const address = normalizeEndpoint(endpoint);
+    if (!address || !providerSupportsModelDiscovery(provider)) return [];
+    const apiKey = String(givenKey ?? "").trim();
+    try {
+        const ids = await listServedModelIds(address, { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) }, signal);
+        return [...new Set(ids ?? [])].sort((a, b) => a.localeCompare(b));
+    } catch {
+        return [];
+    }
 }
 
 async function matchServedModel(provider, configuredModel, { endpoint = "", headers = {}, providerLabel = provider, signal } = {}) {
@@ -1835,8 +1843,8 @@ async function callOpenAIStyleChatCompletions({
         // extractOpenAIMessageText): `reasoningText` goes back with an answer
         // that has no content, so the task can say the model wrote only its
         // reasoning, and is never parsed as the answer itself.
-        const text = extractOpenAIMessageText(data, { reasoningFallback: !tool });
-        const reasoningText = tool && !text ? extractOpenAIReasoning(data) : "";
+        const text = extractOpenAIMessageText(data);
+        const reasoningText = !text ? extractOpenAIReasoning(data) : "";
         const thoughtOnly = reasoningText ? { reasoningText } : {};
 
         // Some gateways put "the request does not fit the context window" in a
@@ -1973,6 +1981,13 @@ async function callOpenAIStyleChatCompletions({
                 retriedAfterOverload = true;
                 console.warn(`[ai] ${providerLabel} reported "${bufferedDetail}"; retrying once in ${OVERLOADED_RETRY_DELAY / 1000}s`);
                 await sleep(OVERLOADED_RETRY_DELAY, signal);
+                continue;
+            }
+            // Thought, and never answered: more room and one more ask, as the
+            // streamed reply above gets, before it is an error.
+            if (!bufferedError && reasoningText && !liftedCapForReasoning) {
+                liftedCapForReasoning = true;
+                console.warn(`[ai] ${providerLabel} returned only reasoning; retrying with the token cap lifted`);
                 continue;
             }
             const bufferedMessage = bufferedError
@@ -2505,9 +2520,10 @@ function callAnthropicCompatible(systemPrompt, history, options = {}) {
 
 function dispatchToProvider(provider, systemPrompt, history, providerOpts) {
     switch (provider) {
-    // The player's own Agent, through the local server's Agent queue (ADR 0008).
-    case AGENT_PROVIDER:
-        return agentClient.call(systemPrompt, history, providerOpts);
+    // A coding agent the player is signed in to, run by the local server
+    // (docs/adr/0009-coding-agents-answer-as-providers.md).
+    case HARNESS_PROVIDER:
+        return callHarness(systemPrompt, history, providerOpts);
     case "openai":
         return callOpenAI(systemPrompt, history, providerOpts);
     case "anthropic":
@@ -2765,13 +2781,10 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // it in the background, and `onRequest` lets the caller count along (a time
     // skip reports what it cost): both are for the request budget below.
     // `spender` is the time-skip task the call spends on (requestBudget.js), set
-    // only inside a skip, and `agentKind` what else the player started (an
-    // advisor message, a diplomatic reply, a Game Master command, an
-    // interactive event): together they decide whether an Agent entry answers
-    // the call (providerConfig.js entryServesCall).
+    // only inside a skip.
     const {
         languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, __pinnedModel: pinnedModel = null, lookups = null,
-        requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", agentKind = "",
+        requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "",
         groupDebug = null,
         ...providerOpts
     } = opts;
@@ -2980,12 +2993,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
             store: fallbackStateStore,
             rateLimitPolicy: getRateLimitPolicy(),
             onChunk: providerOpts.onChunk,
-            // An Agent entry answers only a player's time-skip calls of the tasks
-            // it names; every other call goes past it without a word (ADR 0008).
-            // What the player started, of a kind the entry ticks, and not part of
-            // a skip the player sent on to their key (Use API key).
-            serves: (entry) => entryServesCall(entry, { spender, agentKind, requestKind, sharedGame: hostingSharedGame(), skipPassedOn: agentClient.skipPassedOn() }),
-            canAttempt: (entry) => entry.provider === AGENT_PROVIDER ? "" : contextWindows.refusal(contextWindowKey(entry), requestTokens, { reserveTokens: answerReserve, trustLearned: windowIsLearned(entry) }),
+            canAttempt: (entry) => contextWindows.refusal(contextWindowKey(entry), requestTokens, { reserveTokens: answerReserve, trustLearned: windowIsLearned(entry) }),
             tooBigError: (refused) => providerFailureError(
                 nothingFitsMessage(refused.map(({ entry, reason }) => ({ label: entry.label, reason })), requestTokens),
                 { kind: "tooBig", reason: "no entry in the Fallback list can fit this request" },
@@ -3007,10 +3015,12 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         : limit.source === "custom" ? `${limit.tokens} (the entry's custom parameters)`
                         : callShape.maxTokens,
                 }, { verbose: true });
-                // An Agent has no lookup rounds: it calls the task's lookups as
-                // tools while it answers (agentConnection.js), so none is a request.
-                const agentEntry = entry.provider === AGENT_PROVIDER;
-                return runWithLookups(agentEntry ? null : lookups, history, (roundHistory, roundOpts) => {
+                // A coding agent cannot take the game's functions: it answers
+                // from the prompt, as a call with lookups off does (the task
+                // built its prompt without them when it starts on one:
+                // providerConfig.js taskStartsOnHarness), in one request.
+                const harnessEntry = entry.provider === HARNESS_PROVIDER;
+                return runWithLookups(harnessEntry ? null : lookups, history, (roundHistory, roundOpts) => {
                     // Open from here until this round's answer is in or has
                     // failed: one request, or several when the provider path
                     // asks again (it says so with onSend).
@@ -3025,15 +3035,13 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         entrySettings: entry,
                         canFallBack,
                         rateLimitPolicy: getRateLimitPolicy(),
+                        retries: getProviderTries(),
                         koboldCpp,
                         onActivity: timer.note,
                         onTransport: noteTransport,
                         onSend: live?.sent,
                         onReceived: live?.received,
-                        onAgentWait: live?.agentWaiting,
                         spender,
-                        agentKind,
-                        ...(agentEntry && lookups ? { agentLookups: lookups } : {}),
                         onUnmarkedEnd: () => { endedUnmarked = true; },
                         onRequest: noteRequest,
                         onUsage: (data) => {
@@ -3182,17 +3190,17 @@ export async function carryRoundRequest(call, { execute = null, signal = null, o
 
 // What this device states about paying for a shared round, with no key
 // (roundCarrier.js payProfileOf; the host passes over a device that cannot):
-// whether its list can answer a round now (an entry that serves one, set up and
-// not Spent, Unusable or busy: an Agent never answers a shared round), and its
+// whether its list can answer a round now (an entry set up and not Spent,
+// Unusable or busy), and its
 // own settings that decide what a round spends on its key.
 export function roundPayProfile() {
     const list = getResolvedFallbackList();
-    const serving = list.filter((entry) => entryServesCall(entry, { spender: "jump", sharedGame: true }));
-    const ready = Boolean(sharedRoundAnswerer(list)) && fallbackAvailability({ entries: serving, store: fallbackStateStore }).canAnswer;
+    const ready = Boolean(sharedRoundAnswerer(list)) && fallbackAvailability({ entries: list, store: fallbackStateStore }).canAnswer;
     return payProfileOf({
         ready,
         noRequestLimit: noRequestLimit(),
-        lookups: getMapSettingDefaultOn(MAP_SETTING_KEYS.lookupFunctions),
+        // A coding agent at the top takes no lookup functions (taskStartsOnHarness).
+        lookups: getMapSettingDefaultOn(MAP_SETTING_KEYS.lookupFunctions) && !taskStartsOnHarness("jumpForward"),
         segmented: getMapSetting(MAP_SETTING_KEYS.chunkLongJumps),
         declares: geminiDeclaresTaskFunction("jumpForward"),
     });
@@ -3281,8 +3289,14 @@ const chatPromptDemand = (template, { extra = [], exclude = [] } = {}) => prompt
 // of only through the separate "Get AI suggestions" flow. Appended at call
 // time rather than written into defaultPrompts.json's `advisor` text: it is
 // the contract advisor.jsx parses, and it lives beside the code that reads it.
-const buildAdvisorActionsDirective = (plannedActionsWithIds) => `[Action Planning]
-You can propose creating, editing, or removing Actions from this conversation. The player must explicitly click Proceed on each proposal before the existing Actions board accepts it. You CANNOT queue or execute Actions merely by replying. When the player asks for strategy, options, priorities or next steps, actively recommend one or two concrete Actions if there is a justified move; use a fenced actions block for proposals worth reviewing even before the player agrees, because Proceed is the explicit authorization gate. Do not force an Action into a purely factual answer, invent authorization, claim a proposal was queued, or re-propose something already declined. Distinguish proposed, queued and simulated outcomes; native receipts are authoritative.
+// `carryOut`: the reply may also carry out what the player told it to do
+// (advisorCarryOut.js), which this section must not contradict.
+// i18n-ignore: the advisor's briefing, never shown.
+const ACTIONS_BESIDE_CARRY_OUT = "A proposal in this block is never queued by your reply alone; what the player TELLS you to do is carried out instead, as [Carrying Out the Player's Tasks] says, and where this or any other section says to propose something for the player's review, that is for what you recommend unasked.";
+// i18n-ignore: the advisor's briefing, never shown.
+const ACTIONS_ONLY_PROPOSED = "You CANNOT queue or execute Actions merely by replying.";
+const buildAdvisorActionsDirective = (plannedActionsWithIds, { carryOut = false } = {}) => `[Action Planning]
+You can propose creating, editing, or removing Actions from this conversation. The player must explicitly click Proceed on each proposal before the existing Actions board accepts it. ${carryOut ? ACTIONS_BESIDE_CARRY_OUT : ACTIONS_ONLY_PROPOSED} When the player asks for strategy, options, priorities or next steps, actively recommend one or two concrete Actions if there is a justified move; use a fenced actions block for proposals worth reviewing even before the player agrees, because Proceed is the explicit authorization gate. Do not force an Action into a purely factual answer, invent authorization, claim a proposal was queued, or re-propose something already declined. Distinguish proposed, queued and simulated outcomes; native receipts are authoritative.
 
 To propose an Action, end your reply with a fenced \`\`\`actions block containing a JSON array (in ADDITION to your normal prose reply — always also say in plain text what you're proposing or changed; the array itself is stripped from what the player sees). Each entry:
 - Create: {"title":"...","text":"...","kind":"action"} — kind is "action" unless it's specifically a diplomatic outreach, then "chat".
@@ -3734,7 +3748,20 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         describeWeatherForAdvisor({ world: worldData, player: gameData?.country || "", date: gameData?.gameDate || "" }),
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
-        typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds),
+        typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds, { carryOut: !meetingMode }),
+        // What the player tells the advisor to do, done in the same reply
+        // (advisorCarryOut.js). One-to-one only: a meeting's replies are each
+        // a member's view, and each carries proposals for the player to review.
+        typed || discussionOnly || meetingMode ? "" : buildAdvisorCarryOutDirective({
+            player: gameData?.country || "",
+            // Offered only where the public statements feature lets the advisor
+            // draft one (advisorPublicStatement.js); never as Rostra posts.
+            statements: advisorCanMakeStatements()
+                && permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }),
+            // Deals go through the chat's Propose deal, which a shared game has not.
+            deals: !isSharedMultiplayerSession(),
+            termsForm: TERMS_FORM,
+        }),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
         typed || discussionOnly ? "" : ADVISOR_MESSAGE_DRAFT_DIRECTIVE,
@@ -3866,8 +3893,7 @@ export async function sendAdvisorGroupMessage({ threadId, messages, onSpeakerChu
                 const raw = await callAI(systemPrompt + "\n\n" + prompt,
                     [{ role: "user", parts: [{ text: "Return all invited group replies as one exact JSON object, preserving speaker identity and order." }] }],
                     { maxTokens: Math.min(24000, 2400 * batch.length),
-                        languageMode: "chat", logLabel: "advisor group", taskKey: "advisor", agentKind: "advisor",
-                        __debugSink: sink,
+                        languageMode: "chat", logLabel: "advisor group", taskKey: "advisor",                        __debugSink: sink,
                         groupDebug: { turnId: groupTurnId, name: group.name,
                             batchIndex: batchIndex + 1, totalSpeakers: speakers.length, speakerIds: batch } });
                 if (shouldAbort?.()) throw new Error("The group chat was cancelled after a campaign switch.");
@@ -3931,7 +3957,7 @@ Decide independently whether you need to speak as ${name}. Address a substantive
             const raw = await callAI(`${systemPrompt}\n\n${meetingDirective}`,
                 [{ role: "user", parts: [{ text: "Apply the group participation decision above. Speak when you have a substantive answer, necessary clarification or important objection. Otherwise return exactly [[PASS]]. Do not produce a courtesy reply or imply silent execution." }] }],
                 { maxTokens: 2400, languageMode: "chat", logLabel: "advisor group", taskKey: "advisor",
-                    agentKind: "advisor", __debugSink: sink,
+                    __debugSink: sink,
                     groupDebug: { turnId: groupTurnId, name: group.name,
                         batchIndex: batchIndex + 1, totalSpeakers: speakers.length, speakerIds: batch },
                     ...(lookups ? { lookups } : {}),
@@ -3966,7 +3992,7 @@ Decide independently whether you need to speak as ${name}. Address a substantive
                       + "Return precisely [[PASS]] and nothing else. Do not write memory, speech or operations.",
                     [{ role: "user", parts: [{ text: "Return exactly [[PASS]]. No suffix or private memory." }] }],
                     { maxTokens: 64, languageMode: "chat", logLabel: "advisor group pass correction",
-                        taskKey: "advisor", agentKind: "advisor", __debugSink: repairSink,
+                        taskKey: "advisor", __debugSink: repairSink,
                         groupDebug: { turnId: groupTurnId, name: group.name,
                             batchIndex: batchIndex + 1, totalSpeakers: speakers.length, speakerIds: batch } },
                 );
@@ -4236,7 +4262,10 @@ function compactConversationHistory(history) {
 // moved on since the last exchange (conversationCatchUp.js). The model reads it
 // ahead of what the player typed; it goes no further than this history.
 export async function sendMessage(userMessage, options) {
-    const { catchUp = "", threadId = "chief", recipient = null, requestMode: requestedMode = "chat", retryTypedRequest = false, monthlyCeilingMinor, ...opts } = options || {};
+    // `noLookups`: answer from the prompt alone, with no lookup rounds, so the
+    // call is exactly one request (the advisor's turn running the country,
+    // advisorAutopilot.js).
+    const { catchUp = "", threadId = "chief", recipient = null, noLookups = false, requestMode: requestedMode = "chat", retryTypedRequest = false, monthlyCeilingMinor, ...opts } = options || {};
     const requestMode = normalizeAdvisorRequestMode(requestedMode);
     const typed = requestMode !== "chat";
     const campaign = typed ? getLibraryState()?.activeGameId : null;
@@ -4260,7 +4289,7 @@ export async function sendMessage(userMessage, options) {
     // Filter only provider-bound minister/chief history; retain the saved transcript.
     const priorHistory = character ? state.history : sanitizeAdvisorModelHistory(state.history);
     const memoryContext = advisorMemoryContextEntry(state.memory);
-    const { systemPrompt, lookups, typedContext } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage, requestMode });
+    const { systemPrompt, lookups, typedContext } = await buildAdvisorSystemPrompt({ recipient: storedRecipient, currentQuestion: userMessage, requestMode, noLookups: noLookups === true });
     const asked = { role: "user", parts: [{ text: withCatchUp(typedAdvisorQuestion(userMessage, requestMode, monthlyCeilingMinor), catchUp) }] };
     const last = priorHistory.at(-1);
     const retryAlreadyInHistory = typed && retryTypedRequest && last?.role === "user"
@@ -4290,11 +4319,11 @@ export async function sendMessage(userMessage, options) {
                 mode: requestMode, context: { ...typedContext, monthlyCeilingMinor }, assertCurrent,
                 ask: async ({ tool, correction, attempt }) => {
                     const repair = correction ? [{
-                        role: "user", parts: [{ text: "[One native format correction. Preserve the requested scope and established facts; fix only the invalid draft. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
+                        role: "user", parts: [{ text: "[One native format correction. Keep to what the player asked for and to established facts, and change whatever the problem named below requires. Return the complete selected response contract.]\n" + JSON.stringify(correction) }],
                     }] : [];
                     const answer = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history, ...repair],
                         { maxTokens: 8192, ...opts, onChunk: undefined, tool, languageMode: "chat", logLabel: "advisor " + requestMode + (attempt ? " correction" : ""),
-                            taskKey: "advisor", agentKind: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
+                            taskKey: "advisor", ...(typedLookups ? { lookups: typedLookups } : {}) });
                     logDebugEvent("advisor", "Typed Advisor " + requestMode + " response.", answer, { verbose: true });
                     return answer;
                 },
@@ -4314,7 +4343,7 @@ export async function sendMessage(userMessage, options) {
         // the streaming callback is forwarded. Minister/chief options remain
         // unchanged for compatibility.
         const callOptions = character ? { onChunk: opts.onChunk } : opts;
-        const reply = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history], { maxTokens: 8192, ...callOptions, languageMode: "chat", logLabel: "advisor", taskKey: "advisor", agentKind: "advisor", ...(lookups ? { lookups } : {}) });
+        const reply = await callAI(systemPrompt, [...(memoryContext ? [memoryContext] : []), ...history], { maxTokens: 8192, ...callOptions, languageMode: "chat", logLabel: "advisor", taskKey: "advisor", ...(lookups ? { lookups } : {}) });
         // The memory line comes off before the reply joins the history: the
         // model is given it once, ahead of the turns. A reply that dropped it
         // keeps the last one. The raw reply goes back to the panel, which
@@ -4350,8 +4379,7 @@ export async function checkAdvisorActionCompleteness({ playerRequest, advisorRep
         { role: "user", parts: [{ text: buildAdvisorActionCompletionQuestion({ playerRequest, advisorReply, delivered }) }] },
     ], {
         maxTokens: ADVISOR_ACTION_COMPLETION_MAX_TOKENS,
-        taskKey: "advisor", agentKind: "advisor",
-        logLabel: "advisor Action completeness", languageMode: "none",
+        taskKey: "advisor",        logLabel: "advisor Action completeness", languageMode: "none",
     });
     return result;
 }
@@ -4478,7 +4506,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         conversationShape(freshPrompt, historyWithInstruction), { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
+        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, taskKey: "diplomacy" });
         const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty } = parseDiplomaticEnvelope(raw, identity);
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
@@ -4521,9 +4549,12 @@ export async function buildDiplomaticEvaluationRequest({
     playerCountry,
     priorMessages = [],
     chatId = "",
+    // The player's line is a deal put to the leader (chat.jsx's Propose deal, or the advisor's deal:
+    // advisorCarryOut.js): the leader answers it and writes the treaty (AI/treatyTalk.js).
+    proposal = false,
 } = {}) {
     let identity = {};
-    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, onIdentity: value => { identity = value; } });
+    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
 
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     let history = priorMessages
@@ -4559,10 +4590,10 @@ export async function buildDiplomaticEvaluationRequest({
 // chat a ConversationView currently has open in the Diplomacy panel — reusing
 // it here would splice this unrelated exchange into whatever chat the player
 // happens to be mid-reading.
-export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, participantNames, playerCountry, priorMessages = [], chatId = "", opts }) {
+export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, participantNames, playerCountry, priorMessages = [], chatId = "", proposal = false, opts }) {
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     const request = await buildDiplomaticEvaluationRequest({
-        playerMessage, speakingAs, participantNames, playerCountry, priorMessages, chatId,
+        playerMessage, speakingAs, participantNames, playerCountry, priorMessages, chatId, proposal,
     });
     const freshPrompt = request.systemPrompt;
     const historyWithInstruction = request.history;
@@ -4577,7 +4608,7 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
         playerMessage, { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, taskKey: "diplomacy", agentKind: "diplomacy" });
+        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, taskKey: "diplomacy" });
         const parsed = parseDiplomaticEnvelope(raw, request.identity);
         if (!parsed.memorySummary && priorMemory?.summary) parsed.memorySummary = priorMemory.summary;
         logDebugEvent("diplomacy",

@@ -48,9 +48,7 @@
 @container (max-width: 47rem) {
   .oh-diplomacy-active-sidebar {display:none;}
 }
-@media (prefers-reduced-motion:reduce) {
-  .oh-diplomacy-search {transition:none;}
-}
+html[data-oh-still-interface] .oh-diplomacy-search {transition:none;}
 
 /* Diplomatic directory: a compact searchable address book, not a wall of tiles.
    The same selector also serves group membership and single-target HUMINT. */
@@ -196,6 +194,4 @@
   .oh-diplomacy-picker-confirm {min-width:0;flex:1;}
   .oh-diplomacy-picker-cancel {min-width:4.6rem;}
 }
-@media (prefers-reduced-motion:reduce) {
-  .oh-diplomacy-picker-country {transition:none;}
-}
+html[data-oh-still-interface] .oh-diplomacy-picker-country {transition:none;}

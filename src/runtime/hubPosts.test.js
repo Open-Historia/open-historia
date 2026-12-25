@@ -153,3 +153,18 @@ test("the file a copy came from is gone when its link is an old one, or its post
   // The same attachment released again: its present copy is what there is to compare with.
   assert.equal(hubOriginalGone(link(NEW, { release: `${RELEASES}/p12-2-v2-99999999.zip` }), index), false);
 });
+
+test("a post the publisher app made names its player and their account, and its file is found at the account server", () => {
+  const file = `https://api.openhistoria.com/v1/hub/files/${"a".repeat(64)}/the-long-war-scenario.zip`;
+  const body = `### Description\n\n[the-long-war-scenario.zip](${file})\n\nA long war.\n\nOpen-Historia-Account: a${"1".repeat(24)}\nOpen-Historia-Name: Pia Nord`;
+  const index = normalizeHubIndex({ version: 2, files: { [file]: "https://github.com/Open-Historia/Open-historia-scenarios/releases/download/scenarios-1/p40-x.zip" }, posts: [] });
+  const parsed = parsePost({ number: 40, title: "[Scenario] The long war", user: { login: "Pia Nord" }, open_historia: { account: `a${"1".repeat(24)}`, name: "Pia Nord" }, body }, index);
+  assert.equal(parsed.bundleUrl, file);
+  assert.ok(parsed.releaseUrl);
+  assert.equal(parsed.author, "Pia Nord");
+  assert.deepEqual(parsed.publisher, { account: `a${"1".repeat(24)}`, name: "Pia Nord" });
+  assert.ok(!parsed.fullDescription.includes("Open-Historia"), "the lines the App writes are not the description");
+  // Any other post names nobody, whatever its text says.
+  assert.equal(post(body).publisher, null);
+  assert.equal(parsePost({ number: 41, user: { login: "x" }, open_historia: { account: "nope", name: "Pia" }, body }).publisher, null);
+});

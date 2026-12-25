@@ -7,6 +7,8 @@
 
 import { kvGet, kvUpdate } from "./idb.js";
 import { HUB_COUNT_KEY, HUB_IMPORTED_KEY, keepHubCountKey, mergeHubImported } from "../../../server/hubImported.js";
+import { mergeAchievementProfiles, normalizeAchievementProfile } from "../../../server/achievementProfile.js";
+import { normalizeModLibrary } from "../../../server/modLibrary.js";
 import { jsonResponse, errorResponse } from "./util.js";
 
 const isLangCode = (code) => /^[a-z]{2,3}$/.test(code);
@@ -88,6 +90,38 @@ export const handleLang = async (ctx) => {
     return jsonResponse({ saved: added, total: Object.keys(merged).length });
   }
 
+  return null;
+};
+
+// The player's achievements, as the desktop server keeps them in its data
+// folder (server/achievementProfile.js): one IndexedDB row, merged on every
+// write so nothing unlocked is ever taken back.
+export const ACHIEVEMENT_PROFILE_KV_KEY = "achievements-profile";
+
+// GET/PUT /api/achievements
+export const handleAchievements = async (ctx) => {
+  if (ctx.method === "GET") {
+    return jsonResponse(normalizeAchievementProfile(await kvGet(ACHIEVEMENT_PROFILE_KV_KEY, {})));
+  }
+  if (ctx.method === "PUT") {
+    const next = await kvUpdate(ACHIEVEMENT_PROFILE_KV_KEY, (current) => mergeAchievementProfiles(current, ctx.body), {});
+    return jsonResponse(next);
+  }
+  return null;
+};
+
+// The mods installed on this device (server/modLibrary.js): one IndexedDB row,
+// the whole library as the Modding tab has it.
+export const MOD_LIBRARY_KV_KEY = "mods-library";
+
+// GET/PUT /api/mods
+export const handleMods = async (ctx) => {
+  if (ctx.method === "GET") return jsonResponse(normalizeModLibrary(await kvGet(MOD_LIBRARY_KV_KEY, {})));
+  if (ctx.method === "PUT") {
+    const next = normalizeModLibrary(ctx.body);
+    await kvUpdate(MOD_LIBRARY_KV_KEY, () => next, {});
+    return jsonResponse(next);
+  }
   return null;
 };
 

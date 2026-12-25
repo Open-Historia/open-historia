@@ -26,7 +26,7 @@ const selectWorld = world => ({
   activeInteractive: world?.activeInteractive,
 });
 const RateRows = ({ rates, displayCurrency }) => (
-  <dl className="oh-treasury-rows">
+  <dl data-oh-part="treasury.rates" className="oh-treasury-rows">
     <dt>{uiString("Revenue per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(rates.revenueMinor, displayCurrency)}</dd>
     <dt>{uiString("Ordinary expenditure per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(rates.ordinaryExpenditureMinor, displayCurrency)}</dd>
   </dl>
@@ -35,7 +35,7 @@ const RateRows = ({ rates, displayCurrency }) => (
 // Foreign placeholder is deliberately data-free. It accepts authored display
 // metadata only, not a Treasury view, balance, history or review callback.
 export function ClassifiedTreasuryReading({ stat, options = {} }) {
-  return <div className="oh-swg-reading oh-treasury-classified" data-presentation="number" data-text-size={options.textSize ?? "normal"} style={{textAlign:options.align || undefined}}>
+  return <div data-oh-part="treasury.classified" className="oh-swg-reading oh-treasury-classified" data-presentation="number" data-text-size={options.textSize ?? "normal"} style={{textAlign:options.align || undefined}}>
     <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>
     <svg className="oh-treasury-classified-lock" aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>
     <div className="oh-swg-value">{uiString("Classified")}</div>
@@ -85,43 +85,43 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
     return <StatsFinanceSummary displayCurrency={displayCurrency} view={view} fiscal={fiscal} status={status} onReview={onDetails} onFinance={openFinance} detailsOpen={detailsOpen}/>;
   }
   const detailsLabel = view.openingAvailable ? uiString("Assess Treasury opening") : uiString("Treasury details");
-  const launch = onDetails && (view.owner || view.openingAvailable) && <button type="button" className="oh-treasury-stat-trigger" disabled={detailsOpen} aria-expanded={detailsOpen} aria-label={detailsLabel} title={detailsLabel} onClick={onDetails}>
+  const launch = onDetails && (view.owner || view.openingAvailable) && <button data-oh-part="treasury.details" type="button" className="oh-treasury-stat-trigger" disabled={detailsOpen} aria-expanded={detailsOpen} aria-label={detailsLabel} title={detailsLabel} onClick={onDetails}>
     <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m6 3 5 5-5 5"/></svg>
   </button>;
   if (layoutWidget && widget) return <StatsWidgetReading displayCurrency={displayCurrency} stat={widget} treasuryMinor={view.liquidCashMinor} appearance="number" options={widgetOptions}>
     <div className="oh-swg-note">{view.status === "settled" ? uiString("Available cash") : status}</div>
     {launch}
   </StatsWidgetReading>;
-  if(inlineDetails && view.openingAvailable) return <div ref={detailsRef} className="oh-treasury-inline" data-oh-treasury-inline>
+  if(inlineDetails && view.openingAvailable) return <div data-oh-part="treasury.opening" ref={detailsRef} className="oh-treasury-inline" data-oh-treasury-inline>
     <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview}/>
   </div>;
   const cardClass = widget ? ["oh-country-economic-datum", "oh-treasury-widget"].join(" ") : ["oh-treasury-card",inlineDetails?"oh-treasury-inline":""].filter(Boolean).join(" ");
   return (
-    <section ref={detailsRef} className={cardClass} data-oh-treasury-inline={inlineDetails||undefined} aria-label={widget?.label || uiString("National Treasury")}>
-      <header>
-        <strong>{widget ? `${widget.icon || ""} ${widget.label}` : uiString(financeOverview && view.status==="settled" ? "Available government cash" : "National Treasury")}</strong>
+    <section data-oh-part="treasury.card" ref={detailsRef} className={cardClass} data-oh-treasury-inline={inlineDetails||undefined} aria-label={widget?.label || uiString("National Treasury")}>
+      <header data-oh-part="treasury.header">
+        <strong data-oh-part="treasury.title">{widget ? `${widget.icon || ""} ${widget.label}` : uiString(financeOverview && view.status==="settled" ? "Available government cash" : "National Treasury")}</strong>
         {!financeOverview || view.status!=="settled" ? <span className="oh-treasury-muted">{status}</span>:null}
-        {inlineDetails && !reviewing && <button type="button" className="oh-swg-finance-review" onClick={onCloseDetails}>{uiString("Close")}</button>}
+        {inlineDetails && !reviewing && <button data-oh-part="treasury.close" type="button" className="oh-swg-finance-review" onClick={onCloseDetails}>{uiString("Close")}</button>}
       </header>
-      <div className="oh-portfolio-value" data-no-translate style={widget ? { color: widget.color || "inherit", overflowWrap: "anywhere" } : undefined}>{widget ? formatTreasuryWidgetValue(widget, view.liquidCashMinor, displayCurrency) : formatTreasuryMinor(view.liquidCashMinor, displayCurrency)}</div>
+      <div data-oh-part="treasury.cash" className="oh-portfolio-value" data-no-translate style={widget ? { color: widget.color || "inherit", overflowWrap: "anywhere" } : undefined}>{widget ? formatTreasuryWidgetValue(widget, view.liquidCashMinor, displayCurrency) : formatTreasuryMinor(view.liquidCashMinor, displayCurrency)}</div>
       {view.asOfDate && <div className="oh-treasury-muted" data-no-translate>{view.asOfDate} · {economicDisplayUnitLabel(displayCurrency)}</div>}
-      {financeOverview && view.status==="settled" && ordinaryNet!==null && <div className="oh-treasury-source">
+      {financeOverview && view.status==="settled" && ordinaryNet!==null && <div data-oh-part="treasury.balance" className="oh-treasury-source">
         <strong data-no-translate>{formatFiscalMinor(ordinaryNet,displayCurrency)}</strong> <span>{uiString("Ordinary balance per 30 days")}</span>
         <div className="oh-treasury-muted">{BigInt(ordinaryNet)<0n?uiString("Government spending exceeds revenue."):BigInt(ordinaryNet)>0n?uiString("Government revenue exceeds ordinary spending."):uiString("Ordinary revenue and spending are balanced.")}</div>
         <div className="oh-treasury-muted">{uiString("Before project payments and debt service.")}</div>
       </div>}
-      {!widget && view.ordinaryArrearsMinor !== undefined && (!financeOverview||BigInt(view.ordinaryArrearsMinor)>0n) && <div className="oh-treasury-source">
+      {!widget && view.ordinaryArrearsMinor !== undefined && (!financeOverview||BigInt(view.ordinaryArrearsMinor)>0n) && <div data-oh-part="treasury.arrears" className="oh-treasury-source">
         <strong>{uiString("Outstanding ordinary arrears")}: <span data-no-translate>{formatTreasuryMinor(view.ordinaryArrearsMinor, displayCurrency)}</span></strong>
         <div className="oh-treasury-muted">{uiString("Tracked since {{date}}; earlier liabilities are not assessed.", { date: view.ordinaryArrearsSince })}</div>
       </div>}
-      {!widget && view.reparationObligations?.some(row=>BigInt(row.arrearsMinor)>0n) && <div className="oh-treasury-source">
+      {!widget && view.reparationObligations?.some(row=>BigInt(row.arrearsMinor)>0n) && <div data-oh-part="treasury.obligations" className="oh-treasury-source">
         {view.reparationObligations.filter(row=>BigInt(row.arrearsMinor)>0n).map(row=><div key={row.id}>
           <strong>{uiString(row.direction==="payable"?"Reparation arrears payable":"Reparation arrears receivable")}: <span data-no-translate>{formatFiscalMinor(row.arrearsMinor,displayCurrency)}</span></strong>
           <div className="oh-treasury-muted" data-no-translate>{row.counterparty}</div>
           {row.modeledForeignFunding&&<div className="oh-treasury-muted">{uiString("Modeled foreign debt funding")}</div>}
         </div>)}
       </div>}
-      {!widget && view.agreementObligations?.length > 0 && <div className="oh-treasury-source">
+      {!widget && view.agreementObligations?.length > 0 && <div data-oh-part="treasury.obligations" className="oh-treasury-source">
         {view.agreementObligations.map(row=><div key={row.id}>
           <strong>{uiString(row.direction==="payable"?"Agreement arrears payable":"Agreement arrears receivable")}: <span data-no-translate>{formatFiscalMinor(row.arrearsMinor,displayCurrency)}</span></strong>
           <div className="oh-treasury-muted" data-no-translate>{row.counterparty}</div>
@@ -129,14 +129,14 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
         </div>)}
       </div>}
       {widget && launch}
-      {!widget && view.openingAvailable && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
+      {!widget && view.openingAvailable && !reviewing && <button data-oh-part="treasury.assessOpening" type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Assess Treasury opening")}</button>}
       {!widget && view.openingAvailable && reviewing && <TreasuryOpeningReview owner={view.openingOwner} onClose={closeReview} />}
-      {!widget&&!reviewing&&openFinance&&<button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={openFinance}>{uiString("Government Finances")}</button>}
-      {!widget && view.status === "settled" && !reviewing && <button type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
+      {!widget&&!reviewing&&openFinance&&<button data-oh-part="treasury.finances" type="button" className="oh-treasury-review-launch oh-tap-row" onClick={openFinance}>{uiString("Government Finances")}</button>}
+      {!widget && view.status === "settled" && !reviewing && <button data-oh-part="treasury.reviewRates" type="button" className="oh-treasury-review-launch oh-tap-row" onClick={() => setReviewKey(scopeKey)}>{uiString("Review future fiscal rates")}</button>}
       {!widget && view.status === "settled" && reviewing && <TreasuryRateReview target={target} owner={view.owner} onClose={closeReview} />}
       {!widget && view.monthlyCashFlows && !financeOverview && <RateRows rates={view.monthlyCashFlows} displayCurrency={displayCurrency} />}
       {financeOverview && !widget && !reviewing && ["settled","opening"].includes(view.status) && <GovernmentBudgetPanel key={scopeKey} view={view} fiscal={fiscal} displayCurrency={displayCurrency}/>}
-      {!widget && view.owner && <details>
+      {!widget && view.owner && <details data-oh-part="treasury.more">
         <summary>{financeOverview?uiString("Advanced Treasury details"):uiString("Treasury details")}</summary>
         {financeOverview&&view.monthlyCashFlows&&<RateRows rates={view.monthlyCashFlows} displayCurrency={displayCurrency}/>}
         {view.source && <p className="oh-treasury-muted">{uiString("Opening balance source")}: <span data-no-translate>{view.source.kind} · {view.source.id}</span></p>}
@@ -147,13 +147,13 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
         </div>}
         {view.pendingRates?.length > 0 && <div>
           <strong>{uiString("Scheduled fiscal rates")}</strong>
-          {view.pendingRates.map(rate => <section className="oh-treasury-receipt" key={rate.sourceEventId}>
+          {view.pendingRates.map(rate => <section data-oh-part="treasury.receipt" className="oh-treasury-receipt" key={rate.sourceEventId}>
             <strong data-no-translate>{rate.effectiveDate}</strong>
             <RateRows rates={rate.monthlyCashFlows} displayCurrency={displayCurrency} />
             <span className="oh-treasury-muted" data-no-translate>{rate.sourceEventId}</span>
           </section>)}
         </div>}
-        {fiscal && <section className="oh-treasury-receipt">
+        {fiscal && <section data-oh-part="treasury.receipt" className="oh-treasury-receipt">
           <strong>{uiString("Latest modeled fiscal result")}</strong>
           <div className="oh-treasury-muted" data-no-translate>{fiscal.fromDate} - {fiscal.toDate} / {economicDisplayUnitLabel(displayCurrency)}</div>
           <p className="oh-treasury-muted">{uiString("Partial coverage; not the annual national budget balance.")}</p>
@@ -187,7 +187,7 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
         </section>}
         {view.receipts?.length > 0 && <div>
           <strong>{uiString("Recent fiscal settlements")}</strong>
-          {view.receipts.map(receipt => <section className="oh-treasury-receipt" key={receipt.id}>
+          {view.receipts.map(receipt => <section data-oh-part="treasury.receipt" className="oh-treasury-receipt" key={receipt.id}>
             <strong data-no-translate>{receipt.fromDate} → {receipt.toDate}</strong>
             <dl className="oh-treasury-rows">
               <dt>{uiString("Revenue")}</dt><dd data-no-translate>{formatTreasuryMinor(receipt.revenueMinor, displayCurrency)}</dd>

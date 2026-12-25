@@ -15,7 +15,8 @@ import {
   drawCelestialStars,
   releaseCelestialStars,
 } from "./globeCelestialCanvas.js";
-import { MAP_SETTING_KEYS, useMotionSetting } from "../../runtime/mapSettings.js";
+import { MAP_SETTING_KEYS } from "../../runtime/mapSettings.js";
+import { useMotionSetting } from "../../runtime/motion.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { useWarRoom } from "./warRoomStore.js";
 
@@ -71,7 +72,7 @@ let sunWorldPosition = subsolarPoint();
 
 const GlobeEffects = ({ active }) => {
   const { current: map } = useMap();
-  // Off by the player's switch, or by the system's reduced-motion setting. And
+  // Off by the player's switch, or by Reduce motion's Map camera. And
   // while the war room is open: there the map is being read and drawn on, and a
   // planet that turns by itself under a route half drawn is in the way.
   const warRoomOpen = useWarRoom((state) => state.open);
@@ -118,6 +119,9 @@ const GlobeEffects = ({ active }) => {
     // should wait out the grace after it, not set off the moment it ends.
     const interactionEvents = ["dragstart", "zoomstart", "rotatestart", "pitchstart", "rotateend", "pitchend", "wheel"];
     for (const event of interactionEvents) mapInstance.on(event, markInteraction);
+    // A mod's sprites moved the camera (runtime/ui/mapBridge.js): held still after it as after the player's move.
+    const markModCamera = (event) => { if (event?.ohModCamera) markInteraction(); };
+    mapInstance.on("movestart", markModCamera);
     const interruptAutoRotation = () => {
       markInteraction();
       const wasMoving = mapInstance.isMoving();
@@ -320,6 +324,7 @@ const GlobeEffects = ({ active }) => {
       mapInstance.off("render", handleRender);
       mapInstance.off("moveend", handleMovementEnd);
       for (const event of interactionEvents) mapInstance.off(event, markInteraction);
+      mapInstance.off("movestart", markModCamera);
       mapCanvas.removeEventListener("pointerdown", interruptAutoRotation, true);
       mapCanvas.removeEventListener("webglcontextlost", handleContextLost);
       mapCanvas.removeEventListener("webglcontextrestored", handleContextRestored);

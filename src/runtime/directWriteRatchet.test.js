@@ -42,6 +42,8 @@ const ALLOWED = {
     "writeJson(shared)": 1,
     // The flags: setPolityFlag's and the Game Master's go through the seam (RUNTIME_DOCUMENTS.flags).
     "writeJson(flags)": 1,
+    // The game's achievement progress: its one write is the seam's own (RUNTIME_DOCUMENTS.achievements).
+    "writeJson(achievements)": 1,
   },
   // The turn's commit and the rollback's restore replace the canonical state on
   // purpose, under the busy lock (the jump re-reads the chats); the rollback

@@ -147,3 +147,19 @@ test("the pieces are wired: the worker keeps the file, the game looks for it fir
   assert.match(read("../assets.js"), /SAVE_MOVE_CACHE_NAME = "oh-save-move"/);
   assert.match(read("../../../public/save-move/index.html"), /data-save-move="sender"/);
 });
+
+// The player's achievements (server/achievementProfile.js) move with the saves,
+// joined to those earned here: nothing unlocked on either side is lost.
+test("the achievements earned at the old address join those earned here", async () => {
+  const here = fakeDb({ kv: [{ key: "achievements-profile", value: { unlocked: { "global:first-game": { at: "2026-12-01T10:00:00.000Z" } }, progress: { "global:war-wins-5": 1 } } }] });
+  const packed = await openPackedSaves(packSaves([
+    { store: "kv", record: { key: "achievements-profile", value: { unlocked: { "global:war-victory": { at: "2026-11-20T10:00:00.000Z" } }, progress: { "global:war-wins-5": 3 } } } },
+  ]));
+  await mergePackedSaves(packed, here, fakeStorage());
+  const merged = here.stores.kv.get("achievements-profile").value;
+  assert.deepEqual(Object.keys(merged.unlocked).sort(), ["global:first-game", "global:war-victory"]);
+  assert.equal(merged.progress["global:war-wins-5"], 3);
+  // And the page that packs at the old address takes the row.
+  const sender = fs.readFileSync(new URL("../../../public/save-move/sender.js", import.meta.url), "utf8");
+  assert.match(sender, /"achievements-profile"/);
+});

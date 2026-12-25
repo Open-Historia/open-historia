@@ -15,7 +15,7 @@ export default function StatsCompositionReading({stat,value,appearance="donut",o
   const rows=reading?compositionCategories(reading,config).map(category=>({...category,bps:reading.shares[category.key]}))
     .filter(row=>!(row.bps===0&&[row.identity,row.key,row.label].some(name=>typeof name==="string"&&name.trim().toLowerCase()==="other"))):[];
   const starts=rows.map((_,i)=>rows.slice(0,i).reduce((sum,r)=>sum+r.bps,0));
-  return <div className="oh-swg-reading oh-swg-composition" data-presentation={appearance} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
+  return <div data-oh-part="stats.composition" className="oh-swg-reading oh-swg-composition" data-presentation={appearance} data-text-size={options.textSize??"normal"} style={{textAlign:options.align||undefined}}>
     <div className="oh-swg-label" dir="auto">{stat.icon} {stat.label}</div>
     {!reading?<div className="oh-swg-note">{uiString(value!=null?"Composition requires review":"Not assessed")}</div>:<>
       {counts&&options.showValue!==false&&<div className="oh-swg-note" data-no-translate>{format(total)}</div>}
@@ -24,7 +24,7 @@ export default function StatsCompositionReading({stat,value,appearance="donut",o
         appearance!=="table"&&<div className="oh-swg-composition-chart"><svg viewBox="0 0 100 100" role="img" aria-label={stat.label}>
           {rows.map((row,i)=>{const start=starts[i];return row.bps>0?<circle key={row.key} cx="50" cy="50" r={appearance==="pie"?24:35} fill="none" stroke={row.color} strokeWidth={appearance==="pie"?48:24} pathLength="10000" strokeDasharray={row.bps+" "+(10000-row.bps)} strokeDashoffset={-start} transform="rotate(-90 50 50)"><title>{row.label}: {pct(row.bps)}</title></circle>:null;})}
         </svg></div>}
-      <div className="oh-swg-composition-legend" role="list" aria-label={uiString("Composition categories")}>{rows.map(row=><div className="oh-swg-composition-entry" key={row.identity??row.key} role="listitem" title={row.label+": "+pct(row.bps)+(counts?" ("+format(counts[row.key])+")":"")}>
+      <div data-oh-part="stats.compositionLegend" className="oh-swg-composition-legend" role="list" aria-label={uiString("Composition categories")}>{rows.map(row=><div data-oh-part="stats.compositionEntry" className="oh-swg-composition-entry" key={row.identity??row.key} role="listitem" title={row.label+": "+pct(row.bps)+(counts?" ("+format(counts[row.key])+")":"")}>
         <span className="oh-swg-composition-swatch" style={{background:row.color}} aria-hidden="true"/><span dir="auto">{row.label}</span><strong data-no-translate>{pct(row.bps)}</strong>{counts&&<small data-no-translate>{format(counts[row.key])}</small>}
       </div>)}</div>
       </div>

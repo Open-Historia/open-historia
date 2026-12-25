@@ -141,12 +141,12 @@ export const CallToArmsCard = ({ call, viewer }) => {
     if (!answer.ok) setError(refusalText(answer.error));
   };
   return (
-    <div role="group" data-call-to-arms={call?.id} style={{ display: "flex", flexDirection: "column", gap: "0.4rem", margin: "0.35rem 0" }}>
+    <div data-oh-part="diplomacy.allianceCall" role="group" data-call-to-arms={call?.id} style={{ display: "flex", flexDirection: "column", gap: "0.4rem", margin: "0.35rem 0" }}>
       {error ? <div role="alert" style={{ color: "#fca5a5", fontSize: "0.74rem" }}>{error}</div> : null}
       {open ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("honour")} style={buttonStyle(true)}>Honour the alliance</button>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("refuse")} style={buttonStyle(false)}>Break the treaty</button>
+          <button data-oh-part="diplomacy.allianceHonour" type="button" className="oh-tap" disabled={busy} onClick={() => act("honour")} style={buttonStyle(true)}>Honour the alliance</button>
+          <button data-oh-part="diplomacy.allianceRefuse" type="button" className="oh-tap" disabled={busy} onClick={() => act("refuse")} style={buttonStyle(false)}>Break the treaty</button>
         </div>
       ) : (
         <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.68rem", fontWeight: 700 }}>{CALL_STATUS_TEXT[call?.status] ?? ""}</span>
@@ -184,7 +184,7 @@ export const PeaceOfferCard = ({ offer, viewer }) => {
   };
   const state = open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
   return (
-    <div role="group" data-peace-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
+    <div data-oh-part="diplomacy.peaceOffer" role="group" data-peace-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
       <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
         {mine ? <>Your terms of peace · <span data-no-translate>{offer?.to}</span></> : <>Peace offered · <span data-no-translate>{offer?.from}</span></>}
         {state ? <> · {state}</> : null}
@@ -193,8 +193,8 @@ export const PeaceOfferCard = ({ offer, viewer }) => {
       {error ? <div role="alert" style={{ color: "#fca5a5" }}>{error}</div> : null}
       {open && toMe ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("accept")} style={buttonStyle(true)}>Accept</button>
-          <button type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
+          <button data-oh-part="diplomacy.peaceAccept" type="button" className="oh-tap" disabled={busy} onClick={() => act("accept")} style={buttonStyle(true)}>Accept</button>
+          <button data-oh-part="diplomacy.peaceDecline" type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
         </div>
       ) : null}
     </div>
@@ -277,26 +277,26 @@ export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, on
     }
   };
   return (
-    <div data-peace-terms-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
+    <div data-oh-part="diplomacy.peaceForm" data-peace-terms-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
       <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Propose peace</div>
       <div style={{ fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>{person ? "Your terms are sent in this chat, where they accept or decline them." : "Your terms are sent in this chat. Their leader answers them in the reply: accepts, declines or offers other terms."}</div>
-      <select aria-label="The ground" value={territory} onChange={(event) => setTerritory(event.target.value)} style={fieldStyle}>
+      <select data-oh-part="diplomacy.peaceField" aria-label="The ground" value={territory} onChange={(event) => setTerritory(event.target.value)} style={fieldStyle}>
         <option value={TERRITORY_RESTORED}>The old borders: every region goes back</option>
         <option value={TERRITORY_AS_HELD}>Each side keeps the ground it holds</option>
       </select>
-      <select aria-label="Their country" value={country} onChange={(event) => setCountry(event.target.value)} style={fieldStyle}>
+      <select data-oh-part="diplomacy.peaceField" aria-label="Their country" value={country} onChange={(event) => setCountry(event.target.value)} style={fieldStyle}>
         {COUNTRY_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
       </select>
-      {country !== "annex" ? <input aria-label="Regions they cede to us" placeholder="Regions they cede to us, by name, comma between" value={theirs} onChange={(event) => setTheirs(event.target.value)} style={fieldStyle} /> : null}
-      <input aria-label="Regions we cede to them" placeholder="Regions we cede to them, by name, comma between" value={ours} onChange={(event) => setOurs(event.target.value)} style={fieldStyle} />
-      <select aria-label="Reparations" value={money} onChange={(event) => setMoney(event.target.value)} style={fieldStyle}>
+      {country !== "annex" ? <input data-oh-part="diplomacy.peaceField" aria-label="Regions they cede to us" placeholder="Regions they cede to us, by name, comma between" value={theirs} onChange={(event) => setTheirs(event.target.value)} style={fieldStyle} /> : null}
+      <input data-oh-part="diplomacy.peaceField" aria-label="Regions we cede to them" placeholder="Regions we cede to them, by name, comma between" value={ours} onChange={(event) => setOurs(event.target.value)} style={fieldStyle} />
+      <select data-oh-part="diplomacy.peaceField" aria-label="Reparations" value={money} onChange={(event) => setMoney(event.target.value)} style={fieldStyle}>
         {REPARATION_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
       </select>
-      <textarea aria-label="Other conditions" placeholder="Any other conditions, a line each" rows={2} value={more} onChange={(event) => setMore(event.target.value)} style={{ ...fieldStyle, resize: "vertical" }} />
+      <textarea data-oh-part="diplomacy.peaceField" aria-label="Other conditions" placeholder="Any other conditions, a line each" rows={2} value={more} onChange={(event) => setMore(event.target.value)} style={{ ...fieldStyle, resize: "vertical" }} />
       {said ? <div role="status" style={{ color: "#fca5a5", fontSize: ".58rem" }}>{said}</div> : null}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem" }}>
-        <button type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
-        <button type="button" className="oh-tap-row" disabled={sending || busy} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
+        <button data-oh-part="diplomacy.peaceCancel" type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
+        <button data-oh-part="diplomacy.peaceSend" type="button" className="oh-tap-row" disabled={sending || busy} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
       </div>
     </div>
   );
@@ -348,7 +348,7 @@ export const PeaceControls = ({ war, world, viewer }) => {
         </div>
       ) : null}
       {mine >= 0 && fought && theirs ? (
-        <button type="button" className="oh-tap-row" onClick={openChat} style={smallButton}>Propose peace in the chat</button>
+        <button data-oh-part="diplomacy.peaceOpenChat" type="button" className="oh-tap-row" onClick={openChat} style={smallButton}>Propose peace in the chat</button>
       ) : null}
     </div>
   );

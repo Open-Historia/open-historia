@@ -62,10 +62,10 @@ export const BordersFallbackNotice = () => {
 
   if (!failed || dismissed) return null;
   return (
-    <div role="status" aria-live="polite" style={{ ...noticeStyle, ...(isMobile ? phoneNoticeStyle : null) }}>
+    <div data-oh-part="hud.notice" role="status" aria-live="polite" style={{ ...noticeStyle, ...(isMobile ? phoneNoticeStyle : null) }}>
       <span aria-hidden="true" style={{ color: "#2bc1f3", fontWeight: 800 }}>!</span>
       <span style={{ flex: 1 }}>Borders and labels could not be drawn in full on this device, so the map shows a simpler version.</span>
-      <button
+      <button data-oh-part="hud.noticeClose"
         type="button"
         className="oh-tap"
         aria-label="Dismiss"

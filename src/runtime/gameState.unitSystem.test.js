@@ -21,7 +21,7 @@ import {
 const engineUnit = (over = {}) => ({
   id: "unit-1",
   name: "1st Fleet",
-  type: "naval",
+  type: "air",
   ownerCode: "France",
   strength: 100,
   // Not 0,0: normalizeUnitEntry rejects the null island as the output template's
@@ -137,7 +137,7 @@ test("resumeStandingOrders is idempotent", () => {
 test("a save with only classic-era unit fields opens with sane defaults", () => {
   const world = normalizeWorldState({
     units: [{
-      id: "u1", name: "II Corps", type: "infantry", ownerCode: "France",
+      id: "u1", name: "II Corps", type: "air", ownerCode: "France",
       strength: 80, lng: 2, lat: 48, status: "idle",
     }],
   });

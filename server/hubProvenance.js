@@ -408,6 +408,14 @@ export const pickHubProvenance = (body) => {
   return picked;
 };
 
+// What of a scenario write is bookkeeping rather than an edit: the hub links
+// above, and whether the player has put the scenario away (`archived`, theirs
+// alone: it is in no bundle, and a copy of the scenario starts without it).
+export const pickScenarioBookkeeping = (body) => ({
+  ...pickHubProvenance(body),
+  ...(typeof body?.archived === "boolean" ? { archived: body.archived } : {}),
+});
+
 const REVIEW_STATUSES = new Set(["reviewing", "done", "dismissed"]);
 const idList = (value) => [...new Set((Array.isArray(value) ? value : []).map((id) => text(id, 200)).filter(Boolean))].slice(0, MAX_DECISIONS);
 

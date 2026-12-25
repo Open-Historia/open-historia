@@ -24,6 +24,7 @@ import {
   needsMigration as needsOwnerMigration,
 } from "./ownerMigration.js";
 import { commonNameRenames, migrateToCommonNames, needsCommonNames, scenarioPredatesCommonNames } from "./commonNames.js";
+import { needsShippedFigures, shippedFiguresOf, takeShippedFigures } from "./shippedFigures.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.join(__dirname, "..");
@@ -50,7 +51,7 @@ import {
   normalizeHubReviews,
   normalizeHubUnlinked,
   normalizeMissingBasemap,
-  pickHubProvenance,
+  pickScenarioBookkeeping,
 } from "./hubProvenance.js";
 import { planRestorePointSlots, publicRestorePointIndex } from "./restorePoints.js";
 import { scenarioMusicField } from "./scenarioMusic.js";
@@ -469,6 +470,12 @@ const RUNTIME_ONLY_JSON_ASSET_FILES = {
   // again another day. Written by the host's engine window only; never part of
   // an export, and a copy of the game is a new campaign it does not apply to.
   shared: "storage/shared.json",
+  // What the game's achievements have seen and are waiting for (src/runtime/achievements/
+  // runtime.js): each program's variables, progress and waiting scripts, and the mark of a
+  // game whose world was changed by the cheats. Its own file so no turn writer can
+  // overwrite it from an older copy, and kept out of the restore points: undoing a turn
+  // never takes back what the achievements saw, nor the mark.
+  achievements: "storage/achievements.json",
 };
 const RESTORE_POINT_DIR = "storage/snapshots";
 
@@ -546,6 +553,7 @@ const JSON_ASSET_DEFAULTS = {
   snapshotsIndex: { entries: [] },
   intercepts: {},
   shared: {},
+  achievements: {},
 };
 
 // The world keys a fresh game inherits from its scenario. MIRRORED in
@@ -604,10 +612,15 @@ const TEMPLATE_WORLD_OVERRIDE_KEYS = [
   // The fronts the scenario begins with (src/runtime/fronts/scenarioFronts.js):
   // built into battlefields the first time the game is opened, then dropped.
   "scenarioFronts",
+  // The forces its author placed (src/runtime/startingForces.js): made the
+  // forces engine's own the first time the game finds its forces, then dropped.
+  "startingForces",
   // How the scenario's wars are fought (src/runtime/warSettings.js).
   "warSettings",
   // Its own unit types (src/runtime/unitTypes.js).
   "unitTypes",
+  // Its own achievements (src/runtime/achievements/definitions.js).
+  "achievements",
   // What the scenario draws on its map for war (src/runtime/warGeography.js).
   "terrainAreas",
   "fortifications",
@@ -915,6 +928,8 @@ const readScenarioMeta = (scenarioId) => {
     hubOrigin: normalizeHubOrigin(raw?.hubOrigin),
     hubPublished: normalizeHubPublished(raw?.hubPublished),
     hubReviews: normalizeHubReviews(raw?.hubReviews),
+    // Put away by the player (pickScenarioBookkeeping). Only there while it is.
+    ...(raw?.archived === true ? { archived: true } : {}),
     hubUnlinked: normalizeHubUnlinked(raw?.hubUnlinked),
     id: scenarioId,
     ...missingBasemapField(raw?.missingBasemap),
@@ -2637,7 +2652,7 @@ const updateScenario = (scenarioId, body = {}, { bundleReplacement = false } = {
 
   // A write that only records hub bookkeeping is not an edit: it must not stamp
   // updatedAt, and must not mark a downloaded copy as changed.
-  const provenance = pickHubProvenance(body);
+  const provenance = pickScenarioBookkeeping(body);
   const edits = [accentColor, countryNameOverrides, description, eyebrow, features, game, gamePatch, heroSubtitle,
     heroTitle, languages, music, name, prompts, promptsPatch, storage, statsDefinition, subtitle, world, worldPatch].some((value) => value !== undefined);
   if (Object.keys(provenance).length && !edits) {
@@ -3551,6 +3566,27 @@ const migrateCommonNamesAtPaths = (label, paths, { scenarioId = "", parentPredat
   return true;
 };
 
+// ---------------------------------------------------------------------------
+// The built-in's countries' people and military figures (server/shippedFigures.js):
+// a world made from the built-in before it shipped them is given them once, in
+// the same once-per-record pass, after the common names. The table is the
+// packaged seed's, read once.
+// ---------------------------------------------------------------------------
+let shippedFiguresTable = null;
+const readShippedFigures = () => {
+  if (!shippedFiguresTable) shippedFiguresTable = shippedFiguresOf(readJsonFile(path.join(BUILT_IN_SEED_DIR, "world.json"), null));
+  return shippedFiguresTable;
+};
+
+const migrateShippedFiguresAtPaths = (label, worldPath, { scenarioId = "" } = {}) => {
+  const world = readJsonFile(worldPath, null);
+  const table = readShippedFigures();
+  if (!needsShippedFigures(world, { scenarioId, table })) return false;
+  writeJsonFile(worldPath, takeShippedFigures(world, table));
+  console.log(`[shipped-figures] ${label}: the built-in's people and military figures given where it had none`);
+  return true;
+};
+
 const ensureScenarioOwnerSchema = (scenarioId) => {
   const key = `scenario:${scenarioId}`;
   if (ownerSchemaChecked.has(key)) return;
@@ -3597,6 +3633,11 @@ const ensureScenarioOwnerSchema = (scenarioId) => {
   } catch (error) {
     ownerSchemaChecked.delete(key);
     console.warn(`[common-names] ${key} failed: ${error.message}`);
+  }
+  try {
+    migrateShippedFiguresAtPaths(key, getScenarioJsonPath(scenarioId, "world"), { scenarioId });
+  } catch (error) {
+    console.warn(`[shipped-figures] ${key} failed: ${error.message}`);
   }
 };
 
@@ -3674,6 +3715,11 @@ const ensureGameOwnerSchema = (gameId) => {
   } catch (error) {
     ownerSchemaChecked.delete(key);
     console.warn(`[common-names] ${key} failed: ${error.message}`);
+  }
+  try {
+    migrateShippedFiguresAtPaths(key, getGameJsonPath(gameId, "world"), { scenarioId: getGameSummary(gameId)?.scenarioId || DEFAULT_SCENARIO_ID });
+  } catch (error) {
+    console.warn(`[shipped-figures] ${key} failed: ${error.message}`);
   }
 };
 
@@ -4926,12 +4972,14 @@ const GAME_BUNDLE_DATA_KEYS = [
   "stats",
   "institutionLogos",
   "intercepts",
+  // The game's achievement progress (src/runtime/achievements/runtime.js).
+  "achievements",
 ];
 
 // Keys whose file is legitimately absent on a game that never had one. Writing
 // an empty one on import is harmless but noisy, and `flags: {}` is not the same
 // statement as "this game has no flags file".
-const OPTIONAL_GAME_BUNDLE_KEYS = new Set(["colors", "flags", "tags", "stats", "institutionLogos", "intercepts"]);
+const OPTIONAL_GAME_BUNDLE_KEYS = new Set(["colors", "flags", "tags", "stats", "institutionLogos", "intercepts", "achievements"]);
 
 // Scenarios every install already has, so a game played on one never needs to
 // carry a map. CLASSIC_SCENARIO_ID is where campaigns started on the older
@@ -5136,6 +5184,51 @@ const importGameBundle = (bundle) => {
   return getGameDetails(gameId);
 };
 
+// Sync's replace (src/account/sync/sources.js): a game this library already
+// holds takes another device's copy of itself, end to end encrypted on the way.
+// Unlike an import it keeps its id, its place in the order and whether it is
+// the active game; its name is the other copy's as written (no "(Imported)"),
+// and its restore points stay this device's own. The scenario it names is
+// resolved like an import's. The sync never calls this for the game the player
+// has open: that one waits until it is closed.
+const replaceGameFromBundle = (gameId, bundle) => {
+  ensureGameStore();
+  if (!bundle || typeof bundle !== "object" || !ACCEPTED_GAME_BUNDLE_SCHEMAS.has(bundle.schema)) {
+    throw new Error("Unsupported game bundle schema.");
+  }
+  const current = getGameSummary(gameId);
+  const meta = bundle.game && typeof bundle.game === "object" ? bundle.game : {};
+  const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};
+  const ref = bundle.scenarioRef && typeof bundle.scenarioRef === "object" ? bundle.scenarioRef : {};
+  const requestedScenarioId = String(ref.scenarioId ?? "").trim();
+  const scenarioId = requestedScenarioId
+    ? importedGameScenarioId({ ...ref, scenarioId: requestedScenarioId }, getScenarioCatalog().scenarios)
+    : current.scenarioId;
+  const text = (value, fallback) => String(value ?? "").trim() || fallback;
+  writeGameMeta(gameId, {
+    accentColor: text(meta.accentColor, current.accentColor),
+    features: normalizeFeatureOverrides(meta.features),
+    description: text(meta.description, current.description),
+    eyebrow: text(meta.eyebrow, current.eyebrow),
+    heroSubtitle: text(meta.heroSubtitle, current.heroSubtitle),
+    heroTitle: text(meta.heroTitle, current.heroTitle),
+    name: text(meta.name, current.name),
+    scenarioId,
+    subtitle: text(meta.subtitle, current.subtitle),
+  });
+  for (const assetKey of GAME_BUNDLE_DATA_KEYS) {
+    const value = data[assetKey];
+    const filePath = getGameJsonPath(gameId, assetKey);
+    if (value === undefined && OPTIONAL_GAME_BUNDLE_KEYS.has(assetKey)) {
+      removeFileIfPresent(filePath);
+      continue;
+    }
+    writeJsonFile(filePath, cloneJson(value ?? JSON_ASSET_DEFAULTS[assetKey] ?? {}));
+  }
+  invalidateOwnerSchemaCache("game", gameId);
+  return getGameDetails(gameId);
+};
+
 // Restore points move as text on the CLIENT side, so the browser never parses
 // them. The server is not the memory-constrained end, so here they are ordinary
 // JSON: the route parses the body, this writes it (one file each, as a turn
@@ -5223,6 +5316,7 @@ export {
   getScenarioDetails,
   readScenarioLanguagePack,
   importGameBundle,
+  replaceGameFromBundle,
   importScenarioBundle,
   listTrash,
   purgeOldTrash,

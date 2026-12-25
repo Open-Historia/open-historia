@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { STATS_GRID_COLUMNS, MAX_STATS_GRID_ROWS, MAX_STATS_WIDGETS, defaultStatsLayout, validateStatsLayout, updateStatsWidget, addStatsWidget, firstStatsWidgetSlot, swapStatsWidgets, editStatsWidget, setStatsSectionLimit, statsSectionLimit, assertWidgetLocks, statsWidgetAppearances, STATS_HISTORY_APPEARANCES, statsSystemWidgetSpec, compositionHasDenominator } from "../../runtime/statIndexDefinitions.js";
 import { StatsWidgetGrid, StatsWidgetReading, StatsSystemWidgetPreview, statsWidgetAppearanceLabel, statsWidgetGridStyle } from "./StatsWidgetGrid.jsx";
 import { uiString } from "../../runtime/translator.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { moveCanvasSection, moveCanvasLayer } from "./statsCanvasLayers.js";
 import { singleWidgetSelection, selectCanvasWidget, groupWidgetCandidates, moveCanvasWidgets } from "./statsCanvasSelection.js";
 import { fitStatsCanvasScale } from "./statsCanvasViewport.js";
@@ -112,7 +113,7 @@ export default function AdvancedStatsCanvas({sections,layout,onLayoutChange,onSe
       const top=node.getBoundingClientRect().top;
       const previous=previousLayers.current.get(id);
       next.set(id,top);
-      if(previous!==undefined&&Math.abs(previous-top)>1&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+      if(previous!==undefined&&Math.abs(previous-top)>1&&!motionReduced("interface")){
         node.getAnimations().forEach(animation=>animation.cancel());
         node.animate([{transform:"translateY("+(previous-top)+"px)"},{transform:"translateY(0)"}],{duration:150,easing:"ease-out"});
       }

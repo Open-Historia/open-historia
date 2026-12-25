@@ -12,13 +12,11 @@ import { runFronts } from "../fronts/engine.js";
 import { FAIR_EDGE, shortEdge, sideShortage } from "../fronts/handicap.js";
 import { applyFlips, frontInput, syntheticMap } from "../fronts/syntheticMap.js";
 import { readBattlefield } from "../fronts/testKit.js";
-import { buildWorldGrid } from "../fronts/worldGrid.js";
 import {
   BLOCKADE_BITES_DAYS,
   BLOCKADE_CLOSES,
   BLOCKADE_GDP_A_YEAR,
   BLOCKADE_GDP_PERIOD_MOST,
-  BLOCKADE_LEAST,
   BLOCKADE_STATIONS_MOST,
   LAND_TRADE_WEIGHT,
   SEA_TRADE_LEAST,
@@ -30,17 +28,7 @@ import {
   stationsOf,
   withTurnBlockades,
 } from "./blockade.js";
-import { NAVAL_REACH_KM, runNaval } from "./engine.js";
 
-const war = (extra = {}) => ({ id: "war-1", status: "active", sideA: ["Albion"], sideB: ["Teutonia"], ...extra });
-const fleet = (id, name, ownerCode, lng, lat, extra = {}) => ({ id, name, type: "naval", ownerCode, strength: 100, lng, lat, posture: "patrol", ...extra });
-// Albion in the west, Teutonia in the east with Neutralia behind it, and the sea between: some 440 km of coast each.
-const narrowSea = (layout = ["AAA~~~~BBBNN", "AAA~~~~BBBNN", "AAA~~~~BBBNN", "AAA~~~~BBBNN"]) => {
-  const world = syntheticMap({ layout, legend: { A: "Albion", B: "Teutonia", N: "Neutralia", "~": null }, west: 0, north: 54, step: 1, key: "the narrow sea" });
-  return { world, grid: buildWorldGrid(world.regions, { step: 0.5 }) };
-};
-const sea = (units, { world, grid }, extra = {}) => runNaval({ fromDate: "1914-08-01", days: 30, seed: "a seed", wars: [war()], units, strengthOf: () => 13, controllerOf: world.controllerOf, grid, raised: [{ country: "Albion", date: "1914-07-01" }, { country: "Teutonia", date: "1914-07-01" }], ...extra });
-const laid = (result, country = "Teutonia") => result.blockades.find((entry) => entry.country === country) ?? null;
 
 test("how much a country lives by sea: an island by nothing else, and nobody with a coast by less than a floor", () => {
   assert.equal(seaShareOf(40, 0), 1, "an island");
@@ -69,81 +57,6 @@ test("a day's pressure: the share of the coast in reach, how well it is closed, 
   assert.deepEqual(dayPressure({ stations, blockaders: [weak, weak], reach: 400, km, seaShare: 1 }), { pressure: 0.5, covered: 1 });
   assert.deepEqual(dayPressure({ stations, blockaders: [], reach: 400, km }), { pressure: 0, covered: 0 });
   assert.deepEqual(dayPressure({ stations: [], blockaders: [strong], reach: 400, km }), { pressure: 0, covered: 0 });
-});
-
-test("a fleet told to blockade, lying off an enemy's coast, presses on that country; any other fleet there does not", () => {
-  const map = narrowSea();
-  // Teutonia's coast is 440 km and behind it lies a neutral neighbour: some of its trade still comes over land.
-  const off = (posture, extra = {}) => sea([fleet("u1", "Grand Fleet", "Albion", 6.25, 52.25, { posture, ...extra })], map);
-  const blockade = laid(off("blockade"));
-  assert.deepEqual([blockade.by, blockade.days, blockade.covered], [["Albion"], 30, 1]);
-  assert.ok(blockade.pressure > 0.5 && blockade.pressure < 1, String(blockade.pressure));
-  assert.equal(laid(off("blockade"), "Albion"), null, "nobody blockades Albion");
-  // The posture is the order: a fleet patrolling the same water blockades nobody, nor one that is withdrawing.
-  for (const posture of ["patrol", "assaulting", "holding", "withdrawing"]) assert.deepEqual(off(posture).blockades, [], posture);
-  // Out of reach of the coast it presses on nobody; nor does a fleet of a country at peace with it.
-  assert.deepEqual(sea([fleet("u1", "Grand Fleet", "Albion", 0.25, 60, { posture: "blockade" })], map, { fromDate: "1200-05-01" }).blockades, []);
-  assert.deepEqual(sea([fleet("u1", "Neutral Fleet", "Neutralia", 6.25, 52.25, { posture: "blockade" })], map).blockades, []);
-  // A weak squadron closes less of it.
-  const weak = laid(off("blockade", { strength: 20 }));
-  assert.ok(weak.pressure < blockade.pressure * 0.5 && weak.pressure > BLOCKADE_LEAST, `${weak.pressure} / ${blockade.pressure}`);
-  // The same blockade again is the same figure.
-  assert.deepEqual(off("blockade").blockades, off("blockade").blockades);
-});
-
-test("an island lives by the sea alone; a neighbour it is at war with is no way round a blockade", () => {
-  const island = narrowSea(["AAA~~~~BBB~~", "AAA~~~~BBB~~", "AAA~~~~BBB~~", "AAA~~~~BBB~~"]);
-  const mainland = narrowSea();
-  const grand = [fleet("u1", "Grand Fleet", "Albion", 6.25, 52.25, { posture: "blockade" })];
-  const alone = laid(sea(grand, island));
-  const neighboured = laid(sea(grand, mainland));
-  assert.ok(alone.pressure > neighboured.pressure + 0.1, `${alone.pressure} / ${neighboured.pressure}`);
-  // Neutralia comes into the war against Teutonia: nothing crosses that border now.
-  const encircled = laid(sea(grand, mainland, { wars: [war({ sideA: ["Albion", "Neutralia"] })] }));
-  assert.ok(encircled.pressure > neighboured.pressure + 0.1, `${encircled.pressure} / ${neighboured.pressure}`);
-  // And as Teutonia's ally its border is as open as ever. (It is given no fleet here: one of its own would tie the blockader down.)
-  const noNavies = ["Albion", "Teutonia", "Neutralia"].map((country) => ({ country, date: "1914-07-01" }));
-  const allied = laid(sea(grand, mainland, { wars: [war({ sideB: ["Teutonia", "Neutralia"] })], raised: noNavies }));
-  assert.equal(allied.pressure, neighboured.pressure);
-});
-
-test("in an age of short reach one squadron closes a part of a coast, and the country's own fleet ties a blockader down", () => {
-  // A long coast: 1,100 km of it, and galleys that command 150.
-  const long = narrowSea(Array.from({ length: 10 }, () => "AAA~~~~BBB~~"));
-  const galleys = (units) => laid(sea(units, long, { fromDate: "1200-05-01", days: 1 }));
-  const one = galleys([fleet("u1", "Western Fleet", "Albion", 6.25, 53.25, { posture: "blockade" })]);
-  assert.ok(one.covered > 0.1 && one.covered < 0.5, String(one.covered));
-  const two = galleys([fleet("u1", "Western Fleet", "Albion", 6.25, 53.25, { posture: "blockade" }), fleet("u3", "Southern Fleet", "Albion", 6.25, 46.25, { posture: "blockade" })]);
-  assert.ok(two.covered > one.covered * 1.6 && two.pressure > one.pressure * 1.6, `${two.covered} / ${one.covered}`);
-
-  // A weak blockader with the country's fleet lying in reach of it: most of what it has is tied down.
-  const map = narrowSea(["AAA~~~~BBB~~", "AAA~~~~BBB~~", "AAA~~~~BBB~~", "AAA~~~~BBB~~"]);
-  const weak = fleet("u1", "Light Squadron", "Albion", 6.25, 52.25, { posture: "blockade", strength: 40 });
-  const run = (units) => sea(units, map, { days: 1, seed: "quiet" });
-  const free = run([weak]);
-  const contested = run([weak, fleet("u2", "High Seas Fleet", "Teutonia", 6.75, 52.25, { posture: "holding" })]);
-  assert.deepEqual(contested.battles, [], "(nobody fought that day)");
-  assert.ok(laid(contested).pressure < laid(free).pressure * 0.5, `${laid(contested).pressure} / ${laid(free).pressure}`);
-  // A fleet that has withdrawn ties nobody down.
-  const hiding = run([weak, fleet("u2", "High Seas Fleet", "Teutonia", 6.75, 52.25, { posture: "withdrawing" })]);
-  assert.equal(laid(hiding).pressure, laid(free).pressure);
-});
-
-test("a blockader beaten off is a blockade lifted: the period's pressure is the mean of its days", () => {
-  const map = narrowSea(["AAA~~~~BBB~~", "AAA~~~~BBB~~", "AAA~~~~BBB~~", "AAA~~~~BBB~~"]);
-  // A light squadron blockades, and Teutonia's whole fleet comes out to lift it.
-  const units = [fleet("u1", "Light Squadron", "Albion", 6.25, 52.25, { posture: "blockade", strength: 45 }), fleet("u2", "High Seas Fleet", "Teutonia", 6.75, 53.25, { posture: "assaulting" })];
-  const result = sea(units, map, { days: 60 });
-  const [battle] = result.battles;
-  assert.ok(battle && battle.winner === 1, "the blockader was beaten");
-  const blockade = laid(result);
-  assert.ok(blockade === null || blockade.days < 60, "it stood only until then");
-  if (blockade) assert.equal(blockade.days, battle.day - 1 >= 0 ? blockade.days : 0);
-  const unopposed = laid(sea([units[0]], map, { days: 60 }));
-  assert.equal(unopposed.days, 60);
-  assert.ok((blockade?.pressure ?? 0) < unopposed.pressure * 0.6, `${blockade?.pressure} / ${unopposed.pressure}`);
-  // Without the sheet of the map nobody's coast is known: no blockade is worked out.
-  assert.deepEqual(sea([units[0]], { world: map.world, grid: null }).blockades, []);
 });
 
 test("the world keeps a blockade with the days it has stood, and lifts one a period no longer pressed", () => {
@@ -239,7 +152,6 @@ test("on land a country cut off from the sea loses ground it would have held, an
   assert.equal(Object.hasOwn(raised, "edge"), false);
   const next = (short) => fight({ short, battlefields: [usual], fromDate: "2024-03-01", days: 15 });
   assert.ok(strength(next({ Aland: 1 }).record, 0) < strength(next(null).record, 0), "its troops are worn down faster than they are made good");
-  assert.ok(NAVAL_REACH_KM.length === 4);
 });
 
 test("under a blockade, a place on a frozen coast is shut by the ice; ice alone blockades nobody", () => {

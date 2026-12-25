@@ -23,26 +23,26 @@ const worldWith = (polityOverrides) => ({ polityOverrides });
 
 test("a custom flag wins over the record's flag and its map reference", () => {
   const world = worldWith({
-    "French Republic": { name: "French Republic", flag: "data:legacy", mapRefs: { gadm0: ["FRA"] } },
+    "French Republic": { name: "French Republic", flag: "data:image/png;base64,TEVHQUNZ", mapRefs: { gadm0: ["FRA"] } },
   });
-  const flag = resolvePolityFlag({ polity: "French Republic", world, flags: { "French Republic": "data:custom" } });
-  assert.deepEqual(flag, { imageUrl: "data:custom", polityKey: "French Republic", source: "custom" });
+  const flag = resolvePolityFlag({ polity: "French Republic", world, flags: { "French Republic": "data:image/png;base64,Q1VTVE9N" } });
+  assert.deepEqual(flag, { imageUrl: "data:image/png;base64,Q1VTVE9N", polityKey: "French Republic", source: "custom" });
 });
 
 test("a custom flag stored under an alias still finds the polity", () => {
   const world = worldWith({ "French Republic": { name: "French Republic", aliases: ["Marianne"] } });
-  const flag = resolvePolityFlag({ polity: { polityKey: "French Republic" }, world, flags: { Marianne: "data:alias" } });
+  const flag = resolvePolityFlag({ polity: { polityKey: "French Republic" }, world, flags: { Marianne: "data:image/png;base64,QUxJQVM=" } });
   assert.equal(flag.source, "custom");
-  assert.equal(flag.imageUrl, "data:alias");
+  assert.equal(flag.imageUrl, "data:image/png;base64,QUxJQVM=");
   assert.equal(flag.polityKey, "French Republic");
 });
 
 test("with no custom flag, the record's own flag is used", () => {
   const world = worldWith({
-    "French Republic": { name: "French Republic", flag: "data:legacy", mapRefs: { gadm0: ["FRA"] } },
+    "French Republic": { name: "French Republic", flag: "data:image/png;base64,TEVHQUNZ", mapRefs: { gadm0: ["FRA"] } },
   });
   const flag = resolvePolityFlag({ polity: "French Republic", world });
-  assert.deepEqual(flag, { imageUrl: "data:legacy", polityKey: "French Republic", source: "legacy-polity" });
+  assert.deepEqual(flag, { imageUrl: "data:image/png;base64,TEVHQUNZ", polityKey: "French Republic", source: "legacy-polity" });
 });
 
 test("a single map reference gives its stock flag", () => {

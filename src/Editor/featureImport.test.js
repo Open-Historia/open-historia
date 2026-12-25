@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { mergeImportedFeatures, parseFeatureImport } from "./featureImport.js";
-import { MAP_FEATURE_FAMILIES, buildMarkersForGame, isMapFeature, mapFeatureFamily, markerToFeature, newMapFeature } from "./mapFeatures.js";
+import { MAP_FEATURE_FAMILIES, MAP_FEATURE_KINDS, buildMarkersForGame, isMapFeature, mapFeatureFamily, markerToFeature, newMapFeature } from "./mapFeatures.js";
 import { MARKER_FAMILIES } from "../runtime/markerFamily.js";
 
 test("a Workshop document's bases, ports and landmarks stay map features", () => {
@@ -154,4 +154,11 @@ test("merging drops exact duplicates of what is already there", () => {
   assert.equal(merged.duplicates, 1);
   assert.equal(merged.features.length, 2);
   assert.equal(merged.features[1].name, "Lyon");
+});
+
+// No map feature makes anything in the war (its harbours and airfields are towns and the Sea and air marks); the kinds
+// an author could take for war works are marked, and their popup says so.
+test("the map feature kinds that look like war works are marked as such, and only those", () => {
+  assert.deepEqual(MAP_FEATURE_KINDS.filter((kind) => kind.warLike).map((kind) => kind.id), ["military hq", "military base", "fortress", "airfield", "port"]);
+  assert.equal(MAP_FEATURE_KINDS.find((kind) => kind.id === "landmark").warLike, undefined);
 });

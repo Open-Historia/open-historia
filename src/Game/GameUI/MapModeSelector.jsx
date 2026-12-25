@@ -77,7 +77,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
         </div>
       )}
       {isDiplo && <DiplomaticTooltip />}
-      <div
+      <div data-oh-part="hud.mapModes"
         style={{
           ...dockStyle,
           position: "fixed",
@@ -100,7 +100,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
         )}
 
         {/* Mode switcher bar: the theme's glass, as the dock's tray (chat.jsx Toolbar). */}
-        <div
+        <div data-oh-part="hud.mapModesBar"
           style={{
             background: "var(--oh-ui-glass-pill, var(--oh-hud-bg))",
             backdropFilter: "var(--oh-hud-blur)",
@@ -113,7 +113,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
             gap: "0.2rem",
           }}
         >
-          <button
+          <button data-oh-part="hud.mapPolitical"
             type="button"
             onClick={() => setMode("political")}
             title="Political map mode"
@@ -137,7 +137,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
             {!isMobile && <span>Political</span>}
           </button>
 
-          <button
+          <button data-oh-part="hud.mapDiplomatic"
             type="button"
             onClick={() => {
               setMode("diplomatic");
@@ -169,7 +169,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
 
           {/* The legend, hidden, comes back from here without leaving the diplomatic map. */}
           {isDiplo && !legendOpen && (
-            <button
+            <button data-oh-part="hud.mapLegendShow"
               type="button"
               onClick={() => setDiplomaticMapState({ legendOpen: true })}
               title={MAP_MODE_LABELS.showLegend}

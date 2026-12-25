@@ -11,7 +11,9 @@ import {
   EVENT_DIGEST_FALLBACK_CHARS,
   buildAdvisorHistoryText,
   buildDetailedChatHistoryText,
+  buildDividedRegionsText,
   buildEventHistoryText,
+  buildOneLineDetail,
   eventDigestOf,
   buildHistoricalAnchorText,
   buildPlayerPolityRegionsText,
@@ -177,6 +179,45 @@ test("the player's region list says how many regions it left out", async () => {
   const text = await buildPlayerPolityRegionsText({ game, world }, regions);
   assert.equal(text.split(", ").length, 25);
   assert.match(text, /, \(\+6 more\)$/);
+});
+
+// "is it possible for regions with dual ownership to simply be described ... it can also be told whole number
+// percentages like Ohio 64% United states 36% Canada" (the owner, 2026-11-16).
+test("the regions held in parts are told with each holder's whole percentage, and how a part is named", async () => {
+  const regions = [
+    { id: "OH", name: "Ohio", country: "United States" },
+    { id: "MI", name: "Michigan", country: "United States" },
+    { id: "ON", name: "Ontario", country: "Canada" },
+  ];
+  const world = {
+    regionOwnershipOverrides: { OH: "United States", MI: "Canada" },
+    forces: {
+      // (Each region's ground as the engine keeps it, a part each: a region with none is nobody's to share.)
+      claims: Object.fromEntries(["OH", "MI", "ON"].map((id) => [id, [["Canada", "part", 3, [[[[-84, 41], [-83, 41], [-83, 42], [-84, 41]]]]]]])),
+      bases: { OH: "United States", MI: "United States", ON: "Canada" },
+      shares: { OH: { "United States": 0.6433, Canada: 0.3567 }, MI: { "United States": 0.7, Canada: 0.3 }, ON: { Canada: 0.8, Mexico: 0.2 } },
+      spots: { OH: { "United States": [[-82.9, 40.1]], Canada: [[-83.6, 41.5]] } },
+    },
+  };
+  const text = buildDividedRegionsText(world, regions, { first: ["Mexico"] });
+  const lines = text.split("\n");
+  assert.equal(lines[1], "- Ontario: Canada 80%, Mexico 20%", "the powers in view first");
+  assert.equal(lines[2], "- Ohio: United States 64%, Canada 36%");
+  assert.ok(!text.includes("Michigan"), "a region handed over whole since is whole");
+  assert.match(text, /"region: Ontario, country: Mexico" is Mexico's 20% of Ontario/);
+  assert.equal(buildDividedRegionsText({ regionOwnershipOverrides: {} }, regions), "", "nothing to tell, nothing told");
+  // The player's own list says how much of each of its regions it has, and the parts it has of others'.
+  const listed = await buildPlayerPolityRegionsText({ game: { country: "Canada" }, world }, regions);
+  assert.equal(listed, "Michigan; and parts of Ohio (36%)");
+  const theirs = await buildPlayerPolityRegionsText({ game: { country: "United States" }, world }, regions);
+  assert.equal(theirs, "Ohio (64%)");
+  // A country that holds only parts of others' regions holds land: its parts are its list.
+  const mexico = await buildPlayerPolityRegionsText({ game: { country: "Mexico" }, world: { ...world, polityOverrides: { Mexico: { code: "Mexico", name: "Mexico" } } } }, regions);
+  assert.equal(mexico, "Parts of Ontario (20%)");
+  // The one-line entry of a power out of view counts its parts as land, to a tenth: Michigan whole and 36% of Ohio.
+  const detail = buildOneLineDetail(world, regions);
+  assert.equal(detail("Canada"), "0.2 of its regions held by Mexico; holds 1.4 of United States's");
+  assert.equal(detail("Mexico"), "holds 0.2 of Canada's");
 });
 
 const occupationAndGroup = (extra = {}) => ({

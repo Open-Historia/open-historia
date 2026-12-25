@@ -24,13 +24,18 @@ import { nameId } from "../../server/nameId.js";
 // glyph (runtime/markerFamily.js KIND_FAMILIES, Game/Map/vnext/presentationPolicy.js);
 // a kind the author types is drawn as the family the author picks for it, a
 // landmark until they pick one.
+// No feature is read by the war engine: its harbours and airfields are the towns
+// on a country's ground, with the airfields the Workshop's Sea and air marks add
+// (runtime/forces/sealanes.js, airForces.js), and its walls are the fortified
+// lines drawn on the map. `warLike` marks the kinds an author could take for war
+// works, which the feature's popup says so of (MarkerPopup.jsx).
 export const MAP_FEATURE_KINDS = Object.freeze([
   { id: "landmark", label: "Landmark" },
-  { id: "military hq", label: "Military HQ" },
-  { id: "military base", label: "Military base" },
-  { id: "fortress", label: "Fortress" },
-  { id: "airfield", label: "Airfield" },
-  { id: "port", label: "Port" },
+  { id: "military hq", label: "Military HQ", warLike: true },
+  { id: "military base", label: "Military base", warLike: true },
+  { id: "fortress", label: "Fortress", warLike: true },
+  { id: "airfield", label: "Airfield", warLike: true },
+  { id: "port", label: "Port", warLike: true },
   { id: "mine", label: "Mine or quarry" },
   { id: "oil field", label: "Oil field" },
   { id: "industrial plant", label: "Industrial plant" },

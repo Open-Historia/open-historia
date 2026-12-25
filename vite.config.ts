@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+// @ts-expect-error a plain script, with no types of its own
+import { WEB_EMERGENCY_FILE, webEmergencyField } from './scripts/emergency-update.mjs'
 import { reactMapMountGuard, reactMapMountGuardOptimizer } from './scripts/react-map-mount-guard.mjs'
 
 // The big map binaries live in public/ so the dev server and the Express server can
@@ -85,11 +87,21 @@ const emitWebVersion = (isWeb: boolean) => {
     configResolved(config: { build: { outDir: string } }) {
       outDir = config.build.outDir
     },
+    // An emergency update of the website (docs/emergency-updates.md): the mark
+    // committed in scripts/web-emergency.json goes into version.json beside the
+    // build id, and pages on an older build reload onto this one without
+    // asking. Read before anything is built, so a mark that cannot be honoured
+    // (not a time, or a time in the future) fails the build at once instead of
+    // deploying a site whose mark every page ignores.
+    buildStart() {
+      if (!isWeb) return
+      webEmergencyField(fs.readFileSync(WEB_EMERGENCY_FILE, 'utf8'), WEB_BUILD_ID)
+    },
     closeBundle() {
       if (!isWeb) return
       fs.writeFileSync(
         path.resolve(outDir, 'version.json'),
-        JSON.stringify({ build: WEB_BUILD_ID }),
+        JSON.stringify({ build: WEB_BUILD_ID, ...webEmergencyField(fs.readFileSync(WEB_EMERGENCY_FILE, 'utf8'), WEB_BUILD_ID) }),
       )
     },
   }
@@ -218,6 +230,8 @@ export default defineConfig(({ mode }) => ({
           'vendor-maplibre': ['maplibre-gl'],
           'vendor-chartjs': ['chart.js'],
           'vendor-ol': ['ol'],
+          // The program editor's text view (Editor/language/ProgramTextEditor.jsx), loaded with it.
+          'vendor-codemirror': ['@codemirror/state', '@codemirror/view', '@codemirror/language', '@codemirror/autocomplete', '@codemirror/lint', '@codemirror/commands', '@lezer/highlight'],
           'vendor-geo': [
             '@turf/area',
             '@turf/boolean-point-in-polygon',

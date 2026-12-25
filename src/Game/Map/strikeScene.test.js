@@ -495,7 +495,7 @@ test("the strikes are wired to the map and to the Events panel", () => {
   assert.match(layers, /subscribeStrikeRequests\(/);
   // Laid out for the map it is on, and never played for someone who asked for no motion.
   assert.match(layers, /planStrike\(strike, \{ \.\.\.ends, flat, kmPerPixel \}\)/);
-  assert.match(layers, /reduceMotionEnabled\(\)/);
+  assert.match(layers, /motionReduced\("effects"\)/);
   // Its layer is put back after a change of style, in its place in the order.
   assert.match(layers, /map\.on\("styledata", put\)/);
   assert.match(layers, /enforceMapLayerOrder\(map\)/);

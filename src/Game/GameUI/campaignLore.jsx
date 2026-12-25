@@ -232,7 +232,7 @@ export const CampaignLorePanel = ({
   };
 
   return createPortal(
-    <dialog
+    <dialog data-oh-part="lore.window"
       ref={dialogRef}
       aria-label="Campaign Lore"
       onCancel={(event) => {
@@ -257,7 +257,7 @@ export const CampaignLorePanel = ({
       }}
     >
       <style>{'dialog[aria-label="Campaign Lore"]::backdrop { background: rgba(0,0,0,.66); }'}</style>
-      <header
+      <header data-oh-part="lore.header"
         style={{
           display: "flex",
           justifyContent: "space-between",
@@ -268,13 +268,13 @@ export const CampaignLorePanel = ({
         }}
       >
         <div>
-          <div style={{ fontSize: "1.15rem", fontWeight: 850 }}>Campaign Lore</div>
+          <div data-oh-part="lore.title" style={{ fontSize: "1.15rem", fontWeight: 850 }}>Campaign Lore</div>
           <div style={mutedStyle}>Read and export your campaign's recorded history.</div>
         </div>
-        <button type="button" onClick={close} style={buttonStyle}>Close</button>
+        <button data-oh-part="lore.close" type="button" onClick={close} style={buttonStyle}>Close</button>
       </header>
 
-      <div style={{ overflowY: "auto", minHeight: 0, padding: "1rem 1.2rem", display: "grid", gap: "1rem" }}>
+      <div data-oh-part="lore.page" style={{ overflowY: "auto", minHeight: 0, padding: "1rem 1.2rem", display: "grid", gap: "1rem" }}>
         <section style={{ display: "grid", gap: "0.3rem" }}>
           <strong data-no-translate>{gameName}</strong>
           <span style={mutedStyle} data-no-translate>
@@ -283,11 +283,11 @@ export const CampaignLorePanel = ({
           <span style={mutedStyle}>Native record · No AI requests · Not a reloadable save</span>
         </section>
 
-        <section style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 10 }}>
+        <section data-oh-part="lore.choices" style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 10 }}>
           <strong>Export coverage</strong>
           <label style={{ display: "grid", gap: 4 }}>
             History scope
-            <select style={fieldStyle} disabled={busy || chronicleBusy} value={options.scope} onChange={(event) => updateOption("scope", event.target.value)}>
+            <select data-oh-part="lore.which" style={fieldStyle} disabled={busy || chronicleBusy} value={options.scope} onChange={(event) => updateOption("scope", event.target.value)}>
               <option value="global">World history</option>
               <option value="player">Player-focused history</option>
             </select>
@@ -295,11 +295,11 @@ export const CampaignLorePanel = ({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(9rem, 1fr))", gap: "0.65rem" }}>
             <label style={{ display: "grid", gap: 4 }}>
               From game date
-              <input style={fieldStyle} disabled={busy || chronicleBusy} placeholder="All retained dates" value={options.from} onChange={(event) => updateOption("from", event.target.value)} />
+              <input data-oh-part="lore.from" style={fieldStyle} disabled={busy || chronicleBusy} placeholder="All retained dates" value={options.from} onChange={(event) => updateOption("from", event.target.value)} />
             </label>
             <label style={{ display: "grid", gap: 4 }}>
               Through game date
-              <input style={fieldStyle} disabled={busy || chronicleBusy} placeholder="Current game date" value={options.to} onChange={(event) => updateOption("to", event.target.value)} />
+              <input data-oh-part="lore.to" style={fieldStyle} disabled={busy || chronicleBusy} placeholder="Current game date" value={options.to} onChange={(event) => updateOption("to", event.target.value)} />
             </label>
           </div>
           {[
@@ -309,14 +309,14 @@ export const CampaignLorePanel = ({
             ["transcripts", "Completed interactive event transcripts"],
           ].map(([key, label]) => (
             <label key={key} style={{ display: "flex", alignItems: "flex-start", gap: "0.55rem", fontSize: "0.85rem" }}>
-              <input type="checkbox" disabled={busy || chronicleBusy} checked={options[key]} onChange={(event) => updateOption(key, event.target.checked)} />
+              <input data-oh-part="lore.include" type="checkbox" disabled={busy || chronicleBusy} checked={options[key]} onChange={(event) => updateOption(key, event.target.checked)} />
               {label}
             </label>
           ))}
           <div style={mutedStyle}>
             Private sections are optional. Intelligence and hidden seat records are excluded. Review any personal text before sharing.
           </div>
-          <button
+          <button data-oh-part="lore.preview"
             type="button"
             disabled={busy || chronicleBusy}
             onClick={loadPreview}
@@ -326,23 +326,23 @@ export const CampaignLorePanel = ({
           </button>
         </section>
 
-        {stale && snapshot && <div role="status" style={mutedStyle}>The campaign changed. Refresh the preview before exporting.</div>}
+        {stale && snapshot && <div data-oh-part="lore.changed" role="status" style={mutedStyle}>The campaign changed. Refresh the preview before exporting.</div>}
 
         {snapshot && (
-          <section style={{ display: "grid", gap: "0.65rem" }}>
+          <section data-oh-part="lore.previewList" style={{ display: "grid", gap: "0.65rem" }}>
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
               <strong>Recorded chronology</strong>
               <span data-no-translate style={mutedStyle}>{snapshot.coverage.eventCount} events · {Math.round(bytes / 1024)} KiB (Markdown)</span>
             </div>
             <div style={mutedStyle}>The download contains all selected records, not just this preview page.</div>
             <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", justifyContent: "space-between" }}>
-              <button type="button" style={buttonStyle} disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Previous</button>
+              <button data-oh-part="lore.previous" type="button" style={buttonStyle} disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Previous</button>
               <span data-no-translate style={mutedStyle}>{page + 1} / {Math.max(1, Math.ceil(snapshot.events.length / PAGE_SIZE))}</span>
-              <button type="button" style={buttonStyle} disabled={(page + 1) * PAGE_SIZE >= snapshot.events.length} onClick={() => setPage((current) => current + 1)}>Next</button>
+              <button data-oh-part="lore.next" type="button" style={buttonStyle} disabled={(page + 1) * PAGE_SIZE >= snapshot.events.length} onClick={() => setPage((current) => current + 1)}>Next</button>
             </div>
             {!snapshot.events.length && <div style={mutedStyle}>No matching retained events.</div>}
             {snapshot.events.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((event, index) => (
-              <details key={`${event.id}:${index}`} style={{ border: "1px solid var(--oh-ui-line, #394653)", padding: "0.65rem", borderRadius: 8 }}>
+              <details data-oh-part="lore.event" key={`${event.id}:${index}`} style={{ border: "1px solid var(--oh-ui-line, #394653)", padding: "0.65rem", borderRadius: 8 }}>
                 <summary style={{ cursor: "pointer", fontSize: "0.86rem" }}>
                   <span data-no-translate>{event.date || "Undated"} - {event.title || "Untitled event"}</span>
                 </summary>
@@ -358,21 +358,21 @@ export const CampaignLorePanel = ({
                 {snapshot.actions.length} orders · {snapshot.diplomacy.length} diplomatic threads · {snapshot.advisor.length} advisor messages
               </span>
             </div>
-            <details>
+            <details data-oh-part="lore.fullText">
               <summary style={{ cursor: "pointer", fontSize: "0.82rem" }}>Full record text preview</summary>
               <div style={mutedStyle}>
                 Review the exact Markdown export, including selected private material. Pages here are only for reading; downloads contain the entire selected record.
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", margin: "0.5rem 0" }}>
-                <button type="button" style={buttonStyle} disabled={textPage === 0} onClick={() => setTextPage((current) => current - 1)}>Previous</button>
+                <button data-oh-part="lore.textPrevious" type="button" style={buttonStyle} disabled={textPage === 0} onClick={() => setTextPage((current) => current - 1)}>Previous</button>
                 <span data-no-translate style={mutedStyle}>{textPage + 1} / {Math.max(1, Math.ceil(markdown.length / 12000))}</span>
-                <button type="button" style={buttonStyle} disabled={(textPage + 1) * 12000 >= markdown.length} onClick={() => setTextPage((current) => current + 1)}>Next</button>
+                <button data-oh-part="lore.textNext" type="button" style={buttonStyle} disabled={(textPage + 1) * 12000 >= markdown.length} onClick={() => setTextPage((current) => current + 1)}>Next</button>
               </div>
               <pre data-no-translate style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "0.8rem", maxHeight: "20rem", overflowY: "auto", margin: 0, padding: "0.6rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 8 }}>
                 {markdown.slice(textPage * 12000, (textPage + 1) * 12000)}
               </pre>
             </details>
-            <details>
+            <details data-oh-part="lore.coverage">
               <summary style={{ cursor: "pointer", fontSize: "0.82rem" }}>Coverage and limitations</summary>
               <ul style={mutedStyle}>{snapshot.coverage.limitations.map((text) => <li key={text} data-no-translate>{text}</li>)}</ul>
             </details>
@@ -380,7 +380,7 @@ export const CampaignLorePanel = ({
         )}
 
         {snapshot && (
-          <section style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 10 }}>
+          <section data-oh-part="lore.chronicle" style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", border: "1px solid var(--oh-ui-line, #394653)", borderRadius: 10 }}>
             <strong>AI-generated campaign chronicle</strong>
             <div style={mutedStyle}>
               Optional narrative summary of the selected record. Generation sends these selected records to your configured AI provider. One generation request, with normal configured provider fallback and retry behavior; this may consume more than one provider request. Normal AI telemetry settings apply.
@@ -394,25 +394,25 @@ export const CampaignLorePanel = ({
               <span>AI input size:</span> <span data-no-translate>{Math.ceil((plan?.bytes || 0) / 1024)} / {CHRONICLE_MAX_INPUT_BYTES / 1024} KiB</span>
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-              <button type="button" disabled={disabled || chronicleBusy || !plan?.fits} onClick={runChronicle} style={buttonStyle}>
+              <button data-oh-part="lore.chronicleWrite" type="button" disabled={disabled || chronicleBusy || !plan?.fits} onClick={runChronicle} style={buttonStyle}>
                 {chronicleBusy ? "Generating chronicle…" : "Generate AI chronicle"}
               </button>
-              {chronicleBusy && <button type="button" style={buttonStyle} onClick={() => chronicleAbortRef.current?.abort()}>Cancel</button>}
+              {chronicleBusy && <button data-oh-part="lore.chronicleCancel" type="button" style={buttonStyle} onClick={() => chronicleAbortRef.current?.abort()}>Cancel</button>}
               {(chronicleBusy || requests > 0) && <span style={mutedStyle}>Provider requests: <span data-no-translate>{requests}</span></span>}
             </div>
-            {chronicleStatus && <div role="status" style={mutedStyle}>{chronicleStatus}</div>}
+            {chronicleStatus && <div data-oh-part="lore.chronicleStatus" role="status" style={mutedStyle}>{chronicleStatus}</div>}
             {chronicle && !stale && (
               <div style={{ display: "grid", gap: "0.8rem" }}>
                 <div style={mutedStyle}>AI-generated summary. References checked against the source record; narrative claims are not independently fact-checked.</div>
                 <div style={mutedStyle}><span>Referenced source records:</span> <span data-no-translate>{chronicle.referencedCount} / {chronicle.suppliedCount}</span></div>
                 {chronicle.sections.map((section, index) => (
-                  <section key={index} style={{ borderTop: "1px solid var(--oh-ui-line, #394653)", paddingTop: "0.7rem" }}>
+                  <section data-oh-part="lore.chronicleSection" key={index} style={{ borderTop: "1px solid var(--oh-ui-line, #394653)", paddingTop: "0.7rem" }}>
                     <div data-no-translate style={{ fontWeight: 800 }}>{section.title}</div>
                     <p data-no-translate style={{ fontSize: "0.86rem", lineHeight: 1.65, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{section.text}</p>
                     <div style={mutedStyle}>Sources: <span data-no-translate>{section.references.join(", ")}</span></div>
                   </section>
                 ))}
-                <details>
+                <details data-oh-part="lore.chronicleSources">
                   <summary>Source reference index</summary>
                   <ul style={mutedStyle}>
                     {chronicle.sources.map((source) => (
@@ -421,25 +421,25 @@ export const CampaignLorePanel = ({
                   </ul>
                 </details>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                  <button type="button" disabled={disabled || chronicleBusy} style={buttonStyle} onClick={() => saveChronicle(false)}>Download chronicle</button>
-                  <button type="button" disabled={disabled || chronicleBusy} style={buttonStyle} onClick={() => saveChronicle(true)}>Copy chronicle</button>
+                  <button data-oh-part="lore.chronicleDownload" type="button" disabled={disabled || chronicleBusy} style={buttonStyle} onClick={() => saveChronicle(false)}>Download chronicle</button>
+                  <button data-oh-part="lore.chronicleCopy" type="button" disabled={disabled || chronicleBusy} style={buttonStyle} onClick={() => saveChronicle(true)}>Copy chronicle</button>
                 </div>
               </div>
             )}
           </section>
         )}
 
-        {status && <div role="status" style={mutedStyle}>{status}</div>}
+        {status && <div data-oh-part="lore.status" role="status" style={mutedStyle}>{status}</div>}
       </div>
 
-      <footer style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.85rem 1.2rem", borderTop: "1px solid var(--oh-ui-line, #394653)" }}>
-        <button type="button" disabled={disabled} onClick={() => download("md")} style={{ ...buttonStyle, background: "var(--oh-ui-active, #30455c)", opacity: disabled ? 0.5 : 1 }}>
+      <footer data-oh-part="lore.exportBar" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", padding: "0.85rem 1.2rem", borderTop: "1px solid var(--oh-ui-line, #394653)" }}>
+        <button data-oh-part="lore.downloadText" type="button" disabled={disabled} onClick={() => download("md")} style={{ ...buttonStyle, background: "var(--oh-ui-active, #30455c)", opacity: disabled ? 0.5 : 1 }}>
           Download Markdown
         </button>
-        <button type="button" disabled={disabled} onClick={() => download("json")} style={{ ...buttonStyle, opacity: disabled ? 0.5 : 1 }}>
+        <button data-oh-part="lore.downloadData" type="button" disabled={disabled} onClick={() => download("json")} style={{ ...buttonStyle, opacity: disabled ? 0.5 : 1 }}>
           Download JSON
         </button>
-        <button type="button" disabled={disabled} onClick={copy} style={{ ...buttonStyle, opacity: disabled ? 0.5 : 1 }}>
+        <button data-oh-part="lore.copy" type="button" disabled={disabled} onClick={copy} style={{ ...buttonStyle, opacity: disabled ? 0.5 : 1 }}>
           Copy record
         </button>
       </footer>

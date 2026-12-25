@@ -86,5 +86,7 @@ test("N030: native completion uses the full recorded final beat and archives at 
   const commit = source.indexOf("await writeCanonicalTurnState({", publish);
   assert.ok(publish > 0 && commit > publish);
   assert.match(source.slice(publish, commit), /dedupeEventLog\(normalizeEvents\(nextEvents\)\)/);
-  assert.match(source, /const \{ npcReaction, interactiveTranscript: _interactiveTranscript, \.\.\.generated \} = normalized/);
+  // (A scenario's pre-history is written into a new game by the one code the game and the designer's rehearsal share.)
+  const prehistory = readFileSync(new URL("../Game/AI/scenarioPrehistoryApply.js", import.meta.url), "utf8");
+  assert.match(prehistory, /const \{ npcReaction, interactiveTranscript: _interactiveTranscript, \.\.\.generated \} = normalized/);
 });

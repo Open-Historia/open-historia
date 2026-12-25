@@ -146,7 +146,6 @@ test("N049: UI uses a campaign-scoped, cancelable deferred attempt",()=>{
  assert.match(panel,/outcome === "later" && pregameAttemptedRef\.current === controller/);
 });
 test("N049: report-derived 12-party authored agreement compiles without guessing Fuso identity, and survives a genuinely unknown relation",async()=>{
- const {compilePregameBootstrapCandidate,PREGAME_BOOTSTRAP_CONTRACT_VERSION}=await import("./pregameBootstrapCompiler.js");
  const {normalizeWorldState}=await import("../../runtime/gameState.js");
  const parties=["Liberion","Fuso","Karlsland","Britannia","Suomus","Ostmark","Ostman Empire","South Africa","Britannian Raj","Gallia","Orussia","Faraway Land"];
  const names=[...parties,"Neuroi Hive"];
@@ -156,11 +155,8 @@ test("N049: report-derived 12-party authored agreement compiles without guessing
   {ref:"f2",kind:"relation",a:"Japan",b:"Karlsland",score:15,sourceEventRefs:["e1"]},
   {ref:"manual-f1",kind:"agreement",type:"alliance",title:"Allied Powers, Pact of Defence",parties,terms:"if One was attacked, others come to their defense.",startedDate:"1939-09-01"}
  ];
- const a=source.indexOf("const compileScenarioPrehistoryFacts ="),b=source.indexOf("\nconst applyScenarioPrehistory =",a);
- assert.ok(a>=0&&b>a);
- const compile=Function("normalizeArray","normalizeString","compilePregameBootstrapCandidate","buildPregameSemanticCandidate",source.slice(a,b)+"\nreturn compileScenarioPrehistoryFacts;")(
-  v=>Array.isArray(v)?v:[],v=>String(v??"").trim(),compilePregameBootstrapCandidate,payload=>({contractVersion:PREGAME_BOOTSTRAP_CONTRACT_VERSION,facts:payload.canonicalUpdates})
- );
+ // (The one compiler of a scenario's facts, the game's and the designer's rehearsal's: scenarioPrehistoryApply.js.)
+ const {compileScenarioPrehistoryFacts:compile}=await import("./scenarioPrehistoryApply.js");
  const before=JSON.stringify(w),result=compile({facts,world:w,eventIdsByRef:new Map([["e1","pregame-1"],["e2","pregame-2"]]),startDate:"1944-08-13"});
  assert.ok(result.compilation?.ok,JSON.stringify(result));
  assert.equal(result.compilation.projectedWorld.agreements.length,1);

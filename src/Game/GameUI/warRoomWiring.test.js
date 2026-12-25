@@ -49,13 +49,15 @@ test("the war room is the player's when his troops are on a battlefield with a w
   assert.equal(placeName("Kharkiv"), "Kharkiv");
 });
 
-test("the button is there only while there is a war, beside the dock where Search otherwise is", () => {
+test("on battlefields the button is there only while there is a war, beside the dock where Search otherwise is", () => {
   assert.match(main, /const warFronts = useRuntimeState\("world", \(world\) => playerFrontsKey\(world\?\.battlefields, playerCountry, world\?\.wars\), playerCountry\);/);
   assert.match(main, /const hasFronts = Boolean\(warFronts\) && activeWars\(\)\.battlefields;/);
   assert.match(main, /const atWar = hasFronts && fightingIn\(warFronts\);/);
-  assert.match(main, /\{\(hasFronts \|\| isWarRoomOpen\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
+  // (Where the land war is the forces engine's the room is the player's army's, and its button is always there:
+  // forcesRoomWiring.test.js. This is the room of a game still fought on battlefields.)
+  assert.match(main, /\{!forcesRoom && \(hasFronts \|\| isWarRoomOpen\) && \(\s*<WarRoomButton open=\{warRoomShown\} isMobile=\{isMobile\} onToggle=\{toggleWarRoom\} \/>\s*\)\}/);
   // It takes Search's place, and Search begins beyond it.
-  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{hasFronts\} \/>/);
+  assert.match(main, /<Search mapRef=\{mapRef\} besideWarRoom=\{forcesRoom \|\| hasFronts\} \/>/);
   // Both from the dock the game shows (hudDock.js useDockGeometry: Rostra can be switched off).
   assert.match(read("search.jsx"), /besideWarRoom && !isMobile \? dock\.besideWarRoomLeft : dock\.besideDockLeft/);
   assert.match(main, /isMobile \? `\$\{DOCK_LEFT_REM\}rem` : dock\.besideDockLeft\}/);

@@ -145,6 +145,22 @@ test("a battlefield's taken ground lies over the fills and under the borders, it
   assert.equal(new Set(MAP_LAYER_ORDER).size, MAP_LAYER_ORDER.length, "no layer is listed twice");
 });
 
+test("the forces engine's arrows lie where a battlefield's do: over the borders, under every label, in the same order", () => {
+  const arrows = ["forces-arrows-past", "forces-arrows-shadow", "forces-arrows-edge", "forces-arrows"];
+  for (const id of arrows) {
+    assert.ok(index(id) >= 0, `${id} is missing from canonical order`);
+    assert.ok(index(id) > index("polity-boundaries"));
+    assert.ok(index(id) > index("forces-border"));
+    assert.ok(index(id) > index("forces-outline"));
+    assert.ok(index(id) < index("units-heading"));
+    assert.ok(index(id) < index("country-curved-labels"));
+    assert.ok(index(id) < index("polity-text-renderer"));
+    assert.ok(index(id) < index("cities-shapes"));
+    assert.ok(index(id) < index("forces-troops"));
+  }
+  assert.deepEqual([...arrows].sort((a, b) => index(a) - index(b)), arrows);
+});
+
 test("PTR-0 polity text renderer stays above legacy polity labels and below cities", () => {
   assert.ok(index("polity-text-renderer") > index("country-labels"));
   assert.ok(index("polity-text-renderer") < index("cities-shapes"));

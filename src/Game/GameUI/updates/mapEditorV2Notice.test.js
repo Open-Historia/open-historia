@@ -22,7 +22,8 @@ test("Map Editor V2 has exactly one newly dated major Beta notice, with three th
 });
 test("a returning beta player sees Map Editor V2 at login, but a previous dismissal and preview keep the established contracts",()=>{
   // Later updates stand above these: the order asked of here is the one from this update down.
-  const UPTO=NOTICE_UPDATES.slice(NOTICE_UPDATES.findIndex(entry=>entry.id==="2026-11-orbital-beams"));
+  // (An update that came to the alpha first is left out too: the order is the beta updates' own.)
+  const UPTO=NOTICE_UPDATES.slice(NOTICE_UPDATES.findIndex(entry=>entry.id==="2026-11-orbital-beams")).filter(entry=>entry.channel!=="alpha");
   const previous=UPTO.find(entry=>entry.id==="2026-11-shared-game-replies");
   assert.ok(previous,"keep historical notices");
   const due=pendingUpdates({updates:UPTO,seen:previous.id,keeps:true});

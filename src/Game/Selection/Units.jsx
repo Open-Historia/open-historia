@@ -119,7 +119,7 @@ const ActionButton = ({ label, onClick, tone = "neutral", disabled = false }) =>
     primary: "rgba(59,130,246,0.3)",
   };
   return (
-    <button
+    <button data-oh-part="mapCard.unitRow"
       className="oh-tap-row"
       onClick={onClick}
       disabled={disabled}
@@ -355,7 +355,7 @@ const UnitPopup = () => {
         fontFamily: "sans-serif",
       }}
     >
-      <div
+      <div data-oh-part="mapCard.unit"
         style={{
           backgroundColor: "rgba(24, 24, 27, 0.96)",
           backdropFilter: "blur(4px)",
@@ -377,7 +377,7 @@ const UnitPopup = () => {
               {unitKindLabel(unit)} · {ownerName}
             </div>
           </div>
-          <button
+          <button data-oh-part="mapCard.unitClose"
             className="oh-tap"
             aria-label="Close unit card"
             onClick={() => _dismiss?.()}
@@ -466,7 +466,7 @@ const UnitPopup = () => {
             <>
               {/* Intent, not control: this queues an action for the AI to weigh on
                   the next jump. Nothing on the map moves now. */}
-              <textarea
+              <textarea data-oh-part="mapCard.unitOrders"
                 value={request}
                 // A shared game's order is held to what the host's request
                 // takes, here as there (unitsController.js unitOrderRoom).

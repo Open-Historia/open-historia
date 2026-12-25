@@ -109,7 +109,7 @@ test("every segment's lines reach the turn, and the turn keeps them before anyth
   assert.deepEqual(merged.warFigures, ["Aland | people 2000", "Borduria | people 3000", "Carpathia | quality 40"]);
 
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  assert.match(gameplay, /return frontsOn\(\) \? withWarFigures\(withFrontOrders\(shown\)\) : shown;/);
+  assert.match(gameplay, /if \(!frontsOn\(\)\) return directed;\s*return withWarFigures\(engine\?\.battlefields \? withFrontOrders\(directed\) : directed\);/);
   assert.match(gameplay, /const figures = warFiguresBlockOf\(world, game\);\n {2}if \(figures\) blocks\.push\(figures\);/);
   assert.match(gameplay, /warFigures: merged\.warFigures,/);
   const kept = gameplay.indexOf("worldWithImpacts = keepWarFigures(worldWithImpacts, result.warFigures);");

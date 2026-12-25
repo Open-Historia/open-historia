@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { BANNED, CUT_OFF_REFUSAL, HOST_CLOSED, HOST_GONE, REMOVED, cutOffAfter, cutOffRefusal, endedWords, keepEndedNotice, takeEndedNotice } from "./hostGone.js";
+import { BANNED, CUT_OFF_REFUSAL, HOST_CLOSED, HOST_GONE, REMOVED, cutOffAfter, cutOffRefusal, endedWords, keepEndedNotice, keptBan, takeEndedNotice, takeEndedRecord } from "./hostGone.js";
 import { joinFailure } from "./joinProgress.js";
 
 const memoryStorage = () => {
@@ -91,13 +91,31 @@ test("the menu's word on a game the host's going ended is said once, and nothing
   assert.equal(takeEndedNotice(null), "");
 });
 
+// "When a lobby connection ends with a ban" the menu says when the ban ends, why, and who to appeal to
+// (Game/GameUI/account/BanNotice.jsx): the ban is kept with the words, read back once, and held to its own fields.
+test("a ban that ended the game is kept with its words, once, and nothing else of it", () => {
+  const storage = memoryStorage();
+  keepEndedNotice(storage, "You can't play in public lobbies until tomorrow.", { until: 1_900_000_000, reason: "Spam\u0007 in the chat", appeal: "appeals@example.org", code: "banned", extra: { x: 1 } });
+  assert.deepEqual(takeEndedRecord(storage), {
+    text: "You can't play in public lobbies until tomorrow.",
+    ban: { until: 1_900_000_000, reason: "Spam  in the chat", appeal: "appeals@example.org" },
+  });
+  assert.equal(takeEndedRecord(storage), null, "once");
+  // For good: no end.
+  assert.deepEqual(keptBan({ until: null, reason: "Threats" }), { until: null, reason: "Threats", appeal: "" });
+  assert.equal(keptBan("banned"), null);
+  // Any other end keeps no ban.
+  keepEndedNotice(storage, HOST_CLOSED);
+  assert.deepEqual(takeEndedRecord(storage), { text: HOST_CLOSED, ban: null });
+});
+
 // A page reloaded while the host is gone opens the menu: a guest's page keeps no join to take up again (only the host's
 // own tab keeps that it hosts, client/sharedGame.js resumeHosting), and the ended notice is all that is kept.
 test("a guest's page keeps no join to take up again on a reload", () => {
   const source = fs.readFileSync(new URL("./sharedGame.js", import.meta.url), "utf8");
   const stored = [...source.matchAll(/(?:sessionStorage|localStorage)\.setItem\(([^,]+),/g)].map((match) => match[1].trim());
   assert.deepEqual(stored, ["HOSTING_KEY"], "only the host's tab keeps that it hosts");
-  assert.match(source, /takeEndedNotice\(sessionStorage\)/);
+  assert.match(source, /takeEndedRecord\(sessionStorage\)/);
 });
 
 // sharedGame.js and the overlay load the page's runtime: their wiring is read.
@@ -129,7 +147,7 @@ test("the host's screen whose engine window stopped answering is told, and is ne
 test("the way out: the menu's word kept, the game left as Leave leaves it, and the page back at the menu", () => {
   const door = between(page, "const endForThisPage = async", "\n};\n");
   assert.match(door, /if \(wasIn\) keepEndedNotice\(/);
-  assert.match(door, /await leaveSharedGame\(\{ endedWith: words, reloading: wasIn \}\);/);
+  assert.match(door, /await leaveSharedGame\(\{ endedWith: words, reloading: wasIn, ban \}\);/);
   assert.match(door, /finally \{\n\s+if \(wasIn && typeof window !== "undefined"\) window\.location\.reload\(\);/);
   // A game is said ended only on the way out of it (or on the menu, after), never with its screens left open; but for
   // the host's screen whose engine window stopped answering, which keeps its game open for the host to leave.
@@ -144,7 +162,7 @@ test("the way out: the menu's word kept, the game left as Leave leaves it, and t
   const onTheMenu = (at) => at > before && !page.slice(before, at).includes("\n");
   for (const at of ended) assert.ok(within(at, leaveAt, leave) || within(at, goneAt, onGone) || onTheMenu(at), `"ended" set outside the way out, at ${at}`);
   // Taken out at once: no request goes on, and the round bar and screens give way to the box before anything is awaited.
-  assert.ok(leave.indexOf("current = null;") < leave.indexOf("if (endedWith) set({ mode: \"ended\", error: endedWith, leaving: true });"));
+  assert.ok(leave.indexOf("current = null;") < leave.indexOf("if (endedWith) set({ mode: \"ended\", error: endedWith, leaving: true, ban: keptBan(ban) });"));
   assert.ok(leave.indexOf("if (endedWith) set(") < leave.indexOf("await "));
   // Nothing of the game left in the library: a stand-in still being made is waited for before it is closed.
   assert.ok(leave.indexOf("await leaving.preparing;") >= 0 && leave.indexOf("await leaving.preparing;") < leave.indexOf("await closeStandInOf(leaving);"));
@@ -158,6 +176,6 @@ test("the box that says a shared game ended leaves nothing to press to leave it,
   // and every way out set the role back to none); OK, which only puts the word away, for every other.
   assert.match(box, /shared\.leaving \? null : shared\.role \? \(\s*<button type="button" style=\{button\} onClick=\{leave\}>Leave<\/button>\s*\) : \(\s*<button type="button" style=\{button\} onClick=\{dismissEndedNotice\}>OK<\/button>\s*\)/);
   const leave = between(page, "export const leaveSharedGame = async", "\n};\n");
-  assert.match(leave, /set\(endedWith \? \{ \.\.\.IDLE, mode: "ended", error: endedWith, leaving: reloading \} : \{ \.\.\.IDLE \}\);/);
+  assert.match(leave, /set\(endedWith \? \{ \.\.\.IDLE, mode: "ended", error: endedWith, leaving: reloading, ban: keptBan\(ban\) \} : \{ \.\.\.IDLE \}\);/);
   assert.match(page, /role: "", \/\/ host \| guest/);
 });

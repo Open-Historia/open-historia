@@ -201,6 +201,4 @@
   .oh-setup-actions .oh-setup-back, .oh-setup-actions .oh-setup-continue { flex: 1; min-width: 0; }
 }
 .oh-setup[data-still], .oh-setup[data-still] * { animation: none !important; transition: none !important; }
-@media (prefers-reduced-motion: reduce) {
-  .oh-setup, .oh-setup * { animation: none !important; transition: none !important; }
-}
+html[data-oh-still-interface] .oh-setup, html[data-oh-still-interface] .oh-setup * { animation: none !important; transition: none !important; }

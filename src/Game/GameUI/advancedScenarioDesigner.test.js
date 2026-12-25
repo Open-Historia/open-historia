@@ -101,7 +101,7 @@ test("creative workspace separates connections, disables misleading built-in moc
  assert.match(designer,/replayDesignerEdit\(history,undo/);
  assert.match(canvas,/zoom:scale/);
  assert.match(canvas,/r.width\/grid.offsetWidth/);
- assert.match(canvas,/prefers-reduced-motion/);
+ assert.match(canvas,/motionReduced\("interface"\)/);
 });
 
 test("composition mode choices belong to the designer session and survive workspace navigation",()=>{
@@ -202,7 +202,8 @@ test("AI debug console is reachable from menu and designer without creating a se
  assert.equal((main.match(/<LazyDebugConsole /g)||[]).length,1);
  assert.match(main,/onOpenDebugConsole=\{openDebugConsole\}/);
  assert.match(main,/allowWorldExport=\{gameEntered&&!mainMenuOpen&&!hasNoGames\}/);
- assert.match(drawer,/<MenuRail[^\r\n]*onOpenDebugConsole=\{onOpenDebugConsole\}/);
+ // Not on the menu rail since 2026-12-07; a phone's menu actions and the designer still open it.
+ assert.match(drawer,/<button className="oh-tap-row" onClick=\{onOpenDebugConsole\}/);
  assert.match(drawer,/<AdvancedScenarioDesigner[^>]*onOpenDebugConsole=\{onOpenDebugConsole\} debugOpen=\{debugOpen\}/);
  assert.match(designer,/onClick=\{onOpenDebugConsole\}/);
  assert.match(designer,/inert=\{settingsOpen\|\|debugOpen\|\|undefined\}/);

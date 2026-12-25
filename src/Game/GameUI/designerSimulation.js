@@ -4,7 +4,7 @@ import {FEATURE_DEFINITIONS,normalizeFeatureSettings,transportMediaOf} from "../
 const groups=[
  {id:"world",title:"World dynamics",description:"Event pacing, world coverage and territorial change.",keys:["worldDirection"]},
  {id:"politics",title:"Political simulation",description:"Political groups, espionage and autonomous diplomatic contact.",keys:["groups","espionage","idleDiplomacy"]},
- {id:"military",title:"Military systems",description:"Native battles, air units, fleets and transport.",keys:["fronts"]},
+ {id:"military",title:"Military systems",description:"The land war, air units, navies and transport by sea and air.",keys:["fronts"]},
  {id:"economy",title:"Economic simulation",description:"The funding basis for national Projects.",keys:[]},
  {id:"campaign",title:"Campaign behaviour",description:"Opening history and the default player focus.",keys:["pregameHistory","playerFocus"]},
  {id:"public",title:"Public communications",description:"Rostra availability and its era-appropriate appearance.",keys:["socialMedia"]},

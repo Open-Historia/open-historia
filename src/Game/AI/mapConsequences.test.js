@@ -198,9 +198,9 @@ test("the Scene's map check is asked only on the answer's word: the wiring", asy
     // ...and so is the move that ends the Scene.
     assert.match(gameplay, /`With them, set \$\{SCENE_MAP_CHANGED_FIELD\.record\} true if the event \$\{SCENE_MAP_CHANGED_WHEN\}\. `/);
     // The map check passes it on, and asks the map's three checks only with it.
-    assert.match(body("sceneMapConsequences"), /agentKind: "interactive",\n\s+mapChanged,\n/);
+    assert.match(body("sceneMapConsequences"), /\n\s+mapChanged,\n/);
     const review = body("runSceneReview");
-    assert.match(review, /const runSceneReview = async \(\{ context, merged, signal, state, agentKind = "", mapChanged = false \}\) => \{/);
+    assert.match(review, /const runSceneReview = async \(\{ context, merged, signal, state, mapChanged = false \}\) => \{/);
     assert.match(review, /const unitInput = mapChanged \? buildUnitDirectorInput\(/);
     assert.match(review, /const territoryInput = mapChanged \? await buildTerritoryDirectorInput\(/);
     assert.match(review, /const structureInput = mapChanged \? buildStructureDirectorInput\(/);

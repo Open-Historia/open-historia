@@ -3,7 +3,7 @@
 //
 // "so like a dragon troop that is an air troop and super strong and very tough" (the owner, 2026-11-13). A formation
 // of one of the scenario's own unit types (runtime/unitTypes.js) fights by its type's figures: in the sky over a
-// battlefield, on the battlefield, in an air strike and at sea.
+// battlefield, on the battlefield and at sea.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,12 +11,9 @@ import assert from "node:assert/strict";
 import { decodeTroops } from "./codec.js";
 import { runFronts } from "./engine.js";
 import { enlarge, frontInput, syntheticMap } from "./syntheticMap.js";
-import { resolveAirStrikes } from "./airStrike.js";
-import { runNaval } from "../naval/engine.js";
 
 const DRAGON = { id: "dragon", name: "Dragon", base: "air", attack: 5, toughness: 4, speed: 2, icon: "🐉", note: "", owners: [] };
 const ELEPHANTS = { id: "war-elephants", name: "War Elephants", base: "armor", attack: 5, toughness: 3, speed: 2, icon: "🐘", note: "", owners: [] };
-const KRAKEN = { id: "kraken", name: "Kraken", base: "naval", attack: 3, toughness: 3, speed: 1, icon: "🐙", note: "", owners: [] };
 
 // ---- the sky over a battlefield (air.js) ----------------------------------------------------------------
 
@@ -129,46 +126,3 @@ test("a battlefield read back from its record fights its typed troop by its type
   for (const day of next.days) assert.deepEqual([day.punch, day.guard, day.legs], [5, 3, 2], `day ${day.day}`);
 });
 
-// ---- the war room's air strikes (airStrike.js) -------------------------------------------------------------
-
-test("a dragon's raid bombs harder and loses less to the fighters that rise against it", () => {
-  const strike = (unitTypes) => resolveAirStrikes({
-    orders: [{ id: "s1", unit: "raider", owner: "Aland", kind: "city", lng: 22, lat: 51, target: "Brod", country: "Borduria", people: 100000, date: "1940-05-01", round: 1 }],
-    units: [
-      { id: "raider", name: "Raiders", type: "air", ownerCode: "Aland", strength: 80, lng: 21, lat: 51, ...(unitTypes ? { unitType: "dragon" } : {}) },
-      { id: "guard", name: "Guards", type: "air", ownerCode: "Borduria", strength: 80, lng: 22.5, lat: 51, composition: "fighters" },
-    ],
-    wars: [{ id: "war-1", status: "active", sideA: ["Aland"], sideB: ["Borduria"] }],
-    // (A seed whose dice have the fighters find the raid.)
-    seed: "b",
-    era: 3,
-    date: "1940-05-01",
-    ...(unitTypes ? { unitTypes } : {}),
-  });
-  const plain = strike(null);
-  const dragon = strike([DRAGON]);
-  const [ordinary] = plain.strikes;
-  const [typed] = dragon.strikes;
-  assert.ok(ordinary.intercepted.length > 0 && typed.intercepted.length > 0, "the fighters rose both times");
-  assert.ok(typed.lost < ordinary.lost, `the dragon lost less: ${typed.lost} against ${ordinary.lost}`);
-  assert.ok(typed.power > ordinary.power * 4, `and its bombs weigh its attack: ${typed.power} against ${ordinary.power}`);
-  assert.ok(typed.intercepted[0].lost > ordinary.intercepted[0].lost, "the fighters that rose against it lost more");
-});
-
-// ---- at sea (naval/engine.js) --------------------------------------------------------------------------------
-
-test("a fleet of the scenario's own naval type fights harder and takes less", () => {
-  const fleet = (id, ownerCode, lng, lat, extra = {}) => ({ id, name: id, type: "naval", ownerCode, strength: 80, lng, lat, posture: "assaulting", ...extra });
-  const sea = (units, extra = {}) => runNaval({ fromDate: "1914-08-01", days: 30, seed: "a seed", wars: [{ id: "war-1", status: "active", sideA: ["Albion"], sideB: ["Teutonia"] }], units, strengthOf: () => 13, ...extra });
-  const plain = sea([fleet("albion", "Albion", 2, 56), fleet("teutonia", "Teutonia", 6, 55)]);
-  const kraken = sea([fleet("albion", "Albion", 2, 56, { unitType: "kraken" }), fleet("teutonia", "Teutonia", 6, 55)], { unitTypes: [KRAKEN] });
-  const [ordinary] = plain.battles;
-  const [typed] = kraken.battles;
-  assert.ok(ordinary && typed, "they met both times");
-  const loss = (battle, side) => battle.fleets[side][0].before - battle.fleets[side][0].after;
-  assert.equal(typed.winner, 0, "the kraken's side won");
-  assert.ok(loss(typed, 0) < loss(ordinary, 0) / 2, `it lost less: ${loss(typed, 0)} against ${loss(ordinary, 0)}`);
-  assert.ok(loss(typed, 1) > loss(ordinary, 1), `and the other fleet more: ${loss(typed, 1)} against ${loss(ordinary, 1)}`);
-  // Without the scenario's types the same fleets fight as they always did.
-  assert.deepEqual(sea([fleet("albion", "Albion", 2, 56, { unitType: "kraken" }), fleet("teutonia", "Teutonia", 6, 55)]), plain);
-});

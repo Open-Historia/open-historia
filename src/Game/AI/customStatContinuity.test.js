@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizeCountryStatContinuity } from "../../runtime/countryStats.js";
 import {
-  buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence,
+  acceptedCustomStatContinuity, buildCustomStatContinuity, customStatRefreshDecision, describeFreshCustomStatEvidence,
 } from "./customStatContinuity.js";
 import { eventConcernsTarget } from "./statsEventEvidence.js";
 
@@ -98,4 +98,21 @@ test("custom evidence checkpoint survives native continuity normalization", () =
   assert.equal(normalized.customStatFingerprint, next.fingerprint);
   assert.deepEqual(normalized.customStatEvidenceIds, ["r-2026"]);
   assert.equal(normalized.assessedDate, "2029-07-02");
+});
+
+test("a scenario's own starting figures are reassessed once something has happened since (#1077)", () => {
+  const prior = { assessedDate: "1912-01-01", assessedRound: 1, accountedEventIds: ["told"] };
+  const event = (id, date) => ({ id, date, title: id });
+  const events = [event("before", "1911-12-01"), event("told", "1912-04-17"), event("war", "1914-08-01")];
+  const evidence = buildCustomStatContinuity({ events, prior, concernsTarget: () => true });
+  assert.deepEqual(evidence.freshEvents.map((row) => row.id), ["war"], "what the figures rest on already is not new to them");
+  const ask = (current) => customStatRefreshDecision({ previousValues: { gdp: 1 }, requiredKeys: ["gdp"], prior, current });
+  assert.deepEqual(ask(evidence), { regenerate: true, reason: "changed-canonical-evidence" });
+  const quiet = buildCustomStatContinuity({ events: events.slice(0, 2), prior, concernsTarget: () => true });
+  assert.equal(ask(quiet).regenerate, false);
+  // Accepted, it is an ordinary sheet: nothing is asked twice, and the next event is new.
+  const next = { ...prior, ...acceptedCustomStatContinuity(evidence, evidence.freshEvents, { prior, reason: "changed-canonical-evidence" }) };
+  const again = buildCustomStatContinuity({ events, prior: next, concernsTarget: () => true });
+  assert.equal(customStatRefreshDecision({ previousValues: { gdp: 1 }, requiredKeys: ["gdp"], prior: next, current: again }).regenerate, false);
+  assert.equal(buildCustomStatContinuity({ events: [...events, event("peace", "1915-01-01")], prior: next, concernsTarget: () => true }).newEventCount, 1);
 });

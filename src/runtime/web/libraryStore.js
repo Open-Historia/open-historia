@@ -8,6 +8,7 @@
 import { STORES, idbGet, idbGetAll, idbGetAllKeys, idbGetMany, idbTransaction, idbDelete, idbDeletePair, idbMovePair, kvGet, kvPut, reconcileMetaIndex } from "./idb.js";
 import { serializeByKey, serializeWrite } from "./writeQueue.js";
 import { coarsenFeatureCollection } from "../../../server/coarseGeometry.js";
+import { builtInWasEdited } from "../ownScenarios.js";
 import { importedGameScenarioId, missingBasemapOfBundle } from "../../../server/hubProvenance.js";
 import { layOutScenarioBundle } from "../../../server/mapProjection.js";
 import {
@@ -26,7 +27,7 @@ import {
   readScenarioMeta, readGameMeta, readStoredImageContentType, resolveOrderedIds, normalizeId, normalizePlayCount,
   scenarioLooksLikeRuntimeSnapshot, buildFreshGameSeedFromScenario, buildFreshWorldSeedFromScenario,
   normalizeRuntimeWorld, COUNTRY_NAME_REGISTRY, normalizeHubOrigin,
-  fetchableHubOrigin, hubLinksAfterWrite, hubOriginForUpdate, normalizeHubReviews, pickHubProvenance,
+  fetchableHubOrigin, hubLinksAfterWrite, hubOriginForUpdate, normalizeHubReviews, pickScenarioBookkeeping,
   GAME_BUNDLE_SCHEMA, ACCEPTED_GAME_BUNDLE_SCHEMAS, GAME_BUNDLE_DATA_KEYS,
   OPTIONAL_GAME_BUNDLE_KEYS, BUILT_IN_SCENARIO_IDS, missingBasemapField, scenarioMusicField, scenarioLanguagesField,
 } from "./models.js";
@@ -52,6 +53,9 @@ import {
 // as scripts/seed-web-defaults.mjs bundles them.
 import { migrateToCommonNames, needsCommonNames, scenarioPredatesCommonNames } from "../../../server/commonNames.js";
 import COMMON_NAME_RENAMES from "./generated/commonNames.js";
+// The people and military figures the built-in's countries ship with (server/shippedFigures.js).
+import { needsShippedFigures, takeShippedFigures } from "../../../server/shippedFigures.js";
+import SHIPPED_FIGURES from "./generated/shippedFigures.js";
 import { planRestorePointSlots, publicRestorePointIndex } from "../../../server/restorePoints.js";
 import { coverObjectUrl } from "./coverUrls.js";
 import { mapLogicFingerprint } from "../../../server/mapLogicFingerprint.js";
@@ -886,8 +890,28 @@ const migrateOwnerSchema = (record, kind) => {
   return serializeByKey(`owner-migration:${kind}:${record.id}`, async () => {
     const owners = await migrateOwnerSchemaNow(record, kind);
     const names = await migrateCommonNamesNow(record, kind);
-    return owners || names;
+    const figures = await migrateShippedFiguresNow(record, kind);
+    return owners || names || figures;
   });
+};
+
+// A world made from the built-in before it shipped its countries' people and military figures is given them once,
+// in the same pass (server/shippedFigures.js; desktop: migrateShippedFiguresAtPaths). A game is judged by the
+// scenario it was started on.
+const migrateShippedFiguresNow = async (record, kind) => {
+  const world = record.json?.world;
+  if (!world || typeof world !== "object" || Number(world.shippedFigures ?? 0) > 0) return false;
+  const scenarioId = kind === "game" ? readGameMeta(record.id, record.meta ?? {}).scenarioId || DEFAULT_SCENARIO_ID : record.id;
+  if (!needsShippedFigures(world, { scenarioId, table: SHIPPED_FIGURES })) return false;
+  try {
+    record.json.world = takeShippedFigures(world, SHIPPED_FIGURES);
+    await (kind === "game" ? putGame(record) : putScenario(record));
+    console.log(`[shipped-figures] ${kind}:${record.id}: the built-in's people and military figures given where it had none`);
+    return true;
+  } catch (error) {
+    console.warn(`[shipped-figures] ${kind}:${record.id} failed: ${error.message}`);
+    return false;
+  }
 };
 
 // A world that took the built-in's old formal names ("Kingdom of Spain") is
@@ -1476,7 +1500,7 @@ const updateScenarioNow = async (id, body = {}, { bundleReplacement = false } = 
   const musicBefore = musicOfRecord(record);
   // A write that only records hub bookkeeping is not an edit: no updatedAt, and
   // a downloaded copy is not marked as changed.
-  const provenance = pickHubProvenance(body);
+  const provenance = pickScenarioBookkeeping(body);
   const edits = SCENARIO_EDIT_KEYS.some((key) => body[key] !== undefined);
   if (edits || !Object.keys(provenance).length) {
     if (!bundleReplacement) assertScenarioDiplomaticHistoryPatch(jsonAsset(record,"world"),jsonAsset(record,"game"),body);
@@ -2079,7 +2103,7 @@ const applyScenarioBundleAsset = async (scenarioId, key, descriptor) => {
   }
 };
 
-const importScenarioBundle = async (bundle) => {
+const importScenarioBundle = async (bundle, { setSelected = true } = {}) => {
   // Accept every schema we can read, not just the one we write — a v1 bundle
   // imports fine, arriving unmarked and named by the migration on first read.
   if (!bundle || typeof bundle !== "object" || !isScenarioBundleSchema(bundle.schema)) throw new Error("Unsupported scenario bundle.");
@@ -2129,7 +2153,7 @@ const importScenarioBundle = async (bundle) => {
     } catch { /* best-effort rollback */ }
     throw error;
   }
-  await setSelectedScenario(newId);
+  if (setSelected) await setSelectedScenario(newId);
   return getScenarioDetails(newId);
 };
 
@@ -2312,17 +2336,6 @@ const builtInRevisionOf = (world) => {
   return Number.isInteger(value) && value > 0 ? value : 1;
 };
 
-// Whether the player edited the built-in scenario: a meta write of theirs moves
-// updatedAt (writeScenarioMeta). The seed used to take its two stamps from two
-// clock reads, so an untouched built-in can carry stamps a few milliseconds
-// apart, and nobody edits a scenario within a second of the boot that made it.
-const SEED_STAMP_SLACK_MS = 1000;
-const builtInWasEdited = (meta) => {
-  if (meta?.updatedAt === meta?.createdAt) return false;
-  const gap = Date.parse(meta?.updatedAt) - Date.parse(meta?.createdAt);
-  return !(gap >= 0 && gap <= SEED_STAMP_SLACK_MS);
-};
-
 // The seed carries newer content on the same map (its countries renamed, say).
 // Mirrors the server's refreshBuiltInContent: every campaign keeps its own world,
 // colours, flags and tags and reads only the geometry from the built-in, which a
@@ -2501,7 +2514,8 @@ export const handleScenarios = async ({ method, segments, body, rawBody, content
     }
     // /api/scenarios/selected|active
     if ((id === "selected" || id === "active") && method === "PUT") return jsonResponse(await setSelectedScenario(body?.scenarioId));
-    if (id === "import" && method === "POST") return jsonResponse(await importScenarioBundle(body ?? {}), 201);
+    // ?select=0: the sync brings a scenario in without making it the chosen one (server twin).
+    if (id === "import" && method === "POST") return jsonResponse(await importScenarioBundle(body ?? {}, { setSelected: query?.get?.("select") !== "0" }), 201);
 
     const sub = segments[1];
     if (!sub) {
@@ -2659,6 +2673,46 @@ const uniqueGameName = async (requested) => {
     attempt += 1;
   }
   return candidate;
+};
+
+// Server twin: replaceGameFromBundle. Sync's replace keeps the id, the order,
+// whether it is active, and this browser's restore points.
+const replaceGameFromBundle = async (id, bundle) => {
+  if (!bundle || typeof bundle !== "object" || !ACCEPTED_GAME_BUNDLE_SCHEMAS.has(bundle.schema)) throw new Error("Unsupported game bundle schema.");
+  const metaIn = bundle.game && typeof bundle.game === "object" ? bundle.game : {};
+  const data = bundle.data && typeof bundle.data === "object" ? bundle.data : {};
+  const ref = bundle.scenarioRef && typeof bundle.scenarioRef === "object" ? bundle.scenarioRef : {};
+  const requestedScenarioId = trimmed(ref.scenarioId);
+  const scenarios = requestedScenarioId ? (await getScenarioCatalog()).scenarios : [];
+  await mutateGame(id, (record) => {
+    const current = readGameMeta(id, record.meta ?? {});
+    const scenarioId = requestedScenarioId ? importedGameScenarioId({ ...ref, scenarioId: requestedScenarioId }, scenarios) : current.scenarioId;
+    record.json = record.json && typeof record.json === "object" ? record.json : {};
+    for (const key of GAME_BUNDLE_DATA_KEYS) {
+      const value = data[key];
+      const optionalOnRecord = OPTIONAL_JSON_ASSET_KEYS.includes(key);
+      if (value === undefined && OPTIONAL_GAME_BUNDLE_KEYS.has(key)) {
+        if (optionalOnRecord) record[key] = undefined;
+        else delete record.json[key];
+        continue;
+      }
+      const canonical = cloneJson(value ?? JSON_ASSET_DEFAULTS[key] ?? {});
+      if (optionalOnRecord) record[key] = canonical;
+      else record.json[key] = canonical;
+    }
+    writeGameMeta(record, {
+      accentColor: trimmed(metaIn.accentColor) || current.accentColor,
+      features: metaIn.features,
+      description: trimmed(metaIn.description) || current.description,
+      eyebrow: trimmed(metaIn.eyebrow) || current.eyebrow,
+      heroSubtitle: trimmed(metaIn.heroSubtitle) || current.heroSubtitle,
+      heroTitle: trimmed(metaIn.heroTitle) || current.heroTitle,
+      name: trimmed(metaIn.name) || current.name,
+      scenarioId,
+      subtitle: trimmed(metaIn.subtitle) || current.subtitle,
+    });
+  });
+  return getGameDetails(id);
 };
 
 // Not createGame: that seeds from a scenario and throws on an unknown id, and an
@@ -2838,6 +2892,7 @@ export const handleGames = async ({ method, segments, body, rawBody, contentType
       return null;
     }
     if (sub === "export" && method === "GET") return jsonResponse(await exportGameBundle(id));
+    if (sub === "sync" && method === "PUT") return jsonResponse(await replaceGameFromBundle(id, body ?? {}));
     if (sub === "snapshots") {
       if (method === "GET") return jsonResponse(await readGameSnapshots(id));
       if (method === "PUT") return jsonResponse(await writeGameSnapshots(id, body, { controlSession }));

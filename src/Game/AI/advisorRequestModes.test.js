@@ -234,3 +234,16 @@ test("QA18 uncapped native repricing is also clearly distinguished from model es
  assert.match(result.reply,/Native pricing revised the estimate/);
  assert.equal(result.memory,"");
 });
+test("a proposal without its list, and a ceiling under the other name, are read as what they say (#1105)",()=>{
+ const bare={...response(project),proposal:{...project,monthlyCeilingMinor:200_000_000}};
+ const draft=parseTypedAdvisorResponse(JSON.stringify(bare),"project",context).projectDraft;
+ assert.equal(draft.name,project.name);
+ assert.equal(parseTypedAdvisorResponse(JSON.stringify({...response(project),proposal:{...project,monthlyCeilingMinor:null}}),"project",context).status,"draft");
+ assert.match(parseTypedAdvisorResponse(JSON.stringify({...response(statement),proposal:statement}),"statement",context).reply,/publicstatement/);
+ assert.throws(()=>parseTypedAdvisorResponse(JSON.stringify({...response(statement),status:"declined",proposal:statement}),"statement",context),/declined/);
+});
+test("a correction is told the most the player allowed (#1105)",async()=>{
+ const seen=[];
+ await assert.rejects(()=>runTypedAdvisorRequest({mode:"project",context:{...context,monthlyCeilingMinor:100},ask:async({correction})=>{seen.push(correction);return JSON.stringify(response(project));}}));
+ assert.equal(seen[1].playerMaximumMonthlyCents,100);
+});

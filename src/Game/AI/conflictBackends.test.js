@@ -37,8 +37,8 @@ test("the request asks for the four figures of every country at once, in one uni
   assert.ok(userMessage.includes("ESTIMATE THESE:\n- German Empire\n- Austria-Hungary (its scenario gives its people as 51000000)\n- Belgium"));
   assert.ok(userMessage.includes('ALREADY KNOWN (for the unit and the scale; do not return these):\n- France: {"population":39600000,"gdp":138000000000,"budgetBalance":-1,"publicDebt":66}'));
   assert.ok(userMessage.includes("ERA & WORLD RULES:\nThe Great War"));
-  // With nothing known the native unit is still fixed; never more than the most at once.
-  assert.ok(conflictBackendsRequest({ countries: [{ name: "X" }] }).userMessage.includes("No comparable backend is supplied: use the native constant 2026 USD accounting unit for all GDP estimates."));
+  // With nothing known the native unit is still fixed, as a plain count; never more than the most at once.
+  assert.ok(conflictBackendsRequest({ countries: [{ name: "X" }] }).userMessage.includes("No comparable backend is supplied: use the native constant 2026 USD accounting unit for all GDP estimates, as a plain count (not thousands, millions or billions)."));
   assert.equal(conflictBackendsRequest({ countries: Array.from({ length: 20 }, (_, index) => ({ name: `Country ${index}` })) }).asked.length, CONFLICT_BACKENDS_MOST);
   assert.equal(CONFLICT_BACKENDS_MOST, 8);
   // Nothing in it is an id.

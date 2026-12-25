@@ -3,8 +3,11 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { createPortal } from "react-dom";
 import { compileImpactRows } from "../../../server/scriptedImpacts.js";
 import ScriptedImpactsEditor from "./ScriptedImpactsEditor.jsx";
+import { eventToProgram, programTriggerOf, simpleTriggerOf } from "../../runtime/language/eventPrograms.js";
+import { loadScenarioRegionNames } from "./scenarioNames.js";
 import { INSTITUTION_MEMBER_STATUSES } from "../../runtime/institutions.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";
+import { troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import {
   insertAtCursor,
   regionNameList,
@@ -18,6 +21,8 @@ import {groupTimelineRows,sortTimelineRows,timelineDateRange} from "./worldTimel
 
 const EventSection=({inline,title,count,children})=>inline?<details className="oh-world-fold"><summary>{title} <small>{count}</small></summary>{children}</details>:children;
 const ScriptedRegionPicker = lazy(() => import("./ScriptedRegionPicker.jsx"));
+// An event decided by its program: blocks or text, with Describe it (Editor/language/ProgramEditor.jsx).
+const ProgramEditor = lazy(() => import("../../Editor/language/ProgramEditor.jsx"));
 
 const clean = (value) => String(value ?? "").trim();
 const array = (value) => Array.isArray(value) ? value : [];
@@ -91,6 +96,16 @@ const titleCase = (value) => clean(value).replace(/_/g, " ").replace(/\b\w/g, (c
 const rulesFromTrigger = (triggerInput) => {
   const trigger = triggerInput && typeof triggerInput === "object" && !Array.isArray(triggerInput) ? triggerInput : {};
   const mode = clean(trigger.mode).toLowerCase() || "always";
+  // An event decided by its program keeps its conditions for the program to read (rulesHold()).
+  if (mode === "program") {
+    return {
+      mode: "program",
+      operator: ["all", "any", "at_least"].includes(trigger.operator) ? trigger.operator : "all",
+      requiredCount: Number.isFinite(Number(trigger.requiredCount)) ? Math.trunc(Number(trigger.requiredCount)) : 1,
+      conditions: array(trigger.conditions),
+      percent: 100,
+    };
+  }
   if (mode === "rules") {
     return {
       mode: "rules",
@@ -146,6 +161,7 @@ const eventRuleSummary = (event) => {
   const conditions = array(rules.conditions);
   const percent = Math.max(0, Math.min(100, Number(rules.percent) || 0));
   const wording = textModeOf(event) === "exact" ? " · EXACT WORDING" : "";
+  if (rules.mode === "program") return conditions.length ? `PROGRAM · ${conditions.length} CONDITION${conditions.length === 1 ? "" : "S"}${wording}` : `PROGRAM${wording}`;
   if (!conditions.length) return `NO CONDITIONS · ${percent}%${wording}`;
   if (rules.operator === "any") return `ANY · ${conditions.length} CONDITION${conditions.length === 1 ? "" : "S"} · ${percent}%${wording}`;
   if (rules.operator === "at_least") {
@@ -213,6 +229,8 @@ const ScriptedEventsEditor = ({
 }) => {
   const events = array(value);
   const polityOptions = useMemo(() => scriptedEventPolityOptions(world), [world]);
+  // The scenario's own troop types, by name: what a raise may be of (runtime/forces/troopTypes.js).
+  const unitTypeOptions = useMemo(() => troopTypesOf(world?.unitTypes).map((type) => type.name), [world]);
   const institutionOptions = useMemo(() => scriptedEventInstitutionOptions(world), [world]);
   const [managerOpen, setManagerOpen] = useState(false);
   useEffect(()=>()=>onManagerOpenChange?.(false),[onManagerOpenChange]);
@@ -221,6 +239,21 @@ const ScriptedEventsEditor = ({
   const [sortDirection, setSortDirection] = useState("asc");
   const [filterMode, setFilterMode] = useState("all");
   const [regionPicker, setRegionPicker] = useState(null);
+  const [regionNames, setRegionNames] = useState([]);
+  useEffect(() => {
+    let live = true;
+    // Open as a window, or laid into the designer (inline), where it is always shown.
+    if (!managerOpen && !inline) return undefined;
+    loadScenarioRegionNames(scenarioId, world).then((names) => { if (live) setRegionNames(names); }).catch(() => {});
+    return () => { live = false; };
+  }, [managerOpen, inline, scenarioId, world]);
+  // The names a program offers (never ids): the scenario's countries, regions and events.
+  const programNames = useMemo(() => ({
+    countries: polityOptions.map((option) => option.label || option.id).filter(Boolean),
+    regions: regionNames,
+    groups: Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}),
+    scriptedEvents: events.map((event) => clean(event?.title)).filter(Boolean),
+  }), [polityOptions, regionNames, world, events]);
   useEffect(()=>{onManagerOpenChange?.(inline?Boolean(regionPicker):managerOpen);},[inline,regionPicker,managerOpen,onManagerOpenChange]);
   const textAreas = useRef({});
   const authoringPane = useRef(null);
@@ -269,7 +302,26 @@ const ScriptedEventsEditor = ({
   const patchEvent = (index, patch) => replaceAt(index, { ...events[index], ...patch });
   const patchRules = (index, patch) => {
     const rules = rulesFromTrigger(events[index]?.trigger);
+    // An event decided by its program stays one: its conditions are edited here, its chance is its program's.
+    if (rules.mode === "program") {
+      const { percent: _percent, ...kept } = { ...rules, ...patch };
+      patchEvent(index, { trigger: { ...kept, mode: "program" } });
+      return;
+    }
     patchEvent(index, { trigger: { ...rules, ...patch, mode: "rules" } });
+  };
+  // Opened as blocks: the program its simple form is (runtime/language/eventPrograms.js).
+  const openAsProgram = (index) => {
+    const event = events[index];
+    const program = eventToProgram(event);
+    if (!program) return;
+    patchEvent(index, { trigger: programTriggerOf(rulesFromTrigger(event?.trigger)), program });
+  };
+  // Back to the simple form: the program is dropped, the conditions kept.
+  const backToSimple = (index) => {
+    if (!window.confirm("Go back to the simple form? This event's program is removed; its date, conditions, chance and outcomes decide it again.")) return;
+    const { program: _program, ...event } = events[index] ?? {};
+    replaceAt(index, { ...event, trigger: simpleTriggerOf(event.trigger) });
   };
   const patchCondition = (eventIndex, conditionIndex, patch) => {
     const rules = rulesFromTrigger(events[eventIndex]?.trigger);
@@ -443,6 +495,7 @@ const ScriptedEventsEditor = ({
             rows={event?.impactRows}
             polityOptions={polityOptions}
             world={world}
+            unitTypeOptions={unitTypeOptions}
             citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
             styles={styles}
             onChange={(rows) => patchEvent(index, impactPatch(rows))}
@@ -710,6 +763,7 @@ const ScriptedEventsEditor = ({
                       rows={outcome?.impactRows}
                       polityOptions={polityOptions}
                       world={world}
+                      unitTypeOptions={unitTypeOptions}
                       citySource={{scenarioId,customCities:Boolean(world?.customCities),renames:world?.cityRenames}}
                       styles={styles}
                       onChange={(rows) => patchOutcome(index, outcomeIndex, impactPatch(rows))}
@@ -723,7 +777,39 @@ const ScriptedEventsEditor = ({
         </section>
 
         </EventSection>
-        {!inline&&renderChance(event,index)}
+
+        <section data-scripted-event-program="true" style={{ background: "rgba(255,255,255,0.025)", border: `1px solid ${rules.mode === "program" ? "rgba(43,193,243,0.35)" : "rgba(255,255,255,0.07)"}`, borderRadius: "12px", marginTop: "0.65rem", padding: "0.65rem" }}>
+          <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
+            <div>
+              <div style={{ color: "rgba(255,255,255,0.66)", fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>{rules.mode === "program" ? "Its program" : "Blocks and text"}</div>
+              <div style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginTop: "0.16rem", lineHeight: 1.45 }}>
+                {rules.mode === "program"
+                  ? "The program decides when this event happens and what it does. Its conditions above are read by \"this event's conditions hold\". It happens once the time skip has landed, and the next one is told."
+                  : "Decide when it happens and what it does with blocks or text: waits, chance, questions to the player, other events, and changes to the world."}
+              </div>
+            </div>
+            {rules.mode === "program" ? (
+              <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => backToSimple(index)}>Back to the simple form</button>
+            ) : (
+              <button type="button" className="oh-tap-row" style={buttonStyle(styles)} onClick={() => openAsProgram(index)}>Open as blocks</button>
+            )}
+          </div>
+          {rules.mode === "program" && event?.program ? (
+            <div style={{ marginTop: "0.6rem" }}>
+              <Suspense fallback={<div style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.72rem" }}>Opening the editor…</div>}>
+                <ProgramEditor
+                  height="26rem"
+                  key={clean(event?.id) || index}
+                  kind="event"
+                  names={{ ...programNames, outcomes: array(event?.outcomes).map((outcome) => clean(outcome?.title)).filter(Boolean) }}
+                  onChange={(report) => patchEvent(index, { program: report.program })}
+                  program={event.program}
+                />
+              </Suspense>
+            </div>
+          ) : null}
+        </section>
+        {rules.mode !== "program" && !inline && renderChance(event,index)}
       </div>
     );
   };
@@ -762,7 +848,8 @@ const ScriptedEventsEditor = ({
       </section>
       <aside className="oh-world-event-details">
         <header><strong>Event details</strong></header>
-        {selected&&<><div className="oh-world-chance-summary"><small>Chance after conditions pass</small><strong>{rules.percent}%</strong><span className="oh-ad-meter"><i style={{width:rules.percent+"%",background:"var(--oh-ui-accent)"}}/></span></div>{renderChance(selected.event,selected.index)}
+        {selected&&<>{/* An event decided by its program has no chance of its own: the program rolls it. */}
+          {rules.mode!=="program"&&<><div className="oh-world-chance-summary"><small>Chance after conditions pass</small><strong>{rules.percent}%</strong><span className="oh-ad-meter"><i style={{width:rules.percent+"%",background:"var(--oh-ui-accent)"}}/></span></div>{renderChance(selected.event,selected.index)}</>}
           <dl><dt>Conditions</dt><dd>{array(rules.conditions).length?rules.operator==="at_least"?`At least ${Math.max(1,Math.min(array(rules.conditions).length,rules.requiredCount))}/${array(rules.conditions).length}`:`${rules.operator==="any"?"Any":"All"} of ${array(rules.conditions).length}`:"No conditions"}</dd><dt>Possible outcomes</dt><dd>{array(selected.event.outcomes).length}</dd><dt>Impacts</dt><dd>{array(selected.event.impactRows).length}</dd></dl></>}
         <section className="oh-world-tools"><strong>World direction</strong><p>World direction must be enabled for scripted events to run.</p><div className="oh-ad-world-toggle"><button type="button" aria-pressed={worldDirectionEnabled} onClick={()=>onWorldDirectionChange?.(true)}>On</button><button type="button" aria-pressed={!worldDirectionEnabled} onClick={()=>onWorldDirectionChange?.(false)}>Off</button></div></section>
         {selected&&<section className="oh-world-tools"><strong>Event tools</strong>{pickRegionsButton(()=>openTextPicker(selected.index))}<button type="button" className="oh-ad-back" onClick={()=>{duplicateEvent(selected.index);if(authoringPane.current)authoringPane.current.scrollTop=0;}}>Duplicate</button><button type="button" className="oh-ad-back oh-ad-danger" onClick={()=>removeEvent(selected.index)}>Remove</button></section>}

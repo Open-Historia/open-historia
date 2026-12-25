@@ -26,6 +26,7 @@ import DesignerUnitTypes from "./DesignerUnitTypes.jsx";
 import DesignerStartingFronts from "./DesignerStartingFronts.jsx";
 import DesignerDeployment from "./DesignerDeployment.jsx";
 import DesignerMilitaryGeneration from "./DesignerMilitaryGeneration.jsx";
+import DesignerTryIt from "./DesignerTryIt.jsx";
 import DesignerSimulationWorkspace from "./DesignerSimulationWorkspace.jsx";
 import {simulationGroups} from "./designerSimulation.js";
 import DesignerRulesAIWorkspace from "./DesignerRulesAIWorkspace.jsx";
@@ -36,6 +37,12 @@ import { confirmDialog } from "../../runtime/uiDialog.js";
 import {useBackToClose} from "../../runtime/backToClose.js";
 import { initialDesignerHistory,recordDesignerEdit,replayDesignerEdit,designerShortcut,isDesignerTextInput,readDesignerRedoPreference,writeDesignerRedoPreference } from "./designerEditHistory.js";
 import "./advancedScenarioDesigner.css";
+
+// A scenario's own achievements, each with a program built with blocks
+// (ScenarioAchievementsPanel.jsx): a chunk of its own, since Blockly comes with it.
+const ScenarioAchievementsPanel = lazy(() => import("./ScenarioAchievementsPanel.jsx"));
+// A scenario's own mods (ScenarioModsPanel.jsx), made with the mod editor.
+const ScenarioModsPanel = lazy(() => import("./ScenarioModsPanel.jsx"));
 const PoliticalWorldGenerationPanel=lazy(()=>import("./PoliticalWorldGenerationPanel.jsx"));
 
 // Navigation is local presentation state. All editable scenario data belongs
@@ -286,10 +293,10 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
         <button className="oh-ad-preferences-launch" type="button" aria-expanded={preferences} onClick={()=>setPreferences(v=>!v)}><span aria-hidden="true">&#9881;</span><span>Editor preferences</span></button>
       </nav>
       <div className="oh-ad-main-column">
-      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["assets","Assets"],["music","Music"],["languages","Languages"],["sharing","Community & Sharing"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
+      {page.key==="scenario"&&<WorkspaceTabs tabs={[["general","General"],["assets","Assets"],["music","Music"],["languages","Languages"],["achievements","Achievements"],["mods","Mods"],["sharing","Community & Sharing"]]} value={overviewTab} onChange={chooseOverview} disabled={operationBusy}/>}
       {page.key==="world"&&<WorkspaceTabs tabs={[["start","Starting conditions"],["context","Historical context"],["history","Pre-history"],["scripted","Scripted events"],["appearance","Map appearance"]]} value={worldTab} onChange={chooseWorld} disabled={operationBusy}/>}
       {page.key==="politics"&&<WorkspaceTabs tabs={[["politicalWorld","Political World"],["institutions","Institutions"],["diplomacy","Diplomacy"],["generation","Generation"]]} value={politicsTab} onChange={choosePolitics} disabled={navigationDisabled}/>}
-      {page.key==="military"&&<WorkspaceTabs tabs={[["forces","Forces"],["rules","Warfare rules"],["types","Unit types"],["fronts","Starting fronts"],["deployment","Deployment"],["generation","Generation"]]} value={militaryTab} onChange={chooseMilitary} disabled={navigationDisabled}/>}
+      {page.key==="military"&&<WorkspaceTabs tabs={[["forces","Countries"],["rules","Rules"],["types","Unit types"],["fronts","Fronts"],["deployment","Order of battle"],["generation","Generation"],["try","Try it"]]} value={militaryTab} onChange={chooseMilitary} disabled={navigationDisabled}/>}
       {page.key==="simulation"&&<WorkspaceTabs tabs={simulationGroups().map(group=>[group.id,group.title])} value={simulationTab} onChange={key=>attemptNavigation(()=>setSimulationTab(key))} disabled={operationBusy}/>}
       <main ref={scroll} className="oh-ad-main" data-politics-workspace={page.key==="politics"||page.key==="military"||undefined} data-stats-workspace={page.key === "stats" || undefined} data-simulation-workspace={page.key==="simulation"||undefined} data-rules-workspace={page.key==="prompts"||undefined} data-world-start={page.key==="world"&&worldTab==="start"||undefined} data-world-context={page.key==="world"&&worldTab==="context"||undefined} data-world-timeline={page.key==="world"&&(worldTab==="scripted"||worldTab==="history"&&!pendingHistoryContext.length)||undefined}>
         {preferences&&<section className="oh-ad-preferences oh-ad-card"><header><h2>Editor preferences</h2><button type="button" onClick={()=>setPreferences(false)} aria-label={uiString("Close")}>&#215;</button></header>
@@ -320,6 +327,14 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
               </div>
               </section>{details?.scenario?.canDelete&&<section className="oh-ad-card"><header><div><h2>Manage scenario</h2><p>Remove this scenario from the library.</p></div></header><button className="oh-ad-back oh-ad-danger" type="button" disabled={operationBusy} onClick={onDelete}>{uiString("Delete")}</button></section>}</aside></div></div>}
           {overviewTab==="music"&&<ScenarioMusicPanel music={form.music} onChange={next=>recordField("music",next)}/>}
+          {/* Part of the form, like the music: Save writes them (libraryBar.jsx). */}
+          {overviewTab==="achievements"&&<Suspense fallback={<div className="oh-ad-card">{uiString("Opening achievements…")}</div>}>
+            <ScenarioAchievementsPanel countryOptions={countryOptions} details={details} formState={form} statsValue={statsValue}
+              value={form.achievements??[]} onChange={next=>recordField("achievements",next,{discrete:true})}/>
+          </Suspense>}
+          {overviewTab==="mods"&&<Suspense fallback={<div className="oh-ad-card">{uiString("Opening mods…")}</div>}>
+            <ScenarioModsPanel details={details} value={form.scenarioMods??[]} onChange={next=>recordField("scenarioMods",next,{discrete:true})}/>
+          </Suspense>}
         </div>}
         {languagesVisited&&<div className="oh-ad-overview" hidden={page.key!=="scenario"||overviewTab!=="languages"}>
           <ScenarioLanguagesPanel key={details?.scenario?.id} details={details} formState={form} active={page.key==="scenario"&&overviewTab==="languages"}
@@ -351,11 +366,12 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
           <Suspense fallback={<div className="oh-ad-card">Loading Political World tools...</div>}><PoliticalWorldGenerationPanel key={details?.scenario?.id} details={details} formState={form} onDetailsChange={onDetailsChange} designer active={page.key==="politics"&&politicsTab==="generation"} blockedByUnsavedContext={pendingHistoryContext.length>0} onReviewDiplomacy={openPoliticsHistory} onReviewPolity={reviewPoliticalProfile} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation}/></Suspense>
         </div>}
         {page.key==="military"&&militaryTab==="forces"&&<div className="oh-politics-host"><DesignerMilitaryForces key={details?.scenario?.id} details={details} form={form} definition={statsValue} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onStatistics={openStartingStatistics} onMap={()=>attemptNavigation(async ()=>{if(await discardBaselineScratch())latestMapOpen.current();})}/></div>}
-        {page.key==="military"&&militaryTab==="rules"&&<DesignerWarfareRules key={details?.scenario?.id} value={form.warSettings??null} gameDate={form.gameDate} onChange={next=>recordField("warSettings",next)} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave}/>}
-        {page.key==="military"&&militaryTab==="types"&&<DesignerUnitTypes key={details?.scenario?.id} value={form.unitTypes??[]} allowedUnitTypes={form.allowedUnitTypes} onAllowedUnitTypesChange={next=>recordField("allowedUnitTypes",next)} onChange={next=>recordField("unitTypes",next)} world={details?.data?.world??{}} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave} onDeployment={()=>chooseMilitary("deployment")}/>}
+        {page.key==="military"&&militaryTab==="rules"&&<DesignerWarfareRules key={details?.scenario?.id} value={form.warSettings??null} gameDate={form.gameDate} unitTypes={form.unitTypes??[]} onChange={next=>recordField("warSettings",next)} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave}/>}
+        {page.key==="military"&&militaryTab==="types"&&<DesignerUnitTypes key={details?.scenario?.id} value={form.unitTypes??[]} allowedUnitTypes={form.allowedUnitTypes} warSettings={form.warSettings??null} gameDate={form.gameDate} onAllowedUnitTypesChange={next=>recordField("allowedUnitTypes",next)} onChange={next=>recordField("unitTypes",next)} onSet={(arms,set)=>recordField("warSettings",{...(latestForm.current.warSettings??{}),arms,shipping:set.shipping})} world={details?.data?.world??{}} countries={countryOptions} details={details} busy={operationBusy} dirty={dirty} saveDisabled={militarySaveDisabled} onSave={onSave} onDeployment={()=>chooseMilitary("deployment")}/>}
         {page.key==="military"&&militaryTab==="fronts"&&<DesignerStartingFronts key={details?.scenario?.id} details={details} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={()=>openMilitaryMap(null)} onDiplomacy={()=>attemptNavigation(()=>{setPoliticsTab("diplomacy");setDiplomacyTab("relations");setPageKey("politics");})}/>}
         {page.key==="military"&&militaryTab==="deployment"&&<DesignerDeployment key={details?.scenario?.id} details={details} form={form} onDetailsChange={onDetailsChange} parentBusy={busy} onDomainState={handlePoliticsDomain} navigationRef={politicalNavigation} onTab={chooseMilitary} onMap={openMilitaryMap}/>}
         {page.key==="military"&&militaryTab==="generation"&&<DesignerMilitaryGeneration key={details?.scenario?.id} details={details} definition={statsValue} blockedByUnsavedContext={dirty||hasBaselineScratch||statsFailed||Boolean(statsSaveIssue)} parentBusy={busy} onDetailsChange={onDetailsChange} onDomainState={handlePoliticsDomain} onStatistics={openStartingStatistics}/>}
+        {page.key==="military"&&militaryTab==="try"&&<DesignerTryIt key={details?.scenario?.id} details={details} form={form} onMap={openMilitaryMap}/>}
         {page.key==="simulation"&&<DesignerSimulationWorkspace form={form} onChange={recordField} busy={operationBusy} selected={simulationTab} onWorld={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("scripted");setPageKey("world");})} onWarfare={()=>attemptNavigation(()=>{setMilitaryTab("rules");setPageKey("military");})} onStatistics={()=>navigate("stats")} onPrompts={()=>navigate("prompts")} onStartingConditions={()=>attemptNavigation(()=>{setContextFocus(false);setWorldTab("start");setPageKey("world");})} onHistory={openPoliticsHistory}/>}
         {page.key==="prompts"&&<DesignerRulesAIWorkspace key={details?.scenario?.id} form={form} details={details} onChange={recordField} busy={operationBusy} focused={contextFocused} onFocusChange={setContextFocus} editorHistory={editorHistory}/>}
 

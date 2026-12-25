@@ -74,10 +74,17 @@ export const foldName = (value) => asText(value)
 
 // One written reference: its kind when it was given one, the name, and what
 // stood in brackets after the name (an id the model copied, or the country a
-// region is in). `written` is the text as it came.
-//   "region: Hamhung"   -> { kind: "region", name: "Hamhung", bracket: "" }
-//   "Hamhung (4441)"    -> { kind: "", name: "Hamhung", bracket: "4441" }
-//   "country: Georgia"  -> { kind: "country", name: "Georgia", bracket: "" }
+// region is in), and the country said after it, reading outward. `written` is
+// the text as it came.
+//   "region: Hamhung"                -> { kind: "region", name: "Hamhung", bracket: "", country: "" }
+//   "Hamhung (4441)"                 -> { kind: "", name: "Hamhung", bracket: "4441", country: "" }
+//   "country: Georgia"               -> { kind: "country", name: "Georgia", bracket: "", country: "" }
+//   "region: Ohio, country: Canada"  -> { kind: "region", name: "Ohio", bracket: "", country: "Canada" }
+// The country after a region is the power that holds it now, and of a region
+// held in parts the holder of that part (runtime/dividedRegions.js): Canada's
+// part of Ohio. Only what a tag begins is taken off the name: "Washington, D.C."
+// stays a name.
+const TAIL_TAG = new RegExp(`,\\s*(${KIND_WORD_PATTERN})\\s*:\\s*`, "i");
 export const readNameRef = (value) => {
     const written = asText(value);
     let kind = "";
@@ -87,13 +94,21 @@ export const readNameRef = (value) => {
         kind = KIND_OF_WORD.get(tagged[1].toLowerCase()) ?? "";
         name = tagged[2].trim();
     }
+    let country = "";
+    const tail = name.match(TAIL_TAG);
+    if (tail && tail.index > 0) {
+        const { kinds } = stripKindTags(name.slice(tail.index + 1));
+        const rest = stripKindTags(name.slice(tail.index + 1)).text.split(",").map((part) => part.trim()).filter(Boolean);
+        country = rest.find((part) => kindOfName(kinds, part) === "country") ?? "";
+        name = name.slice(0, tail.index).trim();
+    }
     let bracket = "";
     const bracketed = name.match(TRAILING_BRACKET);
     if (bracketed) {
         name = bracketed[1].trim();
         bracket = bracketed[2].trim();
     }
-    return { kind, name, bracket, written };
+    return { kind, name, bracket, country, written };
 };
 
 // The name alone, whatever was written round it. A text with no tag and no

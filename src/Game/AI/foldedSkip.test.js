@@ -192,7 +192,9 @@ test("a refused folded skip no longer turns folding off for the session", () => 
   assert.match(body, /const baseSegmentLookups = withFrontOrderFunction\(buildTaskLookups\(segmentBundle, \{ enabled: spending\.lookups \}\), frontOrderCall\(context\)\);/);
   assert.match(body, /const declaresLookupsBeside = spending\.declares \?\? geminiDeclaresTaskFunction\(skipTaskKey, \{ watched: Boolean\(showEvents\) \}\);/);
   assert.match(body, /const declaredBeside = declaresLookupsBeside \? normalizeArray\(segmentLookups\?\.tools\) : \[\];/);
-  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(foldJumpTool\(baseTool, baselineFit\.riders\), tools\),/);
+  assert.match(body, /measure: \(tools\) => skipDeclaredChars\(foldJumpTool\(baseTool, baselineFit\.riders\), tools\) \};/);
+  // The optional functions (list_flags, then the Political World's) ride only where they fit beside the chosen riders.
+  assert.match(body, /segmentLookups = selectPoliticalLookupSet\(selectPoliticalLookupSet\(baseSegmentLookups, flaggedSegmentLookups, optional\), richSegmentLookups, optional\);/);
   assert.match(body, /lookups: segmentLookups,/);
   assert.match(gameplaySource, /const skipDeclaredChars = \(tool, beside = \[\]\) => geminiDeclaredChars\(\[tool, \.\.\.beside\]\);/);
   assert.match(functionBody("runJsonTask"), /const ratedTool = taskToolFor\(taskKey, statContract, variables\);/);
@@ -535,7 +537,7 @@ test("function calling inside a skip spends the skip's budget: a round is a requ
   // Decided after the attempt's own request is taken, so `free` is what is left.
   assert.ok(task.indexOf("budget.take(outputAttempt === 1 ?") < task.indexOf("const lookupRounds ="));
   // Function calling is still the player's switch, and off while saving.
-  assert.match(gameplaySource, /const lookupFunctionsEnabled = \(\) => !savingRequests\(\) && getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\);/);
+  assert.match(gameplaySource, /const lookupFunctionsEnabled = \(taskKey = ""\) => !savingRequests\(\)\r?\n\s+&& getMapSettingDefaultOn\(MAP_SETTING_KEYS\.lookupFunctions\)\r?\n\s+&& !taskStartsOnHarness\(taskKey\);/);
 });
 
 test("the folded review takes the ops off the events before anything applies them", () => {
@@ -591,7 +593,7 @@ test("the folded rules reach the prompt only for a folded skip", () => {
   assert.match(body, /folded: foldedBoard,/, "the board's folded rules only where the function offers its ops");
   assert.match(body, /const agentReports = foldedSkip \? normalizeString\(variables\.foldedAgentReports\) : "";/);
   const rules = gameplaySource.slice(gameplaySource.indexOf("const FOLDED_SKIP_CONSEQUENCES = ["), gameplaySource.indexOf("].join(\"\\n\");", gameplaySource.indexOf("const FOLDED_SKIP_CONSEQUENCES = [")));
-  for (const lever of ["regionControlOps", "regionTransfers", "Current Military Units", "markerOps", "actionIds", "projectOps"]) {
+  for (const lever of ["regionControlOps", "regionTransfers", "force lines", "markerOps", "actionIds", "projectOps"]) {
     assert.ok(rules.includes(lever), `the rules name ${lever}`);
   }
   assert.match(rules, /Nothing checks your events afterwards\./);

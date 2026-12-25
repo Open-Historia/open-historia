@@ -138,12 +138,15 @@ test("a strike nobody gave a launching place sets off from what its owner has fo
     { name: "Silo West", kind: "missile silo", ownerCode: "Aland", lng: 29.9, lat: 51.5 },
   ];
   const units = [
-    { name: "3rd Submarine Flotilla", type: "naval", ownerCode: "Aland", lng: 26, lat: 53 },
-    { name: "Home Fleet", type: "naval", ownerCode: "Aland", lng: 25.5, lat: 51.5 },
     { name: "1st Bomber Wing", type: "air", ownerCode: "Aland", lng: 22, lat: 52.5 },
-    { name: "Enemy Fleet", type: "naval", ownerCode: "Borduria", lng: 29, lat: 51.5 },
   ];
-  const pick = (weapon, extra = {}) => pickStrikeOrigin({ weapon, owner: "Aland", to, markers, units, ...extra })?.name;
+  // (Fleets are the forces engine's: runtime/forces/fleets.js.)
+  const fleets = [
+    { name: "3rd Submarine Flotilla", kind: "submarines", owner: "Aland", lng: 26, lat: 53 },
+    { name: "Home Fleet", kind: "battleline", owner: "Aland", lng: 25.5, lat: 51.5 },
+    { name: "Enemy Fleet", kind: "battleline", owner: "Borduria", lng: 29, lat: 51.5 },
+  ];
+  const pick = (weapon, extra = {}) => pickStrikeOrigin({ weapon, owner: "Aland", to, markers, units, fleets, ...extra })?.name;
   // A missile from its silo: the one of strategic weight nearest what it is fired at, never one that is rubble or another's.
   assert.equal(pick("silo missile"), "Silo East");
   assert.deepEqual(pickStrikeOrigin({ weapon: "silo missile", owner: "aland", to, markers, units }), { name: "Silo East", lng: 23.5, lat: 51.5 });
@@ -152,8 +155,8 @@ test("a strike nobody gave a launching place sets off from what its owner has fo
   assert.equal(pickStrikeOrigin({ weapon: "silo missile", owner: "Aland", to, markers: russian, units })?.name, "Шахта Восток");
   // A submarine's from a formation at sea, the nearest; with none, from no structure (the turn puts it to sea).
   assert.equal(pick("submarine missile"), "3rd Submarine Flotilla");
-  assert.equal(pick("submarine missile", { units: units.filter((unit) => unit.name !== "3rd Submarine Flotilla") }), "Home Fleet");
-  assert.equal(pick("submarine missile", { units: [] }), undefined);
+  assert.equal(pick("submarine missile", { fleets: fleets.filter((fleet) => fleet.name !== "3rd Submarine Flotilla") }), "Home Fleet");
+  assert.equal(pick("submarine missile", { fleets: [] }), undefined);
   // Aircraft from an air formation, then from the nearest military site.
   assert.equal(pick("bombing run"), "1st Bomber Wing");
   assert.equal(pick("nuclear bomber", { units: [] }), "Silo East");

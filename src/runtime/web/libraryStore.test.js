@@ -255,6 +255,23 @@ test("an Unlink is for good here as on the desktop, whoever writes afterwards", 
   assert.deepEqual(card.hubUnlinked, { postIds: [55, 42], keys: [PUBLISH_KEY] }, "the card carries what was unlinked, for the search to skip");
 });
 
+test("a scenario put away stays whole and unedited, and its copy starts out in the library", async () => {
+  await reset();
+  const id = ok(await scenarios("POST", "import", hubBundle("Old Map"))).scenario.id;
+  const before = ok(await scenarios("GET", id)).scenario;
+  const card = async (key) => (await library()).scenarios.find((entry) => entry.id === key);
+  assert.equal(ok(await scenarios("PUT", id, { archived: true })).scenario.archived, true);
+  assert.equal((await card(id)).archived, true, "the library says so");
+  assert.equal((await card(id)).updatedAt, before.updatedAt, "putting it away is not an edit");
+  assert.equal((await card(id)).hubOrigin.editedAt, undefined);
+  ok(await scenarios("PUT", id, { name: "Old Map, renamed" }));
+  assert.equal((await card(id)).archived, true, "an edit leaves it away");
+  const copy = ok(await scenarios("POST", "", { name: "A copy", seedScenarioId: id })).scenario;
+  assert.equal((await card(copy.id)).archived, undefined);
+  ok(await scenarios("PUT", id, { archived: false }));
+  assert.equal((await card(id)).archived, undefined);
+});
+
 test("a check for suggestions that lands with an Unlink finds the scenario unlinked", async () => {
   // A write here is a read, a change and a put with awaits between them. Both
   // of these began from the same record, and the check's put used to land

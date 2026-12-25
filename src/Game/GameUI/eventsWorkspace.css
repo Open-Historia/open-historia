@@ -117,6 +117,4 @@
   .oh-events-workspace :is(button,input,select) { min-height:44px; }
   .oh-events-polity-flag { width:1.45rem; height:1.05rem; }
 }
-@media(prefers-reduced-motion:reduce) {
-  .oh-events-workspace,.oh-events-entry { transition:none !important; }
-}
+html[data-oh-still-interface] .oh-events-workspace,html[data-oh-still-interface] .oh-events-entry { transition:none !important; }

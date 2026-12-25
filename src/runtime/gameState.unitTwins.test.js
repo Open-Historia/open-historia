@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { applyUnitOpBatch, normalizeWorldState } from "./gameState.js";
 import { findUnitByRef, newestTwinByRef } from "../Game/AI/nameRefs.js";
 
-const placed = (name, lng, lat, extra = {}) => ({ id: `p-${name}`, name, type: "garrison", ownerCode: "Algeria", strength: 100, lng, lat, source: "player", createdAt: "2026-10-01T00:00:00.000Z", ...extra });
-const spawn = (name, lng, lat, extra = {}) => ({ op: "spawn", unit: { name, type: "garrison", ownerCode: "Algeria", lng, lat, ...extra } });
+const placed = (name, lng, lat, extra = {}) => ({ id: `p-${name}`, name, type: "air", ownerCode: "Algeria", strength: 100, lng, lat, source: "player", createdAt: "2026-10-01T00:00:00.000Z", ...extra });
+const spawn = (name, lng, lat, extra = {}) => ({ op: "spawn", unit: { name, type: "air", ownerCode: "Algeria", lng, lat, ...extra } });
 
 test("a spawn named as one of its owner's units on the map is that unit: no twin, and the unit stays where it was", () => {
   const units = [placed("GSI Arzew", -0.3, 35.8), placed("Hub Sud", 2.9, 28.5)];
@@ -36,7 +36,8 @@ test("a save with twins keeps the player's unit and drops the AI's copy of it", 
       placed("GSI Arzew", -0.3, 35.8),
       { ...placed("GSI Arzew", 1.2, 24.1), id: "ai-1", source: "ai", createdAt: "2026-10-05T00:00:00.000Z" },
       { ...placed("Base El-Hoggar", 5.5, 22.8), id: "ai-2", source: "ai" },
-      { ...placed("GSI Hassi", 3.1, 31.7), id: "ai-3", source: "ai", type: "infantry" },
+      // (A story's ship of the same name is no twin of the wing: another kind of unit.)
+      { ...placed("GSI Hassi", 3.1, 31.7), id: "ai-3", source: "ai", type: "naval", storyVessel: true },
       placed("GSI Hassi", 6.1, 31.6),
     ],
   });

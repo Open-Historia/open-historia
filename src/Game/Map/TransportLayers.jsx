@@ -15,7 +15,7 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { normalizeTransports } from "../../runtime/fronts/transports.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
@@ -125,7 +125,7 @@ const TransportLayers = () => {
   const play = (moves, { always = false } = {}) => {
     cancelAnimationFrame(frameRef.current);
     shownRef.current = new Map();
-    if (moves.length === 0 || (!always && (reduceMotionEnabled() || (typeof document !== "undefined" && document.hidden)))) {
+    if (moves.length === 0 || (!always && (motionReduced("troops") || (typeof document !== "undefined" && document.hidden)))) {
       drawRef.current();
       return 0;
     }

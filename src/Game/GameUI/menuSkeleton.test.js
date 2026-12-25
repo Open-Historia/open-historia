@@ -148,7 +148,7 @@ test("the glimmer is a flat band carried across each card, and stands still unde
   const width = Number(/width: (\d+)%;/.exec(band)?.[1]) / 100;
   const end = Number(/65%, 100% \{ transform: translateX\((\d+)%\); \}/.exec(styles)?.[1]) / 100;
   assert.ok(width > 0 && width * end >= 1, `a band ${width} of the card wide stops at ${width * end}`);
-  assert.match(styles, /@media \(prefers-reduced-motion: reduce\) \{\s+\*,\s+\*::before,\s+\*::after \{\s+animation-duration: 0\.01ms !important;\s+animation-iteration-count: 1 !important;/);
+  assert.match(styles, /html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\),\s+html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\)::before,\s+html\[data-oh-still-interface\] \*:not\(\[data-oh-motion\], \[data-oh-motion\] \*\)::after \{\s+animation-duration: 0\.01ms !important;\s+animation-iteration-count: 1 !important;/);
   // Neither the outlines nor the band are placed by an inline style, which
   // would give them the entrance fade every positioned surface gets.
   assert.doesNotMatch(read("./menuSkeleton.jsx"), /position: "(?:fixed|absolute)"/);

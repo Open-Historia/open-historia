@@ -9,12 +9,12 @@ import { MAX_UNITS_PER_PLAYER, deployFor, deployPlaceRefusal, disbandFor, revert
 const FRANCE = "France";
 const GERMANY = "Germany";
 const AT = "2026-10-05T12:00:00.000Z";
-const unit = (id, ownerCode, extra = {}) => ({ id, name: id, type: "infantry", ownerCode, strength: 90, lng: 2.3, lat: 48.8, status: "idle", source: "ai", orderId: "", ...extra });
+const unit = (id, ownerCode, extra = {}) => ({ id, name: id, type: "air", ownerCode, strength: 90, lng: 2.3, lat: 48.8, status: "idle", source: "ai", orderId: "", ...extra });
 const state = () => ({
   world: { units: [unit("fr-1", FRANCE), unit("de-1", GERMANY)], pendingUnitOrders: [], allowedUnitTypes: null },
   actions: [{ id: "a-de", status: "planned", text: "Hold the Rhine", ownerCode: GERMANY }],
 });
-const ask = { type: "armor", strength: 80, name: "2e Division Blindée", composition: "Leclerc tanks", lng: 4.83, lat: 45.76 };
+const ask = { type: "air", strength: 80, name: "2e Division Blindée", composition: "Leclerc tanks", lng: 4.83, lat: 45.76 };
 // The host's map, as runtime/warRoomChart.js reads it: France's land east of 0°, the sea west of it, and
 // France's coast within the first 3° of sea.
 const CHART = {
@@ -28,11 +28,11 @@ test("raising a formation puts it on the map as pending, with the request that a
   const result = deployFor(state(), FRANCE, ask, ids(1));
   assert.equal(result.error, undefined);
   const raised = result.world.units.at(-1);
-  assert.deepEqual([raised.id, raised.ownerCode, raised.status, raised.source, raised.type, raised.strength], ["unit-1", FRANCE, "pending", "player", "armor", 80]);
+  assert.deepEqual([raised.id, raised.ownerCode, raised.status, raised.source, raised.type, raised.strength], ["unit-1", FRANCE, "pending", "player", "air", 80]);
   const order = result.actions.at(-1);
   assert.equal(order.ownerCode, FRANCE);
   assert.deepEqual(order.unitRevert, { unitId: "unit-1", remove: true });
-  assert.match(order.text, /^Deploy request: 2e Division Blindée \(armor, strength 80% of establishment, Leclerc tanks, owner France\) at lat 45\.76, lng 4\.83\./);
+  assert.match(order.text, /^Deploy request: 2e Division Blindée \(air, strength 80% of establishment, Leclerc tanks, owner France\) at lat 45\.76, lng 4\.83\./);
   assert.equal(result.actions.length, 2, "everyone else's orders are left alone");
 });
 
@@ -40,7 +40,7 @@ test("the rules a deployment is held to: the scenario's types, a place on the ma
   const medieval = state();
   medieval.world.allowedUnitTypes = ["infantry", "naval"];
   assert.match(deployFor(medieval, FRANCE, ask, ids(1)).error, /does not allow that kind of unit/);
-  assert.match(deployFor(state(), FRANCE, { ...ask, type: "death-star" }, ids(1)).error, /not a place on the map, or not a kind of unit/);
+  assert.match(deployFor(state(), FRANCE, { ...ask, type: "death-star" }, ids(1)).error, /does not allow that kind of unit/);
   assert.match(deployFor(state(), FRANCE, { ...ask, lng: 0, lat: 0 }, ids(1)).error, /not a place on the map/);
   assert.match(deployFor(state(), FRANCE, { ...ask, lat: "north" }, ids(1)).error, /not a place on the map/);
 
@@ -83,8 +83,8 @@ test("the rules a deployment is held to: the scenario's types, a place on the ma
 test("a formation is raised on land its country holds, or at sea off it, by the host's own map", () => {
   assert.equal(deployFor(state(), FRANCE, { ...ask, lng: 4.8 }, ids(1)).error, undefined, "its own land");
   assert.match(deployFor(state(), FRANCE, { ...ask, lng: 13.4, lat: 52.5 }, ids(1)).error, /on land your country holds, or at sea off it/, "another's");
-  assert.equal(deployFor(state(), FRANCE, { ...ask, type: "naval", lng: -2, lat: 47 }, ids(1)).error, undefined, "the sea off its coast");
-  assert.match(deployFor(state(), FRANCE, { ...ask, type: "naval", lng: -30, lat: 40 }, ids(1)).error, /at sea off it/, "the open ocean");
+  assert.equal(deployFor(state(), FRANCE, { ...ask, type: "air", lng: -2, lat: 47 }, ids(1)).error, undefined, "the sea off its coast");
+  assert.match(deployFor(state(), FRANCE, { ...ask, type: "air", lng: -30, lat: 40 }, ids(1)).error, /at sea off it/, "the open ocean");
   assert.match(deployFor(state(), FRANCE, ask, { ...ids(1), chart: null }).error, /could not be read/, "no map, no place");
   assert.equal(deployPlaceRefusal(GERMANY, 13.4, 52.5, CHART), "");
 });
@@ -104,7 +104,7 @@ test("standing down a standing formation takes it off the map and queues the ord
   assert.deepEqual(result.world.units.map((entry) => entry.id), ["de-1"]);
   assert.deepEqual(result.world.pendingUnitOrders.map((order) => order.id), ["march-2"], "its march goes with it");
   const order = result.actions.at(-1);
-  assert.match(order.text, /^Disband order: fr-1 \(infantry, owner France\)/);
+  assert.match(order.text, /^Disband order: fr-1 \(air, owner France\)/);
   assert.equal(order.unitRevert.restore.id, "fr-1");
 
   const back = revertOrderFor(result.world, order, FRANCE, { at: AT });

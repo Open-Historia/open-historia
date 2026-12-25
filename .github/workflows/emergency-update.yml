@@ -1,0 +1,70 @@
+# Open Historia — marking or unmarking a published release as an emergency update © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE).
+name: Emergency update
+
+# An emergency update is one every older install must take at once: the player
+# cannot skip or postpone it, and the game does not open on the old version
+# (docs/emergency-updates.md). The usual way to publish one is to tick
+# "Emergency update" when running the build workflow. This workflow changes the
+# mark on a release that is ALREADY published, without building anything:
+#
+#   clear  the release is no longer an emergency (the update it forces turned
+#          out broken, or was marked by mistake). Apps stop insisting within
+#          minutes; the update itself stays, as an ordinary one.
+#   mark   the release already published is one after all: its build becomes
+#          the oldest safe one.
+#
+# It rewrites one field of the release's feed (latest.json for the desktop apps,
+# update.json for the Android apps) and uploads it again. The website is not a
+# release: its mark is scripts/web-emergency.json, changed by a commit and a
+# deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Which app's release
+        required: true
+        type: choice
+        options:
+          - desktop-stable
+          - desktop-beta
+          - android
+          - android-beta
+      action:
+        description: "clear: no longer an emergency. mark: every older install must update at once"
+        required: true
+        type: choice
+        options:
+          - clear
+          - mark
+
+permissions:
+  contents: write
+
+concurrency:
+  group: emergency-update-${{ inputs.release }}
+  cancel-in-progress: false
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rewrite the release's feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          case "$RELEASE" in
+            desktop-*) FEED=latest.json ;;
+            android*) FEED=update.json ;;
+            *) echo "::error::Unknown release $RELEASE"; exit 1 ;;
+          esac
+          gh release download "$RELEASE" --repo "${{ github.repository }}" -p "$FEED" -O "$FEED" --clobber
+          node scripts/emergency-update.mjs feed --file "$FEED" --${{ inputs.action }}
+          cat "$FEED"
+          gh release upload "$RELEASE" "$FEED" --repo "${{ github.repository }}" --clobber

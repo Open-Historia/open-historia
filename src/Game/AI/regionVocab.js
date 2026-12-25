@@ -48,6 +48,7 @@
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { baseCountryOf, splitTerritories } from "./namedAreas.js";
 import { nextTask } from "../../runtime/nextTask.js";
+import { landAmount } from "../../runtime/dividedRegions.js";
 
 const norm = (value) => String(value ?? "").trim();
 const lower = (value) => norm(value).toLowerCase();
@@ -68,24 +69,48 @@ export const regionOwnerName = (region, overrides) => {
 };
 
 // Group the catalog by current owner. Returns Map(lowerKey -> {label, regions,
-// territories, total}). `polityNames`: the polities the game knows, by lower-case
+// territories, parts, total}). `polityNames`: the polities the game knows, by lower-case
 // name, which are never anyone's territory (namedAreas.js splitTerritories).
-const groupByOwner = (catalog, overrides, polityNames) => {
+// `land`: the regions held in parts (runtime/dividedRegions.js landShares). Such a
+// region stays in its holder's list in the records, which is the name a model
+// copies, and counts for each holder as much of it as each holds; a part another
+// holds is listed under that power as one of its `parts` ([{ name, id, percent }]),
+// so a power holding only parts is a power with land.
+const groupByOwner = (catalog, overrides, polityNames, land = null) => {
   const groups = new Map();
-  for (const region of catalog) {
-    const owner = regionOwnerName(region, overrides);
-    if (!owner) continue; // unowned / ocean / malformed row
+  const groupOf = (owner) => {
     const key = lower(owner);
     let group = groups.get(key);
     if (!group) {
-      group = { label: owner, regions: [] };
+      group = { label: owner, regions: [], parts: [], land: 0 };
       groups.set(key, group);
     }
+    return group;
+  };
+  for (const region of catalog) {
+    const owner = regionOwnerName(region, overrides);
+    if (!owner) continue; // unowned / ocean / malformed row
+    const group = groupOf(owner);
     group.regions.push({
       name: norm(region.name) || norm(region.id),
       id: norm(region.id),
       base: baseCountryOf(region, toCountryName),
     });
+    const parts = land instanceof Map ? land.get(norm(region.id)) : null;
+    if (!parts) {
+      group.land += 1;
+      continue;
+    }
+    for (const part of parts) {
+      const holder = toCountryName(norm(part.name)) || norm(part.name);
+      if (lower(holder) === lower(owner)) {
+        group.land += part.share;
+        continue;
+      }
+      const other = groupOf(holder);
+      other.land += part.share;
+      other.parts.push({ name: norm(region.name) || norm(region.id), id: norm(region.id), percent: part.percent });
+    }
   }
   // What each power holds beyond its own country (namedAreas.js): Greenland
   // under Denmark, Puerto Rico under the United States. Shown by name and size
@@ -102,9 +127,19 @@ const groupByOwner = (catalog, overrides, polityNames) => {
     });
     group.regions = home;
     group.territories = territories;
-    group.total = home.length + territories.reduce((sum, territory) => sum + territory.regions.length, 0);
+    // (Every region of its own counted whole where none is held in parts, as it always was.)
+    group.total = landAmount(group.land);
   }
   return groups;
+};
+
+// "; parts of Ohio (36%), Ontario (2%)", or "": the parts a power holds of regions another holds in the records.
+const PARTS_LISTED = 24;
+const partsText = (group) => {
+  if (!group.parts.length) return "";
+  const shown = group.parts.slice(0, PARTS_LISTED).map((part) => `${part.name} (${part.percent > 0 ? part.percent : "<1"}%)`);
+  const more = group.parts.length - shown.length;
+  return `parts of ${shown.join(", ")}${more > 0 ? `, (+${more} more)` : ""}`;
 };
 
 export const FOCUS_INTRO =
@@ -334,6 +369,8 @@ export const buildRegionOwnershipText = (regionCatalog, overrides, options = {})
   const focusTotalCap = Number.isFinite(options.focusTotalCap) ? options.focusTotalCap : 480;
   const rosterCap = Number.isFinite(options.rosterCap) ? options.rosterCap : 80;
   const polityNames = options.polityNames || {};
+  // `land`: the regions held in parts (runtime/dividedRegions.js landShares), counted by share.
+  const land = options.land instanceof Map ? options.land : null;
   const withIds = options.regionIds === true;
   // `territories: false`: a power's count alone, without its territories.
   const withTerritories = options.territories !== false;
@@ -348,7 +385,7 @@ export const buildRegionOwnershipText = (regionCatalog, overrides, options = {})
     if (!focusRank.has(code)) focusRank.set(code, index);
   });
 
-  const groups = groupByOwner(catalog, overrides, polityNames);
+  const groups = groupByOwner(catalog, overrides, polityNames, land);
   if (groups.size === 0) {
     return "No region ownership could be determined from the current map.";
   }
@@ -377,7 +414,9 @@ export const buildRegionOwnershipText = (regionCatalog, overrides, options = {})
     const list = shown.map((r) => (r.id && withIds ? `${r.name} (${r.id})` : r.name)).join(", ");
     const moreInGroup = group.regions.length - shown.length;
     const suffix = moreInGroup > 0 ? `, (+${moreInGroup} more)` : "";
-    focusLines.push(`- ${headerLabel(key, group.label)} [${regionWord(group.total)}]: ${list}${suffix}${territoriesOf(group)}`);
+    const parts = partsText(group);
+    const listed = list ? `${list}${suffix}${parts ? `; and ${parts}` : ""}` : parts;
+    focusLines.push(`- ${headerLabel(key, group.label)} [${regionWord(group.total)}]: ${listed}${territoriesOf(group)}`);
     focusListed.add(key);
     emitted += shown.length;
   }
@@ -447,16 +486,17 @@ export const buildRegionOwnershipText = (regionCatalog, overrides, options = {})
 // Every power the map knows, with how many regions it holds and what its roster
 // line says (territories included): what a skip's snapshot hashes
 // (promptFocus.js), so that a power whose holdings moved reads as changed.
-export const ownerRoster = (regionCatalog, overrides, { polityNames = {} } = {}) => {
+// `land`: the regions held in parts (runtime/dividedRegions.js landShares), counted by share, the parts in the line.
+export const ownerRoster = (regionCatalog, overrides, { polityNames = {}, land = null } = {}) => {
   const catalog = Array.isArray(regionCatalog) ? regionCatalog : [];
   if (!catalog.length) return [];
-  const groups = groupByOwner(catalog, overrides, polityNames);
+  const groups = groupByOwner(catalog, overrides, polityNames, land instanceof Map ? land : null);
   return [...groups.entries()]
     .sort((a, b) => b[1].total - a[1].total || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .map(([key, group]) => ({
       key,
       label: group.label,
       regions: group.total,
-      line: `${group.label}|${group.total}|${group.territories.map((territory) => `${territory.name}:${territory.regions.length}`).join(",")}`,
+      line: `${group.label}|${group.total}|${group.territories.map((territory) => `${territory.name}:${territory.regions.length}`).join(",")}${group.parts.length ? `|${group.parts.map((part) => `${part.id}:${part.percent}`).join(",")}` : ""}`,
     }));
 };

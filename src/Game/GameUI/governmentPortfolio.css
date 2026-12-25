@@ -3,7 +3,8 @@
 .oh-government-portfolio :focus-visible { outline: 2px solid var(--oh-ui-focus, #7dd3fc); outline-offset: 2px; }
 .oh-government-scroll { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
 .oh-order-body, .oh-goal-summary { color: var(--oh-ui-muted, rgba(255,255,255,.78)); font-size: .82rem; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
-.oh-order-body[data-expanded="false"], .oh-goal-summary[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* The goal's reading is never clamped: it scrolls in its own box (actions.jsx GOAL_SCROLL_STYLE). */
+.oh-order-body[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .oh-order-disclosure { align-self: flex-start; display: inline-flex; align-items: center; gap: .4rem; border: 0; background: transparent; color: var(--oh-portfolio-accent); padding: .25rem 0; font-size: .75rem; font-weight: 650; cursor: pointer; text-align: left; }
 .oh-order-card button:disabled { cursor: not-allowed; }
 @media (max-width: 700px) { .oh-government-portfolio { border-radius: 12px !important; } .oh-order-card { padding: .7rem !important; } }

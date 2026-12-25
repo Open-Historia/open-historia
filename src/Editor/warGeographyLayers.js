@@ -405,7 +405,7 @@ export const createWarGeographyLayers = ({ getZoom, selectedId }) => {
       fortifications: wallLayer,
       freezing: hatchLayer,
     },
-    // What the designer is working on: the War map panel open on the Terrain
+    // What the designer is working on: the War panel open on the Terrain
     // or the Climate tab, or that tool picked.
     showWorkingOn: ({ terrain = false, climate = false } = {}) => {
       terrainLayer.setVisible(Boolean(terrain));

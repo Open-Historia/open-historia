@@ -44,6 +44,10 @@ let groupLabelPoints = null;
 let battlefieldExcluded = new Set();
 let groundShapesRevision = 0;
 let groundRegionIndex = null;
+// The ground the forces engine's troops have taken (Map/ForcesLayers.jsx), told with the battlefields' ground:
+// regionId -> { key, parts: [{ owner, polygons }] }. A country's name lies on the pieces it holds of those regions
+// (polityGeometry.js), not on the whole of a region its holder in the records holds a piece of.
+let forcesPartsByRegion = new Map();
 
 // Every boundary state is made with the battlefields' borders left out.
 const createPoliticalBoundaryState = (topology, ownershipOverrides = {}) => (
@@ -327,6 +331,7 @@ const resetDerivedCaches = () => {
   battlefieldExcluded = new Set();
   groundShapesRevision += 1;
   groundRegionIndex = null;
+  forcesPartsByRegion = new Map();
 };
 
 const loadRegionsFromUrl = async (url) => {
@@ -434,7 +439,7 @@ const fullSnapshotFromCurrentCaches = ({ ownershipOverrides = {}, regionClaimant
     // label set against the newest names/ownership before publishing one
     // self-contained renderer snapshot. This is rare recovery work, not the
     // ordinary incremental path.
-    setInitialLabelGeometry(aggregatePolityGeometry(cachedRegions, ownershipOverrides));
+    setInitialLabelGeometry(aggregatePolityGeometry(cachedRegions, ownershipOverrides, forcesPartsByRegion));
   }
   return {
     boundaryPatch: {
@@ -831,7 +836,7 @@ const initializePoliticalCartography = ({ ownershipOverrides, regionClaimants })
   const boundaryMs = performance.now() - boundaryStartedAt;
 
   const labelGeometryStartedAt = performance.now();
-  const labelGeometry = aggregatePolityGeometry(cachedRegions, ownershipOverrides);
+  const labelGeometry = aggregatePolityGeometry(cachedRegions, ownershipOverrides, forcesPartsByRegion);
   const labelGeometryMs = performance.now() - labelGeometryStartedAt;
   const labelStartedAt = performance.now();
   setInitialLabelGeometry(labelGeometry);
@@ -914,7 +919,7 @@ const updateOwnershipCartography = ({
   const boundaryMs = performance.now() - boundaryStartedAt;
 
   const labelGeometryStartedAt = performance.now();
-  const labelGeometry = aggregatePolityGeometryForOwners(cachedRegions, ownershipOverrides, refreshOwners);
+  const labelGeometry = aggregatePolityGeometryForOwners(cachedRegions, ownershipOverrides, refreshOwners, forcesPartsByRegion);
   const labelGeometryMs = performance.now() - labelGeometryStartedAt;
   const labelStartedAt = performance.now();
   patchLabelGeometryForOwners(labelGeometry, refreshOwners);
@@ -966,9 +971,13 @@ const groupAreaCaches = () => {
   };
 };
 
-const answerGroupAreas = ({ requestId, geometryEpoch, groupAreas, groups }) => {
+// The regions whose ground the forces engine's own layers draw (ForcesLayers.jsx), `openRegions`: no tint over them
+// and no outline along them here, since those layers draw both where the troops have pushed them.
+const answerGroupAreas = ({ requestId, geometryEpoch, groupAreas, groups, openRegions = [] }) => {
   const startedAt = performance.now();
-  const derived = deriveGroupAreas({ ...groupAreaCaches(), groupAreas, groups });
+  const caches = groupAreaCaches();
+  const open = new Set(openRegions.map((id) => caches.topology.regionIndexById?.get(String(id))).filter((index) => index != null));
+  const derived = deriveGroupAreas({ ...caches, groupAreas, groups, open });
   self.postMessage({
     messageType: "group-areas-result",
     requestId,
@@ -1016,7 +1025,42 @@ const hashOf = (text) => {
   }
   return (hash >>> 0).toString(36);
 };
-const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], known = [], force = false }) => {
+// The pieces of the regions with ground taken in them, as told (`forcesParts`: [{ id, key, parts: [{ owner,
+// polygons }] }], every such region each time; one whose key is unchanged is kept as it was): kept, and the owners
+// whose names lie elsewhere for them given back: the holder in the records of every region that came, went or
+// changed, and whoever held or holds a piece of one.
+const takeForcesParts = (forcesParts, recordOwnerOf) => {
+  const affected = new Set();
+  const told = new Map();
+  for (const entry of Array.isArray(forcesParts) ? forcesParts : []) {
+    const id = entry?.id == null ? "" : String(entry.id);
+    if (id) told.set(id, entry);
+  }
+  const touch = (id, held) => {
+    affected.add(toCountryName(recordOwnerOf(id)));
+    for (const part of held?.parts ?? []) affected.add(toCountryName(part.owner));
+  };
+  for (const [id, held] of forcesPartsByRegion) {
+    if (told.has(id)) continue;
+    touch(id, held);
+    forcesPartsByRegion.delete(id);
+  }
+  for (const [id, entry] of told) {
+    const key = String(entry?.key ?? "");
+    const held = forcesPartsByRegion.get(id);
+    if (held && held.key === key) continue;
+    const parts = (Array.isArray(entry?.parts) ? entry.parts : [])
+      .map((part) => ({ owner: String(part?.owner ?? "").trim(), polygons: Array.isArray(part?.polygons) ? part.polygons : [] }))
+      .filter((part) => part.owner && part.polygons.length > 0);
+    touch(id, held);
+    for (const part of parts) affected.add(toCountryName(part.owner));
+    forcesPartsByRegion.set(id, { key, parts });
+  }
+  affected.delete("");
+  return [...affected];
+};
+
+const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], forcesRegions = [], forcesParts = null, known = [], force = false }) => {
   const startedAt = performance.now();
   ensureTopology();
   if (!groundRegionIndex) {
@@ -1033,6 +1077,15 @@ const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], known =
     const index = cachedTopology?.regionIndexById?.get(String(id));
     return index == null ? "" : regionOwnerAtIndex(index, currentOwnershipOverrides);
   };
+  // The names that lie elsewhere now that the pieces of the regions with ground taken in them are told again.
+  let labels = null;
+  if (Array.isArray(forcesParts)) {
+    const owners = takeForcesParts(forcesParts, ownerOf);
+    if (owners.length > 0) {
+      patchLabelGeometryForOwners(aggregatePolityGeometryForOwners(cachedRegions, currentOwnershipOverrides, owners, forcesPartsByRegion), owners);
+      labels = combinedLabels();
+    }
+  }
   const picked = regionsInAreas({
     regions: groundRegionIndex,
     areas,
@@ -1077,6 +1130,13 @@ const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], known =
         touchedAt: touchedTester(area.grid, area.touched),
       };
     }));
+    // And every border that touches a region with ground taken inside it by the forces engine's troops: its own
+    // layers draw the border there, wherever the troops have pushed it (ForcesLayers.jsx).
+    for (const id of forcesRegions) {
+      const regionIndex = cachedTopology?.regionIndexById?.get(String(id));
+      if (regionIndex == null) continue;
+      for (const segmentId of segmentIdsOfRegion(boundaryState, regionIndex)) segments.add(segmentId);
+    }
     const same = segments.size === battlefieldExcluded.size && [...segments].every((id) => battlefieldExcluded.has(id));
     if (force || !same) {
       boundaryPatch = setExcludedBoundarySegments(boundaryState, segments, currentOwnershipOverrides, { force }).patch;
@@ -1089,6 +1149,7 @@ const answerBattlefieldGround = ({ requestId, geometryEpoch, areas = [], known =
     geometryEpoch,
     areas: answer,
     boundaryPatch,
+    labels,
     stats: { elapsedMs: performance.now() - startedAt, regionCount: answer.reduce((sum, area) => sum + area.regionIds.length, 0) },
   }, transfer);
 };
@@ -1110,7 +1171,7 @@ self.onmessage = async ({ data: message }) => {
 
   if (type === "battlefield-ground") {
     try {
-      answerBattlefieldGround({ requestId, geometryEpoch, areas: message.areas ?? [], known: message.known ?? [], force: message.force === true });
+      answerBattlefieldGround({ requestId, geometryEpoch, areas: message.areas ?? [], forcesRegions: message.forcesRegions ?? [], forcesParts: message.forcesParts ?? null, known: message.known ?? [], force: message.force === true });
     } catch (error) {
       self.postMessage({
         messageType: "battlefield-ground-result",
@@ -1138,7 +1199,7 @@ self.onmessage = async ({ data: message }) => {
 
   if (type === "group-areas") {
     try {
-      answerGroupAreas({ requestId, geometryEpoch, groupAreas: message.groupAreas ?? {}, groups: message.groups ?? {} });
+      answerGroupAreas({ requestId, geometryEpoch, groupAreas: message.groupAreas ?? {}, groups: message.groups ?? {}, openRegions: message.openRegions ?? [] });
     } catch (error) {
       self.postMessage({
         messageType: "group-areas-result",

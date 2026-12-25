@@ -681,9 +681,9 @@ export const planAdvisorActionEdits = (current, proposal, normalize, { repeatOf 
   return { next, items, problems, reverts };
 };
 
-// Every type deployUnit can place. The scenario may allow fewer
-// (world.allowedUnitTypes, the Forces panel's list).
-export const DEPLOYABLE_UNIT_TYPES = Object.freeze(["infantry", "armor", "air", "naval", "artillery", "garrison"]);
+// Every type deployUnit can place: an air wing (armies and fleets are the forces engine's, raised in the war room). The
+// scenario may allow none (world.allowedUnitTypes, the Forces panel's list).
+export const DEPLOYABLE_UNIT_TYPES = Object.freeze(["air"]);
 
 // The ```deploy entries that become "Place" buttons, each with `index`: its
 // place among the well-formed entries, which is what a message's

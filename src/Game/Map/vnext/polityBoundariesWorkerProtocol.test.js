@@ -419,3 +419,39 @@ test("a battlefield's ground: its regions and their mesh, the borders between th
   assert.equal(gone.boundaryPatch.upsert.length, 1);
   assert.deepEqual(gone.boundaryPatch.upsert[0].properties.ownerList, ["A", "B"]);
 });
+
+test("the ground the forces engine's troops have taken moves the countries' names onto what each holds", async () => {
+  // "yes do that" (the owner, 2026-11-15, of country names following the ground the troops paint).
+  await send({
+    requestId: 401,
+    type: "initialize",
+    geometryEpoch: "forces-g1",
+    regions: {
+      type: "FeatureCollection",
+      features: [box("de", "Germany", -2, 0, 0, 2), box("p1", "Poland", 0, 4, 0, 2), box("p2", "Poland", 4, 6, 0, 2)],
+    },
+    ownershipOverrides: {},
+    regionClaimants: {},
+    labelNames: { Germany: "Germany", Poland: "Poland" },
+  });
+  const middleOf = (labels, owner) => {
+    const feature = (labels?.labelData?.features ?? []).find((each) => (each?.properties?.sourceOwner ?? each?.properties?.owner) === owner);
+    const points = feature?.geometry?.type === "Point" ? [feature.geometry.coordinates] : (feature?.geometry?.coordinates ?? []);
+    return points.length ? points.reduce((sum, [x]) => sum + x, 0) / points.length : null;
+  };
+  const square = (x0, x1) => [[[x0, 0], [x1, 0], [x1, 2], [x0, 2], [x0, 0]]];
+  const told = async (requestId, forcesParts) => (await send({ requestId, type: "battlefield-ground", geometryEpoch: "forces-g1", areas: [], forcesRegions: forcesParts.map((entry) => entry.id), forcesParts }))
+    .find((message) => message?.messageType === "battlefield-ground-result");
+  // Germany's troops have taken the western three quarters of p1.
+  const taken = await told(402, [{ id: "p1", key: "k1", parts: [{ owner: "Germany", polygons: [square(0, 3)] }, { owner: "Poland", polygons: [square(3, 4)] }] }]);
+  assert.equal(taken.error, undefined);
+  const poland = middleOf(taken.labels, "Poland");
+  assert.ok(poland !== null && poland > 3, `Poland's name lies on what Poland holds, east of x 3: ${poland}`);
+  // Told the same again, nothing is worked out again.
+  const same = await told(403, [{ id: "p1", key: "k1", parts: [] }]);
+  assert.equal(same.labels, null);
+  // The ground given back, the name is where it was.
+  const back = await told(404, []);
+  const again = middleOf(back.labels, "Poland");
+  assert.ok(again !== null && again < 3.5, `the whole of p1 is Poland's again: ${again}`);
+});

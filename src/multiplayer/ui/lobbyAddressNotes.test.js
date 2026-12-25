@@ -111,7 +111,10 @@ test("the services that see a device's address are the ones the notes name", () 
   assert.deepEqual(urls, ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]);
   const peer = fs.readFileSync(new URL("../transport/peer.js", import.meta.url), "utf8");
   assert.match(peer, /relayOnly = false,/, "direct unless a caller says otherwise");
-  // And no caller does: nothing else in multiplayer names the relay-only switch.
+  // And no invite-code game turns it on: the only other file naming the
+  // relay-only switch is the public lobby's (signaling/lobbyServer.js), which
+  // connects relay-only when the cloud runs a TURN relay, and says so in the
+  // public lobby's own note.
   const root = new URL("../", import.meta.url);
   const naming = [];
   const walk = (directory) => {
@@ -124,7 +127,7 @@ test("the services that see a device's address are the ones the notes name", () 
     }
   };
   walk(root);
-  assert.deepEqual(naming, ["transport/peer.js"]);
+  assert.deepEqual(naming.sort(), ["signaling/lobbyServer.js", "transport/peer.js"]);
 });
 
 test("the two notes say so, each as one whole sentence run", () => {
@@ -136,5 +139,39 @@ test("the two notes say so, each as one whole sentence run", () => {
   // What they replaced.
   for (const gone of ["Other players cannot.", "Players never see one another", "Until relays are available"]) {
     assert.equal(tab.includes(gone), false, gone);
+  }
+});
+
+// A public game is found and joined through the cloud's lobby (signaling/lobbyServer.js), which passes the offers and
+// answers: so Open Historia's servers see the addresses either way. With a TURN relay, each connection asks the lobby
+// for a credential of its own and goes relay-only, so neither end learns the other's address; without one, the lobby
+// says so (no ICE servers) and the connection is made exactly as an invite code's is, direct, with the stock STUN
+// servers. Neither screen can tell which before a player connects, so each note says both. And a joiner's channel takes
+// only what the host sends: another joiner's offer never reaches it.
+test("the public lobby's two notes say what a public game's connection does", () => {
+  const tab = fs.readFileSync(new URL("./LobbiesTab.jsx", import.meta.url), "utf8");
+  const list = fs.readFileSync(new URL("./PublicLobbies.jsx", import.meta.url), "utf8");
+  const host = "Players find and reach this game through Open Historia's servers, which see your network address and theirs. If Open Historia's relay is running, every connection goes through it, and you and your players do not see each other's network addresses. If it is not, players connect straight to your computer, as with an invite code: you and each player see each other's network address, and so do Google's and Cloudflare's address-lookup servers.";
+  const joiner = "Public games are found and joined through Open Historia's servers, which see your network address. If Open Historia's relay is running, your connection to the host goes through it, and neither of you sees the other's network address. If it is not, you connect straight to the host, as with an invite code: the host and Google's and Cloudflare's address-lookup servers see your network address.";
+  assert.ok(tab.includes(`<p style={note}>{${JSON.stringify(host)}}</p>`), "the host's public note");
+  assert.ok(list.includes(`<p style={note}>{${JSON.stringify(joiner)}}</p>`), "the joiner's public note");
+  // The host's note is the one shown for a public game, the invite code's for any other.
+  assert.match(tab.replace(/\r\n/g, "\n"), /\{isPublic \? \(\n\s*<p style=\{note\}>\{"Players find and reach this game/);
+
+  const lobby = fs.readFileSync(new URL("../signaling/lobbyServer.js", import.meta.url), "utf8");
+  // Relay-only with the lobby's credential, or the options a private game's connection has.
+  assert.match(lobby, /credential\.iceServers\.length \? \{ \.\.\.options, iceServers: credential\.iceServers, relayOnly: true \} : options/);
+  // Both ends of a public game make their connection that way.
+  const engine = fs.readFileSync(new URL("../host/engineMain.js", import.meta.url), "utf8");
+  const page = fs.readFileSync(new URL("../client/sharedGame.js", import.meta.url), "utf8");
+  assert.match(engine, /peerFactory: lobbyPeerFactory\(\{ lobby \}\)/);
+  assert.match(page, /peerFactory: lobbyPeerFactory\(\{ lobby, roomId: publicRoom\.roomId, onProblem \}\)/);
+  // A joiner takes only the host's signals.
+  assert.match(lobby, /if \(message\.roomId === roomId && message\.from === "host"\) onPayload\(message\.payload, \{\}\);/);
+  // Without a relay, the stock address-lookup servers are the ones a connection asks.
+  const urls = DEFAULT_ICE_SERVERS.flatMap((server) => server.urls);
+  assert.ok(urls.some((url) => url.includes("google")) && urls.some((url) => url.includes("cloudflare")));
+  for (const gone of ["Players never see one another", "Other players cannot."]) {
+    assert.equal(tab.includes(gone) || list.includes(gone), false, gone);
   }
 });

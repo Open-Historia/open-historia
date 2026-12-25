@@ -1,6 +1,8 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
+import { AchievementToast } from "./achievements/AchievementToast.jsx";
+import { OPEN_ACHIEVEMENTS_EVENT } from "../../runtime/achievements/events.js";
 import { SettingsButton, SettingsMenu } from "./settings";
 import { Presence } from "./presence.jsx";
 import { LibraryTopBar, TOP_BAR_OFFSET, openLibraryTab, useMainMenuOpen } from "./libraryBar";
@@ -12,8 +14,11 @@ import { enterGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { holdSeatsLeftBehind } from "../../runtime/seatsLeftBehind.js";
 import { useActiveFeatures, activeWars } from "../../runtime/gameFeatures.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { advisorAutopilotOn } from "../AI/advisorAutopilot.js";
+import { AdvisorQuestionNotice } from "./advisorQuestions.jsx";
 import { brushedMetalUrl } from "./brushedMetal.js";
 import { fightingIn, playerFrontsKey } from "./warRoomData.js";
+import { forcesAllowed } from "../AI/frontsGate.js";
 import { presenceFor, useDiscordPresence } from "../../runtime/discordPresence.js";
 import { musicSceneOf, noteGameDrawn, reopensDrawnGame, setMusicScene } from "../../runtime/ambientMusic.js";
 import { followScenarioMusic } from "../../runtime/scenarioMusic.js";
@@ -40,15 +45,12 @@ import { OPEN_COUNTRY_STATS_EVENT, openCountryPanel } from "../Selection/Country
 import { logDebugEvent, logSettingChange } from "../../runtime/debugLog.js";
 import {
   describeProviderSetupNeed,
-  fallbackListAnswersGameCalls,
-  fallbackListHasAgent,
   getProviderMeta,
   getResolvedFallbackList,
   isFallbackListConfigured,
   syncAiDebugContext,
 } from "../AI/providerConfig.js";
 import { FallbackSwitchNotice } from "./fallbackSwitchNotice.jsx";
-import { AgentWaitingNotice } from "./agentWaitingNotice.jsx";
 import { BordersFallbackNotice } from "./bordersFallbackNotice.jsx";
 import { PromptLimitNotice } from "./promptLimitNotice.jsx";
 import { PLAYER_ACTIVITY_EVENTS, createPlayerActivity } from "../../runtime/playerActivity.js";
@@ -56,17 +58,14 @@ import { MAP_SETTING_KEYS, useMapSettingDefaultOn } from "../../runtime/mapSetti
 import { inSharedGame, sharedGameRole, sharedGameSeats, sharedGameSettings, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import GameMenuDropdown from "./GameMenuDropdown.jsx";
 import { gameMenuItems } from "./gameMenuItems.js";
-import { OWN_AGENT_LINE, ownAiUsesOf } from "../../multiplayer/costRules.js";
+import { ownAiUsesOf } from "../../multiplayer/costRules.js";
 
 // Whether anything in the Fallback list has what its provider needs, and the
 // top entry's provider for the start-of-game prompt's wording. Re-read whenever
 // the list or a Connection changes (providerConfig.js announces it).
-// `gameCalls`: whether something in it answers what no Agent does (the calls a
-// shared game's guest is asked its own AI for, beyond what it starts and
-// answers with /answer); `agent`: whether the player's own Agent is in it.
 const readAiSetup = () => {
   const [top] = getResolvedFallbackList();
-  return { ready: isFallbackListConfigured(), gameCalls: fallbackListAnswersGameCalls(), agent: fallbackListHasAgent(), provider: top?.provider ?? "gemini" };
+  return { ready: isFallbackListConfigured(), provider: top?.provider ?? "gemini" };
 };
 
 // The advisor drawer is user-resizable — drag its left edge (see advisor.jsx).
@@ -116,6 +115,7 @@ const baseStyle = {
   boxShadow: "var(--oh-hud-shadow-soft)",
 };
 
+const LazyProgramOverlay = lazy(() => import("./programs/ProgramOverlay.jsx"));
 const LazyAdvisorPanel = lazy(() =>
   import("./advisor").then((module) => ({ default: module.AdvisorPanel })),
 );
@@ -131,6 +131,11 @@ const LazyAfterActionReports = lazy(() =>
 const LazyWarRoomPanel = lazy(() =>
   import("./warRoom.jsx").then((module) => ({ default: module.WarRoomPanel })),
 );
+// The war room where the land war is the forces engine's (forcesRoom.jsx): the player's army on the world map,
+// organised and commanded at any time.
+const LazyForcesRoomPanel = lazy(() =>
+  import("./forcesRoom.jsx").then((module) => ({ default: module.ForcesRoomPanel })),
+);
 const LazyCheatsPanel = lazy(() =>
   import("./cheats").then((module) => ({ default: module.CheatsPanel })),
 );
@@ -138,6 +143,10 @@ const LazyCheatsPanel = lazy(() =>
 // panel: most sessions never open it.
 const LazyDebugConsole = lazy(() =>
   import("./debugConsole.jsx").then((module) => ({ default: module.DebugConsole })),
+);
+// The Achievements panel (achievements/AchievementsOverlay.jsx): loaded when first opened.
+const LazyAchievementsOverlay = lazy(() =>
+  import("./achievements/AchievementsOverlay.jsx").then((module) => ({ default: module.AchievementsOverlay })),
 );
 // Interactive events (interactive.jsx): nothing of them loads until the player takes one up.
 const LazyInteractivePanel = lazy(() =>
@@ -235,7 +244,7 @@ const AdvisorDockIcon = () => (
 );
 
 const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
-  <button
+  <button data-oh-part="hud.advisor"
     type="button"
     title="Advisor"
     aria-label="Advisor"
@@ -327,6 +336,52 @@ const WarRoomButton = ({ open, isMobile, onToggle }) => {
   );
 };
 
+// The war room's button where the land war is the forces engine's (forcesRoom.jsx): "the war room should always be
+// visible to control and or deploy troops and it shouldnt just be made for war but for organizing your troops"
+// (the owner, 2026-11-14). It is there in every game, in peace too, and it is one of the game's own buttons: the
+// glass of the dock it stands beside, with crossed swords drawn as the HUD's other icons are.
+const ForcesRoomIcon = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M5 4l12.5 12.5M16 19l3-3M18.2 17.8l2 2" />
+    <path d="M19 4L6.5 16.5M8 19l-3-3M5.8 17.8l-2 2" />
+  </svg>
+);
+const ForcesRoomButton = ({ open, isMobile, onToggle }) => {
+  const buttonSize = isMobile ? "3rem" : `${WAR_ROOM_BUTTON_REM}rem`;
+  const dock = useDockGeometry();
+  return (
+    <button
+      type="button"
+      title="War room"
+      aria-label="War room"
+      aria-pressed={open}
+      data-oh-war-room-button=""
+      data-oh-theme-hud=""
+      onClick={onToggle}
+      style={{
+        ...baseStyle,
+        // While the war room is open the dock it stood beside is out of sight, so it goes to the corner of the screen.
+        left: `calc(${open ? `${WAR_ROOM_OPEN_INSET_REM}rem` : isMobile ? `${DOCK_LEFT_REM}rem` : dock.besideDockLeft} + ${SAFE_LEFT})`,
+        bottom: `calc(${open ? WAR_ROOM_OPEN_INSET_REM : isMobile ? DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.35 : DOCK_BOTTOM_REM}rem + ${SAFE_BOTTOM})`,
+        height: buttonSize,
+        width: buttonSize,
+        borderRadius: isMobile ? "12px" : "14px",
+        cursor: "pointer",
+        background: open
+          ? "var(--oh-ui-glass-active, rgba(255,255,255,0.085))"
+          : "var(--oh-ui-glass-pill, rgba(35,35,39,0.53))",
+        borderColor: open ? "var(--oh-ui-glass-active-line, var(--oh-hud-border-strong))" : "var(--oh-hud-border)",
+        transition: "left 0.3s ease, bottom 0.3s ease, background 0.15s ease",
+        // Under an open Actions, Projects or Diplomacy panel (9998), as the advisor's button is. Over everything
+        // while the war room is open.
+        zIndex: open ? 9999 : 9997,
+      }}
+    >
+      <ForcesRoomIcon />
+    </button>
+  );
+};
+
 // The wrapper round the HUD's own controls: nothing of its own to lay out
 // while they show, and all of them gone with it while the war room is open.
 const HUD_IN_SIGHT = Object.freeze({ display: "contents" });
@@ -365,6 +420,8 @@ const Main = ({
     requestAnimationFrame(() => { if(debugLauncher.current?.isConnected)debugLauncher.current.focus({preventScroll:true}); });
   };
   const [isInteractiveOpen, setIsInteractiveOpen] = useState(false);
+  const [isAchievementsOpen, setIsAchievementsOpen] = useState(false);
+  const [shouldLoadAchievements, setShouldLoadAchievements] = useState(false);
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
   const [isCountryOpen, setIsCountryOpen] = useState(false);
@@ -479,12 +536,7 @@ const Main = ({
   const sharedSeats = useSyncExternalStore(subscribeSharedGameRole, sharedGameSeats, sharedGameSeats);
   const [isGameMenuDropOpen, setIsGameMenuDropOpen] = useState(false);
   const closeGameMenuDrop = useCallback(() => setIsGameMenuDropOpen(false), []);
-  // What counts as set up is what this game asks of this device's AI. A guest's
-  // is asked for what no Agent answers (its suggestions, Plan it, the generals,
-  // Search, the sheets it opens, its turn to pay): a list of Agents alone was
-  // counted ready, and the guest was never asked. Single player and the host
-  // are as they were: the host cannot host on Agents alone (engineMain.js).
-  const providerReady = sharedRole === "guest" ? aiSetup.gameCalls : aiSetup.ready;
+  const providerReady = aiSetup.ready;
   const showApiPrompt = loaded && Boolean(activeGame?.id) && !mainMenuOpen && !providerReady
     && apiPromptAnsweredFor !== String(activeGame?.id) && !isSettingsOpen && !showGameLoading
     && (sharedRole !== "guest" || Boolean(sharedRules));
@@ -605,9 +657,13 @@ const Main = ({
     };
   }, [hasNoGames, mainMenuOpen, gameEntered]);
 
+  // The advisor loads when first opened, or as soon as the game has it running
+  // the country (AI/advisorAutopilot.js): its turns are taken in its panel,
+  // open or not.
+  const advisorRunsCountry = useRuntimeState("game", advisorAutopilotOn);
   useEffect(() => {
-    if (isAdvisorOpen) setShouldLoadAdvisor(true);
-  }, [isAdvisorOpen]);
+    if (isAdvisorOpen || (advisorRunsCountry && gameEntered && !mainMenuOpen)) setShouldLoadAdvisor(true);
+  }, [isAdvisorOpen, advisorRunsCountry, gameEntered, mainMenuOpen]);
 
   useEffect(() => {
     if (isCountryOpen) setShouldLoadCountry(true);
@@ -752,6 +808,9 @@ const Main = ({
   const playerCountry = gameEntered ? activeGame?.country || "" : "";
   const warFronts = useRuntimeState("world", (world) => playerFrontsKey(world?.battlefields, playerCountry, world?.wars), playerCountry);
   const hasFronts = Boolean(warFronts) && activeWars().battlefields;
+  // Where the land war is the forces engine's, the war room is the player's army's and is there in every game
+  // (forcesRoom.jsx): the button does not wait for a battlefield.
+  const forcesRoom = gameEntered && forcesAllowed();
   // (Forces built up in peace are no war: the music does not go to war for them.)
   const atWar = hasFronts && fightingIn(warFronts);
   // For the music, at war is wider than the war room's button: the player's
@@ -825,6 +884,7 @@ const Main = ({
   useBackToClose(isCheatsOpen, () => setIsCheatsOpen(false));
   useBackToClose(isDebugConsoleOpen, closeDebugConsole);
   useBackToClose(isInteractiveOpen, () => setIsInteractiveOpen(false));
+  useBackToClose(isAchievementsOpen, () => setIsAchievementsOpen(false));
   useBackToClose(Boolean(loreCampaignId), () => setLoreCampaignId(""));
   useBackToClose(isSettingsOpen, () => {
     setSettingsInitialSection(null);
@@ -871,6 +931,57 @@ const Main = ({
     };
     window.addEventListener(OPEN_COUNTRY_STATS_EVENT, openCountryStats);
     return () => window.removeEventListener(OPEN_COUNTRY_STATS_EVENT, openCountryStats);
+  }, []);
+
+  // The achievements watch the open game (runtime/achievements/runtime.js),
+  // loaded with the game and never in a shared one: "multiplayer has no
+  // achievements at all" (the owner, 2026-12-01). They make no AI request.
+  useEffect(() => {
+    if (!gameEntered || !activeGame?.id || sharedRole || inSharedGame()) return undefined;
+    let stop = null;
+    let cancelled = false;
+    void import("../../runtime/achievements/runtime.js").then(({ startAchievementRuntime }) => {
+      if (cancelled) return;
+      stop = startAchievementRuntime({
+        id: activeGame.id,
+        name: activeGame.name || "",
+        scenarioKey: activeGame.scenarioId || runtimeScenario?.id || "",
+        scenarioName: runtimeScenario?.name || "",
+        fromCommunity: Boolean(runtimeScenario?.hubOrigin),
+      });
+    }).catch((error) => console.warn("[achievements] could not start:", error?.message || error));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  // The game's name may change while it is open; the achievements follow the game, not its name.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameEntered, activeGame?.id, activeGame?.scenarioId, sharedRole, runtimeScenario?.id]);
+  // The scenario's scripted events decided by a program, and the game's mods
+  // (runtime/language/programRuntime.js): run here for a game of one player; a
+  // shared game's run on its host's engine (multiplayer/host/engineMain.js).
+  // They make no AI request: the next time skip is told what they did.
+  useEffect(() => {
+    if (!gameEntered || !activeGame?.id || sharedRole || inSharedGame()) return undefined;
+    let stop = null;
+    let cancelled = false;
+    void import("../../runtime/language/programRuntime.js").then(({ startProgramRuntime }) => {
+      if (cancelled) return;
+      stop = startProgramRuntime({ id: activeGame.id });
+    }).catch((error) => console.warn("[programs] could not start:", error?.message || error));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [gameEntered, activeGame?.id, sharedRole]);
+  // A tap on an unlock toast opens the Achievements panel.
+  useEffect(() => {
+    const openAchievements = () => {
+      setShouldLoadAchievements(true);
+      setIsAchievementsOpen(true);
+    };
+    window.addEventListener(OPEN_ACHIEVEMENTS_EVENT, openAchievements);
+    return () => window.removeEventListener(OPEN_ACHIEVEMENTS_EVENT, openAchievements);
   }, []);
 
   // An interactive event opens from the card of the event a time skip offered,
@@ -927,7 +1038,7 @@ const Main = ({
               active={isCountryOpen}
               onToggle={toggleCountry}
             />
-            <Search mapRef={mapRef} besideWarRoom={hasFronts} />
+            <Search mapRef={mapRef} besideWarRoom={forcesRoom || hasFronts} />
             <ForcesPanel
               key={activeGame?.id}
               mapRef={mapRef}
@@ -948,14 +1059,24 @@ const Main = ({
           </>
         )}
       </div>
-      {(hasFronts || isWarRoomOpen) && (
+      {forcesRoom && <ForcesRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />}
+      {!forcesRoom && (hasFronts || isWarRoomOpen) && (
         <WarRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />
       )}
       <Suspense fallback={null}>
         <LazyAfterActionReports />
       </Suspense>
       <Suspense fallback={null}>
-        {shouldLoadWarRoom && (
+        {shouldLoadWarRoom && forcesRoom && (
+          <LazyForcesRoomPanel
+            open={warRoomShown}
+            onClose={closeWarRoomPanel}
+            width={advisorCssWidth}
+            onResize={handleAdvisorResize}
+            onResizeEnd={handleAdvisorResizeEnd}
+          />
+        )}
+        {shouldLoadWarRoom && !forcesRoom && (
           <LazyWarRoomPanel
             open={warRoomShown}
             onClose={closeWarRoomPanel}
@@ -966,6 +1087,11 @@ const Main = ({
         )}
       </Suspense>
       <Suspense fallback={null}>
+        {/* A question the advisor has put to the player (advisorQuestions.jsx),
+            said here while its window is shut, so it is not missed. */}
+        {!isAdvisorOpen && gameEntered && !mainMenuOpen && !hasNoGames && (
+          <AdvisorQuestionNotice onOpen={() => setIsAdvisorOpen(true)} bottom={isMobile ? "8.4rem" : "3.6rem"} right={isMobile ? "0.75rem" : "5.6rem"} />
+        )}
         {shouldLoadAdvisor && (
           <LazyAdvisorPanel
             key={playerActorEpoch}
@@ -981,6 +1107,9 @@ const Main = ({
             onOpenProjects={() => { setActionsTab({ tab: "projects" }); setActiveBottomPanel("actions"); if (isMobile) setIsAdvisorOpen(false); }}
             requestedPrompt={pendingAdvisorPrompt}
             onConsumeRequest={() => setPendingAdvisorPrompt("")}
+            // Outside the campaign (the main menu, the Workshop over it, a game
+            // not yet entered) the advisor takes no turn of its own.
+            autopilotPaused={hasNoGames || mainMenuOpen || !gameEntered}
           />
         )}
       </Suspense>
@@ -1021,6 +1150,21 @@ const Main = ({
         {loreCampaignId && loreCampaignId === activeGame?.id && !sharedRole && gameEntered && !mainMenuOpen && <LazyCampaignLorePanel key={loreCampaignId} campaignId={loreCampaignId} gameName={activeGame?.name || ""} scenarioName={runtimeScenario?.name || ""} countryName={activeCountryName || activeGame?.country || ""} currentDate={liveGameDate || activeGame?.currentDate || ""} startDate={liveGameStartDate} onClose={() => setLoreCampaignId("")} />}
       </Suspense>
       <GenerationRatingToast />
+      {/* Shared games earn no achievements: no toast and no panel there. An
+          unlock made while the game is loading, or while the AI setup prompt
+          covers it, waits until the map can be seen. */}
+      <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt} top={TOP_BAR_OFFSET} />
+      {/* What the scenario's scripted events and the game's mods say and ask, and the mods' panels. */}
+      {gameEntered && !sharedRole ? (
+        <Suspense fallback={null}>
+          <LazyProgramOverlay gameId={activeGame?.id || ""} hidden={showGameLoading || showApiPrompt} playerCountry={activeCountryName || activeGame?.country || ""} />
+        </Suspense>
+      ) : null}
+      <Suspense fallback={null}>
+        {shouldLoadAchievements && !sharedRole && (
+          <LazyAchievementsOverlay open={isAchievementsOpen} onClose={() => setIsAchievementsOpen(false)} />
+        )}
+      </Suspense>
       <Presence open={showGameLoading} leaveMs={450}>
         <GameLoadingScreen
           gameName={activeGame?.name || ""}
@@ -1036,7 +1180,6 @@ const Main = ({
           providerLabel={getProviderMeta(aiSetup.provider)?.label || "the selected provider"}
           missing={describeProviderSetupNeed(aiSetup.provider)}
           lead={sharedRole === "guest" && sharedRules ? ownAiUsesOf(sharedRules) : ""}
-          note={sharedRole === "guest" && sharedRules && aiSetup.agent ? OWN_AGENT_LINE : ""}
           onDismiss={answerApiPrompt}
           onConfigure={() => {
             answerApiPrompt();
@@ -1099,6 +1242,12 @@ const Main = ({
             setIsCheatsOpen(true);
             setIsSettingsOpen(false);
           }}
+          // Shared games earn no achievements, so the game menu does not offer them there.
+          onOpenAchievements={sharedRole || !gameEntered ? undefined : () => {
+            setShouldLoadAchievements(true);
+            setIsAchievementsOpen(true);
+            setIsSettingsOpen(false);
+          }}
           onOpenDebugConsole={openDebugConsole}
           topOffset={TOP_BAR_OFFSET}
           isFullscreenEnabled={isFullscreenEnabled}
@@ -1127,7 +1276,6 @@ const Main = ({
       <BordersFallbackNotice />
       <PromptLimitNotice />
       <FallbackSwitchNotice />
-      <AgentWaitingNotice />
     </>
   );
 };

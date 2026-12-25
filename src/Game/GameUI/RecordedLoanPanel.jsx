@@ -24,7 +24,7 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
   const inputStyle=key=>errors[key]?{...fieldStyle,borderColor:danger}:fieldStyle;
   const hint=key=>errors[key]&&<small id={id+"-"+key} style={{color:danger}}>{uiString(errors[key])}</small>;
   const feedback=blockedReason||status;
-  const blocked=feedback&&<div role="status" style={{...mutedStyle,color:danger,border:"1px solid "+danger,borderRadius:8,padding:".65rem"}}>{feedback}{blockedReason&&!busy&&onRefresh&&<button type="button" style={{...buttonStyle,display:"block",marginTop:8}} onClick={onRefresh}>{uiString("Refresh record")}</button>}</div>;
+  const blocked=feedback&&<div data-oh-part="finance.problem" role="status" style={{...mutedStyle,color:danger,border:"1px solid "+danger,borderRadius:8,padding:".65rem"}}>{feedback}{blockedReason&&!busy&&onRefresh&&<button data-oh-part="finance.refresh" type="button" style={{...buttonStyle,display:"block",marginTop:8}} onClick={onRefresh}>{uiString("Refresh record")}</button>}</div>;
   const rows=useMemo(()=>{
     const booked=new Set((review.world.projectFinance?.receipts??[]).map(r=>r.sourceEventId));
     const q=query.trim().toLocaleLowerCase();
@@ -39,12 +39,12 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
     setPreview(null);setError("");setAttempted(false);
   };
   const field=(key,label,props={})=><label style={{display:"grid",gap:4,minWidth:0,fontSize:".79rem"}}>
-    {uiString(label)}<input style={inputStyle(key)} disabled={!mayEdit} value={form[key]} onChange={event=>update(key,event.target.value)} {...props} {...invalidProps(key)}/>{hint(key)}</label>;
+    {uiString(label)}<input data-oh-part="finance.field" style={inputStyle(key)} disabled={!mayEdit} value={form[key]} onChange={event=>update(key,event.target.value)} {...props} {...invalidProps(key)}/>{hint(key)}</label>;
   const select=(key,label,choices,placeholder="Select")=><label style={{display:"grid",gap:4,minWidth:0,fontSize:".79rem"}}>
-    {uiString(label)}<select style={inputStyle(key)} disabled={!mayEdit} value={form[key]} onChange={event=>update(key,event.target.value)} {...invalidProps(key)}>
+    {uiString(label)}<select data-oh-part="finance.choice" style={inputStyle(key)} disabled={!mayEdit} value={form[key]} onChange={event=>update(key,event.target.value)} {...invalidProps(key)}>
       <option value="">{uiString(placeholder)}</option>{choices.map(([value,text])=><option key={value} value={value}>{text}</option>)}
     </select>{hint(key)}</label>;
-  const check=(key,label)=><label style={{...flexStyle,alignItems:"flex-start",flexWrap:"nowrap"}}><input type="checkbox" checked={form[key]} disabled={!mayEdit} onChange={event=>update(key,event.target.checked)} {...invalidProps(key)}/><span>{uiString(label)} {hint(key)}</span></label>;
+  const check=(key,label)=><label style={{...flexStyle,alignItems:"flex-start",flexWrap:"nowrap"}}><input data-oh-part="finance.confirmTick" type="checkbox" checked={form[key]} disabled={!mayEdit} onChange={event=>update(key,event.target.checked)} {...invalidProps(key)}/><span>{uiString(label)} {hint(key)}</span></label>;
   const format=n=>formatTreasuryMinor(n,displayCurrency);
   const createPreview=()=>{
     setAttempted(true);setError("");
@@ -71,22 +71,22 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
       setError("");
     }catch(error){setPreview(null);setError(String(error?.message||error));}
   };
-  return <section ref={panelRef} style={{display:"grid",gap:".85rem"}} data-oh-recorded-loan="">
-    <div style={flexStyle}><button type="button" style={buttonStyle} disabled={busy} onClick={onBack}>{uiString("Back to financing")}</button><strong>{uiString("Review recorded loan")}</strong></div>
+  return <section data-oh-part="finance.recordedPage" ref={panelRef} style={{display:"grid",gap:".85rem"}} data-oh-recorded-loan="">
+    <div style={flexStyle}><button data-oh-part="finance.backToFinancing" type="button" style={buttonStyle} disabled={busy} onClick={onBack}>{uiString("Back to financing")}</button><strong data-oh-part="finance.formTitle">{uiString("Review recorded loan")}</strong></div>
     {!preview&&<>
-      <div style={cardStyle}>
-        <label style={{display:"grid",gap:4}}>{uiString("Find recorded source")}<input style={fieldStyle} disabled={!mayEdit} value={query} onChange={event=>setQuery(event.target.value)} placeholder={uiString("Search recorded event titles or text...")}/></label>
-        <label style={{display:"grid",gap:4}}>{uiString("Source event")}<select style={inputStyle("sourceId")} disabled={!mayEdit} value={form.sourceId} onChange={event=>selectSource(event.target.value)} {...invalidProps("sourceId")}>
+      <div data-oh-part="finance.recordedSource" style={cardStyle}>
+        <label style={{display:"grid",gap:4}}>{uiString("Find recorded source")}<input data-oh-part="finance.sourceSearch" style={fieldStyle} disabled={!mayEdit} value={query} onChange={event=>setQuery(event.target.value)} placeholder={uiString("Search recorded event titles or text...")}/></label>
+        <label style={{display:"grid",gap:4}}>{uiString("Source event")}<select data-oh-part="finance.sourcePick" style={inputStyle("sourceId")} disabled={!mayEdit} value={form.sourceId} onChange={event=>selectSource(event.target.value)} {...invalidProps("sourceId")}>
           <option value="">{uiString("Select source event")}</option>
           {source&&!rows.some(e=>e.id===source.id)&&<option value={source.id}>{source.date} - {source.title}</option>}
           {rows.map(event=><option key={event.id} value={event.id}>{event.date} - {event.title}</option>)}
         </select>{hint("sourceId")}</label>
         {!source&&blocked}
         {source&&<><div style={{...mutedStyle,maxHeight:"11rem",overflow:"auto",whiteSpace:"pre-wrap"}} data-no-translate>{source.description}</div>
-          <label style={{display:"grid",gap:4}}>{uiString("Recorded evidence")}<textarea style={{...inputStyle("sourceEvidence"),minHeight:88}} disabled={!mayEdit} value={form.sourceEvidence} onChange={event=>update("sourceEvidence",event.target.value)} {...invalidProps("sourceEvidence")}/>{hint("sourceEvidence")}</label>
+          <label style={{display:"grid",gap:4}}>{uiString("Recorded evidence")}<textarea data-oh-part="finance.textBox" style={{...inputStyle("sourceEvidence"),minHeight:88}} disabled={!mayEdit} value={form.sourceEvidence} onChange={event=>update("sourceEvidence",event.target.value)} {...invalidProps("sourceEvidence")}/>{hint("sourceEvidence")}</label>
           <span style={mutedStyle}>{uiString("Review draft against source.")}</span></>}
       </div>
-      {source&&<div style={cardStyle}>
+      {source&&<div data-oh-part="finance.recordedTerms" style={cardStyle}>
         {select("lenderKey","Borrow from",[
           ["market:domestic",uiString("Domestic capital market")],["market:international",uiString("International capital market")],...lenderOptions.map(l=>[l.key,l.label])
         ])}
@@ -107,10 +107,10 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
         {limitMinor>0&&<strong data-no-translate>{format(limitMinor)}</strong>}
         {select("proceedsScope","Earmark",[["restricted",uiString("Restricted")],["unrestricted",uiString("Unrestricted government borrowing")]])}
         {form.proceedsScope==="restricted"&&<>
-          <label style={{display:"grid",gap:4}}>{uiString("Exact recorded earmark")}<textarea style={inputStyle("earmark")} disabled={!mayEdit} value={form.earmark} onChange={event=>update("earmark",event.target.value)} {...invalidProps("earmark")}/>{hint("earmark")}</label>
+          <label style={{display:"grid",gap:4}}>{uiString("Exact recorded earmark")}<textarea data-oh-part="finance.textBox" style={inputStyle("earmark")} disabled={!mayEdit} value={form.earmark} onChange={event=>update("earmark",event.target.value)} {...invalidProps("earmark")}/>{hint("earmark")}</label>
           <span style={mutedStyle}>{uiString("Restricted funds remain separate from available Treasury cash.")}</span>
           <strong>{uiString("Restricted eligible projects")}</strong>
-          {projects.map(project=><label key={project.id} style={flexStyle}><input type="checkbox" disabled={!mayEdit} checked={form.projectIds.includes(project.id)} onChange={event=>update("projectIds",event.target.checked?[...form.projectIds,project.id]:form.projectIds.filter(id=>id!==project.id))}/><span data-no-translate>{project.name}</span></label>)}
+          {projects.map(project=><label key={project.id} style={flexStyle}><input data-oh-part="finance.projectTick" type="checkbox" disabled={!mayEdit} checked={form.projectIds.includes(project.id)} onChange={event=>update("projectIds",event.target.checked?[...form.projectIds,project.id]:form.projectIds.filter(id=>id!==project.id))}/><span data-no-translate>{project.name}</span></label>)}
           <span style={mutedStyle}>{uiString("Only selected eligible projects may receive allocations. Unallocated funds stay restricted.")}</span>
         </>}
         {select("debtTreatment","Debt treatment",[
@@ -119,13 +119,13 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
         ],"Confirm reconciliation treatment")}
         {check("fullUnspentOutstanding","Confirm full disbursement, unspent proceeds, outstanding principal and no prior repayments or interest payments.")}
         {check("annualCouponConfirmed","Confirm annual coupons and principal at maturity.")}
-        {missing.length>0&&<div role={attempted?"alert":"status"} style={{...mutedStyle,color:danger}}><strong>{uiString("Required or invalid:")}</strong><ul style={{margin:".35rem 0",paddingInlineStart:"1.3rem"}}>{missing.map(key=><li key={key}>{uiString(labels[key])}</li>)}</ul></div>}
-        {error&&<div role="alert" style={{...mutedStyle,color:danger}}>{error}</div>}
+        {missing.length>0&&<div data-oh-part="finance.problem" role={attempted?"alert":"status"} style={{...mutedStyle,color:danger}}><strong>{uiString("Required or invalid:")}</strong><ul style={{margin:".35rem 0",paddingInlineStart:"1.3rem"}}>{missing.map(key=><li key={key}>{uiString(labels[key])}</li>)}</ul></div>}
+        {error&&<div data-oh-part="finance.problem" role="alert" style={{...mutedStyle,color:danger}}>{error}</div>}
         {blocked}
-        <button type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit} onClick={createPreview}>{uiString("Review")}</button>
+        <button data-oh-part="finance.review" type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit} onClick={createPreview}>{uiString("Review")}</button>
       </div>}
     </>}
-    {preview&&<div style={cardStyle} data-oh-recorded-loan-preview="">
+    {preview&&<div data-oh-part="finance.recordedPreview" style={cardStyle} data-oh-recorded-loan-preview="">
       <strong data-no-translate>{source?.title}</strong>
       <div style={gridStyle}>
         <div><small style={mutedStyle}>{uiString("Principal outstanding")}</small><strong style={{display:"block"}} data-no-translate>{format(preview.loan.outstandingMinor)}</strong></div>
@@ -138,8 +138,8 @@ export function RecordedLoanPanel({review,displayCurrency,mayEdit,blockedReason,
       {preview.loan.terms.earmark&&<div style={mutedStyle} data-no-translate>{preview.loan.terms.earmark}</div>}
       <span style={mutedStyle}>{uiString("Interest is due every 365 game days; principal and remaining interest at maturity. Unpaid amounts become arrears.")}</span>
       {blocked}
-      <button type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit} onClick={()=>onAccept(preview.command)}>{uiString(busy?"Saving...":"Confirm financing record")}</button>
-      <button type="button" style={buttonStyle} disabled={busy} onClick={()=>setPreview(null)}>{uiString("Back")}</button>
+      <button data-oh-part="finance.save" type="button" style={{...buttonStyle,color:"var(--oh-ui-accent, #54b9db)"}} disabled={!mayEdit} onClick={()=>onAccept(preview.command)}>{uiString(busy?"Saving...":"Confirm financing record")}</button>
+      <button data-oh-part="finance.previewBack" type="button" style={buttonStyle} disabled={busy} onClick={()=>setPreview(null)}>{uiString("Back")}</button>
     </div>}
   </section>;
 }

@@ -64,7 +64,8 @@ test("Diplomacy list, tabs, unread filter, thread controls and workspace use the
   assert.match(diplomacy, /backgroundColor: "var\(--oh-ui-overlay, rgba\(24,24,27,0\.95\)\)"/);
   assert.match(diplomacy, /background: currentView === key \? "var\(--oh-ui-active,/);
   assert.match(diplomacy, /background: showUnreadOnly \? "var\(--oh-ui-active,/);
-  const newChannelButtons = diplomacy.match(/<button type="button" className="oh-diplomacy-new-chat" onClick=\{\(\) => setShowSelector\(true\)\}>\+ New diplomatic channel<\/button>/g) || [];
+  // (Both carry the part's name, so a mod's sprites can move and reprogram the control: runtime/ui/uiParts.js.)
+  const newChannelButtons = diplomacy.match(/<button data-oh-part="diplomacy\.newChannel" type="button" className="oh-diplomacy-new-chat" onClick=\{\(\) => setShowSelector\(true\)\}>\+ New diplomatic channel<\/button>/g) || [];
   assert.equal(newChannelButtons.length, 2, "inbox and conversation sidebar must share one exact new-channel control");
   const picker = read("./diplomacyInbox.css");
   assert.match(picker, /\.oh-diplomacy-picker \{[\s\S]*?var\(--oh-ui-overlay,/);

@@ -54,10 +54,47 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-commander-runs-war",
+    kind: "minor",
+    date: "2026-12-23",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Let your commander run the war",
+        items: [
+          "The War Room has a new switch, \"Commander runs my war\". The game's trained commander then leads your forces in every time skip.",
+          "Hand over everything, or only your army, your fleets or your wings.",
+          "Orders you give yourself still stand, and you can take command back at any time.",
+          "It can ask you before it goes on the offensive or calls up more men than you keep in peace.",
+          "It uses no AI requests, and the rest of your country stays in your hands.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-fixes-from-reports",
+    kind: "minor",
+    date: "2026-12-21",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes from your reports",
+        items: [
+          "A project that cannot be paid for or cannot hand over its land no longer stops a time skip.",
+          "\"Play it out\" works as soon as an event is offered, even while the rest of the turn is still being shown.",
+          "Scenarios can be archived, as games can. Archived ones wait under Archived in the Scenario Library.",
+          "Going to war with an enemy your sworn allies are already fighting puts you in their war, instead of opening a second one.",
+          "Settings suggests the models your own AI server offers, and lets you choose how many times a busy model is asked again.",
+          "A renamed country keeps its new name everywhere, and advisors propose actions and projects more reliably.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-one-world-map",
     kind: "minor",
     date: "2026-12-20",
-    channel: "beta",
+    channel: "alpha",
     banners: [
       {
         title: "One world map in the map editor",
@@ -70,12 +107,177 @@ const NEW_UPDATES = [
     ],
   },
   {
+    id: "2026-12-mods-countries-shared-flags",
+    kind: "minor",
+    date: "2026-12-19",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes for mods and shared flags",
+        items: [
+          "A mod that changes a country's figures, relations or wars now always reaches that country, even one the story has not touched yet.",
+          "In a shared game, a flag that could not be sent once is tried again, instead of staying missing until you restart the game.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-19: "you should also be able to one click remove scenarios youve uploaded"
+    // (cloud/src/publish.js removeHubPost, communityHub.jsx RemoveFromHub).
+    id: "2026-12-remove-from-hub",
+    kind: "minor",
+    date: "2026-12-19",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Take your scenarios off the Hub",
+        items: [
+          "Open your scenario in the Community tab while signed in and press Remove from the Hub, then press it again to confirm.",
+          "Publish to Hub also lists the posts linked to your account, each with its own Remove button.",
+          "The scenario stays in your library, and you can publish it again whenever you like.",
+        ],
+      },
+    ],
+  },
+  {
+    // Propaganda lowers war weariness (runtime/warWeariness.js withPropaganda, peacePrompt.js PROPAGANDA_RULE). The
+    // owner, 2026-12-15: "make sure propoganda can lower war wearyness, and let the ai know that".
+    id: "2026-12-propaganda-weariness",
+    kind: "minor",
+    date: "2026-12-15",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Propaganda eases war weariness",
+        items: [
+          "Order a propaganda campaign at home, such as newsreels, rallies or censored casualty lists, and your people grow less weary of the war.",
+          "How much it helps depends on how big the campaign is, how long it runs and how your people take it.",
+          "Other countries run their own campaigns too, so a weary enemy may hold out longer than you expect.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-12: "can you use that so people can publish scenarios in one click by having cloudflare do
+    // it for them?", "if someone published a scenario, thats linked to their account so they can see suggestions to
+    // their scenario from any device on the account", "make specific perms be grantable to people"
+    // (cloud/src/publish.js, cloud/src/permissions.js, account/hubPublish.js).
+    id: "2026-12-one-click-publishing",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Publish to the Hub in one click",
+        items: [
+          "Signed in to your Open Historia account, Publish to Hub now posts your scenario for you: check its title and description, press Publish, and you are done. No GitHub account needed.",
+          "It lists the scenarios you made or edited, so there is nothing else to look through.",
+          "The post shows your Open Historia name, and pressing it opens your profile. Publishing the scenario again updates your post.",
+          "Your posts are linked to your account, so suggested changes to them reach every device you sign in on.",
+          "Moderation tools now go by permissions an administrator gives each moderator, one tool at a time.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-12: "can you make it so cloudflare can add and remove tags like pinned and review from the gh
+    // and manage scenarios?", and fuller account management for administrators (cloud/src/hub.js, HubPostTools.jsx).
+    id: "2026-12-moderators-manage-community-posts",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Moderators can look after the Community tab",
+        items: [
+          "Moderators signed in to their account now see moderation controls on a Community post's page: they can put a post under review, which takes it out of the tab until it is checked, and take it off review again.",
+          "Administrators can also pin a post to the top of the tab, take a post down and restore it.",
+          "Every change asks for a reason and is recorded. Players see none of these controls.",
+          "The moderation page has new Community and Accounts sections for the rest.",
+        ],
+      },
+    ],
+  },
+  {
+    // "people should be able to login with their google accounts" (the owner, 2026-12-12): the cloud's Google
+    // client set (cloud/wrangler.toml OH_GOOGLE_CLIENT_ID, the secret OH_GOOGLE_CLIENT_SECRET), so the Account
+    // screen's Google button shows (config.google).
+    id: "2026-12-google-sign-in",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Sign in with Google",
+        items: [
+          "You can now make an Open Historia account, or sign in to one, with your Google account.",
+          "Your synced games stay encrypted so that only you can read them: the first time, you choose a passphrase that unlocks them on your other devices.",
+        ],
+      },
+    ],
+  },
+  {
+    // "The engine could not read this map." (the owner's screenshot, 2026-12-12): the War workspace's worker never
+    // loaded the forces engine's core (warPreviewWorker.js), so every overlay, Try it and Test fight failed.
+    id: "2026-12-war-workspace-reads-maps",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Workshop's war tools work again",
+        items: [
+          "The War workspace no longer says the engine could not read the map.",
+          "Starting forces, fronts, ground, climate, sea and air, Try it and Test fight all show what the war engine makes of your map again.",
+        ],
+      },
+    ],
+  },
+  {
+    // The owner, 2026-12-12: "make it so the ai is able to change the flags for countries to other flags and is able to
+    // make its own flags by making svgs and having it convert to the OH editable flag format" (runtime/aiFlags.js).
+    id: "2026-12-ai-flags",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Countries can change their flags",
+        items: [
+          "When a revolution, a new regime or a union changes a country, the story can now change its flag too: to another country's flag, to one of your saved flags, or to a new flag it designs.",
+          "The event that changes it says so, and the new flag shows on the map at once.",
+          "A newly designed flag opens in the flag creator like any other, so you can edit it shape by shape.",
+          "Before it changes a flag, the story can look through every flag there is (each country's, the built-in ones and your saved flags) by colour or name, to choose one that fits.",
+          "It comes in the same answer as the rest of the time skip, so it costs no extra requests.",
+        ],
+      },
+    ],
+  },
+  {
+    // "startingForcesForWorkshop is not defined" (the owner's screenshot, 2026-12-12): MapEditor.jsx called it and
+    // normalizeScenarioFronts without importing either, so opening a map in the Workshop stopped with an error.
+    id: "2026-12-workshop-opens-again",
+    kind: "minor",
+    date: "2026-12-12",
+    channel: "alpha",
+    banners: [
+      {
+        title: "The Workshop opens again",
+        items: [
+          "Opening a map in the Workshop no longer stops with \"Something went wrong\".",
+          "A scenario's starting forces and fronts open with it, ready to edit.",
+          "Basing an air wing aboard a carrier in the war room no longer stops with an error.",
+        ],
+      },
+    ],
+  },
+  {
     // Google Analytics and Umami removed from every build and every page (the owner, 2026-12-10: "remove umami and
-    // google analytics from everything"): the consent gate, its setting, the server switch and the policy section.
+    // google analytics from everything"): the consent gate, its setting, the server switch and the policy's section.
     id: "2026-12-no-visit-counters",
     kind: "minor",
     date: "2026-12-10",
-    channel: "beta",
+    channel: "alpha",
     banners: [
       {
         title: "No more visit counters",
@@ -83,6 +285,1017 @@ const NEW_UPDATES = [
           "Open Historia no longer counts visits. The game and the website load no analytics of any kind.",
           "You are no longer asked whether your visits may be counted, and the setting for it is gone from Privacy.",
           "The privacy policy says so.",
+        ],
+      },
+    ],
+  },
+  {
+    // The accounts the 2026-12-accounts notice announced, open at last: every build made from alpha now points at the
+    // live cloud (api.openhistoria.com; .env.web, .env.android, .env.production). The owner, 2026-12-10: "On everywhere
+    // on alpha". Google sign-in waits on its client, so only email and password for now.
+    id: "2026-12-accounts-open",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Accounts are open",
+        items: [
+          "Make an Open Historia account from Account in the main menu, with an email and a password. Signing in is still optional.",
+          "With an account, press Sync to carry your games, scenarios and settings to your other devices, encrypted so that only you can read them.",
+          "The leaderboard is open: see who has played the most, and open a player's profile to see their achievements.",
+          "Signing in with Google comes later.",
+        ],
+      },
+    ],
+  },
+  {
+    // The forces engine's core in Rust (docs/forces-rust-core.md), the joint plans and the supply mission, and the
+    // commander retrained for the whole war on them (joint-1 generation 4; the owner, 2026-12-10: "ship it").
+    id: "2026-12-joint-commander",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War on land, at sea and in the air together",
+        items: [
+          "Countries the computer leads now plan their war on land, at sea and in the air as one: landings from the sea, blockades of an enemy's coast, bombers and fighters over the head of an attack, bombers holding back an enemy's advance, and fleets sent to sink the enemy's.",
+          "A new air mission cuts supply lines: from the war room's air wings, send bombers at the line an enemy feeds its troops along, and the troops it fed go short until it is laid again.",
+          "The computer's commanders have been trained again for the whole war, and answer most ways of fighting better than before.",
+          "Wars are worked out faster.",
+        ],
+      },
+    ],
+  },
+  {
+    // The rest of the designer's war tools (the owner, 2026-12-09): starting forces authored as the engine raises them,
+    // fronts picked on the map, and "Try it" (Editor/rehearsal.js, Editor/testFight.js).
+    id: "2026-12-designer-forces-try-it",
+    kind: "minor",
+    date: "2026-12-10",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Starting forces and Try it",
+        items: [
+          "Place each country's starting armies, fleets and air wings on the map: what each formation is doing, how dug in it is, its army and general, fleets in port or on patrol, and aircraft aboard a named carrier.",
+          "Pick a front's sides by clicking the map, give each member its own troops, and name its armies.",
+          "Try it: rehearse your scenario's war with the real war engine for as many days as you like, stop it whenever you want, and watch it play back on the map with what each country gained and lost.",
+          "Test fight: pit two kinds of troops against each other on the ground, in the weather and dug in as deep as you choose.",
+        ],
+      },
+    ],
+  },
+  {
+    // "the scenario designer and map editor stuff need to be edited and built with the new war engine in mind"
+    // (the owner, 2026-12-09): the designer's military side and the Workshop's war tools, rebuilt around the forces
+    // engine. docs/advanced-scenario-designer.md, docs/map-editor.md.
+    id: "2026-12-designer-war-engine",
+    kind: "minor",
+    date: "2026-12-09",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War tools for scenario makers",
+        items: [
+          "The Workshop has a War workspace: place forces, see your fronts on their real borders, and check what each country starts with, its harbours and airfields, how hard each region is to cross and the weather ahead, all as the game will read them.",
+          "The designer's Military page offers only what the war really uses, says what each switch does, and lets you set land troop types' share and frontage and merchant shipping.",
+          "Placed units are exactly what a country gets for that arm, and the designer now says so.",
+          "A country with land at 0 has no army, the scenario's manpower share counts, and switching off mustering, fatigue, fortified lines, attrition or troops carried by air takes them out of the war.",
+          "Front generals lead their own named armies, and aircraft placed on a carrier start aboard that ship.",
+        ],
+      },
+    ],
+  },
+  {
+    // "the whole [flag] editor needs a rework, make it so you can draw your own shapes and lines and things, and
+    // so you can freeform, and so you dont just press a button to add a rectangle, but rather make the rectangle
+    // with a rectangle creation tool like in actual vector art editors" (the owner, 2026-12-08); and the fix of
+    // the handles that did not resize. docs/flag-creator.md.
+    id: "2026-12-flag-drawing-tools",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "flagCreator",
+        scene: "tools",
+        title: "Draw your flag",
+        subtitle: "The flag creator is now a real drawing studio",
+        lead: "Pick a tool and draw: drag out rectangles, ellipses, polygons and stars, draw lines, lay down curves with the pen or draw freely with the pencil, then shape any of it point by point.",
+        sections: [
+          {
+            heading: "Tools to draw with",
+            icon: "star",
+            items: [
+              "Rectangle, ellipse, polygon and star tools: drag to draw, Shift for even sides, Alt from the centre",
+              "Lines, the pen for corners and curves, and the pencil for drawing freely, smoothed as you go",
+              "Edit points: move them, pull out their curves, add or remove them, make them smooth or sharp",
+              "An eyedropper, snapping to the flag, to other shapes and to a grid, and zoom with the wheel or two fingers",
+            ],
+          },
+          {
+            heading: "Shape and arrange",
+            icon: "flag",
+            items: [
+              "Resize from any handle, turn in steps, flip, and type exact positions and sizes",
+              "Select several with Shift or by dragging round them; group, align and space them evenly",
+              "Unite, subtract, intersect and exclude shapes, turn anything into a path, or an outline into a shape",
+              "Shapes with no fill, outlines with sharp, round or cut corners and flat, round or square ends",
+            ],
+          },
+          {
+            heading: "Fixed",
+            icon: "book",
+            items: [
+              "Dragging a selected symbol's or shape's handles resizes it again",
+              "Copy, cut and paste, keyboard shortcuts for every tool, and undo for every step",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Mods' strikes reach armies and fleets through the war engine's own rules, and mods press the game's buttons by
+    // themselves again (2026-12-08).
+    id: "2026-12-mod-strikes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mods can strike armies and fleets",
+        items: [
+          "A mod's strike now hits the armies and fleets where it lands, not only air wings, when time next passes.",
+          "Mods can strike the armies, the fleets or both of a unit, a region or a country, now or some days later.",
+          "Strikes follow the war's own rules: troops dug in lose less, worn-down troops fall back, and wrecked fleets sink.",
+          "Mods can press the game's buttons by themselves again, such as the time skip, without waiting for your click.",
+        ],
+      },
+    ],
+  },
+  {
+    // The fixes from the review of the mods' sprites, editors and new reads (2026-12-08): what a player would notice of them.
+    id: "2026-12-mod-fixes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Mod fixes",
+        items: [
+          "A mod's sprite only takes the mouse where its picture is solid: through its see-through parts you drag, scroll and click the map and menus underneath.",
+          "Exit Game and the game menu always take your click, whatever a mod puts over them.",
+          "After you move the map, mods leave it alone for a few seconds, and never cut off the game's own moves such as a search's go to.",
+          "A mod's question says which mod is asking and never takes your keyboard: click into it to answer.",
+          "Text you have not finished in the mod editor is kept when you switch section, and renaming a sprite or a sound renames it in every script.",
+          "Mods no longer read government finances in shared games, or before a time skip's events have been shown.",
+        ],
+      },
+    ],
+  },
+  {
+    // The fixes from the review of the whole war engine (2026-12-08): what a player would notice of them.
+    id: "2026-12-war-engine-fixes",
+    kind: "minor",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        title: "War engine fixes",
+        items: [
+          "Ground taken in a war now shows on the map as the troops take it, without reloading the game.",
+          "A region handed over whole stays its new holder's, small regions taken whole count as taken, and troops landed from the sea keep their supply after a game is loaded.",
+          "Fleets pass between seas through the real straits and never sail over land, each fights from its own ports, and troops that cannot land are brought back ashore.",
+          "Commanders weigh the odds by real fighting strength, and a call-up the country cannot fill is cut back.",
+          "War news and the war room's reasons are in your language, with dates written out.",
+          "With the army kept in your hands, Autopilot no longer moves your troops.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-sea-and-air",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "seaAndAir",
+        scene: "sea",
+        title: "Navies That Fight Like Navies",
+        subtitle: "THE WAR AT SEA, REBUILT",
+        lead: "Fleets now sail from real harbours, find their enemy before they can fire on him, and shell the shore, with every shot drawn on the map.",
+        sections: [
+          {
+            heading: "Harbours and fleets",
+            icon: "ship",
+            items: [
+              "Fleets are based in harbours on real water, lakes and closed seas included, and never inland.",
+              "Fleets in harbour lie stacked on its mark; a harbour the enemy takes sends them to your nearest.",
+              "A fleet fires only on what your side has found; submarines are found only by ships and aircraft that hunt them.",
+              "The side whose weapons reach farther fires first.",
+            ],
+          },
+          {
+            heading: "Ships against the shore",
+            icon: "map",
+            items: [
+              "Order a fleet to bombard a place on the coast, and the coast's batteries fire back.",
+              "Every bombardment, strike and battery shot is drawn as a line to its target on the day it happened.",
+              "Land troops with bombardment and air cover in one order; troops ashore are supplied over the beach while you hold the water.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "seaAndAir",
+        scene: "air",
+        title: "An Air Force of Your Own",
+        subtitle: "WINGS ON AIRFIELDS AND CARRIERS",
+        lead: "Your aircraft are wings based at your airfields and on your carriers, flying the missions you give them.",
+        sections: [
+          {
+            heading: "Wings",
+            icon: "plane",
+            items: [
+              "The war room's Wings plate takes the place of Deploy Aircraft: hold the sky, support your army, strike, interdict, strike shipping, hunt submarines or scout, anywhere within reach.",
+              "Enemy fighters and anti-aircraft fire meet your aircraft before their bombs fall.",
+              "Drop troops from the air with a fighter escort, and build new aircraft in your factories.",
+              "No circles are drawn: the line to the pointer shows whether a place is within reach.",
+            ],
+          },
+          {
+            heading: "Your scenario's own ships and aircraft",
+            icon: "gear",
+            items: [
+              "Scenario makers choose what each ship and aircraft can do: its speed, range, weapons and what it can find.",
+              "Start from a set, from galleys to stealth fighters, and mix them however you like.",
+              "In the map editor, place harbours and airfields, mark water navigable or not, and put fleets in harbour and aircraft on a carrier's deck.",
+              "Older saves keep fighting with exactly what they had.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // The forces engine, home on public alpha: every army on the world map as formations, the ground painted where
+    // they march and kept after peace, the war room's tools and generals, the war at sea and in the air fought by
+    // the same engine, countries that command their own wars, the advisor's Autopilot, and the report after a skip.
+    // It replaces the battlefields (a game played on them is moved over by its player, in the war room, once). Its
+    // own look: themes/CommandMap.jsx.
+    id: "2026-12-war-engine",
+    kind: "major",
+    date: "2026-12-08",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "commandMap",
+        scene: "advance",
+        title: "The New War Engine",
+        subtitle: "Every army on the map itself",
+        lead: "War is no longer fought on separate battlefields. Every country's army now stands on the world map as formations, and the border moves wherever they march.",
+        sections: [
+          {
+            heading: "Formations",
+            icon: "swords",
+            items: [
+              "An army is made of formations you can pick out, name and gather into armies, each marching at its own pace.",
+              "Give a formation its mode: at ease, stationed, defending, attacking or conquering. Only conquering troops take ground.",
+              "Order them to move, take, attack, hold, dig in or withdraw, and call up more when you need them.",
+            ],
+          },
+          {
+            heading: "Ground",
+            icon: "map",
+            items: [
+              "Land is taken where troops actually walk, so a front can run through the middle of a region.",
+              "Surround the enemy and the ring closes: the ground inside falls, and the troops in it are cut off.",
+              "After a peace, each side keeps the ground the terms leave it, and a divided region shows what share each holds.",
+            ],
+          },
+          {
+            heading: "Conditions",
+            icon: "rain",
+            items: [
+              "Weather, terrain and supply decide how fast troops move and how hard they fight.",
+              "Supply follows the ground you hold. Troops that run short wait for it, and troops cut off from it are stuck.",
+              "A war already being fought on the old battlefields goes on there until you move its armies over in the war room.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "commandMap",
+        scene: "command",
+        title: "The War Room",
+        subtitle: "Draw the plan, then watch it march",
+        lead: "The war room is where you command: draw on the map, speak to your generals, and send the fleet and the air force with the army.",
+        sections: [
+          {
+            heading: "Tools",
+            icon: "chess",
+            items: [
+              "Drag an arrow to send the formations you picked out advancing that way, or draw a line for them to form up along.",
+              "Rehearse the days ahead before you commit, and see what you would take and what you would lose.",
+              "Draw a diversion for an enemy spy to carry home in place of your real plan.",
+            ],
+          },
+          {
+            heading: "Generals",
+            icon: "people",
+            items: [
+              "Form armies and give each a general. Speak to one general, or to all of them at once, in your own words.",
+              "A general carries out what you ask and tells you when he objects.",
+            ],
+          },
+          {
+            heading: "Sea and air",
+            icon: "ship",
+            items: [
+              "Fleets patrol, blockade, hunt convoys and escort your transports, and new ships are laid down in your shipyards.",
+              "Land troops across the sea: your transports carry them, and your fleets see them over.",
+              "Air wings fly over the fighting, and a storm, a blizzard or fog keeps them on the ground.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "commandMap",
+        scene: "staff",
+        title: "Judgement and Aftermath",
+        subtitle: "A world that fights its own wars",
+        lead: "Countries nobody plays now command their wars with judgement, your advisor can run yours for you, and every time skip ends with an account of what happened.",
+        sections: [
+          {
+            heading: "Commanders",
+            icon: "eye",
+            items: [
+              "Other countries plan their wars: they mass where the enemy is weak, defend what matters and deploy to suit the ground.",
+              "Taking ground from a country at peace no longer starts a war by itself: that country decides how to answer.",
+            ],
+          },
+          {
+            heading: "Autopilot",
+            icon: "gear",
+            items: [
+              "The advisor's Autopilot menu lets you choose what it handles for you, from the war on land, at sea and in the air to diplomacy and projects.",
+              "Choose Full auto, or have your advisor ask you about big decisions with a question card you answer when you are ready.",
+            ],
+          },
+          {
+            heading: "Reports and saves",
+            icon: "book",
+            items: [
+              "After a time skip, a report tells what each side took and lost, and the map plays back the troops' march.",
+              "Wars take less time to work out, and saved games are smaller.",
+              "When wars are fought in several places at once, each is worked out at the same time, so time skips finish sooner.",
+            ],
+          },
+        ],
+        button: "To the war room",
+      },
+    ],
+  },
+  {
+    // Statistics V1.5, the national Treasury with borrowing and project financing, the Scenario Designer, and the
+    // Political World and Advisor changes, as they reached alpha with the rest of its work. One short page in the
+    // decorated default for now: its own theme, and a page for each headline, are still to be made (the words are
+    // kept few until the language packs are regenerated: languagePacks.test.js holds them to nine tenths of the catalog).
+    id: "2026-12-statistics-treasury-designer",
+    kind: "major",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        palette: { accent: "#d9b25f", ground: "#14120d" },
+        title: "Statistics, the Treasury and the Scenario Designer",
+        lead: "A country's figures now follow its land and its story, a government can keep real cash and borrow, and scenarios are built in one designer.",
+        sections: [
+          {
+            heading: "Statistics",
+            icon: "book",
+            items: [
+              "GDP and population grow through every time skip, and land that changes hands takes its people and economy with it.",
+              "Scenario makers can lay out the Statistics screen themselves, and a figure nobody has assessed is never shown as zero.",
+            ],
+          },
+          {
+            heading: "The national Treasury",
+            icon: "lock",
+            items: [
+              "Open a Treasury for your country to follow its revenue, spending and reserves, and to borrow at home or abroad.",
+              "With a Treasury, projects are paid from the cash the government actually has. Without one, they run as before.",
+            ],
+          },
+          {
+            heading: "The Scenario Designer",
+            icon: "map",
+            items: [
+              "The scenario editor is now one designer, with a workspace each for the world, politics, the military, statistics, simulation and rules.",
+              "A scenario's Achievements and Mods are tabs of its Overview. The Map Editor is still its own tool.",
+            ],
+          },
+          {
+            heading: "Politics and advisors",
+            icon: "people",
+            items: [
+              "Elections, successions, party mergers and splits now follow events, the economy and wars.",
+              "Ask your advisor for an Action, a Project, a public statement or a diplomatic draft. Nothing takes effect until you approve it.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Two rounds of review of the achievements, accounts, flag creator and modding work before it reached players
+    // (2026-12-03 and 2026-12-07): what a player would notice of the fixes.
+    id: "2026-12-review-fixes",
+    kind: "minor",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes from two reviews",
+        items: [
+          "Undoing a turn can no longer unlock an achievement, count twice toward one, or make a mod or a scripted event react to the turn backwards.",
+          "Renaming your country no longer counts as conquering it.",
+          "A flag from another player in a shared game, a lobby or the Community tab is always a picture now, and a flag can no longer be a web address.",
+          "On Android, Back works again on the main menu and closes the page the Open Historia mark opens.",
+          "Cancelling a Google sign-in no longer leaves the sign-in form locked.",
+          "A mod or a scenario's own achievements can no longer hold up a turn: each has a fixed share of time.",
+          "The Community tab's switch between Scenarios, Flags and Mods is plainer, and each page slides in as you change it.",
+        ],
+      },
+    ],
+  },
+  {
+    // "add 'emergency updates' where it updates the instant it detects the update without being skipable, and there
+    // is no option to 'open game anyway' when opening the game" (the owner, 2026-12-07): a release marked as one in
+    // its feed (electron/emergencyUpdate.cjs), taken at launch and while the game is open (runtime/emergencyUpdate.js).
+    id: "2026-12-emergency-updates",
+    kind: "minor",
+    date: "2026-12-07",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Emergency updates",
+        items: [
+          "An update that fixes a serious problem, such as a security flaw or a bug that could damage saved games, now installs right away and cannot be skipped or put off.",
+          "If one arrives while you are playing, the turn in progress finishes and your game is saved before the game updates and restarts.",
+          "If it cannot be downloaded, the game says why and keeps trying. With no internet connection the game opens as it always did.",
+          "Ordinary updates are unchanged: you can still open the game now and let them install later.",
+        ],
+      },
+    ],
+  },
+  {
+    // "make this a theme preset called darkborn" (the owner, 2026-12-01): black background, a deep brown surface and
+    // a burnt orange accent, beside the other presets in Settings (runtime/uiTheme.js).
+    id: "2026-12-darkborn-theme",
+    kind: "minor",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        title: "A new theme: Darkborn",
+        items: [
+          "Settings has a new interface theme, Darkborn: a black background, deep brown panels and a burnt orange accent.",
+        ],
+      },
+    ],
+  },
+  {
+    // One safe game language for achievements, scripted events and mods (runtime/language/): every program as blocks or as
+    // text, switched at any time; scripted events that open as blocks with much more control; the main menu's Modding tab
+    // (installed mods, the mod editor, files and the community hub, mods in shared games run on the host); and Describe
+    // it, which writes a program from the player's words with one request to their own AI. Then (the owner, 2026-12-03)
+    // scenario mods in the Workshop's Mods tab, and the Community tab's Scenarios / Flags / Mods switcher, flags shared
+    // as their design and a PNG, never SVG; and mods' stages (sprites frame by frame, keys, collisions, clones) with their
+    // own buttons and menus on the game's screen ("a lot of freedom", the owner). Its own look: themes/Modding.jsx.
+    id: "2026-12-modding",
+    kind: "major",
+    date: "2026-12-03",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "modding",
+        scene: "events",
+        title: "Scripted Events, Built Your Way",
+        subtitle: "As blocks or as text, switched at any time",
+        lead: "Any scripted event can now open as blocks in the Workshop. Decide exactly when it happens and what it does, then switch to text and back whenever you like: nothing is lost.",
+        sections: [
+          {
+            heading: "Much more control",
+            icon: "book",
+            items: [
+              "Start an event on any trigger the game knows, not only a date: a war, a treaty, a region changing hands, a figure moving.",
+              "Waits, timers, chance, variables and branching outcomes, all decided by the game, never guessed.",
+              "Ask the player a question with up to four answers, and carry on from the answer.",
+              "Change the world directly: figures, regions, wars, treaties, relations and units. The AI is told what happened and writes what follows.",
+            ],
+          },
+          {
+            heading: "Two views, one program",
+            icon: "note",
+            items: [
+              "The text view colours your program, offers the scenario's own names as you type, and marks mistakes where they are.",
+              "Comments you write are kept, in text and in blocks.",
+              "Your existing events open as blocks exactly as they were, and the simple form is still there for quick ones.",
+              "Achievements can be written as text too.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "mods",
+        title: "The Modding Tab",
+        subtitle: "Mods for every game you start",
+        lead: "A new tab in the main menu. Make mods, install them from a file or the Community tab, turn them on and put them in order. Every new game you start takes the mods you turned on.",
+        sections: [
+          {
+            heading: "What a mod can do",
+            icon: "gear",
+            items: [
+              "Add figures of its own to every country, shown in the country panel.",
+              "Add rules the AI follows in games using it, and events that change the world.",
+              "Add simple panels with buttons that run it, and messages and questions for the player.",
+              "Mods are written in blocks or text, never as code: a mod can never run code on your device.",
+            ],
+          },
+          {
+            heading: "Fair and shared",
+            icon: "people",
+            items: [
+              "Each mod says whether it changes the world. A game using one that does earns only its scenario's achievements.",
+              "Your saves remember their mods and tell you if one is missing or has changed.",
+              "Share mods as files or publish them to the community.",
+              "In a shared game the host's mods run for everyone, and players see them before they join.",
+            ],
+          },
+          {
+            heading: "Mods in scenarios",
+            icon: "map",
+            items: [
+              "Scenario makers can give a scenario its own mods, in the Workshop's new Mods tab.",
+              "They travel with the scenario and run in every game started from it, before your own mods.",
+              "You see a scenario's mods before you start, and whether they change the world.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "stage",
+        title: "Make Anything",
+        subtitle: "Sprites on the game's own screen",
+        lead: "A mod can now put sprites on the game's screen: pictures with their own scripts, played frame by frame. A button is a sprite, a menu is a sprite a button shows, and a mini-game is sprites that move.",
+        sections: [
+          {
+            heading: "Sprites",
+            icon: "star",
+            items: [
+              "Costumes from your own pictures, sounds from your own files, and scripts for each sprite, in blocks or text.",
+              "The editor has Code, Costumes and Sounds for the sprite you chose, the game's screen beside them, and every sprite as a tile under it. Drag a sprite into place and run it right there.",
+              "Move, glide, turn, bounce, copy, show and hide; keys, clicks, the mouse, what touches what, and a timer.",
+              "Make a block of your own from steps you use often, and keep it in My blocks for your other programs.",
+              "Copy and paste blocks: a block with everything under it, into another script, sprite, program or mod, even after closing the game. Ctrl+C and Ctrl+V, the right-click menu, or the Copy and Paste buttons.",
+            ],
+          },
+          {
+            heading: "The game's own buttons",
+            icon: "gear",
+            items: [
+              "Every button, window, list and text box of the game is a sprite in the same list as your own: the main screen, and everything inside Diplomacy, Actions, Projects, Government Finances, Rostra, the Advisor, the time skip, events, the country panel with its statistics and politics, Campaign Lore, Cheats and the game menu.",
+              "In the editor each one looks exactly as it does in your game, once you have opened it in a game. Move, resize, turn or hide one, or give it a new look by adding a costume: its first costume is the look the game gave it. Each can be given scripts. Left alone, it does what it always has.",
+              "The game menu and the Exit Game button are always yours: no mod can hide, cover or reprogram them, and a mod presses the game's buttons only right after you click or press a key.",
+              "Sprites work with themes: a script can read your theme's colours, tint a sprite with one, and hear when you change theme.",
+              "Attach a sprite to one of the game's menus and it moves, scrolls, opens and closes with it and stays inside its edges: a mod can add its own tab and page to the country panel.",
+              "Scripts can run when a sprite or one of the game's menus appears or goes away.",
+              "Sprites can read the game and tell the mod what happened, so the mod can change the world from them.",
+              "Mods can send each other messages, so two mods can work together.",
+              "Still the same safe blocks and text, never code: pictures are only ever pictures.",
+            ],
+          },
+          {
+            heading: "The map",
+            icon: "map",
+            items: [
+              "A sprite can stand on the map: give it a latitude and a longitude and it moves with the map as you pan, zoom and turn it. Give it an altitude and, on the globe, it flies above the ground and passes behind the Earth: a mod can put satellites in orbit.",
+              "Scripts can draw on the map: lines, circles, and regions or whole countries tinted in a colour. It is only a picture, and never changes who owns what.",
+              "Scripts can run when you click the map, knowing the place, the country and the region, and can fly your view to a place.",
+              "A mod can make its own strikes: one flies across the map and lands, and the mod decides what it does there, such as weakening the air wings nearby.",
+            ],
+          },
+          {
+            heading: "Your government",
+            icon: "book",
+            items: [
+              "Mods can read your government's finances: the cash in the Treasury, revenue and spending, the lines of your budget, what you owe on loans and their interest, and what is left unpaid.",
+              "Scripts can run when you take a loan or make a public statement, and can count the statements a country has made.",
+              "A scenario's own statistics are in the blocks' menus by their names.",
+            ],
+          },
+          {
+            heading: "Achievements",
+            icon: "note",
+            items: [
+              "Mods can react to achievements: when one is unlocked, or if you already have it.",
+              "Scenario achievements can come in tiers: finish one and the next, harder one opens.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "community",
+        title: "The Community Tab",
+        subtitle: "Scenarios, flags and mods, side by side",
+        lead: "A switcher at the top of the Community tab lets you browse scenarios, flags and mods from the community hub.",
+        sections: [
+          {
+            heading: "Flags",
+            icon: "flag",
+            items: [
+              "Browse flags other players designed, and use one on your country in the game you have open.",
+              "Edit a copy of a flag made in the flag creator, and make it your own.",
+              "Design a flag and publish it for everyone. It is shared as its design and a picture, never as a file that could carry anything else.",
+            ],
+          },
+          {
+            heading: "Mods",
+            icon: "gear",
+            items: [
+              "Find mods, install them, and update them when a new version is out.",
+              "Each one says whether it changes the world before you install it.",
+              "Turn them on and put them in order in the Modding tab.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "modding",
+        scene: "describe",
+        title: "Describe It",
+        subtitle: "Say what you want, and look before you keep it",
+        lead: "Write in your own words what an achievement, a scripted event or a mod should do. Your own AI writes it, and it opens as blocks for you to check, then save or discard.",
+        sections: [
+          {
+            heading: "One request",
+            icon: "note",
+            items: [
+              "It costs one request to your own AI connection, or two if the first answer needs fixing.",
+              "You see which connection and model will answer before anything is sent.",
+              "Nothing is kept until you choose Save.",
+            ],
+          },
+          {
+            heading: "Change it with words",
+            icon: "palette",
+            items: [
+              "Ask for changes to a program you already have, and get the whole program back to look over.",
+              "It uses your scenario's own countries, regions and events by name.",
+            ],
+          },
+        ],
+        button: "To the workbench",
+      },
+    ],
+  },
+  {
+    // "in the flag menu, there should be a button that opens a full Vector art flag creator where you can easily make
+    // your flag. base it on this, you can use as much code from this repo as you want, its perfect
+    // https://github.com/storytold/vectorcraft" (the owner, 2026-12-01). The creator's core is crates/flagcraft, built
+    // on VectorCraft's geometry and path operations; docs/flag-creator.md.
+    id: "2026-12-flag-creator",
+    kind: "major",
+    date: "2026-12-02",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "flagCreator",
+        title: "Design your own flag",
+        subtitle: "A vector flag creator in the flag menu and the Workshop",
+        lead: "Open your country's flag menu and press Design a flag. Start from a template, add symbols and lettering, and save a sharp flag that shows everywhere your country does.",
+        sections: [
+          {
+            heading: "Start fast",
+            icon: "flag",
+            items: [
+              "Thirteen starting designs: stripes, crosses, cantons, saltires, borders and more",
+              "Every common flag shape, from 2:3 and 1:2 to square",
+              "A palette of flag colours, or any colour you like",
+            ],
+          },
+          {
+            heading: "Draw anything",
+            icon: "star",
+            items: [
+              "Thirty symbols: stars, crescents, suns, crosses, crowns, an eagle, laurels and more",
+              "Lettering in the game's own typefaces",
+              "Layers, undo and redo, snapping, alignment and mirroring",
+              "Combine shapes: unite, subtract, intersect and exclude",
+            ],
+          },
+          {
+            heading: "Bring your own",
+            icon: "book",
+            items: [
+              "Open an SVG and edit its shapes",
+              "Trace over your current flag",
+              "Saved flags open again just as you left them, and work in shared games",
+            ],
+          },
+        ],
+        note: "Built on VectorCraft's geometry and path operations (MIT or Apache-2.0).",
+      },
+    ],
+  },
+  {
+    // Optional accounts, as the owner asked: sign in with Google or an email and a password (account/session.js); every
+    // one of a player's things synced across their devices when they press Sync (never by itself: the owner's decision,
+    // 2026-12-07), end-to-end encrypted (account/sync/); a leaderboard of turns
+    // played, output tokens and imports of the scenarios a player posted, whose players open into public profiles with all
+    // their achievements; and public multiplayer lobbies, which need an account, with reports and moderators who can warn,
+    // mute or ban. Without an account the game is exactly what it was. Its own look: themes/Accounts.jsx.
+    id: "2026-12-accounts",
+    kind: "major",
+    date: "2026-12-02",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "accounts",
+        scene: "pass",
+        title: "Accounts",
+        subtitle: "Sign in with Google or an email, if you want to",
+        lead: "You can now make an Open Historia account. Signing in is optional: everything works without one. With an account, you can sync your things between your devices, end-to-end encrypted so that only you can read them.",
+        sections: [
+          {
+            heading: "Signing in",
+            icon: "people",
+            items: [
+              "Sign in with Google, or with an email and a password, from Account in the main menu.",
+              "Signing in is optional. Without an account the game works exactly as before, with everything kept on your device.",
+              "Choose the name other players see. You can change it once a day.",
+            ],
+          },
+          {
+            heading: "Your account",
+            icon: "gear",
+            items: [
+              "See every device signed in to your account, and sign out any of them.",
+              "Change your password or make a new recovery code whenever you like.",
+              "Signing out, or deleting your account, never touches the games on your device.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "accounts",
+        scene: "sync",
+        title: "Sync",
+        subtitle: "Your things on every device, when you press Sync",
+        lead: "Sign in on your computer and your phone, press Sync on each, and your games are on both. Everything is encrypted on your device before it leaves it: nobody else can read it, not even Open Historia.",
+        sections: [
+          {
+            heading: "Sync is a button",
+            icon: "gear",
+            items: [
+              "Sync runs when you press Sync: beside your name in the main menu once you are signed in, and on the Account page. Nothing is sent or received by itself.",
+              "A dot on the button tells you this device has something that is not synced yet, and the button says what.",
+              "Each sync says what it did: what was received, what was sent and what was kept as a copy, and when you last synced.",
+              "If the game you have open was changed on another device, nothing is written over it: open another game, then press Sync again.",
+            ],
+          },
+          {
+            heading: "What syncs",
+            icon: "phone",
+            items: [
+              "Your games, scenarios, Workshop maps, settings, AI connections and keys, and achievements.",
+              "Restore points and downloaded maps stay on each device.",
+              "A scenario you got from the Community tab and did not change is not uploaded: your other devices download it from the community again, and that never counts as an import.",
+              "When a game, scenario or Workshop map was changed on two devices, both copies are kept.",
+            ],
+          },
+          {
+            heading: "End-to-end encrypted",
+            icon: "lock",
+            items: [
+              "Everything you sync is encrypted on your device before it leaves it. Nobody else can read it, not even Open Historia.",
+              "Keep the recovery code you are given when your account is made: if you forget your password, only it can open what you synced.",
+              "With a Google account, a new device opens your synced things with your recovery code or a passphrase you set.",
+              "Account shows when you last synced and how much of your space is used.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "accounts",
+        scene: "board",
+        title: "The Leaderboard",
+        subtitle: "Who has played the most, and what they have achieved",
+        lead: "Players with an account can appear on the new leaderboard. See who has played the most, open anyone on it, and see every achievement they have unlocked.",
+        sections: [
+          {
+            heading: "The boards",
+            icon: "star",
+            items: [
+              "Three boards: turns played, output tokens your AI has written, and imports of the scenarios you posted to the community.",
+              "Your numbers are sent once a day at most, so a row can be up to a day behind. Each row says when it was last updated. Only what you play while signed in counts.",
+              "You appear under your display name. To leave the board, turn off Show me on the leaderboard in Account.",
+            ],
+          },
+          {
+            heading: "Profiles",
+            icon: "book",
+            items: [
+              "Open any player on the board to see when they joined and their three numbers.",
+              "Their profile lists every achievement they have unlocked, with the date, and how far along they are toward the rest.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "accounts",
+        scene: "lobbies",
+        title: "Public Lobbies",
+        subtitle: "Find a game, take a seat",
+        lead: "Multiplayer games no longer need an invite code to be found. Browse the public games players are hosting and join one, or host your own for anyone signed in to find.",
+        sections: [
+          {
+            heading: "Finding a game",
+            icon: "map",
+            items: [
+              "Browse public games with their scenario, their host and the seats still open, and join one.",
+              "Host a game as a public lobby, with a password if you only want friends to join.",
+              "Public lobbies need an account. Games by invite code work as before, without one.",
+            ],
+          },
+          {
+            heading: "Playing fair",
+            icon: "flag",
+            items: [
+              "In a public game, report a player from the lobby's seat list or the game's Players list: choose a reason and add a note.",
+              "A moderator reads every report, and can warn a player, mute them, or ban them from public lobbies.",
+            ],
+          },
+        ],
+        button: "Take a seat",
+      },
+    ],
+  },
+  {
+    // "make it so you can connect directly to a harness like codex, claude code, antigravity, opencode or others to
+    // use as your provider. then get rid of the existing system that makes it so you have to manually send messages
+    // and only works with timeskips" (the owner, 2026-12-01): coding agents answer as providers, and the Agent
+    // Connection with its /answer is gone (docs/adr/0009-coding-agents-answer-as-providers.md).
+    id: "2026-12-coding-agents",
+    kind: "major",
+    date: "2026-12-01",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "codingAgents",
+        title: "Coding Agents",
+        subtitle: "Your own agent, answering every turn",
+        lead: "On the desktop app, a coding agent you are already signed in to, such as Claude Code, Codex, OpenCode or Gemini CLI, can now answer for the game like any AI model, on your own plan.",
+        sections: [
+          {
+            heading: "Plug in your agent",
+            icon: "gear",
+            items: [
+              "Settings, AI, Coding agents lists every agent the game knows, with its version and whether it is signed in.",
+              "Sign in from there, test it with one short question, and add it to your list of models.",
+              "Choose its model and effort from the agent's own list, or keep its defaults.",
+            ],
+          },
+          {
+            heading: "Every call, by itself",
+            icon: "star",
+            items: [
+              "Time skips, the Advisor, diplomacy, the Game Master and everything else are answered by the agent with no step from you.",
+              "You no longer type /answer in a terminal: the old Agent entry becomes your installed agent, or goes if none is found.",
+              "A time skip is still one request, and its events still appear as they are written.",
+            ],
+          },
+          {
+            heading: "Kept on a short leash",
+            icon: "eye",
+            items: [
+              "The game runs the agent in an empty folder with its tools, files and web access turned off.",
+              "Cancel stops it at once, and when it cannot answer, its own message shows and the next model in your list takes over.",
+            ],
+          },
+          {
+            heading: "Many agents",
+            icon: "people",
+            items: [
+              "Antigravity, Cursor, GitHub Copilot, Qwen Code and other agents that speak the Agent Client Protocol work too, and so can one you name yourself.",
+              "It needs the desktop app: the website and the Android app cannot run a program.",
+            ],
+          },
+        ],
+        button: "Plug it in",
+      },
+    ],
+  },
+  {
+    // "lets build achievements. there should be 2 achievement types, global ones that are for the whole game, and ones
+    // that can be made custom for scenarios ... using block code like scratch" (the owner). The game's own achievements
+    // (runtime/achievements/globalAchievements.js) and a scenario's own, made with blocks in the Workshop's Achievements
+    // tab, are one program format the engine runs as the world changes; no AI request. Not in shared games, and never in
+    // a game the cheats changed (the owner's rulings, 2026-12-01).
+    id: "2026-12-achievements",
+    kind: "major",
+    date: "2026-12-03",
+    channel: "alpha",
+    banners: [
+      {
+        theme: "achievements",
+        scene: "cabinet",
+        title: "Achievements",
+        subtitle: "Over a hundred goals, in every scenario",
+        lead: "Open Historia now keeps track of what you achieve. Win wars, sign treaties, outlast the impossible and hold the map: every achievement works in any scenario, and unlocks as you play.",
+        sections: [
+          {
+            heading: "Earning them",
+            icon: "star",
+            items: [
+              "Over a hundred achievements in war, diplomacy, projects, espionage, groups, survival, time and territory, some of them secret.",
+              "They unlock as the world changes, whatever changed it, and a card tells you the moment one does.",
+              "Progress bars count what takes longer, in one game or across all of your games.",
+            ],
+          },
+          {
+            heading: "Seeing them",
+            icon: "book",
+            items: [
+              "Open Achievements from the Open Historia mark at the top left of the main menu, or from the game menu while you play.",
+              "See what you have unlocked and when, how far along the rest are, and how much of the whole you have done. Hidden ones show as ??? until you find them.",
+            ],
+          },
+          {
+            heading: "Fair play",
+            icon: "flag",
+            items: [
+              "A game changed with the cheats no longer earns achievements, and says so. What you unlocked before stays yours.",
+              "Shared games do not earn achievements.",
+            ],
+          },
+        ],
+      },
+      {
+        theme: "achievements",
+        scene: "blocks",
+        title: "Make Your Own",
+        subtitle: "Achievements for your scenarios, built from blocks",
+        lead: "Scenario authors can give their scenarios achievements of their own, made by snapping blocks together, with no code to write.",
+        sections: [
+          {
+            heading: "Building",
+            icon: "gear",
+            items: [
+              "The Workshop has a new Achievements tab: name each achievement, say what it asks, pick its icon and choose whether it is hidden.",
+              "Build its rule from blocks: when a war ends, wait for a treaty within 30 days, hold your regions for a year, count and compare, then unlock.",
+              "Test a rule against your scenario before you share it.",
+            ],
+          },
+          {
+            heading: "Playing",
+            icon: "people",
+            items: [
+              "A scenario's achievements travel with it, to the community too, and show under This scenario.",
+              "The blocks work on phones and tablets as well as with a mouse.",
+            ],
+          },
+        ],
+        button: "Start earning",
+      },
+    ],
+  },
+  {
+    // Five player reports (2026-11-26): a goal cut off at three lines; a played group's paid projects stalled for good
+    // because its economy had never been read; a structure shown while a skip streamed, then gone from the turn it wrote;
+    // a finished project's effects passed over in silence, on a narrow guess at the sheet's figures; a defeated group
+    // still on the map.
+    id: "2026-11-player-reports-fixed",
+    kind: "minor",
+    date: "2026-11-26",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Fixes from your reports",
+        items: [
+          "A long standing goal and its progress reading now scroll in their card instead of being cut off.",
+          "Projects of a country or group whose economy has not been assessed yet work at their planned pace instead of stalling for want of funds.",
+          "Project effects can move any figure on the sheet, and a finished project lists what each effect did, or why it could not.",
+          "Structures built in a time skip no longer vanish from the map when one detail of how they were written is off.",
+          "A group that is defeated or dissolved is gone everywhere: its forces, its area, its wars and its talks.",
         ],
       },
     ],

@@ -20,6 +20,9 @@
 
 import { kmOnMap } from "../../runtime/unitMotion.js";
 import { regionOwnerName } from "./regionVocab.js";
+import { landShares } from "../../runtime/dividedRegions.js";
+import { toCountryName } from "../../runtime/ownerNames.js";
+import { cellAt, codeOfPlace, outlineOfCells, readCells } from "../../runtime/forces/tree/painted.js";
 
 const norm = (value) => String(value ?? "").trim();
 const lower = (value) => norm(value).toLowerCase();
@@ -55,7 +58,12 @@ const describePlace = (unit, territories) => {
   const placed = territories.locate({ lng: unit.lng, lat: unit.lat });
   if (!placed) return "";
 
-  const { inside, nearest, nearestKm } = placed;
+  const { inside, nearest, nearestKm, parts } = placed;
+  // A region held in parts whose border inside it is not known here: all its holders, and how much each holds.
+  if (parts) {
+    const held = `inside ground held in parts by ${parts.map((part) => `${part.name} (${part.percent}%)`).join(", ")}`;
+    return nearest ? `${held}, about ${Math.round(nearestKm)} km from the ${nearest} border` : held;
+  }
   if (inside && nearest && lower(inside) !== lower(nearest)) {
     return `inside ${inside}, about ${Math.round(nearestKm)} km from the ${nearest} border`;
   }
@@ -338,6 +346,14 @@ const boundsOf = (rings) => {
  * is one of the powers indexed, and "at sea" means no region holds the point.
  * Only the border distances, the expensive part, are limited to wanted owners.
  *
+ * A region held in parts (runtime/dividedRegions.js) is each holder's where its
+ * ground is: where every piece of ground taken in it is kept with its outline (a
+ * region settled after the fighting keeps each holder's part so), a point is the
+ * holder's whose newest piece holds it, else the region's holder's in the records,
+ * and a part counts for that holder's border. Where some of it is still the
+ * fighting's bands, which have no outline here, the point is inside the region
+ * held in parts by all of its holders (`parts`), and nobody's part is guessed.
+ *
  * @param outlines Map(regionId -> {country, countryCode, rings})
  */
 export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
@@ -346,7 +362,13 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
   if (wanted.size === 0) return null;
 
   const overrides = world?.regionOwnershipOverrides ?? {};
+  const divided = landShares(world, (id) => norm(world?.groupAreas?.[id]) || norm(overrides[id]));
   const byOwner = new Map();
+  const border = (owner, rings) => {
+    if (!wanted.has(lower(owner))) return;
+    if (!byOwner.has(owner)) byOwner.set(owner, []);
+    byOwner.get(owner).push(...rings);
+  };
   const land = [];
   for (const [id, outline] of outlines) {
     const owner = regionOwnerName(
@@ -354,10 +376,16 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
       overrides,
     );
     if (!owner) continue;
-    land.push({ owner, rings: outline.rings, bounds: boundsOf(outline.rings) });
-    if (!wanted.has(lower(owner))) continue;
-    if (!byOwner.has(owner)) byOwner.set(owner, []);
-    byOwner.get(owner).push(...outline.rings);
+    const shares = divided.get(norm(id));
+    const ground = shares ? groundIn(world?.forces?.tree, norm(id)) : null;
+    land.push({
+      owner,
+      rings: outline.rings,
+      bounds: boundsOf(outline.rings),
+      ...(shares ? { parts: shares.filter((part) => part.percent > 0), ground } : {}),
+    });
+    border(owner, outline.rings);
+    if (ground) for (const piece of ground.pieces) border(piece.owner, piece.rings);
   }
   if (land.length === 0) return null;
 
@@ -372,20 +400,30 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
 
       let inside = "";
-      for (const { owner, rings, bounds } of land) {
+      let parts = null;
+      for (const { owner, rings, bounds, parts: held, ground } of land) {
         if (lng < bounds.west || lng > bounds.east || lat < bounds.south || lat > bounds.north) continue;
         if (rings.some((ring) => ringContains(ring, lng, lat))) {
           inside = owner;
+          if (ground) {
+            // The leaf of the ground the point lies in holds it (runtime/forces/tree/painted.js), else the region's holder.
+            const at = cellAt(ground.cells, codeOfPlace(lng, lat));
+            if (at >= 0) inside = toCountryName(norm(ground.cells.names[at])) || norm(ground.cells.names[at]);
+          } else if (held && held.length > 1) {
+            parts = held.map((part) => ({ name: toCountryName(norm(part.name)) || norm(part.name), percent: part.percent }));
+          }
           break;
         }
       }
+      // (Inside a region held in parts whose parts have no outline here: every holder of it is "inside".)
+      const insideNames = new Set(parts ? parts.map((part) => lower(part.name)) : [lower(inside)]);
 
       let nearest = "";
       let nearestKm = Infinity;
       for (const [owner, rings] of byOwner) {
         // The interesting distance is to somebody ELSE's border; a unit sitting
         // in its own country is zero km from its own, which says nothing.
-        if (inside && lower(owner) === lower(inside)) continue;
+        if (inside && insideNames.has(lower(owner))) continue;
         for (const ring of rings) {
           const km = ringDistanceKm(ring, lng, lat);
           if (km < nearestKm) {
@@ -400,7 +438,25 @@ export const createTerritoryIndex = (outlines, world, { owners = [] } = {}) => {
         nearestKm = Infinity;
       }
       if (!inside && !nearest) return null;
-      return { inside, nearest, nearestKm };
+      return { inside, nearest, nearestKm, ...(parts ? { parts } : {}) };
     },
   };
+};
+
+// The ground taken in one region (world.forces.tree: the ground tree's painted leaves, runtime/forces/tree/painted.js):
+// { cells, pieces: [{ owner, rings }] }, its leaves in order (its own and its side of those across its border), and
+// each holder's ground as the rings of its outline; null where none of it is taken.
+const groundIn = (tree, id) => {
+  const row = tree?.regions?.[id];
+  if (!row) return null;
+  const names = Array.isArray(tree.names) ? tree.names : [];
+  const own = readCells(row, names);
+  const side = readCells(row.s, names);
+  const all = [...own.codes.map((code, at) => [code, own.depths[at], own.names[at]]), ...side.codes.map((code, at) => [code, side.depths[at], side.names[at]])].sort((one, other) => one[0] - other[0]);
+  if (all.length === 0) return null;
+  const cells = { codes: all.map((cell) => cell[0]), depths: all.map((cell) => cell[1]), names: all.map((cell) => cell[2]) };
+  const byOwner = new Map();
+  for (const [code, depth, name] of all) (byOwner.get(name) ?? byOwner.set(name, []).get(name)).push(code, depth);
+  const pieces = [...byOwner].map(([owner, list]) => ({ owner: toCountryName(norm(owner)) || norm(owner), rings: outlineOfCells(list).flat() }));
+  return { cells, pieces };
 };

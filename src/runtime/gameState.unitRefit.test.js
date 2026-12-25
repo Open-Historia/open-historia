@@ -15,7 +15,7 @@ import fs from "node:fs";
 import { applyEventImpactsToWorld, applyUnitOpBatch, normalizeWorldState } from "./gameState.js";
 import { getGameplayTool } from "../Game/AI/gameplaySchemas.js";
 
-const fleet = { id: "fleet-1", name: "Carrier Escort Group", type: "naval", ownerCode: "Japan", strength: 80, lng: 139.7, lat: 34.6, composition: "1 carrier, 4 Fubuki-class destroyers", source: "ai" };
+const fleet = { id: "fleet-1", name: "Carrier Escort Group", type: "air", ownerCode: "Japan", strength: 80, lng: 139.7, lat: 34.6, composition: "1 carrier, 4 Fubuki-class destroyers", source: "ai" };
 
 test("a strength op with a composition refits the formation: the card shows the new ships", () => {
   const refit = { op: "strength", unitId: "fleet-1", strength: 100, composition: "1 carrier, 4 Akizuki-class destroyers", note: "The old escorts are replaced." };

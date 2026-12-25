@@ -1,4 +1,4 @@
-/*! Open Historia — the Reduce motion switch and the system's reduced-motion setting © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+/*! Open Historia — map settings and the system's reduced-motion setting © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -9,7 +9,6 @@ import {
     getMapSettingValue,
     getPolityLabelMaxZoom,
     setPolityLabelMaxZoom,
-    reduceMotionEnabled,
     setMapSettingValue,
     systemPrefersReducedMotion,
 } from "./mapSettings.js";
@@ -43,11 +42,6 @@ const withBrowser = ({ stored = {}, systemReduced = false, matchMedia } = {}, ru
         if (priorStorage) Object.defineProperty(globalThis, "localStorage", priorStorage);
         else delete globalThis.localStorage;
     }
-};
-
-const BOTH_ON = {
-    [MAP_SETTING_KEYS.disableIdleRotation]: "1",
-    [MAP_SETTING_KEYS.disableEventCamera]: "1",
 };
 
 test("the map's mode lasts the sitting only: every opening is on the political map", () => {
@@ -97,25 +91,6 @@ test("without a window or a matchMedia, the system asks for nothing", () => {
     withBrowser({ matchMedia: () => { throw new Error("no media"); } }, () => {
         assert.equal(systemPrefersReducedMotion(), false);
     });
-});
-
-test("Reduce motion is on when the player turned it on", () => {
-    withBrowser({ stored: BOTH_ON }, () => assert.equal(reduceMotionEnabled(), true));
-});
-
-test("Reduce motion is on when the system asks, whatever the switches say", () => {
-    withBrowser({ systemReduced: true }, () => assert.equal(reduceMotionEnabled(), true));
-    withBrowser({
-        systemReduced: true,
-        stored: { [MAP_SETTING_KEYS.disableIdleRotation]: "0", [MAP_SETTING_KEYS.disableEventCamera]: "0" },
-    }, () => assert.equal(reduceMotionEnabled(), true));
-});
-
-test("one motion switch alone is not the whole Reduce motion switch", () => {
-    withBrowser({ stored: { [MAP_SETTING_KEYS.disableIdleRotation]: "1" } }, () => {
-        assert.equal(reduceMotionEnabled(), false);
-    });
-    withBrowser({}, () => assert.equal(reduceMotionEnabled(), false));
 });
 
 test("N029: polity label cutoff is a validated persistent, live, local setting", () => {

@@ -174,6 +174,8 @@ export const applyFortifyOp = (world, op, { player = "", date = "", chart = null
   const fortifications = normalizeFortifications([...lines, {
     id: nextLineId(lines),
     name: clean(op.name, NAME_MOST),
+    // (A line a staff asked for has no name: the place it stands before, which the game words. forces/engineer.js)
+    ...(clean(op.before, NAME_MOST) ? { before: clean(op.before, NAME_MOST) } : {}),
     owner,
     level,
     points,

@@ -1,0 +1,15 @@
+{
+  "about": "Built by scripts/flagcraft/build-wasm.mjs from crates/flagcraft-wasm; do not edit. docs/flag-creator.md",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "wasmBindgen": "wasm-bindgen 0.2.130",
+  "files": {
+    "flagcraft.js": {
+      "bytes": 16542,
+      "sha256": "d2131536b4ceedffc019bdae55d8fa6e90dc68ec23799267726f0a7d6e32193b"
+    },
+    "flagcraft_bg.wasm": {
+      "bytes": 1574031,
+      "sha256": "8326f23a06dd69a5b1c3848d095c26cc71104c86c8832452ea72f2fc2b5bf176"
+    }
+  }
+}

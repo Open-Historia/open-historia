@@ -4,12 +4,11 @@ import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrima
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { createPortal } from "react-dom";
 import {
-    AGENT_KINDS,
-    AGENT_PROVIDER,
     AI_TASK_ROUTING,
     CONNECTION_TEMPLATES,
     DEFAULT_PROVIDER,
     GEMINI_DEFAULT_CHAIN,
+    HARNESS_PROVIDER,
     OPENAI_DEFAULT_MODEL,
     addConnection,
     addEntry,
@@ -21,6 +20,9 @@ import {
     getEntryStatus,
     getFallbackList,
     getProviderMeta,
+    PROVIDER_TRIES_CHOICES,
+    getProviderTries,
+    setProviderTries,
     getRateLimitPolicy,
     getReasoningEnabled,
     getRecentModels,
@@ -71,7 +73,8 @@ import {
     getStoredLanguage,
     setStoredChatLanguage,
 } from "../../runtime/i18n.js";
-import { LABEL_FONT_SUGGESTIONS, MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, setMapSetting, setMapSettingValue, useMapSetting, useMapSettingDefaultOn, useMapSettingValue, useSystemReducedMotion, usePolityLabelMaxZoom, setPolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { LABEL_FONT_SUGGESTIONS, MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, setMapSetting, setMapSettingValue, useMapSetting, useMapSettingDefaultOn, useMapSettingValue, usePolityLabelMaxZoom, setPolityLabelMaxZoom } from "../../runtime/mapSettings.js";
+import { MOTION_CATEGORIES, setAllMotionReduced, setMotionReduced, useAllMotionReduced, useMotionFollows, useMotionReduced } from "../../runtime/motion.js";
 import { POLITY_LABEL_MIN_ZOOM, POLITY_LABEL_MAX_ZOOM, POLITY_LABEL_DEFAULT_MAX_ZOOM, POLITY_LABEL_ZOOM_STEP } from "../../runtime/polityLabelVisibility.js";
 import { SCENARIO_TERRAIN_PAINTED } from "../Map/scenarioTerrain.js";
 // The Map Editor's basemap window, opened here to browse, download and manage
@@ -85,7 +88,7 @@ import { ECONOMIC_DISPLAY_CURRENCIES, getActiveEconomicDisplayCurrency, normaliz
 import { DISCORD_URL, REDDIT_URL } from "../../runtime/communityLinks.js";
 import { CommunityTile, DISCORD_BLURPLE, DiscordMark, REDDIT_ORANGERED, RedditMark } from "./communityLogos.jsx";
 import { copyToClipboard } from "../../runtime/clipboard.js";
-import { openAgentFolder, readAgentFolder } from "../AI/agentConnection.js";
+import { openHarnessCustomFile, readHarnessProviders, refreshHarnessProvider, runHarnessTurn, signInHarnessProvider } from "../AI/harnessConnection.js";
 import {
     buildLoggingFile,
     clearDebugLog,
@@ -580,11 +583,13 @@ const GlobeToggle = ({ enabled, onToggle }) => {
 // (the system's reduced-motion setting), so it does not respond.
 // `inactive`: the switch keeps its stored choice and can still be flipped, but
 // something else stops it working for now, which the line under the label says.
-const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "" }) => {
+// `title`: what the switch covers, as a hover tooltip.
+const Toggle = ({ label, enabled, onToggle, disabled = false, inactive = "", title = undefined }) => {
     const touch = useTouchPrimary();
     return (
-    <div
+    <div data-oh-part="gameMenu.switch"
     className="oh-tap-row"
+    title={title}
     onClick={touch && !disabled ? onToggle : undefined}
     style={{
         display: "flex",
@@ -652,7 +657,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
     const [query, setQuery] = useState("");
     const selectedProvider = getProviderMeta(provider);
     const normalizedQuery = query.trim().toLowerCase();
-    // The player's own Agent only where the local server runs (ADR 0008).
+    // A coding agent only where the local server runs (docs/adr/0009).
     const filteredProviders = providerOptionsFor({ localServer: !import.meta.env.VITE_OH_WEB })
         .filter((option) => providerMatchesQuery(option, normalizedQuery));
     const groupedProviders = groupProviders(filteredProviders);
@@ -779,6 +784,7 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
                 </div>
             )}
             </div>
+            {import.meta.env.VITE_OH_WEB && <div style={{ ...helperStyle, marginTop: "0.6rem" }}>Coding agents need the desktop app.</div>}
             </div>
         )}
         </div>
@@ -857,7 +863,7 @@ const SettingsInput = ({
         {label}
         </label>
         {multiline ? (
-            <textarea
+            <textarea data-oh-part="gameMenu.field"
             rows={4}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -868,7 +874,7 @@ const SettingsInput = ({
             />
         ) : isPassword ? (
             <div style={{ alignItems: "center", display: "flex", position: "relative" }}>
-                <input
+                <input data-oh-part="gameMenu.field"
                 type={effectiveType}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
@@ -878,7 +884,7 @@ const SettingsInput = ({
                 list={list ? listId : undefined}
                 style={{ ...inputStyle, paddingRight: "2.5rem" }}
                 />
-                <button
+                <button data-oh-part="gameMenu.fieldReveal"
                   type="button"
                   className="oh-tap"
                   onClick={() => setRevealed((v) => !v)}
@@ -917,7 +923,7 @@ const SettingsInput = ({
                 </button>
             </div>
         ) : (
-            <input
+            <input data-oh-part="gameMenu.field"
             type={type}
             value={value}
             onChange={(event) => onChange(event.target.value)}
@@ -965,6 +971,7 @@ const readFallbackView = () => {
             status: getEntryStatus(entry.id, at),
         })),
         rateLimitPolicy: getRateLimitPolicy(),
+        providerTries: getProviderTries(),
     };
 };
 
@@ -1025,76 +1032,261 @@ const StatusChip = ({ status, at }) => {
 // The first Connection, made if there is none: an entry cannot exist without one.
 const ensureConnectionId = (connections) => connections[0]?.id ?? addConnection({ provider: DEFAULT_PROVIDER });
 
-// The commands that open each Agent in the Agent folder. The game never runs
-// them: the player does, in their own terminal (ADR 0008).
-const AGENT_COMMANDS = [
-    { name: "Claude Code", command: "claude" },
-    { name: "Codex", command: "codex" },
-    { name: "OpenCode", command: "opencode" },
-    { name: "Antigravity CLI", command: "agy" },
-];
-
-// An Agent Connection has no key, endpoint or model: what the player needs is
-// where to open their Agent, and how.
-// What the player may send to their Agent, one tick each (providerConfig.js AGENT_KINDS).
-const AGENT_KIND_LABELS = [
-    { kind: "skip", label: "Time skips" },
-    { kind: "advisor", label: "Advisor" },
-    { kind: "diplomacy", label: "Diplomacy" },
-    { kind: "gameMaster", label: "Game Master" },
-    { kind: "interactive", label: "Interactive events" },
-];
-
-const AgentConnectionHelp = ({ connection = null }) => {
-    const [folder, setFolder] = useState("");
-    const [copied, setCopied] = useState("");
+// --- Coding agents (docs/adr/0009-coding-agents-answer-as-providers.md) ---
+// Each coding agent the local server can run, as T3 Code's Settings ->
+// Providers shows them: installed or not, its version, whether it is signed
+// in, its models, a way to sign in, and a test. One list for the whole
+// screen, read when Settings opens and when the player asks again.
+// A new snapshot on every change, never the same object changed: the
+// components that read it are memoized on what they are given.
+let harnessSnapshot = { providers: null, loading: false, error: "" };
+const harnessListeners = new Set();
+const setHarnessSnapshot = (patch) => {
+    harnessSnapshot = { ...harnessSnapshot, ...patch };
+    for (const listener of [...harnessListeners]) listener();
+};
+const subscribeHarness = (listener) => {
+    harnessListeners.add(listener);
+    return () => { harnessListeners.delete(listener); };
+};
+const readHarnessSnapshot = () => harnessSnapshot;
+const loadHarnessProviders = async (refresh = false) => {
+    if (harnessSnapshot.loading) return;
+    setHarnessSnapshot({ loading: true });
+    try {
+        setHarnessSnapshot({ providers: await readHarnessProviders({ refresh }), error: "", loading: false });
+    } catch (error) {
+        setHarnessSnapshot({ error: String(error?.message || error), loading: false });
+    }
+};
+const putHarnessProvider = (provider) => {
+    if (!provider?.id) return;
+    setHarnessSnapshot({ providers: (harnessSnapshot.providers ?? []).map((known) => (known.id === provider.id ? provider : known)) });
+};
+const useHarnessProviders = () => {
+    const snapshot = useSyncExternalStore(subscribeHarness, readHarnessSnapshot, readHarnessSnapshot);
     useEffect(() => {
-        let live = true;
-        readAgentFolder().then((path) => { if (live) setFolder(path); }).catch(() => {});
-        return () => { live = false; };
+        if (!harnessSnapshot.providers && !harnessSnapshot.loading) void loadHarnessProviders();
     }, []);
-    const copy = async (command) => {
-        // A shell command, not interface text: built so no language pack sees it.
-        if (await copyToClipboard(["cd", JSON.stringify(folder) + ";", command].join(" "))) setCopied(command);
+    return snapshot;
+};
+
+const NOT_INSTALLED_COLORS = { color: "rgba(255,255,255,0.55)", border: "rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.04)" };
+const HARNESS_STATUS = {
+    signedIn: { label: "Ready", colors: STATUS_COLORS.ready },
+    signedOut: { label: "Not signed in", colors: STATUS_COLORS.spent },
+    error: { label: "Failed", colors: STATUS_COLORS.unusable },
+    unknown: { label: "Checking", colors: STATUS_COLORS.busy },
+    notInstalled: { label: "Not installed", colors: NOT_INSTALLED_COLORS },
+};
+
+const HarnessChip = ({ provider }) => {
+    const status = HARNESS_STATUS[provider?.auth] ?? HARNESS_STATUS.unknown;
+    return (
+        <span style={{ background: status.colors.background, border: `1px solid ${status.colors.border}`, borderRadius: "999px", color: status.colors.color, fontSize: "0.66rem", fontWeight: 750, padding: "0.12rem 0.5rem", whiteSpace: "nowrap" }}>
+            {status.label}
+        </span>
+    );
+};
+
+// A tiny real request: the agent's reply, or its own words about why not.
+const HarnessTest = ({ harness, model = "", effort = "" }) => {
+    const [state, setState] = useState({ running: false, reply: "", error: "" });
+    const run = async () => {
+        setState({ running: true, reply: "", error: "" });
+        try {
+            // i18n-ignore: the agent's question, never shown.
+            const question = { system: "You are checking that you can answer. Reply in one short sentence.", prompt: "Say that you are ready to answer for Open Historia." };
+            const { text } = await runHarnessTurn({ harness, model, effort, ...question });
+            setState({ running: false, reply: text.trim(), error: "" });
+        } catch (error) {
+            setState({ running: false, reply: "", error: String(error?.message || error) });
+        }
     };
     return (
-        <div style={fieldGroupStyle}>
-        <div style={helperStyle}>
-        <p style={{ margin: "0 0 0.5rem" }}>What you start (the kinds ticked below) waits for your own Agent, on your own subscription. No API key is used.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>Open a terminal in the Agent folder, start Claude Code, Codex, OpenCode or Antigravity CLI there, signed in with your own account, and type /answer whenever something is waiting. One /answer answers all of it, a whole time skip included.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>The first /answer asks which models to use for Open Historia. The game never starts your Agent and never reads its sign-in.</p>
-        <p style={{ margin: "0 0 0.5rem" }}>Anything unticked, and what the game starts by itself (background diplomacy, idle chats, automatic stat tracking), goes to the entry below it.</p>
-        <p style={{ margin: 0 }}>With nothing below it, those don't run. Add an entry below it, such as a free Gemini key, to keep them.</p>
-        </div>
-        {connection && (
-            <div style={{ marginTop: "0.6rem" }}>
-            {AGENT_KIND_LABELS.map(({ kind, label }) => (
-                <Toggle
-                key={kind}
-                label={label}
-                enabled={connection.kinds?.includes(kind) ?? true}
-                onToggle={() => {
-                    const kinds = connection.kinds ?? AGENT_KINDS;
-                    updateConnection(connection.id, { kinds: kinds.includes(kind) ? kinds.filter((value) => value !== kind) : [...kinds, kind] });
-                }}
-                />
-            ))}
-            <Toggle label="Pause my Agent" enabled={connection.paused === true} onToggle={() => updateConnection(connection.id, { paused: connection.paused !== true })} />
-            <div style={{ ...helperStyle, marginTop: "-0.4rem" }}>While paused, everything goes to the entry below, for when you are away from your terminal.</div>
+        <>
+        <button type="button" className="oh-tap-row" onClick={() => { void run(); }} disabled={state.running} style={{ ...rowButtonStyle, opacity: state.running ? 0.6 : 1 }}>
+            {state.running ? "Testing…" : "Test"}
+        </button>
+        {(state.reply || state.error) && (
+            <div data-no-translate={state.reply ? "" : undefined} style={{ ...helperStyle, flexBasis: "100%", color: state.error ? "#fca5a5" : "rgba(255,255,255,0.75)", overflowWrap: "anywhere" }}>
+                {state.reply || state.error}
             </div>
         )}
-        {folder && (
-            <div data-no-translate style={{ ...helperStyle, marginTop: "0.5rem", overflowWrap: "anywhere", fontFamily: "monospace" }}>{folder}</div>
-        )}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.6rem" }}>
-        <button type="button" style={smallButtonStyle} onClick={() => { void openAgentFolder(); }}>Open the Agent folder</button>
-        {folder && AGENT_COMMANDS.map(({ name, command }) => (
-            <button key={command} type="button" style={smallButtonStyle} onClick={() => { void copy(command); }}>
-            {copied === command ? "Copied" : `Copy the command for ${name}`}
-            </button>
+        </>
+    );
+};
+
+// `testable`: false inside an entry's editor, whose own Test asks with the entry's model and effort.
+const HarnessCard = ({ provider, inList = false, onAdd = null, testable = true }) => {
+    const [checking, setChecking] = useState(false);
+    const [signIn, setSignIn] = useState(null);
+    const check = async () => {
+        setChecking(true);
+        try {
+            putHarnessProvider(await refreshHarnessProvider(provider.id));
+        } catch (error) {
+            setSignIn({ error: String(error?.message || error) });
+        } finally {
+            setChecking(false);
+        }
+    };
+    const startSignIn = async () => {
+        try {
+            setSignIn(await signInHarnessProvider(provider.id));
+        } catch (error) {
+            setSignIn({ error: String(error?.message || error) });
+        }
+    };
+    const facts = [provider.version, provider.account, provider.models?.length ? `${provider.models.length} models` : ""].filter(Boolean);
+    return (
+        <div style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
+            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                    <div data-no-translate style={{ fontSize: "0.82rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{provider.label}</div>
+                    {facts.length > 0 && <div data-no-translate style={{ ...helperStyle, marginTop: "0.1rem" }}>{facts.join(" · ")}</div>}
+                </div>
+                <HarnessChip provider={checking ? { auth: "unknown" } : provider} />
+            </div>
+            {provider.error?.message && <div style={{ ...helperStyle, color: "#fca5a5", overflowWrap: "anywhere" }}>{provider.error.message}</div>}
+            {provider.detail && provider.auth === "signedOut" && <div style={{ ...helperStyle, overflowWrap: "anywhere" }}>{provider.detail}</div>}
+            {signIn?.error && <div style={{ ...helperStyle, color: "#fca5a5" }}>{signIn.error}</div>}
+            {signIn?.how === "agent" && <div style={{ ...helperStyle }}>Finish signing in in your browser, then press Check again.</div>}
+            {signIn?.how === "terminal" && signIn.opened && <div style={{ ...helperStyle }}>Finish signing in in the window that opened, then press Check again.</div>}
+            {signIn?.how === "terminal" && !signIn.opened && (
+                <>
+                    <div style={{ ...helperStyle }}>Run this in a terminal, then press Check again:</div>
+                    <div data-no-translate style={{ ...helperStyle, fontFamily: "monospace", overflowWrap: "anywhere" }}>{signIn.command}</div>
+                </>
+            )}
+            <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
+                {onAdd && provider.auth === "signedIn" && (inList
+                    ? <span style={{ ...helperStyle, marginTop: 0, alignSelf: "center" }}>In your list</span>
+                    : <button type="button" className="oh-tap-row" onClick={onAdd} style={{ ...primaryButtonStyle, padding: "0.25rem 0.5rem", fontSize: "0.72rem" }}>+ Add to my list</button>)}
+                {provider.installed && provider.auth !== "signedIn" && provider.signIn && (
+                    <button type="button" className="oh-tap-row" onClick={() => { void startSignIn(); }} style={rowButtonStyle}>Sign in</button>
+                )}
+                <button type="button" className="oh-tap-row" onClick={() => { void check(); }} disabled={checking} style={rowButtonStyle}>Check again</button>
+                {testable && provider.installed && provider.auth === "signedIn" && <HarnessTest harness={provider.id} />}
+            </div>
+        </div>
+    );
+};
+
+// The player's own ACP agent, named in a file of the game's data folder: the
+// one way to set it (server/harness/customCommand.js).
+const HarnessCustomCard = ({ provider, inList, onAdd }) => {
+    const [opened, setOpened] = useState(false);
+    if (provider?.installed) return <HarnessCard provider={provider} inList={inList} onAdd={onAdd} />;
+    const problem = provider?.problem && provider.problem !== "notConfigured" ? provider.problem : "";
+    return (
+        <div style={{ ...listCardStyle, flexDirection: "column", alignItems: "stretch" }}>
+            <div style={{ alignItems: "center", display: "flex", gap: "0.5rem", justifyContent: "space-between" }}>
+                <div style={{ fontSize: "0.82rem", fontWeight: 650 }}>Custom command</div>
+                <HarnessChip provider={{ auth: "notInstalled" }} />
+            </div>
+            {problem && <div style={{ ...helperStyle, color: "#fca5a5" }}>{problem}</div>}
+            {opened && <div style={{ ...helperStyle }}>Name your agent's program and its arguments in harness-custom.json, then press Check again.</div>}
+            <div style={{ display: "flex", gap: "0.3rem", marginTop: "0.45rem", flexWrap: "wrap" }}>
+                <button type="button" className="oh-tap-row" onClick={() => { void openHarnessCustomFile().then(setOpened); }} style={rowButtonStyle}>Open the file</button>
+                <button type="button" className="oh-tap-row" onClick={() => { void loadHarnessProviders(true); }} style={rowButtonStyle}>Check again</button>
+            </div>
+        </div>
+    );
+};
+
+const HarnessProvidersSection = () => {
+    const store = useHarnessProviders();
+    const { connections } = useFallbackView();
+    const providers = store.providers ?? [];
+    const installed = providers.filter((provider) => provider.installed && provider.id !== "custom");
+    const missing = providers.filter((provider) => !provider.installed && provider.id !== "custom");
+    const custom = providers.find((provider) => provider.id === "custom");
+    const inList = (id) => connections.some((connection) => connection.provider === HARNESS_PROVIDER && connection.harness === id);
+    const add = (provider) => {
+        const connectionId = addConnection({ provider: HARNESS_PROVIDER, name: provider.label, harness: provider.id });
+        addEntry({ connectionId, model: "" });
+    };
+    const touch = useTouchPrimary();
+    return (
+        <SettingsSection
+        title="Coding agents"
+        description="A coding agent you are signed in to can answer like any model in your list."
+        right={<button type="button" className="oh-tap-row" onClick={() => { void loadHarnessProviders(true); }} disabled={store.loading} style={{ ...rowButtonStyle, flexShrink: 0 }}>{store.loading ? "Checking…" : "Check again"}</button>}
+        >
+        {store.error && <div style={{ ...helperStyle, color: "#fca5a5", marginTop: 0, marginBottom: "0.6rem" }}>{store.error}</div>}
+        {store.loading && !providers.length && <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.6rem" }}>Looking for coding agents on this computer…</div>}
+        {!store.loading && store.providers && !installed.length && <div style={{ ...helperStyle, marginTop: 0, marginBottom: "0.6rem" }}>No coding agent is installed on this computer.</div>}
+        {installed.map((provider) => (
+            <HarnessCard key={provider.id} provider={provider} inList={inList(provider.id)} onAdd={() => add(provider)} />
         ))}
+        {custom && <HarnessCustomCard provider={custom} inList={inList("custom")} onAdd={() => add(custom)} />}
+        {missing.length > 0 && (
+            <details style={{ marginTop: "0.4rem" }}>
+                <summary style={{ cursor: "pointer", fontSize: "0.74rem", color: "rgba(255,255,255,0.62)", ...(touch ? TOUCH_SUMMARY : null) }}>{`Not installed (${missing.length})`}</summary>
+                <div data-no-translate style={{ ...helperStyle, lineHeight: 1.7 }}>{missing.map((provider) => provider.label).join(" · ")}</div>
+            </details>
+        )}
+        </SettingsSection>
+    );
+};
+
+// A Harness Connection's own field: which coding agent, and how it stands.
+const HarnessConnectionFields = ({ connection }) => {
+    const store = useHarnessProviders();
+    const providers = store.providers ?? [];
+    const chosen = providers.find((provider) => provider.id === connection.harness) ?? null;
+    const known = providers.some((provider) => provider.id === connection.harness);
+    return (
+        <>
+        <div style={fieldGroupStyle}>
+            <label style={labelStyle}>Coding agent</label>
+            <select data-no-translate value={connection.harness} onChange={(event) => updateConnection(connection.id, { harness: event.target.value })} style={{ ...inputStyle, cursor: "pointer" }}>
+                <option value="" style={{ color: "black" }}>—</option>
+                {connection.harness && !known && <option value={connection.harness} style={{ color: "black" }}>{connection.harness}</option>}
+                {[...providers].sort((left, right) => Number(right.installed) - Number(left.installed)).map((provider) => (
+                    <option key={provider.id} value={provider.id} style={{ color: "black" }}>{provider.id === "custom" ? "Custom command" : provider.label}</option>
+                ))}
+            </select>
         </div>
-        </div>
+        {chosen && <HarnessCard provider={chosen} testable={false} />}
+        </>
+    );
+};
+
+// A Harness entry's model and effort, from the agent's own list.
+const HarnessModelFields = ({ entry, connection }) => {
+    const store = useHarnessProviders();
+    const chosen = (store.providers ?? []).find((provider) => provider.id === connection.harness) ?? null;
+    const models = Array.isArray(chosen?.models) ? chosen.models : [];
+    const picked = models.find((model) => model.id === entry.model.trim());
+    const fallback = models.find((model) => model.isDefault);
+    const efforts = picked?.efforts?.length ? picked.efforts : [...new Set(models.flatMap((model) => model.efforts ?? []))];
+    return (
+        <>
+        <SettingsInput
+        label="Model"
+        value={entry.model}
+        onChange={(value) => updateEntry(entry.id, { model: value })}
+        suggestions={models.map((model) => model.id).filter(Boolean)}
+        placeholder={fallback?.label || "The agent's default"}
+        helperText="Leave blank to use the agent's default."
+        />
+        {efforts.length > 0 && (
+            <div style={fieldGroupStyle}>
+                <label style={labelStyle}>Effort</label>
+                <select data-no-translate value={entry.effort ?? ""} onChange={(event) => updateEntry(entry.id, { effort: event.target.value })} style={{ ...inputStyle, cursor: "pointer" }}>
+                    <option value="" style={{ color: "black" }}>—</option>
+                    {efforts.map((effort) => <option key={effort} value={effort} style={{ color: "black" }}>{effort}</option>)}
+                </select>
+            </div>
+        )}
+        {chosen?.installed && (
+            <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap", marginBottom: "0.6rem" }}>
+                <HarnessTest harness={connection.harness} model={entry.model.trim()} effort={entry.effort ?? ""} />
+            </div>
+        )}
+        </>
     );
 };
 
@@ -1104,12 +1296,12 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
     const set = (field) => (value) => updateConnection(connection.id, { [field]: value });
     const selfHosted = providerSetupRequirement(connection.provider) === "endpoint";
     const meta = getProviderMeta(connection.provider);
-    if (connection.provider === AGENT_PROVIDER) {
+    if (connection.provider === HARNESS_PROVIDER) {
         return (
             <>
             <ApiProviderSelector provider={connection.provider} onProviderChange={set("provider")} />
             <SettingsInput label="Connection name" value={connection.name} onChange={set("name")} placeholder={meta.label} />
-            <AgentConnectionHelp connection={connection} />
+            <HarnessConnectionFields connection={connection} />
             </>
         );
     }
@@ -1168,13 +1360,33 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
     );
 };
 
+// What a connection's own server says it offers (issue #1104), asked for once
+// the player has stopped typing its address and key.
+const useServedModels = (connection) => {
+    const [served, setServed] = useState({ key: "", ids: [] });
+    const { provider = "", endpoint = "", apiKey = "" } = connection ?? {};
+    const key = JSON.stringify([provider, endpoint, apiKey]);
+    useEffect(() => {
+        if (!endpoint) return undefined;
+        const controller = new AbortController();
+        const timer = setTimeout(async () => {
+            const { servedModelSuggestions } = await import("../AI/main.jsx");
+            const ids = await servedModelSuggestions({ provider, endpoint, apiKey }, { signal: controller.signal });
+            if (!controller.signal.aborted) setServed({ key, ids });
+        }, 700);
+        return () => { clearTimeout(timer); controller.abort(); };
+    }, [key, provider, endpoint, apiKey]);
+    return served.key === key ? served.ids : [];
+};
+
 // One entry: its Connection (and that Connection's fields, where a rejected key
 // is fixed), its model, and the per-model knobs.
 const EntryEditor = ({ entry, connections, entries }) => {
     const connection = connections.find((candidate) => candidate.id === entry.connectionId) ?? null;
     const provider = connection?.provider ?? DEFAULT_PROVIDER;
     const sharedBy = entries.filter((other) => other.connectionId === entry.connectionId).length;
-    const suggestions = [...new Set([connection?.suggestedModel, ...getRecentModels(provider)].filter(Boolean))];
+    const served = useServedModels(connection);
+    const suggestions = [...new Set([connection?.suggestedModel, ...getRecentModels(provider), ...served].filter(Boolean))];
     const set = (field) => (value) => updateEntry(entry.id, { [field]: value });
     const touch = useTouchPrimary();
     return (
@@ -1192,7 +1404,8 @@ const EntryEditor = ({ entry, connections, entries }) => {
             </div>
         )}
         {connection && <ConnectionFields connection={connection} sharedBy={sharedBy} />}
-        {provider !== AGENT_PROVIDER && (
+        {provider === HARNESS_PROVIDER && connection && <HarnessModelFields entry={entry} connection={connection} />}
+        {provider !== HARNESS_PROVIDER && (
         <>
         <SettingsInput
         label="Model"
@@ -1351,6 +1564,13 @@ const FallbackListSection = () => {
         instead keeps your backups' daily allowance, at the cost of a slower turn.
         </div>
         </div>
+        <div style={fieldGroupStyle}>
+        <label style={labelStyle}>Times a busy model is asked before giving up</label>
+        <select value={view.providerTries} onChange={(event) => setProviderTries(event.target.value)} style={{ ...inputStyle, cursor: "pointer" }}>
+        {PROVIDER_TRIES_CHOICES.map((count) => <option key={count} value={count} style={{ color: "black" }}>{count}</option>)}
+        </select>
+        <div style={helperStyle}>With a backup in the list, a busy model hands over to it at once instead.</div>
+        </div>
         <div style={{ ...helperStyle, marginBottom: 0 }}>
         Mix a free key with a paid one, or with a local model. Each key is used under its provider's terms.
         </div>
@@ -1362,6 +1582,8 @@ const FallbackListSection = () => {
 // remove it along with the entries that use it.
 const ConnectionsSection = () => {
     const { connections, entries } = useFallbackView();
+    const harnessStore = useHarnessProviders();
+    const harnessLabel = (id) => (harnessStore.providers ?? []).find((provider) => provider.id === id)?.label ?? "";
     const [editingId, setEditingId] = useState(null);
 
     // Names the entries that go with it, so a Connection that half the list
@@ -1392,7 +1614,7 @@ const ConnectionsSection = () => {
                 <div style={{ fontSize: "0.82rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{connectionDisplayName(connection)}</div>
                 <div style={{ ...helperStyle, marginTop: "0.1rem" }}>
                 {getProviderMeta(connection.provider).label}
-                {connection.provider === AGENT_PROVIDER ? (connection.paused ? " · paused" : " · answers through /answer") : selfHosted ? ` · ${connection.endpoint || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
+                {connection.provider === HARNESS_PROVIDER ? ` · ${!connection.harness ? "no coding agent chosen" : harnessLabel(connection.harness) || (harnessStore.providers ? "a coding agent this build does not know" : "Checking…")}` : selfHosted ? ` · ${connection.endpoint || "no endpoint"}` : ` · key ${connection.apiKey.trim() ? "set" : "not set"}`}
                 {` · used by ${using} entr${using === 1 ? "y" : "ies"}`}
                 </div>
                 </div>
@@ -1760,7 +1982,7 @@ const SocialLinks = ({ discordUrl, redditUrl, githubUrl }) => {
     return (
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
             {links.map((link) => (
-                <a
+                <a data-oh-part="gameMenu.socialLink"
                 key={link.label}
                 href={link.href}
                 target="_blank"
@@ -1795,7 +2017,7 @@ const SocialLinks = ({ discordUrl, redditUrl, githubUrl }) => {
 const SettingsButton = ({ onToggle, topOffset = "0.5rem", hidden = false, expanded }) => {
     const isMobile = useIsMobile();
     return (
-        <button
+        <button data-oh-part="hud.gameMenu"
         type="button"
         aria-label="Open game menu"
         title="Game menu"
@@ -2479,9 +2701,9 @@ const QuickAction = ({ title, description, symbol, tone = "neutral", onClick, hr
     // running skip or AI call, and the desktop window has no back button to
     // return by (electron/main.cjs sends a new window to the system browser).
     if (href) {
-        return <a href={href} target="_blank" rel="noopener noreferrer" style={common}>{content}</a>;
+        return <a data-oh-part="gameMenu.action" href={href} target="_blank" rel="noopener noreferrer" style={common}>{content}</a>;
     }
-    return <button type="button" onClick={onClick} style={common}>{content}</button>;
+    return <button data-oh-part="gameMenu.action" type="button" onClick={onClick} style={common}>{content}</button>;
 };
 
 // Which path the map takes on this device (runtime/deviceProfile.js). Auto is
@@ -2672,12 +2894,12 @@ const PlayerFocusSetting = () => {
 };
 
 const SettingsSection = ({ title, description, right, children }) => (
-    <section style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
+    <section data-oh-part="gameMenu.section" style={{ background: "var(--oh-ui-surface, rgba(255,255,255,0.025))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.06))", borderRadius: "14px", padding: "1.1rem 1.25rem" }}>
         <div style={{ alignItems: "flex-start", display: "flex", gap: "0.75rem", justifyContent: "space-between", marginBottom: "0.85rem" }}>
             <div style={{ minWidth: 0 }}>
                 <div style={{ alignItems: "center", display: "flex", gap: "0.5rem" }}>
                     <span style={{ backgroundColor: "#3b82f6", borderRadius: "2px", display: "inline-block", height: "0.85rem", width: "3px" }} />
-                    <span style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 750, letterSpacing: "-0.01em" }}>{title}</span>
+                    <span data-oh-part="gameMenu.sectionTitle" style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 750, letterSpacing: "-0.01em" }}>{title}</span>
                 </div>
                 {description && <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.72rem", lineHeight: 1.45, marginTop: "0.22rem", paddingLeft: "0.7rem" }}>{description}</div>}
             </div>
@@ -2694,6 +2916,43 @@ const ExperimentalPill = ({ children = "Experimental" }) => (
 );
 
 const settingsHelper = { ...helperStyle, marginTop: "-0.45rem", marginBottom: "0.75rem" };
+
+// --- Accessibility -------------------------------------------------------------
+// Reduce motion, by category (runtime/motion.js): the master switch over every
+// category, and a switch for each under it. On reduces that motion.
+const MotionCategorySwitch = ({ category }) => {
+    const reduced = useMotionReduced(category.id);
+    return <Toggle label={category.label} title={category.hint} enabled={reduced} onToggle={() => setMotionReduced(category.id, !reduced)} />;
+};
+
+const MotionSection = () => {
+    const all = useAllMotionReduced();
+    const follows = useMotionFollows();
+    return (
+        <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
+            <Toggle label="Reduce motion" enabled={all} onToggle={() => setAllMotionReduced(!all)} />
+            {follows === "system" && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
+            <div role="group" aria-label="Reduce motion" style={{ borderLeft: "2px solid var(--oh-ui-line, rgba(255,255,255,0.1))", marginLeft: "0.2rem", paddingLeft: "0.85rem" }}>
+                {MOTION_CATEGORIES.map((category) => <MotionCategorySwitch key={category.id} category={category} />)}
+            </div>
+        </SettingsSection>
+    );
+};
+
+// Map → Camera behavior: the two camera switches, held on while Reduce motion's
+// Map camera is.
+const CameraBehaviorSwitches = () => {
+    const camera = useMotionReduced("camera");
+    const idle = useMapSetting(MAP_SETTING_KEYS.disableIdleRotation);
+    const events = useMapSetting(MAP_SETTING_KEYS.disableEventCamera);
+    return (
+        <>
+            <Toggle label="Disable idle globe rotation" enabled={camera || idle} disabled={camera} onToggle={() => setMapSetting(MAP_SETTING_KEYS.disableIdleRotation, !idle)} />
+            <Toggle label="Disable camera movement during events" enabled={camera || events} disabled={camera} onToggle={() => setMapSetting(MAP_SETTING_KEYS.disableEventCamera, !events)} />
+            {camera && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following Reduce motion&apos;s Map camera in Accessibility.</div>}
+        </>
+    );
+};
 
 // --- Sound ---------------------------------------------------------------------
 // The music a scenario played is downloaded once and kept on this device, so
@@ -2767,7 +3026,7 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
     return (
         <div style={{ ...fieldGroupStyle, opacity: hidden ? 0.55 : 1 }}>
             <label style={labelStyle} htmlFor="game-polity-label-zoom">Polity name visibility</label>
-            <input
+            <input data-oh-part="gameMenu.slider"
                 id="game-polity-label-zoom"
                 type="range"
                 min={POLITY_LABEL_MIN_ZOOM}
@@ -2786,7 +3045,7 @@ const PolityLabelVisibilitySetting = ({ hidden }) => {
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
                 <div id="game-polity-label-zoom-help" style={{ ...helperStyle, marginTop: 0, flex: "1 1 14rem" }}>Keep names visible as you zoom in. Large or overlapping names may still fade out.</div>
-                <button
+                <button data-oh-part="gameMenu.sliderReset"
                     type="button"
                     className="oh-tap-row"
                     disabled={hidden || atDefault}
@@ -3031,9 +3290,6 @@ const SettingsWorkspace = ({
     const [basemapsOpen, setBasemapsOpen] = useState(false);
     const mapMode = useMapSettingValue(MAP_SETTING_KEYS.mapMode, "political");
     const updateMapMode = (value) => setMapSettingValue(MAP_SETTING_KEYS.mapMode, value);
-    // The system asks for reduced motion: the motion switches are on whatever
-    // is stored, so they show on and stay put (mapSettings.js).
-    const systemReducedMotion = useSystemReducedMotion();
     useWorkspaceMorph(cardRef, fromRect, closing);
 
     useEffect(() => {
@@ -3057,7 +3313,7 @@ const SettingsWorkspace = ({
             {SETTINGS_SECTIONS.map((section) => {
                 const selected = section.key === activeSection;
                 return (
-                    <button
+                    <button data-oh-part="gameMenu.settingsTab"
                     key={section.key}
                     type="button"
                     className="oh-tap-row"
@@ -3135,19 +3391,7 @@ const SettingsWorkspace = ({
                     <UiThemeSettings />
                 </SettingsSection>
                 )}
-                <SettingsSection title="Accessibility" description="Reduce automatic camera motion and map animations without changing simulation behavior.">
-                    <Toggle
-                    label="Reduce motion"
-                    enabled={systemReducedMotion || (mapSettings.disableIdleRotation && mapSettings.disableEventCamera)}
-                    disabled={systemReducedMotion}
-                    onToggle={() => {
-                        const next = !(mapSettings.disableIdleRotation && mapSettings.disableEventCamera);
-                        updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, next);
-                        updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, next);
-                    }}
-                    />
-                    {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
-                </SettingsSection>
+                <MotionSection />
                 <PrivacySection
                 discordPresenceOn={mapSettings.discordPresence}
                 onToggleDiscordPresence={() => updateMapSetting("discordPresence", MAP_SETTING_KEYS.discordPresence, !mapSettings.discordPresence)}
@@ -3256,9 +3500,7 @@ const SettingsWorkspace = ({
                     <Toggle label="3D Terrain" enabled={isTerrainEnabled} onToggle={onToggleTerrain} />
                 </SettingsSection>
                 <SettingsSection title="Camera behavior" description="Fine-grained controls for automatic map movement.">
-                    <Toggle label="Disable idle globe rotation" enabled={systemReducedMotion || mapSettings.disableIdleRotation} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableIdleRotation", MAP_SETTING_KEYS.disableIdleRotation, !mapSettings.disableIdleRotation)} />
-                    <Toggle label="Disable camera movement during events" enabled={systemReducedMotion || mapSettings.disableEventCamera} disabled={systemReducedMotion} onToggle={() => updateMapSetting("disableEventCamera", MAP_SETTING_KEYS.disableEventCamera, !mapSettings.disableEventCamera)} />
-                    {systemReducedMotion && <div style={{ ...helperStyle, marginTop: "-0.6rem", marginBottom: "0.6rem" }}>On, following your system setting for reduced motion.</div>}
+                    <CameraBehaviorSwitches />
                 </SettingsSection>
                 </>
             )}
@@ -3266,6 +3508,7 @@ const SettingsWorkspace = ({
             {activeSection === "ai" && (
                 <>
                 <FallbackListSection />
+                {!import.meta.env.VITE_OH_WEB && <HarnessProvidersSection />}
                 <ConnectionsSection />
                 <ReasoningSection />
                 <RequestBudgetSection />
@@ -3363,9 +3606,9 @@ const SettingsWorkspace = ({
     // ✕ or the bottom of the page.
     return createPortal(
         <div role="dialog" aria-modal="true" aria-label="Game settings" className={leaving ? "oh-fade-out" : closing ? "oh-fade-out-slow" : fromRect ? undefined : "oh-fade-in"} style={{ alignItems: "center", background: "rgba(8,9,11,0.75)", display: "flex", inset: 0, justifyContent: "center", padding: isMobile ? `calc(0.45rem + ${SAFE_TOP}) calc(0.45rem + ${SAFE_RIGHT}) calc(0.45rem + ${SAFE_BOTTOM}) calc(0.45rem + ${SAFE_LEFT})` : "clamp(0.8rem, 2vw, 1.6rem)", position: "fixed", zIndex: 2147483000, contain: "strict" }}>
-            <div ref={cardRef} className="oh-ws-card" style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
-                <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
-                    <button type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
+            <div data-oh-part="gameMenu.settingsWindow" ref={cardRef} className="oh-ws-card" style={{ background: "var(--oh-ui-bg, rgba(20,21,24,0.97))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.08))", borderRadius: isMobile ? "12px" : "18px", boxShadow: "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04)", color: "white", display: "flex", flexDirection: "column", fontFamily: "sans-serif", height: isMobile ? `calc(${APP_HEIGHT} - 0.9rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : `min(800px, calc(${APP_HEIGHT} - 2.4rem))`, maxWidth: "1120px", overflow: "hidden", width: isMobile ? `calc(100vw - 0.9rem - ${SAFE_LEFT} - ${SAFE_RIGHT})` : "min(94vw, 1120px)" }}>
+                <div data-oh-part="gameMenu.settingsHeader" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", padding: "0.85rem 1.1rem" }}>
+                    <button data-oh-part="gameMenu.settingsBack" type="button" className="oh-tap" onClick={onBack} aria-label="Back to game menu" title="Back to game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>←</button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.45rem 0.65rem" }}>
                             <span style={{ backgroundColor: "var(--oh-ui-accent, #3b82f6)", borderRadius: "3px", display: "inline-block", height: "1.05rem", width: "4px" }} />
@@ -3378,11 +3621,11 @@ const SettingsWorkspace = ({
                                 : "For every game. A game's own settings are in its ☰ menu."}
                         </div>
                     </div>
-                    <button type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
+                    <button data-oh-part="gameMenu.settingsClose" type="button" className="oh-tap" onClick={onClose} aria-label="Close settings" style={{ alignItems: "center", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.7)", cursor: "pointer", display: "flex", fontSize: "1.1rem", height: "2.1rem", justifyContent: "center", width: "2.1rem", transition: "background-color 140ms ease, color 140ms ease" }}>×</button>
                 </div>
                 <div style={{ display: "grid", flex: 1, gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "235px minmax(0, 1fr)", gridTemplateRows: isMobile ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", minHeight: 0 }}>
-                    <aside style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
-                    <main style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
+                    <aside data-oh-part="gameMenu.settingsNav" style={{ backgroundColor: "rgba(0,0,0,0.18)", borderBottom: isMobile ? "1px solid rgba(255,255,255,0.06)" : "none", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.06)", minHeight: 0, overflowY: isMobile ? "visible" : "auto" }}>{nav}</aside>
+                    <main data-oh-part="gameMenu.settingsBody" style={{ minHeight: 0, overflowY: "auto", padding: isMobile ? "0.8rem" : "1.1rem 1.25rem 1.4rem", contain: "paint" }}>{content}</main>
                 </div>
             </div>
         </div>,
@@ -3400,7 +3643,7 @@ const QUICK_MENU_TABS = [
 // `fill` (a phone): the four tabs share the strip evenly, with room for all
 // four down to a 320 px screen.
 const QuickMenuTabButton = ({ label, selected, onClick, fill = false }) => (
-    <button
+    <button data-oh-part="gameMenu.tab"
     type="button"
     className="oh-tap-row"
     onClick={onClick}
@@ -3426,7 +3669,7 @@ const QuickMenuTabButton = ({ label, selected, onClick, fill = false }) => (
 const QuickMenuPanel = ({ title, description, children }) => (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
         <div>
-            <div style={{ color: "#f8fafc", fontSize: "0.82rem", fontWeight: 850 }}>{title}</div>
+            <div data-oh-part="gameMenu.panelTitle" style={{ color: "#f8fafc", fontSize: "0.82rem", fontWeight: 850 }}>{title}</div>
             {description && <div style={{ color: "rgba(255,255,255,0.36)", fontSize: "0.64rem", lineHeight: 1.45, marginTop: "0.18rem" }}>{description}</div>}
         </div>
         {children}
@@ -3441,7 +3684,7 @@ const ContextSummaryCard = ({ context }) => {
     ];
 
     return (
-        <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "11px", padding: "0.8rem 0.85rem" }}>
+        <div data-oh-part="gameMenu.session" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "11px", padding: "0.8rem 0.85rem" }}>
             <div style={{ color: "rgba(255,255,255,0.82)", fontSize: "0.74rem", fontWeight: 800, marginBottom: "0.6rem" }}>Current session</div>
             <div style={{ display: "grid", gap: "0.45rem" }}>
                 {rows.map((row) => (
@@ -3467,6 +3710,8 @@ const SettingsMenu = ({
     onOpenDebugConsole,
     onOpenEvents,
     onOpenGameManagement,
+    // The Achievements panel; not given in a shared game, which earns none.
+    onOpenAchievements,
     onOpenCampaignLore,
     onClose,
     discordUrl,
@@ -3510,8 +3755,6 @@ const SettingsMenu = ({
 
     const [mapSettings, setMapSettingsState] = useState(() => ({
         hideCountryLabels: getMapSetting(MAP_SETTING_KEYS.hideCountryLabels),
-        disableIdleRotation: getMapSetting(MAP_SETTING_KEYS.disableIdleRotation),
-        disableEventCamera: getMapSetting(MAP_SETTING_KEYS.disableEventCamera),
         // Off by default, so getMapSetting: an absent key reads as off.
         limitAiGeneration: getMapSetting(MAP_SETTING_KEYS.limitAiGeneration),
         // Off by default too.
@@ -3648,6 +3891,9 @@ const SettingsMenu = ({
                 {typeof onOpenGameManagement === "function" && (
                     <QuickAction title="Game Management" description="Switch, duplicate, import or manage campaigns" symbol="▦" onClick={() => runAndClose(onOpenGameManagement)} />
                 )}
+                {typeof onOpenAchievements === "function" && (
+                    <QuickAction title="Achievements" description="What you have unlocked, and what is still to earn" symbol="★" onClick={() => runAndClose(onOpenAchievements)} />
+                )}
                 {typeof onOpenCampaignLore === "function" && (
                     <QuickAction title="Campaign Lore" description="Read and export your campaign’s recorded history" symbol="▤" onClick={() => runAndClose(onOpenCampaignLore)} />
                 )}
@@ -3714,7 +3960,7 @@ const SettingsMenu = ({
     }
 
     return (
-        <div
+        <div data-oh-part="gameMenu.window"
         ref={menuRef}
         className={`oh-menu-card ${menuEntrance}`}
         style={{
@@ -3739,26 +3985,26 @@ const SettingsMenu = ({
             boxShadow: "var(--oh-hud-shadow)",
         }}
         >
-            <div style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", margin: "-0.1rem -0.1rem 0.75rem", padding: "0 0.1rem 0.7rem" }}>
+            <div data-oh-part="gameMenu.header" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.75rem", margin: "-0.1rem -0.1rem 0.75rem", padding: "0 0.1rem 0.7rem" }}>
                 <img alt="Open Historia" src="/logo.png" style={{ borderRadius: "8px", flexShrink: 0, height: "2.25rem", width: "2.25rem" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ alignItems: "baseline", display: "flex", flexWrap: "wrap", gap: "0.35rem 0.55rem" }}>
-                        <span style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 900 }}>{context?.scenarioName || context?.gameName || "Open Historia"}</span>
+                        <span data-oh-part="gameMenu.title" style={{ color: "#f8fafc", fontSize: "0.92rem", fontWeight: 900 }}>{context?.scenarioName || context?.gameName || "Open Historia"}</span>
                     </div>
                     <div style={{ color: "rgba(255,255,255,0.34)", fontSize: "0.61rem", marginTop: "0.15rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {[context?.countryName ? `Playing as ${context.countryName}` : "", context?.date || ""].filter(Boolean).join(" · ") || "Game menu"}
                     </div>
                 </div>
-                <button type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
+                <button data-oh-part="gameMenu.close" type="button" className="oh-tap" onClick={() => onClose?.()} aria-label="Close game menu" style={{ alignItems: "center", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "8px", color: "rgba(255,255,255,0.58)", cursor: "pointer", display: "flex", fontSize: "1rem", height: "2rem", justifyContent: "center", width: "2rem" }}>×</button>
             </div>
 
-            <div style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
+            <div data-oh-part="gameMenu.tabs" style={{ background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.03))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", borderRadius: "10px", display: "flex", gap: "0.2rem", padding: "0.2rem", marginBottom: "0.8rem", overflowX: "auto", scrollbarWidth: "none" }}>
                 {QUICK_MENU_TABS.map((tab) => (
                     <QuickMenuTabButton key={tab.key} label={tab.label} selected={activeQuickTab === tab.key} onClick={() => setActiveQuickTab(tab.key)} fill={isMobile} />
                 ))}
             </div>
 
-            <div key={activeQuickTab} className="oh-surface-in" style={{ flex: 1, minHeight: 0 }}>
+            <div data-oh-part="gameMenu.body" key={activeQuickTab} className="oh-surface-in" style={{ flex: 1, minHeight: 0 }}>
                 {panelContent}
             </div>
         </div>

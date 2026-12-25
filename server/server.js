@@ -1,5 +1,5 @@
 /*! Open Historia — portions (CORS, AI relay, shutdown endpoint, hub proxy) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { spawn } from "child_process";
+import { createOAuthLanding } from "./oauthLanding.js";
 import crypto from "crypto";
 import dns from "dns";
 import express from "express";
@@ -28,6 +28,7 @@ import {
   scenarioMapFingerprint,
   readScenarioLanguagePack,
   importGameBundle,
+  replaceGameFromBundle,
   importScenarioBundle,
   listScenariosNamingTiledBasemap,
   migrateEmbeddedTiledArchives,
@@ -63,6 +64,7 @@ import {
   writeRuntimeTurnState,
   MAP_ASSETS_DIR,
 } from "./libraryStore.js";
+import { emergencyField } from "./emergencyUpdateRule.js";
 import {
   createMapEditorDocument,
   deleteMapEditorDocument,
@@ -103,6 +105,8 @@ import {
 } from "./officialBasemaps.js";
 import { listFlags, createFlag, deleteFlag } from "./flagStore.js";
 import { HUB_COUNT_KEY, HUB_IMPORTED_KEY, keepHubCountKey, mergeHubImported } from "./hubImported.js";
+import { mergeAchievementProfiles, normalizeAchievementProfile } from "./achievementProfile.js";
+import { normalizeModLibrary } from "./modLibrary.js";
 import { HUB_CACHE_NAMES_MARKER, renameHubCacheBundles, renameScenarioBundleBytes, writeFileAtomic } from "./scenarioBundleNames.js";
 import {
   clearHubCache,
@@ -138,9 +142,8 @@ import { desktopDownloadFor } from "./desktopDownload.js";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 import { DATA_DIR } from "./dataDir.js";
-import { AGENT_REQUESTS_DIR, writeAgentFolder, writeAgentSubagents } from "./agentFolder.js";
-import { handleMcpMessage, tokenMatches } from "./agentMcp.js";
-import { AGENT_WAIT_MS, createAgentQueue } from "./agentQueue.js";
+import { createHarnessService } from "./harness/service.js";
+import { installHarnessRoutes } from "./harness/routes.js";
 import { appKindOf } from "./appKind.js";
 import { createClockOffsetCache } from "./clockOffset.js";
 import { createStandInLeases } from "./standInLeases.js";
@@ -479,6 +482,12 @@ const readUiSettings = () => {
   }
 };
 
+// Google sign-in's way back to the desktop app (oauthLanding.js): the system
+// browser lands here, and the game's page waits on one request for the code.
+const oauthLanding = createOAuthLanding();
+app.get("/api/oauth/landing", (req, res) => oauthLanding.landing(req, res));
+app.get("/api/oauth/wait", (req, res) => oauthLanding.wait(req, res));
+
 app.get("/api/ui-settings", (_req, res) => {
   res.json(readUiSettings());
 });
@@ -567,6 +576,79 @@ app.put("/api/ui-settings", jsonParser, (req, res) => {
     const countKey = keepHubCountKey(next[HUB_COUNT_KEY], req.body?.[HUB_COUNT_KEY]);
     if (countKey) next[HUB_COUNT_KEY] = countKey;
     writeFileAtomic(uiSettingsFile, JSON.stringify(next, null, 2), "utf8");
+    res.json(next);
+  } catch (error) {
+    sendError(res, 500, error);
+  }
+});
+
+// ---- Achievements -----------------------------------------------------------
+// The player's achievements (achievementProfile.js): what is unlocked, and what
+// is counted across games. Beside the settings in the data folder, so updates
+// never touch it. A PUT is merged into what is kept, never put in its place:
+// nothing unlocked is ever taken back by a write.
+const achievementsFile = path.join(DATA_DIR, "achievements.json");
+
+const readAchievementProfile = () => {
+  try {
+    return normalizeAchievementProfile(JSON.parse(fs.readFileSync(achievementsFile, "utf8")));
+  } catch {
+    return normalizeAchievementProfile({});
+  }
+};
+
+app.get("/api/achievements", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(readAchievementProfile());
+});
+
+app.put("/api/achievements", jsonParser, (req, res) => {
+  try {
+    if (!Number(req.headers["content-length"])) {
+      return sendError(res, 400, new Error("Refusing to write achievements: the request had no body."));
+    }
+    const next = mergeAchievementProfiles(readAchievementProfile(), req.body);
+    fs.mkdirSync(path.dirname(achievementsFile), { recursive: true });
+    const temporary = `${achievementsFile}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(next));
+    fs.renameSync(temporary, achievementsFile);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(next);
+  } catch (error) {
+    sendError(res, 500, error);
+  }
+});
+
+// ---- Mods -----------------------------------------------------------------
+// The mods installed on this device (modLibrary.js): one document beside the
+// settings in the data folder, so updates never touch it. A PUT is the whole
+// library as the Modding tab has it.
+const modsFile = path.join(DATA_DIR, "mods.json");
+
+const readModLibrary = () => {
+  try {
+    return normalizeModLibrary(JSON.parse(fs.readFileSync(modsFile, "utf8")));
+  } catch {
+    return normalizeModLibrary({});
+  }
+};
+
+app.get("/api/mods", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(readModLibrary());
+});
+
+app.put("/api/mods", jsonParser, (req, res) => {
+  try {
+    if (!Number(req.headers["content-length"])) {
+      return sendError(res, 400, new Error("Refusing to write the mods: the request had no body."));
+    }
+    const next = normalizeModLibrary(req.body);
+    fs.mkdirSync(path.dirname(modsFile), { recursive: true });
+    const temporary = `${modsFile}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(next));
+    fs.renameSync(temporary, modsFile);
+    res.setHeader("Cache-Control", "no-store");
     res.json(next);
   } catch (error) {
     sendError(res, 500, error);
@@ -729,6 +811,10 @@ app.get("/api/app-update", async (req, res) => {
       // Android tracks use, so they are kept as text and compared for INEQUALITY.
       buildId: String((raw && raw.build) ?? ""),
       download: desktopDownloadFor(raw),
+      // An emergency update's mark (server/emergencyUpdateRule.js), passed on
+      // as the one field it is, or left out when the feed has none or it
+      // cannot be read. The page decides with it and the running build.
+      ...emergencyField(raw),
     };
     appUpdateCache.set(track, { at: Date.now(), data });
     appUpdateReply(res, data);
@@ -766,6 +852,20 @@ app.post("/api/app-update/restart", localOnly, (req, res) => {
   }
   res.json({ restarting: true });
   updater.restart();
+});
+
+// Quit, on the screen of an emergency update that could not be installed
+// (src/runtime/EmergencyUpdateCover.jsx): that screen offers trying again and
+// this, and never the game. This computer's player only: a phone playing on
+// this server over the LAN must not be able to close the app.
+app.post("/api/app-update/quit", (req, res) => {
+  const updater = desktopUpdater();
+  if (!updater?.quit || !isLoopbackAddress(req.socket?.remoteAddress)) {
+    res.status(404).json({ error: "This build cannot be closed from the page." });
+    return;
+  }
+  res.json({ quitting: true });
+  updater.quit();
 });
 
 // A shared game's hidden engine window (electron/main.cjs), desktop only: the
@@ -988,7 +1088,8 @@ app.get("/api/scenarios/:scenarioId/export", (req, res) => {
 
 app.post("/api/scenarios/import", largeJsonParser, async (req, res) => {
   try {
-    const imported = importScenarioBundle(req.body ?? {}, { setSelected: true });
+    // ?select=0: the sync brings a scenario in without making it the chosen one.
+    const imported = importScenarioBundle(req.body ?? {}, { setSelected: req.query?.select !== "0" });
     // A bundle from the first cut of scenario relief carries its archive; it
     // becomes a Tiled Basemap before anyone reads the scenario back.
     await migrateEmbeddedTiledArchives();
@@ -1101,6 +1202,16 @@ app.post("/api/games/import", largeJsonParser, (req, res) => {
 // size and the client moves them as text it never parses. Only reachable per
 // game id — /api/runtime/json/snapshots is scoped to the ACTIVE game and an
 // export is usually of some other one.
+// Sync's replace: another device's copy of a game this library holds
+// (libraryStore.js replaceGameFromBundle). Same writer guard as every game write.
+app.put("/api/games/:gameId/sync", oneWriter((req) => ({ gameId: req.params.gameId })), largeJsonParser, (req, res) => {
+  try {
+    res.json(replaceGameFromBundle(req.params.gameId, req.body ?? {}));
+  } catch (error) {
+    sendError(res, 400, error);
+  }
+});
+
 app.get("/api/games/:gameId/snapshots", (req, res) => {
   try {
     res.json(readGameSnapshots(req.params.gameId));
@@ -1692,131 +1803,17 @@ app.post("/api/ai/relay", largeJsonParser, async (req, res) => {
   }
 });
 
-// --- The Agent queue (docs/adr/0008-subscription-agents-answer-through-the-game.md)
-// An Agent Connection's requests wait here for the player's own Agent, which
-// answers them through the MCP server below. The Agent folder is written at
-// every start with this run's address and a new token; the MCP server refuses
-// a call without that token. Both sides are this machine only: the game's page
-// and the Agent the player opened in the folder.
-const AGENT_FOLDER = path.join(DATA_DIR, "agent");
-const AGENT_TOKEN = crypto.randomBytes(32).toString("base64url");
-const agentQueue = createAgentQueue({
-  folder: path.join(AGENT_FOLDER, AGENT_REQUESTS_DIR),
-  waitMs: Number(process.env.OH_AGENT_WAIT_MS) || AGENT_WAIT_MS,
-  ...(process.env.OH_AGENT_FOLLOW_UP_MS ? { followUpMs: Number(process.env.OH_AGENT_FOLLOW_UP_MS) } : {}),
-  log: (event, data) => appendLog({ level: "info", source: "server", event, message: event, data }),
-});
-try {
-  writeAgentFolder(AGENT_FOLDER, { url: `http://127.0.0.1:${PORT}/api/agent/mcp`, token: AGENT_TOKEN });
-} catch (error) {
-  console.warn(`[agent] could not write the Agent folder: ${error.message}`);
-}
-
-const agentLocalOnly = (req, res, next) => {
-  if (isLoopbackAddress(req.socket?.remoteAddress)) return next();
-  return sendError(res, 403, new Error("The Agent queue only answers this computer."));
-};
-
-app.get("/api/agent/folder", agentLocalOnly, (_req, res) => {
-  res.json({ path: AGENT_FOLDER });
-});
-
-// Opens the folder in the system's file manager. The game opens a folder; it
-// never starts an Agent.
-app.post("/api/agent/folder/open", agentLocalOnly, (_req, res) => {
-  const opener = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
-  try {
-    spawn(opener, [AGENT_FOLDER], { detached: true, stdio: "ignore" }).on("error", () => {}).unref();
-    res.json({ ok: true });
-  } catch (error) {
-    sendError(res, 500, error);
-  }
-});
-
-app.post("/api/agent/skips", agentLocalOnly, jsonParser, (req, res) => {
-  res.json({ skipId: agentQueue.openSkip(req.body?.skipId) });
-});
-
-// A page that loads afresh: whatever an earlier page left waiting is over.
-app.delete("/api/agent/skips", agentLocalOnly, (_req, res) => {
-  agentQueue.dropAll();
-  res.json({ ok: true });
-});
-
-app.delete("/api/agent/skips/:skipId", agentLocalOnly, (req, res) => {
-  agentQueue.finishSkip(req.params.skipId);
-  res.json({ ok: true });
-});
-
-app.post("/api/agent/requests", agentLocalOnly, largeJsonParser, (req, res) => {
-  const { skipId, task, system, prompt, lookupTools } = req.body || {};
-  if (typeof prompt !== "string" || !prompt) return sendError(res, 400, new Error("A request needs its prompt."));
-  try {
-    const request = agentQueue.ask({ skipId, task, system: typeof system === "string" ? system : "", prompt, lookupTools });
-    res.json({ id: request.id });
-  } catch (error) {
-    sendError(res, 500, error);
-  }
-});
-
-// The game's wait: answers once the request changes, or after `waitMs` (at
-// most AGENT_WAIT_MS) with it still waiting, and the game asks again.
-app.get("/api/agent/requests/:id", agentLocalOnly, async (req, res) => {
-  const waitMs = Math.min(AGENT_WAIT_MS, Math.max(0, Number(req.query.waitMs) || 0));
-  const abortController = new AbortController();
-  const onClose = () => { if (!res.writableEnded) abortController.abort(); };
-  req.once("close", onClose);
-  try {
-    const polled = await agentQueue.poll(req.params.id, waitMs, { signal: abortController.signal });
-    if (abortController.signal.aborted || res.writableEnded) return;
-    if (!polled) return res.status(404).json({ error: "This request is not in the Agent queue." });
-    res.json(polled);
-  } finally {
-    req.off("close", onClose);
-  }
-});
-
-// The game's answer to a lookup the Agent asked (GET above hands them over).
-app.post("/api/agent/requests/:id/lookups/:callId", agentLocalOnly, largeJsonParser, (req, res) => {
-  const taken = agentQueue.answerLookup(req.params.id, req.params.callId, req.body?.result);
-  if (!taken) return res.status(404).json({ error: "That lookup is not waiting for an answer." });
-  res.json({ ok: true });
-});
-
-app.delete("/api/agent/requests/:id", agentLocalOnly, (req, res) => {
-  agentQueue.cancel(req.params.id);
-  res.json({ ok: true });
-});
-
-app.post("/api/agent/mcp", agentLocalOnly, jsonParser, async (req, res) => {
-  if (!tokenMatches(req.headers.authorization, AGENT_TOKEN)) {
-    return res.status(401).json({
-      jsonrpc: "2.0",
-      id: req.body?.id ?? null,
-      error: { code: -32001, message: "Refused: this is not the token the game wrote for this run. Start the Agent again in the Agent folder." },
-    });
-  }
-  // Models the player picked since the last call reach the sub-agents now.
-  try {
-    writeAgentSubagents(AGENT_FOLDER);
-  } catch (error) {
-    console.warn(`[agent] could not update the sub-agents: ${error.message}`);
-  }
-  const ac = new AbortController();
-  res.once("close", () => {
-    if (!res.writableEnded) ac.abort();
-  });
-  const messages = Array.isArray(req.body) ? req.body : [req.body];
-  const replies = (await Promise.all(messages.map((message) => handleMcpMessage(agentQueue, message, { signal: ac.signal })))).filter(Boolean);
-  if (res.writableEnded || res.destroyed) return;
-  if (!replies.length) return res.status(202).end();
-  res.json(Array.isArray(req.body) ? replies : replies[0]);
-});
-
-// Streamable HTTP's optional server-to-Agent stream: this server sends nothing
-// unasked, so there is none.
-app.get("/api/agent/mcp", agentLocalOnly, (_req, res) => res.status(405).set("Allow", "POST").end());
-app.delete("/api/agent/mcp", agentLocalOnly, (_req, res) => res.status(405).set("Allow", "POST").end());
+// --- Coding agents as providers (docs/adr/0009-coding-agents-answer-as-providers.md)
+// A Fallback-list entry of the Harness kind is answered by a coding agent the
+// player has installed and signed in to (Claude Code, Codex, OpenCode, or any
+// agent that speaks ACP), which this server runs for each call, locked down,
+// as T3 Code runs them. The routes answer only the game's own page on this
+// computer (server/harness/routes.js says how), and start only the programs
+// the registry names (server/harness/registry.js).
+const harnessService = createHarnessService({ dataDir: DATA_DIR, clientVersion: String(process.env.OH_DESKTOP_BUILD || "dev") });
+installHarnessRoutes(app, { service: harnessService, jsonParser, largeJsonParser, isLoopbackAddress, dataDir: DATA_DIR });
+// Every agent process ends with the server.
+process.on("exit", () => harnessService.shutdown());
 
 // --- LAN sharing, from the UI ---------------------------------------------
 // Reading it is harmless (the page shows the toggle's state); the ADDRESSES are

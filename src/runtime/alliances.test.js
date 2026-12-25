@@ -15,6 +15,7 @@ import {
   HONOUR_WEARINESS_MOST,
   TREATY_BROKEN_REPUTATION,
   agreementsWithout,
+  alliesCalledFor,
   callsForTurn,
   defendersOf,
   describeBonds,
@@ -96,6 +97,19 @@ test("a war begun against a country calls its allies in, the strongest first, an
 function turnInput() {
   return { world: world([pact("entente", "alliance", ["Aland", "Borduria", "Cisland"])]), wars: [WAR], players: [], honours: () => true, round: 5, date: "1914-09-01" };
 }
+
+test("those a war calls on are the same whether it began in a turn or a person is about to begin it", () => {
+  const state = world([pact("entente", "alliance", ["Aland", "Borduria", "Cisland"]), pact("other", "mutual_defense", ["Xland", "Borduria"])]);
+  // Bound to defend Aland: Cisland is called; Borduria, bound to Xland too, stands aside.
+  assert.deepEqual(names(alliesCalledFor(state, ["Xland"], ["Aland"])), ["Cisland"]);
+  // One in the war already is not called, and a war with nobody on a side calls nobody.
+  assert.deepEqual(names(alliesCalledFor(state, ["Xland"], ["Aland", "Cisland"])), []);
+  assert.deepEqual(alliesCalledFor(state, [], ["Aland"]), []);
+  assert.deepEqual(alliesCalledFor(state, ["Xland"], []), []);
+  // What the war calls when it begins is exactly that.
+  const due = callsForTurn({ world: state, wars: [WAR], began: ["war-1"], calls: [], players: [], honours: () => true, round: 4, date: "1914-08-01" });
+  assert.deepEqual(due.joins.map((join) => join.ally), names(alliesCalledFor(state, WAR.sideA, WAR.sideB)));
+});
 
 test("an ally that will not come has broken the treaty; a great alliance sends its strongest and nobody else is blamed", () => {
   const due = turn({ honours: (ally) => ally !== "Borduria" });

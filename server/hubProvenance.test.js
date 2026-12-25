@@ -558,9 +558,9 @@ test("the web store writes provenance through the same rules", () => {
   const source = readFileSync(path.join(SERVER_DIR, "..", "src", "runtime", "web", "libraryStore.js"), "utf-8");
   for (const [name, store] of [["the desktop store", desktop], ["the web store", source]]) {
     assert.match(store, /\.\.\.hubLinksAfterWrite\(current, updates(?: \?\? \{\})?, \{ touch \}\)/, `${name} writes links by the one rule`);
-    assert.match(store, /const provenance = pickHubProvenance\(body\);/, `${name} takes from a request only what the one rule allows`);
+    assert.match(store, /const provenance = pickScenarioBookkeeping\(body\);/, `${name} takes from a request only what the one rule allows`);
     assert.match(store, /const hubOrigin = hubOriginForUpdate\(/, `${name} lets an Update renew a link, never make one`);
-    assert.doesNotMatch(store, /const pickHubProvenance|HUB_PROVENANCE_KEYS|hubOriginAfterWrite|normalizeHubPublished\(updates/, `${name} has no rule of its own`);
+    assert.doesNotMatch(store, /const pickHubProvenance|const pickScenarioBookkeeping|HUB_PROVENANCE_KEYS|hubOriginAfterWrite|normalizeHubPublished\(updates/, `${name} has no rule of its own`);
   }
   assert.match(source, /writeScenarioMeta\(record, provenance, \{ touch: false \}\)/);
   assert.match(source, /hubOrigin: fetchableHubOrigin\(scenario\?\.hubOrigin\)/);

@@ -33,7 +33,7 @@ const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, req
   }, [onResize, onResizeEnd]);
 
   return (
-    <div className="oh-country-dossier" style={{
+    <div data-oh-part="country.window" className="oh-country-dossier" style={{
       // Pinned to the top and the bottom, as the advisor is (advisor.jsx): a
       // 100vh drawer anchored at the bottom ran off the top of a phone's
       // screen while its address bar showed, and took the ✕ with it.
@@ -61,7 +61,7 @@ const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, req
     }}>
       {/* Not on a phone, where it is the whole screen. */}
       {typeof onResize === "function" && !isMobile && (
-        <div
+        <div data-oh-part="country.resizeHandle"
           onPointerDown={handleResizeStart}
           onPointerEnter={() => setHandleHover(true)}
           onPointerLeave={() => setHandleHover(false)}
@@ -82,13 +82,13 @@ const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, req
         </div>
       )}
 
-      <div className="oh-country-dossier-toolbar" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", gap: "0.55rem", padding: "0.65rem 0.8rem" }}>
+      <div data-oh-part="country.header" className="oh-country-dossier-toolbar" style={{ alignItems: "center", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", gap: "0.55rem", padding: "0.65rem 0.8rem" }}>
         <span aria-hidden="true" style={{ color: "var(--oh-ui-accent, #8ecbe8)", fontSize: "1.1rem", lineHeight: 1 }}>◈</span>
         <div style={{ minWidth: 0 }}>
-          <div style={{ color: "var(--oh-ui-text, #d7e5f0)", fontSize: "0.72rem", fontWeight: 850, letterSpacing: "0.13em", textTransform: "uppercase" }}>Country</div>
+          <div data-oh-part="country.title" style={{ color: "var(--oh-ui-text, #d7e5f0)", fontSize: "0.72rem", fontWeight: 850, letterSpacing: "0.13em", textTransform: "uppercase" }}>Country</div>
         </div>
         <div style={{ flex: 1 }} />
-        <button
+        <button data-oh-part="country.close"
           type="button"
           className="oh-tap"
           onClick={onClose}

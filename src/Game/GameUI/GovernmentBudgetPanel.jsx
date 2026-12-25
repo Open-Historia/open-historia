@@ -18,7 +18,7 @@ const percentage=(part,total)=>BigInt(total)>0n?Number(BigInt(part)*10000n/BigIn
 function BudgetRows({side,displayCurrency}){
   const rows=side.categories.map(row=>({...row,unclassified:false}));
   if(BigInt(side.unclassifiedMinor)>0n||!rows.length)rows.push({label:uiString("Unclassified"),amountMinor:side.unclassifiedMinor,unclassified:true});
-  return <div className="oh-budget-categories">{rows.map((row,i)=><div key={row.unclassified?"unclassified":i} className="oh-budget-category">
+  return <div data-oh-part="treasury.budgetLines" className="oh-budget-categories">{rows.map((row,i)=><div data-oh-part="treasury.budgetLine" key={row.unclassified?"unclassified":i} className="oh-budget-category">
     <div className="oh-budget-category-line"><span data-no-translate>{row.label}</span>
       <strong data-no-translate>{amount(row.amountMinor,displayCurrency)}</strong></div>
     <div className="oh-budget-track" aria-hidden="true"><span className={row.unclassified?"oh-budget-unclassified":""}
@@ -26,12 +26,12 @@ function BudgetRows({side,displayCurrency}){
   </div>)}</div>;
 }
 function BudgetSide({title,side,displayCurrency}){
-  return <section className="oh-budget-side">
+  return <section data-oh-part="treasury.budgetSide" className="oh-budget-side">
     <div className="oh-budget-category-line"><strong>{uiString(title)}</strong><strong data-no-translate>{amount(side.totalMinor,displayCurrency)}</strong></div>
     {side.status==="unassessed"&&<span className="oh-treasury-muted">{uiString("Not assessed")}</span>}
     {side.status==="stale"&&<span className="oh-treasury-muted">{uiString("Budget estimate outdated after a rate change.")}</span>}
     <BudgetRows side={side} displayCurrency={displayCurrency}/>
-    {side.previous&&<details><summary>{uiString("Previous estimate")}</summary>
+    {side.previous&&<details data-oh-part="treasury.previousEstimate"><summary>{uiString("Previous estimate")}</summary>
       <div className="oh-budget-category-line"><span>{uiString(title)}</span><strong data-no-translate>{amount(side.previous.totalMinor,displayCurrency)}</strong></div>
       <BudgetRows side={side.previous} displayCurrency={displayCurrency}/>
     </details>}
@@ -43,15 +43,15 @@ function Composition({breakdown,displayCurrency}){
       <BudgetSide title="Revenue per 30 days" side={breakdown.revenue} displayCurrency={displayCurrency}/>
       <BudgetSide title="Ordinary expenditure per 30 days" side={breakdown.expenditure} displayCurrency={displayCurrency}/>
     </div>
-    {breakdown.assessment&&<details>
+    {breakdown.assessment&&<details data-oh-part="treasury.assessmentBasis">
       <summary>{uiString("Assessment basis")} <span data-no-translate>{breakdown.assessment.asOfDate}</span></summary>
       <p className="oh-treasury-muted">{uiString(breakdown.assessment.kind==="scenario"?"Scenario-authored":"Reviewed estimate")}</p>
       <p className="oh-treasury-muted" data-no-translate>{breakdown.assessment.basis}</p>
       <strong>{uiString("Uncertainty")}</strong><p className="oh-treasury-muted" data-no-translate>{breakdown.assessment.uncertainty}</p>
-      {breakdown.assessment.evidence.length>0&&<details><summary>{uiString("Recorded evidence")}</summary>
+      {breakdown.assessment.evidence.length>0&&<details data-oh-part="treasury.evidence"><summary>{uiString("Recorded evidence")}</summary>
         {breakdown.assessment.evidence.map(source=>{
           const [id,date,title,description]=JSON.parse(source);
-          return <details key={id}><summary data-no-translate>{date} {title||id}</summary><p data-no-translate>{description}</p></details>;
+          return <details data-oh-part="treasury.evidenceItem" key={id}><summary data-no-translate>{date} {title||id}</summary><p data-no-translate>{description}</p></details>;
         })}
       </details>}
     </details>}
@@ -115,24 +115,24 @@ function BudgetReview({owner,displayCurrency,onClose}){
       if(alive.current){setTicket(null);setConfirmed(false);setError(failure?.message||uiString("Unable to review fiscal rates."));}
     }finally{saving.current=false;if(alive.current)setBusy(false);}
   };
-  return <section className="oh-treasury-review" aria-label={uiString("Review budget estimate")} onKeyDown={event=>{
+  return <section data-oh-part="treasury.budgetReview" className="oh-treasury-review" aria-label={uiString("Review budget estimate")} onKeyDown={event=>{
     if(event.key==="Escape"&&!event.isComposing){event.stopPropagation();event.preventDefault();close();}
   }}>
-    <header><strong>{uiString("Review budget estimate")}</strong><button type="button" disabled={saving.current} onClick={close}>{uiString("Close")}</button></header>
+    <header data-oh-part="treasury.reviewHeader"><strong>{uiString("Review budget estimate")}</strong><button data-oh-part="treasury.reviewClose" type="button" disabled={saving.current} onClick={close}>{uiString("Close")}</button></header>
     <p className="oh-treasury-muted">{uiString("Saving the estimate does not change cash or fiscal rates.")}</p>
     {error&&<p role="alert" className="oh-treasury-error">{error}</p>}
     {busy&&<p role="status">{uiString("Loading or saving fiscal review…")}</p>}
-    {!busy&&<button type="button" onClick={request}>{uiString("Request budget estimate")}</button>}
+    {!busy&&<button data-oh-part="treasury.requestBudget" type="button" onClick={request}>{uiString("Request budget estimate")}</button>}
     {reason&&<p data-no-translate>{reason}</p>}
     {ticket&&<><Composition breakdown={ticket.review.breakdown} displayCurrency={displayCurrency}/>
-      <label className="oh-treasury-confirm"><input type="checkbox" checked={confirmed} disabled={busy}
+      <label className="oh-treasury-confirm"><input data-oh-part="treasury.reviewTick" type="checkbox" checked={confirmed} disabled={busy}
         onChange={e=>setConfirmed(e.target.checked)}/><span>{uiString("I accept this budget composition as an estimate.")}</span></label>
-      <button type="button" disabled={busy||!confirmed} onClick={confirm}>{uiString("Accept budget estimate")}</button>
+      <button data-oh-part="treasury.reviewConfirm" type="button" disabled={busy||!confirmed} onClick={confirm}>{uiString("Accept budget estimate")}</button>
     </>}
   </section>;
 }
 function CashSide({title,total,rows,displayCurrency}){
-  return <section className="oh-budget-side">
+  return <section data-oh-part="treasury.cashSide" className="oh-budget-side">
     <div className="oh-budget-category-line"><strong>{uiString(title)}</strong><strong data-no-translate>{amount(total,displayCurrency)}</strong></div>
     <dl className="oh-treasury-rows">{rows.filter(row=>BigInt(row.amountMinor)>0n||["revenue","ordinary"].includes(row.kind)).map(row=>
       <React.Fragment key={row.kind}><dt>{uiString(cashLabels[row.kind])}</dt><dd data-no-translate>{amount(row.amountMinor,displayCurrency)}</dd></React.Fragment>)}</dl>
@@ -143,16 +143,16 @@ export default function GovernmentBudgetPanel({view,fiscal,displayCurrency}){
   const close=useCallback(()=>setReviewing(false),[]);
   const breakdown=view.budgetComposition,actual=fiscalCashBreakdown(fiscal);
   if(!breakdown||!["settled","opening"].includes(view.status))return null;
-  return <div className="oh-government-budget">
-    <section className="oh-budget-section">
+  return <div data-oh-part="treasury.budget" className="oh-government-budget">
+    <section data-oh-part="treasury.budgetSection" className="oh-budget-section">
       <header><strong>{uiString("Budget composition")}</strong></header>
       <p className="oh-treasury-muted">{uiString("Composition of assessed 30-day rates; not actual payments.")}</p>
       {breakdown.assessment&&<p className="oh-treasury-muted">{uiString(breakdown.assessment.kind==="scenario"?"Scenario-authored":"Reviewed estimate")} <span data-no-translate>{breakdown.assessment.asOfDate}</span></p>}
       {!reviewing?<><Composition breakdown={breakdown} displayCurrency={displayCurrency}/>
-        {view.status==="settled"&&<button className="oh-treasury-review-launch" type="button" onClick={()=>setReviewing(true)}>{uiString("Review budget estimate")}</button>}</>:
+        {view.status==="settled"&&<button data-oh-part="treasury.reviewBudget" className="oh-treasury-review-launch" type="button" onClick={()=>setReviewing(true)}>{uiString("Review budget estimate")}</button>}</>:
         <BudgetReview owner={view.owner} displayCurrency={displayCurrency} onClose={close}/>}
     </section>
-    {actual&&<section className="oh-budget-section">
+    {actual&&<section data-oh-part="treasury.budgetSection" className="oh-budget-section">
       <header><strong>{uiString("Recorded cash flows")}</strong><span className="oh-treasury-muted" data-no-translate>{actual.fromDate} – {actual.toDate}</span></header>
       <p className="oh-treasury-muted">{uiString("Partial coverage; not the annual national budget balance.")}</p>
       <div className="oh-budget-grid">
@@ -164,7 +164,7 @@ export default function GovernmentBudgetPanel({view,fiscal,displayCurrency}){
         {BigInt(actual.restrictedProjectFundingMinor)>0n&&<><dt>{uiString("Restricted loan-funded portion")}</dt><dd data-no-translate>{amount(actual.restrictedProjectFundingMinor,displayCurrency)}</dd></>}
       </dl>
     </section>}
-    {view.agreementBoundaryTotals&&<section className="oh-budget-section">
+    {view.agreementBoundaryTotals&&<section data-oh-part="treasury.budgetSection" className="oh-budget-section">
       <header><strong>{uiString("Agreement payments outside fiscal interval")}</strong><span data-no-translate>{view.agreementBoundaryTotals.date}</span></header>
       <dl className="oh-treasury-rows">
         <dt>{uiString("Agreement payments received")}</dt><dd data-no-translate>{amount(view.agreementBoundaryTotals.incomeMinor,displayCurrency)}</dd>

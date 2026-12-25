@@ -61,7 +61,7 @@ test("the inbox and conversation use a responsive split, readable activity cues 
   assert.match(source, /chatInboxSignature\(saved\) === chatInboxSignature\(prev\)/);
   assert.match(source, /color-mix\(in srgb, var\(--oh-ui-accent/);
   assert.match(styles, /@container \(max-width: 47rem\)/);
-  assert.match(styles, /prefers-reduced-motion/);
+  assert.match(styles, /html\[data-oh-still-interface\] \.oh-diplomacy-search/);
 });
 
 test("country directory is searchable and selection is removable without changing single-target/group semantics", () => {

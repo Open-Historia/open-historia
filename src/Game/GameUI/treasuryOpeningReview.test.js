@@ -28,7 +28,7 @@ test("opening Stats and opening a Treasury review do not automatically request a
  assert.match(review,/setCapture\(next\);/);
  assert.doesNotMatch(review,/await assess\(next\)/);
  assert.match(review,/pending.current = null/);
- assert.match(review,/!busy && <button type="button" disabled=\{blocked\} onClick=\{\(\) => assess\(capture\)\}/);
+ assert.match(review,/!busy && <button(?: data-oh-part="[^"]+")? type="button" disabled=\{blocked\} onClick=\{\(\) => assess\(capture\)\}/);
  assert.match(stats,/stat.nativeMetric === "treasuryCash"/);
  assert.doesNotMatch(stats,/firstOwnTreasury|autoTreasuryOpening|autoOpening|onAutoOpeningConsumed/);
  assert.doesNotMatch(card,/autoOpening|onAutoOpeningConsumed/);
@@ -40,7 +40,7 @@ test("opening Stats and opening a Treasury review do not automatically request a
 test("opening proposal keeps exact terms prominent and explanatory details collapsed",()=>{
  const review=read("./TreasuryOpeningReview.jsx"),stats=read("./stats.jsx");
  assert.match(review,/oh-treasury-proposal-values/);
- assert.equal((review.match(/<details className="oh-treasury-provenance">/g)||[]).length,3);
+ assert.equal((review.match(/<details(?: data-oh-part="[^"]+")? className="oh-treasury-provenance">/g)||[]).length,3);
  assert.match(review,/\{assessment.basis\}/);
  assert.match(review,/\{assessment.uncertainty\}/);
  assert.match(review,/\{assessment.evidence.map/);

@@ -30,7 +30,7 @@ function ThemeColorEditor({ colorKey, label, selected }) {
     setError(problem);
   };
   return (
-    <label className="oh-theme-color-field">
+    <label data-oh-part="gameMenu.colorField" className="oh-theme-color-field">
       <span className="oh-theme-color-label">{label}</span>
       <span className="oh-theme-color-controls">
         <ColorPicker

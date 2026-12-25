@@ -173,8 +173,8 @@ const AdvisorMic = ({ disabled, hidden = false, input, onInput, onSend, threadKe
           ) : null}
           <p>Speech is recognised on this device. It needs a one-time download of the {modelName} model ({size}).</p>
           <div className="oh-advisor-mic-actions">
-            <button type="button" className="oh-advisor-mic-button" onClick={() => setPhase("idle")}>Cancel</button>
-            <button type="button" className="oh-advisor-mic-button oh-advisor-mic-button-primary" onClick={download}>Download</button>
+            <button data-oh-part="advisor.micCancel" type="button" className="oh-advisor-mic-button" onClick={() => setPhase("idle")}>Cancel</button>
+            <button data-oh-part="advisor.micDownload" type="button" className="oh-advisor-mic-button oh-advisor-mic-button-primary" onClick={download}>Download</button>
           </div>
         </div>
       )}
@@ -206,7 +206,7 @@ const AdvisorMic = ({ disabled, hidden = false, input, onInput, onSend, threadKe
           )}
         </div>
       )}
-      {showButton && <button
+      {showButton && <button data-oh-part="advisor.mic"
         type="button"
         className="oh-advisor-mic"
         data-listening={active ? "true" : undefined}

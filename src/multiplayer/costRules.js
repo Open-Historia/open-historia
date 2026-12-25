@@ -74,11 +74,6 @@ export const costRulesOf = (settings = {}, { host = false } = {}) => {
   return lines;
 };
 
-// For the AI set-up of a guest whose list holds only its own Agent: why it is
-// asked (an Agent answers only what its player starts: providerConfig.js
-// entryServesCall). Its own sentence after ownAiUsesOf's, so each is translated whole.
-export const OWN_AGENT_LINE = "Your own Agent answers only what you start yourself and answer with /answer; for the rest, set up an AI with an API key or a server of your own.";
-
 // What a player's own AI is for in this game, for its AI set-up: everything
 // that is never the host's, and what the host's settings leave to each player.
 export const ownAiUsesOf = (settings = {}) => {

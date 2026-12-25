@@ -105,7 +105,7 @@ const documentWith = (polities, extra = {}) => ({
 test("a new polity is created with its colour, flag and tags", () => {
   const doc = documentWith({});
   const { doc: next, summary } = mergePolityRoster(doc, [
-    { key: "Kingdom of Italy", color: "#008C45", flag: "data:it", tags: ["monarchy"], mapRefs: { gadm0: ["ITA"] } },
+    { key: "Kingdom of Italy", color: "#008C45", flag: "data:image/png;base64,iVBORw0KGgo=", tags: ["monarchy"], mapRefs: { gadm0: ["ITA"] } },
   ]);
   assert.deepEqual(next.polities["Kingdom of Italy"], {
     code: "Kingdom of Italy",
@@ -116,9 +116,9 @@ test("a new polity is created with its colour, flag and tags", () => {
     mapRefs: { gadm0: ["ITA"] },
   });
   assert.deepEqual(next.colorOverrides, { Other: [9, 9, 9], "Kingdom of Italy": [0, 140, 69] });
-  assert.deepEqual(next.flags, { "Kingdom of Italy": "data:it" });
+  assert.deepEqual(next.flags, { "Kingdom of Italy": "data:image/png;base64,iVBORw0KGgo=" });
   assert.deepEqual(next.tags, { "Kingdom of Italy": ["monarchy"] });
-  assert.deepEqual(summary, { count: 1, created: 1, updated: 0, colors: 1, flags: 1, tags: 1, firstKey: "Kingdom of Italy" });
+  assert.deepEqual(summary, { count: 1, created: 1, updated: 0, colors: 1, flags: 1, flagsRefused: 0, tags: 1, firstKey: "Kingdom of Italy" });
   assert.equal(next.id, "doc");
   assert.deepEqual(doc.polities, {}, "the input document is not changed");
 });
@@ -165,6 +165,6 @@ test("a roster with no usable rows changes nothing", () => {
   const doc = documentWith({ Prussia: { name: "Prussia" } });
   const result = mergePolityRoster(doc, [{}, null, { key: " " }]);
   assert.equal(result.doc, doc);
-  assert.deepEqual(result.summary, { count: 0, created: 0, updated: 0, colors: 0, flags: 0, tags: 0, firstKey: "" });
+  assert.deepEqual(result.summary, { count: 0, created: 0, updated: 0, colors: 0, flags: 0, flagsRefused: 0, tags: 0, firstKey: "" });
   assert.equal(mergePolityRoster(doc, "not rows").doc, doc);
 });

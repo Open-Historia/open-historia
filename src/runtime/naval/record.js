@@ -1,5 +1,5 @@
 /*! Open Historia — war at sea: the battles the world keeps © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// world.seaBattles: the sea battles of the last turns (runtime/naval/engine.js),
+// world.seaBattles: the sea battles of the last turns (runtime/forces/naval.js),
 // kept for the map to mark and for whoever reads the game to see what was
 // fought. They decide nothing: what a battle did to the fleets is already on
 // the fleets. As a missile's flight is kept (runtime/strikes.js), a battle is
@@ -14,10 +14,6 @@
 
 export const SEA_BATTLES_KEPT_MOST = 24;
 export const SEA_BATTLE_ROUNDS_KEPT = 2;
-// world.naviesRaised: when each country was last given a navy by the game, or
-// lost the last of one ({ country, date }). The engine reads it so that a navy
-// sunk is not handed back the turn after (engine.js NAVY_REBUILD_DAYS).
-export const NAVIES_RAISED_KEPT_MOST = 120;
 
 const clean = (value, most = 160) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, most).trim();
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -53,22 +49,10 @@ export const normalizeSeaBattle = (raw) => {
   };
 };
 
-export const normalizeNaviesRaised = (value) => {
-  const kept = new Map();
-  for (const raw of list(value)) {
-    const country = clean(raw?.country, 120);
-    const date = clean(raw?.date, 40);
-    if (!country || !date) continue;
-    kept.delete(country.toLowerCase());
-    kept.set(country.toLowerCase(), { country, date });
-  }
-  return [...kept.values()].slice(-NAVIES_RAISED_KEPT_MOST);
-};
-
 export const normalizeSeaBattles = (value) => list(value).map(normalizeSeaBattle).filter(Boolean).slice(-SEA_BATTLES_KEPT_MOST);
 
 // The world's battles with a turn's added and the old ones let go.
-//   battles   what the turn's run fought (engine.js runNaval)
+//   battles   what the turn's run fought (runtime/forces/naval.js seaResult)
 //   round     the round the turn makes it
 export const withTurnSeaBattles = (kept, battles, round) => {
   const now = Math.max(0, Math.trunc(Number(round) || 0));

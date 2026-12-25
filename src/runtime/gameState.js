@@ -11,7 +11,7 @@ import { controlSessionUrl } from "./playerControlSession.js";
 import { transitionBaseHashes } from "../../server/runtimeActorTransition.js";
 import { advisorOfSeat, SEAT_ADVISORS_ROLE } from "./seatAdvisors.js";
 import { populationFigureOf } from "./populationFigure.js";
-import { normalizeNaviesRaised, normalizeSeaBattles } from "./naval/record.js";
+import { normalizeSeaBattles } from "./naval/record.js";
 import { normalizeBlockades } from "./naval/blockade.js";
 import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
@@ -22,10 +22,12 @@ import { normalizeWarResources } from "./warResources.js";
 import { normalizeAttrition } from "./attrition.js";
 import { eraSettingOf, normalizeWarSettings } from "./warSettings.js";
 import { UNIT_TYPES, findUnitType, mayFieldUnitType, normalizeUnitTypes, unitFigures, unitTypeRef, withUnitTypesApplied } from "./unitTypes.js";
+import { normalizeShipping, typeOfRole } from "./unitTypeSets.js";
 import { AIR_ROLES as UNIT_AIR_ROLES, OPERATION_APPROACHES } from "./fronts/constants.js";
 import { normalizeClimateZones, normalizeFortifications, normalizeFreezingRegions, normalizeTerrainAreas, normalizeZoneWeather } from "./warGeography.js";
 import { normalizeMilitaryShift, normalizeMilitaryStats, readinessEventShiftIssue, shiftedMilitary } from "./militaryStats.js";
-import { MAX_GROUPS, applyGroupOps, canRenameGroup, findGroupKey, normalizeGroupAreas, normalizeGroupOp, normalizeGroups } from "./groups.js";
+import { MAX_GROUPS, applyGroupOps, canRenameGroup, defaultGroupColor, findGroupKey, liveGroupKey, normalizeDefunctGroups, normalizeGroupAreas, normalizeGroupOp, normalizeGroups } from "./groups.js";
+import { readNameRef } from "../Game/AI/nameRefs.js";
 import { GROUP_DEAL_TYPES, groupPartyKey } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
 import { enqueueEventStrings } from "./translator.js";
@@ -63,6 +65,8 @@ import {
   READINESS_PROJECT_STAT,
   resolveFunding,
   roundProgress,
+  normalizeEffectResults,
+  normalizeProjectEffects,
   sheetOf,
   statMeasure,
   statValueOf,
@@ -79,6 +83,7 @@ import { normalizeEventAgency } from "./eventAgency.js";
 import { storylineKindOf } from "./storylineKinds.js";
 import { isDissolvedPolity, buildOwnerAliasMap, createOwnerResolver, isRealCountryName, toCountryName } from "./ownerNames.js";
 import { foundPolityIfUnknown } from "./polityFounding.js";
+import { normalizeStartingForces } from "./startingForces.js";
 import { normalizeTerritoryBasis, screenTerritoryBasis } from "./territoryBasis.js";
 import { normalizeApplicationReceipt } from "./applicationReceipt.js";
 import { hasMalformedRelationSummary } from "./relationSummary.js";
@@ -144,8 +149,12 @@ import { noteMapMeasure } from "./mapMeasure.js";
 import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
+import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
+import { normalizeForcesWarLog } from "./forces/warLog.js";
+import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
+import { sharesHeld } from "./dividedRegions.js";
+import { normalizeForceOrders } from "./forceOrders.js";
 import { normalizeStrikes } from "./strikes.js";
-import { normalizeAirStrikeOrders, normalizeAirStrikes } from "./fronts/airStrike.js";
 import { battlefieldHeldClaimants } from "./fronts/heldRegions.js";
 import { sharedGameHostCountry } from "./humanPolities.js";
 import { foldPoliticsIntoActors } from "./politicalLandscapeFold.js";
@@ -322,6 +331,9 @@ export const WORLD_DEFAULTS = {
   // group per region), drawn outlined and tinted over the countries' colours.
   groups: {},
   groupAreas: {},
+  // The groups that ended, kept for history (groups.js normalizeDefunctGroups,
+  // dissolveGroup below): never listed, drawn or offered as a party again.
+  defunctGroups: {},
   regionOwnershipOverrides: {},
   // Legal sovereignty where it differs from the polity administering a region
   // (an occupation). Sparse: normal territory has no row. Written by legal
@@ -347,22 +359,19 @@ export const WORLD_DEFAULTS = {
   // front line between what each holds (runtime/fronts/record.js). Written by
   // the front engine and by nothing else.
   battlefields: [],
+  // Every country's army: its formations as points on the world map, their
+  // armies and orders, the supply lines laid and the regions being occupied
+  // (runtime/forces/state.js). Written by the forces engine and the war room.
+  forces: null,
   // The transporters carrying troops to where their side holds no land
   // (fronts/transports.js): ordered, under way, and those that ended last turn.
   transports: [],
   // The missiles and bombing runs the last turns' events told of, for the map
   // to play (strikes.js). They change nothing by themselves.
   strikes: [],
-  // The air strikes the war room ordered, waiting for time to pass, and those
-  // of the last turns as they went (fronts/airStrike.js).
-  airStrikeOrders: [],
-  airStrikes: [],
   // The battles the last turns' fleets fought (naval/record.js), for the map to
   // mark. What a battle did to the fleets is on the fleets.
   seaBattles: [],
-  // When each country was last given a navy by the game, or lost the last of
-  // one (naval/record.js): a navy sunk is not handed back the turn after.
-  naviesRaised: [],
   // The blockades that stand (naval/blockade.js): how hard each presses on its
   // country and how many days it has stood. Written by the war at sea; the
   // land war and the economy read them.
@@ -390,6 +399,8 @@ export const WORLD_DEFAULTS = {
   frozenRegions: [],
   // Each climate zone's weather as the last turn left it (runtime/zoneWeather.js): the map's patches of weather.
   zoneWeather: null,
+  // What each war fought on the forces engine came to, turn by turn, for its after-action report (forces/warLog.js).
+  forcesWarLog: null,
   // Peace (peaceTerms.js): the offers that wait for an answer or were given
   // one, the reparations being paid, and the last peaces made on terms.
   peaceOffers: [],
@@ -421,6 +432,15 @@ export const WORLD_DEFAULTS = {
 // Military units that ride along inside world state (world.units[]). Stored here
 // so they share every existing read/write/poll/normalize path with no server change.
 // (The kinds of unit are unitTypes.js's, beside the unit types a scenario names of its own.)
+//
+// "get rid of the old units system that existed in parallel to warfronts" (the
+// owner, 2026-11-29): armies and fleets are the forces engine's (world.forces:
+// runtime/forces/), raised, moved and fought there. What stays a unit of the
+// world's is an air wing, and a ship the story turns on (`storyVessel`), which
+// guards nothing. The land units and fleets of a save or a scenario written
+// before are kept apart as it is read (world.formerUnits, worldUnitsOf), and the
+// forces engine carries them over once as formations and fleets
+// (runtime/forces/begin.js), the turn that does it letting them go.
 export { UNIT_TYPES };
 const UNIT_TYPE_SET = new Set(UNIT_TYPES);
 // "pending" = a player deployment awaiting AI resolution (rendered translucent).
@@ -667,6 +687,10 @@ export const normalizeActionEntry = (entry, index = 0) => {
     // The polity whose order this is, in a shared game (runtime/humanPolities.js).
     // Single player's orders name none: they are the player's.
     ...(normalizeOptionalString(entry.ownerCode) ? { ownerCode: normalizeOptionalString(entry.ownerCode) } : {}),
+    // Submitted by the player's advisor on its own (AI/advisorCarryOut.js), not
+    // approved by the player: shown in the advisor's colour wherever orders are
+    // listed. The player may still edit or remove it.
+    ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
   };
 };
 
@@ -854,6 +878,9 @@ const normalizeChatMessage = (message, index = 0) => {
     ...(eventId ? { eventId } : {}),
     ...(catchUp ? { catchUp, ...(catchUpLabel ? { catchUpLabel } : {}) } : {}),
     ...(fromDraft ? { fromDraft } : {}),
+    // The player's line their advisor wrote for them (AI/advisorAutopilot.js,
+    // AI/advisorCarryOut.js): shown in the advisor's colour.
+    ...(message.byAdvisor === true ? { byAdvisor: true } : {}),
     ...(writtenBy ? { writtenBy } : {}),
   };
 };
@@ -1220,10 +1247,15 @@ const normalizeRegionTransfer = (entry) => {
   // has one, so a transfer written before the field existed round-trips
   // byte-for-byte and reads as it always did.
   const basis = normalizeTerritoryBasis(entry.basis);
+  // Of a region held in parts (runtime/dividedRegions.js), the holder whose part this is: that part moves, not the
+  // region (the forces engine moves it: forces/director.js), and the records move only where it is the part of the
+  // region's holder in them.
+  const heldBy = toCountryName(normalizeOptionalString(entry.heldBy));
 
   return {
     ...(basis ? { basis } : {}),
     fromCode,
+    ...(heldBy ? { heldBy } : {}),
     note: normalizeOptionalString(entry.note || entry.reason),
     regionId,
     regionName: normalizeOptionalString(entry.regionName || entry.name),
@@ -1315,6 +1347,8 @@ const normalizeRegionControlOp = (entry) => {
     const toCode = toCountryName(normalizeOptionalString(entry.toCode || entry.controllerCode || entry.ownerCode));
     if (!fromCode || !toCode || fromCode.toLowerCase() === toCode.toLowerCase()) return null;
     const basis = normalizeTerritoryBasis(entry.basis);
+    // (One holder's part of a region held in parts: normalizeRegionTransfer.)
+    const heldBy = toCountryName(normalizeOptionalString(entry.heldBy));
     return {
       op: "control",
       regionId,
@@ -1323,6 +1357,7 @@ const normalizeRegionControlOp = (entry) => {
       toCode,
       note,
       ...(basis ? { basis } : {}),
+      ...(heldBy ? { heldBy } : {}),
       ...(entry.wholeCountry === true ? { wholeCountry: true } : {}),
       // A change the front engine worked out from where the line stands, not
       // one the model wrote: a turn applied a second time takes these out and
@@ -1390,11 +1425,20 @@ const normalizePolityChange = (entry) => {
   const rawOperation = normalizeOptionalString(entry.operation || entry.op || entry.action).toLowerCase();
   const operation = POLITY_OPERATION_SET.has(rawOperation) ? rawOperation : "update";
 
+  // Its flag (runtime/aiFlags.js): flagOf names the flag it now flies, flagSvg
+  // is a flag the AI designed, which the turn takes out of the event before it
+  // is stored and marks flagDesigned. Each kept only when given.
+  const flagOf = normalizeOptionalString(entry.flagOf);
+  const flagSvg = typeof entry.flagSvg === "string" ? entry.flagSvg.trim() : "";
+
   return {
     aliases: normalizeActionParticipants(entry.aliases || entry.additionalNames),
     code,
     color: normalizeOptionalString(entry.color),
     name: normalizeOptionalString(entry.name || entry.newName),
+    ...(flagOf ? { flagOf } : {}),
+    ...(flagSvg ? { flagSvg } : {}),
+    ...(entry.flagDesigned === true ? { flagDesigned: true } : {}),
     intelligence,
     ...(military ? { military } : {}),
     note: normalizeOptionalString(entry.note || entry.reason),
@@ -1424,6 +1468,7 @@ export const normalizeUnitEntry = (entry, index = 0) => {
   const status = normalizeOptionalString(entry.status).toLowerCase();
   const source = normalizeOptionalString(entry.source).toLowerCase();
   const posture = normalizeOptionalString(entry.posture).toLowerCase();
+  const mission = normalizeOptionalString(entry.mission).toLowerCase();
   const unitType = unitTypeRef(entry.unitType);
   const timestamp = new Date().toISOString();
 
@@ -1457,10 +1502,6 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     // The event that created or last moved this unit, so the popup can say what
     // put it there and click through to it.
     eventId: normalizeOptionalString(entry.eventId),
-    // The war the engine raised this formation for, when it was raised only so a
-    // war would have a counter (AI/nativeUnitDirector.js): it is disbanded when
-    // that war ends. Absent on every other unit.
-    ...(normalizeOptionalString(entry.raisedForWar) ? { raisedForWar: normalizeOptionalString(entry.raisedForWar) } : {}),
     // The battlefield this formation is fighting on (runtime/fronts/). There it
     // is one of its side's troops and the front engine moves it; the record
     // here keeps its name and what it is, and takes its place and strength back
@@ -1472,9 +1513,15 @@ export const normalizeUnitEntry = (entry, index = 0) => {
     ...(entry.storyVessel === true ? { storyVessel: true } : {}),
     ...(Number.isInteger(entry.expiresRound) ? { expiresRound: entry.expiresRound } : {}),
     // kw5-units: what an air unit flies, fighter, bomber or mixed, as the model or
-    // the scenario said (runtime/fronts/airStrike.js fightersShareOf). Absent on
-    // every other unit, and on an air unit that said none.
+    // the scenario said. Absent on every other unit, and on an air unit that said none.
     ...(UNIT_AIR_ROLES.includes(normalizeOptionalString(entry.airRole).toLowerCase()) ? { airRole: normalizeOptionalString(entry.airRole).toLowerCase() } : {}),
+    // What a player sent an air unit to do (runtime/forces/air.js AIR_MISSIONS), for the forces engine to fly it so
+    // (AI/forcesTurn.js wingsOf). Its owner's alone in a shared game (multiplayer/host/projection.js). Absent on an
+    // air unit given none, and where it names no mission there is.
+    ...(UNIT_AIR_MISSIONS.includes(mission) ? { mission } : {}),
+    // An air unit a scenario's designer put on a ship's deck: the id of that ship (a unit of type naval), for the forces
+    // engine to carry over onto the carrier it becomes (runtime/forces/airForces.js wingsFromUnits).
+    ...(type === "air" && normalizeOptionalString(entry.deck) ? { deck: normalizeOptionalString(entry.deck) } : {}),
     source: UNIT_SOURCE_SET.has(source) ? source : "scenario",
     orderId: normalizeOptionalString(entry.orderId),
     createdAt: normalizeOptionalString(entry.createdAt) || timestamp,
@@ -1486,6 +1533,40 @@ export const normalizeUnits = (units) =>
   normalizeArray(units)
     .map((entry, index) => normalizeUnitEntry(entry, index))
     .filter(Boolean);
+
+// Whether a unit is still the world's own: an air wing, or a story's ship.
+export const isWorldUnit = (unit) => unit?.type === "air" || unit?.storyVessel === true;
+// A land unit or fleet of an older list as the forces engine carries it over (runtime/forces/begin.js): what it was,
+// whose, where and how strong, and what it was doing at sea.
+const formerUnitOf = (unit) => ({
+  id: unit.id,
+  name: unit.name,
+  type: unit.type,
+  ...(unit.unitType ? { unitType: unit.unitType } : {}),
+  ownerCode: unit.ownerCode,
+  strength: unit.strength,
+  lng: unit.lng,
+  lat: unit.lat,
+  ...(unit.composition ? { composition: unit.composition } : {}),
+  ...(unit.posture ? { posture: unit.posture } : {}),
+});
+const FORMER_UNITS_MOST = 4000;
+// The world's units and the former ones, from a world as it was written: [units, formerUnits]. A unit of a land kind
+// or a fleet (of the scenario's own type, by its base) is a former one; those kept already stay, each id once.
+export const worldUnitsOf = (units, former) => {
+  const kept = [];
+  const gone = [];
+  for (const unit of normalizeArray(units)) (isWorldUnit(unit) ? kept : gone).push(unit);
+  const seen = new Set();
+  const formerUnits = [];
+  for (const entry of [...normalizeArray(former), ...gone]) {
+    const unit = normalizeUnitEntry(entry);
+    if (!unit || isWorldUnit(unit) || seen.has(unit.id) || formerUnits.length >= FORMER_UNITS_MOST) continue;
+    seen.add(unit.id);
+    formerUnits.push(formerUnitOf({ ...unit, type: normalizeOptionalString(entry?.type).toLowerCase() || unit.type }));
+  }
+  return [kept, formerUnits];
+};
 
 // Great-circle distance in km. The implementation now lives in unitMotion.js —
 // which is import-free, so its tests run without a full install — and is
@@ -2216,6 +2297,10 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "", propo
     // The one-way latch that makes a completion's effects land exactly ONCE
     // (applyProjectOutcomesToWorld): the date they were applied.
     effectsAppliedAt: normalizeOptionalString(entry.effectsAppliedAt),
+    // What each of its effects came to (projectEngine.js normalizeEffectResult),
+    // and the stat effects still waiting for a country's figures to be read.
+    ...(Array.isArray(entry.effectResults) && entry.effectResults.length ? { effectResults: normalizeEffectResults(entry.effectResults) } : {}),
+    ...(Array.isArray(entry.effectsWaiting) && entry.effectsWaiting.length ? { effectsWaiting: normalizeProjectEffects(entry.effectsWaiting, { scale: "once" }) } : {}),
     ...(Object.hasOwn(entry, "benefitReceipts") ? {
       benefitReceipts: normalizeProjectBenefitReceipts(entry.benefitReceipts, {
         completionDate: normalizeOptionalString(entry.effectsAppliedAt), yieldSettlement: entry.yieldSettlement,
@@ -2576,6 +2661,9 @@ const resolveProjectOpOwner = (raw, resolveOwner) => {
     : { ...raw, [alias]: owner };
 };
 
+// The ids on the recovery shelf (projectRecovery.js).
+const archivedProjectIds = (world) => normalizeArray(world?.projectRecoveryArchive).map((entry) => normalizeOptionalString(entry?.id)).filter(Boolean);
+
 // Apply a batch of project ops (pure).
 //
 // `ctx`:
@@ -2585,11 +2673,13 @@ const resolveProjectOpOwner = (raw, resolveOwner) => {
 //                          (projectEngine.js boundPlanForOwner); identity where
 //                          the caller has no world to read;
 //   engine                 the engine's own ops (the covert-operation sync and
-//                          the doubt), which may also set a status.
+//                          the doubt), which may also set a status;
+//   archivedIds            the ids on the recovery shelf, which no new entry takes.
 export const applyProjectOps = (projects, ops, ctx = {}) => {
-  const { date = "", eventId = "", round = 0, engine = false, host = "", allowBudgetCeiling = false, boundPlan = (plan) => plan, onRefusal = () => {} } = ctx;
+  const { date = "", eventId = "", round = 0, engine = false, host = "", allowBudgetCeiling = false, boundPlan = (plan) => plan, onRefusal = () => {}, archivedIds = [] } = ctx;
   const stamp = new Date().toISOString();
   let next = normalizeProjects(projects);
+  const archived = new Set(archivedIds);
 
   const indexOf = (op) => findProjectIndexForOp(next, op);
   const withPlan = (project) => {
@@ -2682,8 +2772,22 @@ export const applyProjectOps = (projects, ops, ctx = {}) => {
         onRefusal(op.project.id, "project board is full");
         continue;
       }
+      // A create that says no id is given one made from its owner, title and
+      // summary, so work archived earlier and begun again under the same words
+      // came out with the archived entry's id, and the world was refused for it
+      // at the end of the skip (issue #1097). It is a new entry with an id of
+      // its own. (A covert operation's id is its deployment's, and stays.)
+      let newId = op.project.id;
+      if (archived.has(newId)) {
+        if (nativeSpyCreate) {
+          onRefusal(newId, "project is archived");
+          continue;
+        }
+        for (let n = 2; archived.has(newId) || next.some((project) => project.id === newId); n += 1) newId = `${op.project.id}-${n}`;
+      }
       next = [...next, touch(withPlan({
         ...op.project,
+        id: newId,
         startedAt: op.project.startedAt || date,
         createdAt: stamp,
       }))];
@@ -2965,11 +3069,23 @@ const nearestKm = (point, anchors) => {
 // The threshold is "30 days of this type's travel", which makes it era- and
 // type-aware off the same speed table for free: a modern navy reads as globally
 // supported (~18,000 km, correct), a 1400 army does not (~420 km, also correct).
-const isUnsupportedSpawn = (point, anchors, type, gameDate, era = null) => {
+// How a unit of the list goes by sea or by air (unitMotion.js kmPerDay): what its scenario's shipping carries in a day,
+// and a ship's or an aircraft's own pace, from its type (a sea type's km a day, an air type's range); a unit of no
+// such type, at its scenario's ship or aircraft of the first role, else at the shipping's pace.
+const motionOf = (unitTypes, shipping, unit) => {
+  const sealift = normalizeShipping(shipping)?.km ?? 0;
+  if (unit?.type !== "naval" && unit?.type !== "air") return { sealift };
+  const base = unit.type;
+  const own = findUnitType(unitTypes, unit.unitType);
+  const type = own?.base === base ? own : typeOfRole(unitTypes, base === "naval" ? "capital" : "fighter", { base });
+  return { sealift, pace: Number(base === "naval" ? type?.pace : type?.range) || 0 };
+};
+
+const isUnsupportedSpawn = (point, anchors, type, gameDate, era = null, motion = {}) => {
   // An unknown footprint is not a suspicious one — world.units is empty at the
   // start of most scenarios, and gating on that would ghost every first spawn.
   if (anchors.length === 0) return false;
-  const radius = Math.max(600, Math.min(15000, maxTravelKm(type, gameDate, 30, { era })));
+  const radius = Math.max(600, Math.min(15000, maxTravelKm(type, gameDate, 30, { era, ...motion })));
   return nearestKm(point, anchors) > radius;
 };
 
@@ -3092,11 +3208,11 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
           unit.type = unitType.base;
         }
       }
-      // Nor of a kind the scenario fights without (the Wars feature): no air unit with air units off, no fleet
-      // with navies off. (A story ship is no fleet: it is drawn, and guards nothing.)
-      const wars = activeWars();
+      // An army or a fleet is no unit of the world's: they are the forces engine's, raised and moved by the story's
+      // force lines (runtime/forceOrders.js). An air wing is, and a story's ship. Nor is a wing raised in a scenario
+      // fought without air units (the Wars feature). (A story ship is no fleet: it is drawn, and guards nothing.)
       const spawnType = String(unit.type ?? "").toLowerCase();
-      if ((!wars.air && spawnType === "air") || (!wars.navies && spawnType === "naval" && !unit.storyVessel)) continue;
+      if (!unit.storyVessel && (spawnType !== "air" || !activeWars().air)) continue;
 
       // A story ship is a ship whatever the model called it, unlisted because
       // nothing guards it, and kept for STORY_VESSEL_ROUNDS at most.
@@ -3108,17 +3224,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
       const anchors = buildOwnerFootprint({ units: next, markers }, unit.ownerCode, extraAnchors);
       // Reach/supply feasibility: a spawn its owner could not support where the
       // model put it is downgraded rather than dropped.
-      if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era)) {
-        // A fixed installation is the one thing that cannot simply be detected
-        // into existence — it has to be built. Downgrade it to the troops it
-        // would take rather than dropping the op, because a silently dropped op
-        // leaves the event narrating a deployment the map never shows, which is
-        // the failure describeUnitOpRejection exists to make visible.
-        // (And a garrison of a type of the scenario's is no longer of that type.)
-        if (unit.type === "garrison") {
-          unit.type = "infantry";
-          delete unit.unitType;
-        }
+      if (isUnsupportedSpawn(unit, anchors, unit.type, gameDate, era, motionOf(unitTypes, context.shipping, unit))) {
         unit.covert = true;
         if (!unit.posture) unit.posture = "transit";
       }
@@ -3176,6 +3282,7 @@ export const applyUnitOpBatch = (units, orders, ops, context = {}) => {
             : maxTravelKm(unit.type, gameDate, elapsedDays, {
               posture,
               era,
+              ...motionOf(unitTypes, context.shipping, unit),
               seaShare: op.seaShare ?? null,
               remainingKm: kmOnMap(unit.lat, unit.lng, op.toLat, op.toLng),
             }) * unitFigures(unitTypes, unit).speed;
@@ -3357,6 +3464,7 @@ export const advanceStandingOrders = (
       maxTravelKm(unit.type, toDate || fromDate, unitElapsed, {
         posture: unit.posture,
         era: eraSettingOf(world),
+        ...motionOf(unitTypes, world?.warSettings?.shipping, unit),
         seaShare: order.seaShare ?? null,
         remainingKm: kmOnMap(unit.lat, unit.lng, order.toLat, order.toLng),
       }) * unitFigures(unitTypes, unit).speed,
@@ -3683,6 +3791,7 @@ const normalizeEventImpacts = (value, event = null) => {
       reports: [],
       spyOps: [],
       strikes: [],
+      forces: [],
       unitOps: [],
     };
   }
@@ -3714,6 +3823,9 @@ const normalizeEventImpacts = (value, event = null) => {
       .map((line) => (typeof line === "string" ? line.replace(/\s+/g, " ").trim().slice(0, 300) : ""))
       .filter((line) => line.includes("~"))
       .slice(0, 8),
+    // What the story tells the armies on the forces engine, one line an order (runtime/forceOrders.js: raise, send,
+    // posture, withdraw, lose), carried out on the event's day (runtime/forces/storyOrders.js).
+    forces: normalizeForceOrders(value.forces),
     // Say WHY a unit op was thrown away. A dropped op is the difference between an
     // event that narrates a deployment and troops that actually appear on the map,
     // and it used to vanish into .filter(Boolean) without a word — leaving no way
@@ -4401,7 +4513,8 @@ export const normalizeWorldState = (world) => {
   // (fronts/record.js withWarIdFrontsRenamed), before anything below reads them.
   // (What the Stats pane's Politics tab kept apart, world.politics, is the Political World's now: folded into it
   // once, and gone. runtime/politicalLandscapeFold.js.)
-  const { politics: formerPolitics = null, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
+  // (And the war room's old air strikes, the orders waiting and the strikes flown, are let go: an old save's are dropped.)
+  const { politics: formerPolitics = null, airStrikeOrders: _formerStrikeOrders, airStrikes: _formerStrikesFlown, ...nextWorld } = withWarIdFrontsRenamed(withFormerSceneKeyMoved(world && typeof world === "object" ? world : {}));
   const polityOverrides = Object.fromEntries(
     Object.entries(nextWorld.polityOverrides ?? {})
       .map(([key, value]) => [key, normalizePolityOverride(key, value)])
@@ -4435,6 +4548,7 @@ export const normalizeWorldState = (world) => {
   // claimant list is the region's state and wins.
   const groups = normalizeGroups(nextWorld.groups);
   const groupAreas = normalizeGroupAreas(nextWorld.groupAreas, groups);
+  const defunctGroups = normalizeDefunctGroups(nextWorld.defunctGroups, groups);
 
   const settledRegionClaims = [...new Set(
     normalizeArray(nextWorld.settledRegionClaims).map((regionId) => normalizeOptionalString(regionId)),
@@ -4495,7 +4609,11 @@ export const normalizeWorldState = (world) => {
   // other owner; a unit of one is of that type's base kind, and one naming a type
   // the scenario does not have is an ordinary unit of its own kind.
   const unitTypes = normalizeUnitTypes(nextWorld.unitTypes, { resolveOwner });
-  const units = withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes);
+  // (Only air wings and story ships stay the world's units: the land units and fleets of an older save are kept
+  // apart for the forces engine to carry over, once. worldUnitsOf)
+  const [units, formerUnits] = worldUnitsOf(withUnitTypesApplied(withoutTwinsOfPlayerUnits(normalizeUnits(nextWorld.units)), unitTypes), nextWorld.formerUnits);
+  // The forces the scenario's author placed (startingForces.js), until the forces engine first finds them.
+  const startingForces = normalizeStartingForces(nextWorld.startingForces, { types: unitTypes });
 
   // The ledgers resolve their polity names against the overrides computed above,
   // not the raw input, so a renamed polity folds onto one identity.
@@ -4577,6 +4695,7 @@ export const normalizeWorldState = (world) => {
     settledRegionClaims,
     groups,
     groupAreas,
+    defunctGroups,
     regionOwnershipOverrides,
     regionSovereigntyOverrides,
     simulationHistory: (() => {
@@ -4686,23 +4805,6 @@ export const normalizeWorldState = (world) => {
           .slice(0, 64),
       ),
     } : {}),
-    // And what a shared game's other players still see of each fleet a player
-    // ordered since the last skip (multiplayer/host/onlyOrdered.js
-    // withFleetOrdered): as it stood before, on the date it was ordered, and
-    // what the order made of it. What is only ordered stays private. Only a
-    // world that has the key keeps it.
-    ...(Object.prototype.hasOwnProperty.call(nextWorld, "seenFleetPostures") && nextWorld.seenFleetPostures && typeof nextWorld.seenFleetPostures === "object" && !Array.isArray(nextWorld.seenFleetPostures) ? {
-      seenFleetPostures: Object.fromEntries(Object.entries(nextWorld.seenFleetPostures)
-        .filter(([id, seen]) => normalizeOptionalString(id) && seen && typeof seen === "object")
-        .slice(0, 2000)
-        .map(([id, seen]) => [normalizeOptionalString(id), {
-          posture: normalizeOptionalString(seen.posture),
-          status: normalizeOptionalString(seen.status),
-          updatedAt: normalizeOptionalString(seen.updatedAt),
-          since: normalizeOptionalString(seen.since),
-          ordered: { posture: normalizeOptionalString(seen.ordered?.posture), status: normalizeOptionalString(seen.ordered?.status) },
-        }])),
-    } : {}),
     // And what those players left waiting while nobody shares the game
     // (multiplayer/host/heldSeats.js): their orders, threads and secret
     // events, kept as they were, read by nothing until the session is taken
@@ -4750,12 +4852,11 @@ export const normalizeWorldState = (world) => {
     // Shape and length only: the engine wrote every record, and this runs on
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),
+    // (Read through its bounds once: a record already read is handed back as it is.)
+    forces: normalizeForces(nextWorld.forces),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
-    airStrikeOrders: normalizeAirStrikeOrders(nextWorld.airStrikeOrders),
-    airStrikes: normalizeAirStrikes(nextWorld.airStrikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
-    naviesRaised: normalizeNaviesRaised(nextWorld.naviesRaised),
     blockades: normalizeBlockades(nextWorld.blockades),
     warWeariness: normalizeWarWeariness(nextWorld.warWeariness),
     warResources: normalizeWarResources(nextWorld.warResources),
@@ -4771,6 +4872,7 @@ export const normalizeWorldState = (world) => {
     freezingRegions: normalizeFreezingRegions(nextWorld.freezingRegions),
     frozenRegions: normalizeFreezingRegions(nextWorld.frozenRegions),
     zoneWeather: normalizeZoneWeather(nextWorld.zoneWeather),
+    forcesWarLog: normalizeForcesWarLog(nextWorld.forcesWarLog),
     peaceOffers: normalizePeaceOffers(nextWorld.peaceOffers),
     reparations,
     peaceTreaties: normalizePeaceTreaties(nextWorld.peaceTreaties),
@@ -4782,6 +4884,12 @@ export const normalizeWorldState = (world) => {
     simulationRules: normalizeOptionalString(nextWorld.simulationRules),
     startingTimelineText: normalizeOptionalString(nextWorld.startingTimelineText),
     units,
+    // The land units and fleets of an older list, waiting for the forces engine to carry them over (worldUnitsOf).
+    // Only a world that has some keeps the key.
+    ...(formerUnits.length > 0 ? { formerUnits } : {}),
+    // The forces the scenario's author placed, which the forces engine makes its own once (runtime/forces/begin.js) and
+    // the game then lets go (Game/AI/forcesApply.js withTurnForces: null). Only a world that has some keeps any.
+    ...(startingForces ? { startingForces } : Object.hasOwn(nextWorld, "startingForces") ? { startingForces: null } : {}),
     // Pruned against the units computed just above, on every read AND write, so
     // an order clears itself the moment its unit actually arrives — see
     // pruneSatisfiedUnitOrders.
@@ -4837,6 +4945,12 @@ export const isPolityLandless = (world, code) => {
     ([, ownerCode]) => isPolity(ownerCode),
   );
   if (owns) return false;
+  // So does a part of a region held in parts (runtime/dividedRegions.js): ground it owns.
+  for (const regionId of Object.keys(source.forces?.shares && typeof source.forces.shares === "object" ? source.forces.shares : {})) {
+    const holderNow = normalizeOptionalString(source.groupAreas?.[regionId]) || normalizeOptionalString(source.regionOwnershipOverrides?.[regionId]);
+    const split = sharesHeld(source, regionId, holderNow);
+    if (split && Object.entries(split).some(([name, share]) => share > 0 && isPolity(name))) return false;
+  }
   const isKnownPolity = Boolean(polityOverrides[polityCode]);
   // No override list AND not a declared polity = stock map, owns via base tiles.
   if (entries.length === 0 && !isKnownPolity) return false;
@@ -5448,6 +5562,13 @@ const RUNTIME_DOCUMENTS = {
     read: () => readJson(JSON_URLS.flags, { force: true }),
     write: (value, options) => writeJson(JSON_URLS.flags, value && typeof value === "object" && !Array.isArray(value) ? value : {}, options),
   },
+  // The game's achievement progress (achievements/runtime.js): written only by
+  // the achievements, through this queue, so a turn's commit and the mark the
+  // cheats leave never cross.
+  achievements: {
+    read: () => readJson(JSON_URLS.achievements, { defaultValue: {}, force: true }),
+    write: (value, options) => writeJson(JSON_URLS.achievements, value && typeof value === "object" && !Array.isArray(value) ? value : {}, options),
+  },
   // The advisor's conversation: written by its panel, by document notices and
   // by a rollback, so all three meet here too.
   advisor: {
@@ -5610,6 +5731,7 @@ export const mutatePlayerAdvisorState = (mutator,options={}) => {
 };
 export const mutateSharedSessionState = (mutator, options) => mutateRuntimeDocument("shared", mutator, options);
 export const mutateFlagsState = (mutator, options) => mutateRuntimeDocument("flags", mutator, options);
+export const mutateAchievementsState = (mutator, options) => mutateRuntimeDocument("achievements", mutator, options);
 
 // A write another thread performs, run while this page's write queue is held.
 // The country-stats worker reads world.json, merges one sheet in and PUTs the
@@ -5955,6 +6077,18 @@ export const applyDissolvedPolityLand = (world, code, { control = [], title = []
   }
 };
 
+// One holder's part of a region held in parts handed over (an entry's `heldBy`: runtime/dividedRegions.js): its
+// ground is the receiver's (forces/state.js withPartHandedOver), whoever made the entry: the story, a peace, a
+// treaty. Where the forces engine already moved it in its run, nothing is left to move. `recordsMove`: the part is
+// the region's holder's in the records, which move to the receiver with it.
+const handPartOver = (world, regionId, heldBy, toCode, recordsMove) => {
+  if (!world.forces || typeof world.forces !== "object") return;
+  const group = normalizeOptionalString(world.groupAreas?.[regionId]);
+  const holderNow = group || normalizeOptionalString(world.regionOwnershipOverrides[regionId]);
+  if (!sharesHeld(world, regionId, holderNow)) return;
+  world.forces = withPartHandedOver(world.forces, regionId, heldBy, toCode, { holder: recordsMove && !group ? toCode : holderNow });
+};
+
 const applyPolityAndTerritoryImpacts = ({
   colors, eventDate = "", eventId = "", polityChanges = [], regionClaims = [], regionControlOps = [], regionTransfers = [], resolveOwner, world,
   datedStatsContext, datedStatsRound,
@@ -6043,6 +6177,13 @@ const applyPolityAndTerritoryImpacts = ({
     const regionId = transfer.regionId;
     const toCode = resolveOwner(transfer.toCode) || normalizeOptionalString(transfer.toCode);
     if (!toCode) continue;
+    // A part of a region held in parts: its ground is the receiver's (handPartOver); the records move only where it
+    // is the part of the region's holder in them.
+    if (transfer.heldBy) {
+      const recordsMove = samePolity(transfer.heldBy, normalizeOptionalString(world.regionOwnershipOverrides[regionId]) || transfer.fromCode);
+      handPartOver(world, regionId, transfer.heldBy, toCode, recordsMove);
+      if (!recordsMove) continue;
+    }
     // A receiver the world does not know is founded on the spot (polityFounding.js):
     // territory given to a polity that does not exist yet brings it into being.
     foundPolityIfUnknown(world, colors, toCode);
@@ -6102,6 +6243,13 @@ const applyPolityAndTerritoryImpacts = ({
     if (op.op === "control") {
       const toCode = resolveOwner(op.toCode) || normalizeOptionalString(op.toCode);
       if (!toCode) continue;
+      // A part of a region held in parts: its ground is the receiver's (handPartOver); the records move only where
+      // it is the part of the region's holder in them.
+      if (op.heldBy) {
+        const recordsMove = samePolity(op.heldBy, currentController);
+        handPartOver(world, regionId, op.heldBy, toCode, recordsMove);
+        if (!recordsMove) continue;
+      }
       foundPolityIfUnknown(world, colors, toCode);
       world.regionOwnershipOverrides[regionId] = toCode;
       writeRegionSovereign(world, regionId, legalSovereign);
@@ -6299,6 +6447,9 @@ const applyPolityAndTerritoryImpacts = ({
 // as the comment above the event loop says. Changes `world` (and `colors`)
 // in place; true when it was dissolved.
 export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "", eventId = "", regionTransfers = [], resolveOwner = (name) => name, colors = null } = {}) => {
+  // A group ends by its own door, which refuses a group that is also a polity
+  // (the player's, or a seat's): one actor under one name, never half ended.
+  if (liveGroupKey(world, code)) return Boolean(dissolveGroup(world, code, { heir, date, eventId }));
   const eventDate = date;
   const settlement = dissolvedPolityLand(world, code, { heir, heirOf });
   if (settlement.refused) {
@@ -6306,6 +6457,15 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
     return false;
   }
   applyDissolvedPolityLand(world, code, settlement);
+  // Its armies on the forces engine leave with it, and its ground goes as its land went: to the heir of each region,
+  // else back to the region's holder (forces/state.js withoutPolityInForces).
+  if (world.forces && typeof world.forces === "object") {
+    const heirs = new Map(settlement.control.map(({ regionId, to }) => [regionId, to]));
+    world.forces = withoutPolityInForces(world.forces, code, {
+      heirOf: (regionId) => heirs.get(regionId) || (typeof heirOf === "function" ? normalizeOptionalString(heirOf(regionId)) : "") || heir,
+      holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
+    });
+  }
   world.polityOverrides[code] = {
     ...(world.polityOverrides[code] ?? { aliases: [], code, color: "", name: "", note: "" }),
     status: "dissolved",
@@ -6391,6 +6551,196 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
   if (colors && typeof colors === "object") delete colors[code];
   console.info(`[polity lifecycle] dissolved "${code}".`);
   return true;
+};
+
+// ---- a group ends -------------------------------------------------------------
+//
+// "I won the Cartel War (Group vs Group) as CJNG against Sinaloa, however
+// Sinaloa can still be interacted with after death, their soldiers remain on
+// the map" (a player, 2026-11-26). A group's end deleted its record and its
+// area and nothing else: its units stayed on the map, its war stayed active, its
+// relations, offers, spies, projects and structures stayed, and once its record
+// was gone its name read as a COUNTRY's everywhere a group is told from one (a
+// front's captures founded a phantom polity under it). Every way a group ends
+// now comes through this one door: a time skip's or the Game Master's groupOps
+// dissolve, the cheats' Delete, a polity dissolve that names a group, a war
+// ending that says it was dissolved, and the repair of a save written before
+// (settleEndedGroups). It leaves nothing behind:
+//   - its record moves to world.defunctGroups with the date and the event, so
+//     old events still read and its name is still a group's;
+//   - its area goes; its units leave the map with their orders (or pass to
+//     `heir`), and its structures become `heir`'s or nobody's;
+//   - it leaves every war it fought (a war with nobody left on a side ends,
+//     the sides kept so the record says who fought; the front engine closes its
+//     battlefields), its calls to arms, peace and treaty offers lapse, its
+//     relations go, its agreements end (their effects with them), its spies
+//     and the spies on it are recalled, its open projects are cancelled, and
+//     its transports go.
+// A group that is also a polity (the player leading one, a seat's group in a
+// shared game: groups.js playerGroupKey) is never ended here: losing its whole
+// area is a release, and it goes on with none.
+// Changes `world` in place; returns the group's key, or "" when nothing ended.
+export const dissolveGroup = (world, name, { heir = "", date = "", eventId = "" } = {}) => {
+  const key = liveGroupKey(world, name);
+  if (!key) return "";
+  if (Object.keys(world.polityOverrides ?? {}).some((polity) => samePolityName(polity, key))) {
+    console.info(`[groups] "${key}" is a polity as well as a group; it is not dissolved (a release takes its area).`);
+    return "";
+  }
+  const endedDate = canonicalizeDateString(date);
+  const applied = applyGroupOps(world, [{ op: "dissolve", name: key }], { date: endedDate, eventId });
+  world.groups = applied.groups;
+  world.groupAreas = applied.groupAreas;
+  world.defunctGroups = applied.defunctGroups;
+  // A party names it by its exact name, or tagged as a group ("group: X"),
+  // never as another kind (nameRefs.js).
+  const isIt = (party) => {
+    if (typeof party !== "string") return false;
+    const ref = readNameRef(party);
+    return (!ref.kind || ref.kind === "group") && samePolity(ref.name, key);
+  };
+  const successor = normalizeOptionalString(heir) && !samePolity(heir, key) ? normalizeOptionalString(heir) : "";
+  const stamp = (row, field = "lastUpdatedDate") => (endedDate ? { [field]: endedDate } : {});
+
+  // Its agreements end, and with them every effect they carry (agreementEffects.js
+  // reads agreements in force only). A bare name that is also a polity's is the
+  // polity's: only "group: X" is the group's then.
+  const hasCollidingPolity = Boolean(resolvePolityIdentity(key, world, {
+    allowUnknown: false,
+    requireActive: false,
+    allowStockBase: true,
+    identityIndex: diplomaticIdentityIndexOf(world),
+  })?.resolved);
+  const groupTag = `group: ${key}`.toLocaleLowerCase();
+  world.agreements = normalizeArray(world.agreements).map((agreement) => {
+    if (!agreement || typeof agreement !== "object") return agreement;
+    if (!["active", "suspended"].includes(String(agreement.status || "active").toLowerCase())) return agreement;
+    const involves = normalizeArray(agreement.parties).some((party) => {
+      const folded = String(party ?? "").trim().toLocaleLowerCase();
+      return folded === groupTag || (!hasCollidingPolity && folded === key.toLocaleLowerCase());
+    });
+    if (!involves) return agreement;
+    return { ...agreement, status: "ended", endedDate: endedDate || normalizeOptionalString(agreement.endedDate), ...stamp(agreement) };
+  });
+  // Its wars, as a dissolved polity's (dissolvePolity).
+  world.wars = normalizeArray(world.wars).map((war) => {
+    if (!war || typeof war !== "object" || war.status === "ended") return war;
+    const sideA = normalizeArray(war.sideA).filter((party) => !isIt(party));
+    const sideB = normalizeArray(war.sideB).filter((party) => !isIt(party));
+    if (sideA.length === normalizeArray(war.sideA).length && sideB.length === normalizeArray(war.sideB).length) return war;
+    const lastUpdatedDate = endedDate || war.lastUpdatedDate;
+    if (!sideA.length || !sideB.length) return { ...war, status: "ended", endedDate: endedDate || war.lastUpdatedDate, lastUpdatedDate };
+    return { ...war, sideA, sideB, lastUpdatedDate };
+  });
+  world.relations = normalizeArray(world.relations).filter((row) => !isIt(row?.a) && !isIt(row?.b));
+  const lapse = (rows, names) => normalizeArray(rows).map((row) => (row && typeof row === "object" && row.status === "open" && names(row).some(isIt)
+    ? { ...row, status: "lapsed" }
+    : row));
+  world.callsToArms = lapse(world.callsToArms, (call) => [call.ally, call.defender, ...normalizeArray(call.attackers)]);
+  world.peaceOffers = lapse(world.peaceOffers, (offer) => [offer.from, offer.to]);
+  world.treatyOffers = lapse(world.treatyOffers, (offer) => [offer.from, offer.to]);
+  // Its units, and their standing orders, leave the map with it, or pass to its heir.
+  world.units = successor
+    ? normalizeArray(world.units).map((unit) => (isIt(unit?.ownerCode) ? { ...unit, ownerCode: successor } : unit))
+    : normalizeArray(world.units).filter((unit) => !isIt(unit?.ownerCode));
+  const unitIds = new Set(world.units.map((unit) => unit?.id));
+  world.pendingUnitOrders = normalizeArray(world.pendingUnitOrders).filter((order) => unitIds.has(order?.unitId));
+  // Its armies and fleets are the forces engine's (world.forces), and leave by the same rule: all of it its heir's
+  // (renameInForces), else gone, its ground going back to each region's holder (withoutPolityInForces, as a polity's).
+  // And those of an older save's list not carried over yet (formerUnits).
+  if (world.forces && typeof world.forces === "object") {
+    world.forces = successor
+      ? renameInForces(world.forces, key, successor)
+      : withoutPolityInForces(world.forces, key, {
+        holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
+      });
+  }
+  if (world.startingForces && typeof world.startingForces === "object") {
+    const rows = (field) => normalizeArray(world.startingForces[field]).flatMap((row) => (isIt(row?.owner) ? (successor ? [{ ...row, owner: successor }] : []) : [row]));
+    world.startingForces = { ...world.startingForces, formations: rows("formations"), armies: rows("armies"), fleets: rows("fleets"), wings: rows("wings") };
+  }
+  if (Array.isArray(world.formerUnits)) {
+    world.formerUnits = successor
+      ? world.formerUnits.map((unit) => (isIt(unit?.ownerCode) ? { ...unit, ownerCode: successor } : unit))
+      : world.formerUnits.filter((unit) => !isIt(unit?.ownerCode));
+  }
+  world.markers = normalizeArray(world.markers).map((marker) => (isIt(marker?.ownerCode) ? { ...marker, ownerCode: successor } : marker));
+  world.transports = normalizeArray(world.transports).filter((row) => !isIt(row?.owner));
+  world.spies = normalizeArray(world.spies).map((spy) => (spy && typeof spy === "object" && ["active", "turned", "discovered"].includes(spy.status || "active") && (isIt(spy.owner) || isIt(spy.target))
+    ? { ...spy, status: "recalled" }
+    : spy));
+  world.projects = normalizeArray(world.projects).map((project) => (project && typeof project === "object" && isIt(project.ownerCode) && PROJECT_OPEN_STATUSES.has(normalizeOptionalString(project.status) || "active")
+    ? { ...project, status: "cancelled" }
+    : project));
+  for (const field of POLITY_LIFECYCLE_STORES) {
+    if (world[field] && typeof world[field] === "object" && !Array.isArray(world[field])) {
+      for (const stored of Object.keys(world[field])) if (isIt(stored)) delete world[field][stored];
+    }
+  }
+  console.info(`[groups] dissolved "${key}".`);
+  return key;
+};
+
+// The groups a time skip's warEndings say were dissolved in their defeat
+// (runtime/warEndings.js readWarEndings: [{ dissolved }]), each through the door.
+// { world, results: [{ name, ended }] }; `world` is a normalized copy.
+export const dissolveDefeatedGroups = (world, read = [], { date = "" } = {}) => {
+  const next = normalizeWorldState(cloneValue(world));
+  const results = [];
+  for (const entry of normalizeArray(read)) {
+    const name = normalizeOptionalString(entry?.dissolved);
+    if (!name || !liveGroupKey(next, name)) continue;
+    const ended = dissolveGroup(next, name, { date });
+    results.push({ name: ended || name, ended: Boolean(ended) });
+  }
+  return { world: results.some((row) => row.ended) ? normalizeWorldState(next) : world, results };
+};
+
+// A save written before dissolveGroup: a group a dissolve deleted outright, its
+// units, war, relations and the rest still in the world. The ended groups are
+// read from the recorded events' own groupOps (a dissolve after which no create
+// or take named it again), never from what any text says, and each one the
+// world still carries is put through the door. The world as it was when none is.
+//   events   every event of the campaign, in any order (they are sorted by date)
+export const settleEndedGroups = (world, events = []) => {
+  if (!world || typeof world !== "object") return world;
+  const last = new Map();
+  const dated = normalizeArray(events)
+    .map((event, index) => ({ event, index, date: normalizeOptionalString(event?.date) }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
+  for (const { event } of dated) {
+    for (const raw of normalizeArray(event?.impacts?.groupOps)) {
+      const op = normalizeGroupOp(raw);
+      if (!op) continue;
+      last.set(op.name.toLocaleLowerCase(), { op: op.op, name: op.name, date: normalizeOptionalString(event?.date), eventId: normalizeOptionalString(event?.id) });
+    }
+  }
+  const ended = [...last.values()].filter((entry) => entry.op === "dissolve"
+    && !liveGroupKey(world, entry.name)
+    && !Object.keys(world.polityOverrides ?? {}).some((polity) => samePolityName(polity, entry.name)));
+  if (!ended.length) return world;
+  const isNamed = (name) => (party) => typeof party === "string" && samePolity(readNameRef(party).name, name);
+  const left = ended.filter(({ name }) => {
+    const named = isNamed(name);
+    return normalizeArray(world.units).some((unit) => named(unit?.ownerCode))
+      || normalizeArray(world.wars).some((war) => war?.status !== "ended" && [...normalizeArray(war?.sideA), ...normalizeArray(war?.sideB)].some(named))
+      || normalizeArray(world.relations).some((row) => named(row?.a) || named(row?.b))
+      || normalizeArray(world.markers).some((marker) => named(marker?.ownerCode))
+      || !findGroupKey(world.defunctGroups ?? {}, name);
+  });
+  if (!left.length) return world;
+  const next = { ...world, groups: { ...(world.groups ?? {}) }, defunctGroups: { ...(world.defunctGroups ?? {}) } };
+  for (const { name, date, eventId } of left) {
+    // Back in the registry for the one moment the door needs it: as it was
+    // recorded when it ended, or by its name alone where nothing of it was kept.
+    const kept = findGroupKey(next.defunctGroups, name);
+    const record = kept ? next.defunctGroups[kept] : { name, description: "", color: defaultGroupColor(name) };
+    if (kept) delete next.defunctGroups[kept];
+    const { dissolvedDate, sourceEventIds: _ids, ...group } = record;
+    next.groups[record.name] = group;
+    dissolveGroup(next, record.name, { date: dissolvedDate || date, eventId });
+  }
+  return next;
 };
 
 // `boardOnlyEventIds` names events that are not on the timeline — carriers for a
@@ -6701,42 +7051,36 @@ export const applyEventImpactsToWorld = ({
         const { newName: _newName, ...rest } = op;
         groupOps.push({ ...rest, name });
       }
-      const applied = applyGroupOps(nextWorld, groupOps);
-      nextWorld.groups = applied.groups;
-      nextWorld.groupAreas = applied.groupAreas;
-      for (const change of applied.changes) {
+      // In the order written, each dissolve through the one door (dissolveGroup).
+      const changes = [];
+      const pending = [];
+      const flush = () => {
+        if (!pending.length) return;
+        const applied = applyGroupOps(nextWorld, pending.splice(0), { date: normalizeOptionalString(event?.date), eventId: normalizeOptionalString(event?.id) });
+        nextWorld.groups = applied.groups;
+        nextWorld.groupAreas = applied.groupAreas;
+        nextWorld.defunctGroups = applied.defunctGroups;
+        changes.push(...applied.changes);
+      };
+      for (const op of groupOps) {
+        if (op.op !== "dissolve") {
+          pending.push(op);
+          continue;
+        }
+        flush();
+        const ended = dissolveGroup(nextWorld, op.name, { date: normalizeOptionalString(event?.date), eventId: normalizeOptionalString(event?.id) });
+        if (ended) changes.push({ op: "dissolved", name: ended });
+      }
+      flush();
+      for (const change of changes) {
         // A group that fights on a battlefield is named there as a side's member.
         if (change.op === "rename") {
           nextWorld.battlefields = renameInBattlefields(nextWorld.battlefields, change.from, change.name);
           nextWorld.transports = renameInTransports(nextWorld.transports, change.from, change.name);
+          nextWorld.forces = renameInForces(nextWorld.forces, change.from, change.name);
         }
-        // A dissolved group cannot keep running recurring agreements with no UI to end them.
-        if (change.op === "dissolve" && Array.isArray(nextWorld.agreements) && nextWorld.agreements.length) {
-          const hasCollidingPolity = Boolean(resolvePolityIdentity(change.name, nextWorld, {
-            allowUnknown: false,
-            requireActive: false,
-            allowStockBase: true,
-            identityIndex: buildPolityIdentityIndex(nextWorld),
-          })?.resolved);
-          const groupTag = `group: ${change.name}`.toLocaleLowerCase();
-          const bareName = String(change.name ?? "").trim().toLocaleLowerCase();
-          nextWorld.agreements = nextWorld.agreements.map((agreement) => {
-            if (!["active", "suspended"].includes(String(agreement?.status || "active").toLowerCase())) return agreement;
-            const parties = Array.isArray(agreement?.parties) ? agreement.parties : [];
-            const involvesGroup = parties.some((party) => {
-              const folded = String(party ?? "").trim().toLocaleLowerCase();
-              return folded === groupTag || (!hasCollidingPolity && folded === bareName);
-            });
-            if (!involvesGroup) return agreement;
-            return {
-              ...agreement,
-              status: "ended",
-              endedDate: normalizeOptionalString(event?.date) || normalizeOptionalString(agreement?.endedDate),
-              lastUpdatedDate: normalizeOptionalString(event?.date) || normalizeOptionalString(agreement?.lastUpdatedDate),
-            };
-          });
-        }
-        if (change.op === "refused") console.warn(`[groups] "${change.name}" was not created on event "${event.title}": the ${MAX_GROUPS}-group limit is reached.`);
+        if (change.op === "refused" && change.reason === "dissolved") console.info(`[groups] "${change.name}" has ended; event "${event.title}" did not bring it back (only a create does).`);
+        if (change.op === "refused" && change.reason !== "dissolved") console.warn(`[groups] "${change.name}" was not created on event "${event.title}": the ${MAX_GROUPS}-group limit is reached.`);
       }
     }
 
@@ -6802,8 +7146,9 @@ export const applyEventImpactsToWorld = ({
             : op)),
         {
           markers: nextWorld.markers,
-          // The scenario's own unit types a spawn may name (unitTypes.js).
+          // The scenario's own unit types a spawn may name (unitTypes.js), and its shipping (unitTypeSets.js).
           unitTypes: nextWorld.unitTypes,
+          shipping: nextWorld.warSettings?.shipping ?? null,
           gameDate: event.date || cursorDate,
           era: eraSettingOf(nextWorld),
           elapsedDays: motion ? daysBetweenDates(cursorDate, event.date) : null,
@@ -6897,7 +7242,7 @@ export const applyEventImpactsToWorld = ({
         nextWorld.projects,
         event.impacts.projectOps.map((op) => resolveProjectOpOwner(op, resolveOwner)),
         // A plan an event opens is held to its owner's means as the world stands.
-        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, boundPlan: projectPlanBounder(nextWorld, "", statDefinition) },
+        { date: event.date, eventId: boardOnly.has(event.id) ? "" : event.id, round, archivedIds: archivedProjectIds(nextWorld), boundPlan: projectPlanBounder(nextWorld, "", statDefinition) },
       );
     }
   }
@@ -7036,6 +7381,7 @@ export const applyProjectOpsToWorld = ({
     eventId,
     round,
     host: player,
+    archivedIds: archivedProjectIds(nextWorld),
     engine: actor === "engine",
     allowBudgetCeiling: reviewedPlan && actor === "player",
     boundPlan: projectPlanBounder(nextWorld, player, statDefinition, reviewedPlan && actor === "player"),
@@ -7166,8 +7512,14 @@ const statPatchForEarnedChange = (sheet, effect, change, customContract = null) 
 // What a project's completion (or, for a programme that runs on, its being set
 // up) and its monthly yields do to the world, from a tick's outcomes. Each
 // completion's effects land exactly once (effectsAppliedAt, and the legacy
-// onCompleteAppliedAt); a stat or relation the world has nothing to move (no
-// sheet for that country) is passed over, never invented.
+// onCompleteAppliedAt), and each ends with a result the project keeps
+// (effectResults; projectEngine.js normalizeEffectResult): applied, refused for
+// a reason, or, for a stat of a country whose figures have not been read yet,
+// waiting (effectsWaiting), carried out by the first call that finds its sheet.
+// Nothing is invented and nothing is passed over in silence: an effect used to
+// vanish where the sheet had no such figure or no sheet existed ("Project was
+// completed and the listed changes didn't happen", a player, 2026-11-26).
+// `refused` lists what was not carried out, as `applied` lists what was.
 //
 // Territory is not applied here: it has to be found on the map by name and
 // enacted through the event path with everything else that moves a border. It
@@ -7178,7 +7530,7 @@ export const applyProjectOutcomesToWorld = ({ world, outcomes = [], date = "", r
   const result = applyProjectOutcomeBatch(nextWorld, nextWorld.projects, outcomes, { date, round, host });
   assertSettledProjectYields(result.projects);
   nextWorld.projects = result.projects;
-  return { world: normalizeWorldState(nextWorld), applied: result.applied, territory: result.territory };
+  return { world: normalizeWorldState(nextWorld), applied: result.applied, refused: result.refused, territory: result.territory };
 };
 
 const assertSettledProjectYields = projects => {
@@ -7197,6 +7549,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
   let projects = projectBoard;
   const includesEffect = effect => phase === "all" || (phase === "stats") === (effect.type === "stat");
   const applied = [];
+  const refused = [];
   const territory = [];
   const resolveOwner = createOwnerResolver(buildOwnerAliasMap(nextWorld.polityOverrides));
   const findProject = (outcome) => {
@@ -7223,18 +7576,34 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
   };
   const relationOf = (a, b) => nextWorld.relations.findIndex((entry) => (samePolityName(entry.a, a) && samePolityName(entry.b, b)) || (samePolityName(entry.a, b) && samePolityName(entry.b, a)));
 
+  // A country the world knows: a sheet, a map owner, an override, a group.
+  const knownCountry = (name) => Boolean(normalizeOptionalString(name)) && (
+    Object.keys(nextWorld.countryStats ?? {}).some((key) => samePolityName(key, name))
+    || Object.keys(nextWorld.polityOverrides ?? {}).some((key) => samePolityName(key, name))
+    || Object.values(nextWorld.regionOwnershipOverrides ?? {}).some((owner) => samePolityName(owner, name))
+    || Object.keys(nextWorld.groups ?? {}).some((key) => samePolityName(key, name))
+    || samePolityName(name, host));
+  // Why a stat effect moved nothing, beside its receipt (EFFECT_REFUSALS; "wait"
+  // for a country whose figures have not been read yet). Kept off the receipt,
+  // whose shape the benefit receipts own (projectBenefitReceipts.js).
+  const statRefusals = new WeakMap();
+  const unmoved = (receipt, reason) => {
+    statRefusals.set(receipt, reason);
+    return receipt;
+  };
   const applyStat = (owner, effect, {
     scale, share = 1, benefitVersion, earned = null, customContract = null,
     requestedChange = effect.change * share, pending = false,
   }) => {
     const country = resolveOwner(effect.country || owner) || effect.country || owner;
     const readiness = effect.stat === READINESS_PROJECT_STAT;
-    const sheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country)) || (readiness ? country : "");
+    const ownSheetKey = Object.keys(nextWorld.countryStats ?? {}).find((name) => samePolityName(name, country));
+    const sheetKey = ownSheetKey || (readiness ? country : "");
     const sheet = readiness ? projectStatSheetOf(nextWorld, sheetKey) : sheetKey ? nextWorld.countryStats[sheetKey] : null;
     const before = statValueOf(sheet, effect.stat);
     const receipt = { stat: effect.stat, country: sheetKey || country, requestedChange,
       before: Number.isFinite(before) ? before : null, after: Number.isFinite(before) ? before : null, pending: false };
-    if (!Number.isFinite(before)) return receipt;
+    if (!Number.isFinite(before)) return unmoved(receipt, ownSheetKey ? "noFigure" : knownCountry(country) ? "wait" : "noCountry");
     // Newly admitted typed custom terms were already bounded and priced at
     // approval. Later changes to the target's value are not a second pricing
     // gate. Only the authored range/precision and paid entitlement limit release.
@@ -7243,7 +7612,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       : earned === null
         ? statEffectPatch(sheet, effect, scale, share, benefitVersion)
         : statPatchForEarnedChange(sheet, effect, earned);
-    if (!result) return { ...receipt, pending };
+    if (!result) return unmoved({ ...receipt, pending }, "noChange");
     const accepted = applyCountryStatPatchToWorld(nextWorld, sheetKey, result.patch,{allowAssessedTerritorialStockChange:true});
     const after = statValueOf(accepted, effect.stat);
     if (!Number.isFinite(after)) throw new Error("Project benefit target disappeared during native settlement.");
@@ -7258,7 +7627,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       ? Math.max(-RELATION_BOUNDS[scale], Math.min(RELATION_BOUNDS[scale], effect.change * share))
       : earned;
     const rounded = Math.round(change);
-    if (!rounded) return 0;
+    if (!rounded) return { reason: "noChange" };
     const index = relationOf(mine, other);
     if (index === -1) {
       nextWorld.relations = [...nextWorld.relations, { a: mine, b: other, score: rounded, lastUpdatedDate: effectiveDate, updatedRound: round, createdRound: round }];
@@ -7271,6 +7640,44 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
       : row));
     return after - before;
   };
+  // What one completion effect came to, as the project keeps it (effectResults)
+  // and as the caller is told (applied, refused); a stat of a country whose
+  // figures are not read yet waits (effectsWaiting).
+  const settleEffect = (book, project, owner, effect, done, when) => {
+    if (done.reason === "wait") {
+      book.waiting.push(effect);
+      book.results.push({ status: "waiting", effect });
+    } else if (done.reason) {
+      book.results.push({ status: "refused", effect, reason: done.reason, date: when });
+      refused.push({ project: project.name, owner, date: when, effect, reason: done.reason });
+    } else {
+      book.results.push({ status: "applied", effect, ...(Number.isFinite(done.change) ? { change: done.change } : {}), date: when });
+      applied.push({ project: project.name, owner, date: when, effect: Number.isFinite(done.change) ? { ...effect, change: done.change } : effect });
+    }
+  };
+  // A completion's stat effect carried out: its receipt, and what settleEffect reads.
+  const settledStat = (owner, effect, project) => {
+    const row = applyStat(owner, effect, { scale: "once", benefitVersion: project.plan?.benefitVersion,
+      customContract: projectCustomContractOf(project.plan, effect.stat) });
+    const change = actualProjectStatBenefitChange(row);
+    const reason = statRefusals.get(row) || (change ? "" : "noChange");
+    return { row, done: reason ? { reason } : { change } };
+  };
+
+  // Effects that waited for a country's figures: carried out by the first call
+  // that finds them read. Not in a turn's dated Stats pass, which settles only
+  // the outcomes of its own days; once, where the rest of the turn's effects land.
+  if (phase !== "stats") {
+    projects = projects.map((project) => {
+      const waiting = normalizeArray(project?.effectsWaiting);
+      if (!waiting.length) return project;
+      const named = normalizeOptionalString(project.ownerCode) || normalizeOptionalString(host);
+      const owner = resolveOwner(named) || named;
+      const book = { results: normalizeArray(project.effectResults).filter((row) => row?.status !== "waiting"), waiting: [] };
+      for (const effect of waiting) settleEffect(book, project, owner, effect, settledStat(owner, effect, project).done, date);
+      return { ...project, effectsWaiting: book.waiting, effectResults: book.results };
+    });
+  }
 
   for (const outcome of normalizeArray(outcomes)) {
     const index = findProject(outcome);
@@ -7365,22 +7772,36 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     const regionTransfers = [];
     const regionClaims = [];
     const benefitRows = [];
+    const book = { results: [], waiting: [] };
+    const when = outcome.date || date;
+    const settle = (effect, done) => settleEffect(book, project, owner, effect, done, when);
     for (const effect of normalizeArray(project.plan?.effects).filter(includesEffect)) {
       if (effect.type === "stat") {
-        const row = applyStat(owner, effect, { scale: "once", benefitVersion: project.plan?.benefitVersion,
-          customContract: projectCustomContractOf(project.plan, effect.stat) });
+        const { row, done } = settledStat(owner, effect, project);
         benefitRows.push(row);
-        const done = actualProjectStatBenefitChange(row);
-        if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
+        settle(effect, done);
       } else if (effect.type === "relation") {
-        const done = applyRelation(owner, effect, "once", 1);
-        if (done) applied.push({ project: project.name, owner, date: outcome.date, effect: { ...effect, change: done } });
+        const other = resolveOwner(effect.country) || effect.country;
+        const mine = resolveOwner(owner) || owner;
+        if (!other || !mine) settle(effect, { reason: "noCountry" });
+        else if (samePolityName(other, mine)) settle(effect, { reason: "sameCountry" });
+        else {
+          const done = applyRelation(owner, effect, "once", 1);
+          settle(effect, done ? { change: done } : { reason: "noChange" });
+        }
       } else if (effect.type === "structure") {
-        if (isDissolvedPolity(nextWorld, owner)) continue;
+        // A country that is no more builds nothing.
+        if (isDissolvedPolity(nextWorld, owner)) {
+          settle(effect, { reason: "noCountry" });
+          continue;
+        }
         const at = Number.isFinite(effect.lng) && Number.isFinite(effect.lat) ? { lng: effect.lng, lat: effect.lat } : project.focus;
-        if (!at) continue;
+        if (!at) {
+          settle(effect, { reason: "noPlace" });
+          continue;
+        }
         structures.push({ op: "build", marker: { name: effect.name, kind: effect.kind, ownerCode: owner, lng: at.lng, lat: at.lat, foundedAt: outcome.date, note: project.summary } });
-        applied.push({ project: project.name, owner, date: outcome.date, effect });
+        settle(effect, {});
       } else if (effect.type === "unitType") {
         const types = normalizeArray(nextWorld.unitTypes);
         const existing = types.findIndex((type) => samePolityName(type?.name, effect.name));
@@ -7393,11 +7814,15 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
         } else {
           nextWorld.unitTypes = normalizeUnitTypes([...types, { name: effect.name, base: effect.base, attack: effect.attack, toughness: effect.toughness, speed: effect.speed, icon: effect.icon ?? "", note: effect.note ?? "", owners: [owner] }]);
         }
-        applied.push({ project: project.name, owner, date: outcome.date, effect });
+        settle(effect, {});
       } else if (effect.type === "territory") {
         const region = `region: ${effect.region}`;
         if (effect.claim) regionClaims.push({ regionId: region, claimantCode: effect.country, note: project.name });
         else regionTransfers.push({ regionId: region, toCode: effect.country, note: project.name });
+        // Settled with the turn's map (gameplay.js settleProjectTerritoryWorld).
+        // Land that cannot be found, or that its holder no longer holds, comes
+        // back as refused (refuseProjectTerritory below).
+        book.results.push({ status: "applied", effect, date: when });
       }
     }
     if (structures.length) nextWorld.markers = applyMarkerOps(nextWorld.markers, structures, { gameDate: outcome.date });
@@ -7405,6 +7830,7 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     const legacy = phase !== "stats" && project.onComplete && !project.onCompleteAppliedAt ? project.onComplete : null;
     if (regionTransfers.length || regionClaims.length || legacy) {
       territory.push({
+        projectId: project.id,
         project: project.name,
         owner,
         date: outcome.date,
@@ -7415,11 +7841,36 @@ const applyProjectOutcomeBatch = (nextWorld, projectBoard, outcomes, {
     }
     projects = projects.map((entry, i) => (i === index
       ? { ...entry, effectsAppliedAt: outcome.date || date, ...projectBenefitReceiptPatch(project, outcome, benefitRows, date),
-        ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}) }
+        ...(legacy ? { onCompleteAppliedAt: outcome.date || date } : {}),
+        ...(book.results.length ? { effectResults: [...normalizeArray(entry.effectResults), ...book.results] } : {}),
+        ...(book.waiting.length ? { effectsWaiting: [...normalizeArray(entry.effectsWaiting), ...book.waiting] } : {}) }
       : entry));
   }
-  return { projects, applied, territory };
+  return { projects, applied, refused, territory };
 };
+
+// Land a completion was booked as giving (above) and the turn's map could not
+// give (projectTerritorySettlement.js onUnresolved): its result on the project
+// is refused, not applied.
+//   lost   [{ projectId, claim, effectIndex }], the place among the plan's own
+//          territory effects of that kind; one past them is a legacy
+//          completion's (onComplete), which keeps no result
+export const refuseProjectTerritory = (world, lost) => ({
+  ...world,
+  projects: normalizeArray(world?.projects).map((project) => {
+    const mine = normalizeArray(lost).filter((entry) => entry.projectId === project.id);
+    if (!mine.length) return project;
+    const results = normalizeArray(project.effectResults);
+    const planned = normalizeArray(project.plan?.effects).filter((effect) => effect.type === "territory").length;
+    // This completion's territory rows are the last the project keeps.
+    const rows = planned ? results.map((row, index) => ({ row, index })).filter(({ row }) => row.effect?.type === "territory").slice(-planned) : [];
+    const refused = new Set(mine.map(({ claim, effectIndex }) => rows.filter(({ row }) => Boolean(row.effect.claim) === Boolean(claim))[effectIndex]?.index));
+    return {
+      ...project,
+      effectResults: results.map((row, index) => (refused.has(index) ? { ...row, status: "refused", reason: "noRegion" } : row)),
+    };
+  }),
+});
 
 // A prepared accepted turn is an in-memory capability, not a serializable
 // World field or an AI-supplied list of effects. The frozen-base native tick
@@ -7457,6 +7908,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
   let sealed = false;
   let finished = false;
   const earlyApplied = [];
+  const earlyRefused = [];
   const token = Object.freeze({
     finish(world, {events: finalEvents} = {}) {
       if (!sealed || finished) throw new Error("Project turn was not fully prepared or has already settled.");
@@ -7496,7 +7948,22 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
         if (!datedIds.has(project.id)) return project;
         const early = earlyById.get(project.id);
         if (early.effectsAppliedAt !== project.effectsAppliedAt) throw new Error("Project completion settlement disagrees.");
-        const withReceipts = early.benefitReceipts ? { ...project, benefitReceipts: early.benefitReceipts } : project;
+        // What each effect came to (effectResults) and the stat effects still
+        // waiting for a country's figures: the dated pass wrote the stat
+        // effects' onto its own board, the late seam the rest onto this one.
+        // Both began from the approved project's, so each one's additions are
+        // what it holds beyond those.
+        const source = approved.get(project.id);
+        const had = normalizeArray(source.effectResults).length;
+        const earlyResults = normalizeArray(early.effectResults).slice(had);
+        const lateResults = normalizeArray(project.effectResults);
+        const earlyWaiting = normalizeArray(early.effectsWaiting).slice(normalizeArray(source.effectsWaiting).length);
+        const withResults = {
+          ...project,
+          ...(earlyResults.length ? { effectResults: [...lateResults.slice(0, had), ...earlyResults, ...lateResults.slice(had)] } : {}),
+          ...(earlyWaiting.length ? { effectsWaiting: [...normalizeArray(project.effectsWaiting), ...earlyWaiting] } : {}),
+        };
+        const withReceipts = early.benefitReceipts ? { ...withResults, benefitReceipts: early.benefitReceipts } : withResults;
         const a = early.yieldSettlement, b = project.yieldSettlement;
         if (!a && !b) return withReceipts;
         if (!a || !b || a.generated !== b.generated || a.settled !== b.settled || a.through !== b.through) {
@@ -7508,7 +7975,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
           .map(row => ({ ...row, country: resolve(row.country) || row.country }));
         return { ...withReceipts, yieldSettlement: { ...b, carry } };
       });
-      const released = { world: normalizeWorldState(nextWorld), applied: [...earlyApplied, ...late.applied], territory: late.territory };
+      const released = { world: normalizeWorldState(nextWorld), applied: [...earlyApplied, ...late.applied], refused: [...earlyRefused, ...late.refused], territory: late.territory };
       finished = true;
       return { advanced, released };
     },
@@ -7545,6 +8012,7 @@ export const prepareProjectTurn = ({ baseWorld, fromDate, toDate, host = "", rou
         });
         shadow = settled.projects;
         earlyApplied.push(...settled.applied);
+        earlyRefused.push(...settled.refused);
         cursor += 1;
       }
     },

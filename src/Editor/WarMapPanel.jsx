@@ -1,15 +1,34 @@
 /*!
- * Open Historia Map Editor — terrain, fortified lines and climate zones
+ * Open Historia Map Editor — the War workspace
  * Copyright (c) 2026 Nicholas Krol - AGPL-3.0-or-later (see LICENSE).
  */
 
-// What a scenario draws on its map for war (runtime/warGeography.js), a tab
-// each: ground troops cross more slowly, walls they have to break through, and
-// climate zones with their own seasons, weather and dated events. The shapes
-// are drawn with the Terrain, Fortified line and Climate zone tools (OlMap.jsx);
-// this panel lists them and edits everything about them but their shape. The
-// water regions that can freeze are marked in the region inspector
-// (SelectionInspector.jsx, Can freeze).
+// The Workshop's map work for war, a tab each:
+//
+//   Forces        the forces its author places (StartingForcesPanel.jsx,
+//                 shown here as the tab), and what a game made from the map
+//                 begins with
+//   Fronts        the scenario's starting fronts (FrontsTab.jsx): each side's
+//                 members picked on the map, their counts, stances and armies,
+//                 as the game stands them up: each stretch of border, who
+//                 shares none, and who may cross whose land
+//   Lines         walls troops have to break through
+//   Ground        ground troops cross more slowly, and the going the engine
+//                 reads of every region
+//   Climate       zones with their own seasons, weather and dated events, and
+//                 the weather ahead at a region
+//   Sea and air   the designer's harbours, waters, airfields and named seas,
+//                 and the harbours, waters and airfields the engine finds
+//   Try it        the scenario's war rehearsed by the engine and the
+//                 commander for as many days as asked, played back on the
+//                 map a day at a time (TryItPanels.jsx RehearsalPanel)
+//
+// What the engine reads is worked out by the engine itself in a worker
+// (warPreview.js, useWarPreview.js) and only drawn (WarPreviewPanels.jsx,
+// warPreviewLayers.js). The shapes are drawn with the Terrain, Fortified line
+// and Climate zone tools (OlMap.jsx); this panel lists them and edits
+// everything about them but their shape. The water regions that can freeze
+// are marked in the region inspector (SelectionInspector.jsx, Can freeze).
 //
 // Edits here change the document as they are made, like the Groups panel's; a
 // shape drawn, reshaped or deleted is a step on the map's undo stack.
@@ -23,22 +42,30 @@ import { ACCENT, inputStyle, labelDim, pillButton } from "./editorStyles.js";
 import { WEATHER_STATES } from "../runtime/fronts/weather.js";
 import { SEASON_KINDS, TERRAIN_LEVEL_MOST, WALL_LEVEL_LEAST, WALL_LEVEL_MOST } from "../runtime/warGeography.js";
 import { isGameDate, normalizeGameDate } from "../runtime/gameDates.js";
-import { CLIMATE_PRESETS, DAYS_IN_MONTH, monthDayOf, monthDayParts, newClimateEvent, newSeason, seasonsOfClimate } from "./warGeographyDoc.js";
+import {
+  CLIMATE_PRESETS, DAYS_IN_MONTH, SEA_AIR_KINDS, SEA_AIR_TAB, SEA_AIR_TOOL, monthDayOf, monthDayParts, newClimateEvent, newSeason,
+  patchSeaAirRow, seaAirKindOf, seasonsOfClimate,
+} from "./warGeographyDoc.js";
+import { SEA_MARK_KM_MOST } from "../runtime/warSettings.js";
 import { WORLD_CLIMATE_ZONES, WORLD_TERRAIN_AREAS } from "../runtime/worldGeographyDefaults.js";
 import { filterWarShapesForWorkspace, pageOf, WORKSPACE_PAGE_SIZE } from "./editorWorkspaceFilters.js";
 import { WorkspaceHeading, WorkspaceSearch, WorkspaceSelect, WorkspaceStats, WorkspaceMore, WorkspaceEmpty } from "./EditorWorkspaceControls.jsx";
+import { PanelEmbedded } from "./Panel.jsx";
+import { FrontsList, GoingKey, OpeningForces, OverlaySwitch, PreviewStatus, SeaAirFound, WeatherAhead } from "./WarPreviewPanels.jsx";
 
-const TABS = [
-  { id: "terrain", label: "Terrain" },
-  { id: "fortification", label: "Fortified lines" },
+// The tabs, by the ids the tools and the document know them by.
+export const FORCES_TAB = "forces";
+export const FRONTS_TAB = "fronts";
+export const TRY_TAB = "try";
+export const WAR_TABS = Object.freeze([
+  { id: FORCES_TAB, label: "Forces" },
+  { id: FRONTS_TAB, label: "Fronts" },
+  { id: "fortification", label: "Lines" },
+  { id: "terrain", label: "Ground" },
   { id: "climate", label: "Climate" },
-];
-
-const TAB_INTROS = {
-  terrain: "Ground troops cross more slowly: mountains, marshes, a river, a crevice. Level 0 is flat ground and 10 cannot be crossed at all.",
-  fortification: "Walls and lines of forts that troops have to break through. Level 3 is the weakest, and 10 can never be broken.",
-  climate: "Zones with their own seasons, weather and dated events. Each zone's colour blends into its neighbours' across its blend width.",
-};
+  { id: SEA_AIR_TAB, label: "Sea and air" },
+  { id: TRY_TAB, label: "Try it" },
+]);
 
 const DRAW_LABELS = {
   terrain: "Draw terrain on the map",
@@ -492,6 +519,235 @@ const ClimateEditor = ({ zone, patch }) => {
   );
 };
 
+// ---------------------------------------------------------------------------
+// Sea and air: harbours and areas of water (warSettings.seaMarks) and
+// airfields (warSettings.airfields), placed with the Sea and air tool. A
+// mark's size is shown here only, never drawn on the map.
+
+const SEA_AIR_KIND_ORDER = ["harbour", "no-harbour", "water", "not-water", "airfield", "no-airfield", "sea"];
+const SEA_AIR_LABELS = {
+  sea: "Named sea",
+  harbour: "Harbour",
+  "no-harbour": "No harbour",
+  water: "Navigable water",
+  "not-water": "Not water",
+  airfield: "Airfield",
+  "no-airfield": "No airfield",
+};
+const SEA_AIR_HINTS = {
+  harbour: "Every coast within the mark's size is a harbour: a river port, a canal the map draws as a hairline",
+  "no-harbour": "No coast within the mark's size is a harbour",
+  water: "Every coast within the mark's size is water a navy can use",
+  "not-water": "Nothing within the mark's size is water for a navy: a hole in the map that is no lake",
+  airfield: "An airfield here, with no town needed",
+  "no-airfield": "Takes away the airfield of every town within 25 km",
+  sea: "A sea the story and the war at sea call by its name, where it is",
+};
+const SEA_AIR_ACCENT = "#2bc1f3";
+const SEA_AIR_GREY = "#9a9aa2";
+
+// The mark's glyph as the map draws it (seaAirLayer.js).
+const MarkGlyph = ({ kind, size = 14 }) => {
+  const yes = SEA_AIR_KINDS[kind]?.yes !== false;
+  return (
+    <svg width={size} height={size} viewBox="0 0 14 14" aria-hidden="true" style={{ flexShrink: 0 }}>
+      {kind === "sea" ? (
+        <circle cx="7" cy="7" r="4.6" fill="none" stroke={SEA_AIR_ACCENT} strokeWidth="2" />
+      ) : kind === "water" ? (
+        <rect x="2.5" y="2.5" width="9" height="9" fill="none" stroke={SEA_AIR_ACCENT} strokeWidth="2" />
+      ) : yes ? (
+        <rect x="2" y="2" width="10" height="10" fill={SEA_AIR_ACCENT} stroke="rgba(0,0,0,0.85)" strokeWidth="1" />
+      ) : (
+        <rect x="2" y="2" width="10" height="10" fill={kind === "not-water" ? "none" : "rgba(20,20,24,0.85)"} stroke={SEA_AIR_GREY} strokeWidth="1.4" />
+      )}
+      {kind === "airfield" && <path d="M4.5 9.5 9.5 4.5" stroke="rgba(0,0,0,0.85)" strokeWidth="1.8" />}
+      {!yes && <path d="M4 4 10 10M10 4 4 10" stroke={SEA_AIR_GREY} strokeWidth="1.5" />}
+    </svg>
+  );
+};
+
+// A size in km, typed: the mark takes it once it is a number, and the box
+// shows the mark's own again when it is left.
+const KmInput = ({ value, onChange, label, title }) => {
+  const [draft, setDraft] = useState(null);
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 6 }} title={title}>
+      <input
+        type="number"
+        min={1}
+        max={SEA_MARK_KM_MOST}
+        step={1}
+        value={draft ?? value}
+        aria-label={label}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const number = Number(e.target.value);
+          if (e.target.value.trim() !== "" && Number.isFinite(number) && number >= 1) onChange(Math.min(SEA_MARK_KM_MOST, Math.round(number)));
+        }}
+        onBlur={() => setDraft(null)}
+        style={{ ...smallInput, width: 84 }}
+      />
+      <span style={dim}>km</span>
+    </span>
+  );
+};
+
+const coordsText = (row) => `${Number(row.lng).toFixed(3)}°, ${Number(row.lat).toFixed(3)}°`;
+const markTitle = (list, row) => {
+  const kind = seaAirKindOf(list, row);
+  return (list === "airfields" || list === "seas") && row.name ? row.name : SEA_AIR_LABELS[kind];
+};
+
+const SeaAirDetail = ({ list, row, patch }) => {
+  const kind = seaAirKindOf(list, row);
+  if (list === "seas") {
+    return (
+      <>
+        <div style={labelDim}>Name</div>
+        <input value={row.name || ""} maxLength={80} placeholder={SEA_AIR_LABELS.sea} onChange={(e) => patch({ name: e.target.value })} style={smallInput} />
+        {!String(row.name || "").trim() && <div style={{ ...hint, color: "#fbbf24" }}>A sea with no name is not saved.</div>}
+      </>
+    );
+  }
+  if (list === "airfields") {
+    return (
+      <>
+        <div style={labelDim}>Name</div>
+        <input value={row.name || ""} maxLength={80} placeholder={SEA_AIR_LABELS[kind]} onChange={(e) => patch({ name: e.target.value })} style={smallInput} />
+        <Row label="Airfield" title="On: an airfield here. Off: takes away the airfield of every town within 25 km">
+          <Toggle value={row.off !== true} onChange={(on) => patch({ off: on ? undefined : true })} />
+        </Row>
+      </>
+    );
+  }
+  return (
+    <>
+      <Row label="Water" title="On: every coast within its size is a harbour, water a navy can use. Off: none is">
+        <Toggle value={row.water !== false} onChange={(on) => patch({ water: on })} />
+      </Row>
+      <Row label="Size" title="How far from the mark it reaches. Never drawn on the map">
+        <KmInput key={row.id} value={row.km} label="Size" onChange={(km) => patch({ km })} />
+      </Row>
+    </>
+  );
+};
+
+const SeaAirTab = ({
+  seaMarks, airfields, seas = [], setSeaMarks, setAirfields, setSeas, selection, onPick, onUnpick, onLocate, onRemove,
+  kind, onKind, waterKm, onWaterKm, activeTool, setActiveTool, found = null,
+}) => {
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(WORKSPACE_PAGE_SIZE);
+  const placing = activeTool === SEA_AIR_TOOL;
+  const rows = [
+    ...seaMarks.map((row) => ({ list: "seaMarks", row })),
+    ...airfields.map((row) => ({ list: "airfields", row })),
+    ...seas.map((row) => ({ list: "seas", row })),
+  ];
+  const picked = selection ? rows.find((entry) => entry.list === selection.list && entry.row.id === selection.id) : null;
+  const words = query.trim().toLowerCase();
+  const filtered = words
+    ? rows.filter(({ list, row }) => `${SEA_AIR_LABELS[seaAirKindOf(list, row)]} ${row.name || ""}`.toLowerCase().includes(words))
+    : rows;
+  const visible = pageOf(filtered, shown);
+  const setters = { seaMarks: setSeaMarks, airfields: setAirfields, seas: setSeas };
+  const patch = (list, id, fields) => setters[list]?.((current) => (current || []).map((row) => (row.id === id ? patchSeaAirRow(row, fields) : row)));
+
+  if (picked) {
+    return (
+      <>
+        <button type="button" onClick={onUnpick} style={{ ...pillButton(false), alignSelf: "flex-start" }}>
+          ← All sea and air marks
+        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600 }}>
+          <MarkGlyph kind={seaAirKindOf(picked.list, picked.row)} />
+          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{markTitle(picked.list, picked.row)}</span>
+        </div>
+        <div style={dim}>{coordsText(picked.row)}</div>
+        <SeaAirDetail list={picked.list} row={picked.row} patch={(fields) => patch(picked.list, picked.row.id, fields)} />
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+          <button type="button" onClick={() => onLocate(picked.row)} style={{ ...pillButton(false), display: "flex", alignItems: "center", gap: 4 }}>
+            <Icon name="fit" size={13} /> Locate
+          </button>
+          <button type="button" onClick={() => onRemove(picked.list, picked.row.id)} style={{ ...pillButton(false), color: "#f87171", display: "flex", alignItems: "center", gap: 4 }}>
+            <Icon name="trash" size={13} /> Remove
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {found}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} role="radiogroup" aria-label="Mark to place">
+        {SEA_AIR_KIND_ORDER.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={kind === id}
+            title={SEA_AIR_HINTS[id]}
+            onClick={() => {
+              onKind(id);
+              setActiveTool(SEA_AIR_TOOL);
+            }}
+            style={{ ...pillButton(kind === id), display: "flex", alignItems: "center", gap: 6 }}
+          >
+            <MarkGlyph kind={id} size={12} />
+            {SEA_AIR_LABELS[id]}
+          </button>
+        ))}
+      </div>
+      {SEA_AIR_KINDS[kind]?.sized && (
+        <Row label="Size" title="How far from the mark it reaches. Never drawn on the map">
+          <KmInput value={waterKm} label="Size" onChange={onWaterKm} />
+        </Row>
+      )}
+      <button
+        type="button"
+        onClick={() => setActiveTool(placing ? "select" : SEA_AIR_TOOL)}
+        style={{ ...pillButton(placing), display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+      >
+        <Icon name="pin" size={14} />
+        {placing ? "Placing marks (click to stop)" : "Place on the map"}
+      </button>
+      {rows.length > 0 && (
+        <WorkspaceSearch value={query} onChange={(value) => { setQuery(value); setShown(WORKSPACE_PAGE_SIZE); }} placeholder="Find a mark by kind or name..." />
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        {rows.length === 0 && <div style={{ ...hint, padding: "4px 2px" }}>No sea or air marks yet.</div>}
+        {rows.length > 0 && filtered.length === 0 && <div style={{ ...hint, padding: "4px 2px" }}>No mark matches.</div>}
+        {visible.map(({ list, row }) => {
+          const markKind = seaAirKindOf(list, row);
+          return (
+            <div key={`${list}:${row.id}`} style={{ border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.09))", borderRadius: 8, display: "flex", alignItems: "center", gap: 6, padding: "6px 8px" }}>
+              <button type="button" onClick={() => onPick({ list, id: row.id })} style={{ background: "transparent", border: "none", color: "var(--oh-ui-text, white)", cursor: "pointer", flex: 1, minWidth: 0, textAlign: "left", padding: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                <MarkGlyph kind={markKind} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 600, overflowWrap: "anywhere" }}>{markTitle(list, row)}</span>
+                  <span style={{ ...dim, display: "flex", flexWrap: "wrap", gap: 5 }}>
+                    {list === "seaMarks" && <span>{`${row.km} km`}</span>}
+                    {(list === "airfields" || list === "seas") && row.name && <span>{SEA_AIR_LABELS[markKind]}</span>}
+                    <span>{coordsText(row)}</span>
+                  </span>
+                </span>
+              </button>
+              <button type="button" onClick={() => onLocate(row)} title="Locate" aria-label="Locate" style={iconButton}>
+                <Icon name="fit" size={14} />
+              </button>
+              <button type="button" onClick={() => onRemove(list, row.id)} title="Remove" aria-label="Remove" style={{ ...iconButton, color: "#f87171" }}>
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <WorkspaceMore shown={visible.length} total={filtered.length} onMore={() => setShown((value) => value + WORKSPACE_PAGE_SIZE)}/>
+    </>
+  );
+};
+
 const ShapeDetail = ({ kind, row, patch, owners, groupNames }) => {
   if (kind === "terrain") return <TerrainEditor area={row} patch={patch} />;
   if (kind === "fortification") return <WallEditor wall={row} patch={patch} owners={owners} groupNames={groupNames} />;
@@ -520,14 +776,12 @@ const ShapeSummary = ({ kind, row, ownerName }) => {
 const WorldStart = ({ tab, count, onStart }) => {
   const climate = tab === "climate";
   return (
-    <div style={{ ...card, padding: "9px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={hint}>
-        {climate
-          ? "With no zones of its own, a scenario on the built-in basemaps has the real world's: Siberia's long winter, the monsoon, the Sahara's heat. Painting a zone of its own replaces them all."
-          : "With no hard ground of its own, a scenario on the built-in basemaps has the real world's: the great mountain ranges, the marshes, the jungles and the sand seas. The game's map never shows it: it slows troops. Painting an area of its own replaces it all."}
-      </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <button
         type="button"
+        title={climate
+          ? "With no zones of its own, a scenario on the built-in basemaps has the real world's: Siberia's long winter, the monsoon, the Sahara's heat. Painting a zone of its own replaces them all."
+          : "With no hard ground of its own, a scenario on the built-in basemaps has the real world's: the great mountain ranges, the marshes, the jungles and the sand seas. The game's map never shows it: it slows troops. Painting an area of its own replaces it all."}
         onClick={() => {
           if (count > 0 && !window.confirm(climate ? "Replace this scenario's climate zones with the real world's?" : "Replace this scenario's terrain with the real world's?")) return;
           onStart();
@@ -560,6 +814,41 @@ const WarMapPanel = ({
   owners = [],
   groupNames = [],
   freezingCount = 0,
+  // The sea and air marks (warGeographyDoc.js), the one picked ({ list, id }
+  // or null), and the kind and size the Sea and air tool places; and the
+  // scenario's named seas, which the same tool places.
+  seaMarks = [],
+  airfields = [],
+  seas = [],
+  setSeaMarks,
+  setAirfields,
+  setSeas,
+  seaAirSelection = null,
+  onSeaAirPick,
+  onSeaAirLocate,
+  onSeaAirRemove,
+  seaAirKind = "harbour",
+  onSeaAirKind,
+  waterMarkKm = 150,
+  onWaterMarkKm,
+  // The Forces tab's editing: the starting forces' panel (StartingForcesPanel.jsx); and the Fronts tab's
+  // (FrontsTab.jsx), where the list of the fronts the engine reads is shown read only without it.
+  forces = null,
+  fronts = null,
+  // What the engine reads of the map, for the open tab (useWarPreview.js: { value, busy, error }), whether its
+  // overlay is on the map, the region picked for the weather and the day it is read from (days after the game's
+  // first), and a front to locate on the map (its index).
+  preview = null,
+  overlayShown = true,
+  onOverlayShown,
+  weatherPicked = false,
+  weatherDay = 0,
+  onWeatherDay,
+  onLocateFront,
+  // The Try it tab: the rehearsal's panel (TryItPanels.jsx RehearsalPanel), made where the rehearsal is held.
+  tryIt = null,
+  polityName = (key) => key,
+  colorOf = () => "#777",
   onClose,
 }) => {
   const [query, setQuery] = useState("");
@@ -576,24 +865,68 @@ const WarMapPanel = ({
   const presentOwners = [...new Set(fortifications.map((row) => row.owner || "").filter(Boolean))].sort();
   const changeTab = (id) => { setQuery(""); setOwnerFilter("*"); setShown(WORKSPACE_PAGE_SIZE); onTab(id); };
   const patch = (id, fields) => setters[tab]?.((rows) => (rows || []).map((row) => (row.id === id ? withFields(row, fields) : row)));
+  const shapeTab = Boolean(lists[tab]);
 
   return (
-    <Panel title="War map" icon="mountain" onClose={onClose} width={490}>
-      <WorkspaceHeading title="Terrain & war geography" detail="Native starting geography: terrain difficulty, defensive lines, climate zones and freezing water."/>
-      <WorkspaceStats items={[
-        { label: "Terrain areas", value: terrainAreas.length },
-        { label: "Fortified lines", value: fortifications.length },
-        { label: "Climate zones", value: climateZones.length },
-      ]}/>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        {TABS.map((entry) => (
-          <button key={entry.id} type="button" onClick={() => changeTab(entry.id)} style={tabButton(tab === entry.id)}>
+    <Panel title="War" icon="mountain" onClose={onClose} width={490}>
+      <div role="tablist" aria-label="War" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {WAR_TABS.map((entry) => (
+          <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} onClick={() => changeTab(entry.id)} style={tabButton(tab === entry.id)}>
             {entry.label}
           </button>
         ))}
       </div>
+      {(shapeTab || tab === SEA_AIR_TAB) && (
+        <WorkspaceStats items={[
+          { label: "Ground areas", value: terrainAreas.length },
+          { label: "Lines", value: fortifications.length },
+          { label: "Climate zones", value: climateZones.length },
+          { label: "Sea and air marks", value: seaMarks.length + airfields.length + seas.length },
+        ]}/>
+      )}
+      {tab !== "fortification" && tab !== TRY_TAB && <PreviewStatus preview={preview} />}
 
-      {picked ? (
+      {tab === FORCES_TAB ? (
+        <>
+          <PanelEmbedded.Provider value>{forces}</PanelEmbedded.Provider>
+          <WorkspaceHeading title="Opening forces" />
+          <OverlaySwitch label="On the map" title="The forces a game made from this map begins with, as the game draws them" value={overlayShown} onChange={onOverlayShown} />
+          <OpeningForces value={preview?.value} polityName={polityName} colorOf={colorOf} />
+        </>
+      ) : tab === TRY_TAB ? (
+        <>
+          <PreviewStatus preview={preview} />
+          {tryIt}
+        </>
+      ) : tab === FRONTS_TAB ? (
+        fronts ?? <FrontsList value={preview?.value} polityName={polityName} colorOf={colorOf} onLocate={onLocateFront} />
+      ) : tab === SEA_AIR_TAB ? (
+        <SeaAirTab
+          seaMarks={seaMarks}
+          airfields={airfields}
+          seas={seas}
+          setSeaMarks={setSeaMarks}
+          setAirfields={setAirfields}
+          setSeas={setSeas}
+          selection={seaAirSelection}
+          onPick={(choice) => onSeaAirPick?.(choice)}
+          onUnpick={() => onSeaAirPick?.(null)}
+          onLocate={(row) => onSeaAirLocate?.(row)}
+          onRemove={(list, id) => onSeaAirRemove?.(list, id)}
+          kind={seaAirKind}
+          onKind={(kind) => onSeaAirKind?.(kind)}
+          waterKm={waterMarkKm}
+          onWaterKm={(km) => onWaterMarkKm?.(km)}
+          activeTool={activeTool}
+          setActiveTool={setActiveTool}
+          found={(
+            <>
+              <OverlaySwitch label="Found by the engine" title="The harbours the engine finds, each body of water in its own tint, and every country's airfields" value={overlayShown} onChange={onOverlayShown} />
+              <SeaAirFound value={preview?.value} />
+            </>
+          )}
+        />
+      ) : picked ? (
         <>
           <button type="button" onClick={onUnpick} style={{ ...pillButton(false), alignSelf: "flex-start" }}>
             {BACK_LABELS[tab]}
@@ -603,12 +936,19 @@ const WarMapPanel = ({
         </>
       ) : (
         <>
-          <div style={hint}>{TAB_INTROS[tab]}</div>
+          {tab === "terrain" && (
+            <>
+              <OverlaySwitch label="Going" title="How hard each region is to cross, as the engine reads it" value={overlayShown} onChange={onOverlayShown} />
+              {overlayShown && <GoingKey value={preview?.value} />}
+            </>
+          )}
+          {tab === "climate" && (
+            <WeatherAhead value={preview?.value} day={weatherDay} onDay={(day) => onWeatherDay?.(day)} picked={weatherPicked} weatherLabels={WEATHER_LABELS} />
+          )}
           <WorkspaceSearch value={query} onChange={(value) => { setQuery(value); setShown(WORKSPACE_PAGE_SIZE); }} placeholder="Find shape by name, level, owner or scenario note..." />
           {tab === "fortification" && <WorkspaceSelect label="Fortification owner" value={ownerFilter}
             onChange={(value) => { setOwnerFilter(value); setShown(WORKSPACE_PAGE_SIZE); }}
             options={[{ value: "*", label: "All owners" }, ...presentOwners.map((key) => ({ value: key, label: ownerName(key) }))]}/>}
-          <WorkspaceHeading title="Authored geography" detail={filtered.length + " of " + list.length + " shapes match. Select one to inspect its native details."}/>
           {!filtered.length && list.length > 0 && <WorkspaceEmpty title="No matching shapes" description="Change the search or owner filter. Existing terrain and war geography are unchanged."/>}
           <button
             type="button"
@@ -647,12 +987,9 @@ const WarMapPanel = ({
             />
           )}
           {tab === "climate" && (
-            <>
-              <div style={{ fontSize: 12, color: "var(--oh-ui-muted, rgba(255,255,255,0.75))" }}>
-                {freezingCount === 0 ? "No water region can freeze yet." : freezingCount === 1 ? "1 water region can freeze." : `${freezingCount} water regions can freeze.`}
-              </div>
-              <div style={hint}>Mark lakes and seas in the region panel (Can freeze). They freeze in a season whose effects say Water freezes.</div>
-            </>
+            <div title="Mark lakes and seas in the region panel (Can freeze). They freeze in a season whose effects say Water freezes." style={{ fontSize: 12, color: "var(--oh-ui-muted, rgba(255,255,255,0.75))" }}>
+              {freezingCount === 0 ? "No water region can freeze yet." : freezingCount === 1 ? "1 water region can freeze." : `${freezingCount} water regions can freeze.`}
+            </div>
           )}
         </>
       )}

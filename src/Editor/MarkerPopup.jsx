@@ -26,6 +26,7 @@ const MarkerPopup = ({ feature, x, y, isNew, polities = [], onChange, onDelete, 
   const nameRef = useRef(null);
   const kind = String(feature?.kind || "landmark");
   const listed = MAP_FEATURE_KINDS.some((entry) => entry.id === kind);
+  const warLike = MAP_FEATURE_KINDS.some((entry) => entry.id === kind && entry.warLike);
   const [customKind, setCustomKind] = useState(!listed);
 
   useEffect(() => {
@@ -98,6 +99,11 @@ const MarkerPopup = ({ feature, x, y, isNew, polities = [], onChange, onDelete, 
             placeholder="shipyard, missile silo, monastery…"
             style={{ ...inputStyle, padding: "5px 7px" }}
           />
+        )}
+        {!customKind && warLike && (
+          <span role="status" style={{ color: "rgba(255,255,255,0.55)", fontSize: 10.5, lineHeight: 1.4 }}>
+            The war does not use this mark. Its harbours and airfields are towns and the airfields marked under Sea and air, and its walls are the fortified lines drawn on the map.
+          </span>
         )}
       </label>
 

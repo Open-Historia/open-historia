@@ -101,6 +101,24 @@ test("with the regions' own shapes, a country's ground ends where the map draws 
   assert.notEqual(rough.holds("Aland", 1.55, 50.8) && rough.holds("Borduria", 1.65, 50.8), true);
 });
 
+test("in a region held in parts, a line is built only on the part a country holds", () => {
+  const { world, grid } = chartedWorld();
+  // Borduria's troops took the east of Aland's region at 2.5, 53.5; the west of it is still Aland's.
+  const groundAt = (lng) => (lng >= 2.5 ? "Borduria" : "Aland");
+  const chart = chartOf({ grid, controllerOf: world.controllerOf, groupOf: (id) => (id === "r9-2" ? "The Free Company" : ""), groundAt });
+  assert.equal(chart.holds("Aland", 2.6, 53.5), false, "the ground Borduria took");
+  assert.equal(chart.holds("Borduria", 2.6, 53.5), true, "is Borduria's to fortify");
+  assert.equal(chart.holds("Aland", 2.4, 53.5), true, "and the rest is Aland's");
+  assert.equal(chart.holds("Borduria", 2.4, 53.5), false);
+  // Painted ground that is the region's own holder's (a group's area) leaves it as it was.
+  const grouped = chartOf({ grid, controllerOf: world.controllerOf, groupOf: (id) => (id === "r9-2" ? "The Free Company" : ""), groundAt: () => "The Free Company" });
+  assert.equal(grouped.holds("The Free Company", 9.5, 51.5), true);
+  assert.equal(grouped.holds("Borduria", 9.5, 51.5), true, "a country of the area still holds its own region");
+  // Where the engine cannot say, the records are gone by.
+  const unknown = chartOf({ grid, controllerOf: world.controllerOf, groundAt: () => "" });
+  assert.equal(unknown.holds("Aland", 2.6, 53.5), true);
+});
+
 test("a blockade is laid from open water off the coast, the stretch nearest the fleet in the fleet's own water", () => {
   const { chart } = chartedWorld();
   const station = chart.coastOff("Borduria", SEA);

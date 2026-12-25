@@ -3,12 +3,27 @@
  * Copyright (c) 2026 Nicholas Krol - AGPL-3.0-or-later (see LICENSE).
  */
 
-// Reusable side-panel shell: titled, closable, scrollable body.
+// Reusable side-panel shell: titled, closable, scrollable body. Inside
+// another panel (PanelEmbedded: the War workspace shows the starting units'
+// panel as its Forces tab) it is its body and footer alone, in the outer
+// panel's column, with no frame, title or close of its own.
 
+import { createContext, useContext } from "react";
 import Icon from "./Icon.jsx";
 import { panelSurface } from "./editorStyles.js";
 
-const Panel = ({ title, icon, onClose, side = "left", width = 340, footer, children }) => (
+export const PanelEmbedded = createContext(false);
+
+const Panel = (props) => (useContext(PanelEmbedded) ? <EmbeddedPanel {...props} /> : <FramedPanel {...props} />);
+
+const EmbeddedPanel = ({ footer, children }) => (
+  <>
+    {children}
+    {footer && <div style={{ borderTop: "1px solid var(--oh-ui-line, rgba(255,255,255,0.07))", paddingTop: 10 }}>{footer}</div>}
+  </>
+);
+
+const FramedPanel = ({ title, icon, onClose, side = "left", width = 340, footer, children }) => (
   <div
     style={{
       ...panelSurface,

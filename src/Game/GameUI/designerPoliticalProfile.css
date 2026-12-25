@@ -78,7 +78,7 @@
 .oh-pwp .oh-pwp-danger{justify-self:start;color:var(--oh-grey-text);border-color:#b85a64}
 .oh-pwp-identity{display:grid;gap:.5rem}
 @container(max-width:560px){.oh-pwp-pair,.oh-pwp-leadership{grid-template-columns:1fr}.oh-pwp .oh-pwp-directory>button{grid-template-columns:2.5rem minmax(0,1fr) auto}.oh-pwp-entity-role,.oh-pwp-directory>button>span:last-child{display:none}.oh-pwp-hero-main>div{flex-basis:8rem}}
-@media(prefers-reduced-motion:reduce){.oh-pwp *{scroll-behavior:auto}}
+html[data-oh-still-interface] .oh-pwp *{scroll-behavior:auto}
 
 .oh-pwp-parliament{width:min(100%,22rem);height:auto;justify-self:center;overflow:visible}
 .oh-pwp-share{position:relative;display:flex;justify-content:end;align-items:center;gap:.25rem;margin-top:.3rem;min-width:3.5rem;isolation:isolate}

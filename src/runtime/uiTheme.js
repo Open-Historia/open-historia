@@ -10,6 +10,7 @@ export const UI_THEME_PRESETS = Object.freeze([
   Object.freeze({ id: "forest", name: "Forest", colors: Object.freeze({ background: "#121E19", surface: "#283C32", accent: "#78C8A1" }) }),
   Object.freeze({ id: "oxblood", name: "Oxblood", colors: Object.freeze({ background: "#21171B", surface: "#3D2830", accent: "#DA929E" }) }),
   Object.freeze({ id: "sepia", name: "Sepia", colors: Object.freeze({ background: "#241F19", surface: "#403528", accent: "#D6B77D" }) }),
+  Object.freeze({ id: "darkborn", name: "Darkborn", colors: Object.freeze({ background: "#000000", surface: "#2D1206", accent: "#BF6E2B" }) }),
 ]);
 
 const preset = (id) => UI_THEME_PRESETS.find((item) => item.id === id);
@@ -187,6 +188,12 @@ export function setCustomUiThemeColor(name, value) {
   if (problem) return problem;
   update({ preset: "custom", custom });
   return "";
+}
+// The theme as a mod's sprites may read it (themeColor, themeName): its name and its
+// colours. The default theme is the game's own grey with its blue accent.
+export function uiThemeForMods(theme = current) {
+  if (theme.preset === DEFAULT_UI_THEME) return { id: DEFAULT_UI_THEME, name: "Default", accent: "#2BC1F3", background: "#0E0E10", surface: "#1F1F23", text: "#F4F4F5" };
+  return { id: theme.preset, name: theme.preset === "custom" ? "Custom" : preset(theme.preset)?.name ?? "", ...uiThemeColors(theme), text: textColor };
 }
 export function resetUiTheme() {
   update({ preset: DEFAULT_UI_THEME, custom: defaultCustom() });

@@ -1,7 +1,7 @@
 /*! Open Historia — sea battles and blockades on the map © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The war at sea on the game's map (seaBattleFeatures.js).
 //
-// The battles the last turns' fleets fought (runtime/naval/engine.js), each
+// The battles the last turns' fleets fought (runtime/forces/naval.js), each
 // marked where it was fought: a ring and a cross in the colour of how it went
 // for the player, and under it who fought and when. They are kept for two
 // turns (runtime/naval/record.js) and the older turn's are fainter.
@@ -17,22 +17,19 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { normalizeSeaBattles } from "../../runtime/naval/record.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { eraSettingOf } from "../../runtime/warSettings.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
 import { blockadeFeatures, seaBattleFeatures } from "./seaBattleFeatures.js";
 import { TRANSPORT_TONES } from "./transportIcons.js";
 
 const SOURCE = "seabattles-source";
-const RINGS = "blockades-rings-source";
 const LABELS = "blockades-labels-source";
 const NONE = Object.freeze([]);
 const selectBattles = (world) => (Array.isArray(world?.seaBattles) ? world.seaBattles : NONE);
 const selectBlockades = (world) => (Array.isArray(world?.blockades) ? world.blockades : NONE);
-const selectUnits = (world) => (Array.isArray(world?.units) ? world.units : NONE);
-const selectFlat = (world) => world?.projection?.type === "freeform";
+// (The forces' fleets, read through state.js once a record: those blockading lay the blockades.)
+const selectFleets = (world) => (world?.forces ? normalizeForces(world.forces).fleets : NONE);
 const selectCountry = (game) => String(game?.country ?? "");
-const selectDate = (game) => String(game?.gameDate || game?.startDate || "");
-const selectEra = (world) => eraSettingOf(world);
 
 // The colours the transporters have: the player's own, an enemy's, anyone else's.
 const TONE_COLOUR = ["match", ["get", "tone"], "own", TRANSPORT_TONES.own, "enemy", TRANSPORT_TONES.enemy, TRANSPORT_TONES.other];
@@ -45,15 +42,12 @@ const SeaBattleLayers = () => {
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const raw = useRuntimeState("world", selectBattles);
   const laid = useRuntimeState("world", selectBlockades);
-  const units = useRuntimeState("world", selectUnits);
-  const flat = useRuntimeState("world", selectFlat);
+  const fleets = useRuntimeState("world", selectFleets);
   const country = useRuntimeState("game", selectCountry);
-  const date = useRuntimeState("game", selectDate);
-  const era = useRuntimeState("world", selectEra);
   const data = useMemo(() => seaBattleFeatures({ battles: normalizeSeaBattles(raw), viewer: country }), [raw, country]);
   const blockades = useMemo(
-    () => blockadeFeatures({ blockades: normalizeBlockades(laid), units: laid.length > 0 ? units : NONE, viewer: country, date, flat, era }),
-    [laid, units, country, date, flat, era],
+    () => blockadeFeatures({ blockades: normalizeBlockades(laid), fleets: laid.length > 0 ? fleets : NONE, viewer: country }),
+    [laid, fleets, country],
   );
 
   const fought = data.features.length > 0;
@@ -68,21 +62,6 @@ const SeaBattleLayers = () => {
   if (!fought && !blockaded) return null;
   return (
     <>
-      {blockaded && (
-        <Source id={RINGS} type="geojson" data={blockades.rings}>
-          <Layer
-            id="blockades-ring"
-            type="line"
-            layout={{ "line-cap": "butt", "line-join": "round" }}
-            paint={{
-              "line-color": TONE_COLOUR,
-              "line-width": ["interpolate", ["linear"], ["zoom"], 2, 1.4, 7, 2.6],
-              "line-dasharray": [2, 2.4],
-              "line-opacity": 0.9,
-            }}
-          />
-        </Source>
-      )}
       {fought && (
         <Source id={SOURCE} type="geojson" data={data}>
           <Layer

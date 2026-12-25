@@ -57,6 +57,21 @@ test("conquest, occupation and a legal transfer land in the right lists", () => 
   assert.deepEqual(germany.occupiedSovereign, ["Bayern"]);
 });
 
+test("a region held in parts is listed for each holder with how much of it is whose", () => {
+  // Germany's troops hold 36% of Bretagne (runtime/dividedRegions.js); France holds the rest, and the title.
+  const world = { forces: { shares: { "FRA.3_1": { France: 0.64, Germany: 0.36 } }, bases: { "FRA.3_1": "France" } } };
+  const france = classifyPolityRegions({ catalog: stockCatalog, world, polityKey: "France" });
+  assert.ok(france.sovereign.includes("Bretagne"));
+  assert.deepEqual(france.occupiedSovereign, ["Bretagne (36%)"]);
+  assert.deepEqual(france.controlledForeign, []);
+  const germany = classifyPolityRegions({ catalog: stockCatalog, world, polityKey: "Germany" });
+  assert.deepEqual(germany.controlledForeign, ["Bretagne (36%)"]);
+  assert.deepEqual(germany.occupiedSovereign, []);
+  // Handed over whole in the records since: whole, as before.
+  const handed = { ...world, regionOwnershipOverrides: { "FRA.3_1": "Germany" }, regionSovereigntyOverrides: { "FRA.3_1": "France" } };
+  assert.deepEqual(classifyPolityRegions({ catalog: stockCatalog, world: handed, polityKey: "Germany" }).controlledForeign, ["Bretagne"]);
+});
+
 test("owners written as a code or a display name fold onto the key; other names stay apart", () => {
   const world = {
     polityOverrides: { Germany: { name: "Third Reich", aliases: [] } },

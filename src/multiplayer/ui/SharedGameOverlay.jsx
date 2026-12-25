@@ -36,7 +36,7 @@
 // Mounted by App.jsx outside the game's UI, so it survives the UI remounting
 // when the page switches to the shared game.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   dismissEndedNotice,
   hostControl,
@@ -55,6 +55,10 @@ import { SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { GameMasterBox, GameMasterChanges, GameMasterMark, GameRules, HostAnswersSetting, PayItYourself, PayerLine } from "./GameRules.jsx";
 import { hostBusyLine } from "./hostBusy.js";
 import { RECONNECTING } from "../client/hostGone.js";
+import { reportRoomOf, seatReportTarget } from "../client/reportTargets.js";
+import { useAccount } from "../../account/session.js";
+import BanNotice from "../../Game/GameUI/account/BanNotice.jsx";
+import ReportDialog from "../../Game/GameUI/account/ReportDialog.jsx";
 
 const glass = {
   background: "rgba(19,19,21,0.86)",
@@ -165,18 +169,37 @@ const SeatActions = ({ country }) => {
 // The host's hand reaches a seat another player holds.
 const inHostsHand = (seat) => Boolean(seat.held && !seat.you && seat.status !== "watching");
 
+// Opens the report dialog for a player ({ id, name }), held by the overlay
+// itself (SharedGameView): the Players dropdown it is opened from closes on a
+// click outside it, which the dialog is.
+const ReportContext = createContext(null);
+
 // Who plays what: the lobby's list, and the round bar's Players dropdown ("how
 // can I see who is playing?", a player asked mid-game). `ready` marks those
 // who are ready in the round; `host` gives the host its hand on each seat
 // another player holds; `handsOnly` lists those seats alone (the Host dropdown).
-const SeatList = ({ seats, ready = [], host = false, handsOnly = false }) => (seats ?? []).filter((seat) => !handsOnly || inHostsHand(seat)).map((seat) => (
-  <div key={`${seat.status}:${seat.country}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", fontSize: "0.86rem", gap: "0.5rem", padding: "0.2rem 0" }}>
-    <span style={{ ...isolate, flex: 1 }}>{seat.country}</span>
-    <span style={{ ...isolate, color: "var(--oh-ui-muted, rgba(255,255,255,0.6))" }}>{seat.you ? `${seat.name} (you)` : seat.name}</span>
-    <span style={small}>{seatState(seat, ready)}</span>
-    {host && inHostsHand(seat) ? <SeatActions country={seat.country} /> : null}
-  </div>
-));
+// In a game of the public lobbies, each other player with an account can be
+// reported from here (client/reportTargets.js); an invite code's game has no
+// accounts, and nothing to report.
+const SeatList = ({ seats, ready = [], host = false, handsOnly = false }) => {
+  const { signedIn, account } = useAccount();
+  const ownId = signedIn ? String(account?.id || "") : "";
+  const report = useContext(ReportContext);
+  return (seats ?? []).filter((seat) => !handsOnly || inHostsHand(seat)).map((seat) => {
+    const target = report && !handsOnly ? seatReportTarget(seat, ownId) : null;
+    return (
+      <div key={`${seat.status}:${seat.country}`} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", fontSize: "0.86rem", gap: "0.5rem", padding: "0.2rem 0" }}>
+        <span style={{ ...isolate, flex: 1 }}>{seat.country}</span>
+        <span style={{ ...isolate, color: "var(--oh-ui-muted, rgba(255,255,255,0.6))" }}>{seat.you ? `${seat.name} (you)` : seat.name}</span>
+        <span style={small}>{seatState(seat, ready)}</span>
+        {target ? (
+          <button type="button" className="oh-tap-row" style={{ ...button, minHeight: "1.6rem" }} title="Report this player to the moderators" onClick={() => report(target)}>Report</button>
+        ) : null}
+        {host && inHostsHand(seat) ? <SeatActions country={seat.country} /> : null}
+      </div>
+    );
+  });
+};
 
 // Players asking the host to change country, once the game is under way (the
 // owner's decision 12): the host's to allow or refuse.
@@ -262,10 +285,45 @@ const RepliesSetting = ({ shared, style = null }) => {
 // (client/joinProgress.js): in the lobby, and in the Host dropdown while the
 // game runs, which a game taken up again opens with: its players need the code
 // to come back.
+// A game of the public lobbies has no invite code (host/engineMain.js): its
+// place in the listing instead (engine.publicLobby, lobbyServer.js
+// createPublicHosting status), listed, being connected or reconnected, or why
+// not, a ban in its own words; and who is coming in or could not, as below.
+// Who is coming in or could not (client/joinProgress.js hostLines). Each line
+// a whole sentence, translated whole; the players it names after it, as they
+// typed their names, never text for the translator.
+const PeopleLines = ({ engine }) => hostLines(engine).map((line) => (
+  <div key={line.text} style={{ ...small, ...(line.problem ? problemText : null), marginTop: "0.35rem" }}>
+    <span>{line.text}</span>
+    {line.people?.length ? <>{" "}<span data-no-translate="" style={isolate}>{peopleOf(line)}</span></> : null}
+  </div>
+));
+
+const PublicListing = ({ shared }) => {
+  const listing = shared.engine?.publicLobby;
+  if (!listing) return null;
+  const ban = listing.code === "banned" && listing.ban ? listing.ban : null;
+  return (
+    <div style={{ marginTop: "0.6rem" }}>
+      {ban ? (
+        <BanNotice ban={ban} />
+      ) : listing.error ? (
+        <div style={{ ...small, ...problemText }}>{listing.error}</div>
+      ) : listing.listed ? (
+        <div style={small}>Listed in the public lobbies: any signed-in player can find this game and join it.</div>
+      ) : listing.state === "waiting" ? (
+        <div style={small}>Reconnecting to the public lobbies…</div>
+      ) : (
+        <div style={small}>Connecting to the public lobbies…</div>
+      )}
+      <PeopleLines engine={shared.engine} />
+    </div>
+  );
+};
+
 const HostInvite = ({ shared }) => {
   const { lobby, token, engine } = shared;
   const [copied, setCopied] = useState(false);
-  const people = hostLines(engine);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(token);
@@ -275,7 +333,7 @@ const HostInvite = ({ shared }) => {
       setCopied(false);
     }
   };
-  if (!token) return null;
+  if (!token) return <PublicListing shared={shared} />;
   return (
     <div style={{ marginTop: "0.6rem" }}>
       <div style={small}>Invite code: anyone who has it can join, up to {lobby?.settings?.seats ?? 8} players.</div>
@@ -287,15 +345,7 @@ const HostInvite = ({ shared }) => {
       <div style={{ ...small, marginTop: "0.35rem" }}>
         Relays: {engine?.relays ? `${engine.relays.connected ?? 0} of ${engine.relays.total ?? 0} connected` : "connecting…"}
       </div>
-      {/* Each line a whole sentence, translated whole; the players it names
-          after it, as they typed their names, never text for the translator
-          (client/joinProgress.js hostLines). */}
-      {people.map((line) => (
-        <div key={line.text} style={{ ...small, ...(line.problem ? problemText : null), marginTop: "0.35rem" }}>
-          <span>{line.text}</span>
-          {line.people?.length ? <>{" "}<span data-no-translate="" style={isolate}>{peopleOf(line)}</span></> : null}
-        </div>
-      ))}
+      <PeopleLines engine={engine} />
     </div>
   );
 };
@@ -792,6 +842,8 @@ const RoundBar = ({ shared, me, watching = "", cutOff = "" }) => {
 
 // The overlay for a shared game's state as client/sharedGame.js keeps it.
 export function SharedGameView({ shared }) {
+  // The player being reported ({ id, name }), from a seat list (SeatList).
+  const [reporting, setReporting] = useState(null);
   if (!shared || shared.mode === "off") return null;
   const mine = shared.lobby?.seats?.find((seat) => seat.you) ?? null;
   // The country this player plays, or the one they watch now that it is gone.
@@ -803,7 +855,12 @@ export function SharedGameView({ shared }) {
     return (
       <div style={{ ...glass, boxSizing: "border-box", left: 0, marginInline: "auto", maxWidth: "min(30rem, calc(100vw - 2rem))", padding: "1rem 1.2rem", position: "fixed", right: 0, top: "15vh", width: "fit-content", zIndex: 4000 }}>
         <div style={{ fontWeight: 750 }}>The shared game ended</div>
-        <div style={{ ...small, margin: "0.4rem 0 0.8rem" }}>{shared.error || "The connection closed."}</div>
+        {/* A ban from the public lobbies is said with its end, its reason and who to appeal to. */}
+        {shared.ban ? (
+          <BanNotice ban={shared.ban} style={{ margin: "0.5rem 0 0.8rem" }} />
+        ) : (
+          <div style={{ ...small, margin: "0.4rem 0 0.8rem" }}>{shared.error || "The connection closed."}</div>
+        )}
         {/* A game that ended: the page is out of it already, or being taken out (client/sharedGame.js endForThisPage), and
             OK only puts the word away. Only the host's screen whose engine window stopped answering keeps its game open
             (a busy window must not end it for every player): its host leaves itself. A page whose game is open has a role. */}
@@ -826,10 +883,11 @@ export function SharedGameView({ shared }) {
     </div>
   ) : null;
   return (
-    <>
+    <ReportContext.Provider value={setReporting}>
       {inGame ? null : cutOff}
       {inGame ? <RoundBar shared={shared} me={me} watching={watching} cutOff={cutOff ? RECONNECTING : ""} /> : <Lobby shared={shared} me={me} />}
-    </>
+      {reporting ? <ReportDialog player={reporting} room={reportRoomOf(shared)} onClose={() => setReporting(null)} /> : null}
+    </ReportContext.Provider>
   );
 }
 

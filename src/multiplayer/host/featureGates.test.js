@@ -17,11 +17,11 @@ test("a request for what the host's game has switched off is refused with the ho
   for (const t of GATED_REQUESTS) assert.equal(featureRefusal({ t, type: "naval" }, all), "", `${t} is taken while everything is on`);
   assert.equal(featureRefusal({ t: "agent", op: "deploy" }, off({ espionage: { enabled: false } })), "This game has no espionage.");
   const noNavies = off({ fronts: { navies: false } });
-  assert.equal(featureRefusal({ t: "fleet" }, noNavies), "This game has no navies.");
-  assert.equal(featureRefusal({ t: "deploy", type: "naval" }, noNavies), "This game has no navies.");
-  assert.equal(featureRefusal({ t: "deploy", type: "infantry" }, noNavies), "", "a land formation is raised as ever");
+  // (Fleets are the forces engine's: ordered, landed and built by the war room's forces ops.)
+  for (const op of ["fleet", "landing", "build"]) assert.equal(featureRefusal({ t: "forces", op: { op } }, noNavies), "This game has no navies.", op);
+  assert.equal(featureRefusal({ t: "forces", op: { op: "order" } }, noNavies), "", "an army is ordered as ever");
+  assert.equal(featureRefusal({ t: "deploy", type: "air" }, noNavies), "", "an air wing is raised as ever");
   const noAir = off({ fronts: { air: false } });
-  assert.equal(featureRefusal({ t: "airstrike" }, noAir), "This game has no air units.");
   assert.equal(featureRefusal({ t: "deploy", type: "air" }, noAir), "This game has no air units.");
   assert.equal(featureRefusal({ t: "warroom" }, off({ fronts: { battlefields: false } })), "This game has no battlefields.");
   assert.equal(featureRefusal({ t: "post" }, off({ socialMedia: { enabled: false } })), "This game has no social media.");

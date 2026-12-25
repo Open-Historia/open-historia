@@ -50,7 +50,7 @@ test("packing keeps the runtime packages and moves the rest out of what electron
 });
 
 test("a package the app needs but does not declare stops the packing", () => {
-  assert.throws(() => packagedManifest({ dependencies: { "@noble/hashes": "1", express: "1" } }), /electron-updater/);
+  assert.throws(() => packagedManifest({ dependencies: { "@noble/hashes": "1", "@opencode-ai/sdk": "1", express: "1" } }), /electron-updater/);
 });
 
 test("nothing of a developer's, and no second copy of anything, is packed", () => {
@@ -66,7 +66,7 @@ test("nothing of a developer's, and no second copy of anything, is packed", () =
 test("the app never asks for a differential download, so the installer is not built for one", () => {
   assert.match(read("electron/main.cjs"), /autoUpdater\.disableDifferentialDownload = true/);
   assert.equal(packageJson.build.nsis.differentialPackage, false);
-  for (const config of ["electron-builder.beta.yml", "electron-builder.multiplayer.yml"]) {
+  for (const config of ["electron-builder.beta.yml", "electron-builder.multiplayer.yml", "electron-builder.alpha.yml"]) {
     assert.match(read(config), /^nsis:\n(?: {2}.*\n)*? {2}differentialPackage: false$/m, config);
   }
 });
@@ -77,7 +77,7 @@ test("every build goes through the packing step", () => {
     assert.match(script, /node scripts\/package-desktop\.mjs --(?:win|mac|linux)/, name);
     assert.doesNotMatch(script, /&& electron-builder/, name);
   }
-  for (const workflow of [".github/workflows/desktop-installer.yml", ".github/workflows/desktop-beta.yml"]) {
+  for (const workflow of [".github/workflows/desktop-installer.yml", ".github/workflows/desktop-beta.yml", ".github/workflows/desktop-alpha.yml"]) {
     const text = read(workflow);
     assert.match(text, /run: node scripts\/package-desktop\.mjs \$\{\{ matrix\.args \}\}/, workflow);
     assert.doesNotMatch(text, /npx electron-builder/, workflow);

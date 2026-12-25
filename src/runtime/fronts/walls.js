@@ -36,7 +36,8 @@ import { cellAt } from "./ground.js";
 import { kmBetween, measureOptions } from "./worldGrid.js";
 
 export const WALL_PIECE_KM = 5;
-export const WALL_DAYS = Object.freeze([Infinity, Infinity, Infinity, 3, 6, 10, 15, 22, 32, 50, Infinity]);
+// (The same as the forces engine's lines, forces/constants.js LINE_DAYS: level 9 holds about a year.)
+export const WALL_DAYS = Object.freeze([Infinity, Infinity, Infinity, 10, 18, 33, 60, 110, 200, 365, Infinity]);
 export const WALL_ODDS = 2;
 export const WALL_DEFENCE_PER_LEVEL = 0.15;
 export const WALL_ASSAULT_COST = 1.5;

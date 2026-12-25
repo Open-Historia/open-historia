@@ -1148,3 +1148,34 @@ test("a fleet is never put in the sea past the map's edge", () => {
     const at = nearestSea([100, -84.5], strait);
     assert.ok(at && Math.abs(at[1]) < 85.0511 && !strait.regionAt(at), JSON.stringify(at));
 });
+
+// A region held in parts (runtime/dividedRegions.js): the gazetteer finds "region: Ohio, country: Canada" as
+// Canada's part, with the places the forces engine marked deep inside it, and a thing put there stands at one of
+// them, the same one for the same thing. An operation that names its region by the map's key stands in its owner's
+// part.
+test("a thing put in one holder's part of a region held in parts stands inside that part", () => {
+    const westmark = REGIONS[0];
+    const parts = { Westmark: [[30.6, 51.4], [30.8, 50.4], [31.2, 51.0]], Eastland: [[33.4, 51.0], [33.6, 50.5]] };
+    const divided = {
+        ...gazetteer,
+        find: (name, options = {}) => {
+            const found = gazetteer.find(name, options);
+            if (found?.kind !== "region" || found.region.id !== westmark.id) return found;
+            const holder = options.country && parts[options.country] ? options.country : found.region.owner;
+            return { ...found, part: holder, points: parts[holder] };
+        },
+        partPoints: (id, owner) => (id === westmark.id ? parts[owner] ?? parts[westmark.owner] : null),
+    };
+    const eastland = resolvePlacement("region: Westmark North, country: Eastland", divided, { seedText: "1st Rifles" });
+    assert.ok(parts.Eastland.some(([lng, lat]) => eastland.lng === lng && eastland.lat === lat), JSON.stringify(eastland));
+    assert.deepEqual(resolvePlacement("region: Westmark North, country: Eastland", divided, { seedText: "1st Rifles" }), eastland, "the same place for the same thing");
+    const spread = new Set(["a", "b", "c", "d", "e", "f"].map((seedText) => JSON.stringify(resolvePlacement("region: Westmark North, country: Eastland", divided, { seedText }))));
+    assert.ok(spread.size > 1, "several things put in one part are spread over its places");
+    const own = resolvePlacement("region: Westmark North", divided, { seedText: "2nd Rifles" });
+    assert.ok(parts.Westmark.some(([lng, lat]) => own.lng === lng && own.lat === lat), "said without a holder: its holder's part");
+    // By the map's key, for an operation with an owner.
+    const byKey = resolveRegionPlacement(westmark.id, divided, { seedText: "3rd Rifles", owner: "Eastland" });
+    assert.ok(parts.Eastland.some(([lng, lat]) => byKey.lng === lng && byKey.lat === lat), JSON.stringify(byKey));
+    // A region one holder has all of: as it always was.
+    assert.deepEqual(resolveRegionPlacement(REGIONS[1].id, divided, { seedText: "3rd Rifles" }), resolveRegionPlacement(REGIONS[1].id, gazetteer, { seedText: "3rd Rifles" }));
+});

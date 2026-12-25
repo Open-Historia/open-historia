@@ -45,6 +45,7 @@ files:
   - server/**
   - "!server/data/**"
   - "!server/**/*.test.js"
+  - "!server/harness/fixtures/**"
   - electron/**
   - "!electron/speech/*.{cs,swift,plist}"
   - scripts/fetch-map-assets.mjs

@@ -18,7 +18,7 @@
 // (runtime/countryWeight.js), and never the land it holds. It is asked
 //
 //   by a scenario's designer, for every country and group at once
-//   (GameUI/ScenarioMilitaryPanel.jsx): what it says ships with the scenario;
+//   (GameUI/DesignerMilitaryGeneration.jsx): what it says ships with the scenario;
 //   in a game, for the countries the game needs and has no figures for
 //   (gameplay.js ensureMilitaryFigures): a war's, the ranking's, a country's
 //   own Stats pane's;
@@ -245,7 +245,11 @@ export const nextRatingBatch = (entries) => {
 // designer's, and a group is no country with a sheet. Exact names, each once, in the order given.
 export const unratedOf = (world, names, { includeReadiness = false } = {}) => {
   const lookup = militaryLookup(world);
-  const groups = new Set(Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}).map(fold));
+  // (An ended group's name too: groups.js defunctGroups.)
+  const groups = new Set([
+    ...Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}),
+    ...Object.keys(world?.defunctGroups && typeof world.defunctGroups === "object" ? world.defunctGroups : {}),
+  ].map(fold));
   const seen = new Set();
   return list(names).map(clean).filter((name) => {
     const key = fold(name);
@@ -261,7 +265,11 @@ export const unratedOf = (world, names, { includeReadiness = false } = {}) => {
 // names, each once.
 export const militaryTargets = (world, { skip = [] } = {}) => {
   const lookup = militaryLookup(world);
-  const skipped = new Set([...list(skip), ...Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {})].map(fold));
+  const skipped = new Set([
+    ...list(skip),
+    ...Object.keys(world?.groups && typeof world.groups === "object" ? world.groups : {}),
+    ...Object.keys(world?.defunctGroups && typeof world.defunctGroups === "object" ? world.defunctGroups : {}),
+  ].map(fold));
   const wanted = new Map();
   const add = (name) => {
     const key = fold(name);

@@ -2,7 +2,7 @@ import { isHistoricalExperiment, historicalExperimentAllowed } from "../AI/polit
 import { POLITICAL_REPRESENTATIONS } from "../../runtime/politicalActors.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {PoliticsMeter,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
-import { AGENT_PROVIDER, resolveTaskFallbackEntries } from "../AI/providerConfig.js";
+import { resolveTaskFallbackEntries } from "../AI/providerConfig.js";
 import PoliticalGenerationActivity, {GenerationTiming} from "./PoliticalGenerationActivity.jsx";
 import {POLITICAL_WORLD_V2_CEILING_GRANT_OPTIONS} from "../AI/politicalWorldV2/checkpoint.js";
 import DesignerPoliticalDraftReview from "./DesignerPoliticalDraftReview.jsx";
@@ -470,7 +470,8 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
   const [v2GrantAmount, setV2GrantAmount] = useState(250);
   const [v2RunTiming, setV2RunTiming] = useState(null);
   const [actorReviewBudget, setActorReviewBudget] = useState(8);
-  const benchmarkModels = resolveTaskFallbackEntries("politicalWorldGeneration").entries.filter(entry=>entry.provider!==AGENT_PROVIDER&&entry.model);
+  // (Every entry of the list answers by itself now, a coding agent's too: there is no Agent queue to leave out.)
+  const benchmarkModels = resolveTaskFallbackEntries("politicalWorldGeneration").entries.filter(entry=>entry.model);
   const [benchmarkModelId,setBenchmarkModelId]=useState(()=>{const route=resolveTaskFallbackEntries("politicalWorldGeneration");return benchmarkModels.find(entry=>entry.id===route.preferredEntryId)?.id||benchmarkModels[0]?.id||"";});
   const [workspace,setWorkspace]=useState("generation");
   const [benchmarkScope,setBenchmarkScope]=useState("single");

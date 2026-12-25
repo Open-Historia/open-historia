@@ -3,6 +3,7 @@
 // out of React so node can test it: which polity a click means, which regions
 // it holds, which events are about it, and the Advisor Report it last paid for.
 import COUNTRY_NAMES from "./generated/countryNames.js";
+import { landShares } from "./dividedRegions.js";
 import { eventNamesPolity } from "./eventConcerns.js";
 import { gameDateDayNumber } from "./gameDates.js";
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "./ownerNames.js";
@@ -46,14 +47,25 @@ export const classifyPolityRegions = ({ catalog = [], world = {}, polityKey = ""
   const sovereignty = world?.regionSovereigntyOverrides ?? {};
   const owner = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
   const seen = new Set();
+  // A region held in parts (dividedRegions.js) is held, ground and all, by each of its holders as much as each
+  // has: the part another holds of the polity's own region is under foreign control, and its part of another's is
+  // controlled, not sovereign, each with how much of the region it is ("Ohio (36%)").
+  const land = landShares(world, (id) => clean(world?.groupAreas?.[id]) || clean(ownership[id]));
 
   const classify = (regionId, regionName, baseOwner) => {
     const controller = ownership[regionId] != null ? owner(ownership[regionId]) : baseOwner;
     const legalOwner = sovereignty[regionId] != null ? owner(sovereignty[regionId]) : controller;
+    seen.add(regionId);
     if (legalOwner === key) sovereign.push(regionName);
+    const parts = land.get(regionId);
+    if (parts) {
+      const mine = parts.filter((part) => owner(part.name) === key).reduce((sum, part) => sum + part.percent, 0);
+      if (mine > 0 && legalOwner && legalOwner !== key) controlledForeign.push(mine >= 100 ? regionName : `${regionName} (${mine}%)`);
+      if (mine < 100 && legalOwner === key) occupiedSovereign.push(mine > 0 ? `${regionName} (${100 - mine}%)` : regionName);
+      return;
+    }
     if (controller === key && legalOwner && legalOwner !== key) controlledForeign.push(regionName);
     if (legalOwner === key && controller && controller !== key) occupiedSovereign.push(regionName);
-    seen.add(regionId);
   };
 
   const resolveName = (id, baseName) =>

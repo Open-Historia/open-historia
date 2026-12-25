@@ -9,6 +9,9 @@ import FrontLayers from "./FrontLayers.jsx";
 import WarRoomLayers from "./WarRoomLayers.jsx";
 import WarRoomMarks from "./WarRoomMarks.jsx";
 import WarRoomTools from "./WarRoomTools.jsx";
+import ForcesLayers from "./ForcesLayers.jsx";
+import ForcesTools from "./ForcesTools.jsx";
+import AdvanceLayers from "./AdvanceLayers.jsx";
 import TransportLayers from "./TransportLayers.jsx";
 import AirLayers from "./AirLayers.jsx";
 import StrikeLayers from "./StrikeLayers.jsx";
@@ -16,6 +19,7 @@ import FrostLayer from "./FrostLayer.jsx";
 import SeaBattleLayers from "./SeaBattleLayers.jsx";
 import SeasonLayers from "./SeasonLayers.jsx";
 import IceLayers from "./IceLayers.jsx";
+import ModMapLayers from "./ModMapLayers.jsx";
 import WarGeographyLayers from "./WarGeographyLayers.jsx";
 import FrontWeatherLayers from "./FrontWeatherLayers.jsx";
 import GlobeEffects from "./GlobeEffects.jsx";
@@ -164,6 +168,7 @@ const MapScene = ({ isGlobe = false }) => {
       <WarGeographyLayers />
       <Cities />
       <MarkersLayer />
+      <ModMapLayers />
       <WarRoomLayers />
       <WarRoomMarks />
       <FrontLayers />
@@ -172,6 +177,9 @@ const MapScene = ({ isGlobe = false }) => {
       <StrikeLayers />
       <SeaBattleLayers />
       <FrontWeatherLayers />
+      <ForcesLayers />
+      <AdvanceLayers />
+      <ForcesTools />
       <AirLayers />
       <Units />
       <FrostLayer />

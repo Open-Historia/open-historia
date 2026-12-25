@@ -52,6 +52,6 @@ test("Force Manager is a single embedded panel; saves do not dismiss it and map-
   assert.match(cheats,/tool === "forces" && \["deploy", "admin-place"\]\.includes\(forceMode\)/);
   assert.match(shell,/hidden=\{hidden\}/);
   assert.match(main,/embeddedHost=\{forceHost\}/);
-  assert.match(cheats,/visitedCountry && <div className="oh-cheats-tool" hidden=\{tool!=="edit-country"\}/);
+  assert.match(cheats,/visitedCountry && <div(?: data-oh-part="[^"]+")? className="oh-cheats-tool" hidden=\{tool!=="edit-country"\}/);
   assert.match(cheats,/pageScroll\.current\[page\]/);
 });

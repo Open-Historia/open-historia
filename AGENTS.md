@@ -14,7 +14,7 @@ Before you finish any task, check:
    - A **major** update, one with a headline feature, gets banners with a lead and sections.
    - If the newest entry belongs to the same batch and has not reached players yet, extend it. Otherwise add a new entry with a new id, `YYYY-MM-<slug>`.
    - Never reuse or rename an id that has shipped.
-3. **Give a major update its own look.** Copy `src/Game/GameUI/updates/themes/ThemeTemplate.jsx`, make its chrome so its buttons and markers are themed too, and register both in `themes/index.js`. It must be decorated, and animated where it suits, in a style that fits that update (not every update is a war update). Never use gradients or purple. Respect Reduce motion, and check it at phone width.
+3. **Give a major update its own look.** Copy `src/Game/GameUI/updates/themes/ThemeTemplate.jsx`, make its chrome so its buttons and markers are themed too, and register both in `themes/index.js`. It must be decorated, and animated where it suits, in a style that fits that update (not every update is a war update). Never use gradients or purple. Respect Reduce motion (its Vault door and update notices switch, through `useStill`), and check it at phone width.
 4. **Write for a player:** plain words about what they can now do or see. Never put internal names, file names, ids or PR numbers in the text.
 5. **Add new interface strings** to `public/lang/catalog-en.json`, kept sorted.
 6. **Look at it** with `?updateNotice=<id>` in the address, and run:

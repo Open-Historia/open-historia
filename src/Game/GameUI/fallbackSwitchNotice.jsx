@@ -72,12 +72,12 @@ export const FallbackSwitchNotice = () => {
 
   if (!notices.length) return null;
   return (
-    <div role="status" aria-live="polite" style={{ ...noticeStyle, flexDirection: "column", ...(isMobile ? phoneNoticeStyle : null) }}>
+    <div data-oh-part="hud.notice" role="status" aria-live="polite" style={{ ...noticeStyle, flexDirection: "column", ...(isMobile ? phoneNoticeStyle : null) }}>
       {notices.map((notice) => (
         <div key={notice.id} style={{ display: "flex", gap: "0.6rem", alignItems: "flex-start", width: "100%" }}>
           <span aria-hidden="true" style={{ color: "#93c5fd", fontWeight: 800 }}>↓</span>
           <span style={{ flex: 1 }}>{notice.message}</span>
-          <button
+          <button data-oh-part="hud.noticeClose"
             type="button"
             className="oh-tap"
             aria-label="Dismiss"

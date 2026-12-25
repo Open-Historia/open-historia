@@ -27,3 +27,21 @@ test("affected-owner aggregation ignores unrelated polity geometry", () => {
   assert.deepEqual(result.features.map((feature) => feature.properties.owner), ["Alpha"]);
   assert.equal(result.features[0].properties.regionCount, 2);
 });
+
+test("a region with ground taken inside it gives each piece to the country holding it, not the whole to its holder in the records", () => {
+  // "POLAND" was written across the ground Germany's troops had taken of Polish regions: a name lay on whole
+  // regions by their holder in the records (the owner, 2026-11-15: "yes do that").
+  const source = { type: "FeatureCollection", features: [region("west", "Poland", 0), region("east", "Poland", 1), region("de", "Germany", -1)] };
+  const square = (x0, x1) => [[[x0, 0], [x1, 0], [x1, 1], [x0, 1], [x0, 0]]];
+  const parts = new Map([["west", [{ owner: "Germany", polygons: [square(0, 0.8)] }, { owner: "Poland", polygons: [square(0.8, 1)] }]]]);
+  const result = aggregatePolityGeometry(source, {}, parts);
+  const byOwner = new Map(result.features.map((feature) => [feature.properties.owner, feature]));
+  assert.deepEqual(byOwner.get("Poland").geometry.coordinates, [square(0.8, 1), source.features[1].geometry.coordinates]);
+  assert.deepEqual(byOwner.get("Germany").geometry.coordinates, [square(0, 0.8), source.features[2].geometry.coordinates]);
+  // The pieces' own country stays the region's: the name keeps to its home ground.
+  assert.deepEqual(byOwner.get("Germany").properties.polygonGadm0, ["POL", "GER"]);
+  // Only the owners asked for, pieces and all.
+  const germany = aggregatePolityGeometryForOwners(source, {}, ["Germany"], parts);
+  assert.deepEqual(germany.features.map((feature) => feature.properties.owner), ["Germany"]);
+  assert.equal(germany.features[0].geometry.coordinates.length, 2);
+});

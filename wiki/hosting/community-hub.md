@@ -139,6 +139,23 @@ Some things worth doing before you publish:
 - **Consider the Simulation Rules field.** House rules injected into the world's instructions are
   what make an alternate-history scenario actually behave like its premise.
 
+## Scenarios, flags and mods
+
+<p class="beta-note"><b>New on the alpha channel.</b> A switcher at the top of the Community tab
+browses three things: <b>Scenarios</b> (everything above), <b>Flags</b> and <b>Mods</b>.</p>
+
+**Flags** lists the flags players shared. **Use** puts one on your country in the game you have
+open (it is kept in My flags too). A flag marked **Editable** was made in the flag creator:
+**Edit a copy** opens it there as a new flag of your own. **Design and publish a flag** opens the
+creator; when you save, name your flag and press **Publish**. The game saves a flag file and opens
+a post on the hub to drag it into. A shared flag is its design and a picture of it, never an SVG
+file, so it can carry nothing but the flag; the hub checks it before anyone sees it. A flag with
+imported artwork can be used, but not published: draw it with the creator's shapes and symbols.
+
+**Mods** lists the [mods](/wiki/modding/) players shared, with whether each changes the world.
+**Install** downloads the hub's checked copy; **Update** appears when the hub has a newer version
+than yours. Turn installed mods on in the Modding tab.
+
 ## Basemaps and flags
 
 The hub carries more than scenarios. **Basemaps** are posted separately and appear in the

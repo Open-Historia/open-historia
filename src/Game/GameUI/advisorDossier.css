@@ -144,9 +144,7 @@
   border-top: 2px solid var(--oh-advisor-accent);
   background: var(--oh-ui-hover, rgba(131, 182, 211, .08));
 }
-@media (prefers-reduced-motion: reduce) {
-  .oh-advisor-contact-row[draggable="true"] { transition: none; }
-}
+html[data-oh-still-interface] .oh-advisor-contact-row[draggable="true"] { transition: none; }
 .oh-advisor-contact-select {
   background: transparent;
   border: 0;
@@ -466,10 +464,8 @@
   .oh-advisor-message-body[data-role="user"] { max-width: 94%; }
   .oh-advisor-add-contact, .oh-advisor-contact-action { min-height: 2.45rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .oh-advisor-send, .oh-advisor-mic, .oh-advisor-mic-progress span { transition: none; }
-  .oh-advisor-mic[data-listening="true"] { animation: none; }
-}
+html[data-oh-still-interface] .oh-advisor-send, html[data-oh-still-interface] .oh-advisor-mic, html[data-oh-still-interface] .oh-advisor-mic-progress span { transition: none; }
+html[data-oh-still-interface] .oh-advisor-mic[data-listening="true"] { animation: none; }
 
  /* Public statements are part of the Advisor's reply, never a popup. */
 .oh-public-statement {

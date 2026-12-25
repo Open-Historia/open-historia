@@ -45,6 +45,7 @@ import { findUnitByRef, readNameRef, stripKindTags } from "./nameRefs.js";
 import { findEventPlaces } from "./eventPlaces.js";
 import { findUnitType, normalizeUnitTypes } from "../../runtime/unitTypes.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
+import { divisionOf } from "../../runtime/dividedRegions.js";
 
 const source = readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
 const start = source.indexOf("const LAND_UNIT_TYPES = new Set(");
@@ -356,7 +357,7 @@ test("N033: authored non-interactable sea permits a fleet and an offshore platfo
     const dependencies = {
       foldRegionKey, normalizeArray: asArray, normalizeString: asText,
       waterTypeIds, pointInGeometry, nearestInteriorPoint,
-      placementDistanceKm: distanceKm, seasForMap,
+      placementDistanceKm: distanceKm, seasForMap, divisionOf,
       worldCities: null,
       readWorldCities: async () => { throw new Error("Known region must not require world towns"); },
     };
@@ -376,7 +377,8 @@ test("N033: authored non-interactable sea permits a fleet and an offshore platfo
       assert.equal(gazetteer.findRegionId("wet").id, "wet");
       assert.equal(gazetteer.regionAt([15, 25]), null);
       assert.equal(gazetteer.regionAt([5, 25]).id, "dry");
-      const fleet = spawn({ id: "n033-fleet", name: "Test Fleet", regionId: "wet" });
+      // (A ship the story turns on: a fleet is the forces engine's, and no unit of the world's. gameState.js isWorldUnit)
+      const fleet = spawn({ id: "n033-fleet", name: "Test Fleet", regionId: "wet", storyVessel: true });
       const rig = { op: "build", marker: { id: "n033-rig", name: "Test Oil Platform", kind: "oil platform", ownerCode: "Longland", lng: 15.5, lat: 25.5 } };
       const impacts = { unitOps: [fleet], markerOps: [rig] };
       const receipt = createApplicationReceipt();

@@ -27,6 +27,7 @@ import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCa
 import { regionInfoFor } from "./regionInfo.js";
 import { getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { divisionOf } from "../../runtime/dividedRegions.js";
 import { sharedGameSeats, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { playerSeatFor } from "../../multiplayer/client/seatRoster.js";
 
@@ -209,7 +210,7 @@ const IconBtn = ({ children, title, onClick, expanded }) => {
     const [hovered, setHovered] = React.useState(false);
 
     return (
-        <button
+        <button data-oh-part="mapCard.regionButton"
         // Finger-sized on a touch screen (styles.css); a mouse keeps 22 px.
         className="oh-tap"
         title={title}
@@ -684,6 +685,12 @@ const RegionPopup = () => {
         claimants,
         displayName: displayPolity,
     });
+    // A region held in parts: who holds how much of it, in the whole percentages the model is told too
+    // (runtime/dividedRegions.js, from the forces engine's own count), as long as it is held over the holder its
+    // ground was laid over. The ground is owned, not only drawn.
+    const divided = regionId
+        ? divisionOf(worldState, regionId, String(territoryState.groupAreas?.[regionId] || controllerCode || ""))?.parts ?? []
+        : [];
     // header stays on the current administrator/controller. legal title goes below.
     const displayCountry = isUnclaimed ? "Unclaimed Territory" : displayPolity(controllerCode);
     // The same summary the country panel shows (runtime/puppets.js), and for an
@@ -751,7 +758,7 @@ const RegionPopup = () => {
             : `${asSheet ? "regionSheetFadeIn" : "regionPopupFadeIn"} 0.22s cubic-bezier(0.22, 1, 0.36, 1) both`,
         }}
         >
-        <div
+        <div data-oh-part="mapCard.region"
         ref={popupBodyRef}
         style={{
             backgroundColor: "rgba(24, 24, 27, 0.95)",
@@ -796,7 +803,7 @@ const RegionPopup = () => {
             : "No flag available"}
             </div>
         )}
-        <button
+        <button data-oh-part="mapCard.regionClose"
         className="oh-tap"
         aria-label="Close region card"
         onClick={() => _dismiss?.()}
@@ -889,7 +896,7 @@ const RegionPopup = () => {
                 <div style={{ color: "rgba(255,255,255,0.55)", marginTop: "3px" }}>+<span data-no-translate>{remainingPuppets}</span> more</div>
             )}
             <div style={{ alignItems: "center", display: "flex", gap: "4px", marginTop: "7px" }}>
-            <button
+            <button data-oh-part="mapCard.regionCountry"
                 type="button"
                 className="oh-tap"
                 title="Country"
@@ -952,11 +959,19 @@ const RegionPopup = () => {
             </>
         )}
 
-        {controlStatus && (
+        {(controlStatus || divided.length > 1) && (
             <>
             <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", margin: "7px 0 5px" }} />
             <div style={{ display: "grid", gridTemplateColumns: "76px minmax(0, 1fr)", gap: "3px 7px", fontSize: "11px", lineHeight: 1.35 }}>
-            {!isUnclaimed && (
+            {divided.length > 1 && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Divided</span>
+                <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>
+                {divided.map((part) => `${displayPolity(part.name)} ${part.percent}%`).join(", ")}
+                </span>
+                </>
+            )}
+            {controlStatus && !isUnclaimed && (
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Sovereign</span>
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(sovereignCode)}</span>
@@ -964,8 +979,12 @@ const RegionPopup = () => {
                 <span style={{ color: "rgba(255,255,255,0.84)", wordBreak: "break-word" }}>{displayPolity(controllerCode)}</span>
                 </>
             )}
-            <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
-            <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
+            {controlStatus && (
+                <>
+                <span style={{ color: "rgba(255,255,255,0.42)" }}>Status</span>
+                <span style={{ color: isOccupied ? "#fbbf24" : "rgba(255,255,255,0.84)", fontWeight: 700 }}>{controlStatus}</span>
+                </>
+            )}
             {claimants.length > 0 && (
                 <>
                 <span style={{ color: "rgba(255,255,255,0.42)" }}>Claimants</span>
@@ -1008,7 +1027,7 @@ const RegionPopup = () => {
                 </div>
             )}
             {!groupIsPlayers && (
-                <button
+                <button data-oh-part="mapCard.regionTalkGroup"
                 type="button"
                 className="oh-tap-row"
                 data-group-talk="true"
@@ -1023,7 +1042,7 @@ const RegionPopup = () => {
 
         {/* Not while the game has no social media: there is no Rostra. */}
         {!isUnclaimed && isActiveFeatureEnabled("socialMedia") && (
-            <button
+            <button data-oh-part="mapCard.regionTalk"
             type="button"
             className="oh-tap-row"
             onClick={(e) => {

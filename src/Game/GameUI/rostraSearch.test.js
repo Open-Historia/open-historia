@@ -107,7 +107,7 @@ test("Check in Rostra on a region card opens Search on that country, and asks fo
 
 test("the box is put away until the pen opens it, and Quote opens it too", () => {
   assert.match(panel, /aria-label=\{composing \? "Put the post away" : "Write a post"\}/);
-  assert.match(panel, /\{composing && \(\n {10}<div style=\{\{ borderBottom/);
+  assert.match(panel, /\{composing && \(\n {10}<div(?: data-oh-part="[\w.]+")? style=\{\{ borderBottom/);
   assert.match(panel, /const startQuote = useCallback\(\(post\) => \{\n {4}setQuoting\(post\);\n {4}openComposer\(\);\n {2}\}, \[openComposer\]\);/);
   // A post sent puts it away again.
   assert.match(panel, /setChoices\(null\);\n {6}setComposing\(false\);\n {6}setPosted\(true\);/);

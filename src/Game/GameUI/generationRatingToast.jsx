@@ -118,13 +118,13 @@ export const GenerationRatingToast = () => {
   if (!enabled || !pending) return null;
 
   return (
-    <div style={{ ...barStyle, ...(isMobile ? phoneBarStyle : isTouch ? touchBarStyle : null) }} role="group" aria-label="Rate this generation">
+    <div data-oh-part="hud.rating" style={{ ...barStyle, ...(isMobile ? phoneBarStyle : isTouch ? touchBarStyle : null) }} role="group" aria-label="Rate this generation">
       <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>
         Rate this {TASK_LABELS[pending.taskKey] || "generation"}
       </span>
       <div style={isMobile ? phoneScoresStyle : { display: "flex", gap: "0.2rem" }}>
         {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => (
-          <button
+          <button data-oh-part="hud.ratingScore"
             key={value}
             type="button"
             className="oh-tap"
@@ -140,7 +140,7 @@ export const GenerationRatingToast = () => {
           </button>
         ))}
       </div>
-      <button
+      <button data-oh-part="hud.ratingDismiss"
         type="button"
         className="oh-tap"
         onClick={() => setPending(null)}

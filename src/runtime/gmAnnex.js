@@ -3,6 +3,7 @@
 // the same way the panel's country list reads them (cheats.jsx loadPolities).
 
 import COUNTRY_NAMES from "./generated/countryNames.js";
+import { landShares } from "./dividedRegions.js";
 
 const clean = (value) => String(value ?? "").trim();
 
@@ -55,14 +56,41 @@ export const annexationImpacts = (world, regions, owner, note = "Annexed by hand
         const regionName = clean(region?.name);
         const from = clean(region?.from);
         if (!regionId || from === to) continue;
-        regionTransfers.push({ regionId, regionName, fromCode: from, toCode: to, note });
+        // (`heldBy`: of a region held in parts, the part that moves, gameState.js handPartOver.)
+        const part = clean(region?.heldBy) ? { heldBy: clean(region.heldBy) } : {};
+        regionTransfers.push({ regionId, regionName, fromCode: from, toCode: to, ...part, note });
         const sovereign = clean(sovereignty[regionId]);
         if (from && sovereign && sovereign !== from) {
             regionControlOps.push(
-                { op: "control", regionId, regionName, fromCode: from, toCode: to, note },
+                { op: "control", regionId, regionName, fromCode: from, toCode: to, ...part, note },
                 { op: "clear_contest", regionId, regionName, fromCode: to, claimantCode: from, clearAll: false, note },
             );
         }
     }
     return { regionTransfers, regionControlOps };
+};
+
+// Annex Country: the impacts that hand everything `source` holds to `owner`, and how many regions it touches. Of a
+// region held in parts (dividedRegions.js), only `source`'s part moves, through the one door a part goes through
+// (an entry's `heldBy`: gameState.js handPartOver), the others keeping theirs: a region `source` holds in the records
+// stays the others' where they hold parts of it, and its parts of regions others hold in the records are the
+// annexer's too. Where no region is held in parts, the regions `source` holds, as before.
+export const countryAnnexation = (world, catalog, source, owner, note) => {
+    const from = clean(source);
+    const overrides = world?.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {};
+    const land = landShares(world, (id) => clean(world?.groupAreas?.[id]) || clean(overrides[id]));
+    const partOfSource = (id) => (land.get(id) ?? []).find((part) => part.name === from) ?? null;
+    const regions = [];
+    for (const region of regionsHeldBy(catalog, overrides, from)) {
+        const part = land.has(region.id) ? partOfSource(region.id) : null;
+        regions.push({ ...region, from, ...(part ? { heldBy: part.name } : {}) });
+    }
+    const listed = new Set(regions.map((region) => region.id));
+    const names = new Map((Array.isArray(catalog) ? catalog : []).map((region) => [clean(region?.id), clean(region?.name)]));
+    for (const id of land.keys()) {
+        const part = listed.has(id) ? null : partOfSource(id);
+        if (part) regions.push({ id, name: names.get(id) || id, from, heldBy: part.name });
+    }
+    const impacts = annexationImpacts(world, regions, owner, ...(note === undefined ? [] : [note]));
+    return { impacts, count: regions.length };
 };

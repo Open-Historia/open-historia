@@ -74,7 +74,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
     : `{"countries":[{"country":"the exact name you were given","population":5000000,"gdp":30000000000,"budgetBalance":-2,"publicDebt":40${militaryExample}}]}`;
   const systemPrompt = [
     "You are Open Historia's national-statistics estimator. For each polity you are given, estimate four figures the game's own arithmetic needs and no player sees:",
-    "population: its people, as a plain count.",
+    "population: its people, as a plain count (0 for a polity with no people of its own).",
     STATS_CORE_DOCTRINE,
     "Go by the era, the world as described, and each polity's size and place in it. They are estimates for the game date given, not modern figures unless the game is modern. A polity whose scenario gives its people is given that figure: keep it.",
     "When a polity has an established canonical population, keep its canonical population unchanged. Echo that exact population in your backend answer; estimate its missing GDP without regenerating its people or changing its existing independently authored statistics.",
@@ -118,7 +118,7 @@ export const conflictBackendsRequest = ({ date = "", rules = "", player = "", co
     custom ? `THE SCENARIO'S OWN SHEET:\n${String(sheet.description ?? "").trim().slice(0, 2400)}` : "",
     shown.length
       ? `ALREADY KNOWN (for the unit and the scale; do not return these):\n${shown.map((entry) => `- ${clean(entry.name)}: ${JSON.stringify(entry.backend)}`).join("\n")}`
-      : "No comparable backend is supplied: use the native constant 2026 USD accounting unit for all GDP estimates.",
+      : "No comparable backend is supplied: use the native constant 2026 USD accounting unit for all GDP estimates, as a plain count (not thousands, millions or billions).",
     scale.length ? `MILITARIES ALREADY RATED (the scale every military you rate keeps to; do not return these):\n${scale.map((entry) => `- ${entry.name}: ${entry.line}`).join("\n")}` : "",
     `ESTIMATE THESE:\n${asked.map(line).join("\n")}`,
   ].filter(Boolean).join("\n\n");

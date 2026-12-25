@@ -1,6 +1,8 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import NewScenarioArms from "./NewScenarioArms.jsx";
+import { withArmsChosen } from "../../runtime/unitTypeSets.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SCREEN_HEIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { editorPresenceScene, useEditorPresence } from "../../runtime/discordPresence.js";
@@ -48,6 +50,7 @@ import {
   withSingleLibraryRefresh,
   writeGameSnapshotsText,
 } from "../../runtime/library.js";
+import { markAchievementsVoid, suspendAchievements } from "../../runtime/achievements/cheatMark.js";
 import { enterGame, hasEnteredGame, leaveGame, useGameEntered } from "../../runtime/gameEntry.js";
 import { loadCountryNames, normalizeOwnBasemaps, readJson, writeJson, JSON_URLS } from "../../runtime/assets.js";
 import { ownBasemapsFromGame } from "../../Editor/ownBasemaps.js";
@@ -62,12 +65,15 @@ import { authoringCardStyle } from "./scenarioAuthoringStyles.js";
 import { confirmDialog } from "../../runtime/uiDialog.js";
 import { compactWarSettings } from "./scenarioWarSettings.js";
 import { formUnitTypes, savedUnitTypes, withRenamedUnitTypeOwners } from "./scenarioUnitTypes.js";
+import { scenarioAchievementsRecord } from "../../runtime/achievements/definitions.js";
+import { scenarioModsRecord } from "../../runtime/language/scenarioMods.js";
 import { deploymentMapIntent } from "../../runtime/startingUnitAuthoring.js";
 import { militaryDefaultsFor } from "../../Editor/militaryForm.js";
 import { ScenarioMusicCredits } from "./ScenarioMusicPanel.jsx";
 import { normalizeScenarioMusic } from "../../runtime/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../../server/scenarioLanguages.js";
 const ProjectRecoveryDialog = lazy(() => import("./ProjectRecoveryDialog.jsx"));
+// (A scenario's own Achievements and Mods tabs are in its designer: AdvancedScenarioDesigner.jsx.)
 import { isFeatureEnabled, normalizeFeatureOverrides, normalizeFeatureSettings } from "../../runtime/gameFeatures.js";
 import { flattenStatSheetRows, normalizeStatSheetDefinition, serializeStatSheet } from "../../runtime/statIndexDefinitions.js";
 import {validateStartingStatBaselines,assertScenarioBaselineDefinition} from "../../runtime/scenarioStatBaselines.js";
@@ -75,6 +81,7 @@ import { UNIT_TYPES } from "../../runtime/gameState.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { DIFFICULTY_LEVELS } from "../../runtime/difficulty.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
+import { setCommunityView } from "../../runtime/communityView.js";
 import { bundledFlagUrl, flagImageUrlFromGid, gidToAlpha2 } from "../../runtime/countryFlags.js";
 import { splitScenarioBundleImage, unresolvedBundleBackground } from "../../runtime/communityBasemaps.js";
 import { noteMissingBasemapTried, retryMissingBasemap } from "../../runtime/missingBasemap.js";
@@ -99,8 +106,12 @@ import { saveBlobToDisk } from "../../runtime/saveFile.js";
 import { acceptFor } from "../../runtime/fileAccept.js";
 import { playerCountryAfterSave, scenarioAfterWorkshopRenames } from "../../Editor/playerCountryAfterSave.js";
 import { warGeographyOf, warGeographyWorldPatch } from "../../Editor/warGeographyDoc.js";
+import { warPreviewContextOf } from "../../Editor/warPreviewDoc.js";
+import { startingForcesForWorkshop, startingForcesOnMap } from "../../Editor/startingForcesDoc.js";
 import { downloadHubScenario, fetchHubPosts, fetchPostComments, hubUpdateReason, readScenarioBundleBytes, refreshPublishedRecord } from "../../runtime/hubPosts.js";
 import { isBlockedContributor, missingBasemapOfBundle, scenarioCopyOfHubFile, withContributorBlocked } from "../../../server/hubProvenance.js";
+import { isOwnScenario } from "../../runtime/ownScenarios.js";
+import { claimHubPost, myHubPosts, publishedRecordFromAccount } from "../../account/hubPublish.js";
 import { reconcileMapPolityAuthoringOps } from "../../../server/polityRename.js";
 import { readSuggestionFile } from "../../runtime/scenarioSuggestion.js";
 import {
@@ -113,16 +124,38 @@ import {
 } from "./ScenarioSuggestions.jsx";
 import { CommunitySkeleton, LobbiesSkeleton, MenuCardSkeletons } from "./menuSkeleton.jsx";
 import { gameCardActions } from "./gameCardMenu.js";
+import { accountsOffered } from "../../account/session.js";
+import { noteOpenEditor } from "../../account/sync/openEditors.js";
+import { AccountEntry } from "./account/AccountEntry.jsx";
+import { SyncControl } from "./account/SyncControl.jsx";
+import { takeAccountPageCall, useAccountNotices } from "./account/accountNotices.js";
+import { newGameModRecords } from "../../runtime/mods/modStore.js";
+import { flagValueForStorage } from "../../../server/flagSvg.js";
 
 // Lazy so OpenLayers only loads when the in-game map editor is opened.
 const MapEditor = lazy(() => import("../../Editor/MapEditor.jsx"));
 // Lazy so the GitHub-backed Community tab costs nothing until opened.
-const CommunityPanel = lazy(() => import("./communityHub.jsx"));
+// The Community tab: scenarios (communityHub.jsx), flags and mods, behind one
+// switcher (community/CommunityScreen.jsx, the owner, 2026-12-03).
+const CommunityScreen = lazy(() => import("./community/CommunityScreen.jsx"));
 // Lobbies: join a private one by invite code, host one, and the public list
 // (multiplayer/).
 const LobbiesTab = lazy(() => import("../../multiplayer/ui/LobbiesTab.jsx"));
-// Every update to the game, on a timeline: opened from the menu's mark.
-const UpdateHistory = lazy(() => import("./updates/UpdateHistory.jsx"));
+// Modding: the mods installed on this device and their editor (mods/ModdingScreen.jsx).
+const ModdingScreen = lazy(() => import("./mods/ModdingScreen.jsx"));
+// The mods a new game takes, on its difficulty step (mods/NewGameMods.jsx).
+const LazyNewGameMods = lazy(() => import("./mods/NewGameMods.jsx"));
+// The mods turned on now, as a new game's save records them (runtime/mods/modStore.js).
+const newGameModsPatch = async () => {
+  const mods = await newGameModRecords();
+  return mods.length ? { mods } : {};
+};
+// The player's own account: signing in, sync, security (account/). Only where
+// the build has a cloud to talk to (account/session.js accountsOffered).
+const AccountScreen = lazy(() => import("./account/AccountScreen.jsx"));
+// The page the menu's mark opens: Achievements, the Leaderboard and every
+// update on a timeline, as its tabs (MarkPage.jsx).
+const MarkPage = lazy(() => import("./MarkPage.jsx"));
 // Lazy so OpenLayers only loads when the country picker map is opened.
 const CountryPickerMap = lazy(() => import("./CountryPickerMap.jsx"));
 
@@ -389,6 +422,13 @@ const ButtonIcon = ({ kind, size = 15, strokeWidth = 1.9 }) => {
           <path d="M12 3.5c2.3 2.3 3.5 5.2 3.5 8.5s-1.2 6.2-3.5 8.5c-2.3-2.3-3.5-5.2-3.5-8.5s1.2-6.2 3.5-8.5z" />
         </svg>
       );
+    case "modding":
+      return (
+        <svg aria-hidden="true" {...common}>
+          <path d="M9.5 3.5h5v3.2a1.8 1.8 0 1 0 0 3.6v3.2h-3.2a1.8 1.8 0 1 1-3.6 0H4.5V9.5h3.2a1.8 1.8 0 1 0 0-3.6H4.5" />
+          <path d="M14.5 13.5h5v6h-6v-3.2a1.8 1.8 0 1 0-3.6 0v3.2" />
+        </svg>
+      );
     case "lobbies":
       return (
         <svg aria-hidden="true" {...common}>
@@ -411,11 +451,19 @@ const MENU_TABS = Object.freeze([
   Object.freeze({ id: "scenarios", label: "Scenarios" }),
   Object.freeze({ id: "community", label: "Community" }),
   Object.freeze({ id: "lobbies", label: "Lobbies" }),
+  Object.freeze({ id: "modding", label: "Modding" }),
 ]);
+// Achievements and the Leaderboard are tabs of the page the mark opens
+// (MarkPage.jsx), not pages of the rail (the owner, 2026-12-03). The mark's
+// name says what it opens; a build with no cloud has no leaderboard.
+const markLabel = () => (accountsOffered() ? "Achievements, leaderboard and updates" : "Achievements and updates");
 const MENU_RAIL_WIDTH = "6.9rem";
 const MENU_RAIL_ICON = 22;
 
-// A page's button on the rail: a rounded square, its icon over its name.
+// A page's button on the rail: a rounded square, its icon over its name. On a
+// window too short for every button at full height (six of them with the
+// Account and Settings) they give up a little height each, down to
+// minHeight, before the rail has to scroll; a tall window sees them unchanged.
 const railButtonStyle = (active) => ({
   alignItems: "center",
   background: active ? "var(--oh-ui-active, rgba(255,255,255,0.11))" : "rgba(255,255,255,0.035)",
@@ -426,22 +474,40 @@ const railButtonStyle = (active) => ({
   cursor: "pointer",
   display: "flex",
   flexDirection: "column",
-  flexShrink: 0,
+  flexShrink: 1,
   fontSize: "0.74rem",
   fontWeight: 700,
   gap: "0.45rem",
   height: "5.1rem",
   justifyContent: "center",
   letterSpacing: "0.01em",
+  minHeight: "4rem",
   padding: "0.5rem 0.3rem",
   transition: actionButtonStyle.transition,
   width: "5.4rem",
 });
 
+// The account's button on the rail (Sign in, or the player's mark and name once
+// signed in) is half a page button's height, its mark beside its words (the
+// owner, 2026-12-07).
+const railAccountStyle = (active) => ({
+  ...railButtonStyle(active),
+  borderRadius: "13px",
+  flexDirection: "row",
+  gap: "0.4rem",
+  height: "2.55rem",
+  minHeight: "2.55rem",
+  padding: "0 0.4rem",
+  position: "relative",
+});
+
 // The rail down the left of the main menu, on a screen wide enough for it: the
-// mark and the name, a rounded square for each page, and Settings at its
-// foot. A phone keeps the pages as a row across the top.
-const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebugConsole }) => (
+// mark and the name, a rounded square for each page, and at its foot the
+// Account (the player's initial and name, or "Sign in", with the sync dot:
+// account/AccountEntry.jsx) and, once signed in, the Sync button under it
+// (account/SyncControl.jsx: sync runs when the player presses it), above
+// the AI debug console and Settings. A phone keeps the pages as a row across the top.
+const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenMark }) => (
   <nav
     style={{
       alignItems: "center",
@@ -457,13 +523,13 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
       width: `calc(${MENU_RAIL_WIDTH} + ${SAFE_LEFT})`,
     }}
   >
-    {/* The mark opens the history of the game's updates (updates/UpdateHistory.jsx). */}
+    {/* The mark opens Achievements, the Leaderboard and every update, as tabs (MarkPage.jsx). */}
     <button
-      aria-label="Update history"
+      aria-label={markLabel()}
       className="oh-tap"
-      onClick={onOpenHistory}
+      onClick={onOpenMark}
       style={{ alignItems: "center", background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", flexShrink: 0, gap: "0.45rem", padding: 0 }}
-      title="Update history: every update to Open Historia"
+      title={markLabel()}
       type="button"
     >
       <div style={{ alignItems: "center", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "999px", display: "flex", height: "3.15rem", justifyContent: "center", overflow: "hidden", width: "3.15rem" }}>
@@ -489,11 +555,22 @@ const MenuRail = ({ activeTab, onTab, onOpenSettings, onOpenHistory, onOpenDebug
       </button>
     ))}
     <div style={{ flex: 1, minHeight: "0.6rem" }} />
-    {typeof onOpenDebugConsole === "function" && (
-      <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenDebugConsole} style={railButtonStyle(false)} type="button">
-        <span aria-hidden="true" style={{width:MENU_RAIL_ICON,textAlign:"center"}}>{"\u25c8"}</span><span>AI debug console</span>
+    {accountsOffered() && (
+      <button
+        aria-current={activeTab === "account" ? "page" : undefined}
+        className="oh-tap-row"
+        data-oh-theme-nav=""
+        onClick={() => onTab("account")}
+        style={railAccountStyle(activeTab === "account")}
+        type="button"
+      >
+        <AccountEntry layout="rail" size={18} />
       </button>
     )}
+    {/* Nothing when signed out, or in a build with no cloud (SyncControl decides). */}
+    <SyncControl layout="rail" onOpenAccount={() => onTab("account")} />
+    {/* The AI debug console is not on the rail (the owner, 2026-12-07): it opens from the game menu,
+        the Scenario Designer and a phone's menu actions. */}
     {typeof onOpenSettings === "function" && (
       <button className="oh-tap-row" data-oh-theme-nav="" onClick={onOpenSettings} style={railButtonStyle(false)} type="button">
         <ButtonIcon kind="settings" size={MENU_RAIL_ICON} />
@@ -555,6 +632,8 @@ const gameAssetAccept = {
 };
 
 const editorSectionLabels = {
+  achievements: "Achievements",
+  mods: "Mods",
   assets: "Assets",
   bundles: "Bundles",
   features: "Features",
@@ -602,11 +681,15 @@ const buildScenarioEditorState = (details) => {
     startingTimelineText: world.startingTimelineText ?? "",
     startingStatBaselines: world.startingStatBaselines ?? {},
     subtitle: scenario.subtitle ?? "",
-    // How its wars are fought (the Fronts tab: ScenarioWarSettings.jsx), compact:
+    // How its wars are fought (the designer's Military page, Rules tab: DesignerWarfareRules.jsx), compact:
     // null for a scenario that sets nothing (scenarioWarSettings.js).
     warSettings: compactWarSettings(world.warSettings),
-    // Its own unit types (the Features tab, under Wars: ScenarioUnitTypes.jsx); [] for none.
+    // Its own unit types (the designer's Military page, Unit types tab: DesignerUnitTypes.jsx); [] for none.
     unitTypes: formUnitTypes(world),
+    // Its own achievements (the Achievements tab: ScenarioAchievementsPanel.jsx), as written; [] for none.
+    achievements: Array.isArray(world.achievements?.list) ? world.achievements.list : [],
+    // Its own mods (the Mods tab: ScenarioModsPanel.jsx), as written; [] for none.
+    scenarioMods: Array.isArray(world.scenarioMods?.list) ? world.scenarioMods.list : [],
   };
 };
 
@@ -994,7 +1077,7 @@ const UPDATE_UNCHECKED_NOTE = "This copy was downloaded before the community hub
 // only ever asked for the old link, and keeps New Game: its Update is a button
 // of its own beside the reason, and asks before it replaces their changes
 // (handleScenarioUpdate).
-const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false }) => {
+const ScenarioCard = ({ onArchive, onClone, onEdit, onPlay, onSelect, onUpdate, scenario, selected, updateReason = null, updateNote = "", updating = false }) => {
   const updateAvailable = Boolean(updateReason);
   const updateIsPrimary = updateAvailable && !scenario.hubOrigin?.editedAt;
   const isBuiltIn = scenario.id === "default";
@@ -1247,6 +1330,25 @@ const ScenarioCard = ({ onClone, onEdit, onPlay, onSelect, onUpdate, scenario, s
                 type="button"
               >
                 <ButtonIcon kind="clone" /> Clone Scenario
+              </button>
+              <button
+                aria-label={scenario.archived ? "Unarchive" : "Archive"}
+                className="oh-tap-row"
+                onClick={() => onArchive(scenario)}
+                style={touchFit({
+                  ...themeButtonStyle,
+                  background: "rgba(255,255,255,0.06)",
+                  borderColor: "rgba(255,255,255,0.12)",
+                  borderRadius: "9px",
+                  flex: "0 0 auto",
+                  fontSize: "0.78rem",
+                  minHeight: "2rem",
+                  padding: "0 0.6rem",
+                }, touch)}
+                title={scenario.archived ? "Unarchive" : "Archive"}
+                type="button"
+              >
+                <ButtonIcon kind="archive" />
               </button>
             </div>
           </div>
@@ -1926,7 +2028,7 @@ const CreateScenarioTile = ({ busy, onCreate }) => (
 const EDITOR_SECTION_GROUPS = Object.freeze([
   Object.freeze({ label: "Presentation", sections: Object.freeze(["overview", "assets", "music", "languages"]) }),
   Object.freeze({ label: "Setting", sections: Object.freeze(["world", "history", "politics"]) }),
-  Object.freeze({ label: "Rules and AI", sections: Object.freeze(["stats", "features", "prompts"]) }),
+  Object.freeze({ label: "Rules and AI", sections: Object.freeze(["stats", "features", "achievements", "mods", "prompts"]) }),
   Object.freeze({ label: "Sharing", sections: Object.freeze(["bundles"]) }),
 ]);
 
@@ -1940,6 +2042,8 @@ const EDITOR_SECTION_BLURBS = Object.freeze({
   politics: "Governments, parties and institutions.",
   stats: "The national stats every country is measured by.",
   features: "Which gameplay features are on, and under Wars how its wars are fought, every country's military and the fronts it begins with.",
+  achievements: "Achievements players can earn in it, built with blocks.",
+  mods: "Mods that come with it, as blocks or text: they load into every game started from it.",
   prompts: "The instructions the AI follows.",
   bundles: "Download it as one file to share or keep.",
 });
@@ -1962,6 +2066,8 @@ const EditorSectionIcon = ({ kind, size = 17 }) => {
     military: <><path d="M4 4l16 16M20 4L4 20M3 9l6-6m6 18 6-6M15 3l6 6M3 15l6 6" /></>,
     stats: <><path d="M5 19.5V11M10 19.5V6M15 19.5v-6M20 19.5V9" /></>,
     features: <><path d="M6 6.5h12M6 12h12M6 17.5h12" /><circle cx="9" cy="6.5" r="1.8" /><circle cx="15" cy="12" r="1.8" /><circle cx="10" cy="17.5" r="1.8" /></>,
+    achievements: <><path d="M8 4.5h8v5a4 4 0 0 1-8 0z" /><path d="M8 6.5H5.5a2.5 2.5 0 0 0 2.6 3.4M16 6.5h2.5a2.5 2.5 0 0 1-2.6 3.4M12 13.5v3M9 19.5h6M10 16.5h4" /></>,
+    mods: <><path d="M9.5 4.5h5v3a1.6 1.6 0 1 0 0 3.2v3h-3a1.6 1.6 0 1 1-3.2 0h-3v-5h3a1.6 1.6 0 1 0 0-3.2h-3" /><path d="M14.5 13.7h5v5.8h-5.8v-3a1.6 1.6 0 1 0-3.2 0v3" /></>,
     prompts: <><path d="M5 5.5h14v10H9.5L5 19.5z" /><path d="M8.5 9.5h7M8.5 12.5h4.5" /></>,
     bundles: <><path d="M12 4.5v10M8 10.5l4 4 4-4" /><path d="M5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-2" /></>,
   };
@@ -2468,8 +2574,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     selectedScenarioId,
   } = useLibraryState();
   const [activeTab, setActiveTab] = useState("games");
-  // The history of the game's updates, opened from the menu's mark (updates/UpdateHistory.jsx).
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // The page the menu's mark opens: Achievements, the Leaderboard and Updates (MarkPage.jsx).
+  const [markOpen, setMarkOpen] = useState(false);
   const [gameSearch, setGameSearch] = useState(() => gameShelfMemory.search);
   const [gameSort, setGameSort] = useState(() => gameShelfMemory.sort);
   const [gameView, setGameView] = useState(() => gameShelfMemory.view);
@@ -2513,6 +2619,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     menuOpenDefault = open;
     setMenuOpenState(open);
     if (!open) setMenuOverGame(false);
+    // The mark's page lives on the menu: closed with it (a phone's Back into
+    // the game), so it is not still open the next time the menu is.
+    if (!open) setMarkOpen(false);
     mainMenuListeners.forEach((listener) => listener());
   };
   // The ⌂ Exit Game buttons: the menu, over the game the player is in.
@@ -2532,6 +2641,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     setMenuOpen(false);
   };
   _enterActiveGame = enterActiveGame;
+  // The Account page, when it owes the player something: a recovery code to
+  // save, or the Google sign-in the website came back from as the game
+  // started (account/accountNotices.js). Once per call, whatever remounts.
+  const accountNotices = useAccountNotices();
+  useEffect(() => {
+    if (takeAccountPageCall()) setActiveTab("account");
+  }, [accountNotices]);
   // Bridge for outside callers: open the main menu on a library tab.
   _openLibraryTab = (tab) => {
     setActiveTab(tab);
@@ -2547,6 +2663,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const editorScenarioIdRef = useRef(null);
   useEffect(() => {
     editorScenarioIdRef.current = editorKind === "scenario" ? editorDetails?.scenario?.id ?? null : null;
+    // Sync never writes under what the drawer has open (account/sync/openEditors.js).
+    noteOpenEditor("scenario", editorKind === "scenario" ? editorDetails?.scenario?.id ?? null : null);
+    noteOpenEditor("game", editorKind === "game" ? editorDetails?.game?.id ?? null : null);
   }, [editorKind, editorDetails]);
   const [editorStats, setEditorStats] = useState(() => normalizeStatsEditorValue(null));
   // The Stats sheet as last loaded or saved, to tell an unsaved edit from none.
@@ -2750,10 +2869,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const treasuryReview = await reviewTreasuryForFreshGame(scenario);
       if (treasuryReview === null) { setMenuOpen(true); return; }
       const canonicalCountry = toCountryName(countryCode);
+      // The mods turned on now are the game's, recorded in its save (runtime/mods/modStore.js).
+      const mods = await newGameModRecords();
       const gamePatch = {
         ...(canonicalCountry ? { country: canonicalCountry } : null),
         ...(difficulty ? { difficulty } : null),
         ...(displayCurrency ? { economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) } : null),
+        ...(mods.length ? { mods } : null),
       };
       await createGame({
         name: `${scenario.name} Session`,
@@ -2798,7 +2920,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // The faction's name from the first moment the game is active (the
         // opening cover reads it); the save below writes it again once the
         // faction is in the world it resolves against.
-        gamePatch: { country: faction.name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
+        gamePatch: { country: faction.name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency), ...(await newGameModsPatch()) },
         setActive: true,
       });
       gameId = details.game.id;
@@ -2826,7 +2948,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       if (faction.flag) {
         try {
           const flags = await readJson(JSON_URLS.flags, { defaultValue: {}, force: true });
-          await writeJson(JSON_URLS.flags, { ...flags, [name]: faction.flag }, { pretty: true });
+          // (Cleaned as every stored flag is: server/flagSvg.js.)
+          await writeJson(JSON_URLS.flags, { ...flags, [name]: flagValueForStorage(faction.flag) }, { pretty: true });
         } catch { /* flag is cosmetic */ }
       }
     } catch (nextError) {
@@ -2870,7 +2993,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         ...(treasuryReview ? { treasuryReview } : null),
         name: `${name} — ${scenario.name}`,
         scenarioId: scenario.id,
-        gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency) },
+        gamePatch: { country: name, ...(difficulty ? { difficulty } : null), economicDisplayCurrency: normalizeEconomicDisplayCurrency(displayCurrency), ...(await newGameModsPatch()) },
         setActive: true,
       });
       gameId = details.game.id;
@@ -2887,7 +3010,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       if (group.flag) {
         try {
           const flags = await readJson(JSON_URLS.flags, { defaultValue: {}, force: true });
-          await writeJson(JSON_URLS.flags, { ...flags, [key]: group.flag }, { pretty: true });
+          await writeJson(JSON_URLS.flags, { ...flags, [key]: flagValueForStorage(group.flag) }, { pretty: true });
         } catch { /* flag is cosmetic */ }
       }
     } catch (nextError) {
@@ -2962,6 +3085,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           .then((colors) => { if (colors && typeof colors === "object" && isCurrent()) setPickerColors(colors); })
           .catch(() => {});
         setPickerGroups(scenarioGroupsFor(details?.data?.world));
+        setPickerScenarioMods(details?.data?.world?.scenarioMods ?? null);
         // Load custom region geometry so the map renders the scenario's actual
         // boundaries instead of the stock world seed.
         if (details?.data?.world?.customRegions) {
@@ -3118,13 +3242,41 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // on it is still waiting for the hub's check (runtime/hubPosts.js
   // refreshPublishedRecord). Unauthenticated GitHub allows 60 requests an hour.
   const suggestionsCheckedAtRef = useRef(0);
+  //
+  // Signed in, the account server says which posts the account made (or
+  // proved its own): a scenario of this device that is one of them is
+  // recognised here, on any device, with nothing for the player to do and no sync
+  // (account/hubPublish.js). A post this device made on GitHub while signed
+  // in is proved the account's once, so its other devices find it too.
+  const claimedPostsRef = useRef(new Set());
   useEffect(() => {
     if (!menuOpen || !loaded) return;
-    const mine = scenarios.filter((entry) => entry.hubPublished);
-    if (!mine.length || Date.now() - suggestionsCheckedAtRef.current < 5 * 60 * 1000) return;
+    const candidates = scenarios.filter((entry) => entry.hubPublished || entry.hubOrigin);
+    if (!candidates.length || Date.now() - suggestionsCheckedAtRef.current < 5 * 60 * 1000) return;
     suggestionsCheckedAtRef.current = Date.now();
     (async () => {
       try {
+        const accountPosts = await myHubPosts();
+        const adopted = new Map();
+        if (accountPosts.length) {
+          for (const scenario of candidates) {
+            const next = publishedRecordFromAccount(scenario, accountPosts);
+            if (!next) continue;
+            const details = await saveScenario(scenario.id, { hubPublished: next });
+            if (details?.scenario) adopted.set(scenario.id, details.scenario);
+          }
+        }
+        const known = new Set(accountPosts.map((post) => Number(post.number)));
+        for (const scenario of candidates) {
+          const record = scenario.hubPublished;
+          for (const postId of record?.key ? record.postIds ?? [] : []) {
+            if (known.has(Number(postId)) || claimedPostsRef.current.has(postId)) continue;
+            claimedPostsRef.current.add(postId);
+            await claimHubPost(postId, record.key);
+          }
+        }
+        const mine = candidates.map((entry) => adopted.get(entry.id) ?? entry).filter((entry) => entry.hubPublished);
+        if (!mine.length) return;
         const posts = await fetchHubPosts();
         for (const scenario of mine) {
           const { published, changed } = await refreshPublishedRecord(scenario.hubPublished, posts, {
@@ -3361,6 +3513,17 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     }
   };
 
+  // Put a scenario away, or take it back out: it stays whole, and its games go
+  // on playing it.
+  const handleScenarioArchive = async (scenario) => {
+    setEditorError(null);
+    try {
+      await saveScenario(scenario.id, { archived: !scenario.archived });
+    } catch (nextError) {
+      setEditorError(nextError.message);
+    }
+  };
+
   const gameDeleteQuestion = (name) => (!trash ? `Delete the game "${name}"?`
     : trash.keepCount ? `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days, while it is among the last ${trash.keepCount} things you deleted.`
       : `Delete the game "${name}"? You can restore it from Recently deleted for ${trash.keepDays} days.`);
@@ -3539,14 +3702,18 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   };
 
 
-  // Blank scenario from the menu's + tile: create (seeded server-side from the
-  // default scenario) and drop straight into its editor, above the menu.
-  const handleCreateScenario = async () => {
+  // Blank scenario from the menu's + tile: its ships and aircraft chosen first
+  // (NewScenarioArms.jsx), then create (seeded server-side from the default
+  // scenario) and drop straight into its editor, above the menu, with the set
+  // chosen in place of the sea and air types it was copied with.
+  const [choosingArms, setChoosingArms] = useState(false);
+  const handleCreateScenario = async (armsId = "none") => {
     setEditorError(null);
     setIsBusy(true);
     try {
       const details = await createScenario({ name: "New Scenario", setActive: true });
       await openScenarioEditor(details.scenario.id);
+      setEditorState((current) => (current ? { ...current, ...withArmsChosen(current.unitTypes, current.warSettings, armsId) } : current));
     } catch (nextError) {
       setEditorError(nextError.message);
     } finally {
@@ -3646,6 +3813,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             ...(savedUnitTypes(editorState.unitTypes).length > 0 || currentWorld.unitTypes !== undefined
               ? { unitTypes: savedUnitTypes(editorState.unitTypes) }
               : {}),
+            // Its own achievements, with the format and its version
+            // (runtime/achievements/definitions.js): written only once it has
+            // had some, and null when the author took every one away.
+            ...(scenarioAchievementsRecord(editorState.achievements) || currentWorld.achievements !== undefined
+              ? { achievements: scenarioAchievementsRecord(editorState.achievements) }
+              : {}),
+            // Its own mods, the same way (runtime/language/scenarioMods.js).
+            ...(scenarioModsRecord(editorState.scenarioMods) || currentWorld.scenarioMods !== undefined
+              ? { scenarioMods: scenarioModsRecord(editorState.scenarioMods) }
+              : {}),
           },
         });
         if(!editorStatsFailed){if(definition)adoptSavedStats(definition);else adoptSavedStats(normalizeStatsEditorValue(null));}
@@ -3666,6 +3843,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           "simulationRules",
           "startingTimelineText",
         ]);
+        const movesWorld = Object.prototype.hasOwnProperty.call(gamePatch, "country") || Object.prototype.hasOwnProperty.call(gamePatch, "gameDate");
+        // The achievements stop before the save reaches the open game's store (cheatMark.js).
+        if (movesWorld) suspendAchievements({ by: "game-editor", gameId: editorDetails.game.id });
         const details = await saveGame(editorDetails.game.id, {
           accentColor: editorState.accentColor,
           description: editorState.description,
@@ -3679,6 +3859,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           subtitle: editorState.subtitle,
           ...(Object.keys(worldPatch).length ? { worldPatch } : null),
         });
+        // Moving the player's country or the date by hand changes the world
+        // outside the simulation: the game no longer earns achievements
+        // (runtime/achievements/cheatMark.js).
+        if (movesWorld) {
+          await markAchievementsVoid("game-editor", { gameId: editorDetails.game.id });
+        }
         setEditorDetails(details);
         setEditorState(buildGameEditorState(details));
       }
@@ -3895,8 +4081,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // saved or not (the world's settings where it holds none): what a country's
   // military figures left empty stand for in the Workshop. `unitTypes` likewise:
   // the unit types a unit placed there may be of.
-  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null } = {}) => {
-    const intent=deploymentMapIntent(deploymentIntent,Array.isArray(world.units)?world.units:[]);
+  // `tryIt`: a rehearsal of the scenario's war the designer's Try it tab asked to see on the map ({ days, pretend }:
+  // Editor/rehearsal.js), rehearsed there in the War workspace as it opens.
+  const openMapEditorFor = (scenario, world = {}, { review = null, gameDate = "", warSettings, unitTypes, deploymentIntent = null, tryIt = null } = {}) => {
+    // (The rows a link from the designer's Order of battle may name: the scenario's starting forces, with an old list of
+    // starting units moved into them as the Workshop opens them.)
+    const intent=deploymentMapIntent(deploymentIntent,startingForcesOnMap(startingForcesForWorkshop({units:world.units,startingForces:world.startingForces,formerUnits:world.formerUnits,unitTypes:savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes)}).startingForces));
     if(deploymentIntent&&!intent){setEditorError("The selected starting unit is no longer available.");return;}
     if(intent&&formDiffers(savedUnitTypes(unitTypes===undefined?world.unitTypes:unitTypes),savedUnitTypes(world.unitTypes))){setEditorError("Save scenario unit types before opening deployment in the Map Editor.");return;}
     const isCurrent = mapEditorRequest.begin();
@@ -3979,8 +4169,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         customCities: Boolean(world.customCities),
         // A session-only focus request is not part of the map document.
         deploymentIntent: intent,
-        // The scenario's starting units, so the Units panel edits what the game starts with.
+        // Nor a rehearsal asked for.
+        ...(tryIt ? { tryIt } : {}),
+        // The scenario's starting forces, so the War workspace's Forces tab edits what the game starts with (an old
+        // list of starting units moved into them as it opens: Editor/startingForcesDoc.js), and the units that stay the
+        // world's own.
         units: Array.isArray(world.units) ? world.units : [],
+        startingForces: world.startingForces ?? null,
+        formerUnits: Array.isArray(world.formerUnits) ? world.formerUnits : [],
+        // Its starting fronts, for the War workspace's Fronts tab.
+        scenarioFronts: Array.isArray(world.scenarioFronts) ? world.scenarioFronts : [],
         // Its own unit types, which a unit placed there may be of (runtime/unitTypes.js).
         unitTypes: savedUnitTypes(unitTypes === undefined ? world.unitTypes : unitTypes),
         // Its structures, edited as map features that are not cities.
@@ -3999,8 +4197,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // fought in, and the scenario's own settings (militaryForm.js).
         militaryDefaults: militaryDefaultsFor(warSettings === undefined ? world.warSettings : warSettings, gameDate, { rules: world.simulationRules }),
         // What it draws on its map for war: terrain areas, fortified lines,
-        // climate zones and the water that can freeze, for the War map panel.
+        // climate zones, the water that can freeze and its named seas, for the
+        // War workspace.
         ...warGeographyOf(world),
+        // What the War workspace's preview of the forces engine reads besides
+        // (Editor/warPreviewDoc.js): the countries' sheets, wars and starting
+        // fronts, the scenario's features and its date. Read only.
+        warPreview: warPreviewContextOf(world, { features: scenario.features, gameDate }),
       });
     }).catch((error) => {
       if (!isCurrent()) return;
@@ -4033,6 +4236,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Which tab of the new-game dialog: pick an existing country, or invent one.
   const [pickerTab, setPickerTab] = useState("country"); // "country" | "faction" | "group"
   const [pickerGroups, setPickerGroups] = useState([]);
+  // The mods the scenario being started comes with (runtime/language/scenarioMods.js), for its start screen.
+  const [pickerScenarioMods, setPickerScenarioMods] = useState(null);
   // "Play as a group" only for a scenario with groups switched on
   // (server/gameFeatures.js): a game made from one with them off has none.
   const pickerOffersGroups = isFeatureEnabled(normalizeFeatureSettings(countryPicker?.features), "groups");
@@ -4252,8 +4457,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // Its other basemaps of its own; their payloads go to the
         // ownBasemapsData asset just below.
         ownBasemaps: seed.world?.ownBasemaps ?? null,
-        // The starting units placed in the Workshop (world.units, source "scenario").
+        // The units the scenario keeps of the world's own list, and the forces placed in the Workshop: it opened with
+        // the scenario's own (an old list of starting units moved into them), so what it saves is the whole of them.
         units: seed.world?.units ?? [],
+        startingForces: seed.world?.startingForces ?? null,
+        formerUnits: [],
+        // Its starting fronts, likewise opened with the scenario's own.
+        ...(Array.isArray(seed.world?.scenarioFronts) ? { scenarioFronts: seed.world.scenarioFronts } : {}),
         // The groups and their areas: the Workshop opened with the world's, so
         // what it saves is the whole of them.
         ...(seed.world?.groups ? { groups: seed.world.groups, groupAreas: seed.world.groupAreas ?? {} } : {}),
@@ -4267,6 +4477,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         // What it draws on its map for war, opened with the world's own and so
         // handed back whole (warGeographyDoc.js).
         ...warGeographyWorldPatch(seed.world),
+        // (Of its war settings the Workshop edits only the designer's marks on its waters and airfields: the rest as the
+        // scenario has them now.)
+        ...(seed.world?.warSettings && typeof seed.world.warSettings === "object" ? { warSettings: { ...(reconciledWorld.warSettings ?? {}), seaMarks: seed.world.warSettings.seaMarks ?? [], airfields: seed.world.warSettings.airfields ?? [] } } : {}),
       },
       game: {
         ...currentGame,
@@ -4583,21 +4796,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     () => [...scenarios].sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""))),
     [scenarios],
   );
-  // "Yours", by the rule the old dedicated shelf used: scenarios the player
-  // made or edited themselves — no hubOrigin (made here, or unlinked), or a
-  // hub import they have edited (editedAt: the link stays, so they can suggest
-  // their changes back). The stock built-in only counts once it has actually
-  // been touched.
-  const yourScenarios = useMemo(
-    () => scenarios.filter(
-      (scenario) => (!scenario.hubOrigin || scenario.hubOrigin.editedAt) && (scenario.id !== "default" || scenario.updatedAt !== scenario.createdAt),
-    ),
-    [scenarios],
-  );
+  // "Yours": the scenarios the player made or edited (ownScenarios.js), the
+  // same ones Publish to Hub offers.
+  const yourScenarios = useMemo(() => scenarios.filter(isOwnScenario), [scenarios]);
   const yourScenarioIds = useMemo(() => new Set(yourScenarios.map((scenario) => scenario.id)), [yourScenarios]);
 
   const recentScenarios = useMemo(() => {
-    const byId = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
+    const byId = new Map(scenarios.filter((scenario) => !scenario.archived).map((scenario) => [scenario.id, scenario]));
     const seen = new Set();
     const recent = [];
     for (const game of lastPlayedGames) {
@@ -4608,7 +4813,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       if (recent.length >= (isMobile ? 5 : 6)) break;
     }
     for (const scenario of lastUpdatedScenarios) {
-      if (seen.has(scenario.id)) continue;
+      if (scenario.archived || seen.has(scenario.id)) continue;
       seen.add(scenario.id);
       recent.push(scenario);
       if (recent.length >= (isMobile ? 5 : 6)) break;
@@ -4618,10 +4823,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   const browsedScenarios = useMemo(() => {
     const query = scenarioSearch.trim().toLowerCase();
-    let base = scenarios;
-    if (scenarioView === "yours") base = scenarios.filter((scenario) => yourScenarioIds.has(scenario.id));
-    else if (scenarioView === "community") base = scenarios.filter((scenario) => Boolean(scenario.hubOrigin));
-    else if (scenarioView === "updates") base = scenarios.filter((scenario) => scenarioUpdateReason(scenario));
+    let base = scenarios.filter((scenario) => Boolean(scenario.archived) === (scenarioView === "archived"));
+    if (scenarioView === "yours") base = base.filter((scenario) => yourScenarioIds.has(scenario.id));
+    else if (scenarioView === "community") base = base.filter((scenario) => Boolean(scenario.hubOrigin));
+    else if (scenarioView === "updates") base = base.filter((scenario) => scenarioUpdateReason(scenario));
     let filtered = query
       ? base.filter((scenario) => [scenario.name, scenario.heroTitle, scenario.subtitle, scenario.description]
         .some((value) => String(value || "").toLowerCase().includes(query)))
@@ -4658,7 +4863,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
 
   // The open tab's own actions: in the bar on a desktop, heading the page on a
   // phone. The Community tab brings its own; the Lobbies tab's is hosting one.
-  const tabActions = activeTab === "community" ? [] : activeTab === "lobbies" ? [
+  const tabActions = activeTab === "community" || activeTab === "modding" || activeTab === "account" ? [] : activeTab === "lobbies" ? [
     { icon: "host", label: "Host a lobby", run: () => setLobbyHosting(true) },
   ] : [
     { icon: "refresh", label: "Refresh", run: () => { refreshTrash(); refreshLibraryCatalog({ force: true }).catch(() => {}); } },
@@ -4676,7 +4881,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           either covers it instead of the other way around, and below the
           desktop advisor drawer (9997) so a wide drawer covers it too. */}
       {!menuOpen && !isMobile && (
-        <div
+        <div data-oh-part="hud.topBar"
           style={{
             alignItems: "center",
             display: "flex",
@@ -4688,7 +4893,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             zIndex: 9996,
           }}
         >
-          <div
+          <div data-oh-part="hud.session"
             style={{
               ...surfaceStyle,
               alignItems: "center",
@@ -4711,7 +4916,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               <div style={{ color: "rgba(226,226,229,0.42)", fontSize: "0.6rem", marginTop: "0.12rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summaryText}</div>
             </div>
           </div>
-          <button
+          <button data-oh-part="hud.exit"
             onClick={exitToMenu}
             title="Leave this game and return to the main menu"
             type="button"
@@ -4735,7 +4940,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           in the left gutter under the ⋮ settings button instead, clear of the
           status bar and of a notch at the side. */}
       {!menuOpen && isMobile && (
-        <div
+        <div data-oh-part="hud.topBar"
           style={{
             display: "flex",
             flexDirection: "column",
@@ -4747,7 +4952,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
             zIndex: 9997,
           }}
         >
-          <button
+          <button data-oh-part="hud.exit"
             aria-label="Exit to the main menu"
             className="oh-tap"
             onClick={exitToMenu}
@@ -4884,6 +5089,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <span style={{ fontSize: "0.68rem", color: "rgba(255,255,255,0.45)", fontWeight: 400 }}>Selected Group</span>
                     </div>
                   </div>
+                )}
+                {!playGameId && (
+                  <Suspense fallback={null}>
+                    <LazyNewGameMods onOpenModding={() => { setDifficultyPick(null); setCountryPicker(null); openLibraryTab("modding"); }} scenarioMods={pickerScenarioMods} />
+                  </Suspense>
                 )}
                 {!playGameId && (
                   <div style={{ marginBottom: "0.85rem" }}>
@@ -5324,20 +5534,22 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           }}
         >
           {isMobile ? (
-            <div style={{ background: "var(--oh-ui-overlay-strong, rgba(15,15,17,0.92))", backdropFilter: "blur(14px)", borderBottom: "1px solid rgba(255,255,255,0.08)", flexShrink: 0 }}>
+            <div style={{ alignItems: "center", background: "var(--oh-ui-overlay-strong, rgba(15,15,17,0.92))", backdropFilter: "blur(14px)", borderBottom: "1px solid rgba(255,255,255,0.08)", display: "flex", flexShrink: 0 }}>
               <div
                 style={{
                   alignItems: "center",
                   display: "flex",
+                  flex: 1,
                   gap: "0.45rem",
                   minHeight: `calc(3.4rem + ${SAFE_TOP})`,
+                  minWidth: 0,
                   overflowX: "auto",
-                  padding: `calc(${SAFE_TOP} + 0.35rem) calc(0.65rem + ${SAFE_RIGHT}) 0.35rem calc(0.65rem + ${SAFE_LEFT})`,
+                  padding: `calc(${SAFE_TOP} + 0.35rem) ${accountsOffered() ? "0.35rem" : `calc(0.65rem + ${SAFE_RIGHT})`} 0.35rem calc(0.65rem + ${SAFE_LEFT})`,
                   scrollbarWidth: "none",
                 }}
               >
-                {/* On a phone too, the mark opens the history of the game's updates. */}
-                <button aria-label="Update history" className="oh-tap" onClick={() => setHistoryOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title="Update history: every update to Open Historia" type="button">
+                {/* On a phone too, the mark opens Achievements, the Leaderboard and Updates (MarkPage.jsx). */}
+                <button aria-label={markLabel()} className="oh-tap" onClick={() => setMarkOpen(true)} style={{ background: "none", border: "none", cursor: "pointer", flexShrink: 0, padding: "0 0.25rem 0 0" }} title={markLabel()} type="button">
                   <img alt="" src="/logo.png" style={{ display: "block", height: "1.85rem", width: "1.85rem" }} />
                 </button>
                 {MENU_TABS.map((tab) => (
@@ -5354,6 +5566,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       borderRadius: "10px",
                       fontSize: "0.86rem",
                       fontWeight: activeTab === tab.id ? 700 : 500,
+                      // Never squeezed under its name: with the Leaderboard
+                      // and the Account button the row is wider than a phone,
+                      // and it scrolls instead (overflowX above).
+                      flexShrink: 0,
                       minHeight: "2.35rem",
                       minWidth: "0",
                       padding: "0 0.85rem",
@@ -5365,9 +5581,40 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                   </button>
                 ))}
               </div>
+              {/* Pinned outside the row, so they never scroll away: the Sync
+                  button, and the player's mark with the sync dot, or "Sign in". */}
+              {accountsOffered() && (
+                <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.35rem", padding: `calc(${SAFE_TOP} + 0.35rem) calc(0.65rem + ${SAFE_RIGHT}) 0.35rem 0.1rem` }}>
+                  {/* The Sync button, once signed in: sync runs when it is pressed. */}
+                  <SyncControl layout="compact" onOpenAccount={() => setActiveTab("account")} style={touch ? { minHeight: undefined, minWidth: undefined } : undefined} />
+                  <button
+                    aria-current={activeTab === "account" ? "page" : undefined}
+                    className="oh-tap"
+                    data-oh-theme-nav=""
+                    onClick={() => setActiveTab("account")}
+                    style={touchFit({
+                      ...themeButtonStyle,
+                      background: activeTab === "account" ? "var(--oh-grey-selected)" : "rgba(255,255,255,0.04)",
+                      borderColor: activeTab === "account" ? "var(--oh-grey-border-strong)" : "rgba(255,255,255,0.08)",
+                      borderRadius: "10px",
+                      fontSize: "0.86rem",
+                      fontWeight: activeTab === "account" ? 700 : 500,
+                      gap: "0.45rem",
+                      minHeight: "2.35rem",
+                      minWidth: "2.35rem",
+                      padding: "0 0.5rem",
+                      position: "relative",
+                      whiteSpace: "nowrap",
+                    }, touch, { icon: true })}
+                    type="button"
+                  >
+                    <AccountEntry layout="compact" size={22} />
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            <MenuRail activeTab={activeTab} onOpenHistory={() => setHistoryOpen(true)} onOpenSettings={onOpenSettings} onOpenDebugConsole={onOpenDebugConsole} onTab={setActiveTab} />
+            <MenuRail activeTab={activeTab} onOpenMark={() => setMarkOpen(true)} onOpenSettings={onOpenSettings} onTab={setActiveTab} />
           )}
 
           <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0, minWidth: 0 }}>
@@ -5387,7 +5634,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 }}
               >
                 <h1 style={{ color: "#fff", fontSize: "1.42rem", fontWeight: 800, letterSpacing: "-0.03em", margin: 0, minWidth: 0 }}>
-                  {MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
+                  {activeTab === "account" ? "Account" : MENU_TABS.find((tab) => tab.id === activeTab)?.label ?? ""}
                 </h1>
                 <div style={{ alignItems: "center", display: "flex", flexShrink: 0, gap: "0.55rem", justifyContent: "flex-end" }}>
                   {tabActions.map(({ icon, label, run }) => (
@@ -5424,13 +5671,21 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 ))}
               </div>
             )}
-            {activeTab !== "community" && activeTab !== "lobbies" && (
+            {activeTab !== "community" && activeTab !== "lobbies" && activeTab !== "modding" && activeTab !== "account" && (
               <SuggestionsBanner scenarios={scenarios} onOpen={(scenario) => openScenarioEditor(scenario.id,{initialTab:"sharing"})} />
             )}
             {/* While a page, or what it lists, is on its way: the outlines of
                 its cards with a glimmer over them, never the word "Loading"
                 (menuSkeleton.jsx). A screen reader is told in these words. */}
-            {activeTab === "lobbies" ? (
+            {activeTab === "modding" ? (
+              <Suspense fallback={null}>
+                <ModdingScreen onOpenCommunity={() => { setCommunityView("mods"); setActiveTab("community"); }} scenarios={scenarios} />
+              </Suspense>
+            ) : activeTab === "account" ? (
+              <Suspense fallback={null}>
+                <AccountScreen />
+              </Suspense>
+            ) : activeTab === "lobbies" ? (
               <Suspense fallback={<LobbiesSkeleton label="Loading lobbies…" />}>
                 <LobbiesTab hosting={lobbyHosting} onHostingChange={setLobbyHosting} onEnterGame={enterActiveGame} />
               </Suspense>
@@ -5439,7 +5694,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               // (communityHub.jsx COMMUNITY_GRID_TEMPLATE), which cannot be
               // read from here without loading the tab.
               <Suspense fallback={<CommunitySkeleton count={isMobile ? 3 : 8} gridTemplate={LIBRARY_GRID_TEMPLATE} label="Loading Community…" withHeader />}>
-                <CommunityPanel fullPage onPlay={handleScenarioPlay} />
+                <CommunityScreen onOpenModding={() => setActiveTab("modding")} onPlay={handleScenarioPlay} />
               </Suspense>
             ) : activeTab === "games" ? (
               <>
@@ -5510,6 +5765,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     {recentScenarios.map((scenario) => (
                       <ScenarioCard
                         key={scenario.id}
+                        onArchive={handleScenarioArchive}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}
@@ -5533,7 +5789,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       <input aria-label="Search scenarios" onChange={(event) => setScenarioSearch(event.target.value)} placeholder="Search scenarios…" value={scenarioSearch} style={{ ...inputStyle, borderRadius: "10px", minHeight: "2.4rem", padding: "0 0.9rem", width: isMobile ? "100%" : "16rem" }} />
                       <div style={{ alignItems: "center", display: "flex", gap: "0.45rem", justifyContent: "space-between", overflowX: isMobile ? "auto" : undefined, width: isMobile ? "100%" : "auto" }}>
                         <div style={{ display: "flex", flex: isMobile ? 1 : undefined, gap: "0.35rem" }}>
-                          {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates']].map(([value, label]) => (
+                          {[['all', 'All'], ['yours', 'Yours'], ['community', 'Community'], ['updates', 'Updates'], ['archived', 'Archived']].map(([value, label]) => (
                             <BrowsePill key={value} active={scenarioView === value} onClick={() => setScenarioView(value)} style={isMobile ? { flex: "1 0 auto", justifyContent: "center", padding: "0 0.45rem" } : undefined}>{label}</BrowsePill>
                           ))}
                         </div>
@@ -5547,12 +5803,14 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     </div>
                   )}
                 >
-                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={handleCreateScenario} /> : null}
+                  {(scenarioView === "all" || scenarioView === "yours") && !scenarioSearch.trim() ? <CreateScenarioTile busy={isBusy} onCreate={() => setChoosingArms(true)} /> : null}
+                  {choosingArms ? <NewScenarioArms busy={isBusy} onCancel={() => setChoosingArms(false)} onPick={(id) => { setChoosingArms(false); handleCreateScenario(id); }} /> : null}
                   {/* Until the library has come, its cards' outlines, after the + that is already there. */}
                   {loaded
                     ? browsedScenarios.map((scenario) => (
                       <ScenarioCard
                         key={scenario.id}
+                        onArchive={handleScenarioArchive}
                         onClone={handleScenarioClone}
                         onEdit={openScenarioEditor}
                         onPlay={handleScenarioPlay}
@@ -5575,9 +5833,13 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
           </div>
         </div>
       </Presence>
-      {menuOpen && historyOpen && (
+      {menuOpen && markOpen && (
         <Suspense fallback={null}>
-          <UpdateHistory onClose={() => setHistoryOpen(false)} />
+          <MarkPage
+            onClose={() => setMarkOpen(false)}
+            onOpenAccount={accountsOffered() ? () => { setMarkOpen(false); setActiveTab("account"); } : undefined}
+            scenario={activeGame?.scenarioId ? { key: activeGame.scenarioId, name: scenarios.find((entry) => entry.id === activeGame.scenarioId)?.name || "" } : null}
+          />
         </Suspense>
       )}
 
@@ -5617,6 +5879,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         }}
         onOpenMapEditor={(intent) => openMapEditorFor(editorDetails?.scenario || null, editorDetails?.data?.world ?? {}, {
           deploymentIntent: intent?.mode ? intent : null,
+          tryIt: intent?.tryIt ?? null,
           gameDate: editorState?.gameDate ?? editorDetails?.data?.game?.gameDate ?? "",
           warSettings: editorState?.warSettings,
           unitTypes: editorState?.unitTypes,

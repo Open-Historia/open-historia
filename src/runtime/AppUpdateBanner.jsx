@@ -16,6 +16,9 @@ import {
   shouldUpdateAtLaunch,
 } from "./appUpdate.js";
 import { logDebugEvent, setDebugLogContext } from "./debugLog.js";
+import { createEmergencyUpdate, emergencyApplies } from "./emergencyUpdate.js";
+import { createAppInstall, createDesktopInstall, createWebInstall, desktopUpdaterSeesUpdate } from "./emergencyInstall.js";
+import EmergencyUpdateCover from "./EmergencyUpdateCover.jsx";
 import { desktopBuildLabel } from "./buildLabel.js";
 import { canInstallUpdates, cancelUpdateDownload, installUpdate } from "./native/appInstaller.js";
 import {
@@ -199,6 +202,64 @@ export default function AppUpdateBanner() {
   // The update running as the game opens: null, or { stage: "reloading" } on the
   // website, { stage: "downloading" | "installing", build, percent } in the app.
   const [launch, setLaunch] = useState(null);
+  // An emergency update (runtime/emergencyUpdate.js): the release's feed marks
+  // it and this build is older than the oldest safe one. Null, or
+  // { kind: "desktop" | "web" | "app", build, auto, url, apk }. While it is set
+  // the game is covered and the update is taken without asking; neither the
+  // banner nor its dismissal has any say. Only a later check that reads the
+  // feed and finds no mark for this build takes it away (noteEmergency).
+  const [emergency, setEmergency] = useState(null);
+  const [emergencyState, setEmergencyState] = useState({ stage: "waiting" });
+  const emergencyFlowRef = useRef(null);
+  // What a check that READ the feed found: the update this build must take, or
+  // null. A check that could not read the feed says nothing and calls nothing.
+  const noteEmergency = (found) => {
+    setEmergency((current) => {
+      if (!found) return null;
+      // The same update again: keep the one under way.
+      if (current && current.kind === found.kind && String(current.build) === String(found.build)) return current;
+      return found;
+    });
+  };
+  // The latest value, for a check that has to know what is already under way.
+  const emergencyRef = useRef(null);
+  emergencyRef.current = emergency;
+  const emergencyKind = emergency?.kind || "";
+  const emergencyBuild = String(emergency?.build ?? "");
+  useEffect(() => {
+    if (!emergency) return undefined;
+    logDebugEvent("update", "An emergency update was detected: saving, then updating without asking.", { build: emergencyBuild, kind: emergencyKind });
+    setEmergencyState({ stage: "waiting" });
+    const install = emergencyKind === "desktop"
+      ? createDesktopInstall({ auto: emergency.auto })
+      : emergencyKind === "web"
+        ? createWebInstall({
+          build: emergencyBuild,
+          storage: (() => { try { return window.sessionStorage; } catch { return null; } })(),
+          reload: reloadOntoNewBuild,
+        })
+        : createAppInstall({
+          apk: emergency.apk,
+          build: emergency.build,
+          canInstall: canInstallUpdates,
+          installUpdate,
+          openInBrowser: (address) => { window.location.href = address; },
+        });
+    const flow = createEmergencyUpdate({
+      install,
+      onState: setEmergencyState,
+      log: (message) => logDebugEvent("update", message, { build: emergencyBuild }),
+    });
+    emergencyFlowRef.current = flow;
+    void flow.start();
+    return () => {
+      flow.stop();
+      if (emergencyFlowRef.current === flow) emergencyFlowRef.current = null;
+    };
+    // One flow per update: `emergency` keeps its identity while the same
+    // update stays marked (noteEmergency).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emergencyKind, emergencyBuild]);
   const lastRefocusRef = useRef(0);
   const openedAtRef = useRef(Date.now());
   // No check has answered yet: the next answer is the one "opening the game" gets.
@@ -278,6 +339,22 @@ export default function AppUpdateBanner() {
         if (!data?.buildId || !data?.download) {
           if (manual) publishAppUpdateCheckResult({ status: "error" });
           return;
+        }
+        // The feed was read, so it is known whether this build must update.
+        const mustUpdate = emergencyApplies({ build: data.buildId, emergency: data.emergency }, data.current);
+        if (!mustUpdate) {
+          noteEmergency(null);
+        } else {
+          const found = { kind: "desktop", build: data.buildId, auto: Boolean(data.autoUpdate), url: data.download };
+          const underWay = emergencyRef.current;
+          const sameAsUnderWay = Boolean(underWay) && underWay.kind === "desktop" && String(underWay.build) === String(found.build);
+          // The feed is one file for every system; this system's build may not
+          // be published yet. The game is covered only once the app's own
+          // updater sees the update too (emergencyInstall.js).
+          const seen = sameAsUnderWay || !found.auto || await desktopUpdaterSeesUpdate();
+          if (dropped) return;
+          if (seen) noteEmergency(found);
+          else logDebugEvent("update", "The feed marks an emergency update, but this system's build of it is not published yet.", { build: found.build });
         }
         if (!desktopBuildIsNewer(data.buildId, data.current)) {
           setDesktop(null);
@@ -367,8 +444,18 @@ export default function AppUpdateBanner() {
             if (manual) publishAppUpdateCheckResult({ status: "error" });
             return;
           }
-          const deployed = String((await res.json())?.build ?? "");
+          const published = await res.json();
+          const deployed = String(published?.build ?? "");
           if (cancelled) return;
+          // An emergency update: this page reloads onto the new build once the
+          // game is saved, whenever it is found (not only as the page opens).
+          const mustUpdate = Boolean(deployed) && emergencyApplies({ build: deployed, emergency: published?.emergency }, WEB_BUILD);
+          noteEmergency(mustUpdate ? { kind: "web", build: deployed } : null);
+          if (mustUpdate) {
+            firstCheckRef.current = false;
+            if (manual) publishAppUpdateCheckResult({ status: "available", build: deployed });
+            return;
+          }
           const firstCheck = firstCheckRef.current;
           firstCheckRef.current = false;
           // Any DIFFERENCE means the deploy moved on. Not a > comparison: the ids are
@@ -413,6 +500,11 @@ export default function AppUpdateBanner() {
         }
         if (!manifest) return;
         setLatest(manifest);
+        // An emergency update: the cover downloads it and opens Android's
+        // installer, with no "Not now" (EmergencyUpdateCover.jsx).
+        const mustUpdate = isApp && emergencyApplies(manifest, APP_BUILD);
+        if (isApp) noteEmergency(mustUpdate ? { kind: "app", build: manifest.build, apk: manifest.apk } : null);
+        if (mustUpdate) return;
         if (
           isApp
           && manifest.apk
@@ -466,6 +558,27 @@ export default function AppUpdateBanner() {
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [awaitingInstaller]);
+
+  // Before everything else this component can show: an emergency update has no
+  // banner to dismiss and no launch cover with "Not now".
+  if (emergency) {
+    const openDownload = emergency.kind === "desktop" && emergency.url
+      // Through the main process's window-open handler, into the player's browser.
+      ? () => { window.open(emergency.url, "_blank", "noopener"); }
+      : null;
+    const quit = emergency.kind === "desktop" && emergency.auto
+      ? () => { fetch("/api/app-update/quit", { method: "POST" }).catch(() => {}); }
+      : null;
+    return (
+      <EmergencyUpdateCover
+        kind={emergency.kind}
+        state={emergencyState}
+        onRetry={() => { void emergencyFlowRef.current?.retry(); }}
+        onDownload={openDownload}
+        onQuit={quit}
+      />
+    );
+  }
 
   if (launch) {
     const playNow = () => {

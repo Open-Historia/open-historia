@@ -341,5 +341,5 @@ test("source integration is Advisor-only; leaders and Time Skip keep their exist
   assert.doesNotMatch(call,/question/,"the briefing is not chosen by the question's words");
   assert.match(main,/exclude:\s*\["advisorMessages", "chatHistoryLong"\]/);
   assert.match(main,/advisorDiplomaticLookups\(/);
-  assert.match(main,/buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, requestMode \}\)/);
+  assert.match(main,/buildAdvisorSystemPrompt\(\{ recipient: storedRecipient, currentQuestion: userMessage, requestMode, noLookups: noLookups === true \}\)/);
 });

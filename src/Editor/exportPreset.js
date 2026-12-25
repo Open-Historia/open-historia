@@ -24,6 +24,8 @@ import { normalizeRegionTypes } from "../runtime/regionTypes.js";
 import { hasOwnMap } from "../runtime/assets.js";
 import { boundsFillSquare, normalizeImageBounds, normalizeProjection, projectionIsDefault } from "../../server/mapProjection.js";
 import { warGeographyForGame } from "./warGeographyDoc.js";
+import { normalizeStartingForces } from "../runtime/startingForces.js";
+import { normalizeScenarioFronts } from "../runtime/fronts/scenarioFronts.js";
 
 // GADM ids contain a dot ("DEU.2_1", "Z01.14_1", "CHN.HKG"); regions drawn in the
 // editor use "reg_..." ids. Only the latter are custom geometry that tier-1 (stock
@@ -282,12 +284,16 @@ const buildUnitsForGame = (units) => (Array.isArray(units) ? units : [])
     if (!Number.isFinite(lng) || !Number.isFinite(lat) || !ownerCode) return null;
     const strength = Number(unit?.strength);
     const unitType = String(unit?.unitType || "").trim();
+    const type = String(unit?.type || "infantry").trim().toLowerCase() || "infantry";
+    const deck = type === "air" ? String(unit?.deck || "").trim() : "";
     return {
       id: String(unit?.id || `scenario-unit-${index + 1}`),
       name: String(unit?.name || "").trim() || "Unit",
-      type: String(unit?.type || "infantry").trim().toLowerCase() || "infantry",
+      type,
       // One of the scenario's own unit types (runtime/unitTypes.js), by its id; the game checks it against them.
       ...(unitType ? { unitType } : {}),
+      // An air unit put on a ship's deck: the id of that naval unit (gameState.js normalizeUnitEntry).
+      ...(deck ? { deck } : {}),
       ownerCode,
       strength: Number.isFinite(strength) ? Math.max(1, Math.min(100, Math.round(strength))) : 100,
       lng: Number(lng.toFixed(5)),
@@ -432,8 +438,13 @@ export const buildGameSeed = (doc, regionsFC, palette = {}, { playerCountry } = 
     // The groups and the areas they control (above).
     groups,
     groupAreas,
-    // The starting units the author placed (Units panel / Unit tool).
+    // Units of the world's own list the scenario keeps (a ship its story turns on).
     units: buildUnitsForGame(doc.units),
+    // The forces its author placed (the War workspace's Forces tab), each row of a chosen owner: the game makes them
+    // the war engine's own once (runtime/forces/begin.js). null where it places none.
+    startingForces: normalizeStartingForces(doc.startingForces, { keepTypes: true }),
+    // And the fronts it begins with (the War workspace's Fronts tab), each with both sides named.
+    ...(Array.isArray(doc.scenarioFronts) ? { scenarioFronts: normalizeScenarioFronts(doc.scenarioFronts) } : {}),
     // The structures the author placed with the Map feature tool, and any the
     // scenario already had (the Workshop opened with them).
     markers: buildMarkersForGame(doc.features),

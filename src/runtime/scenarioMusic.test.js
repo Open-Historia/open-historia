@@ -406,6 +406,10 @@ test("the scenario editor has a Music tab, saved by the editor's own Save", () =
   assert.match(designer, /\["music","Music"\]/);
   assert.match(library, /const visibleSections = \["overview", "world", "features", "prompts", "assets"\]/, "a game's editor has none: the music is its scenario's");
   assert.match(designer, /overviewTab==="music"&&<ScenarioMusicPanel music=\{form.music\}/);
+  // (The scenario's Achievements tab, since 2026-12-01, and its Mods, since 2026-12-03, sit beside Music in the designer.)
+  assert.match(designer, /\["languages","Languages"\],\["achievements","Achievements"\],\["mods","Mods"\]/);
+  assert.match(designer, /overviewTab==="achievements"&&<Suspense fallback=\{[^\n]*\}>\s*<ScenarioAchievementsPanel /);
+  assert.match(designer, /overviewTab==="mods"&&<Suspense fallback=\{[^\n]*\}>\s*<ScenarioModsPanel /);
   assert.ok(library.includes("music: normalizeScenarioMusic(scenario.music),"), "part of the form, so closing with unsaved lists asks first");
   assert.ok(library.includes("music: editorState.music ?? null,"), "and written by Save with the rest");
   const panel = read("src/Game/GameUI/ScenarioMusicPanel.jsx");

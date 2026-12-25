@@ -45,6 +45,15 @@
       .update[hidden] { display: none; }
       .beta { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(244, 234, 208, .12); }
       .beta[hidden] { display: none; }
+      /* An emergency update (electron/emergencyUpdate.cjs): the same window in
+         the interface's grey and blue, with no way into the game on it. */
+      .emergency[hidden] { display: none; }
+      .emergency { margin-top: 14px; }
+      .emergency p + p { margin-top: 2px; }
+      body.is-emergency .bar { border-color: rgba(43, 193, 243, .35); }
+      body.is-emergency .bar > i { background: #2bc1f3; }
+      body.is-emergency .actions button { color: #0d1114; background: #2bc1f3; border-color: #2bc1f3; }
+      body.is-emergency .actions button.quiet { color: #e8eaed; background: transparent; border-color: rgba(232, 234, 237, .3); }
     </style>
   </head>
   <body>
@@ -70,6 +79,14 @@
           <button type="button" class="quiet" id="later">Open the game now</button>
         </div>
       </div>
+      <div class="emergency" id="emergency" hidden>
+        <p id="emergencyWhy"></p>
+        <p id="emergencyNext"></p>
+        <div class="actions">
+          <button type="button" id="emergencyRetry">Try again</button>
+          <button type="button" class="quiet" id="emergencyQuit">Quit</button>
+        </div>
+      </div>
       <div class="beta" id="beta" hidden>
         <p><b>Do you want the Native or the Beta version for the best experience?</b> Native runs smoothest, with the best performance; the beta gets new features first. Each is a separate app: it installs beside this one and keeps its own saves.</p>
         <div class="actions">
@@ -93,6 +110,11 @@
       const beta = document.getElementById("beta");
       const getBeta = document.getElementById("getBeta");
       const getNative = document.getElementById("getNative");
+      const emergencyBox = document.getElementById("emergency");
+      const emergencyWhy = document.getElementById("emergencyWhy");
+      const emergencyNext = document.getElementById("emergencyNext");
+      const emergencyRetry = document.getElementById("emergencyRetry");
+      const emergencyQuit = document.getElementById("emergencyQuit");
       const mb = (n) => (n / 1e6).toFixed(0);
 
       // The same window shows two things: an update installing as the game opens
@@ -103,9 +125,55 @@
         lede.textContent = "Downloading the world map. This happens once — it is not downloaded again on future launches.";
         update.hidden = true;
         beta.hidden = true;
+        emergencyBox.hidden = true;
+        document.body.classList.remove("is-emergency");
       };
 
-      window.ohSetup.onUpdate(({ version, percent, installing, opening, failed: updateFailed, betaOffer }) => {
+      window.ohSetup.onUpdate(({ version, percent, installing, opening, failed: updateFailed, betaOffer, emergency, error, reopen, checking }) => {
+        // An emergency update: the owner marked this release as one every
+        // older install must take (electron/launchUpdate.cjs). This screen has
+        // no "Open the game now" and no other app to go to. It shows the
+        // download, then the install; if the update cannot be had it says why
+        // and offers Try again and Quit, and nothing else.
+        if (emergency) {
+          document.body.classList.add("is-emergency");
+          update.hidden = true;
+          beta.hidden = true;
+          document.title = "Emergency update";
+          title.textContent = "Emergency update";
+          lede.textContent = version
+            ? `Version ${version} fixes a serious problem, so it has to be installed before the game opens. Your games are kept.`
+            : "This update fixes a serious problem, so it has to be installed before the game opens. Your games are kept.";
+          file.textContent = "";
+          emergencyRetry.hidden = false;
+          emergencyRetry.disabled = false;
+          if (updateFailed) {
+            const reason = String(error || "").replace(/\s+/g, " ").trim().slice(0, 200);
+            pct.textContent = "The update could not be installed.";
+            emergencyWhy.textContent = reason ? `What went wrong: ${reason}` : "";
+            emergencyNext.textContent = "Check your connection and free disk space. It is tried again by itself every half minute.";
+            emergencyBox.hidden = false;
+            return;
+          }
+          const done = Math.max(0, Math.min(100, Number(percent) || 0));
+          fill.style.width = `${done}%`;
+          if (reopen) {
+            pct.textContent = "The update is installed.";
+            emergencyWhy.textContent = "Close the game and open it again to finish.";
+            emergencyNext.textContent = "";
+            emergencyRetry.hidden = true;
+            emergencyBox.hidden = false;
+            return;
+          }
+          emergencyBox.hidden = true;
+          pct.textContent = installing
+            ? "Installing — the game reopens by itself in a few seconds."
+            : checking ? "Looking for the update again…" : `${Math.round(done)}%`;
+          return;
+        }
+        // --- end of the emergency screen ---
+        emergencyBox.hidden = true;
+        document.body.classList.remove("is-emergency");
         // The stable app offers the beta for as long as this screen is up; the
         // beta itself is never told to.
         beta.hidden = !betaOffer;
@@ -137,6 +205,16 @@
       });
       getBeta.addEventListener("click", () => {
         window.ohSetup.openBeta().catch(() => {});
+      });
+
+      emergencyRetry.addEventListener("click", () => {
+        emergencyRetry.disabled = true;
+        pct.textContent = "Looking for the update again…";
+        // The automatic retry may have started a moment earlier: nothing to tell then.
+        window.ohSetup.updateRetry().catch(() => {});
+      });
+      emergencyQuit.addEventListener("click", () => {
+        window.ohSetup.cancel();
       });
 
       later.addEventListener("click", () => {

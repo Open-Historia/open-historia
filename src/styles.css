@@ -545,14 +545,16 @@ button:active:not(:disabled) {
   width: 1px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
+/* Reduce motion's Interface animations (runtime/motion.js keeps the attribute on
+   <html>, the system's reduced-motion setting among what sets it). What belongs
+   to another category is marked data-oh-motion and left to that category: the
+   vault door and the update notices hold still by their own switch. */
+html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *),
+html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *)::before,
+html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *)::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 /* The game menu grows out of the menu button and shrinks back into it. The
@@ -863,3 +865,21 @@ button:active:not(:disabled) {
   .oh-scenario-relation-list { border-right: 0; border-bottom: 1px solid var(--oh-grey-border); }
   .oh-scenario-relation-detail { padding: 0.72rem; }
 }
+
+/* The Community tab (community/CommunityScreen.jsx): a view slides in from the
+   side its tab is on, and a tab that is not open lightens under the pointer. */
+@keyframes oh-community-from-right {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes oh-community-from-left {
+  from { opacity: 0; transform: translateX(-28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.oh-community-view-from-left, .oh-community-view-from-right { animation-duration: 260ms; animation-fill-mode: backwards; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+.oh-community-view-from-right { animation-name: oh-community-from-right; }
+.oh-community-view-from-left { animation-name: oh-community-from-left; }
+@media (hover: hover) {
+  .oh-community-tab[aria-selected="false"]:hover { color: #ffffff !important; }
+}
+.oh-community-tab:focus-visible { outline: 2px solid #2bc1f3; outline-offset: 2px; }

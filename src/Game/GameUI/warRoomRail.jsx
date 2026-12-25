@@ -4,9 +4,8 @@
 // beside the map, and not in the drawer across the screen from it: the drawer
 // keeps what is read (the generals, the plans, the talk). At its foot, two that
 // are not for troops: Fortify, a line drawn to be built (warRoomFortify.jsx),
-// and Fleets, the plate that commands the player's fleets (warRoomFleets.jsx).
-// Beside Deploy, Aircraft: the plate that sends an air unit to strike
-// (warRoomAircraft.jsx).
+// and Supply. (Fleets are the forces engine's, commanded from its own room's
+// rail: forcesRail.jsx.)
 //
 // Beside the rail, a small plate says what the tool in hand wants done, how
 // many troops are picked out, and why nothing can be ordered when it cannot.
@@ -132,14 +131,7 @@ const Rule = () => <div aria-hidden="true" style={{ background: STEEL.seam, boxS
 //   onReturn     a side that withdrew is sent back
 //   canFortify   fortified lines are part of this scenario's wars, so one may be drawn
 //   drafted      a line has been drawn and waits for its level (warRoomFortify.jsx)
-//   navies       the scenario's wars have navies (the Wars feature): without them there is no Fleets key
-//   fleets       how many fleets the player has; fleetsOut, the fleets' plate is out (warRoomFleets.jsx)
-//   onFleets     the fleets' plate is put out, or away
-//   station      what a click orders for the fleet picked out, while the fleet tool is in hand
 //   deployForm   what the Deploy tool deploys, "front" or "swarm" (runtime/fronts/swarms.js); onDeployForm, chosen
-//   aircraft     the scenario's wars have air units (the Wars feature): without them there is no Aircraft key
-//   wings        how many air units the player has; aircraftOut, the aircraft's plate is out (warRoomAircraft.jsx);
-//                onAircraft, the plate is put out, or away
 //   supply       the map shades how well supplied the ground is (Map/warRoomCells.js); onSupply, shown or not;
 //                supplyAreas, how much of it is stretched and cut off, in km²
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer): the rail ends above it
@@ -147,7 +139,7 @@ const Rule = () => <div aria-hidden="true" style={{ background: STEEL.seam, boxS
 //                is Stand down
 //   home         it is a country's forces at home: there is no front to go forward or back from, nor an enemy to
 //                deceive, and the troops go where a route is drawn (into another country's land, the war beginning)
-const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning, notice, carriers = [], carrying = "", own = 0, away = false, onTool, onOrder, onRelease, onClear, onCarrier, onWithdraw, onReturn, canFortify = false, drafted = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", deployForm = "front", onDeployForm = () => {}, aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, peace = false, home = false, supply = false, onSupply = () => {}, supplyAreas = null, foot = 0 }) => {
+const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning, notice, carriers = [], carrying = "", own = 0, away = false, onTool, onOrder, onRelease, onClear, onCarrier, onWithdraw, onReturn, canFortify = false, drafted = false, deployForm = "front", onDeployForm = () => {}, peace = false, home = false, supply = false, onSupply = () => {}, supplyAreas = null, foot = 0 }) => {
   const none = selected.length === 0;
   const drawing = tool !== "pan";
   // The choice of carrier, open beside the rail.
@@ -255,12 +247,9 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
         {carriers.length > 0 && <RailKey label="Transport" title="Transport: carry these troops by ship, rail or air to a place your side has no border with" on={tool === "transport" || choice} disabled={locked || none} onClick={() => (tool === "transport" ? onTool("pan") : setChoosing((value) => !value))}><ShipIcon /></RailKey>}
         {!home && <RailKey label="Diversion" title="Draw a diversion: a movement you want the other side to believe" on={tool === "diversion"} disabled={locked} onClick={() => onTool("diversion")}><DiversionIcon /></RailKey>}
         <RailKey label="Deploy" title="Deploy: choose where your new troops on this battlefield come in, along a front or as a swarm" on={tool === "deploy"} disabled={locked} onClick={() => onTool("deploy")}><DeployIcon /></RailKey>
-        {/* Deploy Aircraft: an air unit sent to strike troops, a structure or a city when time next passes. */}
-        {aircraft && <RailKey label="Aircraft" title="Deploy Aircraft: send an air unit to strike troops, a structure or a city" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
         <Rule />
-        {/* What is built and what sails: a fortified line drawn on the map (its level is chosen once it is drawn), and the fleets. */}
+        {/* What is built: a fortified line drawn on the map (its level is chosen once it is drawn). */}
         <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>
-        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0} onClick={onFleets}><FleetIcon /></RailKey>}
         {/* How well supplied the ground is, shaded on the map. */}
         <RailKey label="Supply" title="Supply: shade how well supplied the ground is" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
         <span aria-hidden="true" style={rivetStyle({ left: `calc(0.16rem + ${SAFE_LEFT})`, top: "0.16rem" }, "0.34rem")} />
@@ -428,9 +417,6 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
           {!turnRunning && tool === "transport" && carrying !== "air" && <>Click the place the {selected.length} picked out are to be carried to. Drag to move the map. They board when time next passes.</>}
           {!turnRunning && tool === "transport" && carrying === "air" && <>Click the place the {selected.length} picked out are to be flown to: anywhere, enemy land too. Over enemy ground they can be intercepted. Drag to move the map. They board when time next passes.</>}
           {!turnRunning && tool === "fortify" && <>Draw the fortified line on the map. You choose how strong it is to be once it is drawn.</>}
-          {!turnRunning && tool === "aircraft" && <>Click what the air unit is to strike. Its bombs fall inside the ring, on your own troops there too. Drag to move the map.</>}
-          {!turnRunning && tool === "fleet" && station === "patrol" && <>Click the place at sea the fleet is to patrol. Drag to move the map.</>}
-          {!turnRunning && tool === "fleet" && station !== "patrol" && <>Click the place at sea the fleet is to sail to. Drag to move the map.</>}
           {!turnRunning && !drawing && supply && (
             <div data-oh-war-room-supply="">
               Supply: your ground in amber is stretched past where supplies come in full, in red it is cut off; pale ground is theirs, cut off.
@@ -454,3 +440,5 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
 };
 
 export { WarRoomRail };
+// The keys' pictures, for the rail of the forces engine's room (forcesRail.jsx), which is laid out as this one is.
+export { AdvanceIcon, AircraftIcon, DeployIcon, DigInIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, ReleaseIcon, RouteIcon, SelectIcon, SupplyIcon };

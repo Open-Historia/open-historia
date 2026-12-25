@@ -37,8 +37,8 @@ const world = () => ({
   regionSovereigntyOverrides: { r2: "Borduria" },
   regionClaimants: { r3: ["Borduria"], r4: ["Syldavia", "Borduria"] },
   units: [
-    { id: "u1", ownerCode: "Borduria", name: "1st Army", type: "infantry", lat: 47.1, lng: 19.2, strength: 100, status: "idle" },
-    { id: "u2", ownerCode: "Syldavia", name: "Guard", type: "infantry", lat: 46.1, lng: 18.2, strength: 100, status: "idle" },
+    { id: "u1", ownerCode: "Borduria", name: "1st Wing", type: "air", lat: 47.1, lng: 19.2, strength: 100, status: "idle" },
+    { id: "u2", ownerCode: "Syldavia", name: "Guard Wing", type: "air", lat: 46.1, lng: 18.2, strength: 100, status: "idle" },
   ],
   markers: [{ id: "m1", ownerCode: "Borduria", name: "Fort", kind: "fortification", lat: 47.0, lng: 19.0 }],
   spies: [{ id: "s1", owner: "Borduria", target: "Syldavia", status: "live" }, { id: "s2", owner: "Syldavia", target: "Borduria", status: "live" }],
@@ -340,4 +340,31 @@ test("a rename carries a country's force with it: the group is its force under t
   assert.equal(next.groups["Aland Forces in Neutralia"].owner, "Greater Aland", "its name is its own and stays");
   assert.deepEqual(next.groups.Cartel, world.groups.Cartel);
   assert.deepEqual(next.groupAreas, world.groupAreas);
+});
+
+test("a renamed country keeps its seats, and every other place it stands by name (#1095)", () => {
+  const world = {
+    polityOverrides: { Egypt: { name: "Egypt" }, France: { name: "France" } },
+    institutions: { schemaVersion: 1, byId: { egypt: { id: "egypt", name: "Egypt", members: [{ polity: "France" }] }, league: {
+      id: "league", name: "League", leaders: ["Egypt"], members: [{ polity: "Egypt", role: "leader" }, { polity: "France", role: "member" }],
+      proposals: { p: { title: "Egypt", createdBy: "Egypt", voting: { eligibleVoters: ["Egypt", "France"], ballots: { Egypt: { polity: "Egypt", vote: "yes" } } } } },
+    } } },
+    powerStatus: { byPolity: { Egypt: { polityKey: "Egypt" } } },
+    politicalActors: { byPolity: { Egypt: { polityKey: "Egypt", name: "Egypt" }, France: { polityKey: "France", perceptions: { Egypt: { trust: 4 } } } } },
+    socialFeed: [{ id: "post-1", country: "Egypt", text: "Egypt" }],
+    peaceOffers: [{ from: "Egypt", to: "France" }],
+  };
+  const { world: next } = renamePolityInWorld(world, "Egypt", "Kemet");
+  const { league, egypt } = next.institutions.byId;
+  assert.deepEqual(league.members.map((member) => member.polity), ["Kemet", "France"]);
+  assert.deepEqual(league.leaders, ["Kemet"]);
+  assert.deepEqual(league.proposals.p.voting, { eligibleVoters: ["Kemet", "France"], ballots: { Kemet: { polity: "Kemet", vote: "yes" } } });
+  assert.equal(league.proposals.p.createdBy, "Kemet");
+  assert.equal(league.proposals.p.title, "Egypt", "what a record says is not a reference");
+  assert.equal(egypt.name, "Egypt", "an institution called after it is not it");
+  assert.equal(next.powerStatus.byPolity.Kemet.polityKey, "Kemet");
+  assert.deepEqual(next.politicalActors.byPolity.France.perceptions, { Kemet: { trust: 4 } });
+  assert.deepEqual([next.socialFeed[0].country, next.socialFeed[0].text], ["Kemet", "Egypt"]);
+  assert.equal(next.peaceOffers[0].from, "Kemet");
+  assert.equal(world.institutions.byId.league.leaders[0], "Egypt", "the world given is left as it was");
 });

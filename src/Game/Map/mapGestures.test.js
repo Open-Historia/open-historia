@@ -510,7 +510,7 @@ test("the game's map turns and tilts with the right button and the trackpad, and
   assert.match(world, /maxBounds=\{maxBounds\}/);
   assert.match(world, /const maxBounds = useMemo\(\(\) => cameraMaxBounds\(\{/);
   assert.doesNotMatch(world, /dragRotate=\{false\}/);
-  assert.match(world, /attachMapGestures\(mapInstance, \{ still: reduceMotionEnabled \}\)/);
+  assert.match(world, /attachMapGestures\(mapInstance, \{ still: \(\) => motionReduced\("camera"\) \}\)/);
   const tools = read("WarRoomTools.jsx");
   assert.match(tools, /sheet\.addEventListener\("wheel", wheel, \{ passive: false \}\)/);
   assert.match(tools, /const wheel = \(event\) => \{\n\s+event\.preventDefault\(\);\n\s+passToMap\(map, event\);/);

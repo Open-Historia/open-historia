@@ -8,7 +8,7 @@ import { haversineKm, normalizeWorldState, pruneSatisfiedUnitOrders } from "./ga
 const unit = (over = {}) => ({
   id: "unit-1",
   name: "1st Fleet",
-  type: "naval",
+  type: "air",
   ownerCode: "France",
   strength: 100,
   lng: 0,

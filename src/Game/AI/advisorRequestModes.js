@@ -84,7 +84,7 @@ export const typedAdvisorTool = mode => {
 
 export const typedAdvisorRequestDirective = mode => [
   "[Native Advisor request mode: " + mode + "]",
-  "The human selected this mode for the current message. Your output is ONLY the JSON/tool contract supplied with this request, not the legacy fenced-block or ADVISOR_MEMORY format. Write the conversational introduction in text, the durable memory in memory, and exactly one requested proposal in proposal. A genuinely impossible or inappropriate request may be explicitly declined with a substantive explanation and an empty proposal. Never silently omit the requested deliverable or switch to another mode.",
+  "The human selected this mode for the current message. Your output is ONLY the JSON/tool contract supplied with this request, not the legacy fenced-block or ADVISOR_MEMORY format. Write the conversational introduction in text, the durable memory in memory, and exactly one requested proposal in proposal, which is always a list: [ { ... } ] with the one proposal in it, or [] when declined. A genuinely impossible or inappropriate request may be explicitly declined with a substantive explanation and an empty proposal. Never silently omit the requested deliverable or switch to another mode.",
   "You are preparing work for human review, not authorizing or executing it. No statement is published, letter sent, Action queued or Project opened by your reply. Never include machine-readable fences or a memory suffix in narrative text.",
   mode === "project" ? "Plan one new sustained undertaking OR propose a financial amendment to one existing own open Project using its exact ID. Preserve historical work and all existing benefits/checkpoints on amendment. Never authorize a change yourself. A player-entered spending ceiling binds the reviewed proposal; if no ceiling is entered, recommend a sensible price and optionally a ceiling. You may advise a higher allocation, but cannot override an explicit ceiling. The native engine prices benefits. Use constant 2026 USD; no cash in non-monetary scenarios. Do not promise numerical results beyond the proposed effect rows. Use the reviewed card as the source of exact price and duration; do not state conflicting estimates as final terms." : "",
   mode === "letter" ? "Draft one private message. Default to the exact foreign polity ID. When the player explicitly requests a direct personal recipient (including DM > Name), or a reply in an existing personal thread, set recipientKind to personal and country to the exact person name. A new named recipient need not be a registered polity. Do not substitute their country. Formal institutional business and Council messages use ordinary Chat." : "",
@@ -148,11 +148,32 @@ export const prepareTypedAdvisorProject = (proposal, { world, game, statDefiniti
   };
 };
 
+// Two shapes that say exactly what was meant and are not the contract's: the
+// one proposal without its list, and a project's ceiling under the name the
+// other kind of project proposal gives it (issue #1105). `projectId` is what
+// tells the two kinds apart.
+const CEILING_NAMES = ["recommendedMonthlyCeilingMinor", "monthlyCeilingMinor"];
+const readProposalShape = (data, mode) => {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const { proposal } = data;
+  const bare = proposal && typeof proposal === "object" && !Array.isArray(proposal);
+  const list = bare ? [proposal] : proposal === null && data.status === "declined" ? [] : proposal;
+  if (!Array.isArray(list)) return data;
+  return { ...data, proposal: mode !== "project" ? list : list.map(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+    const [right, wrong] = Object.hasOwn(entry, "projectId") ? [...CEILING_NAMES].reverse() : CEILING_NAMES;
+    if (!Object.hasOwn(entry, wrong) || Object.hasOwn(entry, right)) return entry;
+    const { [wrong]: ceiling, ...rest } = entry;
+    // No ceiling at all is said by leaving a new project's out.
+    return ceiling === null && right === CEILING_NAMES[0] ? rest : { ...rest, [right]: ceiling };
+  }) };
+};
+
 // Legacy display cards consume engine-constructed fences. The provider does
 // NOT author those fences. Project previews are separate typed attachments,
 // never inserted into the legacy auto-applying projects channel.
 export const parseTypedAdvisorResponse = (answer, mode, context = {}) => {
-  const data = decode(answer);
+  const data = readProposalShape(decode(answer), mode);
   const problem = validateAgainstSchema(typedAdvisorTool(mode).schema, data, "$");
   if (problem) throw new Error(problem);
   const text = plain(data.text, 30000, "Advisor reply");
@@ -252,7 +273,10 @@ export const runTypedAdvisorRequest = async ({ mode, context, ask, assertCurrent
     try { return { ...parseTypedAdvisorResponse(answer, mode, context), corrected: attempt === 1 }; }
     catch (error) {
       if (attempt === 1) throw new Error("The selected Advisor draft could not be validated after one correction. No proposal was executed. " + String(error.message || error));
-      correction = { problem: String(error.message || error).slice(0, 1200), previous: answerForRepair(answer) };
+      correction = { problem: String(error.message || error).slice(0, 1200), previous: answerForRepair(answer),
+        // The most the player allowed, beside the problem: a second draft over it fails as the first did.
+        ...(mode === "project" && context?.monthlyCeilingMinor !== undefined
+          ? { playerMaximumMonthlyCents: normalizeProjectMonthlyCeiling(context.monthlyCeilingMinor) } : {}) };
     }
   }
   throw new Error("Typed Advisor request failed.");

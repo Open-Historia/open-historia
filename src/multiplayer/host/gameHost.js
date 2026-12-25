@@ -39,12 +39,13 @@ import { createHostAnswers, hostAnswersSpent, hostTurnsSpent, liveAnswersSpent, 
 import { createRoundPayers } from "./roundPayers.js";
 import { GAME_MASTER_COMMAND_MAX, gameMasterEntryOf, gameMasterNotice, keptGameMasterLog, withGameMasterEntry } from "./gameMaster.js";
 import { createViewSync } from "./viewSync.js";
-import { COUNTRY_MAX_CHARS, HOST_MESSAGES, ORDER_MAX_CHARS, ORDER_TITLE_MAX, THREAD_MEMBERS_MAX, THREAD_TITLE_MAX } from "../game/messages.js";
+import { COUNTRY_MAX_CHARS, HOST_MESSAGES, ORDER_MAX_CHARS, ORDER_TITLE_MAX, SEAT_ACCOUNT, THREAD_MEMBERS_MAX, THREAD_TITLE_MAX } from "../game/messages.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread, withUnloggedMessages } from "../../runtime/chatThreads.js";
 import { openDemandOf, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { livePuppetsFor } from "../../runtime/puppets.js";
 import { validate } from "../protocol/validate.js";
 import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
+import { withAutopilotOp } from "../../Game/AI/advisorAutopilot.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
 import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
 import { opsPlaceStructures, seatProjectOps } from "./seatProjects.js";
@@ -52,18 +53,22 @@ import { projectOpsContainPlan } from "../../runtime/projectEngine.js";
 import { deployFor, disbandFor, revertOrderFor } from "./forces.js";
 import { orderCapRefusal } from "./orderCap.js";
 import { rewordAction } from "../../runtime/actionEdit.js";
-import { huntSeenBy, opaqueId, withFleetOrdered, withLineGivenUp, withOrdersSeen, withRenamed } from "./onlyOrdered.js";
+import { huntSeenBy, opaqueId, withLineGivenUp, withOrdersSeen, withRenamed } from "./onlyOrdered.js";
 import { agentOrderFor } from "./agents.js";
 import { institutionThreadRefusal } from "./institutions.js";
+import { modStatDefinitions } from "../../runtime/language/mods.js";
 import { acceptStructure, canSettleStructure, moveStructure, structureMoveRefusal } from "../../runtime/structurePlacement.js";
 import { applyWarRoomOp, cleanWarRoomOp } from "../../runtime/fronts/warRoomOps.js";
 import { applyFortifyOp, cleanFortifyOp } from "../../runtime/fronts/fortifyOps.js";
-import { applyFleetOp, cleanFleetOp } from "../../runtime/naval/fleetOps.js";
-import { applyAirStrikeOp, cleanAirStrikeOp } from "../../runtime/fronts/airStrikeOps.js";
-import { frontCitiesOf } from "../../runtime/frontCities.js";
-import { getActiveFeatures, isFeatureEnabled, transportMediaOf, warsOf } from "../../runtime/gameFeatures.js";
+import { applyForcesOp, atWarWith, cleanForcesOp } from "../../runtime/forces/ops.js";
+import { armySizeOf } from "../../runtime/forces/muster.js";
+import { frontWorldReaders } from "../../Game/AI/frontTurn.js";
+import { getActiveFeatures, isFeatureEnabled, transportMediaOf } from "../../runtime/gameFeatures.js";
 import { transportFiguresOf } from "../../runtime/militaryStats.js";
-import { eraSettingOf } from "../../runtime/warSettings.js";
+import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { menOfPeople } from "../../Game/AI/forcesTurn.js";
+import { eraOf } from "../../runtime/unitMotion.js";
+import { armsOf } from "../../runtime/unitTypeSets.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { playerDiplomacy } from "../../Game/AI/warAndPeace.js";
 import { readinessBindingEnabled, unratedOf } from "../../Game/AI/militaryRating.js";
@@ -223,6 +228,11 @@ const mintId = (prefix) => blindId(prefix);
 // that reconnects is never asked to follow numbers it has not seen.
 const mintEpoch = () => blindToken();
 
+// What a muted player may not send in a public game: their own words to the
+// other players. Everything else (orders, diplomacy offers, votes) stands.
+const MUTED_REQUESTS = new Set(["say", "thread", "post"]);
+const MUTED_REFUSAL = "A moderator has muted you in public games, so you cannot write to other players here.";
+
 export const createGameHost = ({
   transport,
   settings,
@@ -236,6 +246,9 @@ export const createGameHost = ({
   // What decides every round beyond the settings (host/hostRules.js
   // roundRulesOf): stated in the lobby; the host's engine says when it changes.
   rules = null,
+  // The host's game's mods, as every player is told them: [{ name, version, changesWorld, fromScenario? }],
+  // the scenario's own first.
+  mods = [],
   countries = [],
   // The game's countries as the world has them now, every one (a country
   // founded mid-game is among them, one dissolved or annexed whole is not):
@@ -278,11 +291,6 @@ export const createGameHost = ({
   // are held to; resolves with null when the map could not be read.
   readChart = async () => null,
   readProjectStatDefinition = async () => null,
-  // The map's cities file as the host's game serves it (GeoJSON), which a city
-  // struck from the air is looked up on (runtime/frontCities.js): where it
-  // stands and how many live there, never a page's count; resolves with null
-  // when it could not be read.
-  readCities = async () => null,
   // A country's parties filled in on the host's AI (gameplay.js
   // assessPoliticalLandscape), whether they are, and a reading of them a
   // player's own device made, taken when they still are not: { taken }.
@@ -384,6 +392,22 @@ export const createGameHost = ({
   // playerId → { id, device, name, epoch, rev, sent: Map(key → json),
   // sums: Map(key → digest), acked, lastAckAt, resyncAt }
   const connections = new Map();
+  // device → { id, name }: the account each player came in with through a
+  // public lobby (session/host.js `account`, the host's own from its engine),
+  // so every seat's row can name it and any player can report another. Kept
+  // after a player leaves: someone who misbehaved and went can still be
+  // reported. Never saved with the session, and a mute stays here unsent.
+  const accounts = new Map();
+  // Devices whose account a moderator muted (the lobby's stamp, session/host.js
+  // `account.muted`): in a public game they cannot put their words before the
+  // other players (lines in a conversation, conversations, Rostra posts). Kept
+  // here, never sent to anyone; the rest of the game is theirs to play.
+  const mutedDevices = new Set();
+  const accountOfPlayer = (player) => {
+    const checked = validate(SEAT_ACCOUNT, player?.account ? { id: player.account.id, name: player.account.name } : null);
+    return checked.ok ? checked.value : null;
+  };
+  const accountRow = (device) => (device && accounts.has(device) ? { account: { ...accounts.get(device) } } : {});
   // device → Map(request id → its ack, or null while it is being applied).
   // The latest of each device's are saved with the session (ANSWERS_SAVED):
   // a request applied just before the engine closed, and sent again by its
@@ -395,6 +419,18 @@ export const createGameHost = ({
     answers.get(device).set(ack.id, ack);
   }
   let roundRules = rules && typeof rules === "object" ? { ...rules } : null;
+  const gameMods = (Array.isArray(mods) ? mods : []).slice(0, 32).map((mod) => {
+    const id = /^[a-z0-9][a-z0-9-]{0,47}$/.test(String(mod?.id ?? "")) ? String(mod.id) : "";
+    const stats = id ? modStatDefinitions(mod?.stats) : [];
+    return {
+      name: clean(mod?.name).slice(0, 80),
+      version: clean(mod?.version).slice(0, 24),
+      changesWorld: mod?.changesWorld === true,
+      ...(mod?.fromScenario === true ? { fromScenario: true } : {}),
+      ...(id ? { id } : {}),
+      ...(stats.length ? { stats } : {}),
+    };
+  }).filter((mod) => mod.name);
   // Who answers a player's message to a government the AI plays (settings.js
   // `replies`): the host's computer, or the writer's own device. The host may
   // change it while the game runs (control.setReplies).
@@ -637,6 +673,8 @@ export const createGameHost = ({
         you: Boolean(connection) && seat.device === connection.device,
         // With settings.payment "cycle": whether its device takes its turn to pay.
         ...(settings.payment === "cycle" && seat.device ? { pays: payers.canPay(seat.device, hostSeat.device) } : {}),
+        // In a game of the public lobbies, its player's account.
+        ...accountRow(seat.device),
       })),
       ...seats.watching().map((entry) => ({
         country: entry.was,
@@ -644,6 +682,7 @@ export const createGameHost = ({
         status: "watching",
         held: true,
         you: Boolean(connection) && entry.device === connection.device,
+        ...accountRow(entry.device),
       })),
     ].filter((seat) => fits(seat.country)).slice(0, 64),
     started: seats.started,
@@ -655,6 +694,8 @@ export const createGameHost = ({
     ...(roundRules ? { rules: roundRules } : {}),
     // What the Game Master changed, for every player to read (decision 8).
     ...(gameMasterLog.length ? { gameMaster: gameMasterLog } : {}),
+    // The mods the host's game runs.
+    ...(gameMods.length ? { mods: gameMods } : {}),
   });
 
   // Why the last round failed, in the host's words, for every player but the
@@ -1355,7 +1396,7 @@ export const createGameHost = ({
       round.revealedBy(seat.country, message.round);
       return "";
     },
-    order: async (connection, { text, ref, title, source, kind, invitees, chatStarter }, seat, { store }) => {
+    order: async (connection, { text, ref, title, source, kind, invitees, chatStarter, byAdvisor }, seat, { store }) => {
       if (!started()) return "Orders are taken while a round is being planned.";
       const body = clean(text).slice(0, ORDER_MAX_CHARS);
       if (!body) return "An order needs words.";
@@ -1391,6 +1432,9 @@ export const createGameHost = ({
           text: body,
           rawInput: body,
           ...(chat ? { invitees: invited, chatStarter: clean(chatStarter).slice(0, ORDER_MAX_CHARS) } : {}),
+          // (Queued by the seat's advisor by itself: it commands the seat's troops only where its player handed it the
+          // army, Game/AI/advisorAutopilot.js orderCommandsTroops.)
+          ...(byAdvisor === true ? { byAdvisor: true } : {}),
           ownerCode: seat.country,
           createdAt: new Date(now()).toISOString(),
         }];
@@ -1538,11 +1582,11 @@ export const createGameHost = ({
       round.touch(seat.country);
       return refusal;
     },
-    // The war room's fortified lines (runtime/fronts/fortifyOps.js) and fleets
-    // (runtime/naval/fleetOps.js), by the same rule: a line is the seat's
-    // country's and a fleet must be, whatever the op says, and both are held
-    // to the host's own map (readChart), read in the same entry as the write:
-    // a line is built and a fleet sails as time passes.
+    // The war room's fortified lines (runtime/fronts/fortifyOps.js), by the
+    // same rule: a line is the seat's country's, whatever the op says, and is
+    // held to the host's own map (readChart), read in the same entry as the
+    // write: a line is built as time passes. (Fleets are the forces engine's,
+    // ordered through `forces` below.)
     fortify: async (connection, { op }, seat, { store, hold }) => {
       const sent = cleanFortifyOp(op);
       if (!sent) return "Nothing was asked.";
@@ -1566,44 +1610,26 @@ export const createGameHost = ({
       round.touch(seat.country);
       return refusal;
     },
-    fleet: async (connection, { op }, seat, { store, hold }) => {
-      const sent = cleanFleetOp(op);
+    // The war room on the forces engine (runtime/forces/ops.js), by the same rule: the formations are the seat's
+    // country's, whatever the op says, and it can call up no more than that country can field. Nothing moves for
+    // it: the engine puts orders to the formations when the round is resolved.
+    forces: async (connection, { op, general }, seat, { store }) => {
+      if (round.status().phase === "resolving") return "The round is being resolved: orders are taken once it has landed.";
+      const sent = cleanForcesOp(op);
       if (!sent) return "Nothing was asked.";
-      const chart = ["station", "blockade", "escort"].includes(sent.op) ? await hold(Promise.resolve().then(readChart).catch(() => null)) : null;
       let refusal = "";
       await store.updateForces(({ world, game }) => {
-        const result = applyFleetOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, at: new Date(now()).toISOString() });
+        // (A call-up: as many as the seat's country can field, and its people can give: forces/ops.js reserveLeft.)
+        const readers = sent.op === "callup" ? frontWorldReaders(world, { groups: isFeatureEnabled(features ?? getActiveFeatures(), "groups") }) : null;
+        const fieldable = readers ? armySizeOf(readers.strengthOf(seat.country)) : 0;
+        const men = readers ? menOfPeople(readers, { military: warSettingsOf(world).mechanics.military === true, share: warSettingsOf(world).manpowerShare })(seat.country) : Infinity;
+        // (An order one of the seat's own generals gave for it is told as his: that, or the seat's own, and nothing else.)
+        const result = applyForcesOp(world?.forces, sent, { player: seat.country, date: clean(game?.gameDate), fieldable, men, by: general === true ? "general" : "player", era: eraOf(clean(game?.gameDate), eraSettingOf(world)), atWar: atWarWith(world?.wars, seat.country), unitTypes: armsOf(world, { era: eraOf(clean(game?.gameDate), eraSettingOf(world)), date: clean(game?.gameDate) }).unitTypes });
         if (result.error) {
           refusal = result.error;
           return null;
         }
-        // The others see the fleet as it stood until the skip (host/onlyOrdered.js).
-        return { world: withFleetOrdered(world, result.world, sent.unit, clean(game?.gameDate)) };
-      });
-      round.touch(seat.country);
-      return refusal;
-    },
-    // The war room's air strikes (runtime/fronts/airStrikeOps.js), by the same
-    // rule: the air unit must be the seat's country's, and a city struck is the
-    // host's own map's, held to its chart, with as many people as the host's
-    // world says live there. Flown when the round is resolved.
-    airstrike: async (connection, { op }, seat, { store, hold }) => {
-      const sent = cleanAirStrikeOp(op);
-      if (!sent) return "Nothing was asked.";
-      const city = sent.op === "airstrike" && sent.kind === "city";
-      const [chart, cityMap] = city
-        ? await hold(Promise.all([Promise.resolve().then(readChart).catch(() => null), Promise.resolve().then(readCities).catch(() => null)]))
-        : [null, null];
-      let refusal = "";
-      await store.updateForces(({ world, game }) => {
-        const cities = cityMap ? frontCitiesOf(cityMap, world, game) : null;
-        const activeWars = () => warsOf(features ?? getActiveFeatures());
-        const result = applyAirStrikeOp(world, sent, { player: seat.country, date: clean(game?.gameDate), round: game?.round, chart, cities, air: activeWars().air });
-        if (result.error) {
-          refusal = result.error;
-          return null;
-        }
-        return { world: result.world };
+        return { world: { ...world, forces: result.forces } };
       });
       round.touch(seat.country);
       return refusal;
@@ -1877,6 +1903,17 @@ export const createGameHost = ({
         return clean(failure?.message || failure).slice(0, 300) || "Your advisor's conversation could not be saved.";
       }
       return refusal;
+    },
+    // A player's own autopilot menu (Game/AI/advisorAutopilot.js): what their advisor handles for them, in which
+    // mode, and what they decided of their war. Theirs alone: kept by their country (the host's own on the game
+    // itself), and the war of the next skip is fought by it (forcesTurnCore.js settingFrom). A change that changes
+    // nothing writes nothing.
+    autopilot: async (connection, { op }, seat, { store }) => {
+      await store.updateGame((game) => {
+        const next = withAutopilotOp(game, op, seat.country);
+        return next === game ? null : next;
+      });
+      return "";
     },
     goal: async (connection, { text }, seat, { store }) => {
       // The game's own rule for a standing goal (runtime/playerGoal.js): the
@@ -2511,6 +2548,9 @@ export const createGameHost = ({
     if (needsSeat && (!seat || seat.status !== SEAT_STATUS.HUMAN)) { error = "Take a country first."; preQueueRejected = true; }
     else if (!needsSeat && message.t === "viewed" && !viewerOf(connection)) { error = "Take a country first."; preQueueRejected = true; }
     else if (switchedOff) { error = switchedOff; preQueueRejected = true; }
+    // The host too: a muted account that hosts a public game is still writing
+    // to the strangers its listing brought in (only a public game has mutes).
+    else if (MUTED_REQUESTS.has(message.t) && mutedDevices.has(connection.device)) { error = MUTED_REFUSAL; preQueueRejected = true; }
     else if (bounded && queue.waitingOf(connection.device) >= SEAT_WAITING_MOST) { error = BOUND_REFUSALS.waiting; preQueueRejected = true; }
     else if (paced && !(AT_ONCE.has(message.t) ? bounds.admitAtOnce(connection.device) : bounds.admit(connection.device))) { error = BOUND_REFUSALS.rate; preQueueRejected = true; }
     else {
@@ -2571,6 +2611,14 @@ export const createGameHost = ({
     // A player's connection (session/host.js onJoin, or the host's own screen).
     join(player) {
       if (stopped || banned.has(player.device)) return;
+      // The account this connection came in with is who the player is now
+      // (a device signed in to another account since is that one); one with
+      // none (a private game's player) has none.
+      const account = accountOfPlayer(player);
+      if (account) accounts.set(player.device, account);
+      else accounts.delete(player.device);
+      if (account && player.account?.muted === true) mutedDevices.add(player.device);
+      else mutedDevices.delete(player.device);
       // A new connection, a new name for its views: the page starts again from a
       // whole view, whatever it held before.
       connections.set(player.id, {

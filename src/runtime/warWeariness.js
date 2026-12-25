@@ -98,8 +98,7 @@ export const wearinessOf = (weariness, country) => {
 //   blockade    how hard a blockade pressed on it, 0 to 1
 //   attrition   the share of its army attrition took in the period, 0 to 1
 //   harsh       the share of its armies' days out spent in harsh weather, 0 to 1
-//   bombed      what air strikes on its cities added, in points (runtime/fronts/airStrike.js wearinessFromStrikes)
-export const wearinessAfter = ({ before = 0, days = 0, atWar = false, called = 0, lost = 0, taken = 0, blockade = 0, attrition = 0, harsh = 0, bombed = 0 } = {}) => {
+export const wearinessAfter = ({ before = 0, days = 0, atWar = false, called = 0, lost = 0, taken = 0, blockade = 0, attrition = 0, harsh = 0 } = {}) => {
   const was = within(figure(before), 0, WEARINESS_MOST);
   const years = Math.max(0, figure(days)) / 365;
   if (!atWar) return Math.max(0, was - WEARINESS_PEACE_A_YEAR * years);
@@ -109,7 +108,6 @@ export const wearinessAfter = ({ before = 0, days = 0, atWar = false, called = 0
     + WEARINESS_BLOCKADE_A_YEAR * within(figure(blockade), 0, 1) * years
     + WEARINESS_ATTRITION * within(figure(attrition), 0, 1)
     + WEARINESS_HARSH_A_YEAR * within(figure(harsh), 0, 1) * years
-    + Math.max(0, figure(bombed))
     - WEARINESS_GROUND_TAKEN * within(figure(taken), 0, 1);
   return within(was + Math.min(WEARINESS_PERIOD_MOST, rise), 0, WEARINESS_MOST);
 };
@@ -153,8 +151,7 @@ export const wearinessGoingIn = (kept, { wars = [], startOf = null } = {}) => {
 //   heldBy      (name) => how many regions it held as the turn began
 //   blockades   the period's blockades: [{ country, pressure }]
 //   attrition   what attrition took: [{ name, lost, troopDays, harshDays, days }] (runtime/fronts/attrition.js)
-//   bombed      what air strikes on its cities added to each: [{ country, value }] (runtime/fronts/airStrike.js)
-export const withTurnWeariness = (kept, { days = 0, wars = [], manpower = [], peopleOf = null, flips = [], heldBy = null, blockades = [], attrition = [], bombed = [] } = {}) => {
+export const withTurnWeariness = (kept, { days = 0, wars = [], manpower = [], peopleOf = null, flips = [], heldBy = null, blockades = [], attrition = [] } = {}) => {
   const before = normalizeWarWeariness(kept);
   const fighting = countriesAtWar(wars);
   const names = new Map(before.map((entry) => [fold(entry.country), entry.country]));
@@ -173,7 +170,6 @@ export const withTurnWeariness = (kept, { days = 0, wars = [], manpower = [], pe
     if (clean(flip.to)) taken.set(fold(flip.to), (taken.get(fold(flip.to)) ?? 0) + 1);
   }
   const pressed = new Map(list(blockades).map((entry) => [fold(entry?.country), figure(entry?.pressure)]));
-  const struck = new Map(list(bombed).map((entry) => [fold(entry?.country), figure(entry?.value)]));
   // Of its army, what attrition took (its formations' worth against the army it kept out on average), and of its days out, those in harsh weather.
   const worn = new Map();
   for (const entry of list(attrition)) {
@@ -196,7 +192,6 @@ export const withTurnWeariness = (kept, { days = 0, wars = [], manpower = [], pe
       blockade: pressed.get(key) ?? 0,
       attrition: worn.get(key)?.attrition ?? 0,
       harsh: worn.get(key)?.harsh ?? 0,
-      bombed: struck.get(key) ?? 0,
     });
     if (value > 0) next.push({ country, value });
   }
@@ -215,6 +210,66 @@ export const shortagesTogether = (first, second) => {
   const a = within(figure(first), 0, 1);
   const b = within(figure(second), 0, 1);
   return 1 - (1 - a) * (1 - b);
+};
+
+// ---- propaganda ----
+// "make sure propoganda can lower war wearyness, and let the ai know that"
+// (the owner, 2026-12-15). A government that works on its people at home (a
+// press campaign, rallies, censorship of the casualty lists, a player's order
+// to do so) takes some of their weariness away. Whether it ran one, and how
+// well it worked, is the skip's to judge and tell: it writes a line in its
+// propaganda field (peacePrompt.js PROPAGANDA_FIELD) for each country that did,
+//   country | points | what was done
+// and the game takes the points off that country's weariness, after what the
+// period added. How many is the skip's alone: "dont have these hard limits"
+// (the owner, 2026-12-15).
+
+// The skip's propaganda lines, one a line (or records { country, points, how }).
+// Returns [{ country, points, how }]; a line with no country or no points above 0 is left out.
+export const readPropagandaLines = (value) => {
+  const rows = Array.isArray(value) ? value : String(value ?? "").split(/\r?\n/);
+  const read = [];
+  for (const raw of rows) {
+    if (raw && typeof raw === "object") {
+      const country = clean(raw.country);
+      const points = figure(raw.points);
+      if (country && points > 0) read.push({ country, points, how: clean(raw.how, 200) });
+      continue;
+    }
+    const parts = String(raw ?? "").replace(/^\s*[-*]\s*/, "").split("|").map((part) => part.trim());
+    const country = clean(parts[0]);
+    const points = figure(String(parts[1] ?? "").replace(/[^0-9.]/g, ""));
+    if (!country || !(points > 0)) continue;
+    read.push({ country, points, how: clean(parts.slice(2).join(" | "), 200) });
+  }
+  return read;
+};
+
+// The world's weariness after the period's propaganda.
+//   weariness   world.warWeariness as the period left it
+//   lines       readPropagandaLines
+// Returns { weariness, applied: [{ country, before, after, how }] }. A country's
+// lines are taken together; a country that is not weary is left as it is.
+export const withPropaganda = (weariness, lines) => {
+  const kept = normalizeWarWeariness(weariness);
+  const asked = new Map();
+  for (const line of list(lines)) {
+    const country = clean(line?.country);
+    const points = figure(line?.points);
+    if (!country || !(points > 0)) continue;
+    const key = fold(country);
+    const was = asked.get(key);
+    asked.set(key, { points: (was?.points ?? 0) + points, how: was?.how || clean(line?.how, 200) });
+  }
+  const applied = [];
+  const next = kept.map((entry) => {
+    const wanted = asked.get(fold(entry.country));
+    if (!wanted) return entry;
+    const after = Math.max(0, entry.value - wanted.points);
+    applied.push({ country: entry.country, before: entry.value, after, how: wanted.how });
+    return { ...entry, value: after };
+  });
+  return { weariness: normalizeWarWeariness(next), applied };
 };
 
 // A word for how weary a country is, for whoever reads the game: "" under a fifth.

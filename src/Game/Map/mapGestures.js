@@ -198,8 +198,8 @@ const pointerInit = (event) => ({
 });
 
 // Sorts the map's wheel events (above) until the returned function is called.
-// `still()` is the Reduce motion switch in force (mapSettings.js
-// reduceMotionEnabled): with it on, each step of a turn is taken at once, not
+// `still()` is Reduce motion's Map camera in force (runtime/motion.js
+// motionReduced): with it on, each step of a turn is taken at once, not
 // eased. The rest of the options are for the tests.
 export const attachMapGestures = (map, {
   still = () => false,

@@ -9,7 +9,8 @@
 //   quality         how well its soldiers fight: a levy, or elites
 //   technology      what they fight with
 //   land, sea, air  what it can do in each; 0 is nothing at all: no army, no
-//                   navy, no air wings
+//                   navy, no air wings (the forces engine raises and calls up
+//                   none: Game/AI/forcesTurn.js menOfPeople)
 //
 // and besides, each null for the scenario's or its era's own:
 //
@@ -70,9 +71,14 @@ export const readMilitary = (value) => ({
 // A figure as a factor: `least` at 0, exactly 1 at 50, `most` at 100, in a straight line between.
 export const statFactor = (value, least, most) => (value === 50 ? 1 : value < 50 ? least + ((1 - least) * value) / 50 : 1 + ((most - 1) * (value - 50)) / 50);
 
-const armWorth = (stats, arm) => (arm <= 0 ? 0 : statFactor(stats.quality, QUALITY_FACTORS[0], QUALITY_FACTORS[1])
+const armFactor = (stats, arm) => statFactor(stats.quality, QUALITY_FACTORS[0], QUALITY_FACTORS[1])
   * statFactor(stats.technology, TECHNOLOGY_FACTORS[0], TECHNOLOGY_FACTORS[1])
-  * statFactor(arm, ARM_FACTORS[0], ARM_FACTORS[1]));
+  * statFactor(Math.max(0, arm), ARM_FACTORS[0], ARM_FACTORS[1]);
+const armWorth = (stats, arm) => (arm <= 0 ? 0 : armFactor(stats, arm));
+
+// What troops a country has on land fight with, where it has any: its land worth, and for one that keeps no army
+// (land 0) but has troops all the same (a scenario's author placed them), the land arm at its least, never nothing.
+export const fieldedLandWorth = (stats) => armFactor(stats, stats.land);
 
 // What a country's troops fight with on land, at sea and in the air, against
 // what every country had before: 0 for an arm it has none of.

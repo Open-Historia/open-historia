@@ -117,20 +117,20 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
   const assessment = account?.openingAssessment;
   const fiscalShares = treasuryOpeningFiscalShares(account);
 
-  return <section className="oh-treasury-review" aria-label={uiString("Assess Treasury opening")} onKeyDown={e=>{
+  return <section data-oh-part="treasury.openingReview" className="oh-treasury-review" aria-label={uiString("Assess Treasury opening")} onKeyDown={e=>{
     if (e.key==="Escape" && !e.isComposing) { e.stopPropagation(); e.preventDefault(); close(); }
   }}>
-    <header><strong>{uiString("Assess Treasury opening")}</strong><button type="button" disabled={committing.current} onClick={close}>{uiString("Close")}</button></header>
+    <header data-oh-part="treasury.reviewHeader"><strong>{uiString("Assess Treasury opening")}</strong><button data-oh-part="treasury.reviewClose" type="button" disabled={committing.current} onClick={close}>{uiString("Close")}</button></header>
     {busy && <p role="status" className="oh-treasury-muted">{uiString("Loading, assessing or saving Treasury opening…")}</p>}
     {error && <p role="alert" className="oh-treasury-error">{error}</p>}
     {stale && <p role="status">{uiString("Campaign changed. Refresh before reviewing again.")}</p>}
-    {(stale || (!capture && !busy)) && <button type="button" disabled={busy} onClick={load}>{uiString("Refresh record")}</button>}
+    {(stale || (!capture && !busy)) && <button data-oh-part="treasury.reviewRefresh" type="button" disabled={busy} onClick={load}>{uiString("Refresh record")}</button>}
     {capture && !stale && <>
       <p className="oh-treasury-muted">{uiString("The Stats model can propose an estimated opening balance and ordinary fiscal rates. Nothing is recorded until you approve the exact estimate.")}</p>
       <p data-no-translate>{owner} · {capture.game.gameDate} · USD 2026</p>
-      {!busy && <button type="button" disabled={blocked} onClick={() => assess(capture)}>{uiString("Request Treasury estimate")}</button>}
+      {!busy && <button data-oh-part="treasury.requestOpening" type="button" disabled={blocked} onClick={() => assess(capture)}>{uiString("Request Treasury estimate")}</button>}
       {reason && !account && <p data-no-translate role="status">{reason}</p>}
-      {account && assessment && <div className="oh-treasury-proposal">
+      {account && assessment && <div data-oh-part="treasury.openingEstimate" className="oh-treasury-proposal">
         <strong>{uiString("Review estimated Treasury opening")}</strong>
         <dl className="oh-treasury-rows oh-treasury-proposal-values">
           <dt>{uiString("Opening balance")}</dt><dd data-no-translate>{formatTreasuryMinor(account.liquidCashMinor)}</dd>
@@ -138,25 +138,25 @@ export default function TreasuryOpeningReview({ owner, onClose }) {
           <dt>{uiString("Ordinary expenditure per 30 days")}</dt><dd data-no-translate>{formatTreasuryMinor(account.monthlyCashFlows.ordinaryExpenditureMinor)}</dd>
         </dl>
         {fiscalShares && <p className="oh-treasury-muted">{uiString("Annualized revenue / expenditure as % of GDP (12 periods)")}: <span data-no-translate>{fiscalShares.revenue.toLocaleString(undefined,{maximumFractionDigits:2})}% / {fiscalShares.expenditure.toLocaleString(undefined,{maximumFractionDigits:2})}%</span></p>}
-        <details className="oh-treasury-provenance">
+        <details data-oh-part="treasury.assessmentBasis" className="oh-treasury-provenance">
           <summary>{uiString("Assessment basis")}</summary>
           {reason && <p data-no-translate>{reason}</p>}
           <p data-no-translate>{assessment.basis}</p>
         </details>
-        <details className="oh-treasury-provenance">
+        <details data-oh-part="treasury.uncertainty" className="oh-treasury-provenance">
           <summary>{uiString("Uncertainty")}</summary><p data-no-translate>{assessment.uncertainty}</p>
         </details>
-        <details className="oh-treasury-provenance">
+        <details data-oh-part="treasury.evidence" className="oh-treasury-provenance">
           <summary>{uiString("Recorded evidence")}</summary>
         {assessment.evidence.length===0 && <p>{uiString("No recorded source cited. This is an estimate.")}</p>}
         {assessment.evidence.map(source=>{
           const [id,date,title,description]=JSON.parse(source);
-          return <details key={id}><summary data-no-translate>{date} · {title || id}</summary><p data-no-translate>{description}</p></details>;
+          return <details data-oh-part="treasury.evidenceItem" key={id}><summary data-no-translate>{date} · {title || id}</summary><p data-no-translate>{description}</p></details>;
         })}
         </details>
         <p className="oh-treasury-muted">{uiString("Accepting activates native cash settlement from the current game date. Ordinary expenditure excludes Project payments and loan service. This is not an audited historical balance.")}</p>
-        <label className="oh-treasury-confirm"><input type="checkbox" checked={confirmed} disabled={blocked} onChange={e=>setConfirmed(e.target.checked)}/><span>{uiString("I accept this estimated opening balance and both exact rates and authorize future cash settlement.")}</span></label>
-        <button type="button" disabled={blocked || !confirmed} onClick={confirm}>{uiString("Confirm Treasury opening")}</button>
+        <label className="oh-treasury-confirm"><input data-oh-part="treasury.reviewTick" type="checkbox" checked={confirmed} disabled={blocked} onChange={e=>setConfirmed(e.target.checked)}/><span>{uiString("I accept this estimated opening balance and both exact rates and authorize future cash settlement.")}</span></label>
+        <button data-oh-part="treasury.reviewConfirm" type="button" disabled={blocked || !confirmed} onClick={confirm}>{uiString("Confirm Treasury opening")}</button>
       </div>}
     </>}
   </section>;

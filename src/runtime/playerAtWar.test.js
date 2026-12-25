@@ -51,8 +51,19 @@ test("the game's screen plays the at-war music for a war in the ledger, battlefi
   assert.ok(screen.includes("const inWar = useRuntimeState(\"world\", (world) => playerAtWar(world?.wars, playerCountry), playerCountry);"));
   // The war room shown plays the battle music only when there is a war: forces built up in peace have none.
   assert.ok(screen.includes("atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) });"));
-  // The war room's button is still the battlefields' alone.
+  // The old war room's button is still the battlefields' alone.
   // (Battlefields being on is the Wars feature's Fronts switch.)
   assert.ok(screen.includes("const atWar = hasFronts && fightingIn(warFronts);"));
-  assert.ok(screen.includes("{(hasFronts || isWarRoomOpen) && ("));
+  assert.ok(screen.includes("{!forcesRoom && (hasFronts || isWarRoomOpen) && ("));
+  // "make sure the war music only plays when there is active conflict, since troops now exist in peace time
+  // normally" (the owner, 2026-11-15). On the forces engine every country has its army in peace and the war
+  // room is always there to organise it: neither is a war. The music goes to war only by the war ledger, and
+  // the line that chooses it reads nothing of the forces.
+  const scene = screen.split("\n").find((line) => line.includes("const musicScene = musicSceneOf("));
+  assert.ok(scene);
+  assert.doesNotMatch(scene, /forces|formations|forcesRoom/i);
+  assert.equal(playerAtWar([], "Poland"), false, "an army at home in a country at peace is no war");
+  assert.equal(playerAtWar([{ status: "ended", sideA: ["Poland"], sideB: ["Belarus"] }], "Poland"), false, "nor is a war that is over");
+  assert.equal(playerAtWar([{ status: "active", sideA: ["Germany"], sideB: ["France"] }], "Poland"), false, "nor is somebody else's");
+  assert.equal(playerAtWar([{ status: "active", sideA: ["Poland"], sideB: ["Belarus"] }], "Poland"), true);
 });

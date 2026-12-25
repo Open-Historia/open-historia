@@ -7,7 +7,10 @@
 // the list of the war's reports in the country's Diplomacy pane
 // (WarReportsList, stats.jsx). It is made of what the battlefield kept of its
 // war (runtime/fronts/chronicle.js; afterActionData.js picks the turning
-// points), on the war room's steel plate.
+// points), on the war room's steel plate. A war fought on the forces engine,
+// which has no battlefields, has the same report once it ends, made of what
+// each turn's run came to (runtime/forces/warLog.js; afterActionData.js
+// forcesReportsFor).
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useLibraryState, useActiveGameCountry } from "../../runtime/library.js";
@@ -15,7 +18,7 @@ import { battlefieldSideOf, foldBattlefieldName } from "../../runtime/fronts/rec
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { SAFE_BOTTOM, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { daysFought, isRecentReport, reportKey, reportsFor, talliesOf, turningPointsOf } from "./afterActionData.js";
+import { allReportsFor, daysFought, isRecentReport, reportKey, talliesOf, turningPointsOf } from "./afterActionData.js";
 import { placeName } from "./warRoomData.js";
 import { AMBER, BONE, BONE_FAINT, BONE_SOFT, RED, STEEL, keyStyle, linkStyle, plateStyle, rivetStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
 import { useTurnRunning } from "./useTurnRunning.js";
@@ -51,6 +54,9 @@ const Moment = ({ moment, names }) => {
   const enemy = <Who name={names[1 - moment.s] ?? ""} />;
   const at = <Place at={moment.at} />;
   switch (moment.k) {
+    // ("offensive" and "counter", and "the whole line", are written only by the battlefields' engine
+    // (runtime/fronts/engine.js), never by the forces engine's war log (runtime/forces/warLog.js): kept for the war
+    // logs of games played on it.)
     case "offensive": return moment.at === "the whole line" ? <>{who} went over to the attack along the whole line.</> : <>{who} went over to the attack in the <Place at={moment.at} />.</>;
     case "counter": return <>{who} answered a breakthrough at {at} with a counter-offensive.</>;
     case "city": return moment.capital ? <>{who} took {at}, a capital.</> : <>{who} took {at}.</>;
@@ -65,6 +71,12 @@ const Moment = ({ moment, names }) => {
     case "returned": return <>{who} sent its troops back.</>;
     case "assault": return <>{who} stormed {at}.</>;
     case "bombed": return <>{who} bombed {at} from the air.</>;
+    // (A war fought on the forces engine: runtime/forces/warLog.js.)
+    case "region": return <>{who} took the whole of {at}.</>;
+    case "ring": return <>{who} closed a ring round ground of {enemy} near {at}, and it fell.</>;
+    case "battle": return Number(moment.days) > 0 ? <>{who} attacked at {at}, a fight of {moment.days} days.</> : <>{who} attacked at {at}.</>;
+    // (A battle at sea won, where naval.js tells it: "in the Baltic", "off Danzig", "at sea".)
+    case "sea": return Number(moment.sunk) > 0 ? <>{who} beat the fleets of {enemy} {at}, and sank {moment.sunk}.</> : <>{who} beat the fleets of {enemy} {at}.</>;
     default: return null;
   }
 };
@@ -166,6 +178,8 @@ export const AfterActionReport = ({ record, mine, onClose }) => {
                 : <>took no town</>}
               {tallies[at].breached > 0 && <>; broke through a fortified line {tallies[at].breached === 1 ? <>once</> : <>{tallies[at].breached} times</>}</>}
               {tallies[at].surrendered > 0 && <>; had troops surrounded and surrender {tallies[at].surrendered === 1 ? <>once</> : <>{tallies[at].surrendered} times</>}</>}
+              {record.forces?.regions?.[at] > 0 && <>; took {record.forces.regions[at]} {record.forces.regions[at] === 1 ? <>region</> : <>regions</>} whole</>}
+              {record.forces?.lost?.[at] > 0 && <>; lost about {Number(record.forces.lost[at]).toLocaleString()} men</>}
               .
             </div>
           ))}
@@ -189,7 +203,7 @@ export const AfterActionReports = () => {
   // A report asked for by name, and how many have been closed (what was seen is read again then).
   const [asked, setAsked] = useState(null);
   const [closed, setClosed] = useState(0);
-  const reports = useMemo(() => reportsFor(world?.battlefields, mine), [world?.battlefields, mine]);
+  const reports = useMemo(() => allReportsFor(world, mine), [world?.battlefields, world?.forcesWarLog, world?.wars, mine]);
   const campaign = activeGame?.id ?? "";
   // A war just over: its report, once.
   const due = useMemo(() => {
@@ -217,7 +231,7 @@ export const AfterActionReports = () => {
 
 // The reports there are for the country shown, to read again (the Diplomacy pane: stats.jsx).
 export const WarReportsList = ({ world, country, style = null }) => {
-  const reports = useMemo(() => reportsFor(world?.battlefields, country), [world?.battlefields, country]);
+  const reports = useMemo(() => allReportsFor(world, country), [world?.battlefields, world?.forcesWarLog, world?.wars, country]);
   if (reports.length === 0) return null;
   return (
     <div data-oh-war-reports="" style={style}>

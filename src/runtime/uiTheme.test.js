@@ -19,9 +19,9 @@ import {
   validateUiPalette,
 } from "./uiTheme.js";
 
-test("exactly five built-in presets plus custom and readable color combinations", () => {
-  assert.equal(UI_THEME_PRESETS.length, 5);
-  assert.deepEqual(UI_THEME_PRESETS.map((preset) => preset.id), ["midnight", "graphite", "forest", "oxblood", "sepia"]);
+test("exactly six built-in presets plus custom and readable color combinations", () => {
+  assert.equal(UI_THEME_PRESETS.length, 6);
+  assert.deepEqual(UI_THEME_PRESETS.map((preset) => preset.id), ["midnight", "graphite", "forest", "oxblood", "sepia", "darkborn"]);
   for (const preset of UI_THEME_PRESETS) {
     assert.equal(validateUiPalette(preset.colors), "", preset.name);
     assert.ok(uiContrastRatio(preset.colors.accent, preset.colors.surface) >= 4.5);

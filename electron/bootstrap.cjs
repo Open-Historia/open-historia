@@ -13,18 +13,21 @@ const { app } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const boot = require("./payloadBoot.cjs");
-const { BETA_APP_NAME, readChannel } = require("./channel.cjs");
-const { MULTIPLAYER_APP_NAME } = require("./channel.cjs");
+const { BETA_APP_NAME, readChannel, standaloneChunkReleaseOf, standaloneNameOf } = require("./channel.cjs");
 
 // Before the data folder is asked for: Electron names it after the app, and
 // the beta has a name, and so a folder, of its own (see main.cjs).
 if (readChannel(__dirname) === "beta") app.setName(BETA_APP_NAME);
-// So has the multiplayer build. Unnamed here, it would ask for the official
-// app's data folder, and Electron keeps the first answer: its saves would be
-// the official app's, and a set of files an update left there would be run in
-// its place, which is the official game without multiplayer.
-const IS_MULTIPLAYER = readChannel(__dirname) === "multiplayer";
-if (IS_MULTIPLAYER) app.setName(MULTIPLAYER_APP_NAME);
+// So has each standalone build (the multiplayer build, the alpha). Unnamed
+// here, one would ask for the official app's data folder, and Electron keeps
+// the first answer: its saves would be the official app's, and a set of files
+// an update left there would be run in its place, which is the official game.
+const STANDALONE_NAME = standaloneNameOf(readChannel(__dirname));
+const IS_STANDALONE = STANDALONE_NAME !== "";
+if (IS_STANDALONE) app.setName(STANDALONE_NAME);
+// Whether it takes updates by chunks all the same (the alpha), from its own
+// release: then what an update of its own put together in its data folder runs.
+const TAKES_NO_UPDATES = IS_STANDALONE && standaloneChunkReleaseOf(readChannel(__dirname)) === "";
 
 const bundledBuild = () => {
   try {
@@ -34,12 +37,13 @@ const bundledBuild = () => {
   }
 };
 
-// The multiplayer build has no feed, so nothing in its data folder is an update
-// of its own, and main.cjs starts no updater on this channel: it only ever runs
-// the files its installer put down. The switch below is thrown for it.
-if (IS_MULTIPLAYER) process.env.OH_NO_PAYLOAD = "1";
+// A standalone build that takes no updates has no feed, so nothing in its data
+// folder is an update of its own, and main.cjs starts no updater on its channel:
+// it only ever runs the files its installer put down. The switch below is thrown
+// for it.
+if (TAKES_NO_UPDATES) process.env.OH_NO_PAYLOAD = "1";
 
-let chosen = { root: null, build: "", reason: IS_MULTIPLAYER ? "the multiplayer build takes no updates" : "unpackaged" };
+let chosen = { root: null, build: "", reason: TAKES_NO_UPDATES ? `${STANDALONE_NAME} takes no updates` : "unpackaged" };
 let payloadDir = "";
 // Never for a dev run: `electron .` runs the working tree, whatever a packaged
 // app of the same name left in the data folder. OH_NO_PAYLOAD=1 is the same

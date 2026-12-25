@@ -146,7 +146,7 @@ const withPayment = (world, agreement, effect, {scale,date,phase,effectIndex,con
 };
 
 // A country's standing (world.internationalReputation, and its sheet's figure).
-const withReputation = (world, name, delta) => {
+export const withReputation = (world, name, delta) => {
   if (isExplicitGroup(name)) return world;
   const canonical = toCountryName(clean(name)) || clean(name);
   if (!canonical) return world;

@@ -28,6 +28,14 @@ const OUTLINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.8, 3, 3.
 const LINE_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 1.1, 4, 1.6, 8, 2.2];
 const LINE_CASING_WIDTH = ["interpolate", ["linear"], ["zoom"], 1, 2.6, 4, 3.4, 8, 4.4];
 
+// How the borders where belligerents meet, and the focus country's own, are lit: here over the sovereign borders,
+// and over the borders the forces engine draws where troops have pushed them (ForcesLayers.jsx), the same.
+export const diplomaticBorderPaint = (on) => ({
+  frontCasing: { "line-color": "rgba(5, 8, 13, 0.85)", "line-width": FRONT_CASING_WIDTH, "line-opacity": on ? 0.75 : 0 },
+  front: { "line-color": LINE_COLORS.war, "line-width": FRONT_WIDTH, "line-opacity": on ? 0.95 : 0 },
+  focus: { "line-color": RELATION_COLORS.self, "line-width": FOCUS_WIDTH, "line-opacity": on ? 0.9 : 0 },
+});
+
 
 const DiplomaticLayers = ({ active, hatch, outlines, lines, seat, frontPairs, focusOwners, hasMapLayer }) => {
   const firstPresent = (ids) => ids.find((id) => hasMapLayer(id));
@@ -53,7 +61,7 @@ const DiplomaticLayers = ({ active, hatch, outlines, lines, seat, frontPairs, fo
         beforeId={overBorders}
         filter={frontFilter(on ? frontPairs : null)}
         layout={{ "line-cap": "round", "line-join": "round" }}
-        paint={{ "line-color": "rgba(5, 8, 13, 0.85)", "line-width": FRONT_CASING_WIDTH, "line-opacity": on ? 0.75 : 0 }}
+        paint={diplomaticBorderPaint(on).frontCasing}
       />
       <Layer
         id="diplomatic-fronts"
@@ -62,7 +70,7 @@ const DiplomaticLayers = ({ active, hatch, outlines, lines, seat, frontPairs, fo
         beforeId={overBorders}
         filter={frontFilter(on ? frontPairs : null)}
         layout={{ "line-cap": "round", "line-join": "round" }}
-        paint={{ "line-color": LINE_COLORS.war, "line-width": FRONT_WIDTH, "line-opacity": on ? 0.95 : 0 }}
+        paint={diplomaticBorderPaint(on).front}
       />
       <Layer
         id="diplomatic-focus-outline"
@@ -71,7 +79,7 @@ const DiplomaticLayers = ({ active, hatch, outlines, lines, seat, frontPairs, fo
         beforeId={overBorders}
         filter={focusFilter(on ? focusOwners : null)}
         layout={{ "line-cap": "round", "line-join": "round" }}
-        paint={{ "line-color": RELATION_COLORS.self, "line-width": FOCUS_WIDTH, "line-opacity": on ? 0.9 : 0 }}
+        paint={diplomaticBorderPaint(on).focus}
       />
       <Source id="diplomatic-outline-source" type="geojson" data={on ? outlines : EMPTY} tolerance={0.3}>
         <Layer

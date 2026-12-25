@@ -21,6 +21,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Google sign-in comes back to the app by its own address,
+                 <application id>://oauth, from the Custom Tab it was opened in
+                 (src/account/google.js); the code is useless without the
+                 verifier the app kept, so another app claiming it learns nothing. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" android:host="oauth" />
+            </intent-filter>
         </activity>
 
         <!-- Takes the games the app's earlier id hands over (SaveMovePlugin.java,

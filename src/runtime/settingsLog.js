@@ -22,12 +22,14 @@
 // its host. Everything is redacted again as the file is built.
 import { isDebugLogEnabled, isDebugLogVerbose, registerSettingsSnapshot } from "./debugLog.js";
 import { MAP_SETTING_KEYS, getMapSetting, getMapSettingDefaultOn, getMapSettingValue, systemPrefersReducedMotion } from "./mapSettings.js";
+import { MOTION_CATEGORIES, motionFollows, motionReduced } from "./motion.js";
 import { getStoredChatLanguage, getStoredLanguage, languageDisplayName } from "./i18n.js";
 import {
     AI_TASK_ROUTING,
     endpointHostForLog,
     getEntryStatus,
     getProviderMeta,
+    getProviderTries,
     getRateLimitPolicy,
     getReasoningEnabled,
     getResolvedFallbackList,
@@ -63,6 +65,20 @@ const lookupFunctionsState = () => {
     return on && requestSettings.saveRequests() ? "on (inactive: the key has a request limit)" : onOff(on);
 };
 
+// Reduce motion (runtime/motion.js): the master switch, on while every category is, then each category, with what it
+// follows while the player has set none.
+const FOLLOWING = { old: " (following the old Reduce motion switch)", system: " (following the system setting)" };
+const motionLines = () => {
+    const following = FOLLOWING[motionFollows()] ?? "";
+    const reduced = MOTION_CATEGORIES.filter((category) => motionReduced(category.id)).length;
+    const master = reduced === MOTION_CATEGORIES.length ? "on" : reduced === 0 ? "off" : `off (${reduced} of ${MOTION_CATEGORIES.length} on)`;
+    return [
+        ["Reduce motion", master + following],
+        ...MOTION_CATEGORIES.map((category) => [`Reduce motion: ${category.label}`, onOff(motionReduced(category.id)) + following]),
+        ["System reduced motion", onOff(systemPrefersReducedMotion())],
+    ];
+};
+
 registerSettingsSnapshot("Display", () => [
     ["UI language", languageDisplayName(getStoredLanguage())],
     ["AI chat language", languageDisplayName(getStoredChatLanguage())],
@@ -71,10 +87,7 @@ registerSettingsSnapshot("Display", () => [
     ["Fullscreen", onOff(typeof document !== "undefined" && document.fullscreenElement)],
     // The vault door at every opening, not only after an update.
     ["Show the vault door every time", onOff(getMapSetting(MAP_SETTING_KEYS.vaultDoorAlways))],
-    // The umbrella switch: on exactly when both of the map's motion switches are.
-    ["Reduce motion", onOff(getMapSetting(MAP_SETTING_KEYS.disableIdleRotation) && getMapSetting(MAP_SETTING_KEYS.disableEventCamera))],
-    // The OS setting, which holds all three motion switches on while it is.
-    ["System reduced motion", onOff(systemPrefersReducedMotion())],
+    ...motionLines(),
 ]);
 
 // Stored on, Discord is still only told by the desktop app and the local server
@@ -152,14 +165,15 @@ registerSettingsSnapshot("AI", () => {
         items.push(["Custom parameters", customParams ? `set (${customParams.length} characters)` : "none"]);
         items.push(["Structured output", entry.structuredMode || "auto"]);
         if (entry.provider === "openai-compatible") items.push(["Strict tool schema", onOff(entry.toolStrict)]);
-        // The player's own Agent (ADR 0008): what it answers, and whether it is paused.
-        if (entry.provider === "agent") {
-            items.push(["Answers", (entry.kinds ?? []).join(", ") || "nothing ticked"]);
-            items.push(["Pause my Agent", onOff(entry.paused === true)]);
+        // A coding agent (a Harness entry): which one, and its effort.
+        if (entry.provider === "harness") {
+            items.push(["Coding agent", entry.harness || "none chosen"]);
+            items.push(["Effort", entry.effort || "the agent's default"]);
         }
         items.push(["Status", describeStatus(entry)]);
     });
     items.push(["When a model is rate limited", getRateLimitPolicy() === "next" ? "try the next one" : "wait"]);
+    items.push(["Times a busy model is asked", String(getProviderTries())]);
     // Only the tasks with a pick of their own; every other task starts at the top.
     const picks = AI_TASK_ROUTING
         .map(({ key, label }) => [`${label} model`, list.find((entry) => entry.id === getTaskPick(key))?.label ?? ""])

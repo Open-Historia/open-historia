@@ -76,6 +76,9 @@ test("the plans of both sides become lines, heads and names", () => {
   assert.equal(planTone(plan({ kind: "project", live: true, done: true })), "idle", "an operation that has been carried out is no longer bright");
   // What is known of the other side's is drawn whatever its age.
   assert.equal(planFeatures({ known: [plan({ id: "known:1", begun: true })] }).features.filter((feature) => feature.properties.what === "way").length, 1);
+  // On the forces engine another country's plan is drawn in its own colour, line and head alike.
+  const coloured = planFeatures({ known: [plan({ id: "known:2", colour: "rgb(12, 34, 56)" })] }).features;
+  assert.deepEqual(coloured.map((feature) => feature.properties.colour), ["rgb(12, 34, 56)", "rgb(12, 34, 56)"]);
   assert.deepEqual(planFeatures().features, []);
   assert.deepEqual(planFeatures({ plans: [plan({ ways: [[[30, 50]]] })] }).features, [], "a way of one point is no way");
 });

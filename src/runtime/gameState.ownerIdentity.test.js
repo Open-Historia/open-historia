@@ -176,7 +176,7 @@ test("a battalion raised under the new name flies the right country's flag", () 
     events: [event({
       unitOps: [{
         op: "spawn",
-        unit: { name: "1st Army", type: "infantry", ownerCode: "Third Reich", strength: 100, lng: 13.4, lat: 52.5 },
+        unit: { name: "1st Army", type: "air", ownerCode: "Third Reich", strength: 100, lng: 13.4, lat: 52.5 },
       }],
     })],
   });

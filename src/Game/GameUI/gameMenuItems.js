@@ -30,4 +30,6 @@ export const playerListRows = (seats = []) => (Array.isArray(seats) ? seats : []
   name: seat.name,
   you: Boolean(seat.you),
   state: seatStateText(seat),
+  // In a public game, the player's account, which a report names (else null).
+  account: seat.account ?? null,
 }));

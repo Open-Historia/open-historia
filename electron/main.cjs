@@ -16,8 +16,7 @@ const net = require("node:net");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { runLaunchUpdate } = require("./launchUpdate.cjs");
-const { BETA_APP_NAME, readChannel } = require("./channel.cjs");
-const { MULTIPLAYER_APP_NAME } = require("./channel.cjs");
+const { BETA_APP_NAME, readChannel, standaloneChunkReleaseOf, standaloneNameOf } = require("./channel.cjs");
 const { createLayeredUpdater } = require("./layeredUpdate.cjs");
 const { attachZoomKeys } = require("./zoomKeys.cjs");
 const { installMicrophonePermission } = require("./microphone.cjs");
@@ -49,12 +48,19 @@ app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
 // needs both before this file runs, and the two must agree.
 const CHANNEL = readChannel(__dirname);
 const IS_BETA = CHANNEL === "beta";
-// The multiplayer build (`npm run dist:win:multiplayer`) is a third application,
-// the same way: its own profile, saves, settings and map folder, beside the
-// official app and the beta, never over them. Its name is in
-// electron/channel.cjs with the beta's, for the same reason.
-const IS_MULTIPLAYER = CHANNEL === "multiplayer";
-const APP_NAME = IS_BETA ? BETA_APP_NAME : IS_MULTIPLAYER ? MULTIPLAYER_APP_NAME : "Open Historia";
+// The standalone builds (the multiplayer build, `npm run dist:win:multiplayer`,
+// and the alpha, `npm run dist:win:alpha`) are applications of their own the
+// same way: each its own profile, saves, settings and map folder, beside the
+// official app and the beta, never over them, and none takes an installer as an
+// update. Their names are in electron/channel.cjs with the beta's, for the same
+// reason. The alpha takes updates by chunks all the same, from a release of its
+// own (STANDALONE_CHUNKS); the multiplayer build takes none.
+const STANDALONE_NAME = standaloneNameOf(CHANNEL);
+const IS_STANDALONE = STANDALONE_NAME !== "";
+const STANDALONE_CHUNKS = standaloneChunkReleaseOf(CHANNEL);
+// Whether this build updates itself at all, by installer or by chunks.
+const TAKES_UPDATES = !IS_STANDALONE || STANDALONE_CHUNKS !== "";
+const APP_NAME = IS_BETA ? BETA_APP_NAME : IS_STANDALONE ? STANDALONE_NAME : "Open Historia";
 
 // Electron derives userData — the Chromium profile, and with it the single-instance
 // lock — from the app name, which for both builds would otherwise be package.json's
@@ -64,7 +70,7 @@ const APP_NAME = IS_BETA ? BETA_APP_NAME : IS_MULTIPLAYER ? MULTIPLAYER_APP_NAME
 // has to happen HERE, before anything reads a path: the installer's productName
 // does NOT reach Electron (it only names the exe, the install folder and the
 // shortcut).
-if (IS_BETA || IS_MULTIPLAYER) app.setName(APP_NAME);
+if (IS_BETA || IS_STANDALONE) app.setName(APP_NAME);
 
 // Where a beta build looks for ITS updates. server.js defaults the desktop track to
 // .../desktop-stable/latest.json, so without this override a tester would be offered
@@ -81,6 +87,28 @@ if (IS_BETA || IS_MULTIPLAYER) app.setName(APP_NAME);
 // server/betaPackaging.test.js is what keeps the two honest.
 const BETA_UPDATE_MANIFEST =
   "https://github.com/Open-Historia/open-historia/releases/download/desktop-beta/latest.json";
+
+// The stable app's feed, as server.js names it (server/emergencyUpdate.test.js
+// holds the two to one address). It is the file that says a newer build is
+// published, and so where a release is marked as an emergency update
+// (electron/emergencyUpdate.cjs): the launch update reads the mark from it.
+const STABLE_UPDATE_MANIFEST =
+  "https://github.com/Open-Historia/open-historia/releases/download/desktop-stable/latest.json";
+// A standalone build that takes chunks reads the feed on its chunks' release: it
+// names the newest build and no installer, so the banner and the launch update
+// tell its player of a newer build and take it by chunks, and never offer the
+// official installer.
+const STANDALONE_UPDATE_MANIFEST = STANDALONE_CHUNKS
+  ? `https://github.com/Open-Historia/open-historia/releases/download/${STANDALONE_CHUNKS}/latest.json`
+  : "";
+const releaseFeedUrl = () => String(process.env.OH_DESKTOP_UPDATE_URL || STABLE_UPDATE_MANIFEST);
+// The feed as an object. Throws when it cannot be had: no mark is then read,
+// and the update is an ordinary one (electron/launchUpdate.cjs).
+const readReleaseFeed = async () => {
+  const response = await fetch(releaseFeedUrl(), { cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(6000) });
+  if (!response.ok) throw new Error(`the release's feed answered ${response.status}`);
+  return response.json();
+};
 
 // Where the stable app's update screen sends a player who wants the beta: the
 // Windows installer itself, and elsewhere the release page, which lists the
@@ -140,6 +168,7 @@ configureUiWords({ dataDir: DATA_DIR, langDirs: [path.join(__dirname, "..", "dis
 // neither and server.js keeps its own defaults.
 process.env.OH_CHANNEL = CHANNEL;
 if (IS_BETA) process.env.OH_DESKTOP_UPDATE_URL = BETA_UPDATE_MANIFEST;
+if (STANDALONE_UPDATE_MANIFEST) process.env.OH_DESKTOP_UPDATE_URL = STANDALONE_UPDATE_MANIFEST;
 
 // What the player switched off on the Windows installer's privacy page
 // (electron/installOptions.cjs); everything is on without it. Update checks off
@@ -210,12 +239,13 @@ process.on("unhandledRejection", (reason) => {
 // this way rather than through a preload: attaching a preload to the game window is
 // what broke the app last time, and this adds nothing to how the window is created.
 //
-// The multiplayer build has no feed of its own to compare against, and the
-// official one would offer it the stable installer "as an update": a way out of
-// multiplayer, not a newer copy of it. So it never reads a build id, and the
-// banner never shows.
+// A standalone build that takes no updates (the multiplayer build) has no feed of
+// its own to compare against, and the official one would offer it the stable
+// installer "as an update": a way out of that build, not a newer copy of it. So
+// it never reads a build id, and the banner never shows. (The alpha reads its
+// build id: its feed is its own, STANDALONE_UPDATE_MANIFEST.)
 try {
-  if (!IS_MULTIPLAYER) {
+  if (TAKES_UPDATES) {
     process.env.OH_DESKTOP_BUILD = String(
       JSON.parse(fs.readFileSync(path.join(__dirname, "build-id.json"), "utf8")).build || "",
     );
@@ -243,8 +273,9 @@ try {
 // certificate yet. Attempting it there produces an error and nothing else, so mac
 // keeps the manual download until there is a certificate to sign with.
 //
-// Nor does the multiplayer build update itself: it has no feed (see above).
-const AUTO_UPDATE_SUPPORTED = process.platform !== "darwin" && !IS_MULTIPLAYER;
+// Nor does a standalone build take an installer: there is none published for it
+// (it takes chunks, or nothing, below).
+const AUTO_UPDATE_SUPPORTED = process.platform !== "darwin" && !IS_STANDALONE;
 
 // What the banner polls. One object, replaced rather than mutated, so a read is
 // always internally consistent.
@@ -306,7 +337,7 @@ const setupInstallerUpdater = () => {
 // folder, and the next start runs from it (electron/bootstrap.cjs). Typically
 // a few megabytes where the installer is about 140, and it works where the
 // installer cannot run in place at all (macOS, unsigned).
-const PAYLOAD_FEED = `https://github.com/Open-Historia/open-historia/releases/download/${IS_BETA ? "desktop-beta-chunks" : "desktop-stable-chunks"}/`;
+const PAYLOAD_FEED = `https://github.com/Open-Historia/open-historia/releases/download/${IS_BETA ? "desktop-beta-chunks" : IS_STANDALONE ? STANDALONE_CHUNKS : "desktop-stable-chunks"}/`;
 const PAYLOAD_PLATFORM = { win32: "win", darwin: "mac", linux: "linux" }[process.platform] || "";
 // OH_PAYLOAD_FEED points a packaged build at a release served from this
 // machine, for testing an update end to end. From this machine only: the feed
@@ -319,9 +350,10 @@ const payloadFeed = () => {
 const setupPayloadUpdater = () => {
   const build = String(process.env.OH_DESKTOP_BUILD || "");
   // An unstamped build is nobody's release: nothing published is its update.
-  // Nor is anything the multiplayer build's: the official app's chunks would
+  // Nor is anything a standalone build's that takes no updates; one that does
+  // reads only its own release (PAYLOAD_FEED): the official app's chunks would
   // put the official game in its place.
-  if (!app.isPackaged || !PAYLOAD_PLATFORM || !build || IS_MULTIPLAYER) return null;
+  if (!app.isPackaged || !PAYLOAD_PLATFORM || !build || !TAKES_UPDATES) return null;
   return createPayloadUpdater({
     feed: payloadFeed(),
     manifestName: `payload-${PAYLOAD_PLATFORM}.json`,
@@ -433,6 +465,10 @@ const installAutoUpdater = () => {
     // Deferred: the HTTP response for this request still has to be written, and
     // quitAndInstall tears the process down immediately.
     restart: () => { setTimeout(() => autoUpdater.quitAndInstall(true, true), 400); },
+    // Quit on the screen of an emergency update that could not be installed
+    // (src/runtime/EmergencyUpdateCover.jsx): the only other thing it offers
+    // besides trying again.
+    quit: () => { setTimeout(() => app.quit(), 200); },
   };
   return autoUpdater;
 };
@@ -857,6 +893,15 @@ const waitForUpdateLater = () =>
     ipcMain.handleOnce("setup:update-later", () => resolve());
   });
 
+// Retry on the screen of an emergency update that failed at launch. Asked for
+// once per failure; a wait the automatic retry ended leaves its handler behind,
+// which the next wait replaces.
+const waitForUpdateRetry = () =>
+  new Promise((resolve) => {
+    ipcMain.removeHandler("setup:update-retry");
+    ipcMain.handleOnce("setup:update-retry", () => resolve());
+  });
+
 // Electron builds NO context menu on its own — a right-click just does
 // nothing, in an editable field or not. Chrome's spellchecker (spellcheck:
 // true, the default, made explicit below) still runs and underlines
@@ -1191,17 +1236,25 @@ const boot = async () => {
     recordFile: path.join(USER_ROOT, "launch-update.json"),
     showWindow: openSetupWindow,
     // The stable app's update screen also offers the beta (setup.html); the
-    // beta has nothing newer to offer.
-    send: (payload) => sendToSetup("setup:update", { ...payload, betaOffer: !IS_BETA }),
+    // beta has nothing newer to offer, nor has a standalone build.
+    send: (payload) => sendToSetup("setup:update", { ...payload, betaOffer: !IS_BETA && !IS_STANDALONE }),
     waitForLater: waitForUpdateLater,
     canRestart: () => !runsTranslocated(),
+    // An emergency update (electron/emergencyUpdate.cjs) has no "Open the game
+    // now": it installs, or says why not and offers Retry and Quit.
+    readFeed: readReleaseFeed,
+    currentBuild: String(process.env.OH_DESKTOP_BUILD || ""),
+    waitForRetry: waitForUpdateRetry,
     log: logMain,
   }).catch((error) => {
     logMain("warn", "updater.launchFailed", String(error?.message || error));
     return { installing: false };
   });
   ipcMain.removeHandler("setup:update-later");
+  ipcMain.removeHandler("setup:update-retry");
   // Quitting into the installer, which reopens the game on the new version.
+  // (Or an emergency update that is in place and waits for the player to close
+  // the game and open it again: its window stays, and nothing else starts.)
   if (launchUpdate.installing) return;
   // This app's own file, downloaded once per install or update and never
   // again (electron/appFile.cjs): how installs are counted. In the background;

@@ -25,6 +25,8 @@
 // over the new app's.
 
 import { DEFAULT_SCENARIO_ID } from "./storeConstants.js";
+import { mergeAchievementProfiles } from "../../../server/achievementProfile.js";
+import { mergeModLibraries } from "../../../server/modLibrary.js";
 
 // The same six bytes public/save-move/sender.js writes (saveMove.test.js checks).
 export const SAVE_MOVE_MAGIC = "OHMV1\n";
@@ -333,6 +335,14 @@ export const mergePackedSaves = async (packed, db, storage, { settingsWin = fals
   }
   if (manifests["ui-settings"] && (settingsWin || (await db.kvGet("ui-settings", null)) == null)) {
     await db.kvPut("ui-settings", manifests["ui-settings"]);
+  }
+  // The achievements earned there join those earned here: nothing unlocked on either side is lost.
+  if (manifests["achievements-profile"] && typeof manifests["achievements-profile"] === "object") {
+    await db.kvPut("achievements-profile", mergeAchievementProfiles(await db.kvGet("achievements-profile", null), manifests["achievements-profile"]));
+  }
+  // The mods installed there join those installed here (server/modLibrary.js).
+  if (manifests["mods-library"] && typeof manifests["mods-library"] === "object") {
+    await db.kvPut("mods-library", mergeModLibraries(await db.kvGet("mods-library", null), manifests["mods-library"]));
   }
   // The basemaps' and the Workshop documents' lists: what is here first, then
   // what arrived (the lists show every one anyway; these keep the order and the

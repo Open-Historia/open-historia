@@ -88,7 +88,9 @@ export const findEventPlace = (ref, gazetteer, { impacts = null, units = [] } = 
     }
     if (kind === "region") {
         const found = gazetteer?.find?.(name, { kind: "region", country });
-        if (found?.kind === "region" && asText(found.region?.id)) return { kind: "region", name: asText(found.name) || name, regionId: asText(found.region.id) };
+        // (One holder's part of a region held in parts: where in the region it is, too.)
+        const part = Array.isArray(found?.points) && found.points.length && finite(found.points[0][0], found.points[0][1]) ? { lng: found.points[0][0], lat: found.points[0][1] } : null;
+        if (found?.kind === "region" && asText(found.region?.id)) return { kind: "region", name: asText(found.name) || name, regionId: asText(found.region.id), ...(part ?? {}) };
         // A territory said as a region: the regions that belong to it.
         return found?.kind === "polity" ? asCountry(found) : null;
     }

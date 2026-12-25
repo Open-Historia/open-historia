@@ -18,7 +18,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { foldJumpTool, getGameplayTool, withEventActors, withEventAudience, withEventImpacts, withFrontOrders, withSocialPosts, withWarFigures, withoutGroupOps } from "./gameplaySchemas.js";
+import { foldJumpTool, getGameplayTool, withEventActors, withEventAudience, withEventImpacts, withFrontOrders, withSocialPosts, withWarFigures, withoutForceOrders, withoutGroupOps } from "./gameplaySchemas.js";
 import { withSeatAdvice } from "./seatAdvice.js";
 import { toGeminiSchema } from "./geminiSchema.js";
 import { FOLDED_SKIP_SCHEMA_BUDGET, fitSkipRiders } from "./foldedSkip.js";
@@ -30,10 +30,12 @@ const chars = (tool) => JSON.stringify(toGeminiSchema(tool.schema)).length;
 // host, which sends the events' audience and the players' advice, and every
 // other game who decided each event (actors); `rostra` the social posts with
 // the poll answers; `fronts` the battlefields' orders and war figures;
-// `groups` the groups' ops.
-const leanFor = ({ host = false, rostra = true, fronts = true, groups = true, task = "jumpForward" } = {}) => {
+// `groups` the groups' ops; `forces` a land war on the forces engine, which carries the events' forces lines and
+// not the battlefields' orders (gameplay.js warEngineOf).
+const leanFor = ({ host = false, rostra = true, fronts = true, groups = true, forces = false, task = "jumpForward" } = {}) => {
   let tool = withEventImpacts(withEventAudience(withEventActors(getGameplayTool(task), !host), host));
-  if (fronts) tool = withWarFigures(withFrontOrders(tool));
+  if (!forces) tool = withoutForceOrders(tool);
+  if (fronts) tool = withWarFigures(forces ? tool : withFrontOrders(tool));
   if (!groups) tool = withoutGroupOps(tool);
   if (host) tool = withSeatAdvice(tool);
   return withSocialPosts(tool, rostra, { polls: true });
@@ -44,7 +46,10 @@ for (const host of [false, true]) {
   for (const rostra of [true, false]) {
     for (const fronts of [true, false]) {
       for (const groups of [true, false]) {
-        for (const task of ["jumpForward", "autoJumpForward"]) GAMES.push({ host, rostra, fronts, groups, task });
+        for (const task of ["jumpForward", "autoJumpForward"]) {
+          GAMES.push({ host, rostra, fronts, groups, task });
+          if (fronts) GAMES.push({ host, rostra, fronts, groups, task, forces: true });
+        }
       }
     }
   }
@@ -56,6 +61,19 @@ for (const board of [false, true]) {
   }
 }
 const label = (game, wanted) => `${JSON.stringify(game)} wanting ${JSON.stringify(wanted)}`;
+
+// A game on the forces engine is sent one order language: the events' forces lines, and no frontOrders field; a game
+// on battlefields (or with fronts off) the other, with no forces lines.
+test("each land war's game is sent its own orders and not the other engine's", () => {
+  const text = (tool) => JSON.stringify(toGeminiSchema(tool.schema));
+  const forces = leanFor({ forces: true });
+  const battlefields = leanFor({ forces: false });
+  assert.equal(Object.hasOwn(forces.schema.properties, "frontOrders"), false);
+  assert.equal(forces.schema.required.includes("frontOrders"), false);
+  assert.match(text(forces), /"forces"/);
+  assert.equal(Object.hasOwn(battlefields.schema.properties, "frontOrders"), true);
+  assert.doesNotMatch(text(battlefields), /"forces"/);
+});
 
 test("the ceiling a skip's function is held under is below what Gemini took", () => {
   assert.ok(FOLDED_SKIP_SCHEMA_BUDGET <= 30400, `the ceiling is ${FOLDED_SKIP_SCHEMA_BUDGET}`);

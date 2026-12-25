@@ -22,7 +22,11 @@ export const actorStamp = game => {
     if (!Array.isArray(former) || former.some(name=>!clean(name) || !nameKey(name) || same(name,country))
         || new Set(former.map(nameKey)).size!==former.length) fail("invalid former controlling actors");
   }
-  const round=Number(game?.round);
+  // A campaign that has not been played yet may carry no round: the built-in
+  // scenario's own game says none, and every reader takes that for the first
+  // (gameState.js GAME_DEFAULTS). Refused here, nothing said to an advisor
+  // before the first turn could be saved (issue #1108).
+  const round=game?.round===undefined ? 1 : Number(game.round);
   const gameDate=clean(game?.gameDate);
   if (!Number.isSafeInteger(round) || round<1 || !gameDate) fail("invalid campaign clock");
   return {country,revision,round,gameDate};

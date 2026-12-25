@@ -13,11 +13,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { migrateDocumentOwners, OWNER_SCHEMA } from "./documentMigration.js";
 import { normalizeTagList } from "../runtime/countryTags.js";
 import { findPolityKey, renamePolityInDocument } from "../../server/polityRename.js";
+import { flagValueForStorage } from "../../server/flagSvg.js";
+import { drawableFlags, storableFlags } from "../runtime/flagDoor.js";
 import { mergeCityMarkers } from "./cityMarkers.js";
 import { mergePolityRoster } from "./polityRoster.js";
 import { withoutPolities } from "./scenarioPuppets.js";
 import { mergeStartingRelationEdit, rekeyStartingRelations, settleStartingRelationEdits, withoutStartingRelations } from "./scenarioStartingRelations.js";
-import { warGeographyOf } from "./warGeographyDoc.js";
+import { withSeaAirList, warGeographyOf } from "./warGeographyDoc.js";
+import { startingForcesForWorkshop, startingForcesLists, startingForcesOnMap } from "./startingForcesDoc.js";
+import { emptyStartingForces } from "../runtime/startingForces.js";
+import { normalizeScenarioFronts } from "../runtime/fronts/scenarioFronts.js";
 import {
   stageGovernmentEdit, rekeyGovernmentEdits, removeGovernmentEdits,
   settleGovernmentEditRows,
@@ -65,6 +70,7 @@ export const DEFAULT_TYPES = [
 // The list a document without one hands out: always the same, so the map's
 // effects keyed on it do not run again on every render.
 const NO_ROWS = Object.freeze([]);
+const NO_FORCES = Object.freeze({ formations: NO_ROWS, armies: NO_ROWS, fleets: NO_ROWS, wings: NO_ROWS });
 
 let _uid = 0;
 export const newId = (prefix = "reg") =>
@@ -87,9 +93,16 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     },
     types: structuredClone(DEFAULT_TYPES),
     features: [],
-    // Starting units (world.units, source "scenario"): what stands on the map at
-    // round one. Placed with the Unit tool; the game moves them from there.
+    // Units of the world's own list a scenario keeps (a ship its story turns
+    // on). Its forces are placed as its starting forces, below.
     units: [],
+    // The forces its author places for the first day (runtime/startingForces.js;
+    // startingForcesDoc.js): formations, armies, fleets and wings, placed with
+    // the Unit tool on the War workspace's Forces tab.
+    startingForces: emptyStartingForces(),
+    // The fronts the scenario begins with (runtime/fronts/scenarioFronts.js),
+    // edited on the War workspace's Fronts tab.
+    scenarioFronts: [],
     // The map-maker's own choices, and the only colour/flag state that belongs to
     // the document. The base palette (293 countries) and any scenario palette are
     // fetched at mount and merged for display only — saving those into every doc
@@ -135,6 +148,13 @@ export const createDocument = ({ name = "Untitled Map", kind = "import-world" } 
     fortifications: [],
     climateZones: [],
     freezingRegions: [],
+    // The scenario's own named seas (warGeographyDoc.js seasForDocument),
+    // placed with the Sea and air tool.
+    seas: [],
+    // The scenario's war settings as its world keeps them, null for none
+    // (warGeographyDoc.js): the Sea and air tab's harbour, water and airfield
+    // marks are kept in them.
+    warSettings: null,
   };
 };
 
@@ -162,10 +182,15 @@ export const openStoredDocument = (stored) => {
       // existed has neither key, and setColorOverride/setFlag spread the current
       // value.
       colorOverrides: doc.colorOverrides || {},
-      flags: doc.flags || {},
+      // A document opened from a file keeps its flags only as the flag door
+      // keeps one (runtime/flagDoor.js): an SVG cleaned, no address but a
+      // built-in flag's.
+      flags: storableFlags(doc.flags),
       tags: doc.tags || {},
       polities: doc.polities || {},
-      units: Array.isArray(doc.units) ? doc.units : [],
+      // (A map saved with starting units of the old kind has them moved into its starting forces: startingForcesDoc.js.)
+      ...startingForcesForWorkshop({ units: doc.units, startingForces: doc.startingForces }),
+      scenarioFronts: normalizeScenarioFronts(doc.scenarioFronts, { draft: true }),
       groups: doc.groups && typeof doc.groups === "object" ? doc.groups : {},
       puppets: Array.isArray(doc.puppets) ? doc.puppets : [],
       relations: Array.isArray(doc.relations) ? doc.relations : [],
@@ -243,17 +268,29 @@ export const useMapDocument = (initial) => {
     setSaveStatus("dirty");
   }, [setSaveStatus]);
 
-  // Set (or clear, with null) one country's flag. The value is an already
-  // downscaled PNG data URL — see flagImage.js; we never store the raw upload.
+  // Set (or clear, with null) one country's flag: the Workshop's one door for
+  // flags (a pick, a paste or import, a reviewed suggestion). An upload is an
+  // already downscaled PNG (flagImage.js); an SVG flag, a flag-creator design
+  // or one from anywhere else, is cleaned to the flag SVG policy as the game's
+  // own door cleans it (server/flagSvg.js). One that cannot be used is not set,
+  // and false says so.
   const setFlag = useCallback((country, dataUrl) => {
     const owner = String(country || "").trim();
-    if (!owner) return;
+    if (!owner) return false;
+    let value = dataUrl;
+    try {
+      value = dataUrl ? flagValueForStorage(dataUrl) : dataUrl;
+    } catch (error) {
+      console.warn(`[editor] the flag for ${owner} was not set:`, error?.message || error);
+      return false;
+    }
     setDoc((d) => {
       const next = { ...(d.flags || {}) };
-      if (dataUrl) next[owner] = dataUrl; else delete next[owner];
+      if (value) next[owner] = value; else delete next[owner];
       return { ...d, flags: next };
     });
     setSaveStatus("dirty");
+    return true;
   }, [setSaveStatus]);
 
   // Set (or clear) one country's tags. Note the .length check rather than the
@@ -479,7 +516,17 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, units: typeof updater === "function" ? updater(d.units || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
-  // The war geography's four lists (warGeographyDoc.js), each a value or an
+  // The starting forces (startingForcesDoc.js) and the starting fronts, each a
+  // value or an updater.
+  const setStartingForces = useCallback((updater) => {
+    setDoc((d) => ({ ...d, startingForces: typeof updater === "function" ? updater(startingForcesLists(d.startingForces)) : (updater || emptyStartingForces()) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setScenarioFronts = useCallback((updater) => {
+    setDoc((d) => ({ ...d, scenarioFronts: typeof updater === "function" ? updater(Array.isArray(d.scenarioFronts) ? d.scenarioFronts : []) : (updater || []) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  // The war geography's five lists (warGeographyDoc.js), each a value or an
   // updater like the setters above.
   const setTerrainAreas = useCallback((updater) => {
     setDoc((d) => ({ ...d, terrainAreas: typeof updater === "function" ? updater(d.terrainAreas || []) : (updater || []) }));
@@ -497,6 +544,20 @@ export const useMapDocument = (initial) => {
     setDoc((d) => ({ ...d, freezingRegions: typeof updater === "function" ? updater(d.freezingRegions || []) : (updater || []) }));
     setSaveStatus("dirty");
   }, [setSaveStatus]);
+  const setSeas = useCallback((updater) => {
+    setDoc((d) => ({ ...d, seas: typeof updater === "function" ? updater(d.seas || []) : (updater || []) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  // The sea and air marks, each list a value or an updater, kept in the war
+  // settings (warGeographyDoc.js withSeaAirList).
+  const setSeaMarks = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "seaMarks", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
+  const setAirfields = useCallback((updater) => {
+    setDoc((d) => ({ ...d, warSettings: withSeaAirList(d.warSettings, "airfields", updater) }));
+    setSaveStatus("dirty");
+  }, [setSaveStatus]);
 
   const paintColors = useMemo(() => ({ ...colors, ...(doc.colorOverrides || {}) }), [colors, doc.colorOverrides]);
 
@@ -512,7 +573,8 @@ export const useMapDocument = (initial) => {
     basePalette: colors,
     colorOverrides: doc.colorOverrides || {},
     setColorOverride,
-    flags: doc.flags || {},
+    // As they may be drawn: every panel of the Workshop draws from this map.
+    flags: drawableFlags(doc.flags),
     setFlag,
     tags: doc.tags || {},
     setTags,
@@ -533,6 +595,10 @@ export const useMapDocument = (initial) => {
     setFeatures,
     units: doc.units || [],
     setUnits,
+    startingForces: doc.startingForces || NO_FORCES,
+    setStartingForces,
+    scenarioFronts: Array.isArray(doc.scenarioFronts) ? doc.scenarioFronts : NO_ROWS,
+    setScenarioFronts,
     groups: doc.groups || {},
     setGroups,
     puppets: doc.puppets || [],
@@ -552,6 +618,13 @@ export const useMapDocument = (initial) => {
     setClimateZones,
     freezingRegions: doc.freezingRegions || NO_ROWS,
     setFreezingRegions,
+    seas: doc.seas || NO_ROWS,
+    setSeas,
+    warSettings: doc.warSettings ?? null,
+    seaMarks: Array.isArray(doc.warSettings?.seaMarks) ? doc.warSettings.seaMarks : NO_ROWS,
+    setSeaMarks,
+    airfields: Array.isArray(doc.warSettings?.airfields) ? doc.warSettings.airfields : NO_ROWS,
+    setAirfields,
     metadata: doc.metadata,
     basemap: doc.metadata.basemap,
     setBasemap,
@@ -573,7 +646,7 @@ export const useMapDocument = (initial) => {
     counts: {
       regions: regionCount,
       features: doc.features.length,
-      units: (doc.units || []).length,
+      units: startingForcesOnMap(doc.startingForces).length,
       types: doc.types.length,
     },
   };

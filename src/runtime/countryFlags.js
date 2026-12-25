@@ -12,6 +12,7 @@
 // it derives the table from the real lookup below rather than restating it.
 import NAME_TO_ALPHA2 from "./generated/nameToAlpha2.js";
 import BUNDLED_FLAG_CODES from "./generated/bundledFlagCodes.js";
+import { drawableFlag } from "./flagDoor.js";
 
 // ISO 3166-1 alpha-3 -> alpha-2.
 const ISO3_TO_ISO2 = {
@@ -133,18 +134,39 @@ const flagBase = () => {
     return `${base.endsWith("/") ? base : `${base}/`}flags/`;
 };
 
-// A flagcdn address as the copy that shipped: the SVG for an SVG, the 160 px PNG
-// for any raster size, and for everything when `raster` is asked for (a canvas
-// cannot size an SVG with no width, and a few of these have none). Anything
-// else (an uploaded data URL, a hub image, a code not bundled) comes back as is.
+// One of the files this function hands out (the copy of a built-in flag that shipped).
+const OWN_FLAG_FILE = /^(?:w160\/)?([a-z]{2}(?:-[a-z]{2,3})?)\.(?:svg|png)$/;
+const isOwnFlagFile = (url) => {
+    const base = flagBase();
+    const match = url.startsWith(base) ? OWN_FLAG_FILE.exec(url.slice(base.length)) : null;
+    return Boolean(match) && BUNDLED_FLAG_SET.has(match[1]);
+};
+
+// A flag value as what an <img> or a canvas is given: the last step of the flag
+// door (runtime/flagDoor.js), and every flag the interface draws goes through
+// it (bundledFlags.test.js holds each <img> to that). So nothing is drawn for a
+// flag but:
+//
+// - a flagcdn address as the copy that shipped: the SVG for an SVG, the 160 px
+//   PNG for any raster size, and for everything when `raster` is asked for (a
+//   canvas cannot size an SVG with no width, and a few of these have none);
+//   null when that flag did not ship, since nothing is ever fetched for a flag;
+// - a picture held as a data: URL, as it is; an SVG one cleaned again to the
+//   flag SVG policy, or null when the cleaner refuses it;
+// - one of the files above, as it is.
+//
+// Any other address is null, whoever wrote it.
 export const bundledFlagUrl = (url, { raster = false } = {}) => {
     if (typeof url !== "string") return url;
-    const match = FLAGCDN_URL.exec(url.trim());
-    if (!match) return url;
-    const code = match[1].toLowerCase();
-    if (!BUNDLED_FLAG_SET.has(code)) return url;
-    const base = flagBase();
-    return !raster && match[2].toLowerCase() === "svg" ? `${base}${code}.svg` : `${base}w160/${code}.png`;
+    const text = url.trim();
+    const match = FLAGCDN_URL.exec(text);
+    if (match) {
+        const code = match[1].toLowerCase();
+        if (!BUNDLED_FLAG_SET.has(code)) return null;
+        const base = flagBase();
+        return !raster && match[2].toLowerCase() === "svg" ? `${base}${code}.svg` : `${base}w160/${code}.png`;
+    }
+    return isOwnFlagFile(text) ? text : drawableFlag(text);
 };
 
 // flagcdn.com SVG flag URL for a GID_0 code, or null if unknown.

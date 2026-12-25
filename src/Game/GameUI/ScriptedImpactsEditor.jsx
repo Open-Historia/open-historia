@@ -4,7 +4,10 @@ import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
 import { capitalCityOptions } from "../../runtime/capitalSeats.js";
 import {
+  SCRIPTED_FORCE_AIMS,
+  SCRIPTED_FORCE_POSTURES,
   SCRIPTED_IMPACT_TYPES,
+  scriptedFormationsFor,
   scriptedImpactProblems,
   scriptedImpactType,
   isNativeScriptedImpact,
@@ -33,12 +36,58 @@ const TYPE_LABELS = {
   set_party_seats: "Set party seats",
   set_party_support: "Set party support",
   dissolve_party: "Dissolve party",
+  raise: "A country raises troops",
+  send: "A country sends troops",
+  posture: "A country changes how it fights",
+  withdraw: "A country pulls its troops out",
+  lose: "A country loses troops",
   relocate_capital: "Change a polity capital",
   start_war: "Start a war",
   install_puppet: "Make a polity subordinate",
 };
 
+// The war's rows: what their choices are called.
+const TROOP_TYPES = new Set(["raise", "send", "posture", "withdraw", "lose"]);
+const CHOICE_LABELS = {
+  aim: { hold: "Hold it", attack: "Attack the enemy there", take: "Take it" },
+  posture: { defend: "Defend", attack: "Attack", "all-out": "Go all out" },
+};
+const CHOICES = { aim: SCRIPTED_FORCE_AIMS, posture: SCRIPTED_FORCE_POSTURES };
+// The formations a send may go in (the war engine's, runtime/forces/formationNames.js), those the row's aim allows.
+const FORMATION_LABELS = {
+  border: "Border line",
+  screen: "Screen",
+  depth: "Defence in depth",
+  hedgehog: "Hedgehog",
+  coastal: "Coastal defence",
+  mountain: "Mountain hold",
+  reserve: "Reserve",
+  line: "Line abreast",
+  wedge: "Wedge",
+  "echelon-left": "Echelon left",
+  "echelon-right": "Echelon right",
+  column: "Column",
+  blitzkrieg: "Blitzkrieg",
+  pincer: "Pincer",
+  encirclement: "Encirclement",
+  feint: "Feint and main thrust",
+};
+
 const fieldLabel = (type, field) => {
+  if (field === "allToOne") return "one place to send all its troops to, or a number for each";
+  if (TROOP_TYPES.has(type)) {
+    if (field === "count") return "How many (a number, or all)";
+    if (field === "aim") return "There they";
+    if (field === "formation") return "In formation";
+    if (field === "posture") return "It fights to";
+    if (field === "unitType") return "Of unit type";
+    if (field === "regions") {
+      if (type === "send") return "Where to (each place gets that many)";
+      if (type === "withdraw") return "Out of";
+      if (type === "raise") return "Formed up near (optional)";
+      return "Near (optional)";
+    }
+  }
   if (field === "regions") return "Regions";
   if (field === "from") return "From (optional)";
   if (field === "color") return "Colour";
@@ -122,7 +171,8 @@ const CapitalCityInput = ({ value, cityName, options, loading, failed, styles, o
   );
 };
 
-const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
+//   unitTypeOptions   the names of the scenario's own troop types (runtime/forces/troopTypes.js), which a raise may be of
+const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], unitTypeOptions = [], world = {}, citySource = {}, styles, onChange, onPickRegions }) => {
   const rows = array(rowsInput);
   const needsCities = rows.some((row) => row.type === "relocate_capital");
   const { scenarioId = "", renames } = citySource;
@@ -221,6 +271,46 @@ const ScriptedImpactsEditor = ({ idPrefix, rows: rowsInput, polityOptions = [], 
                         <option value="">{parties.length ? "Choose a party" : "No known parties in this country"}</option>
                         {row.partyId && !parties.some(p=>p.id===row.partyId) && <option value={row.partyId}>{row.partyId} (unresolved)</option>}
                         {parties.map(p=><option key={p.id} value={p.id} style={optionStyle}>{p.label} ({p.id})</option>)}
+                      </select>
+                    </div>
+                  );
+                }
+                if (field === "formation") {
+                  const kinds = scriptedFormationsFor(row.aim);
+                  return (
+                    <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={kinds.includes(row.formation) ? row.formation : ""} onChange={(event) => patchRow(index, { formation: event.target.value })}>
+                        <option style={optionStyle} value="">As the place calls for</option>
+                        {kinds.map((kind) => <option key={kind} style={optionStyle} value={kind}>{FORMATION_LABELS[kind]}</option>)}
+                      </select>
+                    </div>
+                  );
+                }
+                // A raise of one of the scenario's own troop types, by its name; none where it has none (and the row
+                // names none: one it names that the scenario no longer has is shown, to be put right).
+                if (field === "unitType") {
+                  const named = row.unitType || "";
+                  const known = unitTypeOptions.some((name) => name.toLowerCase() === named.toLowerCase());
+                  if (unitTypeOptions.length === 0 && !named) return null;
+                  return (
+                    <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={named} onChange={(event) => patchRow(index, { unitType: event.target.value })}>
+                        <option style={optionStyle} value="">As its army is raised</option>
+                        {named && !known ? <option style={optionStyle} value={named} data-no-translate>{named}</option> : null}
+                        {unitTypeOptions.map((name) => <option key={name} style={optionStyle} value={name} data-no-translate>{name}</option>)}
+                      </select>
+                    </div>
+                  );
+                }
+                if (CHOICES[field]) {
+                  return (
+                    <div key={field} style={{ flex: "1 1 10rem", minWidth: 0 }}>
+                      <label style={styles.fieldLabelStyle}>{label}</label>
+                      <select aria-label={label} style={{ ...styles.inputStyle, boxSizing: "border-box", colorScheme: "dark", cursor: "pointer", minWidth: 0, width: "100%" }} value={row[field] || ""} onChange={(event) => patchRow(index, field === "aim" && !scriptedFormationsFor(event.target.value).includes(row.formation) ? { aim: event.target.value, formation: "" } : { [field]: event.target.value })}>
+                        {field === "posture" && !row[field] ? <option style={optionStyle} value="">Choose</option> : null}
+                        {CHOICES[field].map((choice) => <option key={choice} style={optionStyle} value={choice}>{CHOICE_LABELS[field][choice]}</option>)}
                       </select>
                     </div>
                   );

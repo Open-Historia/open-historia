@@ -38,6 +38,7 @@ export const journalTurn = ({
     summary = "",
     outreach = [],
     peaceTreaties = [],
+    propaganda = [],
     socialPosts = [],
     pollResults = [],
     clearActions = true,
@@ -64,6 +65,8 @@ export const journalTurn = ({
         outreach: asArray(outreach),
         // The peaces the skip said two countries nobody plays made (peaceTerms.js readTreatyLines).
         peaceTreaties: asArray(peaceTreaties),
+        // The propaganda the skip said a government ran at home (warWeariness.js readPropagandaLines).
+        propaganda: asArray(propaganda),
         // Rostra's posts of the period, as the answer wrote them (runtime/socialFeed.js reads them again).
         socialPosts: asArray(socialPosts),
         // The public's answers to the player's polls (runtime/socialFeed.js readSkipPollResults).
@@ -145,6 +148,7 @@ export const truncateTurn = (journal, keptCount, { originDate = "", minimumDate 
             summary: asText(journal?.summary),
             outreach: asArray(journal?.outreach),
             peaceTreaties: asArray(journal?.peaceTreaties),
+            propaganda: asArray(journal?.propaganda),
             // The posts written by the closing date; a later one never was. Each
             // keeps its place in the list (an empty one where a post went), so
             // a quote of the answer's own "#n" still names the post it named.

@@ -52,7 +52,6 @@ test("the second AI call has no lookups, cannot access campaign-wide prompt cont
   assert.match(body, /callAI\(ADVISOR_ACTION_COMPLETION_SYSTEM/);
   assert.match(body, /maxTokens: ADVISOR_ACTION_COMPLETION_MAX_TOKENS/);
   assert.match(body, /languageMode: "none"/);
-  assert.match(body, /agentKind: "advisor"/);
   assert.doesNotMatch(body, /buildAdvisorSystemPrompt|mutateActionsState|applyAdvisorAction|lookups:/);
 });
 

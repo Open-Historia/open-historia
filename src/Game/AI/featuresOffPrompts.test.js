@@ -58,32 +58,27 @@ test("espionage off: a time skip is offered no spy orders, no spies at the playe
   assert.ok(paths(withoutEspionage(getGameplayTool("intelligenceAssessment")).schema).props.includes("$.intelligence"));
 });
 
-test("air units or navies off: no unit is raised as one, and without a navy nothing blockades", () => {
+test("air units off: the world's units are air wings, so a skip raises and moves none; the director keeps its story ships", () => {
   for (const task of ["jumpForward", "idleDiplomacy", "unitDirector"]) {
     const tool = getGameplayTool(task);
     const types = (shown) => Object.entries(paths(shown.schema).enums).filter(([path]) => /unit\.type$/.test(path)).map(([, values]) => values);
     const postures = (shown) => Object.entries(paths(shown.schema).enums).filter(([path]) => /posture$/.test(path)).map(([, values]) => values);
     assert.ok(types(tool).length > 0, `${task} has unit types`);
-    assert.equal(withWarParts(tool), tool, "with both on, the same tool");
-
+    // Armies and fleets are the forces engine's: no unit is raised as one, and none blockades.
+    for (const values of types(tool)) assert.deepEqual(values, ["air"]);
+    for (const values of postures(tool)) assert.ok(!values.includes("blockade"));
+    assert.equal(withWarParts(tool), tool, "with air units on, the same tool");
     const noAir = withWarParts(tool, { air: false });
-    for (const values of types(noAir)) assert.deepEqual(values, ["infantry", "armor", "naval", "artillery", "garrison"]);
-    for (const values of postures(noAir)) assert.ok(values.includes("blockade"), "a navy still blockades");
-
-    const noNavy = withWarParts(tool, { navies: false });
-    for (const values of types(noNavy)) assert.deepEqual(values, ["infantry", "armor", "air", "artillery", "garrison"]);
-    for (const values of postures(noNavy)) assert.deepEqual(values, ["holding", "massing", "patrol", "transit", "exercise", "withdrawing", "assaulting"]);
-
-    for (const values of types(tool)) assert.ok(values.includes("air") && values.includes("naval"), "the shared contract is untouched");
+    assert.equal(types(noAir).length > 0, task === "unitDirector", task);
   }
 });
 
 test("the game shows each task's contract without what is off, the background batch's too", () => {
   const gameplay = read("./gameplay.js");
-  assert.match(gameplay, /const withoutFeaturesOff = \(tool\) => \{\n\s*const spied = isActiveFeatureEnabled\("espionage"\) \? tool : withoutEspionage\(tool\);\n\s*const posted = isActiveFeatureEnabled\("socialMedia"\) \? spied : withSocialPosts\(spied, false\);\n\s*return withWarParts\(posted, \{ air: airOn\(\), navies: naviesOn\(\) \}\);/);
+  assert.match(gameplay, /const withoutFeaturesOff = \(tool\) => \{\n\s*const spied = isActiveFeatureEnabled\("espionage"\) \? tool : withoutEspionage\(tool\);\n\s*const posted = isActiveFeatureEnabled\("socialMedia"\) \? spied : withSocialPosts\(spied, false\);\n\s*return withWarParts\(posted, \{ air: airOn\(\) \}\);/);
   // The breadth repair asks with the skip's contract through forActiveFeatures alone: no posts there either.
   // (And the scenario's own unit types offered as they are offered every task: unitTypesAi.test.js.)
-  assert.match(gameplay, /taskKey: "worldBreadthRepair",\n\s*tool: withUnitTypeNames\(forActiveFeatures\(getGameplayTool\("jumpForward"\)\), unitTypeNamesOf\(bundle\?\.world\)\)/);
+  assert.match(gameplay, /taskKey: "worldBreadthRepair",\n\s*tool: withUnitTypeNames\(forActiveFeatures\(getGameplayTool\("jumpForward"\), warEngineOf\(bundle\?\.world\)\), unitTypeNamesOf\(bundle\?\.world\)\)/);
   assert.match(gameplay, /withEventAudience\(withoutFeaturesOff\(grouped\)/);
   assert.match(gameplay, /schema: withUnitTypeNames\(withoutFeaturesOff\(getGameplayTool\(job\.taskKey\)\), unitTypeNamesOf\(bundle\.world\)\)\?\.schema/);
 });

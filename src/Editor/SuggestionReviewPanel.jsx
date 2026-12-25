@@ -320,7 +320,7 @@ const SECTION_TITLES = {
   detailedMap: "Detailed map",
   settings: "Map settings",
 };
-// What a scenario draws on its map for war, as the War map panel and the Layers panel name it.
+// What a scenario draws on its map for war, as the War panel and the Layers panel name it.
 const WAR_MAP_LABELS = { terrainAreas: "Terrain", fortifications: "Fortified lines", climateZones: "Climate zones", freezingRegions: "Water that can freeze" };
 const FIELD_CHIP_LABELS = { name: "Name", aliases: "Other names", code: "Code", note: "Note", status: "Status", color: "Colour", flag: "Flag", tags: "Tags", extra: "Other details" };
 

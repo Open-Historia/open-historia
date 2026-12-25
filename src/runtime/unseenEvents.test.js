@@ -112,3 +112,16 @@ test("what an unseen event brought is not shown: its thread, its message, its st
   const reports = [{ id: "a", sourceEventId: "e1" }, { id: "b", sourceEventId: "e3" }];
   assert.deepEqual(withoutUnseenReports(reports, unseen).map((report) => report.id), ["a"]);
 });
+
+test("an event the panel has no card for never keeps the reveal open", () => {
+  const store = createUnseenEvents({ storage: createMemoryStorage(), onChange: () => {} });
+  const recorded = ["e1", "e2", "e3", "e4"];
+  // The log kept neither the first nor the third, so the panel shows two cards.
+  const cards = ["e2", "e4"];
+  store.markTurnUnseen(recorded);
+  assert.equal(store.unseenInTurn(cards).size, 2, "the reveal is found without its first event");
+  store.markSeenThrough(cards, 1);
+  assert.deepEqual([...store.unseenFor(worldWith(recorded))], ["e3", "e4"]);
+  store.markSeenThrough(cards, 2);
+  assert.equal(store.unseenFor(worldWith(recorded)).size, 0, "the last card ends the reveal");
+});

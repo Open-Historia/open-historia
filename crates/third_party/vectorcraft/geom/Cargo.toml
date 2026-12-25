@@ -1,0 +1,15 @@
+# Vendored from VectorCraft (https://github.com/storytold/vectorcraft) at
+# commit 50608f3cdf9f48b653efd23e2f43a705ac4c6964, crates/geom. Only this file differs from upstream:
+# the workspace-inherited fields are written out and the dev-dependencies (tests only) dropped.
+[package]
+name = "vectorcraft-geom"
+version = "0.25.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+description = "VectorCraft geom"
+publish = false
+
+[dependencies]
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }

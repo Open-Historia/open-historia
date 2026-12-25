@@ -78,8 +78,7 @@ export const CALL_CONTRACT = Object.freeze({
     logLabel: "names the call in the host's own log; the device's log names it as a request it paid",
     __debug: "the host keeps no telemetry record of a request its own key did not make",
     requestKind: "a skip is a player's request on whichever device pays it",
-    spender: "decides only that the call is carried: on the paying device no Agent entry answers it",
-    agentKind: "nothing a player started on the host's screen is carried",
+    spender: "names the host's own skip budget, which decides what is carried",
     onToolStream: "no screen watches a shared round as it is written",
   }),
 });

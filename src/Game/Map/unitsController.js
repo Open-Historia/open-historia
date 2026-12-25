@@ -24,7 +24,6 @@ import {
   clearStaleUnitMotion,
   normalizeUnitEntry,
   recenterPatrolOrders,
-  UNIT_TYPES,
 } from "../../runtime/gameState.js";
 import { activeWars } from "../../runtime/gameFeatures.js";
 import { wrapLng } from "../../runtime/unitMotion.js";
@@ -37,6 +36,7 @@ import { ownerIdentityKey } from "../../runtime/ownerNames.js";
 import { removeOrderFrom } from "../../runtime/actionEdit.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { ORDER_MAX_CHARS } from "../../multiplayer/game/messages.js";
+import { markAchievementsVoid, suspendAchievements } from "../../runtime/achievements/cheatMark.js";
 
 // A turn reads world.json when it starts and writes it back whole when it
 // lands, so a unit placed, disbanded or moved in between would be undone
@@ -110,13 +110,10 @@ export const getUnitOrder = (unitId) =>
   (ordersOverride ?? pendingOrders).find((order) => order.unitId === unitId) ?? null;
 export const getPlayerCode = () => playerCode;
 // The scenario's allowed deployable troop types, or null when unrestricted.
-// The scenario's allowed types, less what its wars are fought without (the Wars feature: no air units, no navies).
-// null when every type is allowed.
-const effectiveAllowedUnitTypes = () => {
-  const wars = activeWars();
-  if (wars.air && wars.navies) return allowedUnitTypes;
-  return (allowedUnitTypes ?? UNIT_TYPES).filter((type) => (wars.air || type !== "air") && (wars.navies || type !== "naval"));
-};
+// The world's units are air wings (armies and fleets are the forces engine's: raised, organised and ordered in the war
+// room), so the one type deployed here is air, where the scenario allows it and its wars have air units (the Wars
+// feature).
+const effectiveAllowedUnitTypes = () => (activeWars().air && (!allowedUnitTypes || allowedUnitTypes.includes("air")) ? ["air"] : []);
 export const getAllowedUnitTypes = () => effectiveAllowedUnitTypes();
 // The scenario's own unit types, and the one a unit is of (null for an ordinary unit).
 export const getUnitTypes = () => unitTypes;
@@ -388,6 +385,8 @@ export const updateUnitAdmin = async (unitId, patch = {}) => {
   const id = String(unitId ?? "").trim();
   if (!id || !patch || typeof patch !== "object") return null;
   if (unitsLocked()) return null;
+  // A hand edit: the achievements stop before it is written (cheatMark.js).
+  suspendAchievements();
   const moved = Object.prototype.hasOwnProperty.call(patch, "lng") || Object.prototype.hasOwnProperty.call(patch, "lat");
   // A patrolling unit placed somewhere else takes its station with it
   // (recenterPatrolOrders): the ring follows it, and the next turn's patrol step
@@ -428,6 +427,9 @@ export const updateUnitAdmin = async (unitId, patch = {}) => {
     { orders },
   );
 
+  // A unit edited by hand is a cheat: the game no longer earns achievements
+  // (runtime/achievements/cheatMark.js). Both admin seams come through here.
+  if (saved) await markAchievementsVoid("cheats");
   return saved ? saved.find((unit) => unit.id === id) ?? null : null;
 };
 

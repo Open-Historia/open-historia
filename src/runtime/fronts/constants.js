@@ -126,11 +126,8 @@ export const WAR_ROOM_STANCES = Object.freeze(["accepts", "objects", "speaks"]);
 // runtime/fronts/plans.js operationsOn): the attacks of FRONT_ORDERS that go at
 // a place. An operation that says none is an advance.
 export const OPERATION_APPROACHES = Object.freeze(["advance", "blitz", "spearhead", "flank", "encircle"]);
-// What an air unit flies (a unit's `airRole`), and the share of it that is
-// fighters in an air battle (airStrike.js fightersShareOf). A unit that says
-// none flies the mixed share.
+// What an air unit flies (a unit's `airRole`).
 export const AIR_ROLES = Object.freeze(["fighter", "bomber", "mixed"]);
-export const AIR_ROLE_FIGHTER_SHARE = Object.freeze({ fighter: 0.85, bomber: 0.15, mixed: 0.5 });
 export const FRONT_RESULTS = Object.freeze(["breakthrough", "captured", "repulsed", "stalemate", "collapse", "surrender"]);
 export const FRONT_EFFORTS = Object.freeze(["token", "limited", "major", "total"]);
 export const DEFAULT_EFFORT = "major";
@@ -253,8 +250,8 @@ export const TROOPS_FACTOR_MOST = 4;
 // (The troops a deployment drawn in the war room calls up are held only by the
 // men there are and the line's room: engine.js callUpDeployed.)
 export const REINFORCE_ORDER = "reinforce";
-// A REGION THE STORY SAYS WAS TAKEN (engine.js marchInto, and gameplay.js
-// marchCapturersIn off a battlefield). "the max number of nearby units
+// A REGION THE STORY SAYS WAS TAKEN on a battlefield (engine.js marchInto).
+// "the max number of nearby units
 // redirected should be based on the size of the region. there should also be a
 // minimum number and if that minimum is not met then the region transfer
 // fails" (the owner, 2026-10-28). A region takes one of the taker's troops for

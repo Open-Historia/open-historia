@@ -134,8 +134,8 @@ test("a dissolved polity leaves its wars and takes its units off the map", () =>
       { id: "war-3", title: "Border War", status: "active", sideA: ["Syldavia"], sideB: ["Borduria"], startedDate: "1929-06-01" },
     ],
     units: [
-      { id: "u-rur", name: "1st Army", ownerCode: "Ruritania", lng: 10, lat: 50 },
-      { id: "u-bor", name: "2nd Army", ownerCode: "Borduria", lng: 11, lat: 51 },
+      { id: "u-rur", name: "1st Wing", type: "air", ownerCode: "Ruritania", lng: 10, lat: 50 },
+      { id: "u-bor", name: "2nd Wing", type: "air", ownerCode: "Borduria", lng: 11, lat: 51 },
     ],
     pendingUnitOrders: [{ unitId: "u-rur", kind: "move", toLng: 20, toLat: 45, issuedRound: 1 }],
   });

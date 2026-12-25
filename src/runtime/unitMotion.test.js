@@ -68,8 +68,10 @@ test("eraOf reads the four eras off the game's date", () => {
 test("kmPerDay scales with both type and era", () => {
   assert.equal(kmPerDay("infantry", "2024-01-01"), 500); // rail and road
   assert.equal(kmPerDay("infantry", "1400-01-01"), 25); // a medieval march
-  assert.equal(kmPerDay("naval", "1400-01-01"), 130); // oar and coasting sail
-  assert.equal(kmPerDay("naval", "2024-01-01"), 750);
+  // (A ship goes at its own type's pace, told by the caller; told none, the scenario's shipping's.)
+  assert.equal(kmPerDay("naval", "1400-01-01", { pace: 130 }), 130);
+  assert.equal(kmPerDay("naval", "2024-01-01", { sealift: 650 }), 650);
+  assert.equal(kmPerDay("air", "2024-01-01", { pace: 1500 }), 1500);
   assert.equal(kmPerDay("garrison", "2024-01-01"), 0); // garrisons do not travel
 });
 
@@ -85,23 +87,23 @@ test("an advance against an enemy is far slower than a redeployment", () => {
   assert.equal(kmPerDay("infantry", "1942-01-01", { posture: "assaulting" }), 20);
   assert.equal(kmPerDay("infantry", "1942-01-01", { posture: "withdrawing" }), 300);
   // A fleet and an air wing are not slowed by the posture of an army.
-  assert.equal(kmPerDay("naval", "2024-01-01", { posture: "assaulting" }), 750);
+  assert.equal(kmPerDay("naval", "2024-01-01", { posture: "assaulting", pace: 750 }), 750);
 });
 
 test("a redeployment is paced by how much of its way is over water", () => {
   // Before the railway a voyage is several times a march; the days add.
   assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 0 }), 28);
-  assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 1 }), 170);
-  assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 0.5 }), Math.round(1 / (0.5 / 28 + 0.5 / 170)));
+  assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 1, sealift: 170 }), 170);
+  assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 0.5, sealift: 170 }), Math.round(1 / (0.5 / 28 + 0.5 / 170)));
   // A modern division from Texas to Korea, some 11,200 km and mostly by sea,
   // is three weeks on the way, not four to eleven months.
-  const days = 11200 / kmPerDay("armor", "2016-01-01", { seaShare: 0.6 });
+  const days = 11200 / kmPerDay("armor", "2016-01-01", { seaShare: 0.6, sealift: 650 });
   assert.ok(days > 14 && days < 28, `expected about three weeks, got ${days.toFixed(1)} days`);
   // An order nobody measured: a long journey is taken to be half by sea.
   assert.equal(kmPerDay("infantry", "1805-01-01", { remainingKm: 400 }), 28);
   assert.equal(kmPerDay("infantry", "1805-01-01", { remainingKm: 4000 }), kmPerDay("infantry", "1805-01-01", { seaShare: 0.5 }));
   // Out of range is brought into it.
-  assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 7 }), 170);
+  assert.equal(kmPerDay("infantry", "1805-01-01", { seaShare: 7, sealift: 170 }), 170);
 });
 
 test("seaShareOf measures the water on the way", () => {
@@ -118,18 +120,18 @@ test("seaShareOf measures the water on the way", () => {
 });
 
 test("the model is told the paces of the game's own era", () => {
-  const modern = describeTravelPace("2016-01-01");
+  const modern = describeTravelPace("2016-01-01", null, 650);
   assert.match(modern, /about 500 km a day by rail and road and about 650 by sea/);
+  assert.match(modern, /a fleet and an air wing go as their types say/);
   assert.match(modern, /posture "assaulting"\) covers about 30 km a day on foot and 50 with armour/);
   assert.match(modern, /HAS ARRIVED only when the days since its order allow it/);
-  const ancient = describeTravelPace("-0218-03-01");
+  const ancient = describeTravelPace("-0218-03-01", null, 110);
   assert.match(ancient, /about 25 km a day on the march and about 110 by sea/);
-  assert.doesNotMatch(ancient, /air wing/);
 });
 
 test("maxTravelKm gives the 30-day footprint radius used by the spawn gate", () => {
   // A modern navy reads as globally supported; a medieval army does not.
-  assert.ok(maxTravelKm("naval", "2024-01-01", 30) > 15000);
+  assert.ok(maxTravelKm("naval", "2024-01-01", 30, { pace: 750 }) > 15000);
   assert.equal(maxTravelKm("infantry", "1400-01-01", 30), 750);
   assert.equal(maxTravelKm("infantry", "2024-01-01", 30, { posture: "assaulting" }), 900);
 });

@@ -11,7 +11,7 @@
 // editor chrome's blue ACCENT. Keeping the constants local (rather than importing
 // the editor's) is what makes the two pickers look like siblings.
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { builtInFlagChoices, filterBuiltInFlags, suggestedBuiltInFlag } from "./builtInFlags.js";
 import {
   communityFlagsHubUrl,
@@ -26,6 +26,10 @@ import { listFlags, saveFlag, deleteFlag } from "../runtime/flagLibrary.js";
 import { useIsMobile } from "../runtime/useIsMobile.js";
 import { CommunitySourceBadge } from "./BasemapPicker.jsx";
 import { bundledFlagUrl } from "../runtime/countryFlags.js";
+import { designedFlagSvg, flagValueForStorage, svgFlagDataUrl } from "../../server/flagSvg.js";
+
+// The vector flag creator, fetched (with its WebAssembly core) only when opened.
+const FlagCreator = lazy(() => import("./FlagCreator/FlagCreator.jsx"));
 
 const overlay = {
   position: "fixed",
@@ -188,6 +192,7 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
   const [communityNotice, setCommunityNotice] = useState("");
   const [communityLoaded, setCommunityLoaded] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [creating, setCreating] = useState(false);
   // "My flags": saved to the library, so an upload is reusable on every map —
   // the same promise "Your basemaps" makes.
   const [mine, setMine] = useState([]);
@@ -247,7 +252,31 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
     ? community.filter((p) => `${p.title} ${p.author} ${p.code || ""} ${p.polity || ""}`.toLowerCase().includes(q))
     : community;
 
-  const pick = (dataUrlOrUrl) => { onPick(dataUrlOrUrl); onClose(); };
+  // An SVG that cannot be used as a flag (server/flagSvg.js) is said here,
+  // before the Workshop's setFlag would quietly refuse it.
+  const pick = (dataUrlOrUrl) => {
+    try {
+      if (dataUrlOrUrl) flagValueForStorage(dataUrlOrUrl);
+    } catch (e) {
+      setError(e?.message || "That flag cannot be used.");
+      return;
+    }
+    onPick(dataUrlOrUrl);
+    onClose();
+  };
+
+  // A flag made in the creator: kept in My flags like an upload, so it can be
+  // used on other maps, then set on this country.
+  const saveDesigned = async (svg) => {
+    const dataUrl = flagValueForStorage(svgFlagDataUrl(svg));
+    try {
+      await saveFlag({ name: ownerCode || "Flag", code: ownerCode || "", polity: ownerCode || "", author, dataUrl });
+    } catch (e) {
+      console.warn("[editor] could not save flag to the library:", e);
+    }
+    pick(dataUrl);
+  };
+  const designed = designedFlagSvg(currentFlag);
 
   // My flags that came from the hub (saved with source.community): by image,
   // so a flag on this map that is one of them is not offered for publishing
@@ -390,6 +419,9 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
           {/* The flex spacer that right-aligns Upload only helps when everything is
               on one row; on mobile it would eat a whole wrapped line, so drop it. */}
           {!isMobile && <div style={{ flex: 1 }} />}
+          <button type="button" className="oh-tap-row" style={{ ...uploadBtn, background: "var(--oh-ui-accent, #2bc1f3)", borderColor: "var(--oh-ui-accent, #2bc1f3)", color: "#06141b", fontWeight: 700 }} onClick={() => setCreating(true)}>
+            {designed ? "Edit this flag" : "Design a flag"}
+          </button>
           <label style={uploadBtn} title="Upload your own">
             {isMobile ? "⬆" : "⬆ Upload your own"}
             <input
@@ -572,6 +604,17 @@ const FlagPicker = ({ open, onClose, ownerCode, currentFlag, mapFlags = {}, auth
           )}
         </div>
       </div>
+      {creating && (
+        <Suspense fallback={null}>
+          <FlagCreator
+            subject={ownerCode || ""}
+            initialSvg={designed}
+            currentFlagUrl={currentFlag || null}
+            onSave={saveDesigned}
+            onClose={() => setCreating(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

@@ -18,6 +18,7 @@ import { serializeByKey } from "./writeQueue.js";
 // there used to throw right here.
 import { sha256Hex } from "../sha256.js";
 // The same rule as the desktop library, so a flag one build keeps the other does too.
+import { flagValueForStorage } from "../../../server/flagSvg.js";
 import { validateFlagDataUrl } from "../../../server/flagValidation.js";
 import { nameId } from "../../../server/nameId.js";
 
@@ -40,7 +41,8 @@ const listFlags = async () => {
 };
 
 const createFlag = (body = {}) => serializeByKey("flags", async () => {
-  const dataUrl = String(body.dataUrl || "");
+  // An SVG flag is cleaned first (server/flagSvg.js), as on the desktop.
+  const dataUrl = flagValueForStorage(String(body.dataUrl || ""));
   validateFlagDataUrl(dataUrl);
   const flags = await listFlags();
   const contentHash = await sha256Hex(dataUrl);

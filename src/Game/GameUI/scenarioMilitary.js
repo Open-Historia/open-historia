@@ -6,8 +6,8 @@
 // country or whatever, it does 20 countries per api call)" (the owner,
 // 2026-10-16).
 //
-// The Scenario Editor's Fronts section rates every country and group of a
-// scenario (ScenarioMilitaryPanel.jsx): MILITARY_BATCH_MOST to a request
+// The Advanced Scenario Designer's military Generation tab rates every country and group of a
+// scenario (DesignerMilitaryGeneration.jsx): MILITARY_BATCH_MOST to a request
 // (Game/AI/militaryRating.js), each request shown every polity rated before it
 // as its scale; where none is, the first is shown them all and rates the
 // strongest of them, so that they set the scale. What it says is written into

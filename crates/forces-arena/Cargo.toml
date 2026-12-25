@@ -1,0 +1,12 @@
+[package]
+name = "forces-arena"
+description = "Open Historia: the forces engine's native arena, where the commander is measured and trained"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The engine's core, linked as a library; nothing else (std threads only).
+[dependencies]
+forces-core = { path = "../forces-core" }

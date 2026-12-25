@@ -64,8 +64,10 @@ const besideOf = (grid, cell) => {
 //   groupOf        (regionId) => the group whose area it is in, or "" (groups hold land too)
 //   locate         (lng, lat) => the region a place is in, or "" for none
 //                  (runtime/regionLocator.js), for whose ground a place is
+//   groundAt       (lng, lat) => who holds a place as the forces engine painted it, or "" where it cannot say
+//                  (AI/forcesApply.js forcesGroundAt): a region held in parts is not all its record holder's
 // null without a sheet.
-export const chartOf = ({ grid = null, controllerOf = null, groupOf = null, locate = null } = {}) => {
+export const chartOf = ({ grid = null, controllerOf = null, groupOf = null, locate = null, groundAt = null } = {}) => {
   if (!grid || typeof controllerOf !== "function") return null;
   // How long a cell's side is, north to south: on a sheet that measures row by
   // row (a flat one, a world projection's), its middle row's.
@@ -106,6 +108,10 @@ export const chartOf = ({ grid = null, controllerOf = null, groupOf = null, loca
     const id = typeof locate === "function" ? locate(Number(lng), Number(lat)) : grid.ids[grid.region[cell]];
     if (!id) return null;
     const holder = holderOfRegion(id);
+    // Ground another took inside the region is theirs, and ground a country took inside another's is its own. Where
+    // the painted ground is the region's own holder's, a country of the group whose area it is holds it as before.
+    const painted = typeof groundAt === "function" ? fold(groundAt(Number(lng), Number(lat))) : "";
+    if (painted && painted !== holder.control && painted !== holder.group) return painted === wanted;
     return holder.control === wanted || holder.group === wanted;
   };
 

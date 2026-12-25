@@ -129,7 +129,7 @@ export default function EditorWorkspaceNav({
                     ["Groups", groupCount],
                     ["Region types", counts.types],
                     ["Places", counts.features],
-                    ["Starting units", counts.units || 0],
+                    ["Starting forces", counts.units || 0],
                   ].map(([label, value]) =>
                     <div key={label} style={{ padding: 7, borderRadius: 7, background: "var(--oh-ui-raised, rgba(255,255,255,0.05))" }}>
                       <strong style={{ fontSize: 14 }}>{Number(value || 0).toLocaleString()}</strong>

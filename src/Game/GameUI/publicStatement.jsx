@@ -215,8 +215,8 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
   const displayed = approved || draft;
 
   return (
-    <section className="oh-public-statement" aria-label={uiString("Public statement draft")}>
-      <header className="oh-public-statement-heading">
+    <section data-oh-part="advisor.statement" className="oh-public-statement" aria-label={uiString("Public statement draft")}>
+      <header data-oh-part="advisor.statementHeader" className="oh-public-statement-heading">
         <Megaphone />
         <strong>{cancelled ? "Cancelled public statement" : approved ? "Published public statement" : "Proposed public address"}</strong>
       </header>
@@ -225,13 +225,13 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
         <div className="oh-public-statement-fields">
           <label>
             Issuer
-            <select aria-label={uiString("Issuer")} value={selectedId} disabled={busy} onChange={(event) => updateDraft({ ...draft, issuerId: event.target.value })}>
+            <select data-oh-part="advisor.statementIssuer" aria-label={uiString("Issuer")} value={selectedId} disabled={busy} onChange={(event) => updateDraft({ ...draft, issuerId: event.target.value })}>
               {offices.issuers.map((office) => <option key={office.id} value={office.id}>{office.label}</option>)}
             </select>
           </label>
           <label>
             Audience
-            <select aria-label={uiString("Audience")} value={kind} disabled={busy} onChange={(event) => updateDraft({ ...draft, audience: { kind: event.target.value, target: "" } })}>
+            <select data-oh-part="advisor.statementAudience" aria-label={uiString("Audience")} value={kind} disabled={busy} onChange={(event) => updateDraft({ ...draft, audience: { kind: event.target.value, target: "" } })}>
               <option value="" disabled>{uiString("Select a public audience")}</option>
               {Object.entries(AUDIENCE_LABELS).map(([key, label]) => <option key={key} value={key}>{uiString(label)}</option>)}
             </select>
@@ -239,7 +239,7 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
           {targeted && (
             <label>
               Recipient
-              <select aria-label={uiString("Recipient")} value={draft.audience.target} disabled={busy} onChange={(event) => updateDraft({ ...draft, audience: { ...draft.audience, target: event.target.value } })}>
+              <select data-oh-part="advisor.statementRecipient" aria-label={uiString("Recipient")} value={draft.audience.target} disabled={busy} onChange={(event) => updateDraft({ ...draft, audience: { ...draft.audience, target: event.target.value } })}>
                 <option value="">Select recipient</option>
                 {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
               </select>
@@ -247,15 +247,15 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
           )}
           <label>
             Title
-            <input aria-label={uiString("Title")} maxLength={180} disabled={busy} value={draft.title} onChange={(event) => updateDraft({ ...draft, title: event.target.value })} />
+            <input data-oh-part="advisor.statementTitle" aria-label={uiString("Title")} maxLength={180} disabled={busy} value={draft.title} onChange={(event) => updateDraft({ ...draft, title: event.target.value })} />
           </label>
           <label>
             Statement
-            <textarea aria-label={uiString("Statement")} maxLength={PUBLICATION_MAX_BODY} disabled={busy} value={draft.body} onChange={(event) => updateDraft({ ...draft, body: event.target.value })} />
+            <textarea data-oh-part="advisor.statementText" aria-label={uiString("Statement")} maxLength={PUBLICATION_MAX_BODY} disabled={busy} value={draft.body} onChange={(event) => updateDraft({ ...draft, body: event.target.value })} />
           </label>
           <div className="oh-public-statement-meta">{draft.body.length} / {PUBLICATION_MAX_BODY}</div>
-          <button type="button" disabled={!valid || busy} onClick={() => { editBackupRef.current = null; setReview(null); setEditing(false); }}>Review statement</button>
-          <button type="button" disabled={busy} onClick={() => { if (editBackupRef.current) { revisionRef.current += 1; setDraft(editBackupRef.current); editBackupRef.current = null; } setEditing(false); setReview(null); setStatus(""); }}>Back to draft</button>
+          <button data-oh-part="advisor.statementReview" type="button" disabled={!valid || busy} onClick={() => { editBackupRef.current = null; setReview(null); setEditing(false); }}>Review statement</button>
+          <button data-oh-part="advisor.statementCancelEdit" type="button" disabled={busy} onClick={() => { if (editBackupRef.current) { revisionRef.current += 1; setDraft(editBackupRef.current); editBackupRef.current = null; } setEditing(false); setReview(null); setStatus(""); }}>Back to draft</button>
         </div>
       ) : (
         <>
@@ -263,7 +263,7 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
             <div>Issuer: <span data-no-translate>{approved?.issuer || issuer?.label || "Select a valid issuer"}</span></div>
             <div>Audience: <span data-no-translate>{approved?.audienceLabel || audience}</span></div>
           </div>
-          <div className="oh-public-statement-copy" data-no-translate>
+          <div data-oh-part="advisor.statementWords" className="oh-public-statement-copy" data-no-translate>
             <strong>{displayed.title}</strong>
             <div>{displayed.body}</div>
           </div>
@@ -274,12 +274,12 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
           ) : !done && (
             <>
               <label className="oh-public-statement-confirm">
-                <input type="checkbox" checked={Boolean(review)} disabled={!valid || busy} onChange={(event) => void authorize(event.target.checked)} />
+                <input data-oh-part="advisor.statementAuthorize" type="checkbox" checked={Boolean(review)} disabled={!valid || busy} onChange={(event) => void authorize(event.target.checked)} />
                 <span>I authorize publication of this exact wording to the selected public audience.</span>
               </label>
               <div className="oh-public-statement-buttons">
-                <button type="button" disabled={busy} onClick={() => { editBackupRef.current = draft; setReview(null); setEditing(true); }}>Edit statement</button>
-                <button type="button" className="oh-public-statement-publish" disabled={!review || !valid || busy} onClick={() => void publish()}>
+                <button data-oh-part="advisor.statementEdit" type="button" disabled={busy} onClick={() => { editBackupRef.current = draft; setReview(null); setEditing(true); }}>Edit statement</button>
+                <button data-oh-part="advisor.statementPublish" type="button" className="oh-public-statement-publish" disabled={!review || !valid || busy} onClick={() => void publish()}>
                   {busy ? "Working..." : "Publish address"}
                 </button>
               </div>
@@ -292,17 +292,17 @@ export const PublicStatementCard = ({ draft: original, threadId, replyId, index,
       {!editing && cancellable && (
         <div className="oh-public-statement-buttons">
           {!approved && (
-            <button type="button" disabled={busy || !onDiscuss} onClick={discussDraft}>Discuss</button>
+            <button data-oh-part="advisor.statementDiscuss" type="button" disabled={busy || !onDiscuss} onClick={discussDraft}>Discuss</button>
           )}
-          <button type="button" disabled={busy} onClick={() => void cancelOrWithdraw()}>
+          <button data-oh-part="advisor.statementWithdraw" type="button" disabled={busy} onClick={() => void cancelOrWithdraw()}>
             {approved ? (withdrawArmed ? "Confirm withdraw" : "Withdraw publication") : "Cancel"}
           </button>
           {approved && withdrawArmed && (
-            <button type="button" disabled={busy} onClick={() => setWithdrawArmed(false)}>Keep published</button>
+            <button data-oh-part="advisor.statementKeep" type="button" disabled={busy} onClick={() => setWithdrawArmed(false)}>Keep published</button>
           )}
         </div>
       )}
-      {status && <div role="status" className="oh-public-statement-meta">{status}</div>}
+      {status && <div data-oh-part="advisor.statementStatus" role="status" className="oh-public-statement-meta">{status}</div>}
     </section>
   );
 };

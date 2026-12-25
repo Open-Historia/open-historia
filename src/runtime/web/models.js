@@ -16,7 +16,7 @@ import {
   normalizeHubReviews,
   normalizeHubUnlinked,
   normalizeMissingBasemap,
-  pickHubProvenance,
+  pickScenarioBookkeeping,
 } from "../../../server/hubProvenance.js";
 import { scenarioMusicField } from "../../../server/scenarioMusic.js";
 import { nameId } from "../../../server/nameId.js";
@@ -225,7 +225,7 @@ export {
   normalizeHubPublished,
   normalizeHubReviews,
   normalizeHubUnlinked,
-  pickHubProvenance,
+  pickScenarioBookkeeping,
 };
 
 export const normalizePlayCount = (raw) => {
@@ -250,6 +250,8 @@ export const readScenarioMeta = (scenarioId, raw = {}) => {
     hubOrigin: normalizeHubOrigin(raw?.hubOrigin),
     hubPublished: normalizeHubPublished(raw?.hubPublished),
     hubReviews: normalizeHubReviews(raw?.hubReviews),
+    // Server twin: put away by the player. Only there while it is.
+    ...(raw?.archived === true ? { archived: true } : {}),
     hubUnlinked: normalizeHubUnlinked(raw?.hubUnlinked),
     id: scenarioId,
     ...missingBasemapField(raw?.missingBasemap),

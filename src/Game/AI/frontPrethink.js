@@ -15,6 +15,7 @@
 // the War Room's own rehearsal, begins.
 
 import { strategyNetOn } from "./frontsGate.js";
+import { scheduleForcesPrethink, stopForcesPrethink } from "./forcesPrethink.js";
 import { prethinkFronts } from "./gameplayLazy.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 
@@ -61,8 +62,9 @@ export const mayPrethink = () => typeof window !== "undefined"
   && !isTouchPrimary()
   && globalThis.document?.visibilityState !== "hidden";
 
-// Calls off what is waiting to begin and what is under way.
+// Calls off what is waiting to begin and what is under way (and the forces engine's: forcesPrethink.js).
 export const stopFrontsPrethink = () => {
+  stopForcesPrethink();
   if (timer) clearTimeout(timer);
   timer = null;
   running?.abort();
@@ -73,6 +75,8 @@ export const stopFrontsPrethink = () => {
 // `days`, or the last skip made here, and then on to the longer horizons (prethinkLengths).
 export const scheduleFrontsPrethink = ({ delay = PRETHINK_DELAY_MS, days = 0 } = {}) => {
   stopFrontsPrethink();
+  // (Where the land war is the forces engine's, it is that engine's period that is fought ahead: forcesPrethink.js.)
+  scheduleForcesPrethink({ delay, days: Number(days) > 0 ? Number(days) : lastSkipLength() });
   if (!mayPrethink()) return;
   timer = setTimeout(async () => {
     timer = null;

@@ -125,7 +125,7 @@ const FeaturesSectionEditor = ({ kind, features, scenarioFeatures, world, scenar
               </div>
               {definition.settings.length > 0 && (
                 <div style={{ display: "grid", gap: "0.6rem", marginTop: "0.6rem" }}>
-                  {definition.settings.filter(setting=>!settingKeys||settingKeys.includes(setting.key)).map((setting) => {
+                  {definition.settings.filter(setting=>!setting.hidden&&(!settingKeys||settingKeys.includes(setting.key))).map((setting) => {
                     const overridden = isGame && override[setting.key] !== undefined;
                     const value = isGame ? (override[setting.key] ?? "") : effective[definition.key][setting.key];
                     if (setting.type === "scripted-events") {

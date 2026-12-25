@@ -12,10 +12,6 @@
 //
 // Pure: geometry out of records. The layers are SeaBattleLayers.jsx.
 
-import { NAVAL_REACH_KM } from "../../runtime/naval/engine.js";
-import { eraOf } from "../../runtime/unitMotion.js";
-import { mapRing } from "../../../server/mapDistance.js";
-import { currentMapMeasure } from "../../runtime/mapMeasure.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
@@ -57,23 +53,6 @@ export const seaBattleFeatures = ({ battles = [], viewer = "" } = {}) => {
 
 // ---- blockades --------------------------------------------------------------------------
 
-export const BLOCKADE_RING_POINTS = 64;
-const KM_A_DEGREE = 111.32;
-
-// A ring `km` round a place, as a closed line.
-const ringOf = (lng, lat, km) => {
-  // (A map that is not plain Mercator draws it by its own measure: server/mapDistance.js.)
-  const measure = currentMapMeasure();
-  if (!measure.plain) return mapRing(measure, lng, lat, km, BLOCKADE_RING_POINTS);
-  const across = Math.max(0.05, Math.cos((Math.min(85, Math.abs(lat)) * Math.PI) / 180));
-  const points = [];
-  for (let step = 0; step <= BLOCKADE_RING_POINTS; step += 1) {
-    const turn = (step * 2 * Math.PI) / BLOCKADE_RING_POINTS;
-    points.push([lng + (Math.cos(turn) * km) / (KM_A_DEGREE * across), Math.max(-89, Math.min(89, lat + (Math.sin(turn) * km) / KM_A_DEGREE))]);
-  }
-  return points;
-};
-
 // Whose a blockade is, to whoever looks at the map: "own" where the viewer is
 // one of those laying it, "enemy" where the viewer is under it, else "other".
 export const blockadeTone = (blockades, viewer) => {
@@ -84,35 +63,34 @@ export const blockadeTone = (blockades, viewer) => {
 };
 
 //   blockades   world.blockades
-//   units       world.units: the fleets that lay them are found among these
+//   fleets      the forces' fleets (runtime/forces/fleets.js): those blockading lay them
 //   viewer      the country the player plays
-//   date        the game's date, for how far a fleet closes the water
-//   flat        true for a map laid out flat: a place is marked, and no ring is drawn
-// Returns { rings, labels }: two feature collections.
-//   era         the era the scenario set (runtime/warSettings.js), or null to read it off the date
-export const blockadeFeatures = ({ blockades = [], units = [], viewer = "", date = "", flat = false, era = null } = {}) => {
+// Returns { labels }: a mark and its figure at each station. No ring of how far a fleet closes the water is drawn (a
+// range is never drawn: the owner, 2026-12-07).
+export const blockadeFeatures = ({ blockades = [], fleets = [], viewer = "" } = {}) => {
   const laid = list(blockades).filter((blockade) => blockade && clean(blockade.country) && Number(blockade.pressure) > 0);
-  if (laid.length === 0) return { rings: collection([]), labels: collection([]) };
-  const reach = NAVAL_REACH_KM[eraOf(date, era)];
-  const rings = [];
+  if (laid.length === 0) return { labels: collection([]) };
   const labels = [];
-  for (const unit of list(units)) {
-    if (!unit || fold(unit.type) !== "naval" || fold(unit.posture) !== "blockade" || clean(unit.committedTo)) continue;
-    const lng = Number(unit.lng);
-    const lat = Number(unit.lat);
+  const told = new Set();
+  for (const fleet of list(fleets)) {
+    if (!fleet || fleet.order?.kind !== "blockade" || !["standing", "under-way"].includes(fleet.order.state)) continue;
+    const lng = Number(fleet.lng);
+    const lat = Number(fleet.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
     // The blockades this fleet's country is one of those laying.
-    const mine = laid.filter((blockade) => list(blockade.by).some((name) => fold(name) === fold(unit.ownerCode)));
+    const mine = laid.filter((blockade) => fold(blockade.country) === fold(fleet.order.against) && list(blockade.by).some((name) => fold(name) === fold(fleet.owner)));
     if (mine.length === 0) continue;
     const tone = blockadeTone(mine, viewer);
-    const id = clean(unit.id) || `${fold(unit.ownerCode)}:${lng}:${lat}`;
-    if (!flat) rings.push({ type: "Feature", geometry: { type: "LineString", coordinates: ringOf(lng, lat, reach) }, properties: { id, tone } });
+    const id = clean(fleet.id) || `${fold(fleet.owner)}:${lng}:${lat}`;
+    const untold = mine.filter((blockade) => !told.has(fold(blockade.country)));
+    if (untold.length === 0) continue;
+    for (const blockade of untold) told.add(fold(blockade.country));
     labels.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: [lng, lat] },
       // (A country's name and a figure: nothing here is the interface's own wording.)
-      properties: { id, tone, label: mine.map((blockade) => `${clean(blockade.country)} ${Math.round(Number(blockade.pressure) * 100)}%`).join("\n") },
+      properties: { id, tone, label: untold.map((blockade) => `${clean(blockade.country)} ${Math.round(Number(blockade.pressure) * 100)}%`).join("\n") },
     });
   }
-  return { rings: collection(rings), labels: collection(labels) };
+  return { labels: collection(labels) };
 };

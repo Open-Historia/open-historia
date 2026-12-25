@@ -88,7 +88,9 @@ export const fetchHubScenarioIssues = (options) => fetchHubIssues("scenario", op
 // copy is what a card shows.
 export const hubImageUrl = (value) => {
   const url = String(value ?? "").trim();
-  return /^https:\/\/(?:github\.com\/|(?:[a-z0-9-]+\.)*githubusercontent\.com\/)/i.test(url) ? url : null;
+  // (And the account server's, for a post the game's publisher app made:
+  // cloud/src/publish.js. Only the hub's checked copy is ever shown.)
+  return /^https:\/\/(?:github\.com\/|(?:[a-z0-9-]+\.)*githubusercontent\.com\/|api\.openhistoria\.com\/v1\/hub\/files\/)/i.test(url) ? url : null;
 };
 
 // The first image in an issue body that GitHub hosts: markdown ![alt](url) or

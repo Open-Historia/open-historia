@@ -370,7 +370,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   const bottom = `calc(${phoneBar ? `${DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.5}rem` : isMobile ? `${DOCK_BOTTOM_REM + (DOCK_HEIGHT_REM - 3.2) / 2}rem` : DOCK_BUTTON_BOTTOM} + ${SAFE_BOTTOM})`;
 
   return (
-    <div
+    <div data-oh-part="hud.search"
       style={{
         position: "fixed",
         // Desktop: sits right of the launcher dock, level with the bottoms of
@@ -414,7 +414,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           overflow: "hidden",
         }}
       >
-        <button
+        <button data-oh-part="search.button"
           className="oh-tap"
           onClick={expanded ? close : undefined}
           aria-label={expanded ? "Close search" : "Search place"}
@@ -461,7 +461,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           )}
         </button>
 
-        <input
+        <input data-oh-part="search.input"
           ref={inputRef}
           className="oh-tap-row"
           value={query}
@@ -487,7 +487,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
         />
 
         {expanded && (
-          <button
+          <button data-oh-part="search.go"
             className="oh-tap"
             onClick={commit}
             aria-label="Go"
@@ -514,7 +514,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
       </div>
 
       {hasSuggestions && (
-        <div
+        <div data-oh-part="search.results"
           style={{
             position: "absolute",
             bottom: `calc(${size} - 1px)`,
@@ -536,7 +536,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           }}
         >
           {suggestions.map((suggestion, index) => (
-            <div
+            <div data-oh-part="search.result"
               key={suggestion.key}
               className="oh-tap-row"
               onMouseDown={(event) => {

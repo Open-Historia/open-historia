@@ -546,9 +546,7 @@
   .oh-country-ranking-name { font-size: .72rem; }
   .oh-country-ranking-value { font-size: .72rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .oh-country-ranking-row { transition: none; }
-}
+html[data-oh-still-interface] .oh-country-ranking-row { transition: none; }
 @media (max-width: 375px) {
   .oh-country-institution-row { grid-template-columns: .75rem minmax(0, 1fr); }
   .oh-country-institution-status { grid-column: 2; text-align: left; margin-top: -.1rem; }
@@ -556,11 +554,9 @@
   .oh-country-dossier-tabs { padding: 0 .15rem; }
   .oh-country-dossier-tabs button { font-size: .59rem !important; padding: .48rem .16rem !important; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .oh-country-dossier .oh-country-economic-datum,
-  .oh-country-dossier .oh-country-index-datum,
-  .oh-country-dossier .oh-country-relation-row { transition: none !important; }
-}
+html[data-oh-still-interface] .oh-country-dossier .oh-country-economic-datum,
+html[data-oh-still-interface] .oh-country-dossier .oh-country-index-datum,
+html[data-oh-still-interface] .oh-country-dossier .oh-country-relation-row { transition: none !important; }
 
 /* Two public political rosters, one canonical representation model. */
 .oh-country-landscape-switch {

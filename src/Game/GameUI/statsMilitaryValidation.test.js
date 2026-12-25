@@ -23,3 +23,8 @@ test("the schema refuses a sheet's military figures, so the tab checks the sheet
   assert.doesNotMatch(stats, /validateGameplayPayload\("countryStatSheet", (sheet|generated)\)/);
   assert.match(stats, /const withoutBackendFields = \(sheet\) => \{[\s\S]*?delete checked\.military;/);
 });
+
+test("nor the scenario values a standard sheet still carries (#1067)", () => {
+  assert.equal(validateGameplayPayload("countryStatSheet", { customStats: { morale: 3 } }).valid, false);
+  assert.match(stats, /const withoutBackendFields = \(sheet\) => \{[\s\S]*?delete checked\.customStats;[\s\S]*?return checked;/);
+});

@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, HOST_ANSWERS_MAX, PAYMENT_MODES, REPLY_MODES, SEATS_AVAILABLE_NOW, SETTINGS_SCHEMA, gameMasterAllowed, normalizeSettings, roundSettingsOf, settingsProblems } from "./settings.js";
+import { DEFAULT_SETTINGS, HOST_ANSWERS_MAX, PAYMENT_MODES, REPLY_MODES, SEATS_AVAILABLE_NOW, SETTINGS_SCHEMA, gameMasterAllowed, isPublicGame, normalizeSettings, roundSettingsOf, settingsForPlayers, settingsProblems } from "./settings.js";
 import { validate } from "../protocol/validate.js";
 
 test("the defaults are the user's: 8 seats, a 2/3 share, cheats off, the host pays", () => {
@@ -88,4 +88,25 @@ test("what the game would refuse is said in words naming the setting, never in t
     const { error } = normalizeSettings(input);
     assert.ok(error && !/\$\.|outside|expected|not an allowed value/.test(error), `${JSON.stringify(input)}: ${error}`);
   }
+});
+
+test("a game is private unless the host lists it; a public game's password stays with the host", () => {
+  const { settings } = normalizeSettings({});
+  assert.equal(settings.visibility, "private", "an invite code, over the relays, as ever");
+  assert.equal(settings.password, "");
+  assert.equal(isPublicGame(settings), false);
+  const listed = normalizeSettings({ visibility: "public", password: "open sesame" }).settings;
+  assert.equal(isPublicGame(listed), true);
+  assert.equal(listed.password, "open sesame");
+  assert.equal(normalizeSettings({ visibility: "friends" }).key, "visibility");
+  assert.equal(normalizeSettings({ password: "x".repeat(65) }).key, "password");
+  assert.match(normalizeSettings({ password: "two\nlines" }).error, /one line/);
+  // What the game holds, every player is sent and the saved session keeps: no password.
+  const shown = settingsForPlayers(listed);
+  assert.equal("password" in shown, false);
+  assert.equal(shown.visibility, "public");
+  assert.equal(validate(SETTINGS_SCHEMA, shown).ok, true, "a lobby without it still reads");
+  // A lobby or a record from before there was a choice reads as private.
+  const { visibility: _visibility, password: _password, ...older } = settings;
+  assert.equal(normalizeSettings(older).settings.visibility, "private");
 });

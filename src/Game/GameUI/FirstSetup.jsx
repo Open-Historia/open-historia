@@ -21,7 +21,7 @@ import { rememberFirstSetup } from "../../runtime/firstSetupDue.js";
 import { isWebsiteBuild } from "../../runtime/websiteBuild.js";
 import { GREETINGS } from "../../runtime/greetings.js";
 import { DEFAULT_LANGUAGE, getStoredLanguage, getUiLanguageOptions, isRtlLanguage } from "../../runtime/i18n.js";
-import { reduceMotionEnabled } from "../../runtime/mapSettings.js";
+import { motionReduced } from "../../runtime/motion.js";
 import { switchLanguage } from "../../runtime/translator.js";
 import { DEFAULT_UI_THEME, UI_THEME_PRESETS, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
 import "./firstSetup.css";
@@ -31,15 +31,7 @@ const GREETING_MS = 4400;
 // What the Default (Original) card shows: the interface's own greys.
 const ORIGINAL_COLORS = { background: "#131315", surface: "#232327", accent: "#D4D4D8" };
 
-const stillWanted = () => {
-  let system = false;
-  try {
-    system = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
-  } catch {
-    system = false;
-  }
-  return reduceMotionEnabled() || system;
-};
+const stillWanted = () => motionReduced("interface");
 
 const Greeting = ({ still }) => {
   const [at, setAt] = useState(0);

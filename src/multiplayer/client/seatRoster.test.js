@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { playedCountriesOf, playerSeatFor, rosterOf, sameRoster, seatStateText } from "./seatRoster.js";
-import { setSharedGameSeats, sharedGamePeople, sharedGameSeats, subscribeSharedGameRole } from "./sharedGameBridge.js";
+import { setSharedGameSeats, setSharedReportRoom, sharedGamePeople, sharedGameSeats, sharedReportRoom, subscribeSharedGameRole } from "./sharedGameBridge.js";
 
 // The lobby's seats as host/gameHost.js lobbyFor sends them.
 const lobbySeats = [
@@ -62,6 +62,41 @@ test("the bridge's seats set the countries people play, and tell a change once",
     setSharedGameSeats([]);
     assert.deepEqual(sharedGameSeats(), []);
     assert.deepEqual(sharedGamePeople(), []);
+  } finally {
+    stop();
+  }
+});
+
+test("a public game's seat keeps its player's account; a change of account is a change of the roster", () => {
+  const seats = [
+    { country: "France", name: "Ana", status: "human", held: true, you: true, account: { id: "a1111", name: "Kaiserin Ada" } },
+    { country: "Italy", name: "Ben", status: "human", held: true, account: { id: "<b>", name: "Ben" } },
+    { country: "Spain", name: "Cy", status: "human", held: true, account: "a2222" },
+  ];
+  const roster = rosterOf(seats);
+  assert.deepEqual(roster[0].account, { id: "a1111", name: "Kaiserin Ada" });
+  assert.ok(Object.isFrozen(roster[0].account));
+  assert.equal(roster[1].account, null, "not an account id");
+  assert.equal(roster[2].account, null, "not an account");
+  assert.equal(rosterOf(lobbySeats)[0].account, null, "an invite code's game names none");
+  assert.ok(sameRoster(rosterOf(seats), roster));
+  assert.ok(!sameRoster(rosterOf(seats.map((seat, at) => (at ? seat : { ...seat, account: { id: "a1111", name: "Ada" } }))), roster), "renamed");
+  assert.ok(!sameRoster(rosterOf(seats.map((seat, at) => (at ? seat : { ...seat, account: null }))), roster), "signed out");
+});
+
+test("the bridge holds the public game a report names, and tells a change once", () => {
+  let told = 0;
+  const stop = subscribeSharedGameRole(() => { told += 1; });
+  try {
+    setSharedReportRoom({ id: "cd34", name: "The Baltic Question" });
+    assert.deepEqual(sharedReportRoom(), { id: "cd34", name: "The Baltic Question" });
+    setSharedReportRoom({ id: "cd34", name: "The Baltic Question" });
+    assert.equal(told, 1, "the same room, no change told");
+    setSharedReportRoom(null);
+    assert.equal(sharedReportRoom(), null);
+    setSharedReportRoom({ id: "", name: "No room" });
+    assert.equal(sharedReportRoom(), null, "an invite code's game names no room");
+    assert.equal(told, 2);
   } finally {
     stop();
   }

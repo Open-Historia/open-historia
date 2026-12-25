@@ -105,6 +105,10 @@ export const collectPlayerMaterial = ({
   relations = [],
   chats = [],
   recentEvents = [],
+  // What the player's own troops do in the period, as the forces engine fought it before the story was asked
+  // (forcesNews.js playerForcesNews): no order of the turn, but the player's own doing all the same, and what
+  // the world answers (the owner, 2026-11-27: an invasion of Mexico nobody reacted to).
+  forces = [],
 } = {}) => {
   const playerKeys = new Set(asArray(playerNames).map(nameKey).filter(Boolean));
   const isPlayer = (name) => playerKeys.has(nameKey(name));
@@ -145,6 +149,13 @@ export const collectPlayerMaterial = ({
       date,
       required: true,
     });
+  }
+
+  // (First of what is going on: it is the player's own doing, in this very period.)
+  // Named in a few words: [Forces] tells each in full.
+  for (const [index, item] of asArray(forces).entries()) {
+    if (!isPlayer(item?.by) || !asText(item?.brief)) continue;
+    items.push({ kind: "forces", id: `forces:${index}`, label: asText(item.brief), date: asText(item.date), required: false });
   }
 
   for (const storyline of asArray(storylines)) {
@@ -330,6 +341,7 @@ const MATERIAL_HEADINGS = {
   war: "Wars",
   relation: "Relations",
   chat: "Diplomatic threads",
+  forces: "What its own troops do this period, which the world answers (told under [Forces])",
   consequence: "Recent events to follow through",
 };
 

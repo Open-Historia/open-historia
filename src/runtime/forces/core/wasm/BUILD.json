@@ -1,0 +1,11 @@
+{
+  "about": "Built by scripts/forces-core/build.mjs from crates/forces-core; do not edit. docs/forces-rust-core.md",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "files": {
+    "forces_core.wasm": {
+      "bytes": 1275436,
+      "sha256": "dcd180fce709ec65cc20a513de2313fe7e823e90b3422b380f9dc3937dc74619"
+    }
+  },
+  "sources": "215e981b83b2f4c01648d88448f940843d367eee83d82c22b1e21979c8585ea2"
+}
