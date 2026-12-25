@@ -17,7 +17,9 @@ import { releaseChapterEntries } from "./updateNotices.js";
 import { NOTICE_Z, noticeDate, useNarrow, useStill } from "./updateKit.jsx";
 import "./releaseNotice.css";
 
-export const RELEASE_SCENES = Object.freeze(["front", "skies", "table", "world", "map", "yours", "engine"]);
+export const RELEASE_SCENES = Object.freeze(["front", "skies", "table", "world", "map", "yours", "engine", "campaign", "fleet", "treasury", "workshop", "together"]);
+// What the panorama the page opens on shows behind its ranges.
+export const RELEASE_HEROES = Object.freeze(["moon", "worlds"]);
 
 const NUMERALS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -59,9 +61,62 @@ const Bomber = ({ fill, transform }) => (
 // A warship, side on.
 const SHIP = "M0 0 L140 0 L128 16 L10 16 Z M40 0 L44 -14 L74 -14 L78 0 Z M54 -14 L56 -30 L60 -30 L62 -14 Z M84 0 L88 -9 L104 -9 L106 0 Z";
 
-// The panorama the page opens on: sky, a moon, three ranges, a fortress, a ridge of soldiers and banners, aircraft
+// The panorama the page opens on: sky, a moon (or, for Worlds and Wars, a world), three ranges, a fortress, a ridge of soldiers and banners, aircraft
 // and searchlights, embers. Each layer climbs at its own pace as the page scrolls.
-const HeroArt = () => (
+const HeroMoon = () => (
+  <g className="ohr-layer ohr-l-moon">
+    <circle cx="1210" cy="230" fill="#e9dcc0" r="96" />
+    <circle cx="1240" cy="205" fill="#d8c9a8" r="22" opacity="0.6" />
+    <circle cx="1176" cy="262" fill="#d8c9a8" r="14" opacity="0.5" />
+    <circle cx="1215" cy="285" fill="#d8c9a8" r="9" opacity="0.5" />
+  </g>
+);
+
+// Worlds and Wars: a whole world rising behind the ranges, its continents turning and its cities lit, two smaller
+// worlds beyond it and a satellite going round.
+const CONTINENTS = [
+  "M-250 -190 C-190 -260 -90 -270 -50 -210 S-70 -110 -130 -70 S-190 40 -250 0 S-310 -120 -250 -190 Z",
+  "M30 -300 C110 -330 230 -270 250 -190 S190 -90 120 -120 S-30 -260 30 -300 Z",
+  "M60 -30 C140 -70 240 -30 230 60 S130 190 90 120 S10 10 60 -30 Z",
+  "M-160 110 C-100 80 -40 120 -60 190 S-150 250 -180 200 S-200 130 -160 110 Z",
+];
+const LIGHTS = [[-190, -160], [-120, -200], [-210, -60], [-110, -120], [90, -250], [170, -210], [200, -150], [130, 20], [170, 70], [110, 110], [-110, 150], [-140, 200]];
+const HeroWorlds = () => (
+  <g className="ohr-layer ohr-l-world">
+    <circle cx="260" cy="210" fill="#5f4a35" r="58" />
+    <path d="M212 178 A58 58 0 0 0 212 242 A120 120 0 0 1 212 178 Z" fill="#7a6146" />
+    <circle cx="1400" cy="150" fill="#39525c" r="30" />
+    <g transform="translate(800 640)">
+      <circle fill="#5cc3c9" opacity="0.08" r="462" />
+      <circle fill="#5cc3c9" opacity="0.1" r="438" />
+      <circle fill="#10303f" r="420" />
+      <clipPath id="ohr-world-clip"><circle r="420" /></clipPath>
+      <g clipPath="url(#ohr-world-clip)">
+        <g className="ohr-world-turn">
+          {[-840, 0, 840].map((x) => (
+            <g key={`w${x}`} transform={`translate(${x} 0) scale(1.25)`}>
+              {CONTINENTS.map((d) => <path d={d} fill="#27503f" key={d} />)}
+              {LIGHTS.map(([cx, cy], at) => <circle className="ohr-window" cx={cx} cy={cy} key={`${cx}${cy}`} r="3" style={{ animationDelay: `${at * 310}ms` }} />)}
+            </g>
+          ))}
+        </g>
+        <path d="M420 -420 L420 420 L-60 420 A430 430 0 0 0 60 -420 Z" fill="#05090d" opacity="0.42" />
+      </g>
+      {[140, 300].map((rx) => <ellipse fill="none" key={`m${rx}`} rx={rx} ry="420" stroke="#5cc3c9" strokeOpacity="0.16" strokeWidth="2" />)}
+      <circle fill="none" r="420" stroke="#8fdbe0" strokeOpacity="0.55" strokeWidth="3" />
+      <g transform="rotate(-14)">
+        <ellipse fill="none" rx="600" ry="150" stroke="#d9a441" strokeDasharray="4 12" strokeOpacity="0.5" strokeWidth="2" />
+        <g className="ohr-hero-satellite">
+          <rect fill="#d9dfe4" height="16" width="22" x="-11" y="-8" />
+          <rect fill="#4f86a6" height="14" width="30" x="-46" y="-7" />
+          <rect fill="#4f86a6" height="14" width="30" x="16" y="-7" />
+        </g>
+      </g>
+    </g>
+  </g>
+);
+
+const HeroArt = ({ hero }) => (
   <svg aria-hidden="true" className="ohr-art ohr-hero-art" preserveAspectRatio="xMidYMax slice" viewBox="0 0 1600 900">
     <rect className="ohr-sky" height="900" width="1600" />
     <g className="ohr-layer ohr-l-stars">
@@ -69,12 +124,7 @@ const HeroArt = () => (
         <circle className="ohr-star" cx={(at * 233) % 1600} cy={(at * 97) % 420} key={`s${at}`} r={at % 7 === 0 ? 1.8 : 1} style={{ animationDelay: `${(at % 9) * 400}ms` }} />
       ))}
     </g>
-    <g className="ohr-layer ohr-l-moon">
-      <circle cx="1210" cy="230" fill="#e9dcc0" r="96" />
-      <circle cx="1240" cy="205" fill="#d8c9a8" r="22" opacity="0.6" />
-      <circle cx="1176" cy="262" fill="#d8c9a8" r="14" opacity="0.5" />
-      <circle cx="1215" cy="285" fill="#d8c9a8" r="9" opacity="0.5" />
-    </g>
+    {hero === "worlds" ? <HeroWorlds /> : <HeroMoon />}
     <g className="ohr-layer ohr-l-beams">
       <polygon className="ohr-beam ohr-beam-a" points="420,900 470,900 760,0 620,0" />
       <polygon className="ohr-beam ohr-beam-b" points="1120,900 1160,900 980,0 860,0" />
@@ -427,7 +477,247 @@ const EngineScene = () => (
   </svg>
 );
 
-const SCENES = { front: FrontScene, skies: SkiesScene, table: TableScene, world: WorldScene, map: MapScene, yours: YoursScene, engine: EngineScene };
+// ── Worlds and Wars ─────────────────────────────────────────────────────
+
+// A formation on the map: a block of troops under its own small flag.
+const Formation = ({ side, className, style, x = 0, y = 0 }) => (
+  <g className={className} style={style}>
+    <g transform={`translate(${x} ${y})`}>
+      <rect className={`ohr-formation ohr-formation-${side}`} height="26" rx="4" width="46" x="-23" y="-13" />
+      {[-14, -5, 4, 13].map((dx) => <circle className="ohr-formation-men" cx={dx} cy="0" key={dx} r="3" />)}
+      <path className={`ohr-formation-flag-${side}`} d="M-22 -13 V-32 L-6 -26 L-22 -20" />
+    </g>
+  </g>
+);
+
+// Armies on the map: two columns sweep round the enemy, the ground they walk turning theirs, the ring closes and
+// what it holds falls.
+const PINCER_NORTH = "M60 250 C 200 110, 420 90, 560 190 S 640 350, 600 410";
+const PINCER_SOUTH = "M60 560 C 200 720, 420 730, 560 640 S 650 480, 600 410";
+const CampaignScene = () => (
+  <svg aria-hidden="true" className="ohr-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1200 800">
+    <rect fill="#0f2430" height="800" width="1200" />
+    <path d="M-20 90 C 160 20, 420 -10, 700 30 S 1080 -20, 1220 60 V 740 C 1000 820, 800 770, 560 800 S 140 810, -20 720 Z" fill="#4a2a1f" />
+    <path d="M-20 90 C 40 70, 90 60, 130 60 C 170 200, 110 330, 170 420 S 130 640, 170 770 C 100 770, 30 740, -20 720 Z" fill="#234a5a" />
+    <path className="ohr-taken" d={PINCER_NORTH} />
+    <path className="ohr-taken" d={PINCER_SOUTH} />
+    <path className="ohr-pocket" d="M60 250 C 200 110, 420 90, 560 190 S 640 350, 600 410 C 650 480, 650 550, 560 640 C 420 730, 200 720, 60 560 C 130 480, 120 340, 60 250 Z" />
+    <g className="ohr-provinces">
+      <path d="M130 60 C 170 200, 110 330, 170 420 S 130 640, 170 770" />
+      <path d="M340 0 C 300 160, 380 260, 330 400 S 380 640, 330 800" />
+      <path d="M560 20 C 600 180, 520 300, 600 410 S 540 640, 590 800" />
+      <path d="M830 20 C 790 200, 880 330, 820 470 S 860 660, 800 780" />
+      <path d="M170 420 C 300 380, 460 440, 600 410 S 900 380, 1220 440" />
+      <path d="M150 220 C 330 250, 480 190, 640 240 S 980 210, 1220 250" />
+      <path d="M150 620 C 330 580, 480 640, 640 600 S 980 640, 1220 610" />
+    </g>
+    <path className="ohr-river" d="M700 20 C 660 150, 760 240, 700 360 S 760 600, 700 790" />
+    <path className="ohr-plan" d={PINCER_NORTH} />
+    <path className="ohr-plan" d={PINCER_SOUTH} />
+    {[[340, 330], [420, 420], [330, 500], [470, 520]].map(([x, y]) => <Formation className="ohr-trapped" key={`t${x}${y}`} side="enemy" x={x} y={y} />)}
+    {[[760, 230], [800, 400], [760, 580], [930, 310], [940, 520]].map(([x, y]) => <Formation key={`e${x}${y}`} side="enemy" x={x} y={y} />)}
+    {[[90, 330], [100, 430], [80, 510]].map(([x, y]) => <Formation className="ohr-holding" key={`h${y}`} side="own" x={x} y={y} />)}
+    {[0, 1, 2, 3].map((at) => <Formation className="ohr-column ohr-column-north" key={`n${at}`} side="own" style={{ "--at": at }} />)}
+    {[0, 1, 2, 3].map((at) => <Formation className="ohr-column ohr-column-south" key={`s${at}`} side="own" style={{ "--at": at }} />)}
+    {[[300, 300], [440, 340], [380, 560], [520, 470]].map(([x, y], at) => (
+      <g key={`b${x}`} transform={`translate(${x} ${y})`}>
+        <circle className="ohr-flash" r="16" style={{ animationDelay: `${at * 650}ms` }} />
+        <circle className="ohr-smoke" r="12" style={{ animationDelay: `${at * 650 + 300}ms` }} />
+      </g>
+    ))}
+  </svg>
+);
+
+// The war at sea and in the air: a battleship shells the shore and its battery answers, a carrier seen from above
+// sends its wing off, a sonar finds what is under the water, and a beam comes down from orbit.
+const DECK = "M-190 -26 L150 -34 L196 -10 L196 14 L150 34 L-190 30 L-204 2 Z";
+const FleetScene = () => (
+  <svg aria-hidden="true" className="ohr-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1200 800">
+    <rect fill="#0b2333" height="800" width="1200" />
+    <g className="ohr-waves">
+      {Array.from({ length: 12 }, (_, at) => (
+        <path d={`M-200 ${40 + at * 68} q 40 -10 80 0 ${"t 80 0 ".repeat(17)}`} key={`w${at}`} />
+      ))}
+    </g>
+    <path d="M-20 -20 H 520 C 480 60, 400 60, 370 120 S 250 160, 220 230 S 90 260, 70 340 S 10 380, -20 380 Z" fill="#1d3b3a" />
+    <path d="M-20 -20 H 470 C 430 40, 360 40, 330 95 S 210 135, 185 200 S 60 230, 40 305 S 0 340, -20 345 Z" fill="#2f5a45" />
+    <g transform="translate(262 176)">
+      <path d="M-34 24 H 34 V 8 H 14 L 10 -10 H -10 L -14 8 H -34 Z" fill="#c9b48a" />
+      <path d="M0 0 L40 26" stroke="#c9b48a" strokeLinecap="round" strokeWidth="7" />
+    </g>
+    {[[150, 120], [250, 60], [90, 190]].map(([x, y]) => (
+      <g key={`t${x}`} transform={`translate(${x} ${y})`}>
+        <circle fill="#f2e6c8" r="6" />
+        <circle fill="none" r="12" stroke="#f2e6c8" strokeOpacity="0.4" />
+      </g>
+    ))}
+    <g className="ohr-sonar" transform="translate(150 640)">
+      {[0, 1, 2].map((at) => <circle className="ohr-ping" key={at} r="90" style={{ animationDelay: `${at * 1100}ms` }} />)}
+      <path className="ohr-submarine" d="M-56 0 C-50 -13 -30 -14 -8 -14 L-6 -26 H 12 L 14 -14 C 40 -13 52 -8 58 0 C 50 10 30 13 0 13 S -50 11 -56 0 Z" />
+    </g>
+    <path className="ohr-shell" d="M610 330 C 540 180, 400 90, 262 176" />
+    <path className="ohr-shell ohr-shell-late" d="M640 330 C 560 130, 340 20, 150 120" />
+    <path className="ohr-shell ohr-shell-back" d="M262 176 C 380 60, 540 150, 630 320" />
+    {[[262, 176], [150, 120], [600, 300]].map(([x, y], at) => (
+      <circle className="ohr-flash" cx={x} cy={y} key={`f${x}`} r="24" style={{ animationDelay: `${at * 900}ms` }} />
+    ))}
+    <g className="ohr-battleship">
+      <path className="ohr-wake" d="M150 16 L300 30 M150 10 L280 2" />
+      <path d="M-160 0 H 160 L 142 30 H -138 Z M-96 0 V -14 H -52 V 0 Z M-34 0 V -34 H -8 V -64 H 8 V -34 H 34 V 0 Z M56 0 V -14 H 100 V 0 Z" fill="#8ba0ad" />
+      <path d="M-60 -10 L-112 -24 M64 -10 L16 -26" stroke="#8ba0ad" strokeLinecap="round" strokeWidth="6" />
+    </g>
+    <g className="ohr-carrier">
+      <path className="ohr-wake" d="M-204 -14 L-420 -40 M-204 18 L-420 46" />
+      <path d={DECK} fill="#46535d" stroke="#8ba0ad" strokeWidth="3" />
+      <path d="M-180 2 H 180" stroke="#d9dfe4" strokeDasharray="18 14" strokeWidth="3" />
+      <path d="M-60 -30 H 40 V -18 H -60 Z" fill="#8ba0ad" />
+      {[-150, -110, -70].map((x) => <path d={FIGHTER} fill="#cfe0ea" key={x} transform={`translate(${x} 16) rotate(-20) scale(0.42)`} />)}
+    </g>
+    {[0, 1, 2, 3, 4].map((at) => <g className="ohr-sortie" key={`v${at}`} style={{ "--at": at }}><path d={FIGHTER} fill="#e8f2f8" transform="scale(0.8)" /></g>)}
+    <g className="ohr-orbital">
+      <polygon fill="#ffd27a" opacity="0.25" points="446,-20 494,-20 480,470 460,470" />
+      <polygon fill="#fff1cf" points="464,-20 476,-20 472,470 468,470" />
+      <ellipse cx="470" cy="470" fill="#ffd27a" opacity="0.45" rx="66" ry="20" />
+      <ellipse cx="470" cy="470" fill="#fff1cf" rx="28" ry="9" />
+    </g>
+  </svg>
+);
+
+// The state of nations: a treasury whose columns are its figures, growing; coin piling up; and a crane at work on
+// what the money builds.
+const COLUMNS = [0.42, 0.55, 0.5, 0.68, 0.8, 1];
+const TreasuryScene = () => (
+  <svg aria-hidden="true" className="ohr-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1200 800">
+    <rect fill="#12161a" height="800" width="1200" />
+    {Array.from({ length: 9 }, (_, at) => <path className="ohr-ledger-line" d={`M0 ${80 + at * 72} H1200`} key={at} />)}
+    <g transform="translate(80 0)">
+      <rect fill="#2b3138" height="26" width="560" y="640" />
+      <rect fill="#353c45" height="22" width="520" x="20" y="618" />
+      <rect fill="#1b2026" height="330" width="480" x="40" y="288" />
+      {COLUMNS.map((size, at) => (
+        <g key={at} transform={`translate(${56 + at * 78} 618)`}>
+          <rect fill="#242a31" height="330" width="56" y="-330" />
+          <rect className="ohr-column-figure" height={330 * size} style={{ "--at": at }} width="56" y={-330 * size} />
+          <rect fill="#4a535e" height="12" width="68" x="-6" y="-342" />
+        </g>
+      ))}
+      <rect fill="#4a535e" height="24" width="540" x="10" y="258" />
+      <path d="M10 258 L280 130 L550 258 Z" fill="#353c45" stroke="#4a535e" strokeWidth="6" />
+      <circle cx="280" cy="212" fill="#d9b25f" r="26" />
+      <path d="M280 194 V 230 M270 201 H 288 M270 212 H 290 M270 223 H 288" stroke="#12161a" strokeWidth="4" />
+    </g>
+    <path className="ohr-figure-line" d="M70 560 L190 500 L280 520 L380 400 L470 420 L560 270 L680 180" />
+    <g className="ohr-crane" transform="translate(900 640)">
+      <path d="M-14 0 V -470 H 14 V 0 M-14 -60 L14 -110 L-14 -160 L14 -210 L-14 -260 L14 -310 L-14 -360 L14 -410" fill="none" stroke="#c97a2b" strokeWidth="7" />
+      <g className="ohr-crane-arm">
+        <path d="M-250 -470 H 120 M-250 -470 L0 -530 L120 -470" fill="none" stroke="#c97a2b" strokeWidth="7" />
+        <path className="ohr-crane-line" d="M-210 -470 V -330" stroke="#d9dfe4" strokeWidth="3" />
+        <rect className="ohr-crane-load" fill="#7c8894" height="34" width="80" x="-250" y="-330" />
+      </g>
+    </g>
+    {[0, 1, 2].map((stack) => (
+      <g key={stack} transform={`translate(${110 + stack * 96} 740)`}>
+        {Array.from({ length: 5 + stack * 2 }, (_, at) => (
+          <g className="ohr-coin" key={at} style={{ "--at": at + stack }}>
+            <ellipse cy={-at * 13} fill="#a8843a" rx="38" ry="12" />
+            <ellipse cy={-at * 13 - 5} fill="#e0bd6b" rx="38" ry="12" />
+          </g>
+        ))}
+      </g>
+    ))}
+  </svg>
+);
+
+// Make anything: blocks slide in and snap into one program, the flag beside it is drawn a piece at a time, and the
+// sprite the program moves goes off round its orbit.
+const block = (width, height = 62) => `M0 0 H22 l8 10 h26 l8 -10 H${width} V${height} H64 l-8 10 h-26 l-8 -10 H0 Z`;
+const BLOCKS = [
+  { fill: "#d9a441", width: 300, bars: [120, 60] },
+  { fill: "#3f8fb0", width: 340, bars: [90, 110] },
+  { fill: "#4d9a6a", width: 270, bars: [140] },
+  { fill: "#c8603a", width: 320, bars: [70, 130] },
+];
+const WorkshopScene = () => (
+  <svg aria-hidden="true" className="ohr-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1200 800">
+    <rect fill="#15191c" height="800" width="1200" />
+    {Array.from({ length: 15 }, (_, row) => Array.from({ length: 22 }, (__, at) => <circle cx={30 + at * 56} cy={24 + row * 56} fill="#2a3136" key={`${row}-${at}`} r="2.5" />))}
+    <g transform="translate(110 130)">
+      {BLOCKS.map((piece, at) => (
+        <g className={`ohr-block ${at % 2 ? "ohr-block-right" : "ohr-block-left"}`} key={piece.fill} style={{ "--at": at }}>
+          <g transform={`translate(0 ${at * 62})`}>
+            <path d={block(piece.width)} fill={piece.fill} stroke="#15191c" strokeWidth="3" />
+            {piece.bars.map((width, bar) => (
+              <rect fill={bar ? "#f4efe4" : "#15191c"} height="20" key={width} opacity={bar ? 0.9 : 0.45} rx="10" width={width} x={24 + (bar ? piece.bars[0] + 14 : 0)} y="24" />
+            ))}
+          </g>
+        </g>
+      ))}
+    </g>
+    <g transform="translate(130 480)">
+      <rect fill="#20262b" height="250" rx="10" stroke="#3a444b" strokeWidth="3" width="380" x="-20" y="-20" />
+      <rect className="ohr-stripe" fill="#1f5f7a" height="70" style={{ "--at": 0 }} width="340" />
+      <rect className="ohr-stripe" fill="#efe7d6" height="70" style={{ "--at": 1 }} width="340" y="70" />
+      <rect className="ohr-stripe" fill="#b8402f" height="70" style={{ "--at": 2 }} width="340" y="140" />
+      <polygon className="ohr-emblem" points="0,-52 13,-17 50,-16 21,6 31,42 0,21 -31,42 -21,6 -50,-16 -13,-17" />
+      <path className="ohr-pen" d="M0 0 L10 -28 L64 -82 L82 -64 L28 -10 Z" fill="#e8edf2" stroke="#15191c" strokeWidth="3" />
+    </g>
+    <ellipse className="ohr-orbit-line" cx="560" cy="400" rx="180" ry="66" transform="rotate(-18 560 400)" />
+    <circle cx="560" cy="400" fill="#2f6f8a" r="62" />
+    <path d="M520 370 C 540 340, 580 350, 582 376 S 548 402, 536 412 S 508 392, 520 370 Z M572 414 C 590 402, 610 414, 602 430 S 572 442, 572 414 Z" fill="#4d9a6a" />
+    <g transform="rotate(-18 560 400)">
+      <g className="ohr-sprite">
+        <rect fill="#e8edf2" height="24" width="32" x="-16" y="-12" />
+        <rect fill="#d9a441" height="20" width="36" x="-56" y="-10" />
+        <rect fill="#d9a441" height="20" width="36" x="20" y="-10" />
+        <rect className="ohr-sprite-box" height="56" width="132" x="-66" y="-28" />
+      </g>
+    </g>
+  </svg>
+);
+
+// Together: devices round one shield, their games passing between them under lock, and the podium with its medals.
+const DEVICES = [[-215, -110], [215, -120], [-225, 90], [225, 80]];
+const TogetherScene = () => (
+  <svg aria-hidden="true" className="ohr-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1200 800">
+    <rect fill="#0c1a20" height="800" width="1200" />
+    <g transform="translate(350 300)">
+      {[120, 200, 290].map((r) => <circle fill="none" key={r} r={r} stroke="#3aa6a0" strokeOpacity="0.16" strokeWidth="2" />)}
+      {DEVICES.map(([x, y], at) => (
+        <g key={`l${at}`}>
+          <path className="ohr-link" d={`M0 0 L${x} ${y}`} />
+          <circle className="ohr-packet" r="7" style={{ "--x": `${x}px`, "--y": `${y}px`, animationDelay: `${at * 700}ms` }} />
+        </g>
+      ))}
+      <path d="M0 -84 L70 -56 V 8 C 70 54 34 80 0 96 C -34 80 -70 54 -70 8 V -56 Z" fill="#14343a" stroke="#6fd0c8" strokeWidth="4" />
+      <path className="ohr-shackle" d="M-20 -2 V -22 A20 20 0 0 1 20 -22 V -2" fill="none" stroke="#e8edf2" strokeWidth="9" />
+      <rect fill="#e8edf2" height="46" rx="7" width="62" x="-31" y="-4" />
+      <path d="M-5 14 a8 8 0 1 1 10 0 l3 16 h-16 Z" fill="#14343a" />
+      <g transform="translate(-215 -110)"><rect fill="#0c1a20" height="84" rx="8" stroke="#8ba0ad" strokeWidth="5" width="130" x="-65" y="-46" /><path d="M0 38 V 56 M-32 58 H 32" stroke="#8ba0ad" strokeWidth="6" /></g>
+      <g transform="translate(215 -120)"><rect fill="#0c1a20" height="112" rx="12" stroke="#8ba0ad" strokeWidth="5" width="62" x="-31" y="-56" /><path d="M-8 44 H 8" stroke="#8ba0ad" strokeWidth="4" /></g>
+      <g transform="translate(-225 90)"><rect fill="#0c1a20" height="110" rx="10" stroke="#8ba0ad" strokeWidth="5" width="84" x="-42" y="-55" /></g>
+      <g transform="translate(225 80)"><rect fill="#0c1a20" height="72" rx="6" stroke="#8ba0ad" strokeWidth="5" width="112" x="-56" y="-44" /><path d="M-76 38 H 76 L 64 46 H -64 Z" fill="#8ba0ad" /></g>
+      {DEVICES.map(([x, y], at) => <path className="ohr-screen-land" d="M-22 -4 C-16 -20 4 -22 12 -12 S 24 6 8 12 S -28 12 -22 -4 Z" key={`s${at}`} style={{ animationDelay: `${at * 700 + 500}ms` }} transform={`translate(${x} ${y - 6})`} />)}
+    </g>
+    <g transform="translate(350 800)">
+      {[[-190, 130, "#a56a3f", 1], [0, 230, "#e0bd6b", 0], [190, 170, "#b9c4cc", 2]].map(([x, height, metal, at]) => (
+        <g className="ohr-step-up" key={x} style={{ "--at": at }}>
+          <rect fill="#1b333a" height={height + 60} width="176" x={x - 88} y={-height} />
+          <rect fill="#2a4a52" height="14" width="176" x={x - 88} y={-height} />
+          <g transform={`translate(${x} ${-height - 62})`}>
+            <path d="M-20 -48 L-6 -10 M20 -48 L6 -10" stroke="#b8402f" strokeWidth="13" />
+            <polygon fill={metal} points="0,-34 29,-17 29,17 0,34 -29,17 -29,-17" />
+            <polygon fill="#0c1a20" opacity="0.55" points="0,-18 5,-6 18,-5 8,3 11,16 0,9 -11,16 -8,3 -18,-5 -5,-6" />
+          </g>
+        </g>
+      ))}
+    </g>
+    {Array.from({ length: 22 }, (_, at) => (
+      <rect className="ohr-confetti" fill={["#e0bd6b", "#6fd0c8", "#c8603a", "#e8edf2"][at % 4]} height="12" key={at} style={{ animationDelay: `${(at * 330) % 5200}ms` }} width="7" x={40 + ((at * 137) % 640)} y="-20" />
+    ))}
+  </svg>
+);
+
+const SCENES = { front: FrontScene, skies: SkiesScene, table: TableScene, world: WorldScene, map: MapScene, yours: YoursScene, engine: EngineScene, campaign: CampaignScene, fleet: FleetScene, treasury: TreasuryScene, workshop: WorkshopScene, together: TogetherScene };
 
 // The finale's emblem: the compass of the mark, its rings turning as the page comes to an end.
 const FinaleArt = () => (
@@ -452,6 +742,13 @@ const FinaleArt = () => (
       <circle fill="#0d1117" r="14" stroke="#d9a441" strokeWidth="4" />
     </g>
   </svg>
+);
+
+// What a release is called above its title: its version, or a beta that has none.
+const ReleaseName = ({ update }) => (
+  <div className="ohr-hero-version">
+    {update.version ? <><span>Version</span> <span data-no-translate>{update.version}</span></> : <span>Beta update</span>}
+  </div>
 );
 
 const Steps = ({ count, at }) => (
@@ -611,9 +908,9 @@ export const ReleaseNotice = ({ update, onClose }) => {
       <div className="ohr-scroller" ref={scrollerRef} tabIndex={-1}>
         <section className="ohr-hero" data-ohr-hero data-ohr-track>
           <div className="ohr-stage">
-            <HeroArt />
+            <HeroArt hero={update.hero} />
             <div className="ohr-hero-copy">
-              <div className="ohr-hero-version"><span>Version</span> <span data-no-translate>{update.version}</span></div>
+              <ReleaseName update={update} />
               <h1 className="ohr-hero-title">{update.title}</h1>
               <div className="ohr-hero-rule"><span /><i /><span /></div>
               <div className="ohr-hero-subtitle">{update.subtitle}</div>
@@ -647,7 +944,7 @@ export const ReleaseNotice = ({ update, onClose }) => {
           <div className="ohr-stage">
             <FinaleArt />
             <div className="ohr-finale-copy">
-              <div className="ohr-hero-version"><span>Version</span> <span data-no-translate>{update.version}</span></div>
+              <ReleaseName update={update} />
               <h2 className="ohr-finale-title">The world is waiting</h2>
               <button className="ohr-finale-button" onClick={onClose} type="button">{update.button || "Continue"}</button>
             </div>
@@ -658,7 +955,7 @@ export const ReleaseNotice = ({ update, onClose }) => {
       <div className="ohr-hud">
         <div className="ohr-hud-mark">
           <img alt="" src="/logo.png" />
-          <span data-no-translate>{update.version}</span>
+          {update.version ? <span data-no-translate>{update.version}</span> : <span>{update.title}</span>}
         </div>
         <div className="ohr-hud-bar"><span /></div>
         <button className="ohr-skip" onClick={onClose} type="button">Skip</button>

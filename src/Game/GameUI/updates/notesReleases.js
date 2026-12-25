@@ -4,12 +4,13 @@
 // the announcement (there should be scrollytelling elements but artwork and animation shouldnt be put into one header
 // like major updates, it should be integrated into the whole update annoucement)" (the owner, 2026-11-05).
 //
-// A RELEASE is a version jump on the stable channel: everything since the last one, told in chapters
-// (ReleaseNotice.jsx draws it, a page that scrolls, each chapter's picture moving with it). It is an update like any
+// A RELEASE is a version jump on the stable channel, or a beta as big as one: everything since the last one, told in
+// chapters (ReleaseNotice.jsx draws it, a page that scrolls, each chapter's picture moving with it). It is an update like any
 // other in notes.js (an id, a date, `kind: "release"`), and when a device is owed one it is shown alone: it tells
 // everything the updates under it told (updateNotices.js pendingUpdates).
 //
-//   release  { id, kind: "release", version, date, title, subtitle, lead, chapters: [chapter], omit?: [text], button? }
+//   release  { id, kind: "release", version?, channel?, hero?, date, title, subtitle, lead, chapters: [chapter], omit?: [text], button? }
+//            (no `version` on a beta that has none: it is called a beta update; `hero` is one of RELEASE_HEROES)
 //   chapter  { key, scene, title, subtitle, lead, highlights: [{ heading, text }], updates: [ref] }
 //   ref      an update's id, the whole update; or "<id>#<n>", its n-th banner only
 // `scene` is one of ReleaseNotice.jsx RELEASE_SCENES. Under each chapter the page lists every line of every update
@@ -18,6 +19,213 @@
 // `leftOut` with why (updateNotices.test.js checks both).
 
 export const RELEASES = [
+  {
+    // Everything since 2.5, as it reaches the beta. It has no version number of its own: the stable release that
+    // takes it to everyone gives it one.
+    id: "2026-12-worlds-and-wars",
+    kind: "release",
+    channel: "beta",
+    date: "2026-12-25",
+    hero: "worlds",
+    title: "Worlds and Wars",
+    subtitle: "Armies on the map, and worlds you make yourself",
+    lead: "The biggest update yet: wars fought across the whole world by armies, fleets and wings, nations with a treasury and projects of their own, a workshop where you can build anything, and players to share it all with.",
+    button: "To the main menu",
+    leftOut: {},
+    omit: [
+      // Google sign-in came two days later.
+      "Signing in with Google comes later.",
+      // Mods may press the game's buttons by themselves again.
+      "The game menu and the Exit Game button are always yours: no mod can hide, cover or reprogram them, and a mod presses the game's buttons only right after you click or press a key.",
+    ],
+    chapters: [
+      {
+        key: "campaign",
+        scene: "campaign",
+        title: "Armies on the March",
+        subtitle: "The new war engine",
+        lead: "War has left the separate battlefields. Every country's army now stands on the world map itself, and the border moves wherever it marches.",
+        highlights: [
+          { heading: "Formations", text: "Pick out your formations, gather them into armies and give each one a general. Only troops sent to conquer take ground." },
+          { heading: "Close the ring", text: "Surround the enemy and the ground inside falls. Weather, terrain and supply decide how far an army can go." },
+          { heading: "Your staff, your war", text: "Draw the plan on the map, rehearse the days ahead, or let your commander run the war for you." },
+          { heading: "The home front", text: "Newsreels and rallies ease a weary people, and a war ends with a loser, a peace and land handed back." },
+        ],
+        updates: [
+          "2026-12-war-engine",
+          "2026-12-commander-runs-war",
+          "2026-12-joint-commander",
+          "2026-12-propaganda-weariness",
+          "2026-12-war-engine-fixes",
+          "2026-11-wars-end-with-an-outcome",
+          "2026-11-occupations-end-with-their-war",
+          "2026-11-armies-on-their-own-land-stay-supplied",
+        ],
+      },
+      {
+        key: "fleet",
+        scene: "fleet",
+        title: "Fleets and Wings",
+        subtitle: "The war at sea and in the air",
+        lead: "Fleets sail from real harbours and must find an enemy before they can fire on him. Your aircraft fly as wings, from airfields and from the decks of carriers.",
+        highlights: [
+          { heading: "Guns against the shore", text: "Shell the coast, land troops under fire and supply them over the beach. The coast's own batteries fire back." },
+          { heading: "Wings of your own", text: "Hold the sky, support your army, cut supply lines, hunt submarines or drop troops behind the front." },
+          { heading: "Beams from orbit", text: "An ion cannon or an orbital laser now burns down onto its target on the map, unless a shield stops it." },
+        ],
+        updates: [
+          "2026-12-sea-and-air",
+          "2026-11-orbital-beams",
+        ],
+      },
+      {
+        key: "treasury",
+        scene: "treasury",
+        title: "The State of Nations",
+        subtitle: "Money, projects and figures that move",
+        lead: "A country is more than its army. Its economy and people grow with every time skip, its government can keep real cash and borrow, and its projects are built day by day.",
+        highlights: [
+          { heading: "The Treasury", text: "Follow your revenue, spending and reserves, and borrow at home or abroad to pay for what you plan." },
+          { heading: "Projects that build", text: "Fund a project, watch it reach its checkpoints on real dates, and see it change your country when it is done." },
+          { heading: "Decisions remembered", text: "Play an event's scene in its own window, address the world in an official statement, and read your campaign back in Campaign Lore." },
+        ],
+        updates: [
+          "2026-12-statistics-treasury-designer",
+          "2026-11-projects-that-build",
+          "2026-11-interactive-event-history",
+          "2026-11-projects-recovery-safeguards",
+          "2026-11-project-currency-clarity",
+          "2026-11-national-stats-improvements",
+          "2026-11-country-stats-reliability",
+          "2026-11-stats-refresh",
+        ],
+      },
+      {
+        key: "deals",
+        scene: "table",
+        title: "Deals and Secrets",
+        subtitle: "Talk to anyone, sign anything",
+        lead: "Rebels, cartels and other groups now have leaders you can talk to, and any deal you can put into words can become a treaty.",
+        highlights: [
+          { heading: "Write the deal", text: "Propose a deal in your own words. The other side accepts, refuses or answers with terms of its own, and the treaty does what it says." },
+          { heading: "The diplomatic map", text: "See the world from any country's side: its allies and enemies, every war at once, and every bloc and sphere." },
+          { heading: "What your agents know", text: "Doubtful reports stay doubtful until another agent confirms them or shows them to be false." },
+        ],
+        updates: [
+          "2026-11-back-channels",
+          "2026-11-diplomatic-atlas",
+          "2026-11-diplomatic-correspondence-refresh",
+          "2026-11-intelligence-and-fixes",
+          "2026-11-edit-orders",
+          "2026-11-gm-one-change",
+          "2026-11-political-world-prehistory",
+          "2026-11-advisor-country-tools",
+          "2026-11-advisor-action-completeness",
+          "2026-11-advisor-group-silent-repair",
+          "2026-11-advisor-keeps-saving",
+        ],
+      },
+      {
+        key: "workshop",
+        scene: "workshop",
+        title: "Make Anything",
+        subtitle: "Mods, flags and events, built from blocks",
+        lead: "Snap blocks together to change how the game plays. No code to write, and nothing you make can run code on anyone's device.",
+        highlights: [
+          { heading: "The Modding tab", text: "Make mods with figures, rules, sprites and buttons of their own, install other players' mods, and choose which ones your games use." },
+          { heading: "Sprites on the screen", text: "Add your own buttons, menus and mini-games, restyle the game's, draw on the map, or put a satellite in orbit." },
+          { heading: "Draw your flag", text: "A drawing studio for flags, with a pen, a pencil, shapes and thirty symbols. The story can design new flags too." },
+        ],
+        updates: [
+          "2026-12-modding",
+          "2026-12-mod-strikes",
+          "2026-12-mod-fixes",
+          "2026-12-flag-creator",
+          "2026-12-flag-drawing-tools",
+          "2026-12-ai-flags",
+          "2026-12-mods-countries-shared-flags",
+        ],
+      },
+      {
+        key: "worlds",
+        scene: "map",
+        title: "Worlds of Your Making",
+        subtitle: "From an empty map to a published scenario",
+        lead: "Draw the land, name its countries, write their history and place their armies. When your world is ready, publish it in one click.",
+        highlights: [
+          { heading: "A new map editor", text: "Draw, split and repaint regions close up, generate whole new worlds, and undo a split or a paste in one step." },
+          { heading: "The Scenario Designer", text: "One designer with a workspace each for the world, politics, the military, statistics, simulation and rules." },
+          { heading: "Try the war first", text: "Place starting armies, fleets and wings, then rehearse the war with the real war engine and watch it play back." },
+          { heading: "Publish in one click", text: "Signed in, press Publish to Hub and your scenario is in the Community tab under your own name." },
+        ],
+        updates: [
+          "2026-11-map-editor-v2",
+          "2026-12-designer-war-engine",
+          "2026-12-designer-forces-try-it",
+          "2026-12-war-workspace-reads-maps",
+          "2026-12-workshop-opens-again",
+          "2026-12-one-world-map",
+          "2026-11-scenario-languages",
+          "2026-12-one-click-publishing",
+          "2026-12-remove-from-hub",
+          "2026-12-moderators-manage-community-posts",
+        ],
+      },
+      {
+        key: "together",
+        scene: "together",
+        title: "Together",
+        subtitle: "Accounts, achievements and shared games",
+        lead: "Play the same world with your friends, carry your games between your devices, and show what you have achieved.",
+        highlights: [
+          { heading: "Shared games", text: "Play one world with other people, each with a country, an advisor and secrets of their own. Browse public lobbies or invite friends." },
+          { heading: "Achievements", text: "Over a hundred to unlock, some of them secret, and scenarios can bring their own." },
+          { heading: "An account, if you want one", text: "Sign in with Google or an email. Press Sync and your games are on your other devices, encrypted so that only you can read them." },
+          { heading: "The leaderboard", text: "See who has played the most, and open any player to see what they have unlocked." },
+        ],
+        updates: [
+          "2026-11-shared-game-replies",
+          "2026-11-shared-games-fixes",
+          "2026-11-shared-game-diplomacy",
+          "2026-10-shared-secrets",
+          "2026-10-discord-invites",
+          "2026-12-achievements",
+          "2026-12-accounts",
+          "2026-12-accounts-open",
+          "2026-12-google-sign-in",
+        ],
+      },
+      {
+        key: "steadier",
+        scene: "engine",
+        title: "Under the Hood",
+        subtitle: "Smarter, smoother, steadier",
+        lead: "Time skips that remember more and cost less, a smoother map, more languages, and a long list of fixes from your reports.",
+        highlights: [
+          { heading: "A longer memory", text: "Old treaties, deaths and promises are never forgotten, and the events that matter to your orders are found again." },
+          { heading: "Your own agent", text: "On the desktop app, a coding agent you are signed in to, such as Claude Code or Codex, can answer for the game." },
+          { heading: "Nobody counts your visits", text: "The game and the website load no analytics of any kind." },
+        ],
+        updates: [
+          "2026-11-ai-overhaul",
+          "2026-12-coding-agents",
+          "2026-11-smoother-lighter-map",
+          "2026-12-emergency-updates",
+          "2026-12-no-visit-counters",
+          "2026-12-darkborn-theme",
+          "2026-12-fixes-from-reports",
+          "2026-12-review-fixes",
+          "2026-11-player-reports-fixed",
+          "2026-11-nine-languages",
+          "2026-11-more-translated",
+          "2026-11-translate-with-my-ai",
+          "2026-11-slower-welcome",
+          "2026-11-straight-back-into-the-music",
+          "2026-11-a-kind-of-hope",
+        ],
+      },
+    ],
+  },
   {
     id: "2026-11-version-2-5",
     kind: "release",

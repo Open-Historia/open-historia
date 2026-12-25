@@ -25,6 +25,11 @@
 .ohr-root [data-scene="map"] { --ohr-accent: #5cc3c9; }
 .ohr-root [data-scene="yours"] { --ohr-accent: var(--oh-ui-accent, #e0b35a); }
 .ohr-root [data-scene="engine"] { --ohr-accent: #c9d2dc; }
+.ohr-root [data-scene="campaign"] { --ohr-accent: #e2683c; }
+.ohr-root [data-scene="fleet"] { --ohr-accent: #7fb8e0; }
+.ohr-root [data-scene="treasury"] { --ohr-accent: #d9b25f; }
+.ohr-root [data-scene="workshop"] { --ohr-accent: #5bb27c; }
+.ohr-root [data-scene="together"] { --ohr-accent: #6fd0c8; }
 
 .ohr-scroller {
   inset: 0;
@@ -44,6 +49,9 @@
 .ohr-star { animation: ohrTwinkle 3600ms ease-in-out infinite; fill: #e8e2d0; }
 .ohr-l-stars { transform: translateY(calc(var(--p) * -40px)); }
 .ohr-l-moon { transform: translateY(calc(var(--p) * -90px)); }
+.ohr-l-world { transform: translateY(calc(var(--p) * -110px)); }
+.ohr-world-turn { animation: ohrWorldTurn 90000ms linear infinite; }
+.ohr-hero-satellite { animation: ohrAlong 24000ms linear infinite; offset-path: path("M-600 0 A600 150 0 0 0 600 0 A600 150 0 0 0 -600 0"); offset-rotate: 0deg; }
 .ohr-l-beams { transform: translateY(calc(var(--p) * -60px)); }
 .ohr-beam { animation: ohrBeam 9000ms ease-in-out infinite alternate; fill: #f3e7c4; opacity: 0.05; transform-box: fill-box; transform-origin: 50% 100%; }
 .ohr-beam-b { animation-delay: -4500ms; }
@@ -410,6 +418,69 @@
 .ohr-download { fill: #c9d2dc; transform: scaleX(calc(1 - var(--p) * 0.45)); transform-box: fill-box; transform-origin: left center; }
 .ohr-speed { animation: ohrSpeed 1400ms linear infinite; stroke: rgba(201, 210, 220, 0.16); stroke-width: 3; }
 
+/* ── Worlds and Wars: armies on the map ──────────────────────────────── */
+.ohr-provinces path { fill: none; stroke: rgba(8, 14, 18, 0.45); stroke-width: 2.5; }
+.ohr-river { fill: none; stroke: #0f2430; stroke-width: 9; }
+.ohr-taken { fill: none; stroke: #2f6275; stroke-dasharray: 1000; stroke-dashoffset: max(0px, calc(1000px - var(--p) * 1700px)); stroke-linecap: round; stroke-width: 104; }
+.ohr-pocket { fill: #2f6275; opacity: clamp(0, calc(var(--p) * 5 - 3.2), 1); }
+.ohr-plan { fill: none; stroke: #f2e6c8; stroke-dasharray: 4 14; stroke-linecap: round; stroke-opacity: 0.55; stroke-width: 4; }
+.ohr-formation { stroke-width: 2.5; }
+.ohr-formation-own { fill: #17303c; stroke: #9cc7e2; }
+.ohr-formation-enemy { fill: #38180f; stroke: #e2683c; }
+.ohr-formation-men { fill: rgba(255, 255, 255, 0.72); }
+.ohr-formation-flag-own { fill: #9cc7e2; stroke: #9cc7e2; stroke-width: 2; }
+.ohr-formation-flag-enemy { fill: #e2683c; stroke: #e2683c; stroke-width: 2; }
+.ohr-column { offset-distance: clamp(0%, calc(var(--p) * 170% - var(--at) * 11%), calc(100% - var(--at) * 9%)); offset-rotate: 0deg; }
+.ohr-column-north { offset-path: path("M60 250 C 200 110, 420 90, 560 190 S 640 350, 600 410"); }
+.ohr-column-south { offset-path: path("M60 560 C 200 720, 420 730, 560 640 S 650 480, 600 410"); }
+.ohr-holding { transform: translateX(calc(var(--p) * 90px)); }
+.ohr-trapped { opacity: clamp(0, calc(4.6 - var(--p) * 5), 1); }
+
+/* ── Fleets and wings ────────────────────────────────────────────────── */
+.ohr-shell { fill: none; stroke: #ffd27a; stroke-dasharray: 640; stroke-dashoffset: max(0px, calc(640px - var(--p) * 1900px)); stroke-linecap: round; stroke-width: 4; }
+.ohr-shell-late { stroke-dashoffset: max(0px, calc(860px - var(--p) * 1700px)); stroke-dasharray: 860; }
+.ohr-shell-back { stroke: #e2683c; stroke-dashoffset: max(0px, calc(1000px - var(--p) * 1800px)); }
+.ohr-battleship { transform: translate(calc(690px - var(--p) * 60px), 340px); }
+.ohr-carrier { transform: translate(calc(210px + var(--p) * 170px), calc(590px - var(--p) * 20px)) rotate(-6deg); }
+.ohr-sortie { offset-distance: clamp(0%, calc(var(--p) * 190% - var(--at) * 16%), 100%); offset-path: path("M400 580 C 620 540, 760 420, 700 260 S 520 40, 330 -90"); opacity: clamp(0, calc(var(--p) * 19 - var(--at) * 1.6), 1); }
+.ohr-ping { animation: ohrPing 3300ms ease-out infinite; fill: none; opacity: 0; stroke: #6fd0c8; stroke-width: 3; transform-box: fill-box; transform-origin: center; }
+.ohr-submarine { fill: #6fd0c8; opacity: clamp(0.12, calc(var(--p) * 2), 0.7); }
+.ohr-orbital { opacity: clamp(0, calc(var(--p) * 8 - 5.4), 1); transform: scaleY(clamp(0, calc(var(--p) * 6 - 4), 1)); }
+
+/* ── The state of nations ────────────────────────────────────────────── */
+.ohr-ledger-line { stroke: rgba(217, 178, 95, 0.09); stroke-width: 2; }
+.ohr-column-figure { fill: #d9b25f; transform: scaleY(clamp(0.12, calc(var(--p) * 2.2 - var(--at) * 0.2), 1)); transform-box: fill-box; transform-origin: 50% 100%; }
+.ohr-figure-line { fill: none; stroke: #8cc7a1; stroke-dasharray: 960; stroke-dashoffset: max(0px, calc(960px - var(--p) * 1200px)); stroke-linecap: round; stroke-linejoin: round; stroke-width: 8; }
+.ohr-crane-arm { transform: translateX(calc(var(--p) * 40px)); }
+.ohr-crane-line { transform: scaleY(calc(1.6 - var(--p) * 0.9)); transform-origin: 0 -470px; }
+.ohr-crane-load { transform: translateY(calc((0.6 - var(--p) * 0.9) * 140px)); }
+.ohr-coin { opacity: clamp(0, calc(var(--p) * 14 - var(--at)), 1); transform: translateY(calc(clamp(0, 1 + var(--at) - var(--p) * 14, 1) * -90px)); }
+
+/* ── Make anything ───────────────────────────────────────────────────── */
+.ohr-block { --in: clamp(0, calc(var(--p) * 5 - var(--at) * 0.8), 1); opacity: calc(0.35 + var(--in) * 0.65); }
+.ohr-block-left { transform: translate(calc((1 - var(--in)) * -70px), calc((1 - var(--in)) * 60px)) rotate(calc((1 - var(--in)) * -7deg)); }
+.ohr-block-right { transform: translate(calc((1 - var(--in)) * 150px), calc((1 - var(--in)) * 70px)) rotate(calc((1 - var(--in)) * 9deg)); }
+.ohr-stripe { transform: scaleX(clamp(0, calc(var(--p) * 7 - 1.4 - var(--at)), 1)); }
+.ohr-emblem { fill: #d9a441; opacity: clamp(0, calc(var(--p) * 8 - 5.2), 1); transform: translate(170px, 105px) scale(clamp(0.9, calc(5 - var(--p) * 5), 2.4)); }
+.ohr-pen { transform: translate(calc(40px + var(--p) * 250px), calc(30px + var(--p) * 130px)); }
+.ohr-orbit-line { fill: none; stroke: #e8edf2; stroke-dasharray: 6 10; stroke-opacity: 0.4; stroke-width: 2; }
+.ohr-sprite { offset-distance: calc(var(--p) * 175%); offset-path: path("M380 400 A180 66 0 0 0 740 400 A180 66 0 0 0 380 400"); offset-rotate: 0deg; }
+.ohr-sprite-box { fill: none; stroke: #5bb27c; stroke-dasharray: 8 6; stroke-width: 3; }
+
+/* ── Together ────────────────────────────────────────────────────────── */
+.ohr-link { stroke: #3aa6a0; stroke-dasharray: 6 10; stroke-width: 3; }
+.ohr-packet { animation: ohrPacket 2800ms ease-in-out infinite; fill: #6fd0c8; }
+.ohr-shackle { transform: translateY(calc(clamp(0, 1 - var(--p) * 5, 1) * -14px)); }
+.ohr-screen-land { animation: ohrTwinkle 2800ms ease-in-out infinite; fill: #6fd0c8; }
+.ohr-step-up { transform: translateY(calc(clamp(0, 1.5 + var(--at) * 0.35 - var(--p) * 3, 1) * 330px)); }
+.ohr-confetti { animation: ohrConfetti 5200ms linear infinite; opacity: 0; }
+.ohr-chapter[data-scene="together"][data-step="0"] .ohr-confetti, .ohr-chapter[data-scene="together"][data-step="1"] .ohr-confetti { visibility: hidden; }
+
+@keyframes ohrWorldTurn { from { transform: translateX(0); } to { transform: translateX(840px); } }
+@keyframes ohrAlong { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+@keyframes ohrPing { 0% { opacity: 0.7; transform: scale(0.2); } 100% { opacity: 0; transform: scale(1.6); } }
+@keyframes ohrPacket { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(var(--x), var(--y)); } }
+@keyframes ohrConfetti { 0% { opacity: 0; transform: translateY(0) rotate(0deg); } 10% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(820px) rotate(540deg); } }
 @keyframes ohrOpen { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ohrTwinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 @keyframes ohrBeam { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }

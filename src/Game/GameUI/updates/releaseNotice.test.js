@@ -15,16 +15,22 @@ import { releaseChapterEntries } from "./updateNotices.js";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const page = read("./ReleaseNotice.jsx");
 const css = read("./releaseNotice.css");
+const RELEASE_HEROES = ["moon", "worlds"];
 const allLines = new Set(UPDATES.flatMap((update) => (update.banners ?? []).flatMap((banner) => [...(banner.items ?? []), ...(banner.sections ?? []).flatMap((section) => section.items ?? [])])));
 
 test("a release names every update since the one before it, once, or says why it left it out", () => {
   for (const release of RELEASES) {
     assert.equal(release.kind, "release");
     assert.match(release.id, /^\d{4}-\d{2}-[a-z0-9-]+$/);
-    assert.match(release.version, /^\d+\.\d+\.\d+$/);
+    // A beta as big as a release has no version of its own, and says it is a beta's (ReleaseNotice.jsx ReleaseName).
+    if (release.version === undefined) assert.equal(release.channel, "beta", release.id);
+    else assert.match(release.version, /^\d+\.\d+\.\d+$/);
+    assert.ok(release.hero === undefined || RELEASE_HEROES.includes(release.hero), release.id);
     assert.ok(release.title && release.subtitle && release.lead, release.id);
     const older = RELEASES.filter((other) => other.date < release.date).map((other) => other.date).sort().at(-1) ?? "";
-    const covered = NOTICE_UPDATES.filter((update) => update.kind !== "release" && update.date > older && update.date <= release.date);
+    // An older release may tell an update dated after it (its fixes, before it shipped): it is told once.
+    const told = new Set(RELEASES.filter((other) => other.date < release.date).flatMap((other) => other.chapters.flatMap((chapter) => chapter.updates.map((ref) => ref.split("#")[0]))));
+    const covered = NOTICE_UPDATES.filter((update) => update.kind !== "release" && update.date > older && update.date <= release.date && !told.has(update.id));
     const named = release.chapters.flatMap((chapter) => chapter.updates.map((ref) => ref.split("#")[0]));
     for (const update of covered) {
       const times = named.filter((id) => id === update.id).length;
@@ -44,7 +50,24 @@ test("a release names every update since the one before it, once, or says why it
 });
 
 test("each chapter has its scene, its words and every line of its updates", () => {
+  for (const release of RELEASES) checkChapters(release);
+  const banner = releaseChapterEntries(RELEASES[0], { updates: ["2026-10-war-and-peace#1"] });
+  assert.deepEqual(banner.map((entry) => entry.title), ["Detailed Maps"], "a banner reference lists that banner only");
+});
+
+test("Worlds and Wars is the newest release: it tells the beta players everything since 2.5, shared games included", () => {
   const [release] = RELEASES;
+  assert.equal(release.id, "2026-12-worlds-and-wars");
+  assert.equal(release.version, undefined);
+  const named = new Set(release.chapters.flatMap((chapter) => chapter.updates));
+  for (const id of ["2026-10-discord-invites", "2026-10-shared-secrets", "2026-11-shared-game-diplomacy"]) assert.ok(named.has(id), `${id}, which 2.5 left out`);
+  // What a later update undid is not told.
+  const lines = release.chapters.flatMap((chapter) => releaseChapterEntries(release, chapter).flatMap((entry) => entry.lines));
+  assert.ok(!lines.some((line) => /comes later/.test(line)));
+  assert.match(page, /update\.version \? <><span>Version<\/span>.*: <span>Beta update<\/span>/);
+});
+
+function checkChapters(release) {
   for (const chapter of release.chapters) {
     assert.match(page, new RegExp(`"${chapter.scene}"`), `${chapter.key}: ${chapter.scene} is a scene`);
     assert.ok(chapter.title && chapter.subtitle && chapter.lead, chapter.key);
@@ -57,18 +80,17 @@ test("each chapter has its scene, its words and every line of its updates", () =
       for (const line of entry.lines) assert.ok(!release.omit.includes(line));
     }
   }
-  const banner = releaseChapterEntries(release, { updates: ["2026-10-war-and-peace#1"] });
-  assert.deepEqual(banner.map((entry) => entry.title), ["Detailed Maps"], "a banner reference lists that banner only");
-});
+}
 
 test("the pictures run through the whole page, driven by the scroll, and stand still with Reduce motion", () => {
   assert.match(page, /part\.style\.setProperty\("--p", progress\.toFixed\(4\)\)/, "every tracked part gets its scroll");
   assert.match(page, /className="ohr-stage"/);
   assert.match(css, /\.ohr-stage \{[^}]*position: sticky;/, "each picture is held while its words pass");
-  for (const scene of ["front", "skies", "table", "world", "map", "yours", "engine"]) {
+  for (const scene of ["front", "skies", "table", "world", "map", "yours", "engine", "campaign", "fleet", "treasury", "workshop", "together"]) {
     assert.match(page, new RegExp(`${scene}: \\w+Scene`), scene);
   }
   assert.match(css, /\.ohr-front-enemy \{ transform: translateX\(calc\(var\(--p\) \* 300px\)\); \}/);
+  assert.match(css, /\.ohr-taken \{[^}]*stroke-dashoffset: max\(0px, calc\(1000px - var\(--p\)/);
   assert.match(css, /\.ohr-bombers \{ transform: translate\(calc\(var\(--p\)/);
   assert.match(css, /\.ohr-season-sky \{ fill: color-mix\(in srgb, #1c2b38 calc\(var\(--p\) \* 100%\), #2d5470\); \}/);
   assert.match(css, /\.ohr-root\[data-still\], \.ohr-root\[data-still\] \* \{ animation: none !important; transition: none !important; \}/);

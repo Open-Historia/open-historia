@@ -171,13 +171,15 @@ test("each update is shown once a device; one that missed several is shown all o
   // things for the updates that are actually being added (plus the music one), not for every update in the history"
   // (the owner, 2026-10-16).
   // A release tells everything under it, so a device owed one is shown it alone.
-  assert.deepEqual(firstLook, ["2026-11-version-2-5"]);
-  assert.deepEqual(pendingUpdates({ seen: "2026-11-themes", keeps: true }).map((update) => update.id), ["2026-11-version-2-5"]);
+  const newestRelease = NOTICE_UPDATES.find((update) => update.kind === "release").id;
+  assert.equal(newestRelease, "2026-12-worlds-and-wars");
+  assert.deepEqual(firstLook, [newestRelease]);
+  assert.deepEqual(pendingUpdates({ seen: "2026-11-themes", keeps: true }).map((update) => update.id), [newestRelease]);
+  assert.deepEqual(pendingUpdates({ seen: "2026-11-version-2-5", keeps: true }).map((update) => update.id), [newestRelease], "whoever had 2.5 is owed the next one");
   // The updates since the release, once it is kept.
-  const sinceRelease = NOTICE_UPDATES.slice(0, NOTICE_UPDATES.findIndex((update) => update.id === "2026-11-version-2-5"));
-  assert.ok(sinceRelease.some((update) => update.id === "2026-11-nine-languages"));
+  const sinceRelease = NOTICE_UPDATES.slice(0, NOTICE_UPDATES.findIndex((update) => update.id === newestRelease));
   assert.deepEqual(
-    pendingUpdates({ seen: "2026-11-version-2-5", keeps: true }).map((update) => update.id),
+    pendingUpdates({ seen: newestRelease, keeps: true }).map((update) => update.id),
     sinceRelease.slice(0, UPDATES_SHOWN_MOST).map((update) => update.id),
   );
   assert.deepEqual(pendingUpdates({ seen: NOTICE_UPDATES[0].id, keeps: true }), []);
