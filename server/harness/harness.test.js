@@ -413,8 +413,14 @@ test("the service ends a turn that runs past its time, and the driver is told to
   let stopped = false;
   const driver = fakeDriver(({ signal }) => new Promise(() => { signal.addEventListener("abort", () => { stopped = true; }); }));
   const service = createHarnessService({ dataDir: os.tmpdir(), findExecutable: () => "/bin/agent", readVersion: async () => "", drivers: { claude: driver, codex: driver, opencode: driver, acp: driver }, turnTimeoutMs: 50 });
-  await assert.rejects(service.run({ harness: "claude", prompt: "x" }), (error) => error.kind === "timeout");
-  assert.equal(stopped, true);
+  // (The service's own timer never holds a process open, so the test does, as the game's server would.)
+  const open = setInterval(() => {}, 1000);
+  try {
+    await assert.rejects(service.run({ harness: "claude", prompt: "x" }), (error) => error.kind === "timeout");
+    assert.equal(stopped, true);
+  } finally {
+    clearInterval(open);
+  }
 });
 
 test("the custom command comes from the data folder's file alone, and must name a program that exists", () => {

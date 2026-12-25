@@ -154,8 +154,8 @@ const Thumb = ({ picture, name, look = null, size = 48 }) => (
 );
 
 // A number typed as text: kept as it is typed ("-", "1." and "" are on their way to a number), handed
-// on only as a finite number the field takes (`accept`), and back to the kept value once it is left.
-const NumberField = ({ value, onCommit, accept = () => true, ...rest }) => {
+// on only as a finite number the field takes (`takes`), and back to the kept value once it is left.
+const NumberField = ({ value, onCommit, takes = () => true, ...rest }) => {
   const [typed, setTyped] = useState(null);
   return (
     <input
@@ -166,7 +166,7 @@ const NumberField = ({ value, onCommit, accept = () => true, ...rest }) => {
         const raw = event.target.value;
         setTyped(raw);
         const next = Number(raw);
-        if (raw.trim() !== "" && Number.isFinite(next) && accept(next)) onCommit(next);
+        if (raw.trim() !== "" && Number.isFinite(next) && takes(next)) onCommit(next);
       }}
       type="text"
       value={typed ?? String(value)}
@@ -859,7 +859,7 @@ export const StageSection = ({ mod, set, scenarioNames, memory = null }) => {
             <>
               <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Latitude</span><NumberField onCommit={place("lat", -90, 90)} style={numberBox} value={onMap.lat} /></label>
               <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Longitude</span><NumberField onCommit={place("lon", -180, 180)} style={numberBox} value={onMap.lon} /></label>
-              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Altitude (km)</span><NumberField accept={(next) => next >= 0} onCommit={place("altitude", 0, MAX_ALTITUDE_KM)} style={numberBox} value={onMap.altitude} /></label>
+              <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Altitude (km)</span><NumberField takes={(next) => next >= 0} onCommit={place("altitude", 0, MAX_ALTITUDE_KM)} style={numberBox} value={onMap.altitude} /></label>
             </>
           ) : (
             <>
@@ -874,7 +874,7 @@ export const StageSection = ({ mod, set, scenarioNames, memory = null }) => {
               <button aria-label="Hidden at first" aria-pressed={!shown} disabled={!entry} onClick={() => change({ shown: false })} style={{ ...iconButton, borderLeft: "none", borderRadius: "0 10px 10px 0", color: shown ? "rgba(255,255,255,0.5)" : ACCENT, ...(shown ? {} : { background: "rgba(43,193,243,0.16)" }) }} title="Hidden at first" type="button"><Glyph d={EYE_OFF} /></button>
             </span>
           </div>
-          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Size</span><NumberField accept={(next) => next > 0} disabled={!entry} onCommit={(next) => change({ size: next })} style={numberBox} value={value("size", 100)} /></label>
+          <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Size</span><NumberField takes={(next) => next > 0} disabled={!entry} onCommit={(next) => change({ size: next })} style={numberBox} value={value("size", 100)} /></label>
           <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}><span style={label}>Direction</span><NumberField disabled={!entry} onCommit={(next) => change({ direction: next })} style={numberBox} value={value("direction", 90)} /></label>
           {entry?.kind === "sprite" ? (
             <label style={{ alignItems: "center", display: "flex", gap: "0.3rem" }}>

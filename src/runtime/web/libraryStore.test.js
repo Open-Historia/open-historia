@@ -105,6 +105,8 @@ const GENERATED = {
   // An empty regionsUrl keeps usesBuiltInMap false, so nothing is fetched.
   "defaultScenarioMeta.js": `export const builtInMap = "test-map"; export const builtInRevision = 2; export const regionsUrl = "";`,
   "fallbackColors.js": `export default { Palette: [9, 9, 9] };`,
+  // The figures the seed's countries ship with: none here (server/shippedFigures.test.js covers them).
+  "shippedFigures.js": `export default {};`,
   // The seed's [formal, common] names (scripts/seed-web-defaults.mjs).
   "commonNames.js": `export default [["Kingdom of Spain", "Spain"], ["French Republic", "France"]];`,
 };

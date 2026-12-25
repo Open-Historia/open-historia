@@ -644,6 +644,11 @@ const NOT_THE_WORLD = new Map([
   ["army", "forces test kit"], ["begin", "forces test kit"], ["id", "forces test kit"], ["input", "forces test kit"],
   ["order", "forces test kit"], ["place", "forces test kit"], ["region", "forces test kit"], ["run", "forces test kit"],
   ["stand", "forces test kit"], ["fleet", "forces test kit"], ["wing", "forces test kit"],
+  // runtime/forces (core/forcesCore.js): the forces core's own world, a handle on the map it holds and what it answers.
+  ["ground", "forces core's world"], ["handle", "forces core's world"], ["homePort", "forces core's world"],
+  ["oldGround", "forces core's world"], ["partOfCode", "forces core's world"], ["reaches", "forces core's world"],
+  ["readGround", "forces core's world"], ["regionAt", "forces core's world"], ["regionCellsOf", "forces core's world"],
+  ["sea", "forces core's world"], ["tellSea", "forces core's world"],
   // Game/Map/seasonTint.js: a colour and how strongly it tints.
   ["rgb", "a season's tint"], ["strength", "a season's tint"],
 ]);
