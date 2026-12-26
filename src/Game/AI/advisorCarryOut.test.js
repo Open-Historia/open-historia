@@ -16,6 +16,7 @@ import {
 } from "./advisorCarryOut.js";
 import { parseAdvisorReply } from "../GameUI/advisorReply.js";
 import { redactHistoricalAdvisorActionBlocks } from "./advisorActionHistory.js";
+import { advisorDeedsOfAnswer, withAdvisorAutopilot, withAdvisorAutopilotKind } from "./advisorAutopilot.js";
 import { advisorCanMakeStatements, advisorPublicStatementDoor, makeAdvisorPublicStatementDoor } from "./advisorPublicStatement.js";
 
 const advisorSource = readFileSync(new URL("../GameUI/advisor.jsx", import.meta.url), "utf8");
@@ -50,7 +51,7 @@ test("the advisor is given the contract one-to-one only, with the Actions sectio
   assert.match(mainSource, /termsForm: TERMS_FORM/);
   // Statements are offered through their own feature's door, where that
   // feature lets the advisor draft one; deals where the chat proposes them.
-  assert.match(mainSource, /statements: advisorCanMakeStatements\(\)\s*&& permitsPublicDraft\(recipient\?\.id \|\| CHIEF_ADVISOR_THREAD, recipient, \{ discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession\(\) \}\),/);
+  assert.match(mainSource, /statements: advisorHandles\(gameData, "statements"\) && advisorCanMakeStatements\(\)\s*&& permitsPublicDraft\(recipient\?\.id \|\| CHIEF_ADVISOR_THREAD, recipient, \{ discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession\(\) \}\),/);
   assert.match(mainSource, /deals: !isSharedMultiplayerSession\(\),/);
   assert.equal(advisorCanMakeStatements(), true);
   assert.equal(typeof advisorPublicStatementDoor, "function");
@@ -255,4 +256,43 @@ test("a deal reaches the chat's own Propose deal door, as the advisor's proposal
   assert.doesNotMatch(deal, /\d/);
   // Peace keeps its own door.
   assert.match(advisorSource, /sendPeaceAnswer\("propose", war\.id, settled/);
+});
+
+// "the advisor is sending messages automatically when not in autopilot mode" (the owner, 2026-12-26).
+test("without Autopilot nothing an answer writes leaves the country until the player sends it", () => {
+  const deeds = [
+    { kind: "letter", to: ["France"], text: "Talks.", terms: "" },
+    { kind: "peace", to: ["Borduria"], text: "", terms: "restored" },
+    { kind: "deal", to: ["Spain"], text: "A port.", terms: "" },
+    { kind: "statement", to: [], text: "", terms: "", draft: 0 },
+  ];
+  const kinds = (list) => list.map((deed) => deed.kind);
+  for (const game of [null, {}, withAdvisorAutopilot({ country: "Syldavia" }, false)]) {
+    const { now, waiting } = advisorDeedsOfAnswer(deeds, game);
+    assert.deepEqual(now, []);
+    assert.deepEqual(kinds(waiting), ["letter", "peace", "deal"], "the statement has its own Publish card");
+  }
+  const on = withAdvisorAutopilot({ country: "Syldavia" }, true);
+  assert.deepEqual(kinds(advisorDeedsOfAnswer(deeds, on).now), kinds(deeds));
+  assert.deepEqual(advisorDeedsOfAnswer(deeds, on).waiting, []);
+  // Diplomacy kept in the player's own hands waits, switch or no switch.
+  const kept = advisorDeedsOfAnswer(deeds, withAdvisorAutopilotKind(on, "diplomacy", false));
+  assert.deepEqual(kinds(kept.now), ["statement"]);
+  assert.deepEqual(kinds(kept.waiting), ["letter", "peace", "deal"]);
+});
+
+test("the advisor is told whether its letters go out or wait, and the panel sends one only on the player's click", () => {
+  const waits = buildAdvisorCarryOutDirective({ player: "Syldavia", deals: true });
+  assert.match(waits, /never sent by your reply: each is shown under it with a Send button/);
+  assert.match(waits, /never say it was sent/);
+  assert.doesNotMatch(waits, /goes out at once|put to them at once/);
+  const sends = buildAdvisorCarryOutDirective({ player: "Syldavia", deals: true, sends: true });
+  assert.match(sends, /goes out at once/);
+  assert.match(sends, /put to them at once/);
+  assert.doesNotMatch(sends, /Send button/);
+  assert.match(mainSource, /sends: advisorHandles\(gameData, "diplomacy"\)/);
+  assert.match(advisorSource, /: \{ orders: carryOut\.orders, deeds: \[\], peace: \[\] \};/);
+  assert.match(advisorSource, /advisorDeedsOfAnswer\(carryOut\.deeds, gameAsAnswered\)/);
+  assert.match(advisorSource, /onSend=\{\(\) => onSendWaiting\(msg\.id, index\)\}/);
+  assert.match(advisorSource, /carryOutAdvisorDeeds\(\[\{ \.\.\.deed, own: true \}\], carryOutDoorsRef\.current/);
 });

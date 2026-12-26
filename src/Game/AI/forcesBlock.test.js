@@ -74,3 +74,11 @@ test("the block is held to its room, a player's wars first, then the larger, and
   // Where everything fits, nothing is said to be left out.
   assert.doesNotMatch(forcesLiveBlock(period({ ...empty, forces: forcesOf() }), { world, player: "Poland" }), /not told here/);
 });
+
+// These two lines broke the whole block (and so the turn's forecast) on the first turn they were told.
+test("fleets moved to a harbour, and fleets struck off for want of one, are told", () => {
+  const seas = { log: [{ k: "berthed", owner: "Germany" }, { k: "berthed", owner: "Germany" }, { k: "struck", owner: "Hungary" }] };
+  const block = forcesLiveBlock(period({ ...empty, seas, forces: forcesOf() }), { world: {}, atlas, player: "Poland" });
+  assert.match(block, /moved to their countries' nearest harbours: Germany \(2\)/);
+  assert.match(block, /having no harbour: the fleets of Hungary/);
+});

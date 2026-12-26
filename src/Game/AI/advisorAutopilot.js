@@ -553,6 +553,21 @@ export const advisorKindsOfReply = (carryOut, { kinds = null, ask = false } = {}
   return { orders, deeds, peace, problems: list(carryOut?.problems) };
 };
 
+// What an ordinary answer (not the advisor's own turn) would send abroad or say in public, by who sends it. Only a
+// player who handed a kind to the advisor, with the switch on, has it sent for them (`now`). For everyone else it
+// waits on the reply for the player's Send (`waiting`): a reply is no authority to speak for the country, however sure
+// the model was that it had been told to (the owner, 2026-12-26: "the advisor is sending messages automatically when
+// not in autopilot mode"). A statement that waits needs no entry: its draft has its own Publish card.
+export const advisorDeedsOfAnswer = (deeds, game) => {
+  const now = [];
+  const waiting = [];
+  for (const deed of list(deeds)) {
+    if (advisorHandles(game, deed?.kind === "statement" ? "statements" : "diplomacy")) now.push(deed);
+    else if (deed?.kind !== "statement") waiting.push(deed);
+  }
+  return { now, waiting };
+};
+
 // Whether a projects block's entry opens a military operation (or makes an entry one): an operation with a place on
 // the map sends the country's troops (runtime/forces/operations.js). By the entry's kind alone.
 export const opensOperation = (op) => {

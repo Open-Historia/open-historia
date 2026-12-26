@@ -445,6 +445,8 @@ export const UI_PARTS = Object.freeze([
   { id: "advisor.questionOtherSend", name: "Advisor: a question: your own answer: send", group: "Advisor", box: [1206, 604, 54, 32] },
   { id: "advisor.questionProblem", name: "Advisor: a question: problem note", group: "Advisor", box: [920, 640, 340, 20] },
   { id: "advisor.decided", name: "Advisor: you decided card", group: "Advisor", box: [912, 300, 356, 80] },
+  { id: "advisor.waitingCard", name: "Advisor: letter waiting to be sent", group: "Advisor", box: [912, 440, 356, 110] },
+  { id: "advisor.waitingSend", name: "Advisor: Send button", group: "Advisor", box: [924, 515, 70, 28] },
   { id: "advisor.carriedOut", name: "Advisor: done by your advisor card", group: "Advisor", box: [912, 340, 356, 80] },
   { id: "advisor.proposalMoney", name: "Advisor: proposed action: money involved", group: "Advisor", box: [920, 480, 340, 20] },
   { id: "advisor.requestKind", name: "Advisor: message: kind of request", group: "Advisor", box: [1060, 150, 200, 18] },

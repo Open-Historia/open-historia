@@ -882,10 +882,10 @@ export const forcesLiveBlock = (forecast, { world = {}, atlas = null, cities = [
   const berthed = list(seas?.log).filter((entry) => entry?.k === "berthed");
   if (berthed.length > 0) {
     const owners = [...new Set(berthed.map((entry) => clean(entry.owner)))];
-    parts.push(`Fleets that lay where there is no water were moved to their countries' nearest harbours: ${owners.map((owner) => `${owner} (${berthed.filter((entry) => clean(entry.owner) === owner).length})`).join(", ")}.`);
+    parts.push({ count: 1, lines: () => [`Fleets that lay where there is no water were moved to their countries' nearest harbours: ${owners.map((owner) => `${owner} (${berthed.filter((entry) => clean(entry.owner) === owner).length})`).join(", ")}.`] });
   }
   const struck = list(seas?.log).filter((entry) => entry?.k === "struck");
-  if (struck.length > 0) parts.push(`Struck off, their countries having no harbour: the fleets of ${[...new Set(struck.map((entry) => clean(entry.owner)))].join(", ")}.`);
+  if (struck.length > 0) parts.push({ count: 1, lines: () => [`Struck off, their countries having no harbour: the fleets of ${[...new Set(struck.map((entry) => clean(entry.owner)))].join(", ")}.`] });
   const caught = new Map();
   for (const entry of list(seas?.log)) {
     if (entry?.k !== "convoy") continue;

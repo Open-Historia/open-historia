@@ -25,6 +25,10 @@
 // Plans keep their own block, ```projects, which already changes the board as
 // it is written (main.jsx buildAdvisorProjectsDirective).
 //
+// A letter, peace or a deal leaves the country only on the player's Send, on the
+// reply's own card, unless the player handed diplomacy to the advisor with the
+// Autopilot switch (advisorAutopilot.js advisorDeedsOfAnswer).
+//
 // It rides on the advisor's own reply: no request of its own. The ```actions
 // block stays for what the advisor only recommends.
 //
@@ -173,18 +177,21 @@ export const carryOutAdvisorDeeds = async (deeds, doors = {}, reply = {}) => {
 //   statements  the advisor may make public statements here (advisorPublicStatement.js)
 //   deals       deals can be proposed here (gameplay.js proposeAdvisorDeal)
 //   termsForm   how terms of peace are written (peaceTerms.js TERMS_FORM)
-export const buildAdvisorCarryOutDirective = ({ player = "", statements = false, deals = false, termsForm = "" } = {}) => {
+//   sends       letters, peace and deals go out at once: the player handed diplomacy over (advisorAutopilot.js).
+//               Otherwise each waits on the reply for the player's Send
+export const buildAdvisorCarryOutDirective = ({ player = "", statements = false, deals = false, termsForm = "", sends = false } = {}) => {
   const name = clean(player) || "the player's country";
   return `[Carrying Out the Player's Tasks]
 When the player gives you a task (tells you to do something, or says yes to something you offered to do), carry it out in this same reply: never only promise it. You act in one fenced \`\`\`${CARRY_OUT_FENCE} block, a JSON array with an entry for each thing you do:
 - An order for this turn: {"kind":"order","title":"<short title>","text":"<the order in full>"}. Change a queued order with its "id" copied exactly from [Current Planned Actions] and the fields that change; remove one with {"kind":"order","id":"<its id>","remove":true}. It is queued at once, marked as yours; the player can still change or remove it.
-- A letter: {"kind":"letter","to":["<exact country name>"],"text":"<the letter>"}. One name sends it privately; several send one letter to all of them together. It is ${name}'s letter, in ${name}'s own voice, and it goes out at once; each government answers it in its own time.
+- A letter: {"kind":"letter","to":["<exact country name>"],"text":"<the letter>"}. One name sends it privately; several send one letter to all of them together. It is ${name}'s letter, in ${name}'s own voice${sends ? ", and it goes out at once" : ""}; each government answers it in its own time.
 - Peace with a country at war with ${name}: {"kind":"peace","to":["<that country>"],"terms":"<the terms>","text":"<the letter that puts them>"}, one entry per enemy, the terms ${termsForm || "as the game writes them"}. The terms go before that government, which accepts, declines or counters in its own answer.${deals ? `
-- A deal with a country or group: {"kind":"deal","to":["<its exact name>"],"text":"<the deal in ${name}'s words: what each side gives and gets, and for how long>"}, one partner, and one deal in a reply: put the next in your next reply. It is put to them at once as ${name}'s proposal, and their leader accepts it, counters it or refuses it in their answer.` : ""}${statements ? `
+- A deal with a country or group: {"kind":"deal","to":["<its exact name>"],"text":"<the deal in ${name}'s words: what each side gives and gets, and for how long>"}, one partner, and one deal in a reply: put the next in your next reply. It is put to them${sends ? " at once" : ""} as ${name}'s proposal, and their leader accepts it, counters it or refuses it in their answer.` : ""}${statements ? `
 - A public statement in ${name}'s name: draft it in your publicstatement block as [Official public communications] says, then publish it with {"kind":"statement","draft":<its place in that block, from 1>}. It is published at once.` : ""}
-Plans are opened, funded and called off in the projects block, as [Projects & Operations] says: that block acts too.
+${sends ? "" : `Letters, peace and deals are never sent by your reply: each is shown under it with a Send button, and leaves only when the player presses it. Write each one complete and ready to go, say it is ready for them to send, and never say it was sent. One you prepared earlier has gone only if it stands in the correspondence.
+`}Plans are opened, funded and called off in the projects block, as [Projects & Operations] says: that block acts too.
 The \`\`\`actions block is only for what you recommend without being told to: use it when the player asks for ideas or options, never for what they told you to do.
-Say in your prose what you did, as done, and nothing the block does not hold. If the task is genuinely unclear (whom to write to, what to give up), ask one short question and carry nothing out; when the player answers, carry it out in that reply. Never act on something the player did not ask for, unless [Running the country] hands you the turn.
+Say in your prose what you did, as done${sends ? "" : " (what waits for Send, as ready)"}, and nothing the block does not hold. If the task is genuinely unclear (whom to write to, what to give up), ask one short question and carry nothing out; when the player answers, carry it out in that reply. Never act on something the player did not ask for, unless [Running the country] hands you the turn.
 The block must be STRICT JSON: straight double quotes, no line breaks inside a value, and no double quotation marks inside a text (use single quotes). Use names exactly as the game gives them. The block is hidden from the player. Omit it when you do nothing.
 
 Example:

@@ -119,3 +119,20 @@ test("a voyage lands where it was asked to land near, whoever asked for one betw
   assert.ok(kmBetween(...alone.points.at(-1), ...east) < kmBetween(...first.points.at(-1), ...east), "the one asked to land in the east lands nearer it than the one asked to land in the west");
   assert.deepEqual(after.points, alone.points, "the one asked to land in the east lands there, as it would have with nobody asking before");
 });
+
+// The ways out of a harbour are worked out once and kept (sea.rs ways_out): what was asked before must not show in them.
+test("every way by sea is the same whatever was asked before it, and by whom", () => {
+  const layout = ["NNNNNNN", "A~B~~~I", "A~B~I~I", "A~~~I~~", "AA~BB~I"];
+  const ways = (backwards) => {
+    const world = worldOf({ layout, legend, step: 1 });
+    const pairs = [];
+    const regions = world.atlas.regions.length;
+    for (let from = 0; from < regions; from += 1) for (let to = 0; to < regions; to += 1) if (from !== to) pairs.push([from, to]);
+    if (backwards) pairs.reverse();
+    const found = new Map(pairs.map(([from, to]) => [`${from}-${to}`, JSON.stringify(seaWay(world.atlas, from, to))]));
+    return [...found].sort(([a], [b]) => (a < b ? -1 : 1));
+  };
+  const forward = ways(false);
+  assert.ok(forward.filter(([, way]) => way !== "null").length > 40, "there are ways to compare");
+  assert.deepEqual(ways(true), forward);
+});

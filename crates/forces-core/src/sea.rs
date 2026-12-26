@@ -58,6 +58,10 @@ const ATTACH_REACH_MOST_KM: f64 = 4000.0;
 const REACHES_KEPT_MOST: usize = 20000;
 const NEAR_WATER_TRIED: usize = 64;
 const SEA_WAYS_KEPT_MOST: usize = 20000;
+/// The most the kept ways out of the harbours (`Sea::out_of`) may hold, in places of the net, all of them together: some
+/// 20 bytes each. Past it they are all let go, and worked out again as asked for.
+const OUT_OF_PLACES_MOST: usize = 4_000_000;
+const FAR_KEPT_MOST: usize = 200_000;
 pub const OFFSHORE_KM: f64 = 12.0;
 pub const SEA_ROOM_KM: f64 = 4.0;
 const ROUND: [[f64; 2]; 8] = [[1.0, 0.0], [0.7071, 0.7071], [0.0, 1.0], [-0.7071, 0.7071], [-1.0, 0.0], [-0.7071, -0.7071], [0.0, -1.0], [0.7071, -0.7071]];
@@ -1015,6 +1019,41 @@ fn bits(value: f64) -> u64 {
     (value + 0.0).to_bits()
 }
 
+/// THE WAYS OUT OF A HARBOUR: the shortest way from it to every place of the net, worked out once and only as far as it
+/// has been asked for (`Sea::ways_out`), whoever asks. Each formation that crossed the water used to search the net for
+/// itself, from its own exact place, though all of them leave by the same few harbours: a war with an army overseas
+/// searched it thousands of times a week, which was most of what the war cost. The way from a harbour to another is
+/// one, and only what lies before the one and after the other is the formation's own.
+struct Out {
+    /// Each place's km from the harbour (INFINITY: not come to yet), and the place it is come to by (-1: the harbour).
+    km: Vec<f64>,
+    by: Vec<i32>,
+    settled: Vec<bool>,
+    heap: BinaryHeap<Entry>,
+}
+
+/// What one search of the net works on, kept from one to the next: a place's figures are this search's where its `seen`
+/// is this search's number.
+#[derive(Default)]
+struct Bench {
+    search: u32,
+    seen: Vec<u32>,
+    best: Vec<f64>,
+    by: Vec<i32>,
+    done: Vec<bool>,
+    /// How far on each place is guessed to be from the goals: asked once a place.
+    ahead: Vec<f64>,
+}
+
+impl Bench {
+    fn begin(&mut self, count: usize) {
+        if self.seen.len() != count || self.search == u32::MAX {
+            *self = Bench { search: 0, seen: vec![0; count], best: vec![0.0; count], by: vec![0; count], done: vec![false; count], ahead: vec![0.0; count] };
+        }
+        self.search += 1;
+    }
+}
+
 /// The sea of a map, worked out as asked for and kept with it.
 #[derive(Default)]
 pub struct Sea {
@@ -1030,6 +1069,15 @@ pub struct Sea {
     pub lanes_order: Vec<u32>,
     reaches: HashMap<(u64, u64), Vec<(u32, f64)>>,
     ways: HashMap<(WayKey, Option<((u64, u64), (u64, u64))>), Kept>,
+    out_of: HashMap<u32, Out>,
+    /// How far each place asked for is from the harbour it was asked from: all that is needed of a harbour's ways out
+    /// (which are large) once the place has been asked for.
+    far: HashMap<(u32, u32), f64>,
+    /// The way between two harbours, quay to quay, straightened once: the same for all who sail it.
+    between: HashMap<(u32, u32), Way>,
+    /// Each harbour by the place off it.
+    by_off: HashMap<(u64, u64), u32>,
+    bench: Bench,
     sees: HashMap<u32, bool>,
     harbour_filing: Option<(Vec<u32>, Filing)>,
 }
@@ -1305,6 +1353,9 @@ impl Sea {
                 join(&mut links, first + *a as usize, first + *b as usize, *km);
             }
             self.shore = Some(shore);
+            for at in (0..first).rev() {
+                self.by_off.insert((bits(self.nodes[at].off[0]), bits(self.nodes[at].off[1])), at as u32);
+            }
             let degrees = if ask.flat() { max(1e-6, span_of(&xs, &ys) / 256.0) } else { 0.5 };
             let filing = Filing::of(ask.measure, xs.clone(), ys.clone(), degrees);
             let mut net = Net { count, first, xs, ys, links, label: Vec::new(), filing };
@@ -1419,10 +1470,14 @@ impl Sea {
     }
 
     /// The lanes out of a harbour or place of the open sea (sealanes.js lanesFrom).
-    fn lanes_from(&mut self, ask: &mut Ask, from: u32) -> Vec<(u32, f64)> {
-        if let Some(kept) = self.lanes.get(&from) {
-            return kept.clone();
+    fn lanes_from(&mut self, ask: &mut Ask, from: u32) -> &[(u32, f64)] {
+        if !self.lanes.contains_key(&from) {
+            self.lay_lanes(ask, from);
         }
+        &self.lanes[&from]
+    }
+
+    fn lay_lanes(&mut self, ask: &mut Ask, from: u32) {
         let here = self.nodes[from as usize];
         let flat = ask.flat();
         let [hx, hy] = here.off;
@@ -1499,25 +1554,115 @@ impl Sea {
                 }
             }
         }
-        self.lanes.insert(from, lanes.clone());
+        self.lanes.insert(from, lanes);
         self.lanes_order.push(from);
-        lanes
     }
 
-    /// The shortest way along the net and the lanes from any of `starts` to any of `goals` (sealanes.js searchNet).
+    /// The shortest way along the net and the lanes from a harbour to each of `goals`, in km (INFINITY where none leads
+    /// there): its ways out (`Out`), gone on with until every goal is settled. The same whoever asked before, and for
+    /// what: the places are settled in one order, by their km and then their number.
+    fn ways_out(&mut self, ask: &mut Ask, harbour: u32, goals: &[(u32, f64)]) -> Vec<f64> {
+        let count = self.net(ask).count;
+        let mut out = match self.out_of.remove(&harbour) {
+            Some(out) => out,
+            None => {
+                if (self.out_of.len() + 1) * count > OUT_OF_PLACES_MOST {
+                    self.out_of.clear();
+                }
+                let mut out = Out { km: vec![f64::INFINITY; count], by: vec![-1; count], settled: vec![false; count], heap: BinaryHeap::new() };
+                out.km[harbour as usize] = 0.0;
+                out.heap.push(Entry(0.0, harbour as i64));
+                out
+            }
+        };
+        let mut left = goals.iter().filter(|goal| !out.settled[goal.0 as usize]).count();
+        while left > 0 {
+            let Some(Entry(_, node)) = out.heap.pop() else { break };
+            let node = node as usize;
+            if out.settled[node] {
+                continue;
+            }
+            out.settled[node] = true;
+            left -= goals.iter().filter(|goal| goal.0 as usize == node).count();
+            let total = out.km[node];
+            let mut relax = |to: u32, km: f64| {
+                let at = to as usize;
+                if total + km < out.km[at] {
+                    out.km[at] = total + km;
+                    out.by[at] = node as i32;
+                    out.heap.push(Entry(total + km, to as i64));
+                }
+            };
+            let net = self.net.as_ref().unwrap();
+            for (to, km) in &net.links[node] {
+                relax(*to, *km);
+            }
+            if node < net.first {
+                for (to, km) in self.lanes_from(ask, node as u32) {
+                    relax(*to, *km);
+                }
+            }
+        }
+        let far = goals.iter().map(|goal| out.km[goal.0 as usize]).collect();
+        self.out_of.insert(harbour, out);
+        far
+    }
+
+    /// Which of the harbours `starts` and which of `goals` the shortest way of all leads between, each with the km to it
+    /// or on from it.
+    fn shortest_out(&mut self, ask: &mut Ask, starts: &[(u32, f64)], goals: &[(u32, f64)]) -> Option<(u32, u32)> {
+        let mut best: Option<(f64, u32, u32)> = None;
+        for (start, before) in starts {
+            if goals.iter().any(|goal| !self.far.contains_key(&(*start, goal.0))) {
+                let far = self.ways_out(ask, *start, goals);
+                if self.far.len() >= FAR_KEPT_MOST {
+                    self.far.clear();
+                }
+                for (goal, km) in goals.iter().zip(far) {
+                    self.far.insert((*start, goal.0), km);
+                }
+            }
+            for (goal, after) in goals {
+                let total = before + self.far[&(*start, *goal)] + after;
+                if total < best.map_or(f64::INFINITY, |best| best.0) {
+                    best = Some((total, *start, *goal));
+                }
+            }
+        }
+        best.map(|(_, start, goal)| (start, goal))
+    }
+
+    /// The places of the net the shortest way from a harbour to a place it leads to takes, both among them.
+    fn taken_out(&mut self, ask: &mut Ask, start: u32, goal: u32) -> Vec<u32> {
+        self.ways_out(ask, start, &[(goal, 0.0)]);
+        let out = &self.out_of[&start];
+        let mut taken = vec![goal];
+        let mut at = out.by[goal as usize];
+        while at >= 0 {
+            taken.push(at as u32);
+            at = out.by[at as usize];
+        }
+        taken.reverse();
+        taken
+    }
+
+    /// A short way along the net and the lanes from any of `starts` to any of `goals` (sealanes.js searchNet): for one
+    /// that begins at a place of its own, a fleet at sea.
     fn search_net(&mut self, ask: &mut Ask, starts: &[(u32, f64)], goals: &[(u32, f64)]) -> Option<Vec<u32>> {
+        let mut bench = std::mem::take(&mut self.bench);
+        bench.begin(self.net(ask).count);
+        let found = self.search_on(ask, &mut bench, starts, goals);
+        self.bench = bench;
+        found
+    }
+
+    fn search_on(&mut self, ask: &mut Ask, bench: &mut Bench, starts: &[(u32, f64)], goals: &[(u32, f64)]) -> Option<Vec<u32>> {
         const END: i64 = -1;
-        let mut goal_of: HashMap<u32, f64> = HashMap::default();
         let mut goal_list: Vec<(u32, f64)> = Vec::new();
         for (node, km) in goals {
-            if let Some(kept) = goal_of.get_mut(node) {
-                *kept = *km;
-                if let Some(entry) = goal_list.iter_mut().find(|entry| entry.0 == *node) {
-                    entry.1 = *km;
-                }
-            } else {
-                goal_of.insert(*node, *km);
-                goal_list.push((*node, *km));
+            match goal_list.iter_mut().find(|entry| entry.0 == *node) {
+                Some(entry) => entry.1 = *km,
+                None => goal_list.push((*node, *km)),
             }
         }
         let measure = ask.measure;
@@ -1531,58 +1676,64 @@ impl Sea {
             }
             least
         };
-        let mut best: HashMap<i64, f64> = HashMap::default();
-        let mut came_by: HashMap<i64, i64> = HashMap::default();
         let mut heap: BinaryHeap<Entry> = BinaryHeap::new();
-        let relax = |best: &mut HashMap<i64, f64>, came_by: &mut HashMap<i64, i64>, heap: &mut BinaryHeap<Entry>, node: i64, total: f64, by: i64, ahead: f64| {
-            if best.get(&node).is_some_and(|known| *known <= total) {
+        // (How far on a place is guessed to be is asked only of one come to by a better way, and once.)
+        let relax = |bench: &mut Bench, heap: &mut BinaryHeap<Entry>, net: &Net, node: u32, total: f64, by: i32| {
+            let at = node as usize;
+            if bench.seen[at] != bench.search {
+                bench.seen[at] = bench.search;
+                bench.done[at] = false;
+                bench.ahead[at] = guess(net, node);
+            } else if bench.best[at] <= total {
                 return;
             }
-            best.insert(node, total);
-            came_by.insert(node, by);
-            heap.push(Entry(total + ahead * LEAN, node));
+            bench.best[at] = total;
+            bench.by[at] = by;
+            heap.push(Entry(total + bench.ahead[at] * LEAN, node as i64));
         };
-        self.net(ask);
         for (node, km) in starts {
-            let ahead = guess(self.net.as_ref().unwrap(), *node);
-            relax(&mut best, &mut came_by, &mut heap, *node as i64, *km, -2, ahead);
+            relax(bench, &mut heap, self.net.as_ref().unwrap(), *node, *km, -2);
         }
-        let mut done: HashSet<i64> = HashSet::default();
+        let mut end: Option<(f64, u32)> = None;
+        let mut ended = false;
         while let Some(Entry(_, node)) = heap.pop() {
             if node == END {
+                ended = true;
                 break;
             }
-            if !done.insert(node) {
+            let at = node as usize;
+            if bench.done[at] {
                 continue;
             }
-            let total = best[&node];
-            if let Some(on) = goal_of.get(&(node as u32)) {
-                relax(&mut best, &mut came_by, &mut heap, END, total + on, node, 0.0);
+            bench.done[at] = true;
+            let total = bench.best[at];
+            if let Some((_, on)) = goal_list.iter().find(|goal| goal.0 as usize == at)
+                && end.is_none_or(|end| end.0 > total + on)
+            {
+                end = Some((total + on, at as u32));
+                heap.push(Entry(total + on, END));
             }
-            let net = self.net.as_ref().unwrap();
-            let links = net.links[node as usize].clone();
-            for (to, km) in links {
-                let ahead = guess(self.net.as_ref().unwrap(), to);
-                relax(&mut best, &mut came_by, &mut heap, to as i64, total + km, node, ahead);
-            }
-            if (node as usize) < self.net.as_ref().unwrap().first {
-                for (to, km) in self.lanes_from(ask, node as u32) {
-                    let ahead = guess(self.net.as_ref().unwrap(), to);
-                    relax(&mut best, &mut came_by, &mut heap, to as i64, total + km, node, ahead);
+            let first = {
+                let net = self.net.as_ref().unwrap();
+                for (to, km) in &net.links[at] {
+                    relax(bench, &mut heap, net, *to, total + km, at as i32);
+                }
+                net.first
+            };
+            if at < first {
+                self.lanes_from(ask, at as u32);
+                let net = self.net.as_ref().unwrap();
+                for (to, km) in &self.lanes[&(at as u32)] {
+                    relax(bench, &mut heap, net, *to, total + km, at as i32);
                 }
             }
         }
-        if !best.contains_key(&END) {
-            return None;
-        }
-        let mut taken = Vec::new();
-        let mut node = came_by.get(&END).copied();
-        while let Some(at) = node {
-            if at == -2 {
-                break;
-            }
+        let (_, last) = end.filter(|_| ended)?;
+        let mut taken = vec![last];
+        let mut at = bench.by[last as usize];
+        while at >= 0 {
             taken.push(at as u32);
-            node = came_by.get(&at).copied();
+            at = bench.by[at as usize];
         }
         taken.reverse();
         Some(taken)
@@ -1650,7 +1801,14 @@ impl Sea {
             self.remember(key, Kept::Course(None));
             return None;
         }
-        let Some(taken) = self.search_net(ask, &starts, &ends) else {
+        // (From a harbour, along its ways out, worked out once for whoever asks: the staffs measure the voyages from every
+        // harbour they hold, and their fleets sail from them. From any other place, by a search of its own.)
+        let harbour = self.by_off.get(&(bits(from[0]), bits(from[1]))).copied();
+        let taken = match harbour {
+            Some(harbour) => self.shortest_out(ask, &[(harbour, 0.0)], &ends).map(|(start, goal)| self.taken_out(ask, start, goal)),
+            None => self.search_net(ask, &starts, &ends),
+        };
+        let Some(taken) = taken else {
             self.remember(key, Kept::Course(None));
             return None;
         };
@@ -1661,6 +1819,22 @@ impl Sea {
         let course = self.straighten(ask, points);
         self.remember(key, Kept::Course(Some(course.clone())));
         Some(course)
+    }
+
+    /// The way from quay to quay along the places taken of the net, straightened.
+    fn sail(&mut self, ask: &mut Ask, taken: &[u32]) -> Way {
+        let first = self.nodes[taken[0] as usize];
+        let last = self.nodes[taken[taken.len() - 1] as usize];
+        let net = self.net.as_ref().unwrap();
+        let afloat = taken.iter().map(|node| [net.xs[*node as usize], net.ys[*node as usize]]).collect();
+        let mut points = vec![[first.lng, first.lat]];
+        points.extend(self.straighten(ask, afloat));
+        points.push([last.lng, last.lat]);
+        let mut km = 0.0;
+        for leg in 0..points.len() - 1 {
+            km += ask.km(points[leg][0], points[leg][1], points[leg + 1][0], points[leg + 1][1]);
+        }
+        Way { points, km }
     }
 
     /// The way by sea from one region's coast to another's (sealanes.js seaWay).
@@ -1710,25 +1884,22 @@ impl Sea {
             let goal_list: Vec<(u32, f64)> = goals.iter().map(|at| (*at, toward.map_or(0.0, |toward| km_between(net.xs[*at as usize], net.ys[*at as usize], toward[0], toward[1], measure)))).collect();
             (start_list, goal_list)
         };
-        let Some(taken) = self.search_net(ask, &start_list, &goal_list) else {
+        let Some(ends) = self.shortest_out(ask, &start_list, &goal_list) else {
             self.remember(key, Kept::Way(None));
             return None;
         };
-        let first = self.nodes[taken[0] as usize];
-        let last = self.nodes[taken[taken.len() - 1] as usize];
-        let afloat = {
-            let net = self.net.as_ref().unwrap();
-            taken.iter().map(|node| [net.xs[*node as usize], net.ys[*node as usize]]).collect()
+        let way = match self.between.get(&ends) {
+            Some(way) => way.clone(),
+            None => {
+                let taken = self.taken_out(ask, ends.0, ends.1);
+                let way = self.sail(ask, &taken);
+                if self.between.len() >= SEA_WAYS_KEPT_MOST {
+                    self.between.clear();
+                }
+                self.between.insert(ends, way.clone());
+                way
+            }
         };
-        let afloat = self.straighten(ask, afloat);
-        let mut points = vec![[first.lng, first.lat]];
-        points.extend(afloat);
-        points.push([last.lng, last.lat]);
-        let mut km = 0.0;
-        for leg in 0..points.len() - 1 {
-            km += ask.km(points[leg][0], points[leg][1], points[leg + 1][0], points[leg + 1][1]);
-        }
-        let way = Way { points, km };
         self.remember(key, Kept::Way(Some(way.clone())));
         Some(way)
     }

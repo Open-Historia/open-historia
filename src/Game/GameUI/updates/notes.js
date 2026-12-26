@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-faster-wars-advisor-waits",
+    kind: "minor",
+    date: "2026-12-26",
+    channel: "alpha",
+    banners: [
+      {
+        title: "Faster wars, and an advisor that waits for you",
+        items: [
+          "Time skips fight long wars much faster. In a large war that has run for months, each day takes about half the time it did.",
+          "Fleets, landings and troops crossing water now take the shortest way by sea.",
+          "Without Autopilot, your advisor no longer sends anything by itself. Letters, terms of peace and deals wait under its reply until you press Send.",
+          "With Autopilot on, it still sends what you handed over to it.",
+          "Old saves whose fleets had to be moved to a harbour no longer lose the war's news for that turn.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-commander-runs-war",
     kind: "minor",
     date: "2026-12-23",

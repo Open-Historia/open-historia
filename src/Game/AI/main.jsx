@@ -55,6 +55,7 @@ import { describeTreatyTalk } from "./treatyTalk.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { TERMS_FORM } from "../../runtime/peaceTerms.js";
 import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
+import { advisorHandles } from "./advisorAutopilot.js";
 import { advisorCanMakeStatements } from "./advisorPublicStatement.js";
 import { describePuppetBriefing, describeRole, livePuppetsFor, puppetBriefingFor } from "../../runtime/puppets.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
@@ -3756,11 +3757,14 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
             player: gameData?.country || "",
             // Offered only where the public statements feature lets the advisor
             // draft one (advisorPublicStatement.js); never as Rostra posts.
-            statements: advisorCanMakeStatements()
+            // (Published by the reply only where they handed statements over: a draft has its own Publish card.)
+            statements: advisorHandles(gameData, "statements") && advisorCanMakeStatements()
                 && permitsPublicDraft(recipient?.id || CHIEF_ADVISOR_THREAD, recipient, { discussionOnly, meetingMode, sharedGame: isSharedMultiplayerSession() }),
             // Deals go through the chat's Propose deal, which a shared game has not.
             deals: !isSharedMultiplayerSession(),
             termsForm: TERMS_FORM,
+            // Sent at once only where the player handed diplomacy over; else each waits for their Send.
+            sends: advisorHandles(gameData, "diplomacy"),
         }),
         discussionOnly || meetingMode ? "" : renderPendingAdvisorActionDrafts(
             pendingAdvisorActionDrafts(advisorData, actionData, recipient?.id || CHIEF_ADVISOR_THREAD)),
