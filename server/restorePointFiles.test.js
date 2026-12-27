@@ -22,7 +22,7 @@ import path from "node:path";
 import url from "node:url";
 import { after, test } from "node:test";
 import { OWNER_SCHEMA } from "./ownerMigration.js";
-import { planRestorePointSlots } from "./restorePoints.js";
+import { planRestorePointChange, planRestorePointSlots } from "./restorePoints.js";
 
 const SERVER_DIR = path.dirname(url.fileURLToPath(import.meta.url));
 const STORE_URL = url.pathToFileURL(path.join(SERVER_DIR, "libraryStore.js")).href;
@@ -203,4 +203,53 @@ test("the slot plan reuses what is stored and names the rest", () => {
   const all = planRestorePointSlots(first.entries, [snap(2), snap(1)], { slotFor, reuse: false });
   assert.equal(all.writes.length, 2, "reuse: false writes every one again");
   assert.deepEqual(all.drops, []);
+});
+
+test("a turn sends the one it adds and an undo names the ones it drops; the other files are not touched", () => {
+  const root = buildDataDir({ legacy: [snap(2), snap(1)] });
+  runStore(root, `store.readRuntimeJsonAsset("snapshots");`);
+  const dir = path.join(storageOf(root), "snapshots");
+  const other = path.join(dir, "snap-2-1000.json");
+  writeFileSync(other, "not read, not written");
+  const added = snap(3, { campaignId: GAME, turn: { events: [{}, {}, {}] } });
+  const index = runStore(root, report(`store.changeRuntimeRestorePoints({ snapshot: ${JSON.stringify(added)}, drop: ["snap-1-1000"] }, { expectedGameId: ${JSON.stringify(GAME)} })`));
+  assert.deepEqual(index.entries.map((entry) => entry.id), ["snap-3-1000", "snap-2-1000"]);
+  assert.deepEqual([index.entries[0].campaignId, index.entries[0].events, index.entries[0].bytes], [GAME, 3, JSON.stringify(added).length]);
+  assert.equal(index.entries.some((entry) => "slot" in entry), false);
+  assert.deepEqual(filesOf(root), ["snap-2-1000.json", "snap-3-1000.json"]);
+  assert.equal(readFileSync(other, "utf-8"), "not read, not written");
+  assert.deepEqual(readJson(path.join(dir, "snap-3-1000.json")), added);
+
+  const undone = runStore(root, report(`store.changeRuntimeRestorePoints({ drop: ["snap-3-1000"] })`));
+  assert.deepEqual(undone.entries.map((entry) => entry.id), ["snap-2-1000"]);
+  assert.deepEqual(filesOf(root), ["snap-2-1000.json"]);
+
+  const refused = runStore(root, `const why = (run) => { try { run(); return ""; } catch (error) { return error.message; } };
+    ${report(`[why(() => store.changeRuntimeRestorePoints({ drop: ["snap-2-1000"] }, { expectedGameId: "another" })), why(() => store.changeRuntimeRestorePoints({})), why(() => store.changeRuntimeRestorePoints({ snapshot: { id: "x" } }))]`)}`);
+  assert.match(refused[0], /Another game is open/);
+  assert.match(refused[1], /nothing to add or drop/);
+  assert.match(refused[2], /no state/);
+  assert.deepEqual(filesOf(root), ["snap-2-1000.json"]);
+});
+
+test("an index from before sizes were kept is filled in once from the files", () => {
+  const root = buildDataDir({ legacy: [snap(2, { turn: { events: [{}, {}] } }), snap(1)] });
+  runStore(root, `store.readRuntimeJsonAsset("snapshots");`);
+  const file = path.join(storageOf(root), "snapshots-index.json");
+  const old = readJson(file);
+  for (const entry of old.entries) { delete entry.bytes; delete entry.events; }
+  writeJson(file, old);
+  const index = runStore(root, report(`store.readRuntimeJsonAsset("snapshotsIndex").data`));
+  assert.deepEqual(index.entries.map((entry) => entry.events), [2, 0]);
+  assert.ok(index.entries.every((entry) => entry.bytes > 50));
+  assert.deepEqual(readJson(file).entries.map((entry) => entry.bytes), index.entries.map((entry) => entry.bytes), "kept");
+});
+
+test("a new restore point never takes the file of one still listed", () => {
+  const prior = [{ id: "Snap", slot: "snap.json", bytes: 5 }];
+  const slotFor = (id, attempt) => `${id.toLowerCase()}${attempt ? `-${attempt}` : ""}.json`;
+  const plan = planRestorePointChange(prior, { snapshot: { id: "snap", state: {} } }, { slotFor });
+  assert.deepEqual(plan.entries.map((entry) => entry.slot), ["snap-1.json", "snap.json"]);
+  const again = planRestorePointChange(plan.entries, { snapshot: { id: "snap", state: {} } }, { slotFor });
+  assert.deepEqual([again.entries.map((entry) => entry.id), again.drops], [["snap", "Snap"], ["snap-1.json"]], "the same id again replaces it");
 });

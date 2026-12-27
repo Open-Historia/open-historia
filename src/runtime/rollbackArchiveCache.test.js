@@ -1,89 +1,94 @@
-/*! Open Historia — the restore-point archive is read once, not on every turn © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+/*! Open Historia — the page never holds the restore-point archive © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // Run: npm ci && node --test src/runtime/rollbackArchiveCache.test.js
 //
 // Needs a full install: assets.js -> maplibre-gl.
 //
-// The restore-point archive (snapshots.json) holds up to twelve whole worlds,
-// 8-21 MB on a long game. It was read with force: true on every turn, every
-// undo and every staged reveal, re-fetching and re-parsing it although this tab
-// is its only writer and every write already primes the cache. The readers
-// (gameplay.js captureRollbackSnapshot and loadRollbackSnapshots, the cheats
-// Roll-back tool, the stats history) now read it unforced. This holds the
-// contract they rely on: after the first read, and after every write, the
-// archive comes from memory; a new game starts from the store again.
+// The restore points are up to twelve whole worlds. The page used to keep every
+// one of them parsed and, each turn, write the whole list out as one text and
+// send it: on a long game hundreds of MB a turn, and players' devices ran out of
+// memory (2026-12-27). It now asks the index, reads one restore point at a time,
+// and sends only the one a turn adds.
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JSON_URLS, loadRollbackSnapshot, loadTurnRestorePoint, readJson, setRuntimeAssetEndpoints, writeJson } from "./assets.js";
+import fs from "node:fs";
+import { JSON_URLS, changeRollbackSnapshots, loadRollbackSnapshot, loadRollbackSnapshotIndex, loadTurnRestorePoint, setRuntimeAssetEndpoints } from "./assets.js";
 
 const stored = new Map();
-const gets = [];
+const asked = [];
+let answer = 200;
 globalThis.fetch = async (url, { method = "GET", body } = {}) => {
   const key = String(url);
-  if (method === "PUT") {
-    stored.set(key, body);
-    return new Response(null, { status: 204 });
-  }
-  gets.push(key);
-  // One restore point by id (/api/runtime/snapshots/:id): a 404 when there is none.
+  asked.push({ method, url: key, body });
+  if (method === "POST") return new Response(JSON.stringify({ entries: [{ id: "snap-new" }] }), { status: answer });
   if (key.includes("/api/runtime/snapshots/") && !stored.has(key)) return new Response("{}", { status: 404 });
-  return new Response(stored.get(key) ?? "[]", { status: 200, headers: { "Content-Type": "application/json" } });
+  return new Response(stored.get(key) ?? "{}", { status: 200, headers: { "Content-Type": "application/json" } });
 };
+const urls = () => asked.map((entry) => entry.url);
 
-const read = () => readJson(JSON_URLS.snapshots, { defaultValue: [], clone: false });
+const point = { id: "snap-9", fromDate: "1915-01-01", toDate: "1915-02-01", state: { world: { note: "before" } } };
 
-test("the archive is fetched once, then served from memory", async () => {
-  setRuntimeAssetEndpoints({ token: "game-a" });
-  stored.set(String(JSON_URLS.snapshots), JSON.stringify([{ id: "snap-1", fromDate: "1914-06-28", toDate: "1914-07-28" }]));
-  gets.length = 0;
-  const first = await read();
-  const second = await read();
-  assert.equal(gets.length, 1, "one fetch for two reads");
-  assert.equal(second, first, "the same shared list, not a copy");
-  assert.equal(first[0].id, "snap-1");
-});
-
-test("a write is what the next read returns, with no fetch", async () => {
-  setRuntimeAssetEndpoints({ token: "game-a" });
-  const prior = await read();
-  gets.length = 0;
-  const next = [{ id: "snap-2", fromDate: "1914-07-28", toDate: "1914-08-28" }, ...prior];
-  await writeJson(JSON_URLS.snapshots, next, { cacheClone: false, cloneResult: false, echo: false });
-  const after = await read();
-  assert.equal(gets.length, 0);
-  assert.deepEqual(after.map((snap) => snap.id), ["snap-2", "snap-1"]);
-});
-
-test("another game's archive is read from the store, never the last game's", async () => {
-  setRuntimeAssetEndpoints({ token: "game-b" });
-  gets.length = 0;
-  const list = await read();
-  assert.equal(gets.length, 1);
-  assert.deepEqual(list, []);
-});
-
-// The staged reveal and viewAsSeen want the one world a turn started from.
-const oneRestorePoint = { id: "snap-9", fromDate: "1915-01-01", toDate: "1915-02-01", state: { world: { note: "before" } } };
-
-test("with the archive in memory, one restore point is taken from it, with no fetch", async () => {
-  setRuntimeAssetEndpoints({ token: "game-c" });
-  await writeJson(JSON_URLS.snapshots, [oneRestorePoint], { cacheClone: false, cloneResult: false, echo: false });
-  gets.length = 0;
-  assert.equal(await loadRollbackSnapshot("snap-9"), oneRestorePoint);
-  assert.equal(await loadTurnRestorePoint({ fromDate: "1915-01-01", toDate: "1915-02-01" }), oneRestorePoint);
-  assert.equal(await loadRollbackSnapshot("snap-none"), null);
-  assert.deepEqual(gets, []);
-});
-
-test("without it, the index and that one restore point are read, never the archive", async () => {
+test("a turn's restore point is found in the index and read alone", async () => {
   setRuntimeAssetEndpoints({ token: "game-d" });
-  const one = `/api/runtime/snapshots/snap-9?v=game-d`;
+  const one = "/api/runtime/snapshots/snap-9?v=game-d";
   stored.set(String(JSON_URLS.snapshotsIndex), JSON.stringify({ entries: [{ id: "snap-9", fromDate: "1915-01-01", toDate: "1915-02-01" }] }));
-  stored.set(one, JSON.stringify(oneRestorePoint));
-  gets.length = 0;
-  assert.deepEqual(await loadTurnRestorePoint({ fromDate: "1915-01-01", toDate: "1915-02-01" }), oneRestorePoint);
-  assert.deepEqual(gets, [String(JSON_URLS.snapshotsIndex), one]);
+  stored.set(one, JSON.stringify(point));
+  asked.length = 0;
+  assert.deepEqual(await loadTurnRestorePoint({ fromDate: "1915-01-01", toDate: "1915-02-01" }), point);
+  assert.deepEqual(urls(), [String(JSON_URLS.snapshotsIndex), one]);
   assert.equal(await loadTurnRestorePoint({ fromDate: "1915-02-01", toDate: "1915-03-01" }), null, "no restore point spans that turn");
   assert.equal(await loadRollbackSnapshot("snap-gone"), null, "a 404 is none");
-  assert.equal(gets.includes(String(JSON_URLS.snapshots)), false);
+});
+
+test("one still in use is not read again, and another game's is never taken for it", async () => {
+  setRuntimeAssetEndpoints({ token: "game-d" });
+  const held = await loadRollbackSnapshot("snap-9");
+  asked.length = 0;
+  assert.equal(await loadRollbackSnapshot("snap-9"), held);
+  assert.deepEqual(asked, []);
+  setRuntimeAssetEndpoints({ token: "game-e" });
+  assert.equal(await loadRollbackSnapshot("snap-9"), null);
+  assert.deepEqual(urls(), ["/api/runtime/snapshots/snap-9?v=game-e"]);
+});
+
+test("a change sends the one restore point and the ids to drop, and nothing else", async () => {
+  asked.length = 0;
+  const entries = await changeRollbackSnapshots({ text: JSON.stringify(point), drop: ["snap-1"], expectedGameId: "campaign a" });
+  assert.deepEqual(entries, [{ id: "snap-new" }], "the index as it now stands");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].method, "POST");
+  assert.equal(asked[0].url, "/api/runtime/snapshots?expectedGameId=campaign%20a");
+  assert.deepEqual(JSON.parse(asked[0].body), { drop: ["snap-1"], snapshot: point });
+
+  asked.length = 0;
+  await changeRollbackSnapshots({ drop: ["snap-9"] });
+  assert.deepEqual(JSON.parse(asked[0].body), { drop: ["snap-9"] }, "an undo sends no restore point");
+});
+
+test("a refused change is an error, so the turn can say its restore point was not saved", async () => {
+  answer = 409;
+  await assert.rejects(changeRollbackSnapshots({ drop: ["snap-9"] }), /HTTP 409/);
+  answer = 200;
+});
+
+test("an index that cannot be read is none", async () => {
+  setRuntimeAssetEndpoints({ token: "game-f" });
+  stored.set(String(JSON_URLS.snapshotsIndex), "[]");
+  assert.deepEqual(await loadRollbackSnapshotIndex(), []);
+});
+
+test("nothing on the page can ask for the whole archive", () => {
+  assert.equal(JSON_URLS.snapshots, undefined);
+  for (const file of ["../Game/AI/gameplay.js", "../Game/GameUI/cheats.jsx", "../Game/GameUI/stats.jsx", "../Game/GameUI/time.jsx", "./gameState.js", "./assets.js"]) {
+    const source = fs.readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /JSON_URLS\.snapshots\b|runtime\/json\/snapshots\b/, file);
+  }
+});
+
+test("a restore point is written from the state as it is, with no copy of it", () => {
+  const gameplay = fs.readFileSync(new URL("../Game/AI/gameplay.js", import.meta.url), "utf8");
+  const from = gameplay.indexOf("const captureRollbackSnapshot = async");
+  const capture = gameplay.slice(from, gameplay.indexOf("\n};", from));
+  assert.doesNotMatch(capture, /cloneValue/);
+  assert.ok(capture.indexOf("JSON.stringify({") < capture.indexOf("await "), "written down before anything can change it");
 });

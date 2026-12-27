@@ -29,7 +29,7 @@ import { describeUnavailable, fallbackAvailability } from "../AI/fallbackRunner.
 import { describeJumpCost, requestDay, savingRequests, unlimitedRequests } from "../AI/requestBudget.js";
 import { describeRequestActivity, formatElapsedClock, requestActivity } from "../AI/requestActivity.js";
 import { getActivePlayerFocus, useActiveFeatures } from "../../runtime/gameFeatures.js";
-import { SEATED } from "../../runtime/forces/state.js";
+import { SEATED, normalizeForces } from "../../runtime/forces/state.js";
 import { logDebugEvent, setDebugLogContext } from "../../runtime/debugLog.js";
 import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { EVENT_TAG_ENUM } from "../../runtime/eventTags.js";
@@ -4058,9 +4058,12 @@ const DateWidget = ({
                 stagingMissRef.current = record.id;
                 return;
             }
-            // A copy of the one world staged: the restore point may be the
-            // shared archive's (loadRollbackSnapshot), never to be written into.
-            setStagedBase({ recordId: record.id, world: cloneWorldForStaging(match.state.world) });
+            // A copy of the one world staged: the restore point may be shared
+            // (loadRollbackSnapshot), never to be written into. Its troops are
+            // kept in the short rows the store writes; the map reads records.
+            const world = cloneWorldForStaging(match.state.world);
+            if (world?.forces) world.forces = normalizeForces(world.forces);
+            setStagedBase({ recordId: record.id, world });
         })().catch(() => {
             /* no snapshot — reveal without staging */
         });

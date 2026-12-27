@@ -163,6 +163,7 @@ export const installRemoteRuntime = ({ target = globalThis, waitMs = 20_000 } = 
     // One restore point, read on its own (runtime/assets.js loadRollbackSnapshot):
     // the host's, like the archive it comes from. It holds the whole world as it
     // was, which no player's screen is sent; a player has none.
+    if (url.pathname === "/api/runtime/snapshots") return refusal("In a shared game, only the host can roll back.");
     if (url.pathname.startsWith("/api/runtime/snapshots/")) {
       return jsonResponse({ error: "In a shared game, the restore points are the host's." }, 404);
     }

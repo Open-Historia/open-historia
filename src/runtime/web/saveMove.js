@@ -9,13 +9,14 @@
 //   1. it sends the browser to http://<this host>/save-move/ (public/save-move/),
 //      the only place the old library can be read;
 //   2. that page posts the library, packed into one file, back to the game's
-//      own address, where the service worker (public/sw.js) keeps it;
+//      own address, where a service worker of its own (public/save-move-sw.js)
+//      keeps it;
 //   3. the game starts again, finds the file and merges it into this library.
 // Nothing is ever replaced or deleted: a game or scenario whose id is taken here
 // arrives under a new id, and the http library is left as it was.
 //
-// It only leaves the game when the round trip can work: the service worker
-// answers, and the site sends https://<host>/save-move/ back to http (which is
+// It only leaves the game when the round trip can work: the service worker is
+// running, and the site sends https://<host>/save-move/ back to http (which is
 // how a browser that upgrades http by itself is made to stay on it). Until the
 // site is set up that way this does nothing at all. Web build only.
 //
@@ -416,18 +417,26 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const within = (promise, ms) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
 
-// The service worker that keeps the posted file must be answering for this page
-// before the browser leaves: without it the post would reach the web server.
+// The service worker that keeps the posted file must be running before the
+// browser leaves: without it the post would reach the web server. It answers for
+// the save-move/ folder alone, never for the game's own pages: a worker that
+// listens to those is handed every request the game makes, and the browser keeps
+// what each one sent for as long as it runs (public/sw.js).
+const receiverScope = (base) => `${base}save-move/`;
 const receiverReady = async (base) => {
   if (!("serviceWorker" in navigator) || typeof caches === "undefined") return false;
-  await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
-  if (!(await within(navigator.serviceWorker.ready, SW_WAIT_MS))) return false;
-  if (!navigator.serviceWorker.controller) {
-    await within(new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true })), SW_WAIT_MS);
-  }
-  if (!navigator.serviceWorker.controller) return false;
-  const ping = await fetch(`${base}save-move/ping`, { cache: "no-store" });
-  return ping.ok && (await ping.text()).startsWith("oh-save-move");
+  const registration = await navigator.serviceWorker.register(`${base}save-move-sw.js`, { scope: receiverScope(base) });
+  const running = () => registration.active?.state === "activated";
+  const until = Date.now() + SW_WAIT_MS;
+  while (!running() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+  return running();
+};
+// Gone once the saves are here, or there were none to bring.
+const letReceiverGo = async (base) => {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration?.(receiverScope(base));
+    if (registration && new URL(registration.scope).pathname === receiverScope(base)) await registration.unregister();
+  } catch { /* it does nothing but wait */ }
 };
 
 // The address the old library is under, or "" when there is no trip to make.
@@ -471,13 +480,14 @@ export const bringHttpSavesAcross = async ({ base = import.meta.env.BASE_URL, db
         await cache.delete(key);
         await caches.delete(CACHE_NAME);
         writeState(storage, { done: "moved", at: Date.now(), ...moved });
+        await letReceiverGo(base);
         if (moved.games || moved.scenarios || moved.others) {
           showNotice(`Your saved games from before are back: ${count(moved.games, "game", "games")} and ${count(moved.scenarios, "scenario", "scenarios")} were brought across from the site's old address.`);
         }
         return;
       }
     }
-    if (answer === "none") { writeState(storage, { done: "none", at: Date.now() }); return; }
+    if (answer === "none") { writeState(storage, { done: "none", at: Date.now() }); await letReceiverGo(base); return; }
     if (answer) { writeState(storage, { ...state, at: Date.now(), last: answer }); return; }
 
     if (!shouldTryMove(state, Date.now())) return;

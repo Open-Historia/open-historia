@@ -886,7 +886,7 @@ test("restore points travel out of a game and into another", async () => {
 
   assert.deepEqual(ok(await runtime("GET", "snapshots")), [SNAPSHOT]);
   assert.deepEqual(ok(await runtime("GET", "snapshotsIndex")).entries, [
-    { id: "snap-1", round: 1, fromDate: "2016-01-01", toDate: "2016-02-01", capturedAt: "2026-09-28T00:00:00.000Z" },
+    { id: "snap-1", round: 1, fromDate: "2016-01-01", toDate: "2016-02-01", capturedAt: "2026-09-28T00:00:00.000Z", bytes: JSON.stringify(SNAPSHOT).length, events: 0 },
   ]);
   assert.equal("snapshots" in db.get("games").get(target).json, false, "nothing left in the old slot");
 });
@@ -1031,6 +1031,47 @@ test("restore points are rows of their own: a turn writes the one it adds", asyn
   ok(await games("DELETE", id));
   assert.equal([...db.get("snapshots").keys()].some((key) => key.startsWith(`${id}/`)), false, "a deleted game's restore points go with it");
   assert.equal(db.get("snapshotIndex").has(id), false);
+});
+
+const change = (body, query = "") => store.handleRuntimeSnapshot({ method: "POST", segments: ["snapshots"], body, query: new URLSearchParams(query) });
+
+test("a turn sends the one it adds and names those to drop; the others are not touched or read", async () => {
+  await reset();
+  const id = await newGame("Long war");
+  ok(await runtime("PUT", "snapshots", [restorePoint(2), restorePoint(1)]));
+  getLog.length = 0;
+  const added = { ...restorePoint(3), campaignId: id, turn: { events: [{}, {}] }, state: { world: { note: "three" }, flags: { A: "x" } } };
+  const reply = await change({ snapshot: added, drop: ["snap-1"] }, `expectedGameId=${id}`);
+  assert.equal(reply.status, 200);
+  const { entries } = await reply.json();
+  assert.deepEqual(entries.map((entry) => entry.id), ["snap-3", "snap-2"]);
+  assert.deepEqual([entries[0].campaignId, entries[0].events, entries[0].flags, entries[0].bytes], [id, 2, true, JSON.stringify(added).length]);
+  assert.equal(entries.some((entry) => "slot" in entry), false);
+  assert.equal(getLog.includes("snapshots"), false, "no world was read");
+  assert.deepEqual([...db.get("snapshots").keys()].sort(), [`${id}/snap-2`, `${id}/snap-3`]);
+  assert.deepEqual(ok(await runtime("GET", "snapshots"))[0], added);
+
+  assert.equal((await change({ drop: ["snap-3"] })).status, 200, "an undo");
+  assert.deepEqual(ok(await runtime("GET", "snapshotsIndex")).entries.map((entry) => entry.id), ["snap-2"]);
+  assert.equal((await change({ drop: ["snap-2"] }, "expectedGameId=another")).status, 409, "another campaign's are never touched");
+  assert.equal((await change({})).status, 400);
+  assert.equal((await change({ snapshot: { id: "x" } })).status, 400);
+  assert.deepEqual(ok(await runtime("GET", "snapshotsIndex")).entries.map((entry) => entry.id), ["snap-2"]);
+});
+
+test("a change to an older save keeps the restore points on its record, and an index without sizes gets them", async () => {
+  await reset();
+  const id = await newGame("Old save, next turn");
+  makeLegacy(id);
+  assert.equal((await change({ snapshot: restorePoint(2) })).status, 200);
+  assert.deepEqual(ok(await runtime("GET", "snapshots")).map((entry) => entry.id), ["snap-2", "snap-1"]);
+  assert.equal("snapshots" in db.get("games").get(id), false);
+
+  for (const entry of db.get("snapshotIndex").get(id).entries) { delete entry.bytes; delete entry.events; }
+  assert.ok(ok(await runtime("GET", "snapshotsIndex")).entries.every((entry) => entry.bytes > 10 && entry.events === 0));
+  getLog.length = 0;
+  ok(await runtime("GET", "snapshotsIndex"));
+  assert.equal(getLog.includes("snapshots"), false, "once");
 });
 
 // A game the way the store kept it before version 5: cover bytes on the record

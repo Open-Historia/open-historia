@@ -56,7 +56,9 @@ import COMMON_NAME_RENAMES from "./generated/commonNames.js";
 // The people and military figures the built-in's countries ship with (server/shippedFigures.js).
 import { needsShippedFigures, takeShippedFigures } from "../../../server/shippedFigures.js";
 import SHIPPED_FIGURES from "./generated/shippedFigures.js";
-import { planRestorePointSlots, publicRestorePointIndex } from "../../../server/restorePoints.js";
+import {
+  planRestorePointChange, planRestorePointSlots, publicRestorePointIndex, readRestorePointChange, restorePointEntryIsOld, restorePointIndexEntry,
+} from "../../../server/restorePoints.js";
 import { coverObjectUrl } from "./coverUrls.js";
 import { mapLogicFingerprint } from "../../../server/mapLogicFingerprint.js";
 import { standInOf } from "../../../server/sharedGameStandIn.js";
@@ -164,7 +166,39 @@ const storeRestorePointRows = async (tx, gameId, list, { reuse = true } = {}) =>
   else await tx.delete(STORES.snapshotIndex, gameId);
 };
 
-const storedRestorePointEntries = async (gameId) => (await idbGet(STORES.snapshotIndex, gameId))?.entries ?? [];
+// The index entries, each with its row. One written before the index said how
+// large its restore point is gets its entry again, once, a row at a time.
+const storedRestorePointEntries = async (gameId) => {
+  const stored = (await idbGet(STORES.snapshotIndex, gameId))?.entries ?? [];
+  if (!stored.some(restorePointEntryIsOld)) return stored;
+  const again = new Map();
+  for (const entry of stored) {
+    if (!restorePointEntryIsOld(entry)) continue;
+    const snapshot = (await idbGet(STORES.snapshots, entry.slot))?.snapshot;
+    again.set(entry.slot, snapshot && typeof snapshot === "object" ? { ...restorePointIndexEntry(snapshot), slot: entry.slot } : { ...entry, bytes: 1 });
+  }
+  // Read outside the write queue, so only what the index still says of them is changed.
+  return idbTransaction([STORES.snapshotIndex], async (tx) => {
+    const now = (await tx.get(STORES.snapshotIndex, gameId))?.entries ?? [];
+    const entries = now.map((entry) => (restorePointEntryIsOld(entry) ? again.get(entry.slot) ?? entry : entry));
+    if (entries.length) await tx.put(STORES.snapshotIndex, { id: gameId, entries });
+    return entries;
+  });
+};
+
+// One restore point put in front, and those named in `drop` taken out: what a
+// turn and an undo each do (server twin: changeRestorePoints).
+const changeRestorePointRows = async (gameId, change) => {
+  const prior = await storedRestorePointEntries(gameId);
+  const { entries, writes, drops } = planRestorePointChange(prior, change, { slotFor: restorePointSlotFor(gameId) });
+  await idbTransaction([STORES.snapshots, STORES.snapshotIndex], async (tx) => {
+    for (const { slot, snapshot } of writes) await tx.put(STORES.snapshots, { id: slot, snapshot });
+    for (const slot of drops) await tx.delete(STORES.snapshots, slot);
+    if (entries.length) await tx.put(STORES.snapshotIndex, { id: gameId, entries });
+    else await tx.delete(STORES.snapshotIndex, gameId);
+  });
+  return entries;
+};
 
 // Every restore point of a game, newest first.
 const readRestorePoints = async (record) => {
@@ -2959,10 +2993,40 @@ export const handleRuntimeJson = async ({ method, segments, body, prefer, query,
   }
 };
 
+// The open game's restore points changed by one turn or one undo (server twin:
+// changeRuntimeRestorePoints).
+const changeRuntimeRestorePoints = (body, { expectedGameId, controlSession } = {}) => serializeWrite(async () => {
+  const change = readRestorePointChange(body);
+  const activeGame = await getActiveGameRecord();
+  if (!activeGame) throw new Error("No active game.");
+  if (expectedGameId !== undefined && expectedGameId !== activeGame.id) {
+    throw Object.assign(new Error("Another game is open now; its restore points were not changed."), { status: 409 });
+  }
+  assertControlSession(controlSession, activeGame.id, jsonAsset(activeGame, "game"));
+  // A record from before they had a store of their own: moved there first.
+  if (gameSnapshots(activeGame)) await putGame(activeGame);
+  return publicRestorePointIndex(await changeRestorePointRows(activeGame.id, change));
+});
+
+const oneOf = (query, name) => {
+  const given = query?.getAll(name) ?? [];
+  return given.length === 1 ? given[0] : given.length ? given : undefined;
+};
+
 // GET /api/runtime/snapshots/:id — one of the active game's restore points (the
 // server twin: resolveRuntimeRestorePoint). The staged reveal needs the world one
 // turn started from, not the archive of twelve.
-export const handleRuntimeSnapshot = async ({ method, segments }) => {
+// POST /api/runtime/snapshots — { snapshot?, drop? }, answered with the index.
+export const handleRuntimeSnapshot = async ({ method, segments, body, query }) => {
+  if (method === "POST" && segments[0] === "snapshots" && !segments[1]) {
+    try {
+      return jsonResponse(await changeRuntimeRestorePoints(body, {
+        expectedGameId: oneOf(query, "expectedGameId"), controlSession: oneOf(query, "controlSession"),
+      }));
+    } catch (error) {
+      return errorResponse(error.message, httpStatusOf(error, 400));
+    }
+  }
   if (method !== "GET" || segments[0] !== "snapshots" || !segments[1]) return null;
   const snapshotId = decodeURIComponent(segments[1]);
   try {

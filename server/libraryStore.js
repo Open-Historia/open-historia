@@ -53,7 +53,10 @@ import {
   normalizeMissingBasemap,
   pickScenarioBookkeeping,
 } from "./hubProvenance.js";
-import { planRestorePointSlots, publicRestorePointIndex } from "./restorePoints.js";
+import { StoreError } from "./storeError.js";
+import {
+  planRestorePointChange, planRestorePointSlots, publicRestorePointIndex, readRestorePointChange, restorePointEntryIsOld, restorePointIndexEntry,
+} from "./restorePoints.js";
 import { scenarioMusicField } from "./scenarioMusic.js";
 import { scenarioLanguagePack, scenarioLanguagesField, withoutScenarioLanguages } from "./scenarioLanguages.js";
 import { musicTracksDropped, usedMusicTrackIds } from "./keptMusic.js";
@@ -3862,10 +3865,32 @@ const moveLegacyRestorePoints = (gameId) => {
   storeRestorePoints(gameId, list, { reuse: false });
 };
 
-// The index entries, each with its file.
+// The index entries, each with its file. One written before the index said how
+// large its restore point is gets its entry again, once, a file at a time.
 const readRestorePointEntries = (gameId) => {
   moveLegacyRestorePoints(gameId);
-  return readRestorePointIndex(gameId);
+  const stored = readRestorePointIndex(gameId);
+  if (!stored.some(restorePointEntryIsOld)) return stored;
+  const directory = restorePointDirectory(gameId);
+  const entries = stored.map((entry) => {
+    if (!restorePointEntryIsOld(entry)) return entry;
+    const snapshot = readJsonFile(path.join(directory, entry.slot), null);
+    return snapshot && typeof snapshot === "object" ? { ...restorePointIndexEntry(snapshot), slot: entry.slot } : { ...entry, bytes: 1 };
+  });
+  writeJsonFileAtomic(getGameJsonPath(gameId, "snapshotsIndex"), { version: RESTORE_POINT_INDEX_VERSION, entries });
+  return entries;
+};
+
+// One restore point put in front, and those named in `drop` taken out: what a
+// turn and an undo each do. The others are neither read nor sent.
+const changeRestorePoints = (gameId, change) => {
+  const directory = restorePointDirectory(gameId);
+  const { entries, writes, drops } = planRestorePointChange(readRestorePointEntries(gameId), change, { slotFor: restorePointFileFor });
+  // As storeRestorePoints: the file, the index that names it, then the files it no longer names.
+  for (const { slot, snapshot } of writes) writeJsonFileAtomic(path.join(directory, slot), snapshot);
+  writeJsonFileAtomic(getGameJsonPath(gameId, "snapshotsIndex"), { version: RESTORE_POINT_INDEX_VERSION, entries });
+  for (const slot of drops) fs.rmSync(path.join(directory, slot), { force: true });
+  return entries;
 };
 
 // Every restore point, newest first. One whose file is gone is left out.
@@ -5261,6 +5286,25 @@ const resolveRuntimeRestorePoint = (snapshotId) => {
   return restorePointPath(activeGame.id, String(snapshotId ?? ""));
 };
 
+// POST /api/runtime/snapshots: the open game's restore points changed by one
+// turn or one undo (changeRestorePoints). `expectedGameId` is the campaign the
+// page believes is open: another one's restore points are never touched.
+const changeRuntimeRestorePoints = (body, { expectedGameId, controlSession } = {}) => {
+  ensureGameStore();
+  const change = readRestorePointChange(body);
+  const gameId = getActiveGameId();
+  if (!gameId) throw new Error("No active game.");
+  if (expectedGameId !== undefined && expectedGameId !== gameId) {
+    throw new StoreError("Another game is open now; its restore points were not changed.", { status: 409 });
+  }
+  recoverPendingTurnCommit(gameId);
+  assertControlSession(controlSession, gameId, readJsonFile(getGameJsonPath(gameId, "game"), {}));
+  ensureGameOwnerSchema(gameId);
+  const entries = changeRestorePoints(gameId, change);
+  writeGameMeta(gameId, {});
+  return publicRestorePointIndex(entries);
+};
+
 // A time skip that finished while another game was open, kept for this one
 // until the player applies or discards it (src/Game/AI/parkedTurn.js). By game
 // id, because it is written while ANOTHER game is the active one. One per game;
@@ -5328,6 +5372,7 @@ export {
   readGameParkedTurn,
   readRuntimeJsonAsset,
   resolveRuntimeRestorePoint,
+  changeRuntimeRestorePoints,
   resolveRuntimeGeojsonAsset,
   removeGameAsset,
   removeGameParkedTurn,

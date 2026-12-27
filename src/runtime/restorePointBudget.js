@@ -1,11 +1,11 @@
 /*! Open Historia — the restore points kept, by count and by size © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 // The rollback archive (snapshots.json, written by gameplay.js captureRollbackSnapshot) holds whole turns: the game,
 // the world, every event, the chats. At most MAX_RESTORE_POINTS of them, and
-// by size as well: the server takes the archive in one request of at most 512 MB
-// (server.js largeJsonParser), and on a long campaign twelve whole turns came to
-// more than that, so every restore point after was refused (HTTP 413; a player's
-// log, 2026-11-06, round 637). The oldest go first until the rest fit; the
-// newest is always kept.
+// by size as well: a game's zip carries the archive in one request of at most
+// 512 MB (server.js largeJsonParser), and on a long campaign twelve whole turns
+// came to more than that (a player's log, 2026-11-06, round 637). The oldest go
+// first until the rest fit; the newest is always kept. Weighed from the index
+// (server/restorePoints.js restorePointIndexEntry keeps `bytes`).
 export const MAX_RESTORE_POINTS = 12;
 export const ROLLBACK_ARCHIVE_BYTES = 384 * 1024 * 1024;
 

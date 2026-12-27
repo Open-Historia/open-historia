@@ -5,7 +5,7 @@ import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrima
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { createPortal } from "react-dom";
-import { JSON_URLS, getNationFlags, getNationTags, getPrimedScenarioRegionCatalog, readJson, reportPerfOperation } from "../../runtime/assets.js";
+import { JSON_URLS, getNationFlags, getNationTags, getPrimedScenarioRegionCatalog, loadRollbackSnapshot, loadRollbackSnapshotIndex, readJson, reportPerfOperation } from "../../runtime/assets.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { groupsOnTerritory } from "../../runtime/groups.js";
 import { extendBounds } from "./eventFocus.js";
@@ -112,6 +112,11 @@ const MAX_LOCAL_CACHE_COMPONENTS = 64;
 // they belong to or past Android asking for memory back.
 const MAX_MEMORY_SHEETS = 24;
 const memoryCache = new Map();
+// A country's figures as each restore point had them (Advanced Statistics), so
+// opening the chart again opens none of those worlds again. A restore point
+// never changes once saved.
+const restorePointSamples = new Map();
+const MAX_RESTORE_POINT_SAMPLES = 600;
 const rememberSheet = (key, entry) => {
     memoryCache.delete(key);
     memoryCache.set(key, entry);
@@ -2360,12 +2365,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
         const loadHistory = async () => {
             setHistoryState((current) => ({ ...current, status: "loading", error: "" }));
             try {
-                const [world, snapshots] = await Promise.all([
+                const [world, points] = await Promise.all([
                     readWorldStateView({ force: false }),
-                    readJson(JSON_URLS.snapshots, {
-                        defaultValue: [],
-                        clone: false,
-                    }).catch(() => []),
+                    loadRollbackSnapshotIndex(),
                 ]);
                 if (cancelled) return;
 
@@ -2373,14 +2375,24 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
                 const persistentCount = (persistent[targetCountry] || []).length;
                 let recoveredHistory = {};
 
-                for (const snapshot of Array.isArray(snapshots) ? snapshots : []) {
-                    const snapshotWorld = snapshot?.state?.world || {};
-                    const snapshotKey = canonicalPolityKey(targetCountry, snapshotWorld) || targetCountry;
-                    const snapshotSheet = snapshotWorld?.countryStats?.[snapshotKey] || snapshotWorld?.countryStats?.[targetCountry];
-                    const sample = buildCountryStatHistorySample(snapshotSheet, {
-                        date: snapshot?.state?.game?.gameDate || snapshot?.fromDate || "",
-                        round: snapshot?.state?.game?.round ?? snapshot?.round ?? 0,
-                    });
+                // One restore point at a time, each a whole world: only the
+                // figures it had for this country are kept of it.
+                for (const point of points) {
+                    const pointKey = `${player.gameKey}|${point.id}|${targetCountry}`;
+                    if (!restorePointSamples.has(pointKey)) {
+                        if (restorePointSamples.size >= MAX_RESTORE_POINT_SAMPLES) restorePointSamples.clear();
+                        const snapshot = await loadRollbackSnapshot(point.id).catch(() => undefined);
+                        if (cancelled) return;
+                        if (snapshot === undefined) continue;
+                        const snapshotWorld = snapshot?.state?.world || {};
+                        const snapshotKey = canonicalPolityKey(targetCountry, snapshotWorld) || targetCountry;
+                        const snapshotSheet = snapshotWorld?.countryStats?.[snapshotKey] || snapshotWorld?.countryStats?.[targetCountry];
+                        restorePointSamples.set(pointKey, buildCountryStatHistorySample(snapshotSheet, {
+                            date: snapshot?.state?.game?.gameDate || snapshot?.fromDate || "",
+                            round: snapshot?.state?.game?.round ?? snapshot?.round ?? 0,
+                        }) ?? null);
+                    }
+                    const sample = restorePointSamples.get(pointKey);
                     if (sample) {
                         recoveredHistory = appendCountryStatHistorySample(recoveredHistory, targetCountry, sample);
                     }

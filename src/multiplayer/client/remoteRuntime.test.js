@@ -172,6 +172,7 @@ test("a write never reaches the host's game or this device's store: a hook reads
   // A turn is never committed here, and the rollback archive is the host's.
   assert.equal((await target.fetch("/api/runtime/turn-commit", { method: "PUT", body: "{}" })).status, 409);
   assert.equal((await target.fetch("/api/runtime/json/snapshots?v=token", { method: "PUT", body: "[]" })).status, 409);
+  assert.equal((await target.fetch("/api/runtime/snapshots?expectedGameId=x", { method: "POST", body: "{}" })).status, 409);
   assert.deepEqual((await body(await target.fetch("/api/runtime/json/snapshots?v=token"))).json, []);
   // One restore point read on its own holds the whole world as it was: there is none here.
   assert.equal((await target.fetch("/api/runtime/snapshots/turn-12?v=token")).status, 404);

@@ -63,6 +63,8 @@ const NEW_UPDATES = [
         title: "No more running out of memory",
         items: [
           "Fixed crashes in long sessions: every turn at war left some of its memory in use, and it added up until the game ran out.",
+          "Every save the game made stayed in memory until you closed it. Now each one is let go once it is written.",
+          "Rollback points are read only when you use them, instead of all being kept in memory.",
           "Several wars at once now take much less memory.",
           "The game gives more memory back between turns, and devices with little memory no longer work out the next turn ahead.",
         ],

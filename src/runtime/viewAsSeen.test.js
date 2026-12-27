@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { JSON_URLS, primeJson } from "./assets.js";
+import { setRuntimeAssetEndpoints } from "./assets.js";
 import { viewAsSeen } from "./gameState.js";
 
 const FROM = "1930-01-01";
@@ -60,8 +60,17 @@ const chats = [
 
 const game = { gameDate: TO, playerCountry: "Ruritania" };
 
-const primeSnapshots = (snapshots) => primeJson(JSON_URLS.snapshots, snapshots);
-const restorePoint = () => [{ fromDate: FROM, toDate: TO, round: 3, state: { world: before } }];
+// The store's restore points: the index lists them, each is read by its id (assets.js loadTurnRestorePoint).
+let kept = [];
+globalThis.fetch = async (url) => {
+  const { pathname } = new URL(String(url), "http://localhost");
+  if (pathname === "/api/runtime/json/snapshotsIndex") return Response.json({ entries: kept.map(({ state: _state, ...entry }) => entry) });
+  const one = kept.find((snap) => pathname === `/api/runtime/snapshots/${snap.id}`);
+  return one ? Response.json(one) : Response.json({}, { status: 404 });
+};
+setRuntimeAssetEndpoints({ token: "view" });
+const primeSnapshots = (snapshots) => { kept = snapshots; };
+const restorePoint = () => [{ id: "snap-3", fromDate: FROM, toDate: TO, round: 3, state: { world: before } }];
 
 test("only the revealed events are applied to the restore point", async () => {
   primeSnapshots(restorePoint());

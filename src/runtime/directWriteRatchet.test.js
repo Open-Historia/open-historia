@@ -46,13 +46,13 @@ const ALLOWED = {
     "writeJson(achievements)": 1,
   },
   // The turn's commit and the rollback's restore replace the canonical state on
-  // purpose, under the busy lock (the jump re-reads the chats); the rollback
-  // archive is written only by those two; flags are presentation data a rename
+  // purpose, under the busy lock (the jump re-reads the chats); their restore
+  // points go one at a time (assets.js changeRollbackSnapshots); flags are presentation data a rename
   // or the GM changes beside the commit.
   // alpha: a rollback puts back the flags an undone rename moved (a fourth).
   // The Game Master's two go through the seam (mutateFlagsState).
   "Game/AI/gameplay.js": {
-    "writeCanonicalTurnState": 2, "writeJson(snapshots)": 2, "writeJson(flags)": 2,
+    "writeCanonicalTurnState": 2, "writeJson(flags)": 2,
   },
   // The player's own panels. Phase 0 step 2 turns these into intents.
   // alpha: annexing by hand goes through annexByHand (one more world write).

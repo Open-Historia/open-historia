@@ -50,6 +50,17 @@ test("one restore point is sent by its id, and an unknown id is a 404", async ()
   assert.equal(missing.status, 404);
 });
 
+test("a turn posts one restore point and the ids to drop, and is answered with the index", async () => {
+  const added = { id: "snap-3-1", round: 3, fromDate: "2014-03-01", toDate: "2014-04-01", capturedAt: "c", state: { world: { note: "third" } } };
+  const post = (body, query = "") => fetch(`${base}/api/runtime/snapshots${query}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await post({ snapshot: added, drop: ["snap-1-1"] });
+  assert.equal(res.status, 200);
+  assert.deepEqual((await res.json()).entries.map((entry) => entry.id), ["snap-3-1", "snap-2-1"]);
+  assert.deepEqual(await (await fetch(`${base}/api/runtime/snapshots/snap-3-1`)).json(), added);
+  assert.equal((await post({ drop: ["snap-3-1"] }, "?expectedGameId=another")).status, 409);
+  assert.equal((await post({})).status, 400);
+});
+
 test("only rollback archive uploads accept JSON bodies larger than 64 MiB", async () => {
   // Deliberately cross the real parser threshold rather than merely asserting
   // a parser name in source. Whitespace adds transfer bytes without bloating

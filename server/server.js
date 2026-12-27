@@ -43,6 +43,7 @@ import {
   readRuntimeJsonAsset,
   resolveRuntimeGeojsonAsset,
   resolveRuntimeRestorePoint,
+  changeRuntimeRestorePoints,
   removeGameAsset,
   removeGameParkedTurn,
   removeScenarioAsset,
@@ -1415,6 +1416,19 @@ app.get("/api/runtime/snapshots/:snapshotId", (req, res) => {
     streamBinaryFile(req, res, sourcePath, "application/json; charset=utf-8");
   } catch (error) {
     sendError(res, 404, error);
+  }
+});
+
+// A turn's new restore point, and the ids of those to drop: { snapshot?, drop? }.
+// Answers the index. The others are neither sent nor read here: writing the
+// whole archive every turn was up to twelve worlds in this process and the page.
+app.post("/api/runtime/snapshots", oneWriter(theOpenGame("snapshots")), largeJsonParser, (req, res) => {
+  try {
+    const index = changeRuntimeRestorePoints(req.body, { expectedGameId: req.query.expectedGameId, controlSession: req.query.controlSession });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(index);
+  } catch (error) {
+    sendError(res, 400, error);
   }
 });
 

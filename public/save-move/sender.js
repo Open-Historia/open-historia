@@ -8,7 +8,7 @@
 // saves can be read. The game on https sends the browser here once
 // (src/runtime/web/saveMove.js); this reads the library, packs it into one file
 // and posts it, as a form, to the https game, whose service worker
-// (public/sw.js) keeps it for the game to unpack. Nothing here is deleted: the
+// (public/save-move-sw.js) keeps it for the game to unpack. Nothing here is deleted: the
 // http library stays as it was.
 //
 // It imports nothing and is served as it is, so the pack format lives here and

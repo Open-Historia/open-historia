@@ -476,9 +476,12 @@ import { renderTemplateCached, staticPrefixEndOf } from "./promptLayout.js";
 import { attachAttemptOutcome, attachSkipTiming, finishAiRecord, normalizeParsedSummary } from "./telemetry.js";
 import {
   JSON_URLS,
+  changeRollbackSnapshots,
   getPrimedScenarioRegionCatalog,
   loadCountryNames,
   loadRegionCatalog,
+  loadRollbackSnapshot,
+  loadRollbackSnapshotIndex,
   loadScenarioRegionCatalog,
   buildRegionCatalogForMap,
   primeCustomRegionCatalog,
@@ -8816,7 +8819,7 @@ const readFlagsForRename = () => readJson(JSON_URLS.flags, { force: true }).catc
 });
 
 // Persist the PRE-turn state so the cheats menu's "Roll back turn" can restore it.
-// A dedicated per-game runtime asset (storage/snapshots.json) — never bundled with
+// Kept beside the game, one file each (server/restorePoints.js) — never bundled with
 // a scenario or dragged through the 5s poll — capped so a long game can't grow it
 // without bound. A snapshot failure must never break a turn, but it is not
 // silent either: this returns whether the restore point was saved, and the turn
@@ -8828,11 +8831,15 @@ const readFlagsForRename = () => readJson(JSON_URLS.flags, { force: true }).catc
 // back two turns. It records the campaign it belongs to, and the round it was
 // taken on (the turn's starting round), which rollBackToSnapshot checks.
 //
-// The list is read without a default. A list that failed to read is not an
-// empty one, and writing [this one] over it would throw the other restore
-// points away; so a read failure other than "no file yet" saves nothing.
-// Restore points at or past this round are left out: they belong to a turn
-// that never landed (runtime/turnCommit.js restorePointsFor).
+// Only this one is sent, with the ids of those to drop (runtime/assets.js
+// changeRollbackSnapshots): the others stay where they are, neither read nor
+// held by the page. Dropped are the ones past the budget and any at or past this
+// round, which belong to a turn that never landed (runtime/turnCommit.js
+// restorePointsFor). An index that cannot be read names nothing to drop.
+//
+// Written as text at once, from the state as it is given: no copy of it is made,
+// and the troops are written in the short rows the world's own file has
+// (runtime/forces/state.js toJSON), which a copy had lost.
 //
 // `turn` is the journal of what the turn APPLIED (intervene.js journalTurn):
 // with the pre-turn state beside it, the turn can be applied again from any
@@ -8846,19 +8853,7 @@ const readFlagsForRename = () => readJson(JSON_URLS.flags, { force: true }).catc
 // no other part of a turn touches them.
 const captureRollbackSnapshot = async ({ campaignId = "", round, fromDate, toDate, game, world, events, actions, chat, colors, intercepts = null, flags = null, turn = null }) => {
   try {
-    // Read shared and written without the defensive copies: the older restore
-    // points only move along in a new array, never change (see
-    // loadRollbackSnapshots). Each copy was the whole archive, every turn.
-    // Unforced, for the reason given there.
-    let prior;
-    try {
-      prior = await readJson(JSON_URLS.snapshots, { clone: false });
-    } catch (error) {
-      if (!/HTTP 404\b/.test(String(error?.message))) throw error;
-      prior = [];
-    }
-    const list = restorePointsFor(Array.isArray(prior) ? prior : [], { round });
-    const snapshot = {
+    const text = JSON.stringify({
       id: `snap-${round}-${Date.now()}`,
       ...(campaignId ? { campaignId } : {}),
       round,
@@ -8868,24 +8863,25 @@ const captureRollbackSnapshot = async ({ campaignId = "", round, fromDate, toDat
       // A round of a shared game (runtime/turnCommit.js SHARED_ROUND_NOTE): never undone by the host alone.
       ...(hostingSharedGame() ? { shared: true } : {}),
       state: {
-        game: cloneValue(game),
-        world: cloneValue(world),
-        events: cloneValue(events),
-        actions: cloneValue(actions),
-        chat: cloneValue(chat),
-        colors: cloneValue(colors),
-        ...(intercepts && typeof intercepts === "object" ? { intercepts: cloneValue(intercepts) } : {}),
-        ...(flags && typeof flags === "object" && !Array.isArray(flags) ? { flags: cloneValue(flags) } : {}),
+        game,
+        world,
+        events,
+        actions,
+        chat,
+        colors,
+        ...(intercepts && typeof intercepts === "object" ? { intercepts } : {}),
+        ...(flags && typeof flags === "object" && !Array.isArray(flags) ? { flags } : {}),
       },
-      ...(turn ? { turn: cloneValue(turn) } : {}),
-    };
-    snapshot.bytes = JSON.stringify(snapshot).length;
-    // The read and the copies above took a moment: the list is this campaign's.
+      ...(turn ? { turn } : {}),
+    });
+    const stored = await loadRollbackSnapshotIndex();
+    const kept = new Set(restorePointsWithin([{ id: "", bytes: text.length }, ...restorePointsFor(stored, { round })]));
+    // The read above took a moment: the list is this campaign's.
     assertCampaignUnchanged(campaignId, activeCampaignId(), "restore point");
-    await writeJson(JSON_URLS.snapshots, restorePointsWithin([snapshot, ...list]), {
-      cacheClone: false,
-      cloneResult: false,
-      echo: false,
+    await changeRollbackSnapshots({
+      text: `{"bytes":${text.length},${text.slice(1)}`,
+      drop: stored.filter((entry) => !kept.has(entry)).map((entry) => entry.id),
+      expectedGameId: campaignId,
     });
     // Said to the Timeline, whose Rollback count and Intervene check read the
     // restore points again on it (time.jsx useRestorePointReading) and not only
@@ -8899,25 +8895,10 @@ const captureRollbackSnapshot = async ({ campaignId = "", round, fromDate, toDat
   }
 };
 
-// Restore points, newest first (index 0 = undo the most recent turn). Shared by
-// the cheats menu and the timeline's Undo control.
-//
-// SHARED, not copied: the list is the cached archive itself. It holds up to
-// twelve whole turns of game, world, events, actions and chat, 8-21 MB on a
-// long game, and a deep copy of all of it on every read was a multi-MB
-// allocation for callers that look at one restore point. Read it; never write
-// into it. A caller that hands part of a snapshot to code that may change it
-// copies that part: rollBackToSnapshot, interveneAfterEvent, the reveal's
-// staged world (time.jsx), viewAsSeen (gameState.js).
-//
-// And not re-read: this tab is the archive's only writer, every write
-// (writeJson) primes the cache with what it wrote, and the cache is swept when
-// the game changes. A forced read re-fetched and re-parsed 8-21 MB on every
-// turn, undo and reveal to get back the value already in hand.
-export const loadRollbackSnapshots = async () => {
-  const list = await readJson(JSON_URLS.snapshots, { defaultValue: [], clone: false }).catch(() => []);
-  return Array.isArray(list) ? list : [];
-};
+// Restore points, newest first (index 0 = undo the most recent turn), are asked
+// about through their index (runtime/assets.js loadRollbackSnapshotIndex); the
+// one that is restored is then read alone. The archive is up to twelve whole
+// worlds, and the page never holds it.
 
 // Roll back to the start of the turn captured at `index`: restore the six
 // per-turn assets and the agents' file, discard that restore point and every
@@ -8941,11 +8922,14 @@ export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => 
   try {
     const campaignId = activeCampaignId();
     const game = await readJson(JSON_URLS.game, { force: true });
-    const snapshots = restorePointsFor(await loadRollbackSnapshots(), { round: game?.round || 1 });
-    const snap = snapshots[index];
-    if (!snap || (expectedSnapshotId!==undefined && snap.id!==expectedSnapshotId)) return null;
+    const stored = await loadRollbackSnapshotIndex();
+    const snapshots = restorePointsFor(stored, { round: game?.round || 1 });
+    const listed = snapshots[index];
+    if (!listed || (expectedSnapshotId!==undefined && listed.id!==expectedSnapshotId)) return null;
     const problem = restorePointProblem(snapshots, { round: game?.round || 1, campaignId, index, game });
     if (problem) throw new Error(problem);
+    const snap = await loadRollbackSnapshot(listed.id);
+    if (!snap) return null;
     // A copy of the one restore point: what it restores becomes live state.
     const s = cloneValue(snap.state ?? {}) ?? {};
     // The player's standing goal is theirs, not the turn's (runtime/playerGoal.js):
@@ -8989,10 +8973,9 @@ export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => 
     // turn from this restore point to the newest is undone, and only a turn
     // that renamed kept its flags, so the oldest of those is the one to restore:
     // undoing two turns at once whose older one renamed still puts it back.
-    const undoneFlags = snapshots.slice(0, index + 1)
-      .map((entry) => entry?.state?.flags)
-      .filter((flags) => flags && typeof flags === "object" && !Array.isArray(flags))
-      .at(-1);
+    const renamedIn = snapshots.slice(0, index + 1).filter((entry) => entry.flags === true).at(-1);
+    const undoneFlags = !renamedIn ? null
+      : (renamedIn.id === snap.id ? snap : await loadRollbackSnapshot(renamedIn.id))?.state?.flags;
     if (undoneFlags) {
       try {
         await writeJson(JSON_URLS.flags, cloneValue(undoneFlags), { pretty: true });
@@ -9015,7 +8998,8 @@ export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => 
     // Whatever was left of the undone turn's reveal went with it; the turn now
     // newest was seen before the one after it was made.
     unseenEvents.clear();
-    await writeJson(JSON_URLS.snapshots, snapshots.slice(index + 1), { cacheClone: false, cloneResult: false, echo: false });
+    const left = new Set(snapshots.slice(index + 1));
+    await changeRollbackSnapshots({ drop: stored.filter((entry) => !left.has(entry)).map((entry) => entry.id), expectedGameId: campaignId });
     const bundle = await readGameStateBundle({ force: true });
     // A rollback is the one event that legitimately moves the clock BACKWARDS.
     // The timeline's poll refuses any read older than what it already shows, so
@@ -9034,9 +9018,9 @@ export const rollBackToSnapshot = async (index = 0, {expectedSnapshotId}={}) => 
 export const canInterveneInLastTurn = async () => {
   const game = await readJson(JSON_URLS.game, { force: true }).catch(() => null);
   const round = game?.round || 1;
-  const snapshots = restorePointsFor(await loadRollbackSnapshots(), { round });
+  const snapshots = restorePointsFor(await loadRollbackSnapshotIndex(), { round });
   if (restorePointProblem(snapshots, { round, campaignId: activeCampaignId(), game })) return false;
-  return normalizeArray(snapshots[0]?.turn?.events).length > 1;
+  return snapshots[0].events > 1;
 };
 
 // Intervene (intervene.js): stop the last turn after its `keptCount`-th event —
@@ -9052,8 +9036,8 @@ export const interveneAfterEvent = async (keptCount) => {
   try {
     // The restore point rollBackToSnapshot(0) will restore, which checks it.
     const game = await readJson(JSON_URLS.game, { force: true });
-    const snapshots = restorePointsFor(await loadRollbackSnapshots(), { round: game?.round || 1 });
-    const snap = snapshots[0];
+    const [listed] = restorePointsFor(await loadRollbackSnapshotIndex(), { round: game?.round || 1 });
+    const snap = listed ? await loadRollbackSnapshot(listed.id) : null;
     // A copy: the kept events are applied again below.
     const journal = cloneValue(snap?.turn);
     if (!normalizeArray(journal?.events).length) return null;

@@ -17,7 +17,7 @@ const time = fs.readFileSync(new URL("./time.jsx", import.meta.url), "utf8");
 test("saving a restore point is announced after the write, not before", () => {
     const from = gameplay.indexOf("const captureRollbackSnapshot = async");
     const capture = gameplay.slice(from, gameplay.indexOf("\n};", from));
-    const written = capture.indexOf("writeJson(JSON_URLS.snapshots");
+    const written = capture.indexOf("await changeRollbackSnapshots(");
     const announced = capture.indexOf('new Event("oh:restore-point-saved")');
     assert.ok(written > -1 && announced > written);
 });

@@ -29,7 +29,7 @@ const SITE_ONLY = [
   "screenshots", "screenshot.png",
   "guides", "get-started", "how-to-play", "self-hosting", "pax-historia-alternative", "privacy",
   "sitemap.xml", "sitemap.txt", "robots.txt",
-  "sw.js", "version.json",
+  "sw.js", "save-move-sw.js", "version.json",
   "fonts",
 ];
 

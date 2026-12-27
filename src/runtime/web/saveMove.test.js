@@ -133,10 +133,9 @@ test("the saves can only be sent to the same host over https", () => {
 
 test("the pieces are wired: the worker keeps the file, the game looks for it first, the site ships the page", () => {
   const read = (file) => fs.readFileSync(new URL(file, import.meta.url), "utf8");
-  const worker = read("../../../public/sw.js");
+  const worker = read("../../../public/save-move-sw.js");
   assert.match(worker, /\/save-move\/receive/);
   assert.match(worker, /caches\.open\("oh-save-move"\)/);
-  assert.match(worker, /oh-save-move-1/);
   const boot = read("./index.js");
   assert.ok(boot.indexOf("bringHttpSavesAcross({ db: idb })") < boot.indexOf("await ensureSeeded()"), "saves come across before the library is seeded and read");
   assert.match(read("../../../scripts/assemble-site.mjs"), /"save-move"/);

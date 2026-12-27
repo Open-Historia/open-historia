@@ -355,7 +355,6 @@ const isMutableRuntimeJsonUrl = (url) =>
   url === JSON_URLS.achievements ||
   url === JSON_URLS.shared ||
   url === JSON_URLS.prompts ||
-  url === JSON_URLS.snapshots ||
   url === JSON_URLS.snapshotsIndex ||
   url === JSON_URLS.world;
 
@@ -668,7 +667,6 @@ export const setRuntimeAssetEndpoints = ({ token = "" } = {}) => {
   JSON_URLS.events = withRuntimeToken("/api/runtime/json/events");
   JSON_URLS.game = withRuntimeToken("/api/runtime/json/game");
   JSON_URLS.prompts = withRuntimeToken("/api/runtime/json/prompts");
-  JSON_URLS.snapshots = withRuntimeToken("/api/runtime/json/snapshots");
   JSON_URLS.snapshotsIndex = withRuntimeToken("/api/runtime/json/snapshotsIndex");
   JSON_URLS.regionsGeojson = withRuntimeToken("/api/runtime/json/regionsGeojson");
   JSON_URLS.citiesGeojson = withRuntimeToken("/api/runtime/json/citiesGeojson");
@@ -1981,32 +1979,36 @@ export const buildRegionCatalogForMap = async (regionsGeojson) => {
   return sortedRegionCatalog(seen);
 };
 
-// The server's derived projection of the restore points: id/round/dates only.
-// snapshots.json itself carries every prior world and hits 8+ MB late in a game.
-export const loadRollbackSnapshotIndex = async () => {
-  const data = await readJson(JSON_URLS.snapshotsIndex, {
-    defaultValue: { entries: [] },
-    force: true,
-    clone: false,
-  }).catch(() => null);
+// The restore points as the store lists them, newest first: id, round, dates,
+// campaign, size and how many events its turn can be stopped after, never a
+// world. It is all the page keeps of them. The archive itself is up to twelve
+// whole worlds; the page used to hold every one of them, parsed, and send them
+// all again each turn, which on a long game was hundreds of MB. Throws when it
+// cannot be read; loadRollbackSnapshotIndex reads that as none.
+const readRollbackSnapshotIndex = async () => {
+  const data = await readJson(JSON_URLS.snapshotsIndex, { force: true, clone: false });
   return Array.isArray(data?.entries) ? data.entries : [];
 };
+export const loadRollbackSnapshotIndex = () => readRollbackSnapshotIndex().catch(() => []);
 
-// One restore point by id, or null when the game has none by that id. From the
-// archive when this tab already holds it (a turn's capture primes it), else just
-// that one from the store (/api/runtime/snapshots/:id): the staged reveal and
-// viewAsSeen want one world, and the archive is up to twelve. Shared, not a
-// copy: a caller that changes any of it copies that part first.
+// The restore point read last, for as long as somebody still uses it: the
+// reveal and the advisor ask for the same one, and nothing is kept for its sake.
+let lastRestorePoint = { url: "", ref: null };
+
+// One restore point by id, or null when the game has none by that id
+// (/api/runtime/snapshots/:id). Shared, not a copy: a caller that changes any of
+// it copies that part first.
 export const loadRollbackSnapshot = async (snapshotId) => {
   const id = String(snapshotId ?? "").trim();
   if (!id) return null;
-  const held = jsonValueCache.get(JSON_URLS.snapshots);
-  if (Array.isArray(held)) return held.find((snap) => snap?.id === id) ?? null;
+  const url = withRuntimeToken(`/api/runtime/snapshots/${encodeURIComponent(id)}`);
+  const held = lastRestorePoint.url === url ? lastRestorePoint.ref?.deref() : null;
+  if (held) return held;
   try {
-    const { response } = await fetchWithPersistence(withRuntimeToken(`/api/runtime/snapshots/${encodeURIComponent(id)}`), {
-      bypassPersistentCache: true,
-    });
-    return await response.json();
+    const { response } = await fetchWithPersistence(url, { bypassPersistentCache: true });
+    const snapshot = await response.json();
+    lastRestorePoint = { url, ref: snapshot && typeof snapshot === "object" && typeof WeakRef === "function" ? new WeakRef(snapshot) : null };
+    return snapshot;
   } catch (error) {
     if (error?.status === 404) return null;
     throw error;
@@ -2017,11 +2019,32 @@ export const loadRollbackSnapshot = async (snapshotId) => {
 // in the index and read alone, or null. Only one that holds a world counts.
 export const loadTurnRestorePoint = async ({ fromDate, toDate } = {}) => {
   const spans = (entry) => entry?.fromDate === fromDate && entry?.toDate === toDate;
-  const held = jsonValueCache.get(JSON_URLS.snapshots);
-  if (Array.isArray(held)) return held.find((snap) => snap?.state?.world && spans(snap)) ?? null;
   const entry = (await loadRollbackSnapshotIndex()).find(spans);
   const snap = entry?.id ? await loadRollbackSnapshot(entry.id) : null;
   return snap?.state?.world && spans(snap) ? snap : null;
+};
+
+// Puts one restore point in front of the game's (`text`: it, already written as
+// JSON) and takes out those whose ids are in `drop`: what a turn and an undo
+// each do. `expectedGameId`: the campaign they belong to; the store refuses when
+// another one is open. Resolves to the index as it now stands.
+export const changeRollbackSnapshots = async ({ text = "", drop = [], expectedGameId = "" } = {}) => {
+  if (!text && !drop.length) return loadRollbackSnapshotIndex();
+  const query = expectedGameId ? `?expectedGameId=${encodeURIComponent(expectedGameId)}` : "";
+  const startedAt = Date.now();
+  const response = await fetch(controlSessionUrl(`/api/runtime/snapshots${query}`), {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: `{"drop":${JSON.stringify(drop)}${text ? `,"snapshot":${text}` : ""}}`,
+  });
+  if (!response.ok) {
+    logDebugEvent("save", `FAILED to save the restore points — HTTP ${response.status}`, { bytes: text.length });
+    throw new Error(`Failed to save the restore points: HTTP ${response.status}`);
+  }
+  const elapsed = Date.now() - startedAt;
+  logDebugEvent("save", "Saved the restore points", { bytes: text.length, dropped: drop.length, ...(elapsed >= 1000 ? { slowMs: elapsed } : {}) }, { verbose: true });
+  const index = await response.json().catch(() => null);
+  return Array.isArray(index?.entries) ? index.entries : loadRollbackSnapshotIndex();
 };
 
 // The stock world's regions into `seen` (id -> { country, countryCode, id,

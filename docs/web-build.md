@@ -364,7 +364,7 @@ A browser keeps `http://openhistoria.com` and `https://openhistoria.com` as two 
 
 1. As it starts, the https game (`src/runtime/web/saveMove.js`) sends the browser to `http://<host>/save-move/`.
 2. That page (`public/save-move/`, served as it is) reads the old library, packs it into one file and posts it as a form to `<game>/save-move/receive`.
-3. The game's service worker (`public/sw.js`, registered for the game's folder) keeps the file in the `oh-save-move` cache and sends the browser back to the game, which merges it into the library and deletes the file.
+3. A service worker of its own (`public/save-move-sw.js`, registered for `save-move/` alone and unregistered once the saves are here) keeps the file in the `oh-save-move` cache and sends the browser back to the game, which merges it into the library and deletes the file.
 
 Nothing is replaced or deleted: a game or scenario whose id is taken arrives as `<id>-moved`, the built-in scenario and identical downloads are not carried twice, settings are copied only where the https address has none, and the http library is left as it was. The trip is tried at most three times, six hours apart, and never again after an answer.
 
