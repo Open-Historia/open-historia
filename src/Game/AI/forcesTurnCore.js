@@ -265,9 +265,11 @@ export const beginWith = (world, setting) => {
 export const checkpointEveryOf = () => "auto";
 // The most a forecast's checkpoints may hold, in bytes as copy.js guesses them: an eighth of the device's memory where
 // the browser tells it (navigator.deviceMemory, in gigabytes, which tells no more than 8), between 96 and 512 MB;
-// 384 MB where it does not (bare node, a desktop). Past it every other checkpoint is let go (forcesTurn.js
-// runTurnForces), and the applied run is fought again from the morning before at most.
-export const checkpointBytesOf = (memory = globalThis.navigator?.deviceMemory) => {
+// 384 MB where it does not (bare node, a desktop), and the least where the page says the device is short of it (`lean`:
+// a phone tells 8 GB as a desktop does, runtime/deviceProfile.js). Past it every other checkpoint is let go
+// (forcesTurn.js runTurnForces), and the applied run is fought again from the morning before at most.
+export const checkpointBytesOf = (memory = globalThis.navigator?.deviceMemory, { lean = false } = {}) => {
+  if (lean) return 96 * 2 ** 20;
   const gigabytes = Number(memory);
   if (!(gigabytes > 0)) return 384 * 2 ** 20;
   return Math.min(512, Math.max(96, (gigabytes * 1024) / 8)) * 2 ** 20;
@@ -399,7 +401,7 @@ const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) =>
 // A turn's run as forecastTurn, applyTurn and rehearseTurn fight it, from what each is asked with (all of it data, as a
 // worker is sent it): { runArgs, setting, extras, plan, ... }. The one making: a core fighting a theatre of the turn
 // (theatreTurn) makes the same run of it.
-const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null } = {}) => {
+const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, lean = false } = {}) => {
   const fromDate = clean(game?.gameDate);
   if (what === "rehearse") {
     const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
@@ -417,7 +419,7 @@ const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", req
       setting, extras, plan, watched, fromDate, target, round: next,
       runArgs: runArgsOf({ world: watched.world, setting, extras, campaignId, round: next, fromDate, toDate: target, requestedDays, fidelity: groundFidelityOf(plan.days) }),
       checkpointEvery: checkpointEveryOf(plan.days),
-      checkpointBytes: checkpointBytesOf(),
+      checkpointBytes: checkpointBytesOf(undefined, { lean }),
     };
   }
   const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
@@ -460,8 +462,8 @@ const theatresOf = ({ pool = null, what, args, key = "", token = 0, from = null,
   if (!pool || !args) return { begin, from: from ? (name) => from.get(name) ?? null : null };
   return {
     begin,
-    // (What the cores kept of the theatres let go: a war that came to be one theatre is fought as the one run.)
-    forget: () => pool.post({ kind: "forget" }),
+    // (The cores let go, with what they kept of the theatres: a war that came to be one theatre is fought as the one run.)
+    forget: () => pool.letGo(),
     execute: (job, { onDay }) => {
       const resume = from?.get(theatreName(job)) ?? null;
       const started = pool.start({ kind: "theatre", what, key, args, job, token, from: resume ? { token: resume.token, day: resume.day } : null }, { at: resume?.at ?? null, onDay: (data) => onDay(data.record) });
@@ -612,10 +614,10 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
     theatres: (same ? kept.allowed === true : theatresAllowed(pool)) ? theatresOf({ pool: theatresAllowed(pool) ? pool : null, what: "apply", args: data, key, from: fromTheatres, begin: same ? kept.begin ?? null : null }) : null,
   });
   const { theatres = null, joined: _joined, ...fought } = result;
-  // (The forecast's checkpoints have served: let go, here and on the cores, rather than held through the turn's reading
-  // until the next forecast.)
+  // (The forecast's checkpoints have served: let go, and the cores with them, rather than held through the turn's
+  // reading. What a core has once taken it gives back only by ending: each held the most its theatre ever needed.)
   kept = null;
-  pool?.post({ kind: "forget" });
+  pool?.letGo();
   await drawn(fought, atlas);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
@@ -629,6 +631,8 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
 export const rehearseTurn = async ({ pool = null, data = null, key = "", pause = null, onDay = null, ...args }) => {
   const made = turnOf("rehearse", args);
   const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, onDay, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
+  // (A rehearsal keeps nothing: its cores are let go with it, unless a forecast's checkpoints on them wait for their turn.)
+  if (!kept?.theatres) pool?.letGo();
   await drawn(result, args.atlas);
   return { fromDate: made.fromDate, days: result.days, result };
 };

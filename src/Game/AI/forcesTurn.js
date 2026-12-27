@@ -44,7 +44,7 @@ import { forcesEdgeOf, forcesRethinkOf } from "../../runtime/forces/edge.js";
 import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { copier, sizeOf } from "../../runtime/forces/copy.js";
-import { createForcesRun } from "../../runtime/forces/run.js";
+import { createForcesRun, endedRun } from "../../runtime/forces/run.js";
 import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { createStaff, plainStaff } from "../../runtime/forces/staff.js";
 import { createAdvice, normalizeAdvised } from "../../runtime/forces/advised.js";
@@ -714,23 +714,23 @@ export const runTurnForces = async ({ theatres = null, ...given } = {}) => {
 // The war fought as one run.
 const runTurnWhole = async ({ pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, ...given } = {}) => {
   const input = forcesInput(given);
-  const fought = await fightTurnRun(input, { pause, pauseEvery, onDay, checkpointEvery, checkpointBytes, from });
-  const result = fought.run.result();
-  return finishTurn(given, input, result, {
+  return fightTurnRun(input, { pause, pauseEvery, onDay, checkpointEvery, checkpointBytes, from }, (fought) => finishTurn(given, input, fought.run.result(), {
     count: fought.count.write(fought.run.day),
     foughtIn: fought.foughtIn,
     fights: (owner) => fought.run.relations.fights(owner),
     ...(fought.every > 0 ? { kept: { checkpoints: fought.checkpoints, peak: fought.peak } } : {}),
-  });
+  }));
 };
 
 // A run of a turn's war stepped to its last day, checkpointed as runTurnForces says, and counted (createWarCount).
 //   watch   the run of one theatre (runTurnTheatre): { job, onDay(record), made(run) }: each day's record of it
 //           (runtime/forces/theatres.js createTheatreRecorder) to onDay, those of the days before the checkpoint it
 //           goes on from first, as they were kept with it; made(run) as the run is made
-// { run, count, foughtIn, checkpoints, peak, every }.
-const fightTurnRun = async (input, { pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, watch = null } = {}) => {
-  const run = createForcesRun(input, from?.turn ? from.engine : from);
+// `read({ run, count, foughtIn, checkpoints, peak, every })`: what is made of it as it ends, and what this gives. The run
+// is let go of the engine's core after it (run.js endedRun), as it is where the war is called off or fails.
+const fightTurnRun = (input, how, read) => endedRun(createForcesRun(input, how.from?.turn ? how.from.engine : how.from), async (run) => read(await stepTurnRun(run, input, how)));
+
+const stepTurnRun = async (run, input, { pause = null, pauseEvery = 10, onDay = null, checkpointEvery = 0, checkpointBytes = Infinity, from = null, watch = null } = {}) => {
   if (typeof watch?.made === "function") watch.made(run);
   const count = createWarCount(run, run.era);
   const foughtIn = new Set();
@@ -856,7 +856,7 @@ const finishTurn = (given, input, result, { count, foughtIn, fights, kept = null
 export const runTurnTheatre = async (given, job, { onDay = null, pause = null, pauseEvery = 1, checkpointEvery = 0, checkpointBytes = Infinity, from = null } = {}) => {
   const input = restrictInput(forcesInput({ ...given, within: job }), job);
   let before = from?.before ?? null;
-  const fought = await fightTurnRun(input, {
+  return fightTurnRun(input, {
     pause,
     pauseEvery,
     checkpointEvery,
@@ -869,19 +869,20 @@ export const runTurnTheatre = async (given, job, { onDay = null, pause = null, p
         if (!before) before = theatreSnapshot(run);
       },
     },
-  });
-  const { run } = fought;
-  const fights = [...new Set(run.troops.filter((troop) => !troop.gone && run.relations.fights(troop.owner)).map((troop) => troop.key))].sort();
-  return theatrePartOf(run, {
-    job,
-    before,
-    extra: {
-      count: fought.count.write(run.day),
-      foughtIn: [...fought.foughtIn].sort(),
-      fights,
-      kept: fought.every > 0 ? { before, checkpoints: fought.checkpoints, peak: fought.peak } : null,
-      resumed: from?.checkpoint ? from.checkpoint.day : null,
-    },
+  }, (fought) => {
+    const { run } = fought;
+    const fights = [...new Set(run.troops.filter((troop) => !troop.gone && run.relations.fights(troop.owner)).map((troop) => troop.key))].sort();
+    return theatrePartOf(run, {
+      job,
+      before,
+      extra: {
+        count: fought.count.write(run.day),
+        foughtIn: [...fought.foughtIn].sort(),
+        fights,
+        kept: fought.every > 0 ? { before, checkpoints: fought.checkpoints, peak: fought.peak } : null,
+        resumed: from?.checkpoint ? from.checkpoint.day : null,
+      },
+    });
   });
 };
 

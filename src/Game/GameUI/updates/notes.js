@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-memory-fix",
+    kind: "minor",
+    date: "2026-12-27",
+    channel: "alpha",
+    banners: [
+      {
+        title: "No more running out of memory",
+        items: [
+          "Fixed crashes in long sessions: every turn at war left some of its memory in use, and it added up until the game ran out.",
+          "Several wars at once now take much less memory.",
+          "The game gives more memory back between turns, and devices with little memory no longer work out the next turn ahead.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-faster-wars-advisor-waits",
     kind: "minor",
     date: "2026-12-26",

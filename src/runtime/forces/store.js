@@ -29,6 +29,18 @@ const CHECK = typeof process === "object" && process?.env?.FORCES_STORE_CHECK ==
 const placeOf = (troop) => [troop.lng, troop.lat, troop.region >= 0 ? troop.region : -1, (troop.gone ? GONE : 0) | (troop.out ? OUT : 0), troop.strength];
 
 const letGo = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((free) => free()) : null;
+// (What lets a store go, made here and not beside the store's own ways: made there it pointed at all they point at, the
+// store itself and the run's ground with it, so nothing ever stopped pointing at either and neither was ever let go.
+// Every turn left its whole war behind in the engine's core, tens of megabytes a turn, until the game ran out of
+// memory.)
+const freeing = (forces) => {
+  let freed = false;
+  return () => {
+    if (freed) return;
+    freed = true;
+    forces.free();
+  };
+};
 
 export const createStore = () => {
   const forces = forcesCore().forces();
@@ -36,12 +48,7 @@ export const createStore = () => {
   // what a checkpoint copies.)
   let count = 0;
   let rows = 0;
-  let freed = false;
-  const free = () => {
-    if (freed) return;
-    freed = true;
-    forces.free();
-  };
+  const free = freeing(forces);
   // (Each owner's number as the run's ground numbers him, by the name as compared: ground.js ownerOf.)
   let numbers = new Map();
   let numbered = null;

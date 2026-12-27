@@ -17,8 +17,8 @@
 //                                               { kind: "failed", ... }
 //   { kind: "forget" }                          the last forecast's theatres' checkpoints let go
 //
-// `ports`: { state, buildAtlas, post(reply), theatres }: `theatres(atlas)`, where a turn's war fought in theatres may
-// be fought on cores of their own, the pool of them for that map (runtime/forces/theatrePool.js), or null.
+// `ports`: { state, buildAtlas, post(reply), theatres }: `theatres(atlas, args)`, where a turn's war fought in theatres
+// may be fought on cores of their own, the pool of them for that map (runtime/forces/theatrePool.js), or null.
 
 import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { applyTurn, forecastTurn, rehearseTurn, theatreTurn } from "./forcesTurnCore.js";
@@ -72,7 +72,7 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
       post({ kind: "done", id, value: part });
       return;
     }
-    const pool = typeof theatres === "function" ? theatres(atlas) : null;
+    const pool = typeof theatres === "function" ? theatres(atlas, message.args ?? {}) : null;
     const value = await doing({ ...message.args, atlas, pause, onDay: (day, days) => post({ kind: "day", id, day, days }), pool, data: pool ? message.args : null, key: message.key });
     // (A turn's result is data, and sent as it is: forcesTurn.js finishTurn.)
     post({ kind: "done", id, value });

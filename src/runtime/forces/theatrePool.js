@@ -6,9 +6,9 @@
 //
 //   theatreThreadsOf({ cores, memoryGb, theatres, most })   how many cores fight a war's theatres: none (a turn's
 //                    war is then the one run: forcesTurnCore.js theatresAllowed) on a machine of fewer than three, or where the memory has no
-//                    room for two theatres' runs at once; never more than there are theatres
+//                    room for two theatres' runs at once, or is not told; never more than there are theatres
 //   createTheatrePool({ size, spawn, map, idleMs })
-//     size     how many workers (theatreThreadsOf)
+//     size     how many workers at most (theatreThreadsOf): each made when a run first waits for one
 //     spawn    (index) => a worker: { postMessage(message), terminate() }, its messages to its onmessage and its
 //              failures to its onerror (theatrePoolNode.js: node's worker_threads; Game/AI/forcesApply.js's turn worker:
 //              Web Workers)
@@ -22,24 +22,30 @@
 //              or { kind: "failed", id, error }; `abort()` takes it out of the queue, or tells its worker
 //              { kind: "abort", id }
 //   pool.run(message, options)   the same, its `done`
-//   pool.size  how many cores it fights on: a worker lost is made again (until LOSSES_MOST are), and 0 once closed
+//   pool.size  how many cores it may fight on: a worker lost is made again (until LOSSES_MOST are), and 0 once closed
+//   pool.letGo()   the workers with nothing to do ended, their memory given back at once (made again when next needed),
+//              and those still at work told { kind: "forget" }
 //   pool.post(message)   the message to every worker there is (a forecast's checkpoints let go)
 //   pool.close()
 //
 // Pure of any platform: the caller spawns the workers.
 
-// How much memory a theatre's run is given, in gigabytes: the map, and a world war's theatre at its height (a few
-// hundred megabytes of ground and formations, measured at 280 to 1000 MB a theatre of the world's five wars), with what
-// a worker of its own costs besides.
-export const THEATRE_GB = 1.5;
-// The most cores a war's theatres are fought on.
-export const THEATRE_CORES_MOST = 8;
+// How much memory a theatre's run is given, in gigabytes: the map, and a world war's theatre at its height (measured at
+// 280 to 1000 MB a theatre of the world's five wars), with what a worker of its own costs besides.
+export const THEATRE_GB = 1;
+// How much of the device's memory a war's theatres may take between them: the game, its map and the rest of the machine
+// need the others. (All but two gigabytes of it was theirs: eight workers on a machine of 16 GB, some 3 GB of them at a
+// quiet war's first turn.)
+export const THEATRES_SHARE = 1 / 4;
+// The most cores a war's theatres are fought on, whatever the memory: they all live in the page's own process, and
+// Chromium gives every JavaScript heap of a process together four gigabytes and no more.
+export const THEATRE_CORES_MOST = 4;
 export const theatreThreadsOf = ({ cores = 1, memoryGb = null, theatres = Infinity, most = THEATRE_CORES_MOST } = {}) => {
   const count = Math.floor(Number(cores) || 0);
   // (One core is the page's, or the machine's other work: the rest fight.)
   const free = count >= 3 ? count - 1 : 0;
-  // (And no more than the memory has room for, two gigabytes kept back: where it is not told, it is not held against it.)
-  const room = Number(memoryGb) > 0 ? Math.floor((Number(memoryGb) - 2) / THEATRE_GB) : Infinity;
+  // (And no more than the memory has room for: where it is not told, none is taken to be there.)
+  const room = Number(memoryGb) > 0 ? Math.floor((Number(memoryGb) * THEATRES_SHARE) / THEATRE_GB) : 0;
   const threads = Math.max(0, Math.min(free, room, Math.floor(Number(theatres) || 0), Math.max(0, Math.floor(Number(most) || 0))));
   return threads >= 2 ? threads : 0;
 };
@@ -48,7 +54,8 @@ export const theatreThreadsOf = ({ cores = 1, memoryGb = null, theatres = Infini
 const LOSSES_MOST = 3;
 
 export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs = 60000 } = {}) => {
-  const most = Math.max(0, Math.floor(Number(size) || 0));
+  // (Fewer from when one could not be made.)
+  let most = Math.max(0, Math.floor(Number(size) || 0));
   let workers = [];
   const queue = [];
   let made = 0;
@@ -58,15 +65,17 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
   let resting = null;
   let closed = typeof spawn !== "function" || most < 1 || !map;
 
-  const letGo = () => {
-    for (const worker of workers) {
-      try {
-        worker.core.terminate();
-      } catch {
-        // (gone already)
-      }
-      if (worker.job) worker.job.reject(new Error("The theatre's worker was let go."));
+  const end = (worker) => {
+    worker.gone = true;
+    try {
+      worker.core.terminate();
+    } catch {
+      // (gone already)
     }
+    if (worker.job) worker.job.reject(new Error("The theatre's worker was let go."));
+  };
+  const letGo = () => {
+    for (const worker of workers) end(worker);
     workers = [];
   };
   const rest = () => {
@@ -113,14 +122,18 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
       return;
     }
     if (job) job.reject(error ?? new Error("The theatre's worker failed."));
-    if (workers.length > 0) {
-      try {
-        make();
-      } catch {
-        // (None could be made: the pool is as many as are left, `size`.)
-      }
-      serve();
+    try {
+      make();
+    } catch {
+      // (None could be made: the pool is as many as are left, `size`.)
+      most = workers.length;
     }
+    if (workers.length === 0) {
+      closed = true;
+      for (const waiting of queue.splice(0)) waiting.reject(error ?? new Error("No worker could fight the theatre."));
+      return;
+    }
+    serve();
   };
   const heard = (worker, data) => {
     const job = worker.job;
@@ -134,19 +147,21 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
     else job.reject(Object.assign(new Error(String(data?.error ?? "The theatre's run failed.")), { aborted: data?.aborted === true }));
     serve();
   };
-  // The workers, made as they are first needed (and again after they were let go), each sent the map at once.
-  const ready = () => {
-    if (closed) return false;
-    if (workers.length > 0) return true;
-    try {
-      for (let index = 0; index < most; index += 1) make();
-    } catch {
-      // (Workers may not be had here at all.)
-      closed = true;
-      letGo();
-      return false;
+  // A worker made for each run waiting that none is free for, up to `most` (and again after they were let go): as many
+  // as there are theatres to fight at once, and no more. False where none can be had at all.
+  const staff = () => {
+    const anyones = queue.filter((waiting) => waiting.at === null || !workers.some((other) => other.at === waiting.at)).length;
+    let wanted = anyones - workers.filter((worker) => !worker.job).length;
+    while (wanted > 0 && workers.length < most) {
+      try {
+        make();
+      } catch {
+        most = workers.length;
+      }
+      wanted -= 1;
     }
-    return true;
+    if (workers.length === 0) closed = true;
+    return !closed;
   };
   // Each free worker given the first waiting run that asked for it, else the first waiting that asked for none or for
   // one no longer there.
@@ -168,17 +183,16 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
     if (queue.length === 0 && workers.every((worker) => !worker.job)) rest();
   };
   return {
-    // (How many cores there are: `most` while none has been made yet, or they were let go resting, as they are made
-    // again when next needed; else those there are.)
+    // (How many cores there may be: they are made as runs wait for them, and fewer where one could not be made.)
     get size() {
-      return closed ? 0 : workers.length > 0 ? workers.length : most;
+      return closed ? 0 : most;
     },
     start: (message, { at = null, onDay = null } = {}) => {
       made += 1;
       const id = made;
       let job = null;
       const done = new Promise((resolve, reject) => {
-        if (!ready()) {
+        if (closed) {
           reject(new Error("No worker can be had."));
           return;
         }
@@ -186,6 +200,10 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
         resting = null;
         job = { id, message, at: Number.isInteger(at) ? at : null, onDay, resolve, reject };
         queue.push(job);
+        if (!staff()) {
+          for (const waiting of queue.splice(0)) waiting.reject(new Error("No worker can be had."));
+          return;
+        }
         serve();
       });
       // (Called off: taken out of the queue, or its worker told to stop at the end of its day.)
@@ -215,6 +233,18 @@ export const createTheatrePool = ({ size = 2, spawn = null, map = null, idleMs =
       for (const worker of workers) {
         try {
           worker.core.postMessage(message);
+        } catch {
+          // (A worker that cannot be told is no worse for it.)
+        }
+      }
+    },
+    letGo: () => {
+      const idle = workers.filter((worker) => !worker.job);
+      workers = workers.filter((worker) => worker.job);
+      for (const worker of idle) end(worker);
+      for (const worker of workers) {
+        try {
+          worker.core.postMessage({ kind: "forget" });
         } catch {
           // (A worker that cannot be told is no worse for it.)
         }

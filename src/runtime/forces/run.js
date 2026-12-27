@@ -1308,8 +1308,8 @@ export const createForcesRun = (input = {}, from = null) => {
   // `theatre`: the run of one theatre of a war fought in theatres (theatres.js), whose result is laid together with the
   // others' before it is written: the forces as they are before they are read through (`fields`), and what is written
   // of all of them at once (`raw`: the ways kept, the ground's days, the day each battle began and each incursion was made).
-  // What the run keeps in the engine's core, let go: its ground and what it files by place (nearby.js). For a copy of
-  // the war that is done with (planner.js trialOf): a look tries many.
+  // What the run keeps in the engine's core, let go: its ground, its formations and what it files by place (nearby.js).
+  // Called once the war is done with, by whoever made the run (endedRun; planner.js trialOf).
   run.release = () => {
     run.nearby?.release?.();
     run.seaSheet?.release?.();
@@ -1579,10 +1579,28 @@ const resumedFrom = (from, atlas) => {
   return copy({ ...from, shared: null });
 };
 
+// A run used and then let go (run.release), whatever comes of it: `fight(run)`, its answer, or a Promise of it, given
+// back once what the run keeps in the engine's core is freed. Whoever makes a run ends it so: what the core keeps of a
+// run is outside JavaScript's own memory, and waiting for nothing to point at the run any more let a turn's war lie
+// there long after it was over. What `fight` gives must be data of its own (a result, a checkpoint), never the run.
+export const endedRun = (run, fight) => {
+  let given;
+  try {
+    given = fight(run);
+  } catch (error) {
+    run.release();
+    throw error;
+  }
+  if (typeof given?.then === "function") return given.finally(() => run.release());
+  run.release();
+  return given;
+};
+
 // A world's forces over so many days: the run, stepped, and its result.
 export const runForces = (input = {}) => {
-  const run = createForcesRun(input);
-  const days = Math.max(0, Math.round(Number(input.days) || 0));
-  for (let day = 0; day < days; day += 1) run.step();
-  return run.result();
+  return endedRun(createForcesRun(input), (run) => {
+    const days = Math.max(0, Math.round(Number(input.days) || 0));
+    for (let day = 0; day < days; day += 1) run.step();
+    return run.result();
+  });
 };

@@ -25,6 +25,7 @@
 // map from its regions' own shapes and kept while it is played.
 
 import { logDebugEvent } from "../../runtime/debugLog.js";
+import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { normalizeDifficulty } from "../../runtime/difficulty.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
@@ -32,6 +33,7 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { seaMarksOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { createWorkerRest } from "../../runtime/workerRest.js";
 import { berthFleets, placedLandOf } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { seatForces } from "../../runtime/forces/separation.js";
@@ -86,7 +88,7 @@ export const forcesMapKeyOf = (front, world) => {
 const mapKeyOf = forcesMapKeyOf;
 
 // The atlases of the maps played this session, by the map's own key.
-const ATLASES_KEPT = 3;
+const ATLASES_KEPT = 2;
 const atlases = new Map();
 const atlasOf = async (front, world, loadRegions) => {
   const key = mapKeyOf(front, world);
@@ -222,8 +224,14 @@ const abortError = () => new DOMException("Timeline jump cancelled.", "AbortErro
 
 // "Im in a war thats generating rn and its been 3 min" (the owner, 2026-11-29): a turn's war was fought on the page,
 // with the map drawing beside it, giving way to the page after every day. It is fought in a worker of its own now
-// (forcesTurnWorker.js), one for the sitting, which keeps the forecast's checkpoints for the applied run; the page is
-// never held by it. Where no worker can be had the same war is fought on the page.
+// (forcesTurnWorker.js), which keeps the forecast's checkpoints for the applied run; the page is never held by it.
+// Where no worker can be had the same war is fought on the page.
+//
+// It is not kept for the sitting: it is ended a little after its turn is done, and made again for the next
+// (runtime/workerRest.js). What it has once taken for a war it gives back only by ending. While a forecast waits for
+// its story it is kept longer, for its checkpoints; ended all the same, the applied run fights the war whole.
+const REST_MS = 30 * 1000;
+const REST_WAITING_MS = 10 * 60 * 1000;
 let turnWorker = null;
 let workerBroken = false;
 let workerRuns = 0;
@@ -245,6 +253,22 @@ const giveUpWorker = (reason) => {
   }
   turnWorker = null;
 };
+
+// (Nothing is under way when it is let go: what was called off is not waited for.)
+const workerRest = createWorkerRest({
+  letGo: () => {
+    mapsInWorker.clear();
+    try {
+      turnWorker?.terminate();
+    } catch {
+      // (gone already)
+    }
+    turnWorker = null;
+    forecastWaits = false;
+  },
+});
+// Whether the worker keeps a forecast's checkpoints for a turn not yet applied.
+let forecastWaits = false;
 
 const workerOf = () => {
   if (turnWorker || workerBroken || typeof Worker === "undefined") return turnWorker;
@@ -303,9 +327,21 @@ const mapMadeOf = async (front, world, loadRegions) => {
 // A turn's war sent to the worker: what forcesTurnCore.js gives for `args`, the map sent first where the worker has
 // not had it. { value }, { none: true } where the map could not be read, or null where there is no worker. Rejects
 // with an AbortError once `signal` is aborted, and with an error marked `lost` where the worker died with it.
-const fightAway = async (kind, args, { front, world, loadRegions, signal = null, onDay = null }) => {
+const fightAway = async (kind, args, how) => {
+  if (!workerOf()) return null;
+  workerRest.begin();
+  try {
+    // (A forecast lets the last one's checkpoints go as it begins, an applied run as it ends: forcesTurnCore.js.)
+    if (kind !== "rehearse") forecastWaits = false;
+    const away = await fightInWorker(kind, args, how);
+    if (kind === "forecast") forecastWaits = Boolean(away?.value);
+    return away;
+  } finally {
+    workerRest.end(forecastWaits ? REST_WAITING_MS : REST_MS);
+  }
+};
+const fightInWorker = async (kind, args, { front, world, loadRegions, signal = null, onDay = null }) => {
   const target = workerOf();
-  if (!target) return null;
   const key = mapKeyOf(front, world);
   const send = async () => {
     if (!mapsInWorker.has(key)) {
@@ -373,7 +409,7 @@ const pageReadingsOf = (world, game) => ({
 const NOT_FOUGHT = Symbol("not fought");
 const fightSomewhere = async (kind, doing, args, { world, game, campaignId, loadRegions, signal, onDay, pageToo = true }) => {
   const front = await readFrontMap(world, game, campaignId);
-  const shared = { ...pageReadingsOf(world, game), ...args, front: frontOf(front), mapKey: mapKeyOf(front, world), players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups") };
+  const shared = { ...pageReadingsOf(world, game), ...args, front: frontOf(front), mapKey: mapKeyOf(front, world), players: humanCountriesOf(game), groups: isActiveFeatureEnabled("groups"), lean: isConstrainedDevice() };
   if (!workerBroken && typeof Worker !== "undefined") {
     try {
       const away = await fightAway(kind, shared, { front, world, loadRegions, signal, onDay });
@@ -394,7 +430,7 @@ const fightSomewhere = async (kind, doing, args, { world, game, campaignId, load
 
 // The last periods fought ahead of their story, kept while the same turn is
 // being asked for: a request that is retried finds its period fought.
-const FORESEEN_KEPT = 4;
+const FORESEEN_KEPT = 2;
 const foreseen = new Map();
 
 // The period a turn is ABOUT to cover, fought under the orders that stand.

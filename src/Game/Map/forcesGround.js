@@ -28,6 +28,7 @@
 //
 // Nothing here is saved, and nothing here writes the game.
 
+import { createWorkerRest } from "../../runtime/workerRest.js";
 import { plainRegionShapes } from "./forcesTreeShapes.js";
 
 const NONE = Object.freeze([]);
@@ -164,6 +165,10 @@ const dropWorker = (given) => {
     mapSent = "";
   }
 };
+// (It holds the engine's map, some hundreds of megabytes: ended once no ground has changed for a while, and made again
+// with the next that does. runtime/workerRest.js)
+const REST_MS = 2 * 60 * 1000;
+const workerRest = createWorkerRest({ letGo: () => dropWorker(worker) });
 const armDeadline = (record, ms, onMiss) => {
   if (record.timer) clearTimeout(record.timer);
   record.timer = setTimeout(() => {
@@ -174,7 +179,9 @@ const armDeadline = (record, ms, onMiss) => {
 const endRequest = (record) => {
   if (record.timer) clearTimeout(record.timer);
   record.timer = 0;
-  if (inFlight === record) inFlight = null;
+  if (inFlight !== record) return;
+  inFlight = null;
+  workerRest.end(REST_MS);
 };
 let pump = () => {};
 const finish = (record) => {
@@ -339,6 +346,7 @@ pump = () => {
   request += 1;
   const record = { id: `forces-ground-${request}`, jobs, answered: new Set(), worker: null, timer: 0, started: false };
   inFlight = record;
+  workerRest.begin();
   for (const entry of jobs) askedOf.set(entry.key, { day: wantedDay, generation });
   const off = mapOf.atlas.madeFrom ? workerOf() : null;
   if (off) {

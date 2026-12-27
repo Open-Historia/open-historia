@@ -58,7 +58,7 @@ import { kmBetween } from "./globe.js";
 import { writeGroundDays } from "./ground.js";
 import { sheetOf } from "./nearby.js";
 import { holdersOf, nameKey } from "./parties.js";
-import { createForcesRun } from "./run.js";
+import { createForcesRun, endedRun } from "./run.js";
 import { SEA_BATTLES_MOST } from "./naval.js";
 import { harboursOf, nearestHarbour, waterOf } from "./sealanes.js";
 import { separationKm } from "./separation.js";
@@ -535,32 +535,34 @@ export const theatrePartOf = (run, { job, before, extra = null }) => {
 // One theatre's run fought out, from its input (the whole run's: restricted here) and its job ({ keys | rest, not,
 // offset, step }, of planTheatres), over `days`; each day's record to `onDay(record, run)`.
 export const runTheatrePart = (input, job, { days = input.days, onDay = null } = {}) => {
-  const run = createForcesRun(restrictInput(input, job));
-  const before = theatreSnapshot(run);
-  const recorder = createTheatreRecorder(run, job);
-  const count = Math.max(0, Math.round(Number(days) || 0));
-  for (let day = 0; day < count; day += 1) {
-    run.step();
-    const record = recorder.day();
-    if (typeof onDay === "function") onDay(record, run);
-  }
-  return theatrePartOf(run, { job, before });
+  return endedRun(createForcesRun(restrictInput(input, job)), (run) => {
+    const before = theatreSnapshot(run);
+    const recorder = createTheatreRecorder(run, job);
+    const count = Math.max(0, Math.round(Number(days) || 0));
+    for (let day = 0; day < count; day += 1) {
+      run.step();
+      const record = recorder.day();
+      if (typeof onDay === "function") onDay(record, run);
+    }
+    return theatrePartOf(run, { job, before });
+  });
 };
 
 // The same, in a worker: `pause()` (a Promise) between days, where an abort is heard (it throws) and the worker's
 // messages let in.
 export const fightTheatrePart = async (input, job, { days = input.days, onDay = null, pause = null } = {}) => {
-  const run = createForcesRun(restrictInput(input, job));
-  const before = theatreSnapshot(run);
-  const recorder = createTheatreRecorder(run, job);
-  const count = Math.max(0, Math.round(Number(days) || 0));
-  for (let day = 0; day < count; day += 1) {
-    if (typeof pause === "function") await pause();
-    run.step();
-    const record = recorder.day();
-    if (typeof onDay === "function") onDay(record, run);
-  }
-  return theatrePartOf(run, { job, before });
+  return endedRun(createForcesRun(restrictInput(input, job)), async (run) => {
+    const before = theatreSnapshot(run);
+    const recorder = createTheatreRecorder(run, job);
+    const count = Math.max(0, Math.round(Number(days) || 0));
+    for (let day = 0; day < count; day += 1) {
+      if (typeof pause === "function") await pause();
+      run.step();
+      const record = recorder.day();
+      if (typeof onDay === "function") onDay(record, run);
+    }
+    return theatrePartOf(run, { job, before });
+  });
 };
 
 // Theatres fought in this thread, one after another (runTheatres `execute`): each theatre's input from `inputOf(job)`

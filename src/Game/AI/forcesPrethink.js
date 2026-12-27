@@ -12,7 +12,8 @@
 // commanders try nothing out (Game/AI/forcesTurn.js gameCommander): a look is
 // one reading and a few sums, the same in the forecast and the applied run.
 //
-// Not on a phone, a tablet or the Android app (their batteries), not where the
+// Not on a phone, a tablet or the Android app (their batteries), not on a device
+// short of memory (the war fought ahead is held until the skip), not where the
 // browser has no workers, not while the window is hidden, and called off as
 // soon as a skip or a rehearsal begins (frontPrethink.js stopFrontsPrethink
 // calls this off too, so every place that stops or starts thinking ahead does
@@ -30,6 +31,7 @@
 
 import { forcesAllowed } from "./frontsGate.js";
 import { prethinkForces } from "./gameplayLazy.js";
+import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 
 // How long after a turn lands, or an order is given, the fighting ahead begins.
@@ -52,6 +54,7 @@ export const mayPrethinkForces = () => typeof window !== "undefined"
   && typeof Worker !== "undefined"
   && forcesAllowed()
   && !isTouchPrimary()
+  && !isConstrainedDevice()
   && globalThis.document?.visibilityState !== "hidden";
 
 // Calls off what is waiting to begin and what is under way.

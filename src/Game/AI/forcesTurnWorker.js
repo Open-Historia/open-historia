@@ -1,5 +1,5 @@
 /*! Open Historia — the worker a turn's land war is fought in, on the forces engine © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-// A Web Worker of its own (forcesApply.js makes it, one for the sitting): the
+// A Web Worker of its own (forcesApply.js makes it, and ends it when it has rested): the
 // page sends the map once ("map"), and each turn's war to fight ("forecast",
 // "apply", "rehearse"); the war is fought here by forcesTurnCore.js, every
 // morning told back ("day") so the player sees it go on, and its result sent
@@ -17,14 +17,15 @@ const state = {
 };
 
 // The cores a war's theatres are fought on (runtime/forces/theatres.js), each a worker of its own
-// (forcesTheatreWorker.js) with the map: as many as the device has cores and memory for (theatreThreadsOf), none on
-// one with too few. Made the first time a war is fought on a map, kept a quarter of an hour (the forecast's theatres'
-// checkpoints are kept on them for the applied run), and made again for another map.
-const THEATRE_IDLE_MS = 15 * 60 * 1000;
+// (forcesTheatreWorker.js) with the map: as many as there are theatres, and as the device has cores and memory for
+// (theatreThreadsOf), none on one with too few, nor on one the page says is short of memory (`lean`:
+// runtime/deviceProfile.js). Kept from a forecast to the applied run of its turn (its theatres' checkpoints are on
+// them), and ended with it (forcesTurnCore.js applyTurn), or once a forecast's story is this long in coming.
+const THEATRE_IDLE_MS = 10 * 60 * 1000;
 let theatres = null;
-const theatresFor = (atlas) => {
+const theatresFor = (atlas, { lean = false } = {}) => {
   const map = atlas?.madeFrom;
-  if (!map) return null;
+  if (!map || lean) return null;
   if (theatres?.key === map.key) return theatres.pool;
   theatres?.pool?.close();
   theatres = null;
