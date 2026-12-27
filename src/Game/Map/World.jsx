@@ -13,6 +13,7 @@ import MapScene from "./MapScene.jsx";
 import { loadNatGeoDarkStyle } from "./natGeoDarkStyle.js";
 
 import { isMapPerfVerbose, recordMapFreeze, recordMapTrace } from "../../runtime/mapPerfTrace.js";
+import { dropGroundWithContext } from "./contextLoss.js";
 import { attachMapInstrumentation } from "./mapInstrumentation.js";
 import { attachMapGestures } from "./mapGestures.js";
 import { motionReduced } from "../../runtime/motion.js";
@@ -1099,6 +1100,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     let disposed = false;
     let frame = 0;
     let detach = null;
+    let stopDropping = null;
 
     const attach = () => {
       if (disposed) return;
@@ -1108,6 +1110,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         frame = requestAnimationFrame(attach);
         return;
       }
+      stopDropping = dropGroundWithContext(mapInstance);
       detach = attachMapInstrumentation({
         map: mapInstance,
         canvas,
@@ -1124,6 +1127,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
       disposed = true;
       if (frame) cancelAnimationFrame(frame);
       detach?.();
+      stopDropping?.();
       stopLoadingToast();
     };
   }, [handleBasemapTileLoading, handleSourceLoaded, mapInstanceKey, mapRef, stopLoadingToast]);

@@ -19,6 +19,7 @@
 // the right place on the map").
 
 import { useMemo, useSyncExternalStore } from "react";
+import { projectionOf } from "../../runtime/mapProjection.js";
 
 // The longitude of a place as the screen has it: the copy of it nearest the middle of the map.
 export const nearLng = (lng, middle) => {
@@ -32,7 +33,7 @@ export const nearLng = (lng, middle) => {
 export const viewKeyOf = (map) => {
   const centre = map.getCenter();
   const box = map.getContainer?.();
-  const projection = map.getProjection?.()?.type ?? "";
+  const projection = projectionOf(map);
   return [centre.lng, centre.lat, map.getZoom(), map.getBearing?.() ?? 0, map.getPitch?.() ?? 0, box?.clientWidth ?? 0, box?.clientHeight ?? 0, typeof projection === "string" ? projection : JSON.stringify(projection)].join("|");
 };
 

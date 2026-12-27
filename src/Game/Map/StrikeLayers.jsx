@@ -13,6 +13,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useMap } from "react-map-gl/maplibre";
+import { projectionOf } from "../../runtime/mapProjection.js";
 import { motionReduced } from "../../runtime/motion.js";
 import { buildLocalPlaceEntries, getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { normalizeStrikes } from "../../runtime/strikes.js";
@@ -42,13 +43,7 @@ const kmPerPixelOf = (map) => {
   }
 };
 // Whether the map has no up: anything but a globe.
-const isFlat = (map) => {
-  try {
-    return map.getProjection?.()?.type !== "globe";
-  } catch {
-    return true;
-  }
-};
+const isFlat = (map) => projectionOf(map) !== "globe";
 
 const isProbeEnabled = () => {
   if (typeof window === "undefined") return false;

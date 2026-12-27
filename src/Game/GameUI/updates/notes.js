@@ -67,6 +67,7 @@ const NEW_UPDATES = [
           "Rollback points are read only when you use them, instead of all being kept in memory.",
           "Several wars at once now take much less memory.",
           "The game gives more memory back between turns, and devices with little memory no longer work out the next turn ahead.",
+          "A graphics hiccup during a war no longer stops the game with an error. The map comes back by itself.",
         ],
       },
     ],

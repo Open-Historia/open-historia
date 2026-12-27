@@ -43,6 +43,7 @@
 // The projection and the drawings are pure and load in plain Node; only
 // createMapBridge and the host box touch a page.
 
+import { projectionOf } from "../mapProjection.js";
 import { EARTH_KM, alongGreatCircle, greatCircleKm, normalLatitude, normalLongitude } from "../language/stageEngine.js";
 
 const rad = (degrees) => (degrees * Math.PI) / 180;
@@ -329,7 +330,7 @@ export const mapSpriteHost = () => {
 const transformOf = (map) => map?._camera?.transform ?? map?.transform ?? map?.painter?.transform ?? null;
 const globeShare = (map) => {
   try {
-    if (map.getProjection?.()?.type !== "globe") return 0;
+    if (projectionOf(map) !== "globe") return 0;
     const share = Number(transformOf(map)?.getProjectionDataForCustomLayer?.(true)?.projectionTransition);
     return Number.isFinite(share) ? share : 1;
   } catch {
@@ -435,7 +436,7 @@ export const createMapBridge = ({ placeOf = () => null, reduceMotion = () => fal
       if (!map) return null;
       try {
         const centre = map.getCenter();
-        return { lat: centre.lat, lon: normalLongitude(centre.lng), zoom: map.getZoom(), globe: map.getProjection?.()?.type === "globe" };
+        return { lat: centre.lat, lon: normalLongitude(centre.lng), zoom: map.getZoom(), globe: projectionOf(map) === "globe" };
       } catch {
         return null;
       }

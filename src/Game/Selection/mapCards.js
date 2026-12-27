@@ -4,16 +4,11 @@
 // tests.
 
 import { useEffect, useState } from "react";
+import { projectionOf } from "../../runtime/mapProjection.js";
 
 const toRad = (deg) => (deg * Math.PI) / 180;
 
-export const isGlobeProjection = (map) => {
-  try {
-    return map?.getProjection?.()?.type === "globe";
-  } catch {
-    return false;
-  }
-};
+export const isGlobeProjection = (map) => projectionOf(map) === "globe";
 
 // Whether a point is on the far side of the globe from the view's centre.
 export const isBehindGlobe = (center, lngLat) => {

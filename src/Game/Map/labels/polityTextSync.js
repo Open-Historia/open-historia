@@ -3,6 +3,7 @@
 // label records: measure, place (in a worker), publish, and on later snapshots
 // re-prepare only what changed. PolityTextLayer.jsx owns the React side; this
 // module is plain JavaScript so the tests can drive it with a fake map.
+import { projectionOf } from "../../../runtime/mapProjection.js";
 import { enforceMapLayerOrder } from "../mapLayerOrder.js";
 import {
   createPolityTextCustomLayer,
@@ -411,7 +412,7 @@ export const createPolityTextRuntime = ({
           incrementalChangedOwnerCount: changedOwners.length,
           recordCount: published.preparedOwners.length,
           owners: published.preparedOwners,
-          projection: mapInstance.getProjection?.()?.type ?? "unknown",
+          projection: projectionOf(mapInstance) || "unknown",
           lastMountError: null,
         });
 
@@ -483,7 +484,7 @@ export const createPolityTextRuntime = ({
         placementTaskCount: prepared.placementTaskCount,
         recordCount: published.preparedOwners.length,
         owners: published.preparedOwners,
-        projection: mapInstance.getProjection?.()?.type ?? "unknown",
+        projection: projectionOf(mapInstance) || "unknown",
         lastMountError: null,
       });
       globalThis.__OH_POLITY_TEXT_PTR0__ = requestedProbe;

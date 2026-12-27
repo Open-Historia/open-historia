@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { POLITY_TEXT_RENDERER_LAYER_ID } from "./polityTextCustomLayer.js";
 import { createPolityTextRuntime } from "./polityTextSync.js";
+import { projectionOf } from "../../../runtime/mapProjection.js";
 
 export const POLITY_TEXT_PTR0_STORAGE_KEY = "oh:polityTextRendererPtr0";
 export const POLITY_TEXT_PTR1_STORAGE_KEY = "oh:polityTextRendererPtr1";
@@ -67,7 +68,7 @@ export default function PolityTextLayer({
       recordCount: mode === "ptr1" ? records.length : 1,
       owners: mode === "ptr1" ? records.map((record) => record.owner) : ["Russian Federation"],
       isGlobe: Boolean(isGlobe),
-      projection: mapInstance?.getProjection?.()?.type ?? "unknown",
+      projection: projectionOf(mapInstance) || "unknown",
     };
     const reportStatus = (patch = {}) => {
       Object.assign(requestedProbe, patch);

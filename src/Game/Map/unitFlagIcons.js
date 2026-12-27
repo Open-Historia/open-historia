@@ -92,9 +92,9 @@ const installedUrlsFor = (map) => {
 
 const removeInstalledFlag = (map, ownerCode, id) => {
   const urls = installedUrlsFor(map);
-  if (map?.hasImage?.(id)) {
-    try { map.removeImage?.(id); } catch { /* style may be mid-reload */ }
-  }
+  try {
+    if (map?.hasImage?.(id)) map.removeImage?.(id);
+  } catch { /* style may be mid-reload */ }
   urls.delete(ownerCode);
 };
 
