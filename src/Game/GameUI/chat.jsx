@@ -58,7 +58,9 @@ import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
 import { spyOperationOps } from "../../runtime/projects.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { chatTextDirection } from "../../runtime/i18n.js";
-import { uiString } from "../../runtime/translator.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
+import { isWarOrderText, readWarOrder, subjectWars, warOrderChoice } from "../../runtime/puppetWar.js";
+import { SubjectWarOrders } from "./SubjectWarOrders.jsx";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
 import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -1453,6 +1455,20 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const peaceWar = peaceCounterpart ? warBetween(warsAll, playerCountry, peaceCounterpart.name) : null;
     // (In a shared game the enemy may be another player's country: they take or decline the terms themselves.)
     const sharedPeople = useSyncExternalStore(subscribeSharedGameRole, sharedGamePeople, sharedGamePeople);
+    const subjectName = canDemand && peaceCounterpart ? peaceCounterpart.name : "";
+    const orders = useMemo(() => subjectName && !unseen.size
+        ? subjectWars(world, playerCountry, subjectName, sharedPeople) : null,
+        [world, playerCountry, subjectName, sharedPeople, unseen.size]);
+    const [review, setReview] = useState(null);
+    const [orderBusy, setOrderBusy] = useState(false);
+    const [orderFailed, setOrderFailed] = useState(false);
+    const ordering = useRef(false);
+    const orderNames = () => [orders.target, translateNow(orders.target)];
+    const orderSnapshot = (command) => ({ ...orders, command, campaignId: activeCampaignNow() });
+    const openOrders = (command = "") => {
+        setOrderFailed(false);
+        setReview(orderSnapshot(command));
+    };
     const peaceWithPerson = Boolean(peaceCounterpart) && sharedPeople.some((name) => name.toLowerCase() === String(peaceCounterpart.name ?? "").trim().toLowerCase());
     const threadOffers = useMemo(() => peaceOffersForThread({
         offers: peaceOffersAll,
@@ -2355,9 +2371,61 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             return why;
         };
 
-        const handlePlayerSubmit = async () => {
+        const confirmOrder = async (war, pending = review) => {
+            if (ordering.current || !pending || isLoading || writingOwnReply) return;
+            ordering.current = true;
+            setOrderBusy(true);
+            try {
+                const result = await sendPeaceAnswer("direct", war.id, { review: war.review },
+                    { to: pending.target, campaignId: pending.campaignId });
+                if (campaignChanged(pending.campaignId, activeCampaignNow())) return;
+                if (!result.ok || !result.accepted) {
+                    setReview(pending);
+                    setOrderFailed(true);
+                    return;
+                }
+                setReview(null);
+                if (pending.command) {
+                    // Record the exchange together, only after the actual join.
+                    // A shared game's private mail is owned by its host.
+                    if (!inSharedGame()) {
+                        const fromDraft = draftFromRef.current;
+                        const title = translateNow(war.title) || war.enemies.map(translateNow).join(", ");
+                        pushMessages([...messagesRef.current, {
+                            id: newThreadId("msg"), role: "user", speaker: playerCountry, text: pending.command, time: gameDate,
+                            ...(fromDraft ? { fromDraft } : {}),
+                        }, {
+                            id: newThreadId("msg"), role: "leader", speaker: pending.target, code: peaceCounterpart?.code,
+                            text: uiString("We have joined {{war}} on your side.", { war: title }), time: gameDate,
+                        }]);
+                    }
+                    setPlayerInput((value) => value.trim() === pending.command ? "" : value);
+                    setMakeDemand(false);
+                }
+            } finally {
+                ordering.current = false;
+                setOrderBusy(false);
+            }
+        };
+
+        const handlePlayerSubmit = async (asMessage = false) => {
             const text = playerInput.trim();
             if (!text || isLoading || writingOwnReply) return;
+            if (ordering.current) return;
+            const command = orders && asMessage !== true && readWarOrder(text, orderNames());
+            if (command) {
+                const war = warOrderChoice(orders, command, translateNow);
+                if (!war) openOrders(text);
+                else if (war.review) await confirmOrder(war, orderSnapshot(text));
+                else {
+                    // Already on our side: the live badge is the receipt.
+                    setReview(null);
+                    setPlayerInput("");
+                    setMakeDemand(false);
+                }
+                return;
+            }
+            setReview(null);
             const fromDraft = draftFromRef.current;
             draftFromRef.current = "";
             // In a shared game the line is the host's to take: the composer
@@ -2835,6 +2903,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
+                {orders && <SubjectWarOrders current={orders} review={review} busy={orderBusy || isLoading || writingOwnReply}
+                    error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}
+                    onSend={review?.command && review.command === playerInput.trim() ? () => handlePlayerSubmit(true) : null} />}
                 {canProposePeace && peaceFormOpen && <PeaceTermsForm viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}
                 {treatyCounterpart && proposalOpen && <ProposalBox counterpart={treatyCounterpart} busy={isLoading} onSend={sendProposal} onCancel={() => setProposalOpen(false)} />}

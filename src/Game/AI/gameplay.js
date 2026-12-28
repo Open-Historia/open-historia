@@ -18050,7 +18050,7 @@ const peaceRegionCatalog = () => loadRegionCatalog().catch(() => []);
 //   ref   the offer's, the call's or (for "propose") the war's id
 //   chatId, messageId   for "propose": the thread and the player's message that put the terms
 // Resolves { ok, error, accepted, to, offerId }.
-export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = "", chatId = "", messageId = "" } = {}) => {
+export const answerDiplomacy = async ({ campaignId = "", op = "", ref = "", terms = null, to = "", chatId = "", messageId = "" } = {}) => {
   if (isSimulationBusy()) throw new Error("A turn is being generated; wait for it to finish.");
   const game = await readGameData();
   // (A peace taken may annex a country or cede regions by name, and refusing a
@@ -18058,6 +18058,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
   const regions = op === "accept" || op === "refuse" ? await peaceRegionCatalog() : [];
   let outcome = { error: "unknown", accepted: false, to: "" };
   await mutateWorldState((world) => {
+    if (op === "direct" && (leftCampaign(campaignId) || isSimulationBusy())) return null;
     return executeNativeAgreementBoundary(world,normalizeString(game?.gameDate || game?.startDate),onPayment=>{
     outcome = playerDiplomacy(world, {
       onPayment,
@@ -18075,7 +18076,7 @@ export const answerDiplomacy = async ({ op = "", ref = "", terms = null, to = ""
     });
     return outcome.error ? null : outcome.world;
     },applyCountryStatPatchToWorld);
-  });
+  }, op === "direct" ? playerWriteOptions(game, campaignId) : undefined);
   if (!outcome.error) logDebugEvent("turn", `War and peace: ${op} ${ref}.`);
   return { ok: !outcome.error, error: outcome.error || "", accepted: outcome.accepted === true, to: outcome.to || "", offerId: outcome.offerId || "" };
 };

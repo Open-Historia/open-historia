@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-subject-orders",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Orders to join a war",
+      items: [
+        "Bring a puppet state or protectorate into your war from its private chat.",
+        "Type “Join the war” in chat. If there are several wars, name the opponent or choose from the list.",
+        "Client states and other players still decide for themselves.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

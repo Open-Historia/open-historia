@@ -63,9 +63,9 @@ export const sendPeaceAnswer = async (op, ref, terms = null, where = {}) => {
   try {
     if (inSharedGame()) {
       const answer = await requestFromHost("peace", { op, ref, terms: terms ?? {}, ...(clean(where.to) ? { to: clean(where.to) } : {}) });
-      return { ok: answer.ok === true, error: answer.ok ? "" : clean(answer.error), accepted: answer.ok === true && (op === "accept" || op === "honour"), to: "" };
+      return { ok: answer.ok === true, error: answer.ok ? "" : clean(answer.error), accepted: answer.ok === true && (op === "accept" || op === "honour" || op === "direct"), to: "" };
     }
-    return await answerDiplomacy({ op, ref, terms, to: clean(where.to), chatId: clean(where.chatId), messageId: clean(where.messageId) });
+    return await answerDiplomacy({ op, ref, terms, campaignId: where.campaignId, to: clean(where.to), chatId: clean(where.chatId), messageId: clean(where.messageId) });
   } catch (error) {
     return { ok: false, error: clean(error?.message) || "That could not be done.", accepted: false, to: "" };
   }

@@ -76,6 +76,8 @@ import { economyRate, withTurnResources } from "../../runtime/warResources.js";
 import { withTurnAttrition } from "../../runtime/attrition.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
+import { subjectWars } from "../../runtime/puppetWar.js";
+import { warSideOf } from "../../runtime/warRecord.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
 import { applyAgreementEffectList } from "./agreementEngine.js";
 import { normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
@@ -966,7 +968,8 @@ export const answerCallToArms = (world, callId, honour, { date = "", round = 0, 
 };
 
 // One thing a person does about a war between turns, whoever's screen it came from.
-//   op        "accept" | "decline" (an offer of peace, by its id), "honour" | "refuse"
+//   op        "direct" (order a subject to join a reviewed war),
+//             "accept" | "decline" (an offer of peace, by its id), "honour" | "refuse"
 //             (a call to arms, by its id), "propose" (terms of their own, for a war by
 //             its id, which wait for the other side to answer: proposePeace)
 //   ref       the offer's, call's or war's id
@@ -980,6 +983,30 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
   const who = fold(country);
   const nothing = (error) => ({ world, error, accepted: false, to: "" });
   if (!who) return nothing("nobody");
+  if (op === "direct") {
+    const authority = subjectWars(world, country, to, players);
+    if (!authority) return nothing("not-yours");
+    const war = authority.choices.find((choice) => choice.id === ref);
+    if (!war || war.review !== terms?.review) return nothing("not-open");
+    const turn = Math.max(1, Math.round(figure(round)));
+    const subject = authority.target;
+    const joined = applyWarUpdates({
+      world,
+      updates: [{ id: ref, op: war.side === "A" ? "join-a" : "join-b", actors: [subject], opponents: [], eventIds: [], baselineDate: clean(date) }],
+      events: [], stopDate: clean(date), round: turn, limit: Infinity,
+    });
+    const result = joined.wars.find((row) => row.id === ref);
+    if (!joined.appliedIds.includes(ref) || warSideOf(result, subject) !== war.side) return nothing("not-open");
+    const next = { ...world, wars: joined.wars };
+    // A prior invitation cannot subsequently pull this country to the other side.
+    if (Array.isArray(world.callsToArms)) {
+      next.callsToArms = world.callsToArms.map((call) =>
+        call.status === "open" && call.warId === ref && fold(call.ally) === fold(subject)
+          ? { ...call, status: warSideOf(result, call.defender) === war.side ? "honoured" : "lapsed", answeredRound: turn }
+          : call);
+    }
+    return { world: next, error: "", accepted: true, to: subject };
+  }
   if (op === "accept" || op === "decline") {
     const offer = normalizePeaceOffers(world?.peaceOffers).find((entry) => entry.id === clean(ref, 80));
     if (!offer || offer.status !== "open") return nothing("not-open");

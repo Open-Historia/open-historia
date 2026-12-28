@@ -4191,3 +4191,27 @@ test("each player's autopilot menu is their own: the host keeps it by their coun
   assert.deepEqual(advisedForces(s.store.docs.game, [LATVIA, RUSSIA]).answers, [{ owner: RUSSIA, key: ask.key, choice: "all-out" }]);
   assert.deepEqual(s.store.docs.game.seatAutopilot[RUSSIA].questions, []);
 });
+
+test("the host checks a war order against the sending seat and the current subject", async (t) => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  const { subjectWars } = await import("../../runtime/puppetWar.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => setHostingSharedGame(false));
+  const s = setup();
+  s.store.docs.world.wars = [{ id: "war-1", title: "The Baltic War", status: "active", sideA: [LATVIA], sideB: [RUSSIA], startedDate: "2014-03-01" }];
+  s.store.docs.world.puppets = [{ id: "tie", overlord: LATVIA, puppet: ESTONIA, status: "active", kind: "protectorate", secrecy: "covert" }];
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  const choice = subjectWars(s.shown(s.hostPlayer).world, LATVIA, ESTONIA).choices[0];
+  const order = { t: "peace", op: "direct", to: ESTONIA, ref: choice.id, terms: { review: choice.review } };
+  await s.request(s.guest, { ...order, id: id(2) });
+  assert.equal(s.ack(s.guest, id(2)).ok, false);
+  assert.deepEqual(s.store.docs.world.wars[0].sideA, [LATVIA]);
+  await s.request(s.hostPlayer, { ...order, id: id(3) });
+  assert.equal(s.ack(s.hostPlayer, id(3)).ok, true);
+  assert.deepEqual(s.store.docs.world.wars[0].sideA, [LATVIA, ESTONIA]);
+  assert.deepEqual(s.shown(s.guest).world.wars[0].sideA, [LATVIA, ESTONIA]);
+  assert.equal((s.shown(s.guest).world.puppets ?? []).length, 0);
+});

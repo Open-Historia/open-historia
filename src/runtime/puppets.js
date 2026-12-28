@@ -314,6 +314,15 @@ export const describePuppetBriefing = ({ own = [], learned = [] } = {}, viewer =
         ? ` The arrangement is SECRET, and ${row.unawareHere.join(", ")} ${row.unawareHere.length === 1 ? "does" : "do"} not know: toward ${row.unawareHere.length === 1 ? "them" : "any of them"}, ${row.role === "puppet" ? viewer : row.counterpart} is a fully independent country, and nothing said here may suggest otherwise.`
         : " The arrangement is secret, but everyone in this conversation already knows of it.")
       : " The arrangement is openly known.";
+    if (row.role === "puppet") {
+      const authority = row.kind === "satellite" ? "all government decisions, including domestic policy, foreign affairs and defence"
+        : row.kind === "protectorate" ? "foreign affairs and defence, including entering an existing war, while domestic policy stays local" : "";
+      if (authority) {
+        lines.push(`- ${row.counterpart} has final authority over ${authority}. A direct instruction from that government in this scope is binding, even in an ordinary chat without a demand flag. Acknowledge it and carry it out without bargaining, refusing or asking for compensation. This takes precedence over generic negotiation difficulty. If genuinely blocked, identify the concrete obstacle or the single missing detail. Distinguish an instruction from a question or suggestion. Report only changes supported by the actual game state. Keep covert control private.`);
+      } else {
+        lines.push("- A client state still decides for itself.");
+      }
+    }
     lines.push(`- ${head}${secret}`);
   }
   for (const row of learned) {
