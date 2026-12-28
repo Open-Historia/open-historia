@@ -1512,20 +1512,38 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // you did is not.
     useEffect(() => {
         if (!requestedPrompt || !hasBootstrapped) return;
+        const prompt = typeof requestedPrompt === "string" ? requestedPrompt : requestedPrompt.text;
+        if (typeof requestedPrompt !== "string") {
+            // An economic briefing belongs to this government and its chief.
+            // Switching normally preserves an unfinished message to a contact.
+            if (!isAdvisorOpen || loadFailed || saveFailed || requestedPrompt.campaignId !== actorCampaignId
+                || requestedPrompt.country !== actorGame?.country || requestedPrompt.actorEpoch !== (actorGame?.playerControl?.revision ?? 0)) {
+                onConsumeRequest?.();
+                return;
+            }
+            if (isLoading || contactsBusy || sideEffectsBusy || storageRetrying || threadSwitchingRef.current) return;
+            if (activeThreadId !== CHIEF_ADVISOR_THREAD) {
+                void selectRecipientRef.current?.(CHIEF_ADVISOR_THREAD);
+                return;
+            }
+            setRequestMode("chat");
+            setBudgetError("");
+        }
         setInput((current) => {
             const typed = current.trim();
-            if (!typed) return requestedPrompt;
+            if (!typed) return prompt;
             // Already sitting there (they pressed the same button twice): leave
             // the composer exactly as it is rather than stuttering the prompt.
-            if (typed.includes(requestedPrompt.trim())) return current;
-            return `${current.replace(/\s+$/, "")}\n\n${requestedPrompt}`;
+            if (typed.includes(prompt.trim())) return current;
+            return `${current.replace(/\s+$/, "")}\n\n${prompt}`;
         });
         onConsumeRequest?.();
         const el = inputRef.current;
         el?.focus();
         // Caret at the end, on the text that was just added.
         if (el) el.selectionStart = el.selectionEnd = el.value.length;
-    }, [requestedPrompt, hasBootstrapped, onConsumeRequest]);
+    }, [requestedPrompt, hasBootstrapped, onConsumeRequest, isAdvisorOpen, loadFailed, saveFailed, actorCampaignId,
+        actorGame, isLoading, contactsBusy, sideEffectsBusy, storageRetrying, activeThreadId]);
 
     const resizeTextarea = React.useCallback(() => {
         const el = inputRef.current;

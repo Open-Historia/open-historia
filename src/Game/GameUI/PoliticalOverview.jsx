@@ -9,6 +9,7 @@
 import React, { useEffect, useMemo, useState, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "../../runtime/backToClose.js";
+import { DomesticEconomy } from "./DomesticEconomy.jsx";
 import { countryParliament, countrySupportSegments } from "./countryParliament.js";
 import { buildExecutiveOfficePresentation, buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
@@ -516,7 +517,7 @@ const IntelligenceAssessment = ({ intelligence }) => {
   );
 };
 
-export default function PoliticalOverview({ profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
+export default function PoliticalOverview({ profile, economy, onOpenAdvisor, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
   const views = useMemo(() => buildPoliticalLandscapeViews(profile), [profile]);
   const polityKey = clean(profile?.polityKey || profile?.name);
   const [viewChoice, setViewChoice] = useState({ polityKey: "", value: "" });
@@ -542,6 +543,7 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
   return (
     <div className="oh-country-politics-page" style={{ marginTop: "0.85rem" }}>
       <GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />
+      {economy && <DomesticEconomy economy={economy} onOpenAdvisor={onOpenAdvisor} />}
       <LegislatureOverview key={polityKey} profile={profile}/>
       <PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />
 

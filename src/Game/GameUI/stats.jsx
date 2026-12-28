@@ -1786,7 +1786,7 @@ const RankingSection = ({ world, definition, index, playerCode, targetCountry, o
 
 // `requestedTarget`: a polity to show instead of the player's own (a map card's
 // Stats button); `onConsumeTarget` is called once it has been taken.
-const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }) => {
+const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, onOpenAdvisor }) => {
     const { activeGameId, runtimeScenario, token: libraryToken } = useLibraryState();
     const displayCurrency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
     // In a shared game a sheet once written stands, for everyone: its figures
@@ -2840,6 +2840,13 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget }
             {statsView === "politics" && (
                 <PoliticalOverview
                     profile={publicPoliticalProfile}
+                    economy={isPlayer && player.gameKey === activeGameId && !sharedGame && !isSharedMultiplayerSession()
+                        && !sourceReviewUnseen.size && !worldSnapshot?.activeInteractive && !isSimulationBusy() ? {
+                            sheet: worldSnapshot?.countryStats?.[resolvedTargetKey] ?? worldSnapshot?.countryStats?.[targetCountry],
+                            history: worldSnapshot?.countryStatsHistory?.[resolvedTargetKey] ?? worldSnapshot?.countryStatsHistory?.[targetCountry],
+                            date: player.date,
+                        } : null}
+                    onOpenAdvisor={onOpenAdvisor}
                     fallbackGovernment={headerSheet?.government || ""}
                     fallbackLeader={headerSheet?.leader || ""}
                     intelligence={currentPoliticalKnowledge?.intelligence || null}
@@ -3174,11 +3181,11 @@ const reportStatsRender = (id, phase, actualDuration) => {
     reportPerfOperation(`React ${id} ${phase}`, Number(actualDuration) || 0, { warnAt: 30 });
 };
 
-const StatsPane = memo(function StatsPane({ active, mapRef, requestedTarget, onConsumeTarget }) {
+const StatsPane = memo(function StatsPane({ active, mapRef, requestedTarget, onConsumeTarget, onOpenAdvisor }) {
     if (!active) return null;
     return (
         <React.Profiler id="StatsPane" onRender={reportStatsRender}>
-            <StatsPaneBody active mapRef={mapRef} requestedTarget={requestedTarget} onConsumeTarget={onConsumeTarget} />
+            <StatsPaneBody active mapRef={mapRef} requestedTarget={requestedTarget} onConsumeTarget={onConsumeTarget} onOpenAdvisor={onOpenAdvisor} />
         </React.Profiler>
     );
 });

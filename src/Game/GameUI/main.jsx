@@ -721,6 +721,12 @@ const Main = ({
     if (typeof seedPrompt === "string" && seedPrompt) setPendingAdvisorPrompt(seedPrompt);
   }, []);
 
+  const openCountryAdvisor = useCallback((text) => {
+    if (!activeGame?.id || !playedCountry || sharedRole || !gameEntered || mainMenuOpen) return;
+    openAdvisor();
+    setPendingAdvisorPrompt({ text, campaignId: activeGame.id, country: playedCountry, actorEpoch: playerActorEpoch });
+  }, [openAdvisor, activeGame?.id, playedCountry, sharedRole, gameEntered, mainMenuOpen, playerActorEpoch]);
+
   // The drawer's width and the offset of the HUD beside it both read one CSS
   // variable, so they are always laid out from the same number in the same
   // frame. React state holds the width at rest; a drag writes the variable
@@ -1119,6 +1125,7 @@ const Main = ({
             open={isCountryOpen}
             onClose={() => setIsCountryOpen(false)}
             requestedTarget={pendingCountryTarget}
+            onOpenAdvisor={openCountryAdvisor}
             onConsumeTarget={consumeCountryTarget}
             width={advisorCssWidth}
             onResize={handleAdvisorResize}

@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-domestic-economy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Economy and society",
+      items: [
+        "In single player, open Politics to see GDP growth, inflation and unemployment for your country.",
+        "Compare figures with the previous reading and see which ones put pressure on society.",
+        "Ask advisor prepares a question with the figures. You can edit it before sending.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",
