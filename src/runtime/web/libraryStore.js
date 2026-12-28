@@ -35,6 +35,7 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../se
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { blankScenarioWorld, hasEarlierScenarioDiplomacy } from "../../../server/blankScenarioWorld.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
 import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
@@ -1439,6 +1440,7 @@ const createScenario = async (body = {}) => {
     // Not the cover.
     record.json = {};
     for (const key of JSON_ASSET_KEYS) record.json[key] = cloneJson(baseRecord.json?.[key] ?? JSON_ASSET_DEFAULTS[key]);
+    record.json.world = blankScenarioWorld(record.json.world);
     copyOptionalJsonAssets(record, baseRecord);
     record.geojson = { ...(baseRecord.geojson ?? {}) };
   }
@@ -2386,7 +2388,7 @@ const gameIdsOnScenario = async (scenarioId) =>
 
 const refreshBuiltInContent = async (current) => {
   const gameIds = await gameIdsOnScenario(DEFAULT_SCENARIO_ID);
-  if (builtInWasEdited(current.meta)) {
+  if (builtInWasEdited(current.meta) || hasEarlierScenarioDiplomacy(current.json?.world)) {
     const forkId = await ensureUniqueId("modern-day-edited", "scenario");
     const name = current.meta?.name || DEFAULT_SCENARIO_META.name;
     const now = nowIso();

@@ -52,6 +52,8 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { fetchCommunityFlags, loadCommunityFlagDataUrl } from "../../runtime/communityFlags.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
+import { MAP_SETTING_KEYS, setMapSettingValue } from "../../runtime/mapSettings.js";
+import { setDiplomaticMapState } from "../../runtime/diplomaticMapSettings.js";
 import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
 import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
@@ -4959,6 +4961,14 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                         chats={chats}
                         unreadIds={unreadIds}
                         onAdoptResult={adoptInstitutionalResult}
+                        onShowOnMap={(institutionId) => {
+                            setMapSettingValue(MAP_SETTING_KEYS.mapMode, "diplomatic");
+                            setDiplomaticMapState({
+                                mode: "diplomatic", view: "blocs", institution: institutionId,
+                                legendOpen: true, highlight: null,
+                            });
+                            onClose();
+                        }}
                         onOpenCouncil={openInstitutionCouncil}
                         onOpenLifecycleChat={openInstitutionLifecycleChat}
                         onRequestCouncilTurn={runInstitutionCouncilTurn}

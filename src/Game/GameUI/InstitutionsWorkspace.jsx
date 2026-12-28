@@ -397,7 +397,7 @@ const FoundInstitutionForm = ({ value, onChange, onCancel, onSubmit, busy, polit
   </div>;
 };
 
-export default function InstitutionsWorkspace({ panelOpen = true, world = {}, playerCountry = "", gameDate = "", chats = [], unreadIds = new Set(), onAdoptResult, onOpenCouncil, onOpenLifecycleChat, onRequestCouncilTurn, councilAutomation = [], onCouncilVisibleChange, renderCouncil, focusRequest = null }) {  const [showAll, setShowAll] = useState(false);
+export default function InstitutionsWorkspace({ panelOpen = true, world = {}, playerCountry = "", gameDate = "", chats = [], unreadIds = new Set(), onAdoptResult, onShowOnMap, onOpenCouncil, onOpenLifecycleChat, onRequestCouncilTurn, councilAutomation = [], onCouncilVisibleChange, renderCouncil, focusRequest = null }) {  const [showAll, setShowAll] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [section, setSection] = useState("overview");
   const compact = useIsMobile();
@@ -747,7 +747,21 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
         <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}><strong style={{ fontSize: compact ? ".9rem" : "1.04rem", lineHeight: 1.2, ...(compact ? { overflowWrap: "anywhere" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{institution.name || institution.id}</strong><SmallPill tone={lower(institution.status || "active") === "active" ? "good" : "neutral"}>{institution.status || "active"}</SmallPill></div>
         <div style={{ marginTop: ".2rem", fontSize: ".65rem", color: "rgba(255,255,255,.45)" }}>{clean(institution.kind || "institution").replace(/[-_]/g, " ")}{institution.foundedDate ? ` · founded ${(formatGameDateReadable(institution.foundedDate) || institution.foundedDate)}` : ""}</div>
         {overviewPurpose && !compact && <div style={{ marginTop: ".3rem", maxWidth: "44rem", fontSize: ".7rem", lineHeight: 1.4, color: "rgba(255,255,255,.62)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{overviewPurpose}</div>}
-      </div>    </div>
+      </div>
+      {onShowOnMap && institution.id && lower(institution.status) !== "dissolved" && (
+        <button data-institution-map-link="" className="oh-tap-row" type="button"
+          title="Show on the map" aria-label="Show on the map"
+          onClick={() => onShowOnMap(institution.id)}
+          style={{ display: "flex", alignItems: "center", gap: ".4rem", padding: compact ? ".6rem" : ".45rem .65rem",
+            border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, cursor: "pointer", background: "var(--oh-grey-raised)",
+            color: "var(--oh-grey-text)", fontSize: ".65rem", fontWeight: 730, flexShrink: 0, maxWidth: "35%" }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16" />
+          </svg>
+          {!compact && <span>Show on the map</span>}
+        </button>
+      )}
+    </div>
     <div data-institution-facts="persistent" style={{ padding: compact ? ".4rem .7rem .45rem" : ".65rem 1rem .7rem", flexShrink: 0 }}><Facts view={selectedView} compact={compact} /></div>
     {/* On a phone the sections are one row that scrolls sideways, not three rows of wrapped tabs. */}
     <div data-oh-part="institutions.tabs" data-institution-tabs="persistent" style={{ display: "flex", flexWrap: compact ? "nowrap" : "wrap", overflowX: compact ? "auto" : undefined, gap: ".08rem", padding: compact ? "0 .45rem" : "0 .78rem", borderBottom: "1px solid rgba(255,255,255,.06)", flexShrink: 0, ...(compact ? { scrollbarWidth: "none", WebkitOverflowScrolling: "touch" } : {}) }}>{tabs.map(([key, label]) => <button className="oh-tap-row" key={key} onClick={() => key === "council" && selectedRow.member ? openCouncil() : setSection(key)} disabled={key === "council" && Boolean(busy)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", border: 0, borderBottom: `2px solid ${section === key ? "rgba(231,231,234,.72)" : "transparent"}`, background: "transparent", color: section === key ? "var(--oh-grey-text)" : "rgba(255,255,255,.52)", padding: ".58rem .68rem .62rem", fontSize: ".68rem", fontWeight: 730, cursor: key === "council" && busy ? "wait" : "pointer" }}>{key === "council" && busy === "council" ? "Opening…" : label}</button>)}</div>    {error && <div style={{ margin: ".5rem 1rem 0", padding: ".45rem .6rem", borderRadius: 8, background: "rgba(239,68,68,.08)", border: "1px solid rgba(239,68,68,.2)", color: "#fca5a5", fontSize: ".62rem", flexShrink: 0 }}>{error}</div>}

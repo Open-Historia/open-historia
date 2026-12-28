@@ -36,6 +36,7 @@ export const RELATION_PRECEDENCE = Object.freeze([
   "ceasefire",
   "alliance",
   "guarantee",
+  "cooperation",
   "nonAggression",
   "peace",
   "access",
@@ -59,7 +60,7 @@ export const CLIMATE_BANDS = Object.freeze(["friendly", "cordial", "neutral", "c
 export const AGREEMENT_CATEGORY = Object.freeze({
   alliance: "alliance",
   mutual_defense: "alliance",
-  military_cooperation: "alliance",
+  military_cooperation: "cooperation",
   guarantee: "guarantee",
   non_aggression: "nonAggression",
   neutrality: "nonAggression",

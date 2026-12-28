@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-modern-alliances",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Alliances on the world map",
+      items: [
+        "Modern Day starts with military alliances, defence agreements and international organizations.",
+        "Open an organization and choose Show on the map to see its members.",
+        "The map now shows military cooperation separately from alliances.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

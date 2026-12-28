@@ -20,6 +20,7 @@ import {
 } from "../../runtime/diplomaticViews.js";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useCountryDisplayName } from "../../runtime/polityNames.js";
+import { lookupLabel } from "../../runtime/translator.js";
 import { OPEN_COUNTRY_STATS_EVENT } from "../Selection/CountryPanel.jsx";
 import { useDiplomaticMapState, useDiplomaticView } from "../Map/useDiplomaticView.js";
 import { HATCH_STYLE } from "../Map/diplomaticHatch.js";
@@ -199,6 +200,29 @@ const WarRow = ({ war, focused, dimmed, onPick }) => (
   </div>
 );
 
+// The count is part of the option text but not of the translated name.
+// Refresh after a language pack arrives, without changing the saved ID.
+const InstitutionPicker = ({ view }) => {
+  const [, refreshLabels] = React.useReducer(n => n + 1, 0);
+  React.useEffect(() => {
+    window.addEventListener("i18n:updated", refreshLabels);
+    return () => window.removeEventListener("i18n:updated", refreshLabels);
+  }, []);
+  return (
+    <select data-oh-part="hud.legendInstitution"
+      aria-label={LEGEND_TEXTS.institution}
+      value={view.institutionId}
+      onChange={(event) => setDiplomaticMapState({ institution: event.target.value || "" })}
+      style={{ minWidth: 0, maxWidth: "100%", background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid var(--oh-hud-border)", borderRadius: "7px", padding: "0.22rem 0.3rem", fontSize: "0.68rem" }}
+    >
+      {!view.institutionId && <option value="">{LEGEND_TEXTS.pickInstitution}</option>}
+      {view.institutions.map((entry) => (
+        <option data-no-translate key={entry.id} value={entry.id}>{`${lookupLabel(entry.label) || entry.label} (${entry.members})`}</option>
+      ))}
+    </select>
+  );
+};
+
 export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = false }) {
   const view = useDiplomaticView();
   const settings = useDiplomaticMapState();
@@ -285,19 +309,7 @@ export const DiplomaticLegend = memo(function DiplomaticLegend({ isMobile = fals
       {view.view === "blocs" && (
         view.noInstitutions
           ? <div style={{ fontSize: "0.68rem", color: "rgba(255,255,255,0.7)" }}>{LEGEND_TEXTS.noInstitutions}</div>
-          : (
-            <select data-oh-part="hud.legendInstitution"
-              aria-label={LEGEND_TEXTS.institution}
-              value={view.institutionId}
-              onChange={(event) => setDiplomaticMapState({ institution: event.target.value || "" })}
-              style={{ background: "rgba(0,0,0,0.3)", color: "white", border: "1px solid var(--oh-hud-border)", borderRadius: "7px", padding: "0.22rem 0.3rem", fontSize: "0.68rem" }}
-            >
-              {!view.institutionId && <option value="">{LEGEND_TEXTS.pickInstitution}</option>}
-              {view.institutions.map((entry) => (
-                <option key={entry.id} value={entry.id}>{`${entry.label} (${entry.members})`}</option>
-              ))}
-            </select>
-          )
+          : <InstitutionPicker view={view} />
       )}
 
       {view.view === "government" && (

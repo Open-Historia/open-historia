@@ -221,13 +221,20 @@ test("a scenario created from scratch starts on the built-in map", () => {
   const result = runStore(root, `
     store.ensureScenarioStore();
     const details = store.createScenario({ name: "Blank slate" });
-    ${report("{ id: details.scenario.id }")}
+    const copy = store.createScenario({ name: "Modern Day fork", seedScenarioId: "default" });
+    ${report("{ id: details.scenario.id, copy: copy.scenario.id }")}
   `);
   const dir = path.join(root, "scenarios", result.id);
   assert.equal(statSync(path.join(dir, "regions.geojson")).size, seedRegionsBytes, "its own copy of the built-in map");
   assert.equal(readJson(path.join(dir, "cities.geojson")).features.length, readJson(path.join(SEED_DIR, "cities.geojson")).features.length);
   assert.ok(existsSync(path.join(dir, "colors.json")));
-  assert.equal(readJson(path.join(dir, "world.json")).builtInMap, STAMP);
+  const blank = readJson(path.join(dir, "world.json"));
+  const copy = readJson(path.join(root, "scenarios", result.copy, "world.json"));
+  assert.equal(blank.builtInMap, STAMP);
+  for (const key of ["institutions", "agreements"]) {
+    assert.equal(blank[key], undefined);
+    assert.deepEqual(copy[key], seedWorld[key]);
+  }
   assert.ok(!existsSync(path.join(dir, "cover-image.bin")), "not the built-in's cover");
 });
 
@@ -246,6 +253,11 @@ test("a scenario without a map of its own renders on the stock world, never on t
     const builtInSource = store.readRuntimeJsonAsset("regionsGeojson").sourcePath;
     ${report("{ presetSource, builtInSource, games: [onPreset.game.id, onBuiltIn.game.id] }")}
   `);
+  const [presetWorld, modernWorld] = result.games.map(id => readJson(path.join(root, "games", id, "world.json")));
+  assert.equal(Object.keys(presetWorld.institutions?.byId ?? {}).length, 0);
+  assert.equal(presetWorld.agreements?.length ?? 0, 0);
+  assert.deepEqual(modernWorld.institutions, seedWorld.institutions);
+  assert.deepEqual(modernWorld.agreements, seedWorld.agreements);
   assert.equal(path.resolve(result.presetSource), path.resolve(path.join(root, "stock", "regions.geojson")));
   assert.equal(path.resolve(result.builtInSource), path.resolve(path.join(root, "scenarios", "default", "regions.geojson")));
 });
@@ -353,6 +365,22 @@ const revisionOneRoot = ({ touched = false } = {}) => {
   return root;
 };
 const catalogOf = (root, seed) => runStore(root, `store.ensureScenarioStore(); ${report("store.getScenarioCatalog().scenarios.map((s) => s.id)")}`, { seed });
+
+test("the shipped 2016 revision keeps even unstamped diplomacy edits and existing campaign worlds intact", () => {
+  const root = revisionOneRoot();
+  const oldPath = path.join(root, "scenarios", "default", "world.json");
+  const old = { ...readJson(oldPath), agreements: [{ id: "custom" }], institutions: { byId: { original: { id: "original" } } } };
+  writeJson(oldPath, old);
+  const gamePath = path.join(root, "games", "own-copies");
+  const saved = readFileSync(path.join(gamePath, "world.json"), "utf8");
+  assert.deepEqual([...catalogOf(root, SEED_DIR)].sort(), ["default", "modern-day-edited"]);
+  assert.deepEqual(readJson(path.join(root, "scenarios", "modern-day-edited", "world.json")), old);
+  assert.equal(readJson(path.join(gamePath, "game-instance.json")).scenarioId, "modern-day-edited");
+  assert.equal(readFileSync(path.join(gamePath, "world.json"), "utf8"), saved);
+  assert.deepEqual(readJson(oldPath).institutions, seedWorld.institutions);
+  assert.deepEqual(readJson(oldPath).agreements, seedWorld.agreements);
+  assert.deepEqual([...catalogOf(root, SEED_DIR)].sort(), ["default", "modern-day-edited"]);
+});
 
 test("newer content on the same map refreshes the built-in in place, and its campaigns stay on it", () => {
   const root = revisionOneRoot();

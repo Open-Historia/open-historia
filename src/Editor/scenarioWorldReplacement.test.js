@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { blankScenarioWorld } from "../../server/blankScenarioWorld.js";
 import {
   generatedWorldReplacementId,
   settleGeneratedWorldReplacement,
   assertGeneratedWorldScenarioSaveAllowed,
 } from "./scenarioWorldReplacement.js";
 
-const empty = JSON.parse(readFileSync(new URL("../../server/seed/default/world.json",import.meta.url),"utf8"));
+const modern = JSON.parse(readFileSync(new URL("../../server/seed/default/world.json",import.meta.url),"utf8"));
+const empty = blankScenarioWorld(modern);
 const established = {
   ...empty,
   politicalActors:{schemaVersion:3,byPolity:{Belgium:{polityKey:"Belgium",government:{form:"Monarchy"}}}},
@@ -59,6 +61,7 @@ test("new-world scenario Save refuses retained political/history owners rather t
 });
 test("ordinary map edits leave existing canonical state alone; fresh scenario generation is admissible",()=>{
   assert.doesNotThrow(()=>assertGeneratedWorldScenarioSaveAllowed(established,false));
+  assert.throws(()=>assertGeneratedWorldScenarioSaveAllowed(modern,true),/agreements, institutions/);
   assert.doesNotThrow(()=>assertGeneratedWorldScenarioSaveAllowed(empty,true));
   assert.throws(()=>assertGeneratedWorldScenarioSaveAllowed(null,true),/unavailable|invalid/i);
 });
