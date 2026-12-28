@@ -80,7 +80,10 @@ const appendMessages = (messages, incoming) => {
     const previous = out[out.length - 1];
     // The first copy stays: the skip folds its own outreach first, so a peace
     // offer's letter keeps the message id the offer is shown on.
-    if (previous && clean(msg?.text) && sameLineKey(previous) === sameLineKey(msg)) continue;
+    // A later offer may use the same wording. Its new id carries new
+    // buttons, so keep it even if the earlier offer went unanswered.
+    const newOffer = clean(msg?.id).startsWith("msg-peace-") && msg.id !== previous?.id;
+    if (!newOffer && previous && clean(msg?.text) && sameLineKey(previous) === sameLineKey(msg)) continue;
     out.push(msg);
   }
   return out;

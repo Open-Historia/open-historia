@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-peace-initiative",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Peace offers in diplomatic chat",
+        items: [
+          "A country losing a war can now approach you first with its own peace terms.",
+          "You decide whether to accept or decline.",
+          "Pending offers won’t be sent again.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

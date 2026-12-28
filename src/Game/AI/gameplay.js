@@ -342,7 +342,8 @@ import { WAR_FIGURES_WANTED_MOST, buildWarFiguresBlock, readWarFigures } from ".
 import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettlements, readOccupationAnswers, readOccupationSettlements } from "../../runtime/occupationSettlements.js";
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
-import { readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
+import { initiativeOutreach, peaceCandidate, peaceDirective, peaceLetterAllowed, withPeaceBid } from "./peaceInitiative.js";
+import { PEACE_TERRITORIES, readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { readPropagandaLines } from "../../runtime/warWeariness.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
@@ -3731,8 +3732,10 @@ const taskToolFor = (taskKey, { statSheetDefinition, customFullStatSheet, custom
   const occupyingTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(variables?.occupationGroups).length ? withOccupationSettlements(beatTool, variables.occupationGroups) : beatTool;
   // And how each ended war with no outcome on record ended (runtime/warEndings.js), when there are any.
   const settlingTool = JUMP_TASK_KEYS.has(taskKey) && normalizeArray(variables?.warEndingEntries).length ? withWarEndings(occupyingTool, variables.warEndingEntries) : occupyingTool;
+  // The losing government's choice rides on this skip, before sizing the optional fields.
+  const biddingTool = JUMP_TASK_KEYS.has(taskKey) && variables?.peaceCandidate ? withPeaceBid(settlingTool) : settlingTool;
   // The players' advice, asked of the time skip whose prompt asks for it.
-  const advisedTool = JUMP_TASK_KEYS.has(taskKey) && normalizeString(variables?.seatAdviceDirective) ? withSeatAdvice(settlingTool) : settlingTool;
+  const advisedTool = JUMP_TASK_KEYS.has(taskKey) && normalizeString(variables?.seatAdviceDirective) ? withSeatAdvice(biddingTool) : biddingTool;
   // And the social posts after all of it, or none where the game has no Rostra
   // (gameplaySchemas.js withSocialPosts).
   const featureTaskTool = JUMP_TASK_KEYS.has(taskKey)
@@ -10914,16 +10917,25 @@ const applySimulationResult = async ({
   // the skip wrote one: the game never offers peace by itself.
   for (const chatLike of normalizeArray(result.outreach)) {
     const { peaceOffer, ...letter } = chatLike ?? {};
+    // Never invent a return to the old borders for missing or malformed terms.
+    if (peaceOffer != null && !PEACE_TERRITORIES.includes(normalizeString(peaceOffer?.territory).toLowerCase())) continue;
     const terms = peaceOffer && typeof peaceOffer === "object" ? termsOfLetter(peaceOffer) : null;
     // (The letter's id, from its sender's name by the game's one rule for an id made from a name, server/nameId.js:
     // cut to a-z and 0-9, every sender named in another script wrote under one id, and accepting the peace one offered
     // could answer another's.)
-    const offerMessageId = terms ? `msg-peace-${nextGame.round}-${nameId(letter.speaker, (name) => regionKey(name).replace(/[^a-z0-9]+/g, "-"))}` : "";
+    const offerMessageId = terms ? `msg-peace-${nextGame.round}-${nameId(letter.speaker, (name) => regionKey(name).replace(/[^a-z0-9]+/g, "-"))}${letter.to ? "-" + nameId(letter.to) : ""}` : "";
     const nextChat = await opening({ ...letter, source: "outreach", ...(offerMessageId ? { openingMessageId: offerMessageId } : {}) }, "", { revealWith: lastTurnEventId });
-    if (nextChat) { nextChats.unshift(nextChat); generatedChats.unshift(nextChat); }
-    if (!terms || !nextChat) continue;
+    if (!nextChat) continue;
+    if (!terms) {
+      nextChats.unshift(nextChat);
+      generatedChats.unshift(nextChat);
+      continue;
+    }
     const to = normalizeString(routed(letter)?.to) || normalizeString(baseGame.country);
-    const from = normalizeString(nextChat.messages?.find((message) => message?.id === offerMessageId)?.speaker) || normalizeString(letter.speaker);
+    const from = normalizeString(nextChat.messages?.find((message) => message?.id === offerMessageId)?.speaker);
+    // Check again after this turn's treaties and earlier letters. Only post the
+    // message if its live offer can be filed in the same transaction.
+    if (!from || !peaceLetterAllowed(worldWithImpacts, from, to, nextGame.round)) continue;
     const made = offerPeace(worldWithImpacts, {
       from,
       to,
@@ -10937,6 +10949,8 @@ const applySimulationResult = async ({
       messageId: offerMessageId,
     });
     if (made.offer) {
+      nextChats.unshift(nextChat);
+      generatedChats.unshift(nextChat);
       worldWithImpacts = made.world;
       nextWorld = worldWithImpacts;
       logDebugEvent("turn", `${from} offers ${to} peace in a letter.`, made.offer.terms);
@@ -19275,8 +19289,21 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         ...fixedNativeRequirements.map(requirement => requirement.authoredPolity),
         ...collectWorldInitiativePoliticalActors(worldInitiative.analysis, influencePeople, politicalCapsuleBound(influencePeople)),
       ], {lookups:skipRules().lookups});
+      // One government considers a first approach in the existing skip. The
+      // forecast covers the entire jump, so never expose it to earlier segments.
+      const candidateForPeace = isFinalSegment && !context.amend && normalizeArray(ledgerWorld?.wars).some(war => (war?.status || "active") === "active")
+        ? peaceCandidate({
+            world: ledgerWorld,
+            players: humanCountriesOf(bundle.game),
+            round: Number(bundle.game.round) + 1,
+            catalog: await peaceRegionCatalog(),
+            forecast: segmentForces?.result,
+            earlier: state.segmentPayloads,
+          })
+        : null;
       const segmentVariables = {
         ...variables,
+        peaceCandidate: candidateForPeace,
         electionObligationsContext: describeElectionAttention(electionAttention),
         fiscalActionDirective:fiscalActionDirective(fiscalOrders,state.generatedSoFar,fiscalOrders.length?nationalTreasuryView(bundle.world,bundle.game):null,bundle.game),
         ordinaryFiscalDirective:ordinaryFiscalDirective(bundle.world,bundle.game,normalizeActions(playerActionsFor(bundle.actions,bundle.game,bundle.world)),state.generatedSoFar,fiscalScopeUnavailable,fiscalPriorEvents),
@@ -19445,6 +19472,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
           normalizeString(context.retryDirective),
           segmentVariables.fiscalActionDirective,
           segmentVariables.ordinaryFiscalDirective,
+          peaceDirective(candidateForPeace),
           context.amend ? buildPlayerEventRetryDirective(context.amend.failures, { originDate, targetDate }) : "",
           buildSegmentInstruction({
           mode,
@@ -19801,6 +19829,14 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
         throw new Error("A scripted native outcome cannot be resolved by a canned turn.");
       }
       // This metadata is constructed by the accepted native validator alone.
+      // Resolve only the answer to this segment's question. Queued, saved and
+      // resumed turns carry ordinary letters, never an unbound decision.
+      if (payload.peaceBid !== undefined) {
+        if (segmentGeneration?.source !== "fallback" && candidateForPeace) {
+          payload.diplomaticOutreach = initiativeOutreach(payload, candidateForPeace, uiString);
+        }
+        delete payload.peaceBid;
+      }
       payload.scriptedNativeOutcomes = segmentNativeOutcomes;
       payload.electionAttention = context.amend ? [] : electionAttention.selected.map(row => ({ ...row, originDate: state.segmentOrigin }));
       // The agents' reports leave the payload here (foldedTurnReview files

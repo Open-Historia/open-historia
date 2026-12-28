@@ -1652,6 +1652,9 @@ const JUMP_ANSWER_CHECKED_SCHEMA = {
   ...JUMP_FORWARD_SCHEMA,
   properties: {
     ...JUMP_FORWARD_SCHEMA.properties,
+    // Only the last segment with a peace initiative requests this choice.
+    // Unknown or absent choices are ignored without discarding the turn.
+    peaceBid: { type: "string" },
     ...Object.fromEntries(ANSWER_LEDGER_KEYS.map((key) => [key, {
       anyOf: [
         JUMP_FORWARD_SCHEMA.properties[key],
