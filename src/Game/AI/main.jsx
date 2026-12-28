@@ -197,6 +197,9 @@ import { createConversationGeneration, removeEntry } from "./liveConversation.js
 import { createAdvisorSessionRegistry } from "./advisorSessions.js";
 import { buildDiplomaticPoliticalContext } from "./diplomaticPoliticalContext.js";
 import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContext.js";
+import { buildAdvisorIntelligenceContext } from "./advisorIntelligenceContext.js";
+import { ADVISOR_INTELLIGENCE_DIRECTIVE } from "./advisorIntelligenceDirective.js";
+import { advisorInstitutionDirectory } from "./advisorPoliticalDiplomacyContextCore.js";
 import { describeWeatherForAdvisor } from "./advisorWeather.js";
 import { describeWarsForAdvisor } from "./advisorWars.js";
 import { describeLeaderStanding, describeOurFigures, describeTerritoryForConversation } from "./standingContext.js";
@@ -3358,12 +3361,17 @@ const ADVISOR_INSTITUTION_DRAFT_DIRECTIVE = `[Drafting Formal Institution Action
 When you recommend a concrete formal institutional step that the player can legally take RIGHT NOW, normally append one fenced \`\`\`institutiondraft block containing a JSON array in the SAME reply instead of stopping at "formal execution is your prerogative". This is a DRAFT ONLY: the game shows the player a confirmation button and native governance revalidates everything before execution. Never say the act has happened merely because you drafted it.
 
 Allowed draft shapes:
+- Found a genuinely NEW organization only when explicitly asked: {"type":"found","name":"<name>","shortName":"<optional abbreviation>","kind":"security_alliance|defense_pact|political_union|economic_union|regional_bloc|international_organization|consultative_group|other","purpose":["<purpose>"],"invitees":["<exact foreign polity key>"],"minimumFoundingMembers":2,"votingRule":"simple-majority|qualified-majority|unanimity","charterNote":"<optional charter text>"}
 - Table a new agenda resolution: {"type":"table-proposal","institutionId":"<exact id>","proposalType":"resolution","title":"<short title>","summary":"<what the institution should decide>"}
 - Call a formal vote on an EXISTING ready proposal when the player has that native procedural right: {"type":"submit-proposal","institutionId":"<exact id>","proposalId":"<exact existing proposal id>"}
 - Cast the player's ballot on an EXISTING open proposal: {"type":"vote","institutionId":"<exact id>","proposalId":"<exact existing proposal id>","choice":"yes|no|abstain|veto","reason":"<optional rationale>"}
 - Send a membership invitation through the institution lifecycle: {"type":"invite","institutionId":"<exact id>","polity":"<exact target polity name>","requestedStatus":"member|observer|associate|participant","reason":"<optional rationale>"}
+- Request membership for the player's own government: {"type":"apply","institutionId":"<exact id>","requestedStatus":"member|observer","reason":"<optional rationale>"}
+- Answer an invitation addressed to the player: {"type":"respond","institutionId":"<exact id>","caseId":"<exact open case id>","decision":"accept|reject|delay|seek-observer","reason":"<optional rationale>"}
 
-Use ONLY exact institution/proposal ids and current affordances exposed in [Current Diplomatic & Institutional Options]. Do not invent an id or a ballot that is not open. Do not use this block for ordinary Council speech; that uses senddraft. Do not silently combine multiple legal stages: if a proposal must first be tabled and only later submitted for voting, draft the currently legal next step. For accession, follow the charter's lifecycle rather than inventing a pre-vote when the actual next step is an invitation. Omit the block when there is no formal player action to prepare.
+For an explicit institutional request use the institutiondraft channel even if the player says to take action, even in another language. Never duplicate it with a generic action, carryout or project. An application follows the accession mode. Distinguish sending an invitation, its acceptance, a possible approval vote and actual membership. Quote no vote counts or thresholds unless the exact relevant rule is shown. Only draft resolutions with proposalType resolution. Never use a resolution to grant membership or modify a charter directly.
+Check the current directory and memberships in every language first. For an existing organization, use its exact id, report existing membership and pending cases accurately and never re-found it or repeat invitations already pending. A past Action or message alone is not proof of creation. To found a new institution, return one found draft now instead of ordinary actions, projects, letters, or a promise to draft it later. No institutionId, founder, authority, memberships or status fields on found. The player is the sole founder. Use 0–24 distinct active foreign invitees, no player. Count the player in the founding minimum, at most 1 plus the number invited. Invitations never mean acceptance. Above one the institution is provisional until the founding minimum is met.
+For existing organizations use ONLY exact institution/proposal ids and current affordances exposed in [Current Diplomatic & Institutional Options]. Do not invent an id or a ballot that is not open. Do not use this block for ordinary Council speech; that uses senddraft. Do not silently combine multiple legal stages: if a proposal must first be tabled and only later submitted for voting, draft the currently legal next step. For accession, follow the charter's lifecycle rather than inventing a pre-vote when the actual next step is an invitation. Omit the block when there is no formal player action to prepare.
 
 Example:
 \`\`\`institutiondraft
@@ -3640,13 +3648,16 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         };
     }
     await ensurePromptsLoaded();
-    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor] = await Promise.all([
+    const personalIntelligence = !typed && !discussionOnly && !meetingMode && !recipient
+        && !isSharedMultiplayerSession() && isActiveFeatureEnabled("espionage");
+    const [savedGame, savedActions, savedChats, savedWorld, savedEvents, savedAdvisor, savedIntercepts] = await Promise.all([
         readJson(JSON_URLS.game, { defaultValue: {} }),
         readJson(JSON_URLS.actions, { defaultValue: [] }),
         readJson(JSON_URLS.chat, { defaultValue: [] }),
         readJson(JSON_URLS.world, { defaultValue: {} }),
         readJson(JSON_URLS.events, { defaultValue: [] }),
         readJson(JSON_URLS.advisor, { defaultValue: [] }),
+        personalIntelligence ? readJson(JSON_URLS.intercepts, { defaultValue: {} }).catch(() => ({})) : {},
     ]);
     // While a skip is being revealed, the advisor knows what the player has been
     // shown and no more (runtime/unseenEvents.js): an event still to come — or
@@ -3716,6 +3727,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     const groupsListed = groupLookups ? "" : await describeAdvisorGroups({ world: worldData, player: gameData?.country || "" });
     const advisorPoliticalDiplomacy = buildAdvisorPoliticalDiplomacyContext({
         world: worldData,
+        question: currentQuestion,
         playerPolity: gameData?.country || "",
         chats: chatData,
         allowPersonalCorrespondence: !isSharedMultiplayerSession(),
@@ -3728,8 +3740,14 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         loadRegionCatalog,
         [gameData?.country || ""],
     );
+    const intelligenceBrief = personalIntelligence ? buildAdvisorIntelligenceContext({
+        game: gameData, world: worldData, question: currentQuestion, unseen: hiddenFinanceEvents,
+        intercepts: savedIntercepts, multiplayer: isSharedMultiplayerSession(),
+    }) : "";
     const directives = [
         advisorPoliticalDiplomacy.text,
+        intelligenceBrief,
+        intelligenceBrief ? ADVISOR_INTELLIGENCE_DIRECTIVE : "",
         // The government's reputation and intelligence rating, then its own
         // Stats sheet in full, as the Stats panel shows it and from the world as
         // the player has seen it (standingContext.js; the sheet is
@@ -3777,7 +3795,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
             "Available issuing offices: "+JSON.stringify(publicIssuerOptions(worldData,gameData)),
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
-        typed || discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
+        typed || discussionOnly || meetingMode || recipient ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
+        typed || discussionOnly || meetingMode ? "" : advisorInstitutionDirectory(worldData, currentQuestion),
         typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
         typed ? [
             "[Current Projects & Operations]", variables.projectsSummary,
@@ -3933,7 +3952,7 @@ export async function sendAdvisorGroupMessage({ threadId, messages, onSpeakerChu
         const privateHistory = advisorMessagesFor(stored, speakerId)
             .filter((row) => row.role === "user" || row.role === "advisor")
             .slice(-6)
-            .map((row) => `${row.role === "user" ? "Player" : name}: ${String(row.text || "").slice(0, 440)}`)
+            .map((row) => `${row.role === "user" ? "Player" : name}: ${String(row.role === "user" ? row.text || "" : renderHistoricalAdvisorReply(row) || "").slice(0, 440)}`)
             .join("\n");
         const meetingDirective = `[Current Group Chat: ${group.name}]
 Participants, with independent voices:

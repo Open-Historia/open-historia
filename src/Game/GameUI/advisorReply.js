@@ -12,6 +12,7 @@
 import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
 import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
+import { buildIntelligenceDrafts } from "./advisorIntelligenceDrafts.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { fenceBareActionLists, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
 import { extractAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
@@ -136,7 +137,24 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     publicProblems.push("The advisor omitted the public audience. Select it before authorizing publication.");
   }
   const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterPublic, "institutiondraft", { streaming });
-  const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterInstitutionDrafts, "deploy", { streaming });
+  let afterIntel = afterInstitutionDrafts;
+  const intelligenceProblems = [];
+  const intelEntries = [];
+  while (true) {
+    const block = extractFencedJson(afterIntel, "inteldraft", { streaming });
+    if (block.rest === afterIntel) break;
+    afterIntel = block.rest;
+    intelligenceProblems.push(...blockProblems(block.json, block.reason));
+    if (Array.isArray(block.json)) intelEntries.push(...block.json);
+    else if (!block.reason && !streaming) intelligenceProblems.push("Invalid Intelligence order.");
+  }
+  const incomplete = /(?:^|\r?\n)[ \t]{0,3}```inteldraft[ \t]*(?:\r?\n[\s\S]*|$)/;
+  if (incomplete.test(afterIntel)) {
+    afterIntel = afterIntel.replace(incomplete, "");
+    if (!streaming) intelligenceProblems.push("Incomplete Intelligence order.");
+  }
+  const intelligenceDrafts = streaming ? [] : buildIntelligenceDrafts(intelEntries, intelligenceProblems);
+  const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterIntel, "deploy", { streaming });
   const { rest: afterProjects, json: projectsRaw, truncated: projectsTruncated } = extractProjectBlocks(afterDeploy, { salvageTruncated: true, streaming });
   // What the reply carries out for the player (AI/advisorCarryOut.js): read
   // here so it never shows as raw JSON; done once, when the reply arrives
@@ -167,6 +185,8 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     publicDrafts: publicDrafts.length && !streaming ? publicDrafts : null,
     publicProblems,
     institutionDrafts: institutionDrafts.length ? institutionDrafts : null,
+    ...(intelligenceDrafts.length ? { intelligenceDrafts } : {}),
+    ...(intelligenceProblems.length ? { intelligenceProblems } : {}),
     deployments: deployments.length ? deployments : null,
     projectsProposal: Array.isArray(projectsRaw) ? projectsRaw : null,
     projectsTruncated,

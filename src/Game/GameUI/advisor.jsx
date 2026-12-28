@@ -11,6 +11,9 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
+import AdvisorIntelligenceReview from "./AdvisorIntelligenceReview.jsx";
+import { applyReviewedIntelligence } from "./advisorIntelligenceCommit.js";
+import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { uiString } from "../../runtime/translator.js";
 import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
@@ -28,7 +31,7 @@ import { applyAdvisorProjectProposal, canAdvisorApplyProjectOps } from "./adviso
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { draftIdOf, sentLetterDate, splitAtBlockquotes } from "./advisorDrafts.js";
 import { repeatedOrder } from "../AI/playerFocus.js";
-import { institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
+import { advisorFoundingCommand, advisorInstitutionReview, advisorMembershipCommand, institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
 import { parseAdvisorReply } from "./advisorReply.js";
 import { permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { PublicStatementCard } from "./publicStatement.jsx";
@@ -654,7 +657,87 @@ const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
 // this typed draft; nothing canonical happens until the human clicks here. The
 // click then goes through the same native commit functions as Institutions UI,
 // so current membership, lifecycle, proposal and ballot rules are revalidated.
-const AdvisorInstitutionDraftAction = ({ draft, completed, onExecute }) => {
+const foundingKinds = {
+    security_alliance: "Security alliance", defense_pact: "Defence pact", political_union: "Political union",
+    economic_union: "Economic union", regional_bloc: "Regional bloc", international_organization: "International organization",
+    consultative_group: "Consultative group", other: "Other",
+};
+const foundingRules = { "simple-majority": "Simple majority", "qualified-majority": "Qualified majority", unanimity: "Unanimity" };
+
+const AdvisorFoundingPreview = ({ draft }) => (
+    <div style={{ display: "grid", gap: ".28rem", padding: ".62rem", borderRadius: 8, background: "var(--oh-grey-raised)", fontSize: ".76rem", lineHeight: 1.4, overflowWrap: "anywhere" }}>
+        <strong>{draft.name}{draft.shortName && ` (${draft.shortName})`}</strong>
+        <span>{uiString(foundingKinds[draft.kind])}</span>
+        <div>{draft.purpose.join(" · ")}</div>
+        {draft.charterNote && <div>{draft.charterNote}</div>}
+        <div>{uiString("Decision rule")} · {uiString(foundingRules[draft.votingRule])}</div>
+        <div>{uiString("Minimum founding members")} · {draft.minimumFoundingMembers}</div>
+        {draft.invitees.length > 0 && <>
+            <div><strong>{uiString("Invite founding governments")}</strong> · {draft.invitees.map(name => uiString(name)).join(", ")}</div>
+            <span style={{ color: "var(--oh-grey-muted)" }}>{uiString("Create the institution first. Let diplomacy decide who joins it.")}</span>
+        </>}
+    </div>
+);
+
+const institutionStatusLabel = value => uiString(({ member: "Member", observer: "Observer", participant: "Participant", associate: "Associate", candidate: "Candidate" })[value] || value);
+const AdvisorExistingInstitutionPreview = ({ draft }) => {
+    const proposal = draft.type === "table-proposal" ? draft : draft.proposal;
+    const invitation = draft.invitation;
+    return (
+        <div style={{ display: "grid", gap: ".28rem", padding: ".62rem", borderRadius: 8, background: "var(--oh-grey-raised)", fontSize: ".76rem", lineHeight: 1.4, overflowWrap: "anywhere" }}>
+            <strong>{uiString(draft.institutionName || draft.institutionId)}</strong>
+            {proposal && <>
+                <strong>{proposal.title}</strong>
+                {proposal.summary && <div>{proposal.summary}</div>}
+                {proposal.ruleLabel && <div>{uiString("Decision rule")} · {uiString(foundingRules[proposal.ruleLabel.replaceAll(" ", "-")] || proposal.ruleLabel)}</div>}
+            </>}
+            {invitation && <>
+                <div>{uiString(invitation.initiatedBy)} → {uiString(draft.playerCountry)} · {institutionStatusLabel(invitation.requestedStatus)}</div>
+                {invitation.terms && <div>{uiString("Terms")} · {invitation.terms}</div>}
+                {invitation.reason && <div>{invitation.reason}</div>}
+            </>}
+            {draft.requestedStatus && draft.requestedStatus !== invitation?.requestedStatus && <div>{uiString(draft.polity || draft.playerCountry)} · {institutionStatusLabel(draft.requestedStatus)}</div>}
+            {draft.accessionMode && <div>{uiString(draft.accessionMode === "direct" ? "Direct accession under charter" : "Member vote required")}</div>}
+            {draft.reason && <div>{uiString("Reason")} · {draft.reason}</div>}
+        </div>
+    );
+};
+
+// Resolve translated names and the actual proposal or incoming invitation
+// before showing a button. Repeat the same review against fresh data on click.
+const AdvisorInstitutionReview = ({ draft, onConfirm }) => {
+    const world = useRuntimeState("world");
+    const player = useRuntimeState("game", game => game?.country);
+    const review = React.useMemo(() => {
+        if (!world || !player) return null;
+        try {
+            return { preview: advisorInstitutionReview(draft, world, player) };
+        } catch (error) {
+            return { problem: error.message };
+        }
+    }, [world, player, draft]);
+    if (!review) return null;
+    if (review.problem) return <span role="status" style={{ color: "#fca5a5", fontSize: ".76rem" }}>{draft.institutionId && `${draft.institutionId} · `}{uiString(review.problem)}</span>;
+    return <AdvisorInstitutionDraftAction draft={review.preview} onExecute={() => onConfirm(review.preview)} />;
+};
+
+const localizedInstitutionAction = draft => {
+    const institutionId = uiString(draft.institutionName || draft.institutionId);
+    if (draft.type === "invite") return uiString("Invite {{polity}} to {{institutionId}}", { polity: uiString(draft.polity), institutionId });
+    if (draft.type === "table-proposal") return uiString("Table proposal in {{institutionId}}", { institutionId });
+    if (draft.type === "submit-proposal") return uiString("Open formal vote in {{institutionId}}", { institutionId });
+    if (draft.type === "vote") {
+        const choice = uiString(({ yes: "Yes", no: "No", veto: "Veto", abstain: "Abstain" })[draft.choice]);
+        return uiString("Vote {{String}} in {{institutionId}}", { String: choice, institutionId });
+    }
+    return uiString(institutionDraftButtonLabel(draft));
+};
+
+const AdvisorInstitutionDraftAction = ({ draft: source, completed, onExecute }) => {
+    // A completed invitation is no longer pending, so it cannot be previewed again.
+    const name = useRuntimeState("world", world =>
+        (world?.institutions?.byId ?? world?.institutions)?.[source.institutionId]?.name, source.institutionId);
+    const draft = completed && name ? { ...source, institutionName: name } : source;
     const [status, setStatus] = useState(completed ? "completed" : "idle");
     const [error, setError] = useState("");
 
@@ -677,17 +760,18 @@ const AdvisorInstitutionDraftAction = ({ draft, completed, onExecute }) => {
         }
     };
 
-    const detail = draft.type === "table-proposal"
-        ? draft.title
-        : draft.type === "vote"
-            ? `${draft.proposalId} · ${String(draft.choice || "").toUpperCase()}`
-            : draft.type === "submit-proposal"
-                ? draft.proposalId
-                : `${draft.polity} · ${draft.requestedStatus}`;
+    const detail = draft.name || draft.title || draft.proposal?.title || draft.proposalId || draft.caseId || draft.institutionName || draft.institutionId;
     const busy = status !== "idle";
+    const label = draft.type === "found"
+        ? uiString(status === "completed" ? "Founded" : institutionDraftButtonLabel(draft))
+        : completed && ["apply", "respond"].includes(draft.type)
+            ? `${localizedInstitutionAction(draft)} · ${uiString(draft.institutionName || draft.institutionId)}`
+            : localizedInstitutionAction(draft);
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+        {draft.type === "found" && <AdvisorFoundingPreview draft={draft} />}
+        {draft.type !== "found" && !completed && <AdvisorExistingInstitutionPreview draft={draft} />}
         <button data-oh-part="advisor.councilAction" type="button" onClick={handleClick} disabled={busy} title={detail} style={{
             display: "flex", alignItems: "center", gap: "0.4rem",
             background: status === "completed" ? "rgba(52,211,153,0.12)" : "rgba(245,158,11,0.13)",
@@ -699,12 +783,12 @@ const AdvisorInstitutionDraftAction = ({ draft, completed, onExecute }) => {
             textAlign: "left",
         }}>
         {status === "completed"
-            ? `✓ ${institutionDraftButtonLabel(draft)}`
+            ? `✓ ${label}`
             : status === "working"
-                ? "Applying institution action…"
-                : `🏛️ ${institutionDraftButtonLabel(draft)}`}
+                ? uiString("Applying institution action…")
+                : `🏛️ ${label}`}
         </button>
-        {error && <span style={{ color: "#fca5a5", fontSize: "0.7rem", lineHeight: 1.35 }}>{error}</span>}
+        {error && <span style={{ color: "#fca5a5", fontSize: "0.7rem", lineHeight: 1.35 }}>{uiString(error)}</span>}
         </div>
     );
 };
@@ -992,8 +1076,8 @@ const formatAdvisorDate = (dateStr) => {
 // new message appended, or the streaming placeholder being replaced); memo's
 // default shallow prop comparison skips everything else, including every
 // keystroke in the composer below.
-const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment }) => {
-    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, deployments, deployProblems } = msg.role === "advisor"
+const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment }) => {
+    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, intelligenceDrafts, intelligenceProblems, deployments, deployProblems } = msg.role === "advisor"
         ? parseAdvisorReply(msg.text, { allowedUnitTypes: allowedUnitTypes ? allowedUnitTypes.split(",") : null, canPlaceDeployments: canExecute, streaming: Boolean(msg.streaming) })
         : { text: msg.text, chartConfig: null, chartProblem: "", messageDrafts: null, institutionDrafts: null, deployments: null };
     // Each letter's own id (advisorDrafts.js draftIdOf), which the message sent
@@ -1083,9 +1167,12 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
         {msg.projectsSummary && <AdvisorProjectsCard items={msg.projectsSummary} onOpenProjects={onOpenProjects} />}
         {msg.projectsProblem && <AdvisorProjectsProblem kind={msg.projectsProblem} detail={msg.projectsDetail} excerpt={msg.projectsExcerpt} onRetry={onRetryProjects} />}
         {msg.role === "error" && <AdvisorErrorDetails message={msg.text} diagnostics={msg.diagnostics} onRetry={onRetry} retrying={retrying} />}
-        {canExecute && institutionDrafts && institutionDrafts.length > 0 && (
+        {canExecute && !msg.streaming && !msg.requestMode && institutionDrafts && institutionDrafts.length > 0 && (
             <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-            {institutionDrafts.map((draft, draftIndex) => (
+            {institutionDrafts.map((draft, draftIndex) => !msg.completedInstitutionDrafts?.includes(draftIndex) ? (
+                <AdvisorInstitutionReview key={`${msg.id}:review:${draftIndex}`} draft={draft}
+                    onConfirm={preview => onExecuteInstitutionDraft(msgIndex, draftIndex, msg.id, preview)} />
+            ) : (
                 <AdvisorInstitutionDraftAction
                 key={`${draft.type}:${draft.institutionId}:${draft.proposalId || draft.polity || draft.title || draftIndex}`}
                 draft={draft}
@@ -1094,6 +1181,16 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
                 />
             ))}
             </div>
+        )}
+        {canExecute && !msg.streaming && !msg.requestMode && onIntelligenceOrder && (
+            <>
+            {intelligenceProblems?.length > 0 && <div role="status" style={{ fontSize: ".76rem", color: "#fca5a5" }}>{uiString("Some Intelligence orders could not be verified.")}</div>}
+            {intelligenceDrafts?.map((draft, index) => (
+                <AdvisorIntelligenceReview key={`${msg.id}:intel:${index}`} draft={draft}
+                    receipt={msg.intelligenceReceipts?.[index]} onOpen={onOpenIntelligence}
+                    onOrder={preview => onIntelligenceOrder(msg.id, index, preview)} />
+            ))}
+            </>
         )}
         {!msg.streaming && deployProblems?.length > 0 && (
             <div data-oh-part="advisor.deployProblem" role="status" style={{ marginTop: "0.5rem", fontSize: "0.72rem", opacity: 0.75 }}>{deployProblems.join(" ")}</div>
@@ -1197,7 +1294,7 @@ const ADVISOR_RENDER_WINDOW_STEP = 20;
 // the WHOLE transcript: placedDeployments and completedInstitutionDrafts are
 // written back through it.
 const EMPTY_MEMBER_IDS = Object.freeze([]);
-const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
+const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
     // Silent group-participation markers are persisted for resume/idempotence,
     // but never consume visible history slots or display empty bubbles.
     const silentTurnEnds = new Set(completedSilentGroupTurnIndices(messages, groupMemberIds));
@@ -1236,7 +1333,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER
             {uiString("All group members passed on this turn. No answer or execution was recorded.")}
           </div>
         : (
-        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onPlaceDeployment={onPlaceDeployment}
+        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onIntelligenceOrder={onIntelligenceOrder} onOpenIntelligence={onOpenIntelligence} onPlaceDeployment={onPlaceDeployment}
         onRetry={i === visibleLastIndex && msg.role === "error" ? onRetry : undefined} retrying={retrying} />
     )))}
 
@@ -2039,7 +2136,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // Parse once for BOTH the displayed text and persisted proposals.
             // A provider may emit multiple fenced Action arrays; each must be
             // reviewable, with none silently left as raw JSON in the message.
-            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts, ask: askRaw } = parseAdvisorReply(reply, {
+            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, intelligenceProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts, ask: askRaw } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
                 canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD,
             });
@@ -2204,7 +2301,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     ...(waitingDeeds.length ? { carryOutWaiting: waitingDeeds } : {}),
                     ...(typedRequest ? { requestMode, typedStatus: raw.status, ...(raw.projectDraft ? { typedProjectDraft: raw.projectDraft } : {}) } : {}),
                     ...(budgetDraft ? {requestMode:"chat",typedProjectDraft:budgetDraft} : {}),
-                    ...(budgetReviewProblem ? {budgetReviewProblem} : {}), ...(suggestionsNotApplied ? { suggestionsNotApplied: true } : {}), ...(memory ? { memory } : {}), ...(chartProblem ? { chartProblem } : {}), ...(actionsProblems.length ? { actionsProblems } : {}), ...(actionProposals.length ? { actionProposals } : {}), ...(draftProblems.length ? { draftProblems } : {}), ...(institutionDraftProblems.length ? { institutionDraftProblems } : {}), ...(deployProblems.length ? { deployProblems } : {}), ...(projectsSummary ? { projectsSummary } : {}), ...(projectsProblem ? { projectsProblem } : {}), ...(projectsDetail ? { projectsDetail } : {}), ...(projectsExcerptText ? { projectsExcerpt: projectsExcerptText } : {}), ...(carryOutProblems.length ? { carryOutProblems } : {}) };
+                    ...(budgetReviewProblem ? {budgetReviewProblem} : {}), ...(suggestionsNotApplied ? { suggestionsNotApplied: true } : {}), ...(memory ? { memory } : {}), ...(chartProblem ? { chartProblem } : {}), ...(actionsProblems.length ? { actionsProblems } : {}), ...(actionProposals.length ? { actionProposals } : {}), ...(draftProblems.length ? { draftProblems } : {}), ...(institutionDraftProblems.length ? { institutionDraftProblems } : {}), ...(intelligenceProblems?.length ? { intelligenceProblems } : {}), ...(deployProblems.length ? { deployProblems } : {}), ...(projectsSummary ? { projectsSummary } : {}), ...(projectsProblem ? { projectsProblem } : {}), ...(projectsDetail ? { projectsDetail } : {}), ...(projectsExcerptText ? { projectsExcerpt: projectsExcerptText } : {}), ...(carryOutProblems.length ? { carryOutProblems } : {}) };
                 // Finalise the streaming bubble, or append the full reply if the
                 // provider never streamed a chunk.
                 if (last && last.role === "advisor" && last.streaming) {
@@ -2698,10 +2795,14 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // its button. This is the player-authority boundary: the Advisor may prepare
     // the operation, but these native commit seams re-read and revalidate the
     // current institution before any canonical mutation is published.
-    const handleExecuteInstitutionDraft = React.useCallback(async (msgIndex, draftIndex, draft) => {
+    const handleExecuteInstitutionDraft = React.useCallback(async (msgIndex, draftIndex, messageId, preview) => {
         if (activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD) {
             return { ok: false, error: "Additional officials advise only. Authorize an institutional action through the appropriate game panel." };
         }
+        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) {
+            return { ok: false, error: uiString("The Advisor is busy. Try again when the current operation finishes.") };
+        }
+        const expectedGameId = String(getLibraryState()?.activeGameId || "").trim();
         sideEffectPendingRef.current += 1;
         setSideEffectsBusy(true);
         const threadId = activeThreadIdRef.current;
@@ -2714,10 +2815,24 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             });
             const playerCountry = String(game?.country || "").trim();
             const date = String(game?.gameDate || "").trim();
-            const expectedGameId = String(getLibraryState()?.activeGameId || "").trim();
             if (!playerCountry) throw new Error("No player polity is active.");
 
-            if (draft.type === "table-proposal") {
+            const world = await readJson(JSON_URLS.world, { force: true });
+            assertNoTurnRunning();
+            if (!world || campaignChanged(expectedGameId, getLibraryState()?.activeGameId)) throw new Error("The campaign changed before the Action could be queued.");
+            const row = messagesRef.current[msgIndex];
+            if (!preview || !row || row.id !== messageId || row.role !== "advisor" || row.streaming || row.requestMode
+                || row.completedInstitutionDrafts?.includes(draftIndex) || activeThreadIdRef.current !== threadId || threadSwitchingRef.current) {
+                throw new Error("The proposal or invitation changed. Review it again.");
+            }
+            const source = parseAdvisorReply(row.text).institutionDrafts?.[draftIndex];
+            const draft = advisorInstitutionReview(source, world, playerCountry, preview);
+            if (draft.type === "found") {
+                const command = advisorFoundingCommand(source, world, playerCountry);
+                await commitInstitutionLifecycleCommand({
+                    playerCountry, date, expectedGameId, command,
+                });
+            } else if (draft.type === "table-proposal") {
                 await commitInstitutionalPlayerProposal({
                     institutionId: draft.institutionId,
                     playerCountry,
@@ -2754,25 +2869,18 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                         implementWhenPassed: true,
                     },
                 });
-            } else if (draft.type === "invite") {
+            } else if (["invite", "apply", "respond"].includes(draft.type)) {
                 await commitInstitutionLifecycleCommand({
                     playerCountry,
                     date,
                     expectedGameId,
-                    command: {
-                        type: "invite",
-                        institutionId: draft.institutionId,
-                        initiatedBy: playerCountry,
-                        polity: draft.polity,
-                        requestedStatus: draft.requestedStatus || "member",
-                        reason: draft.reason || "",
-                        authority: "player",
-                    },
+                    command: advisorMembershipCommand(draft),
                 });
             } else {
                 throw new Error(`Unsupported Advisor institution draft ${draft.type || "<blank>"}.`);
             }
 
+            if (campaignChanged(expectedGameId, getLibraryState()?.activeGameId)) return { ok: true };
             logDebugEvent("advisor", `Player confirmed Advisor institution action: ${draft.type}.`, JSON.stringify(draft), { verbose: true });
             const next = updateMessages((prev) => {
                 const next = prev.slice();
@@ -2788,6 +2896,52 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         } catch (err) {
             console.warn("[advisor] could not execute the recommended institution action:", err);
             return { ok: false, error: err?.message || String(err) };
+        } finally {
+            sideEffectPendingRef.current -= 1;
+            if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
+        }
+    }, [updateMessages]);
+
+    const openIntelligence = React.useCallback(() => {
+        requestDiplomaticChat({ targetType: "intelligence" });
+        stepAsideRef.current?.();
+    }, []);
+
+    // A reply, including one written on autopilot, can only offer a review.
+    // Re-read the active seat, latest world and original card inside the write.
+    const handleIntelligenceOrder = React.useCallback(async (messageId, index, preview) => {
+        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) {
+            throw new Error("The Advisor is busy. Try again when the current operation finishes.");
+        }
+        const options = actorOptions();
+        const ready = () => {
+            assertNoTurnRunning();
+            const row = messagesRef.current.find(message => message.id === messageId && message.role === "advisor");
+            if (!messageId || !row || row.streaming || row.requestMode || row.intelligenceReceipts?.[index]
+                || activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD || threadSwitchingRef.current
+                || !isActiveFeatureEnabled("espionage") || isSharedMultiplayerSession()
+                || campaignChanged(options.expectedGameId, getLibraryState()?.activeGameId)
+                || JSON.stringify(parseAdvisorReply(row.text).intelligenceDrafts?.[index]) !== JSON.stringify(preview.order)) {
+                throw new Error("Intelligence order unavailable.");
+            }
+        };
+        ready();
+        sideEffectPendingRef.current += 1;
+        setSideEffectsBusy(true);
+        try {
+            const game = await readJson(JSON_URLS.game, { force: true });
+            await mutateWorldState(world => {
+                ready();
+                if (game?.humanCountries?.length || world.activeInteractive || unseenEvents.unseenFor(world).size) {
+                    throw new Error("Intelligence order unavailable.");
+                }
+                return applyReviewedIntelligence(world, game, preview);
+            }, options);
+            if (campaignChanged(options.expectedGameId, getLibraryState()?.activeGameId)) return;
+            const next = updateMessages(rows => rows.map(row => row.id !== messageId ? row : {
+                ...row, intelligenceReceipts: { ...row.intelligenceReceipts, [index]: { country: preview.country, date: game.gameDate } },
+            }));
+            await saveMessages(next, CHIEF_ADVISOR_THREAD);
         } finally {
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
@@ -3038,6 +3192,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         onSendWaiting={handleSendWaiting}
         onCancelAction={handleCancelAction}
         onExecuteInstitutionDraft={handleExecuteInstitutionDraft}
+        onIntelligenceOrder={sharedSession ? undefined : handleIntelligenceOrder}
+        onOpenIntelligence={openIntelligence}
         onPlaceDeployment={handlePlaceDeployment}
         messagesEndRef={messagesEndRef}
         containerRef={messagesContainerRef}

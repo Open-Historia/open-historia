@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-advisor-diplomacy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Your Advisor and the Intelligence desk",
+      items: [
+        "Ask your chief Advisor about members, invitations and votes in an organization.",
+        "Review a membership request or a reply to an invitation before confirming it.",
+        "In single player, review Intelligence orders in the Advisor chat and confirm each one separately.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

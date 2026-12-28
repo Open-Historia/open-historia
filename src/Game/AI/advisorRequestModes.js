@@ -246,7 +246,7 @@ export const parseTypedAdvisorResponse = (answer, mode, context = {}) => {
     }
   } else throw new Error("Unsupported typed request.");
   const parsed = parseAdvisorReply(reply);
-  if (parsed.projectsProposal || parsed.deployments?.length || parsed.institutionDrafts?.length || parsed.chartConfig
+  if (parsed.projectsProposal || parsed.deployments?.length || parsed.institutionDrafts?.length || parsed.intelligenceDrafts?.length || parsed.intelligenceProblems?.length || parsed.chartConfig
     || (mode !== "action" && parsed.actionsProposal !== null)
     || (mode !== "statement" && parsed.publicDrafts)
     || (mode !== "letter" && parsed.messageDrafts)) throw new Error("Unexpected native output channel.");

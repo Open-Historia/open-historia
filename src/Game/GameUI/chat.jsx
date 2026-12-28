@@ -4716,6 +4716,13 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         setShowSelector(false);
         const targetType = String(request?.targetType || "private").trim().toLowerCase();
 
+        if (targetType === "intelligence") {
+            if (espionageOn) {
+                setActiveChat(null);
+                setView("spy");
+            }
+            return;
+        }
         if (targetType === "institution-council" || targetType === "institution-lifecycle") {
             const institutionId = String(request?.institutionId || "").trim().toLowerCase();
             const caseId = String(request?.caseId || "").trim();
