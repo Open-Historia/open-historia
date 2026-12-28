@@ -129,6 +129,7 @@ export const regionHoldingsFromWorld = (world) => {
 // { lost, taken }, the share of its own regions the other side holds and the
 // share of the other side's it holds. From the regions held by one country
 // and lawfully another's (world.regionSovereigntyOverrides lists exactly those).
+// Pass { counts: true } to read region counts instead, including partial control.
 //   held   regionHoldingsFromWorld, or the turn's count
 export const groundReader = (world, held = null) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
@@ -151,6 +152,14 @@ export const groundReader = (world, held = null) => {
       if (holder && holder !== lawful && Number(share) > 0) occupied.push([lawful, holder, Number(share)]);
     }
   }
+  // The denominator is all of a country's lawful territory. Conquests and
+  // occupations in other wars must not change its size in this war.
+  const lawfulHoldings = new Map(holdings);
+  for (const [sovereign, holder, amount] of occupied) {
+    lawfulHoldings.set(sovereign, (lawfulHoldings.get(sovereign) ?? 0) + amount);
+    lawfulHoldings.set(holder, (lawfulHoldings.get(holder) ?? 0) - amount);
+  }
+  const own = (name) => Math.max(1, lawfulHoldings.get(name) ?? 0);
   const cache = new Map();
   const read = (warId) => {
     if (cache.has(warId)) return cache.get(warId);
@@ -166,19 +175,19 @@ export const groundReader = (world, held = null) => {
       lost.set(sovereign, (lost.get(sovereign) ?? 0) + amount);
       taken.set(holder, (taken.get(holder) ?? 0) + amount);
     }
-    // A country's own regions: those it holds, less what it holds of others', and what others hold of its own.
-    const own = (name) => Math.max(1, (holdings.get(name) ?? 0) - (taken.get(name) ?? 0) + (lost.get(name) ?? 0));
     const sideOwn = sides.map((members) => [...members].reduce((sum, name) => sum + own(name), 0));
     const table = { sideOf, lost, taken, own, sideOwn };
     cache.set(warId, table);
     return table;
   };
-  return (warId, name) => {
+  return (warId, name, { counts = false } = {}) => {
     const table = read(clean(warId));
     const key = fold(name);
     const side = table.sideOf(key);
     if (side < 0) return { lost: 0, taken: 0 };
-    return { lost: (table.lost.get(key) ?? 0) / table.own(key), taken: (table.taken.get(key) ?? 0) / Math.max(1, table.sideOwn[1 - side]) };
+    const lost = table.lost.get(key) ?? 0;
+    const taken = table.taken.get(key) ?? 0;
+    return counts ? { lost, taken } : { lost: lost / table.own(key), taken: taken / Math.max(1, table.sideOwn[1 - side]) };
   };
 };
 

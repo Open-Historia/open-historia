@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-peace-pressure",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Peace talks under pressure",
+        items: [
+          "After major territorial losses, governments are more willing to negotiate peace along current borders.",
+          "They can suggest milder terms instead of rejecting an offer.",
+          "Opening talks does not trigger an automatic surrender.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

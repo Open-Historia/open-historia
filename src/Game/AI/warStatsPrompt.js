@@ -27,13 +27,16 @@
 // Pure, and loads in plain Node.
 
 import { describeBonds, normalizeCallsToArms } from "../../runtime/alliances.js";
-import { sharesHeld } from "../../runtime/dividedRegions.js";
+import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
+import { regionBaseOwner } from "../../runtime/ownerNames.js";
+import { filterToRenderedRegions, isStockRegionId } from "../../runtime/renderedRegions.js";
+import { statsSeedOwner } from "../../runtime/nativeStatsTerritoryIdentity.js";
 import { isOpenBattlefield, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { TERMS_FORM, TERRITORY_AS_HELD, TERRITORY_RESTORED, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, standingOf, warBetween, wouldAccept } from "../../runtime/peaceTerms.js";
-import { RESOURCES_SHORT_FROM, resourcesOf } from "../../runtime/warResources.js";
+import { RESOURCES_SHORT_FROM, resourceShortage, resourcesOf } from "../../runtime/warResources.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
-import { groundReader } from "./warAndPeace.js";
+import { groundReader, regionHoldingsFromWorld } from "./warAndPeace.js";
 
 export const WAR_STATS_HEADING = "[War Situation]";
 // The same, for a leader told of its own country's wars only.
@@ -46,47 +49,19 @@ export const FIELDS_TOLD_MOST = 3;
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 const list = (value) => (Array.isArray(value) ? value : []);
-const record = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+const shown = (amount) => Math.round(amount * 10) / 10;
 const settleable = (war) => ["active", "ceasefire"].includes(fold(war?.status || "active"));
 const sidesOf = (war) => [list(war?.sideA).map(clean).filter(Boolean), list(war?.sideB).map(clean).filter(Boolean)];
 const joined = (names) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 // What the block tells a model to do with it.
-export const WAR_STATS_RULE = "These are the facts of each country's wars as the game keeps them, and its government knows them. Let them shape what it says and does in diplomacy, as its own interests and character would: supplies running short, thin reserves or a blockade are reasons to ask its allies or others for help; heavy weariness and ground lost are reasons to seek peace or a ceasefire; a war going its way is a reason to ask more or turn terms down. Nothing here obliges it to anything: what it does is its own decision.";
+export const WAR_STATS_RULE = "Each government knows its own war situation. Reflect the risk of further losses in its tone and demands. Short supplies, thin reserves or a blockade are reasons to ask for help. Heavy losses or exhaustion are reasons to seek a ceasefire or propose realistic terms even if it rejects a demand. A winning side can ask for more. Nothing here obliges it to anything: what it does is its own decision.";
 
 // The wars a country is in and still fighting.
 export const warsOf = (world, country) => list(world?.wars).filter((war) => settleable(war) && sidesOf(war).some((members) => members.some((member) => fold(member) === fold(country))));
 
 // Whether a country is in a war still being fought.
 export const isAtWar = (world, country) => warsOf(world, country).length > 0;
-
-// How many regions of whose each holds in one war: { taken, lost } for a country,
-// counted from the regions held by one country and lawfully another's. Of a region held in parts
-// (runtime/dividedRegions.js), as much of it as each holds: whole numbers where they are whole, else to a tenth.
-const regionsCount = (world, war, country) => {
-  const sides = sidesOf(war).map((members) => new Set(members.map(fold)));
-  const mine = sides[0].has(fold(country)) ? 0 : 1;
-  const ownership = record(world?.regionOwnershipOverrides);
-  const sovereignty = record(world?.regionSovereigntyOverrides);
-  const splitOf = (regionId) => record(sharesHeld(world, regionId, clean(world?.groupAreas?.[regionId]) || clean(ownership[regionId])));
-  let taken = 0;
-  let lost = 0;
-  const count = (holder, lawful, amount) => {
-    if (!holder || !lawful || holder === lawful) return;
-    if (holder === fold(country) && sides[1 - mine].has(lawful)) taken += amount;
-    if (lawful === fold(country) && sides[1 - mine].has(holder)) lost += amount;
-  };
-  for (const [regionId, sovereign] of Object.entries(sovereignty)) {
-    if (Object.keys(splitOf(regionId)).length > 0) continue;
-    count(fold(ownership[regionId]), fold(sovereign), 1);
-  }
-  for (const regionId of Object.keys(record(world?.forces?.shares))) {
-    const lawful = fold(sovereignty[regionId] ?? ownership[regionId]);
-    for (const [name, share] of Object.entries(splitOf(regionId))) count(fold(name), lawful, Number(share) || 0);
-  }
-  const shown = (amount) => Math.round(amount * 10) / 10;
-  return { taken: shown(taken), lost: shown(lost) };
-};
 
 // One battlefield as a country at war on it sees it: its side and the enemy's.
 const fieldLine = (field, country) => {
@@ -117,14 +92,45 @@ const fieldLine = (field, country) => {
   return parts.length ? `${field.name}: ${parts.join("; ")}` : "";
 };
 
-// What the game reckons two terms worth to a country against fighting on: told, never applied.
-const reckoning = (world, war, country, held) => {
-  const ground = groundReader(world, held)(war.id, country);
+// A stock map may record only the regions that changed hands. One captured
+// region in a sparse override table is not evidence that the whole country fell.
+// Use the active map's base owners when available, without changing the save.
+export const peaceContext = (world, { held = null, catalog = getPrimedScenarioRegionCatalog() } = {}) => {
+  const regions = filterToRenderedRegions(catalog, world);
+  const owners = world?.regionOwnershipOverrides ?? {};
+  let ownership = owners;
+  for (const region of regions) {
+    const id = clean(region?.id);
+    if (!id || Object.hasOwn(ownership, id)) continue;
+    if (ownership === owners) ownership = { ...owners };
+    ownership[id] = statsSeedOwner(region, clean(region.owner) || regionBaseOwner(region));
+  }
+  const map = ownership === owners ? world : { ...world, regionOwnershipOverrides: ownership };
+  const holdings = held ?? regionHoldingsFromWorld(map);
+  // A stock map with only overrides can also be marked custom on import.
+  const complete = regions.length > 0 || (holdings.complete === true
+    && (held != null || !!world?.builtInMap || Object.keys(owners).some((id) => !isStockRegionId(id))));
+  return { complete, read: groundReader(map, holdings) };
+};
+
+const peacePosition = (world, war, country, context) => {
+  if (!context.complete) return null;
+  const ground = context.read(war.id, country);
   const standing = standingOf(ground);
   const weariness = wearinessOf(world?.warWeariness, country);
-  const suits = (territory) => wouldAccept({ terms: { territory }, country, standing, weariness });
-  const restored = suits(TERRITORY_RESTORED);
-  const asHeld = suits(TERRITORY_AS_HELD);
+  const shortage = resourceShortage(resourcesOf(world?.warResources, country));
+  const suits = (terms) => wouldAccept({ terms, country, standing, weariness, shortage });
+  return { lost: ground.lost, suits, restored: suits({ territory: TERRITORY_RESTORED }), asHeld: suits({ territory: TERRITORY_AS_HELD }) };
+};
+
+const pressureLine = (position, separator) => {
+  if (!position || position.lost <= 0) return "";
+  const share = Math.min(100, Math.round(position.lost * 1000) / 10);
+  return `Enemy control of home regions: ${share || "<0.1"}% by count, including partial control${separator} `;
+};
+
+// What the game reckons two terms worth to a country against fighting on: told, never applied.
+const reckoning = ({ restored, asHeld }) => {
   if (restored && asHeld) return "by the game's reckoning, peace on the old borders or as the ground now lies would both serve it better than fighting on";
   if (restored) return "by the game's reckoning, peace on the old borders would serve it better than fighting on; peace as the ground now lies would not";
   if (asHeld) return "by the game's reckoning, peace as the ground now lies would serve it better than fighting on; the old borders would not";
@@ -133,25 +139,27 @@ const reckoning = (world, war, country, held) => {
 
 // One country's wars, in lines; [] for a country at peace.
 //   held      how many regions each country holds (warAndPeace.js regionHoldingsFromWorld, or the map's count), or null
-export const describeWarStats = (world, country, { held = null } = {}) => {
+export const describeWarStats = (world, country, { held = null, context = null, concise = false } = {}) => {
   const name = clean(country);
   const wars = warsOf(world, name);
   if (!name || wars.length === 0) return [];
   const lines = [`${name}:`];
+  const ground = context ?? peaceContext(world, { held });
   const weary = Math.round(wearinessOf(world?.warWeariness, name));
-  const fields = normalizeBattlefields(world?.battlefields).filter(isOpenBattlefield);
-  for (const war of wars.slice(0, WARS_TOLD_MOST)) {
+  const fields = concise ? [] : normalizeBattlefields(world?.battlefields).filter(isOpenBattlefield);
+  const limit = concise ? 1 : WARS_TOLD_MOST;
+  for (const war of wars.slice(0, limit)) {
     const sides = sidesOf(war);
     const mine = sides[0].some((member) => fold(member) === fold(name)) ? 0 : 1;
     const friends = sides[mine].filter((member) => fold(member) !== fold(name));
     const enemies = sides[1 - mine];
     const enemy = enemies[0] ?? "";
     const enemyWeary = enemy ? Math.round(wearinessOf(world?.warWeariness, enemy)) : 0;
-    const count = regionsCount(world, war, name);
-    const title = clean(war.title) || `the war with ${enemy}`;
+    const count = ground.read(war.id, name, { counts: true });
+    const title = concise ? "War" : clean(war.title) || `the war with ${enemy}`;
     const parts = [
       `against ${joined(enemies) || "an enemy"}${friends.length ? `, beside ${joined(friends)}` : ", alone"}${fold(war.status) === "ceasefire" ? ", under a ceasefire" : ""}`,
-      `it holds ${count.taken} of the enemy's regions and the enemy holds ${count.lost} of its own`,
+      `it holds ${shown(count.taken)} of the enemy's regions and the enemy holds ${shown(count.lost)} of its own`,
       `weariness ${weary}${wearinessWord(weary) ? ` (${wearinessWord(weary)})` : ""}${enemy ? `, ${enemy}'s ${enemyWeary}${wearinessWord(enemyWeary) ? ` (${wearinessWord(enemyWeary)})` : ""}` : ""}`,
     ];
     lines.push(`- ${title}: ${parts.join("; ")}.`);
@@ -160,11 +168,15 @@ export const describeWarStats = (world, country, { held = null } = {}) => {
       const line = fieldLine(field, name);
       if (line) lines.push(`  - ${line}.`);
     }
-    if (enemy) lines.push(`  - ${reckoning(world, war, name, held)}.`);
+    if (enemy) {
+      const position = peacePosition(world, war, name, ground);
+      if (position) lines.push(`  - ${pressureLine(position, ";")}${reckoning(position)}.`);
+    }
   }
-  if (wars.length > WARS_TOLD_MOST) lines.push(`- and ${wars.length - WARS_TOLD_MOST} more wars.`);
+  if (wars.length > limit) lines.push(`- and ${wars.length - limit} more wars.`);
   const supplies = Math.round(resourcesOf(world?.warResources, name));
   if (supplies < 100) lines.push(`- Supplies (fuel, munitions, pay): ${supplies} of 100${supplies < RESOURCES_SHORT_FROM ? ", short: its armies are fighting worse for it" : ""}.`);
+  if (concise) return lines;
   const blockade = normalizeBlockades(world?.blockades).find((entry) => fold(entry.country) === fold(name));
   if (blockade) lines.push(`- Blockaded${blockade.by.length ? ` by ${joined(blockade.by)}` : ""} for ${blockade.days} days, at ${Math.round(blockade.pressure * 100)}% pressure: trade and supplies by sea are cut.`);
   const blockading = normalizeBlockades(world?.blockades).filter((entry) => entry.by.some((by) => fold(by) === fold(name))).map((entry) => entry.country);
@@ -192,22 +204,33 @@ export const buildWarStatsBlock = ({ world = {}, countries = [], held = null, ma
   const told = [];
   let length = heading.length + WAR_STATS_RULE.length + 2;
   let left = 0;
+  let compact = "";
+  let context = null;
   for (const country of list(countries)) {
     const key = fold(country);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    const lines = describeWarStats(world, country, { held });
+    if (!isAtWar(world, country)) continue;
+    context ??= peaceContext(world, { held });
+    const lines = describeWarStats(world, country, { context });
     if (lines.length === 0) continue;
     const text = lines.join("\n");
     if (length + text.length + 1 > max) {
+      // Long battlefield reports used to drop even the speaker's own war.
+      if (!compact) {
+        const brief = describeWarStats(world, country, { context, concise: true }).join("\n");
+        if (length + brief.length + 1 <= max) compact = brief;
+      }
       left += 1;
       continue;
     }
     told.push(text);
     length += text.length + 1;
   }
-  if (told.length === 0) return "";
-  return [heading, WAR_STATS_RULE, ...told, ...(left > 0 ? [`(${left} more ${left === 1 ? "country" : "countries"} at war not told for room.)`] : [])].join("\n");
+  if (!told.length) return compact ? [heading, WAR_STATS_RULE, compact].join("\n") : "";
+  const block = [heading, WAR_STATS_RULE, ...told].join("\n");
+  const omitted = `\n(${left} more ${left === 1 ? "country" : "countries"} at war not told for room.)`;
+  return left && block.length + omitted.length <= max ? block + omitted : block;
 };
 
 // ---- peace in a chat ------------------------------------------------------------------------
@@ -227,15 +250,25 @@ export const PEACE_ANSWERS_FIELD = "peaceAnswers";
 //   player    the person's
 //   form      "line": a one-on-one reply's hidden PEACE line; "field": a group
 //             chat's peaceAnswers field
-export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line" } = {}) => {
+export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line", held = null } = {}) => {
   const war = warBetween(world?.wars, speaker, player);
   if (!war || !clean(speaker) || !clean(player)) return "";
   const open = openOfferBetween(world?.peaceOffers, speaker, player);
   const lines = [];
   if (open && fold(open.from) === fold(player)) {
-    const ground = groundReader(world)(war.id, speaker);
-    const suits = wouldAccept({ terms: open.terms, country: speaker, standing: standingOf(ground), weariness: wearinessOf(world?.warWeariness, speaker) });
-    lines.push(`${player} has put these terms of peace to ${speaker}: ${describeTerms(open.terms)}. ${speaker} answers them now: it accepts them, declines them, or counters with terms of its own. By the game's reckoning these terms would serve ${speaker} ${suits ? "better" : "worse"} than fighting on; the decision is still its own.`);
+    const position = peacePosition(world, war, speaker, peaceContext(world, { held }));
+    lines.push(`${player} has put these terms of peace to ${speaker}: ${describeTerms(open.terms)}. ${speaker} answers them now: it accepts them, declines them, or counters with terms of its own.`);
+    if (position) {
+      const suits = position.suits(open.terms);
+      lines.push(`${pressureLine(position, ".")}By the game's reckoning these terms would serve ${speaker} ${suits ? "better" : "worse"} than fighting on; the decision is still its own.`);
+      if (!suits && position.lost > 0 && (position.asHeld || position.restored)) {
+        const keep = position.asHeld && open.terms.territory === TERRITORY_AS_HELD;
+        const alternative = keep ? "each side keeping the ground it holds" : "the old borders";
+        lines.push(`Consider a concrete counteroffer with ${alternative} and no further concessions. Wanting peace does not imply accepting subordination or annexation.`);
+      }
+    } else {
+      lines.push("The full extent of occupation is uncertain. Weigh the known losses and terms; the decision is still its own.");
+    }
   } else if (open) {
     lines.push(`${speaker} has offered ${player} peace (${describeTerms(open.terms)}), and waits for ${player}'s answer, which ${player} gives with the offer's own buttons. ${speaker} may also withdraw it by offering other terms.`);
   } else {

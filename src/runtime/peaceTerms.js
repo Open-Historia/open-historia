@@ -179,10 +179,10 @@ export const termsOffered = ({ offerer = "", receiver = "", standing = 0, wearin
   });
 };
 
-// How good terms are for one country, from -1 to 1: what it keeps or gives up
+// How good terms are for one country, before clipping: what it keeps or gives up
 // of the ground as the war stands for it, and what it is paid or pays.
 //   standing   standingOf for that country
-export const termsWorth = (terms, country, standing = 0) => {
+const termsValue = (terms, country, standing = 0) => {
   const read = normalizeTerms(terms);
   const ground = read.territory === TERRITORY_AS_HELD ? within(figure(standing), -1, 1) : 0;
   const payment = read.reparations;
@@ -193,22 +193,24 @@ export const termsWorth = (terms, country, standing = 0) => {
   const annexed = !read.annexed ? 0 : mine(read.annexed.country) ? -ANNEXED_WORTH : ANNEXED_WORTH;
   const puppet = !read.puppet ? 0 : mine(read.puppet.subject) ? -PUPPET_WORTH : PUPPET_WORTH;
   const ceded = list(read.cessions).reduce((sum, entry) => sum + (mine(entry.to) ? CESSION_WORTH : -CESSION_WORTH), 0);
-  return within(ground + 0.5 * money + annexed + puppet + within(ceded, -CESSIONS_WORTH_MOST, CESSIONS_WORTH_MOST), -1, 1);
+  return ground + 0.5 * money + annexed + puppet + within(ceded, -CESSIONS_WORTH_MOST, CESSIONS_WORTH_MOST);
 };
 
-// Whether a country nobody plays takes the terms put to it: it does when they
-// are no worse for it than what it expects of fighting on. A fresh country
-// expects to better its standing (PEACE_HOPE), so it will not sign away ground
-// it has lost, nor stop at what it has taken unless it is paid to; a
-// half-weary one expects the war to end as it stands; a spent one expects
-// worse, and takes worse.
-//   standing    standingOf for the country answering
-//   weariness   its own, 0 to 100
-export const wouldAccept = ({ terms, country = "", standing = 0, weariness = 0 } = {}) => {
-  const worth = termsWorth(terms, country, standing);
+export const termsWorth = (terms, country, standing = 0) => within(termsValue(terms, country, standing), -1, 1);
+
+// Advice for the negotiating government. In a peace as held, today's ground
+// appears on BOTH sides of the comparison. A serious setback must also reduce
+// the hope of recovering ground, especially when supplies are running low.
+// Pressure can erase optimism, never add a second penalty to exhaustion.
+// Compare the full terms before clipping: losing the last region must
+// not make paying reparations or giving up independence cost nothing.
+export const wouldAccept = ({ terms, country = "", standing = 0, weariness = 0, shortage = 0 } = {}) => {
+  const position = within(figure(standing), -1, 1);
   const weary = within(figure(weariness), 0, 100) / 100;
-  const hopes = within(figure(standing), -1, 1) + PEACE_HOPE * (1 - 2 * weary);
-  return worth >= hopes - 1e-9;
+  const outlook = 1 - 2 * weary;
+  const pressure = Math.max(0, -position) * (1 + within(figure(shortage), 0, 1));
+  const hopes = position + PEACE_HOPE * (outlook - Math.min(Math.max(0, outlook), pressure));
+  return termsValue(terms, country, position) >= hopes - 1e-9;
 };
 
 // Names in a list: "A", "A and B", "A, B and C".
