@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-opening-economy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "The world economy at a glance",
+      items: [
+        "Modern Day starts with GDP and GDP per capita for all 202 countries.",
+        "Search the rankings or jump to your country to compare growth, inflation and unemployment.",
+        "You can read starting figures offline and request the rest when you need them.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

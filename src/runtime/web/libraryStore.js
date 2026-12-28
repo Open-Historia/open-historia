@@ -36,7 +36,8 @@ import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
-import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
+import { seedOpeningEconomy } from "../modernDayEconomy.js";
+import {assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
@@ -1664,7 +1665,8 @@ const createGame = async (body = {}) => {
   if (sourceScenarioSummary) {
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
-    record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);
+    record.json.world = seedOpeningEconomy(record.json.world, sourceTreasuryWorld, statsDefinition ?? null,
+      record.json.game, sourceScenarioSummary.id);
     record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
     assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
       record.json.game?.gameDate, body.treasuryReview);
