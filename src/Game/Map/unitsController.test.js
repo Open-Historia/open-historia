@@ -91,12 +91,34 @@ const deployment = { type: "air", strength: 80, name: "1st Division", compositio
 
 test("a deploy puts a pending unit on the map and its request in the queue", async () => {
   await reset();
-  assert.deepEqual(await deployUnit(deployment), { ok: true });
+  const receipt = await deployUnit(deployment);
   const unit = savedUnits().find((entry) => entry.name === "1st Division");
   assert.equal(unit?.status, "pending");
   const [request] = savedActions();
   assert.match(request.text, /^Deploy request: 1st Division/);
   assert.deepEqual(request.unitRevert, { unitId: unit.id, remove: true });
+  assert.deepEqual(receipt, { ok: true, unitId: unit.id, orderId: request.id });
+});
+
+test("the deployment receipt withdraws only the original pending wing, once", async () => {
+  await reset();
+  const receipt = await deployUnit(deployment);
+  assert.equal(await withdrawUnitOrder(receipt.orderId, undefined, "another-wing"), null);
+  assert.equal(savedActions().length, 1);
+  assert.ok(await withdrawUnitOrder(receipt.orderId, undefined, receipt.unitId));
+  assert.equal(savedUnits().some(entry => entry.id === receipt.unitId), false);
+  assert.equal(savedActions().length, 0);
+  assert.equal(await withdrawUnitOrder(receipt.orderId, undefined, receipt.unitId), null);
+  assert.ok(savedUnits().some(entry => entry.id === "fleet-1"));
+});
+
+test("a wing that is no longer pending cannot be removed by its old deployment receipt", async () => {
+  await reset();
+  const receipt = await deployUnit(deployment);
+  store.set("world", JSON.stringify({ units: savedUnits().map(unit => unit.id === receipt.unitId ? { ...unit, status: "idle" } : unit) }));
+  assert.equal(await withdrawUnitOrder(receipt.orderId, undefined, receipt.unitId), null);
+  assert.equal(savedUnits().find(unit => unit.id === receipt.unitId).status, "idle");
+  assert.equal(savedActions().length, 1);
 });
 
 test("a deploy whose unit cannot be saved leaves no request behind", async () => {

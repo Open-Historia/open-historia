@@ -544,7 +544,8 @@ test("N028: both group routes persist refused placement without blocking unrelat
 test("N028: prompt, rendering and persisted diagnostics agree with the existing placement authority",()=>{
  const panel=readFileSync(new URL("./advisor.jsx",import.meta.url),"utf8");
  const main=readFileSync(new URL("../AI/main.jsx",import.meta.url),"utf8");
- assert.match(main,/discussionOnly \|\| meetingMode \? "" : recipient \? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE/);
+ assert.match(main,/discussionOnly \|\| meetingMode \? "" : recipient \|\| !airPlacementAvailable\(worldData\) \? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE/);
+ assert.match(panel,/canExecute && !msg\.streaming && deployments/);
  assert.match(panel,/canPlaceDeployments: canExecute/);
  assert.match(panel,/canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD/);
  assert.match(panel,/deployProblems\?\.length > 0/);

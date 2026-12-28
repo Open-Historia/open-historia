@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-army-tools",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Army orders and the division editor",
+      items: [
+        "The Advisor now sees your War Room totals, current orders and available reserve.",
+        "Check which divisions an order affects before confirming it in the Advisor chat.",
+        "Air placement cards show the request status and let you withdraw pending requests.",
+        "In single player, open Cheats to edit divisions. Saving a cheat disables achievements for that game.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

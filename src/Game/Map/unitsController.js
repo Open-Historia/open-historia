@@ -519,11 +519,12 @@ const revertedUnitWorld = (world,revert) => {
 
 // The panel withdraws by stored ID, not a stale revert object. The stored
 // order and its physical effect disappear together, or neither does.
-export const withdrawUnitOrder = async (id,options) => commitWithActions(({actions,world,game})=>{
+export const withdrawUnitOrder = async (id,options,expectedPendingUnitId = "") => commitWithActions(({actions,world,game})=>{
   const taken=removeOrderFrom(actions,id);
   if (!taken.next || !taken.removed?.unitRevert || (taken.removed.status??"planned")!=="planned") return null;
   const revert=taken.removed.unitRevert;
   const live=world.units.find(unit=>unit.id===revert.unitId);
+  if (expectedPendingUnitId && (revert.unitId !== expectedPendingUnitId || revert.remove !== true || live?.status !== "pending")) return null;
   if ((live&&!ownsUnit(live,game,world)) || (revert.restore&&!ownsUnit(revert.restore,game,world))) throw new Error("Unit order belongs to another government.");
   if (!live&&!revert.restore) throw new Error("Queued unit no longer exists.");
   if (live&&revert.restore) throw new Error("Unit identity already exists.");
@@ -544,13 +545,13 @@ export const revertUnitOrder = async revert => {
   } catch(error) {console.error("Failed to revert unit order:",error);return false;}
 };
 
-// Resolves to { ok: true } once the unit and its Deploy request are both
+// Resolves to { ok: true, unitId, orderId } locally once both records are
 // saved, else to { ok: false, error } with neither left behind.
 // Null when a turn is running and nothing was placed.
 // A type the scenario does not allow (world.allowedUnitTypes) is refused,
 // placing nothing: the Forces panel only offers those, and this holds the rule
 // for every other caller too (the advisor's one-click deployments).
-export const deployUnit = async ({ type, strength, name, composition, lng, lat }) => {
+export const deployUnit = async ({ type, strength, name, composition, lng, lat }, options = null) => {
   // In a shared game the host raises the formation and queues its Deploy
   // request, for this player and by the same rules (multiplayer/host/forces.js);
   // both come back in the next view.
@@ -595,10 +596,12 @@ export const deployUnit = async ({ type, strength, name, composition, lng, lat }
     `reposition it, or reject it as the front and logistics allow.`;
   const saved = await commitWithActions(({actions,world,game})=>{
     if (!ownsUnit(unit,game,world)) throw new Error("Deployment actor changed.");
-    if (!isDeployableType(unit.type,world.allowedUnitTypes)) throw new Error(UNIT_TYPE_NOT_ALLOWED);
+    if (!activeWars().air || unit.type !== "air" || !isDeployableType(unit.type,world.allowedUnitTypes)) throw new Error(UNIT_TYPE_NOT_ALLOWED);
     return {actions:[...actions,orderAction(text,{unitId:unit.id,remove:true})],world:{...world,units:[...world.units,unit]}};
-  });
-  return saved ? { ok: true } : { ok: false, error: ORDER_NOT_SAVED };
+  }, options);
+  if (!saved) return { ok: false, error: ORDER_NOT_SAVED };
+  const order = saved.actions.find(entry => entry.unitRevert?.unitId === unit.id && entry.unitRevert.remove === true);
+  return { ok: true, unitId: unit.id, orderId: order?.id || "" };
 };
 
 // ---- beta system: stated intent ------------------------------------------

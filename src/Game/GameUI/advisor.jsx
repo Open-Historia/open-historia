@@ -11,6 +11,7 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
+import { activeWars, useActiveFeatures, warsOf } from "../../runtime/gameFeatures.js";
 import { uiString } from "../../runtime/translator.js";
 import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
@@ -21,7 +22,7 @@ import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
 import AdvisorRecipients from "./AdvisorRecipients.jsx";
 import AdvisorMic from "./AdvisorMic.jsx";
-import { describeReplyProblems, extractProjectBlocks, looksLikeProjectOps } from "./advisorBlocks.js";
+import { advisorDeploymentStatus, describeReplyProblems, extractProjectBlocks, looksLikeProjectOps } from "./advisorBlocks.js";
 import { reviewAdvisorActionProposals, advisorActionCardState, mergeAdvisorActionReceiptIntoView } from "./advisorActionReview.js";
 import { approveAdvisorAction, cancelApprovedAdvisorAction } from "./advisorActionApproval.js";
 import { applyAdvisorProjectProposal, canAdvisorApplyProjectOps } from "./advisorProjectRouting.js";
@@ -29,6 +30,8 @@ import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { draftIdOf, sentLetterDate, splitAtBlockquotes } from "./advisorDrafts.js";
 import { repeatedOrder } from "../AI/playerFocus.js";
 import { institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
+import { AdvisorArmyReview } from "./AdvisorArmyReview.jsx";
+import { forcesOn } from "../AI/frontsGate.js";
 import { parseAdvisorReply } from "./advisorReply.js";
 import { permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { PublicStatementCard } from "./publicStatement.jsx";
@@ -606,45 +609,58 @@ const AdvisorDraftSend = ({ draft, onDraft }) => {
 // the SAME deployUnit the Forces panel calls, so a unit the advisor places and
 // one the player places by hand are indistinguishable to the engine: both land
 // as a translucent pending unit with a queued order for the AI to adjudicate.
-const AdvisorDeployPlace = ({ deployment, placed, onPlace }) => {
-    const [status, setStatus] = useState(placed ? "placed" : "idle");
+const deploymentStatusLabels = {
+    submitted: "Deployment request submitted. Check the Forces panel for its status.",
+    pending: "Awaiting a decision on the next turn",
+    inactive: "This deployment request is no longer active.",
+    withdrawn: "Deployment request withdrawn",
+    active: "On the map",
+};
+const AdvisorDeployPlace = ({ deployment, placed, receipt, onPlace }) => {
+    const units = useRuntimeState("world", world => world?.units);
+    const actions = useRuntimeState("actions");
+    const airEnabled = warsOf(useActiveFeatures()).air;
+    const status = advisorDeploymentStatus({ receipt, placed, units, actions });
+    const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-
-    useEffect(() => { if (placed) setStatus("placed"); }, [placed]);
-
-    const handleClick = async () => {
-        if (status !== "idle") return;
-        setStatus("placing");
+    const handleClick = async (operation) => {
+        if (busy) return;
+        setBusy(true);
         setError("");
         try {
-            const result = await onPlace();
-            setStatus(result?.ok ? "placed" : "idle");
+            const result = await onPlace(operation);
             if (!result?.ok) setError(result?.error || "The unit could not be placed. Try again.");
         } catch (err) {
-            setStatus("idle");
             setError(err?.message || "The unit could not be placed. Try again.");
+        } finally {
+            setBusy(false);
         }
     };
 
-    const busy = status !== "idle";
+    const canWithdraw = status === "pending" && !inSharedGame();
+    const draft = status === "draft";
+    const button = {
+        background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.23)",
+        borderRadius: 8, color: "#f4f4f5", cursor: busy ? "default" : "pointer",
+        fontFamily: "sans-serif", fontSize: ".76rem", fontWeight: 600, padding: ".35rem .65rem",
+    };
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-        <button data-oh-part="advisor.deployPlace" type="button" onClick={handleClick} disabled={busy} style={{
-            display: "flex", alignItems: "center", gap: "0.4rem",
-            background: status === "placed" ? "rgba(52,211,153,0.12)" : "rgba(255,255,255,0.06)",
-            border: `1px solid ${status === "placed" ? "rgba(52,211,153,0.4)" : "rgba(255,255,255,0.23)"}`,
-            borderRadius: "8px",
-            color: status === "placed" ? "rgba(167,243,208,0.95)" : "#f4f4f5",
-            cursor: busy ? "default" : "pointer",
-            fontFamily: "sans-serif", fontSize: "0.76rem", fontWeight: 600, padding: "0.35rem 0.65rem",
-        }}>
-        {status === "placed"
-            ? `✓ ${deployment.name} placed`
-            : status === "placing"
-                ? `Placing ${deployment.name}…`
-                : `📍 Place ${deployment.name} here`}
-        </button>
-        {error && <span role="alert" style={{ color: "#fca5a5", fontSize: "0.7rem", lineHeight: 1.35 }}>{error}</span>}
+        <div style={{ display: "grid", gap: ".4rem", padding: ".62rem", borderRadius: 8, background: "var(--oh-grey-raised)", fontSize: ".76rem", overflowWrap: "anywhere" }}>
+            <strong>{uiString("Air wing")} · {deployment.name}</strong>
+            <span>{deployment.composition && `${deployment.composition} · `}{uiString("Strength")} {deployment.strength}%</span>
+            <span>{uiString("Requested location")} · <bdi dir="ltr">{deployment.lat}°, {deployment.lng}°</bdi></span>
+            <span role="status">{uiString(draft
+                ? airEnabled ? "The next turn may confirm, relocate or reject this request." : "This scenario does not allow that kind of unit."
+                : deploymentStatusLabels[status])}</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: ".35rem" }}>
+                <button type="button" onClick={() => handleClick("show")} disabled={busy} style={button}>{uiString("Show on the map")}</button>
+                {((draft && airEnabled) || canWithdraw) && (
+                    <button data-oh-part="advisor.deployPlace" type="button" onClick={() => handleClick(canWithdraw ? "withdraw" : "request")} disabled={busy} style={button}>
+                        {uiString(canWithdraw ? "Withdraw deployment request" : "Request deployment")}
+                    </button>
+                )}
+            </div>
+            {error && <span role="alert" style={{ color: "#fca5a5", fontSize: "0.7rem", lineHeight: 1.35 }}>{uiString(error)}</span>}
         </div>
     );
 };
@@ -992,8 +1008,8 @@ const formatAdvisorDate = (dateStr) => {
 // new message appended, or the streaming placeholder being replaced); memo's
 // default shallow prop comparison skips everything else, including every
 // keystroke in the composer below.
-const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment }) => {
-    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, deployments, deployProblems } = msg.role === "advisor"
+const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onPlaceDeployment }) => {
+    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, armyDrafts, armyProblem, deployments, deployProblems } = msg.role === "advisor"
         ? parseAdvisorReply(msg.text, { allowedUnitTypes: allowedUnitTypes ? allowedUnitTypes.split(",") : null, canPlaceDeployments: canExecute, streaming: Boolean(msg.streaming) })
         : { text: msg.text, chartConfig: null, chartProblem: "", messageDrafts: null, institutionDrafts: null, deployments: null };
     // Each letter's own id (advisorDrafts.js draftIdOf), which the message sent
@@ -1095,20 +1111,30 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             ))}
             </div>
         )}
+        {canExecute && !msg.streaming && !msg.requestMode && onArmyOrder && (
+            <>
+            {armyProblem && <div role="status" style={{ fontSize: ".76rem", color: "#fca5a5" }}>{uiString("The army proposal could not be verified. Ask for a new one.")}</div>}
+            {msg.armyRound != null && armyDrafts?.map((draft, index) => (
+                <AdvisorArmyReview key={`${msg.id}:army:${index}`} draft={draft}
+                    receipt={msg.armyReceipts?.[index]} onReview={preview => onArmyOrder(msg.id, index, draft, preview)} />
+            ))}
+            </>
+        )}
         {!msg.streaming && deployProblems?.length > 0 && (
             <div data-oh-part="advisor.deployProblem" role="status" style={{ marginTop: "0.5rem", fontSize: "0.72rem", opacity: 0.75 }}>{deployProblems.join(" ")}</div>
         )}
-        {canExecute && deployments && deployments.length > 0 && (
+        {canExecute && !msg.streaming && deployments && deployments.length > 0 && (
             <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
             {/* deployment.index, not the position here: placedDeployments is
                 keyed on it, and it holds when the scenario's allowed types
                 hide a button (advisorBlocks.js filterAdvisorDeployments). */}
             {deployments.map((deployment) => (
                 <AdvisorDeployPlace
-                key={deployment.index}
+                key={`${msg.id}:deploy:${deployment.index}`}
                 deployment={deployment}
                 placed={!!msg.placedDeployments?.includes(deployment.index)}
-                onPlace={() => onPlaceDeployment(msgIndex, deployment.index, deployment)}
+                receipt={msg.deploymentReceipts?.[deployment.index]}
+                onPlace={operation => onPlaceDeployment(msgIndex, msg.id, deployment, operation)}
                 />
             ))}
             </div>
@@ -1197,7 +1223,7 @@ const ADVISOR_RENDER_WINDOW_STEP = 20;
 // the WHOLE transcript: placedDeployments and completedInstitutionDrafts are
 // written back through it.
 const EMPTY_MEMBER_IDS = Object.freeze([]);
-const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
+const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
     // Silent group-participation markers are persisted for resume/idempotence,
     // but never consume visible history slots or display empty bubbles.
     const silentTurnEnds = new Set(completedSilentGroupTurnIndices(messages, groupMemberIds));
@@ -1236,7 +1262,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER
             {uiString("All group members passed on this turn. No answer or execution was recorded.")}
           </div>
         : (
-        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onPlaceDeployment={onPlaceDeployment}
+        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onArmyOrder={onArmyOrder} onPlaceDeployment={onPlaceDeployment}
         onRetry={i === visibleLastIndex && msg.role === "error" ? onRetry : undefined} retrying={retrying} />
     )))}
 
@@ -2039,7 +2065,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // Parse once for BOTH the displayed text and persisted proposals.
             // A provider may emit multiple fenced Action arrays; each must be
             // reviewable, with none silently left as raw JSON in the message.
-            const { actionsProposal, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts, ask: askRaw } = parseAdvisorReply(reply, {
+            const { actionsProposal, armyDrafts, armyProblem, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts, ask: askRaw } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
                 canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD,
             });
@@ -2116,7 +2142,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     budgetDraft = reviewAdvisorBudgetRecommendation(budgetProposal,{world,game,statDefinition:definition});
                 } catch(error) { budgetReviewProblem=String(error.message||error); }
             }
-            const canApplyProjects = !typedRequest && canAdvisorApplyProjectOps(threadId, recipient) && !budgetBlockPresent && stillRunning && (!autopilot || handedKinds.plans === true);
+            const canApplyProjects = !typedRequest && canAdvisorApplyProjectOps(threadId, recipient) && !budgetBlockPresent && !armyProblem && !armyDrafts && stillRunning && (!autopilot || handedKinds.plans === true);
             // On its own turn an operation it opens sends the player's troops: the Army switch
             // decides. Kept in the player's hands, none is opened; handed over with the large
             // decisions the player's, each is put to them (advisorAutopilot.js advisorProjectsOfReply).
@@ -2201,6 +2227,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 // reply text or the future model context. Ordinary Action proposals stay reviewable.
                 const suggestionsNotApplied = Boolean(actionSuggestionsBlocked || projectsNotApplied);
                 const finalMessage = { id: replyId, role: "advisor", text: reply, time: askedOn, at: new Date().toISOString(),
+                    ...(armyDrafts?.length && !autopilot && !typedRequest && threadId === CHIEF_ADVISOR_THREAD
+                        ? { armyRound: gameRound, armyPlayer: playerCountry } : {}),
                     ...(waitingDeeds.length ? { carryOutWaiting: waitingDeeds } : {}),
                     ...(typedRequest ? { requestMode, typedStatus: raw.status, ...(raw.projectDraft ? { typedProjectDraft: raw.projectDraft } : {}) } : {}),
                     ...(budgetDraft ? {requestMode:"chat",typedProjectDraft:budgetDraft} : {}),
@@ -2794,52 +2822,151 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         }
     }, [updateMessages]);
 
-    // Places one deployment the advisor recommended, through the very same
-    // deployUnit the Forces panel uses — so it lands as a pending unit with a
-    // queued order for the AI to adjudicate, exactly like a hand-placed one, and
-    // then flies the map there so the player sees it. Marked on the ADVISOR
-    // message (not local state) so the button stays "✓ placed" across a reload.
-    // Stable reference, for the same memoization reason as handleDraftMessage.
-    const handlePlaceDeployment = React.useCallback(async (msgIndex, deployIndex, deployment) => {
+    // Reserve this card in the canonical transcript before touching the world.
+    // After an interrupted write, keep the pending receipt rather than retry an
+    // order that may already have reached the engine.
+    const handleArmyOrder = React.useCallback(async (messageId, index, draft, preview) => {
+        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) {
+            throw new Error("The Advisor is busy. Try again when the current operation finishes.");
+        }
+        const options = actorOptions();
+        const unavailable = () => { throw new Error("This army proposal is unavailable. Check your War Room."); };
+        const here = () => !campaignChanged(options.expectedGameId, getLibraryState()?.activeGameId)
+            && activeThreadIdRef.current === CHIEF_ADVISOR_THREAD && !threadSwitchingRef.current;
+        const matching = rows => {
+            const row = rows.find(item => item.id === messageId && item.role === "advisor");
+            if (!messageId || !row || row.streaming || row.requestMode || row.armyRound == null
+                || JSON.stringify(parseAdvisorReply(row.text).armyDrafts?.[index]) !== JSON.stringify(draft)) unavailable();
+            return row;
+        };
+        const check = (world, game, token) => {
+            assertNoTurnRunning();
+            if (!here() || isSharedMultiplayerSession() || !world?.forces || !forcesOn(world)
+                || unseenEvents.unseenFor(world).size || world.activeInteractive || game?.humanCountries?.length) unavailable();
+            const row = matching(messagesRef.current);
+            if (row.armyPlayer !== game?.country || row.armyRound !== game?.round) {
+                throw new Error("This proposal is from another turn. Request a new one.");
+            }
+            if (token ? row.armyReceipts?.[index]?.token !== token : row.armyReceipts?.[index]) unavailable();
+        };
+        sideEffectPendingRef.current += 1;
+        setSideEffectsBusy(true);
+        try {
+            const [{ armyReview, applyReviewedArmy }, { advisorCallupLimits }, game, world] = await Promise.all([
+                import("./advisorArmyOps.js"), import("../AI/advisorForces.js"),
+                readJson(JSON_URLS.game, { force: true }), readJson(JSON_URLS.world, { force: true }),
+            ]);
+            const limits = (world, game) => draft.op === "callup" ? advisorCallupLimits({ world, game }) : {};
+            check(world, game);
+            if (!preview) return armyReview(world, game, draft, limits(world, game)).preview;
+            if (JSON.stringify(preview.draft) !== JSON.stringify(draft)) unavailable();
+            const token = globalThis.crypto.randomUUID();
+            const record = async status => {
+                const receipt = status && { status, token, date: game.gameDate, count: preview.count };
+                const replace = row => {
+                    const armyReceipts = { ...row.armyReceipts };
+                    if (receipt) armyReceipts[index] = receipt;
+                    else delete armyReceipts[index];
+                    return { ...row, armyReceipts };
+                };
+                await mutatePlayerAdvisorState(rows => {
+                    const row = matching(advisorMessagesFor(rows, CHIEF_ADVISOR_THREAD));
+                    const previous = row.armyReceipts?.[index];
+                    if (status === "pending") {
+                        if (previous || !here() || row.armyPlayer !== game.country || row.armyRound !== game.round) unavailable();
+                    } else if (previous?.status !== "pending" || previous.token !== token) unavailable();
+                    return rows.map(item => item === row ? replace(item) : item);
+                }, options);
+                if (here()) updateMessages(rows => rows.map(row => row.id === messageId ? replace(row) : row));
+            };
+            await record("pending");
+            let submitted = false;
+            try {
+                await mutateWorldState(async current => {
+                    const live = await readJson(JSON_URLS.game, { force: true });
+                    check(current, live, token);
+                    const next = applyReviewedArmy(current, live, preview, limits(current, live));
+                    submitted = true;
+                    return next;
+                }, options);
+            } catch (reason) {
+                if (!submitted && here()) await record(null);
+                throw reason;
+            }
+            await record("done");
+            return null;
+        } finally {
+            sideEffectPendingRef.current -= 1;
+            if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
+        }
+    }, [updateMessages]);
+
+    // Keep the receipt on the original reply. Withdrawal uses the stored
+    // order id and pending wing together, just as the Forces panel does.
+    const handlePlaceDeployment = React.useCallback(async (msgIndex, messageId, deployment, operation) => {
         if (activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD) {
             return { ok: false, error: "Additional officials advise only. Authorize a deployment through the Forces panel." };
         }
+        if (operation === "show") {
+            const map = mapRef?.current?.getMap?.();
+            if (!map?.flyTo) return { ok: false, error: "Map unavailable." };
+            map.flyTo({ center: [deployment.lng, deployment.lat], zoom: 4.5 });
+            return { ok: true };
+        }
+        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) {
+            return { ok: false, error: "The Advisor is busy. Try again when the current operation finishes." };
+        }
+        const deployIndex = deployment.index;
+        const options = actorOptions();
         sideEffectPendingRef.current += 1;
         setSideEffectsBusy(true);
         const threadId = activeThreadIdRef.current;
         try {
-            const { deployUnit } = await import("../Map/unitsController.js");
-            // Null: nothing was placed, as a turn is running or the scenario
-            // does not allow that troop type (unitsController.js).
-            const placed = await deployUnit({
-                type: String(deployment.type).toLowerCase(),
-                strength: Math.max(1, Math.min(100, Number(deployment.strength) || 100)),
-                name: String(deployment.name).trim(),
-                composition: String(deployment.composition ?? "").trim(),
-                lng: Number(deployment.lng),
-                lat: Number(deployment.lat),
-            });
-            if (placed === null) {
-                if (isSimulationBusy()) return { ok: false, error: TURN_RUNNING_NOTE };
-                throw new Error("This scenario does not allow that troop type, so the unit was not placed.");
+            assertNoTurnRunning();
+            const [{ deployUnit, withdrawUnitOrder }, world, actions] = await Promise.all([
+                import("../Map/unitsController.js"),
+                readJson(JSON_URLS.world, { force: true }),
+                readJson(JSON_URLS.actions, { force: true }),
+            ]);
+            assertNoTurnRunning();
+            const row = messagesRef.current[msgIndex];
+            const changed = () => campaignChanged(options.expectedGameId, getLibraryState()?.activeGameId)
+                || threadId !== activeThreadIdRef.current || threadSwitchingRef.current;
+            if (!world || !messageId || row?.id !== messageId || row.role !== "advisor" || row.streaming || changed()) {
+                throw new Error("Deployment request unavailable.");
             }
-            // Not saved: no flight to a unit that is not there, no "placed" mark.
-            if (!placed?.ok) return { ok: false, error: placed?.error };
-            mapRef?.current?.getMap?.()?.flyTo?.({
-                center: [Number(deployment.lng), Number(deployment.lat)],
-                zoom: 4.5,
+            const original = parseAdvisorReply(row.text, { allowedUnitTypes: world.allowedUnitTypes })
+                .deployments?.find(entry => entry.index === deployIndex);
+            if (JSON.stringify(original) !== JSON.stringify(deployment)) throw new Error("Deployment request unavailable.");
+            const receipt = row.deploymentReceipts?.[deployIndex];
+            const status = advisorDeploymentStatus({
+                receipt, placed: row.placedDeployments?.includes(deployIndex), units: world.units, actions,
             });
+            let recorded;
+            if (operation === "withdraw" && status === "pending" && !inSharedGame()) {
+                const removed = await withdrawUnitOrder(receipt.orderId, options, receipt.unitId);
+                if (!removed) throw new Error("Deployment request unavailable.");
+                recorded = { ...receipt, withdrawn: true };
+            } else if (operation === "request" && status === "draft" && activeWars().air) {
+                const placed = await deployUnit(original, options);
+                if (!placed?.ok) return { ok: false, error: placed?.error || (isSimulationBusy() ? TURN_RUNNING_NOTE : "Deployment request unavailable.") };
+                recorded = { unitId: placed.unitId || "", orderId: placed.orderId || "" };
+            } else throw new Error("Deployment request unavailable.");
+            if (changed()) return { ok: true };
             const next = updateMessages((prev) => {
                 const next = prev.slice();
                 const target = next[msgIndex];
-                if (!target) return prev;
+                if (target?.id !== messageId) return prev;
                 next[msgIndex] = {
                     ...target,
-                    placedDeployments: [...(target.placedDeployments || []), deployIndex],
+                    placedDeployments: [...new Set([...(target.placedDeployments || []), deployIndex])],
+                    deploymentReceipts: { ...target.deploymentReceipts, [deployIndex]: recorded },
                 };
                 return next;
             });
-            await saveMessages(next, threadId);
+            if (!(await saveAdvisorMessages(next, threadId, {}, options))) {
+                return { ok: false, error: "The game saved the change, but the Advisor receipt could not be saved." };
+            }
             return { ok: true };
         } catch (err) {
             console.warn("[advisor] could not place the recommended deployment:", err);
@@ -3038,6 +3165,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         onSendWaiting={handleSendWaiting}
         onCancelAction={handleCancelAction}
         onExecuteInstitutionDraft={handleExecuteInstitutionDraft}
+        onArmyOrder={sharedSession ? undefined : handleArmyOrder}
         onPlaceDeployment={handlePlaceDeployment}
         messagesEndRef={messagesEndRef}
         containerRef={messagesContainerRef}

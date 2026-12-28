@@ -12,6 +12,7 @@
 import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
 import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
+import { extractArmyDraft } from "./advisorArmyDraft.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { fenceBareActionLists, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
 import { extractAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
@@ -136,7 +137,9 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     publicProblems.push("The advisor omitted the public audience. Select it before authorizing publication.");
   }
   const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterPublic, "institutiondraft", { streaming });
-  const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterInstitutionDrafts, "deploy", { streaming });
+  // A cut-off order must never expose raw JSON or turn into a button.
+  const { rest: afterArmy, ...army } = extractArmyDraft(afterInstitutionDrafts, streaming);
+  const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterArmy, "deploy", { streaming });
   const { rest: afterProjects, json: projectsRaw, truncated: projectsTruncated } = extractProjectBlocks(afterDeploy, { salvageTruncated: true, streaming });
   // What the reply carries out for the player (AI/advisorCarryOut.js): read
   // here so it never shows as raw JSON; done once, when the reply arrives
@@ -155,25 +158,30 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   if (!canPlaceDeployments && validDeployments.length) {
     deployProblems.push("This conversation is advisory only, so no placement button was drawn. Authorize placement through your chief advisor or the Forces panel.");
   }
-  const deployments = canPlaceDeployments ? validDeployments : [];
+  // An army card always needs an explicit confirmation. If the model also
+  // tries to queue or execute the same work, reject the mixed reply.
+  const mixedArmy = Boolean((army.armyDrafts || army.armyProblem)
+    && (actionsRaw?.length || carryOutRaw || projectsRaw?.length || budget.found || validDeployments.length));
+  const deployments = canPlaceDeployments && !streaming && !mixedArmy ? validDeployments : [];
 
   return {
     text: stripAdvisorActionHistoryAnnotations(rest.trim()),
     chartConfig: chart.config,
     chartProblem: chart.problem,
-    actionsProposal: Array.isArray(actionsRaw) ? actionsRaw : null,
+    actionsProposal: !mixedArmy && Array.isArray(actionsRaw) ? actionsRaw : null,
     actionBlockProblems,
     messageDrafts,
     publicDrafts: publicDrafts.length && !streaming ? publicDrafts : null,
     publicProblems,
     institutionDrafts: institutionDrafts.length ? institutionDrafts : null,
+    ...(mixedArmy ? { armyProblem: true } : army),
     deployments: deployments.length ? deployments : null,
-    projectsProposal: Array.isArray(projectsRaw) ? projectsRaw : null,
+    projectsProposal: !mixedArmy && Array.isArray(projectsRaw) ? projectsRaw : null,
     projectsTruncated,
-    ...(budget.found ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
+    ...(budget.found && !mixedArmy ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
     // The block as written (any JSON value: readCarryOutBlock judges it), or
     // null with none; and why a block that was there could not be read.
-    carryOut: carryOutRaw ?? null,
+    carryOut: mixedArmy ? null : carryOutRaw ?? null,
     // The questions block as written, or null with none.
     ask: askRaw ?? null,
     carryOutProblems: carryOutReason ? [`The carry-out block was ${carryOutReason}, so nothing in it was done.`] : [],

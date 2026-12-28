@@ -197,6 +197,8 @@ import { createConversationGeneration, removeEntry } from "./liveConversation.js
 import { createAdvisorSessionRegistry } from "./advisorSessions.js";
 import { buildDiplomaticPoliticalContext } from "./diplomaticPoliticalContext.js";
 import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContext.js";
+import { ADVISOR_ARMY_DIRECTIVE } from "./advisorArmyDirective.js";
+import { forcesOn, airOn } from "./frontsGate.js";
 import { describeWeatherForAdvisor } from "./advisorWeather.js";
 import { describeWarsForAdvisor } from "./advisorWars.js";
 import { describeLeaderStanding, describeOurFigures, describeTerritoryForConversation } from "./standingContext.js";
@@ -3258,6 +3260,7 @@ async function buildPromptVariables({
         // A conversation never writes regionTransfers: region counts by power,
         // and names only for the player and the speaker (buildWorldSummary).
         conversation: true,
+        taskKey: speakingAs ? "leader" : "advisor",
         respondingPolityName: speakingAs,
         // What this prompt is allowed to have READ. A leader speaks as one polity
         // and may only see chats that polity was in; the advisor passes no
@@ -3383,22 +3386,13 @@ Example:
 const ADVISOR_MILITARY_STRENGTH_DIRECTIVE = `[Military Strength]
 How many regions a power holds says how much land it has, never how strong it is: never measure, rank or compare military power by regions, and never give a region count as a sign of strength. Judge it from the forces on the map, the figures you are given, the record of its wars and what is known of its armed forces, and say when it is an estimate.`;
 
-// Lets the advisor turn "put two divisions on the eastern frontier" into a real
-// button that places the unit, instead of the player reading coordinates off the
-// screen and clicking the map themselves. Appended at call time, like the two
-// directives above.
-// The advisor must not offer what the UI cannot deliver: the player places
-// formations and states intent for them, and never moves or fights them by hand.
-// i18n-ignore: model-only placement advice contract, not player interface text.
-const ADVISOR_DEPLOY_ADVICE_ONLY = "[Placing Forces] Advise on formations in prose only. This conversation cannot offer placement buttons. Refer the player to their chief advisor or the Forces panel for placement; never claim a unit was placed.";
+// A legacy map placement is an air request, not an edit to the War Room.
+const airPlacementAvailable = world => airOn() && (!world?.allowedUnitTypes?.length || world.allowedUnitTypes.includes("air"));
+// i18n-ignore: advisor-only instruction.
+const ADVISOR_DEPLOY_ADVICE_ONLY = "[Placing Forces] Advise in prose only. No placement button is available here. Never claim a formation was placed.";
+// i18n-ignore: instructions for the model only.
 const ADVISOR_DEPLOY_DIRECTIVE = `[Placing Forces]
-The player can place their own formations on the map; they cannot move or fight them, so never offer to march or attack with anything. When you specifically recommend placing a NEW formation of theirs somewhere, and you know where, append a fenced \`\`\`deploy block after your normal prose (never instead of it) containing a JSON array with one entry per recommended deployment: {"type":"infantry|armor|air|naval|artillery|garrison","name":"<what to call it>","composition":"<what it is made of, e.g. 2 frigates>","strength":<1-100, percent of established strength>,"lng":<real longitude>,"lat":<real latitude>}.
-Use real coordinates for the place you are actually recommending — 0,0 is open ocean and is never valid. Omit the block entirely unless you are recommending a specific placement at a specific place; most replies need none, and a general discussion of strategy is not a deployment. Anything the player places is a REQUEST: the simulation confirms, repositions or rejects it, so say so rather than promising it will stand.
-
-Example:
-\`\`\`deploy
-[{"type":"armor","name":"3rd Guards Division","composition":"2 tank regiments","strength":100,"lng":30.52,"lat":50.45}]
-\`\`\``;
+Only a new air placement request can use the deploy block. Never use deploy for ground formations, fleets, existing units or War Room management. If the player explicitly requests a new air placement at a known map point, give a short explanation and a fenced \`\`\`deploy JSON array of {"type":"air","name":"...","composition":"...","strength":100,"lng":longitude,"lat":latitude}. Use actual numeric coordinates in range [-180,180] and [-90,90], never the placeholder pair 0,0. Strength is a percent from 1 to 100. If the location is unclear ask first. The card requires the player's approval. The next time skip can confirm, move or reject the request. Do not claim it is already placed or submit the same request as an Action.`;
 
 // What the advisor's prose is allowed to look like.
 //
@@ -3778,7 +3772,10 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
         typed || discussionOnly || meetingMode ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
-        typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
+        typed || discussionOnly || meetingMode ? "" : recipient || !airPlacementAvailable(worldData) ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
+        !typed && !discussionOnly && !meetingMode && !recipient && !noLookups && !hiddenFinanceEvents?.size
+            && !isSharedMultiplayerSession() && !gameData?.humanCountries?.length && forcesOn(worldData)
+            && worldData?.forces ? ADVISOR_ARMY_DIRECTIVE : "",
         typed ? [
             "[Current Projects & Operations]", variables.projectsSummary,
             requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",

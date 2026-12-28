@@ -6,6 +6,7 @@ import { APP_HEIGHT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { CheatsWorkspace } from "./CheatsWorkspace.jsx";
+import ArmyCheat from "./ArmyCheat.jsx";
 import { subscribeUnits, getInteractionMode, clearInteractionMode } from "../Map/unitsController.js";
 import {
     JSON_URLS,
@@ -190,6 +191,7 @@ const transferWholeCountry = async (source, owner, game) => {
 };
 
 const TOOLS = [
+    { id: "army", title: "Division editor", subtitle: "Edit land divisions, strength and supplies", icon: "♜" },
     { id: "master-ai", title: "GM Console", subtitle: "Master AI · AI-assisted world intervention and canonical changes", icon: "✦", badge: "AI" },
     { id: "reminders", title: "Simulation Reminders", subtitle: "Standing facts every AI in the game is told until you withdraw them — and what the next skip will hear", icon: "❖" },
     { id: "roll-back-turn", title: "Roll Back Turn", subtitle: "Restore the game to the start of an earlier turn", icon: "↶" },
@@ -230,7 +232,7 @@ const TOOL_GROUPS = [
         title: "Military",
         subtitle: "Inspect and manually manipulate forces on the map.",
         icon: "⚔",
-        tools: ["forces"],
+        tools: ["army", "forces"],
     },
     {
         id: "simulation",
@@ -3624,6 +3626,13 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     const nameOf = (code) => politiesByCode.get(code)?.name || code || "unclaimed land";
 
     // ----- individual tools -----
+
+    if (tool === "army") return <>
+        {header(uiString(meta.title), uiString(meta.subtitle))}
+        <ArmyCheat inputStyle={inputStyle} buttonStyle={primaryButtonStyle} mutate={mutateWorldState}
+            busy={busy} runBusy={runBusy} setStatus={setStatus} />
+        {statusLine}
+    </>;
 
     if (tool === "groups" && !groupsOn) {
         return (
