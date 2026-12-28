@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeProjectPlan, normalizeProjectMonthlyCeiling, dailyCostOf, tickProjects, projectFundingProjection, assertReviewedProjectPrice } from "./projectEngine.js";
+import { normalizeProjectPlan, normalizeProjectMonthlyCeiling, dailyCostOf, tickProjects, projectFundingProjection, assertReviewedProjectPrice,
+  monthlyProjectCostLimitUsd, monthlyProjectBudget, PROJECT_BENEFIT_VERSION, boundPlanForOwner, pricePlanForOwner } from "./projectEngine.js";
 import { normalizeWorldState, applyProjectOpsToWorld, advanceProjectsInWorld } from "./gameState.js";
 import { appendProjectFinanceCommand } from "./projectFinance.js";
 import { reviewProjectPlanCandidate } from "../Game/AI/projectPlanReview.js";
@@ -16,6 +17,28 @@ test("optional ceiling is exact and zero is not absence",()=>{
  assert.equal(Object.hasOwn(plan({}),"monthlyCeilingMinor"),false);
  assert.equal(plan({monthlyCeilingMinor:0}).monthlyCeilingMinor,0);
  for(const bad of [null,"500",NaN,Infinity,-1,1.1,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>normalizeProjectMonthlyCeiling(bad));
+});
+test("expanded estimates and native prices agree on the last whole cent of a national allowance",()=>{
+ const sheet={economy:{gdp:1e10,publicDebt:0,budgetBalance:0}};
+ const limit=8_333_333.33;
+ const proposal={durationDays:365,monthlyCost:8_333_334,monthlyCeilingMinor:900_000_000,benefitVersion:PROJECT_BENEFIT_VERSION};
+ assert.equal(monthlyProjectCostLimitUsd(null),null);
+ assert.equal(monthlyProjectCostLimitUsd({economy:{gdp:0}}),null);
+ assert.equal(monthlyProjectCostLimitUsd(sheet),limit);
+ assert.equal(boundPlanForOwner(proposal,sheet).monthlyCost,limit);
+ const priced=pricePlanForOwner(proposal,sheet);
+ assert.equal(priced.monthlyCost,limit);
+ assert.equal(priced.monthlyCeilingMinor,proposal.monthlyCeilingMinor);
+ assert.deepEqual(pricePlanForOwner(priced,sheet),priced);
+ const legacy={durationDays:365,monthlyCost:proposal.monthlyCost};
+ assert.equal(boundPlanForOwner(legacy,sheet).monthlyCost,monthlyProjectBudget(sheet)/2);
+});
+test("a national limit never conceals a proposal over the player's ceiling",()=>{
+ const sheet={economy:{gdp:1e10,publicDebt:0,budgetBalance:0}};
+ const proposal={durationDays:365,monthlyCost:8_333_333.33,monthlyCeilingMinor:833_333_333,benefitVersion:PROJECT_BENEFIT_VERSION};
+ assert.equal(pricePlanForOwner(proposal,sheet).monthlyCost,proposal.monthlyCost);
+ assert.throws(()=>pricePlanForOwner({...proposal,monthlyCost:8_333_333.34},sheet),/authorized monthly ceiling/);
+ assert.throws(()=>pricePlanForOwner({...proposal,monthlyCeilingMinor:0},sheet),/authorized monthly ceiling/);
 });
 test("pricing respects caller cap; provider cannot supply authority; no free benefits",()=>{
  const ctx={world:world(),owner};

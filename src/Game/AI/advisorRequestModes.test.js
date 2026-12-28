@@ -247,3 +247,106 @@ test("a correction is told the most the player allowed (#1105)",async()=>{
  await assert.rejects(()=>runTypedAdvisorRequest({mode:"project",context:{...context,monthlyCeilingMinor:100},ask:async({correction})=>{seen.push(correction);return JSON.stringify(response(project));}}));
  assert.equal(seen[1].playerMaximumMonthlyCents,100);
 });
+
+test("Advisor sees the national USD limit, the player cap in both units and the actual cost to revise", async () => {
+ const ctx={...context,monthlyCeilingMinor:12345};
+ assert.match(typedAdvisorRequestDirective("project",ctx),/8333333\.33 USD/);
+ assert.match(typedAdvisorQuestion("Plan", "project",12345),/12345 .*cents.*123\.45 USD/);
+ assert.match(typedAdvisorQuestion("Plan","project",0),/0\.00 USD/);
+ assert.doesNotMatch(typedAdvisorRequestDirective("letter",ctx),/monthlyCost/);
+ assert.match(typedAdvisorRequestDirective("project",{game,world:{}}),/unassessed/);
+ assert.match(typedAdvisorRequestDirective("project",{game,world:{projectFundingMode:"nonmonetary"}}),/monthlyCost 0/);
+ const result=await runTypedAdvisorRequest({mode:"project",context:ctx,ask:async({attempt,correction})=>{
+  if(attempt){
+   assert.match(correction.problem,/Proposed USD 124 .*maximum USD 123\.45/);
+   assert.equal(correction.playerMaximumMonthlyCents,12345);
+   assert.equal(correction.playerMaximumMonthlyUSD,123.45);
+   assert.match(correction.budgetGuidance,/8333333\.33 USD/);
+  }
+  return JSON.stringify(response({...project,effects:[],monthlyCost:attempt?123.45:124,recommendedMonthlyCeilingMinor:999999}));
+ }});
+ assert.equal(result.projectDraft.plan.monthlyCost,123.45);
+ assert.equal(result.projectDraft.plan.monthlyCeilingMinor,12345);
+ assert.equal(result.corrected,true);
+});
+test("an inconsistent optional cap remains invalid without player authorization",async()=>{
+ const candidate=JSON.stringify(response({...project,effects:[],monthlyCost:1500,recommendedMonthlyCeilingMinor:1500}));
+ await assert.rejects(runTypedAdvisorRequest({mode:"project",context,ask:async({correction})=>{
+  if(correction){
+   assert.match(correction.problem,/maximum USD 15\.00/);
+   assert.equal(correction.playerMaximumMonthlyCents,undefined);
+   assert.match(correction.budgetGuidance,/Omit recommendedMonthlyCeilingMinor/);
+  }
+  return candidate;
+ }}),/No proposal was executed/);
+});
+
+const effectFields = (tool, list) => tool.schema.properties.proposal.items.anyOf[0].properties[list].items.properties;
+
+test("Advisor corrects an invented sovereignty baseline using assessed paths without changing the game", async () => {
+  const ctx = structuredClone(context);
+  ctx.world.countryStats.France.indices = { sovereignty: 100 };
+  const before = structuredClone(ctx);
+  const directive = typedAdvisorRequestDirective("project", ctx);
+  assert.match(directive, /indices\.sovereignty=100 \(maximum\)/);
+  assert.doesNotMatch(directive, /customStats\.sovereignty/);
+  const result = await runTypedAdvisorRequest({ mode: "project", context: ctx, ask: async ({ tool, correction, attempt }) => {
+    for (const list of ["effects", "yields"]) {
+      const paths = effectFields(tool, list).stat.enum;
+      assert.doesNotMatch(effectFields(tool, list).stat.description, /indices\.sovereignty/);
+      assert.match(effectFields(tool, list).stat.description, /economy\.gdpGrowth/);
+      assert.ok(paths.includes("indices.sovereignty"));
+      assert.ok(paths.includes("economy.gdpGrowth"));
+      assert.ok(!paths.includes("customStats.sovereignty"));
+    }
+    if (attempt) {
+      assert.match(correction.problem, /customStats\.sovereignty requires an assessed target baseline/);
+      assert.match(correction.targetGuidance, /indices\.sovereignty=100 \(maximum\)/);
+      assert.match(correction.targetGuidance, /economy\.gdpGrowth=2/);
+    }
+    const stat = attempt ? "economy.gdpGrowth" : "customStats.sovereignty";
+    return { toolInput: response({ ...project, effects: [{ type: "stat", stat, change: 1 }] }) };
+  } });
+  assert.equal(result.corrected, true);
+  assert.equal(result.projectDraft.plan.effects[0].stat, "economy.gdpGrowth");
+  assert.deepEqual(ctx, before);
+});
+
+test("Project tools keep foreign targets separate from owner guidance and omit unassessed percentages", () => {
+  const ctx = structuredClone(context);
+  ctx.world.countryStats.France.population = { total: 0 };
+  ctx.world.countryStats.Germany = { customStats: { output: 278964 }, economy: { gdp: 0 } };
+  const paths = effectFields(typedAdvisorTool("project", ctx), "yields").stat.enum;
+  assert.ok(paths.includes("customStats.output"));
+  assert.ok(!paths.includes("population.total"));
+  assert.doesNotMatch(typedAdvisorRequestDirective("project", ctx), /customStats\.output|278964/);
+  assert.throws(() => parse("project", { ...project, effects: [{ type: "stat", stat: "customStats.output", change: 1 }] }, ctx), /assessed target baseline/);
+  assert.ok(!effectFields(typedAdvisorTool("project", context), "effects").stat.enum.includes("customStats.output"));
+});
+
+test("Custom project stats exclude read-only aliases and stale keys, keeping independently assessed metrics", () => {
+  const ctx = structuredClone(context);
+  ctx.statDefinition = { version: 2, sections: [{ key: "economy", label: "Economy", stats: [
+    { key: "output", label: "Output", kind: "currency", nativeMetric: "gdp" },
+    { key: "industryShare", label: "Industry", kind: "percentage" },
+  ] }] };
+  ctx.world.countryStats.France.customStats = { output: 1e10, industryShare: 24, stale: 4 };
+  const paths = effectFields(typedAdvisorTool("project", ctx), "effects").stat.enum;
+  assert.ok(paths.includes("economy.gdp"));
+  assert.ok(paths.includes("customStats.industryShare"));
+  assert.ok(!paths.includes("customStats.output"));
+  assert.ok(!paths.includes("customStats.stale"));
+});
+
+test("With no assessed figures the Advisor can still draft a project without stat effects", () => {
+  const ctx = { game, world: { countryStats: { France: { economy: { gdp: 0 } } } } };
+  const tool = typedAdvisorTool("project", ctx);
+  for (const list of ["effects", "yields"]) {
+    const row = effectFields(tool, list);
+    assert.ok(!row.type.enum.includes("stat"));
+    assert.ok(row.type.enum.includes("relation"));
+    assert.equal(row.stat, undefined);
+    assert.ok(effectFields(typedAdvisorTool("project"), list).type.enum.includes("stat"));
+  }
+  assert.deepEqual(typedAdvisorTool("action", ctx), typedAdvisorTool("action"));
+});

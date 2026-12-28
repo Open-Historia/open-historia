@@ -595,10 +595,12 @@ const dailyCeilingMinor = plan => Object.hasOwn(plan ?? {}, "monthlyCeilingMinor
   ? Math.floor(normalizeProjectMonthlyCeiling(plan.monthlyCeilingMinor) / DAYS_PER_MONTH)
   : null;
 
+const proposedMonthlyCost = value => finite(value.monthlyCost ?? value.costPerMonth ?? value.cost);
+
 export const normalizeProjectPlan = (value, { proposal = false } = {}) => {
   if (!isRecord(value)) return null;
   const days = finite(value.durationDays ?? value.days ?? value.duration);
-  const cost = finite(value.monthlyCost ?? value.costPerMonth ?? value.cost);
+  const cost = proposedMonthlyCost(value);
   if (!Number.isFinite(days)) return null;
   const ongoing = value.ongoing === true || value.ongoing === "true";
   if (value.benefitVersion != null && value.benefitVersion !== PROJECT_BENEFIT_VERSION) {
@@ -671,6 +673,16 @@ export const monthlyProjectBudget = (sheet) => {
   if (!(gdp > 0)) return null;
   return (gdp * PROJECT_BUDGET_GDP_SHARE * treasuryFactor(sheet)) / 12;
 };
+
+// Expanded plans use the same whole-cent national limit at preview and
+// pricing. A fractional cent left by the GDP calculation must not make
+// the bounded estimate look more expensive than the final ceiling.
+const monthlyLimitFromBudget = (budget, expanded = true) => {
+  if (budget === null) return null;
+  const limit = budget * COST_SHARE_OF_BUDGET_MOST;
+  return expanded ? Math.floor(Math.min(1e15, limit) * 100) / 100 : limit;
+};
+export const monthlyProjectCostLimitUsd = sheet => monthlyLimitFromBudget(monthlyProjectBudget(sheet));
 
 // How fast an owner can work: 1 for an ordinary state, up to CAPACITY_MOST for
 // a stable, growing one with a sound treasury, down to CAPACITY_LEAST for one
@@ -883,13 +895,13 @@ export const boundPlanForOwner = (plan, sheet, { sheetFor = () => sheet, statDef
     if (!change) throw new Error("Project benefit " + effect.stat + " is smaller than its supported precision.");
     return { ...effect, change };
   }).filter(effect => effect.type !== "stat" || effect.change !== 0);
-  const budget = monthlyProjectBudget(sheet);
+  const costLimit = monthlyLimitFromBudget(monthlyProjectBudget(sheet), expanded);
   const effects = bound(normalized.effects, "once");
   const yields = normalized.yields ? bound(normalized.yields, "month") : undefined;
   const keys = customKeysOf(effects, yields);
   return {
     ...normalized,
-    ...(budget === null ? {} : { monthlyCost: Math.min(normalized.monthlyCost, budget * COST_SHARE_OF_BUDGET_MOST) }),
+    ...(costLimit === null ? {} : { monthlyCost: Math.min(normalized.monthlyCost, costLimit) }),
     effects,
     ...(yields ? { yields } : {}),
     ...(contracts.size ? { customMetricContracts: normalizeCustomMetricContracts(
@@ -971,7 +983,7 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     // yield when fully funded. Price that yield at the lowest active rate.
     const authorized = dailyCeilingMinor(bounded);
     const authorizedMonthly = authorized === null ? Infinity : authorized === 0 ? 0 : bounded.monthlyCeilingMinor / 100;
-    const ceiling = Math.min(Math.floor(Math.min(1e15, budget * COST_SHARE_OF_BUDGET_MOST) * 100) / 100, authorizedMonthly);
+    const ceiling = Math.min(monthlyLimitFromBudget(budget), authorizedMonthly);
     const whole = units * budget * CAPACITY_MOST;
     const recurring = worth.monthly * PLAN_WORTH_BUDGET_MONTHS * budget / FUNDING_RATE.low;
     if (recurring > ceiling || (whole > 0 && ceiling <= 0)) {
@@ -984,7 +996,9 @@ export const pricePlanForOwner = (plan, sheet, options = {}) => {
     const minimum = required > 0 ? Math.max(.01, Math.ceil(required * 100 - eps) / 100) : 0;
     // No silent clipping of a proposed cost or a recurring promise against
     // the government's limit. The caller must review a coherent lower plan.
-    if (authorized !== null && bounded.monthlyCost > ceiling) throw new Error("Proposed Project cost exceeds the authorized monthly ceiling. Revise the scope, cost or duration.");
+    if (authorized !== null && proposedMonthlyCost(plan) > authorizedMonthly) {
+      throw new Error("Proposed Project cost exceeds the authorized monthly ceiling. Revise the scope, cost or duration.");
+    }
     if (minimum > ceiling) throw new Error("Project benefits exceed the available monthly Project allowance.");
     return { ...bounded, durationDays: days, monthlyCost: Math.min(ceiling, Math.max(bounded.monthlyCost, minimum)) };
   }

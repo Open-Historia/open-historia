@@ -3,7 +3,12 @@ import { PROJECT_PLAN_SCHEMA, validateAgainstSchema } from "./gameplaySchemas.js
 import { parseUnambiguousContainer } from "./politicalWorldV3/factTransportJson.js";
 import { reviewProjectPlanCandidate } from "./projectPlanReview.js";
 import { PROJECT_BUDGET_AMENDMENT_SCHEMA, reviewAdvisorBudgetRecommendation } from "./advisorProjectBudgetRecommendation.js";
-import { normalizeProjectMonthlyCeiling } from "../../runtime/projectEngine.js";
+import {
+  normalizeProjectMonthlyCeiling, monthlyProjectCostLimitUsd, projectFundingMode, sheetOf,
+  projectStatSheetOf, projectStatTargetIssue, statMeasure, statValueOf,
+  PROJECT_BENEFIT_VERSION, DURATION_LEAST, DURATION_MOST, MILESTONES_MOST,
+} from "../../runtime/projectEngine.js";
+import { statPathEnum, withStatPathEnum } from "../../runtime/statPaths.js";
 import { ADVISOR_MEMORY_MAX_CHARS } from "./advisorMemory.js";
 import { reviewAdvisorActionProposals } from "../GameUI/advisorActionReview.js";
 import { parseAdvisorReply } from "../GameUI/advisorReply.js";
@@ -12,7 +17,6 @@ import { normalizePublicDraft, permitsPublicDraft, publicIssuer, resolvePublicAu
 import { actorStamp } from "../../../server/runtimeActorTransition.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
-import { PROJECT_BENEFIT_VERSION, DURATION_LEAST, DURATION_MOST, MILESTONES_MOST } from "../../runtime/projectEngine.js";
 
 export const ADVISOR_REQUEST_MODES = Object.freeze([
   { id: "chat", label: "Chat" },
@@ -67,9 +71,62 @@ const PROPOSALS = Object.freeze({
   }, ["country", "text"]),
 });
 
-export const typedAdvisorTool = mode => {
+// Read the same figures as Project admission, including assessed readiness.
+// The shared contract also allows explicitly targeted foreign effects. Only
+// disclose values for the owner, and keep final checks country-specific.
+const assessedProjectStats = ({ world, statDefinition }, country, excluded = new Map()) => {
+  const sheet = projectStatSheetOf(world, country);
+  if (!sheet) return [];
+  return statPathEnum({ definition: statDefinition, sheet }).flatMap(stat => {
+    const measure = statMeasure(stat);
+    const value = statValueOf(sheet, stat);
+    if (!measure || !Number.isFinite(value) || (["percentGdp", "percentPopulation"].includes(measure) && value <= 0)) return [];
+    if (measure === "custom" && statDefinition) {
+      if (!excluded.has(stat)) excluded.set(stat, projectStatTargetIssue({ effects: [{ type: "stat", stat, change: 1 }] }, statDefinition));
+      if (excluded.get(stat)) return [];
+    }
+    return [{ stat, value, measure }];
+  });
+};
+
+const atMaximum = ({ measure, value }) => measure === "points" && value >= 100;
+const advisorProjectTargetGuidance = (context = {}) => {
+  const figures = assessedProjectStats(context, context.game?.country);
+  const available = figures.filter(row => !atMaximum(row)).map(({ stat, value }) => stat + "=" + value);
+  const full = figures.filter(atMaximum).map(({ stat, value }) => stat + "=" + value + " (maximum)");
+  return [
+    "Assessed owner stats for effects and monthly yields (exact path=current value). Copy paths exactly. Never invent customStats keys.",
+    full.length ? "Negative changes only, and only for actual downsides: " + full.join(", ") + "." : "",
+    "Choose benefits from these remaining figures only: " + (available.join(", ") || "none") + ". Only use another country's figures for an intentional, verified foreign effect.",
+    "Choose relevant achievable benefits. If none are supported, give concrete milestones with effects: [] and omit yields. Do not promise unlisted numerical gains.",
+  ].filter(Boolean).join(" ");
+};
+
+const projectToolForContext = (tool, context) => {
+  const excluded = new Map();
+  const owner = assessedProjectStats(context, context.game?.country, excluded);
+  const available = owner.filter(row => !atMaximum(row)).map(row => row.stat);
+  const paths = new Set([...available, ...owner.map(row => row.stat)]);
+  for (const country of Object.keys(context.world?.countryStats ?? {})) {
+    if (country === context.game?.country) continue;
+    for (const { stat } of assessedProjectStats(context, country, excluded)) paths.add(stat);
+  }
+  const scoped = paths.size ? withStatPathEnum(tool, [...paths]) : structuredClone(tool);
+  const fields = scoped.schema.properties.proposal.items.anyOf[0].properties;
+  for (const list of [fields.effects, fields.yields]) {
+    const row = list.items.properties;
+    if (paths.size) row.stat.description = "Exact assessed path for the target country. For positive changes to the owner choose ONLY from: " + (available.join(", ") || "none") + ".";
+    else {
+      row.type.enum = row.type.enum.filter(type => type !== "stat");
+      delete row.stat;
+    }
+  }
+  return scoped;
+};
+
+export const typedAdvisorTool = (mode, context) => {
   if (!Object.hasOwn(PROPOSALS, mode)) throw new Error("Typed Advisor request required.");
-  return {
+  const tool = {
     name: "submit_advisor_" + mode,
     description: "Return the selected draft for human review, or explicitly decline with the reason. No canonical changes.",
     schema: object({
@@ -80,19 +137,35 @@ export const typedAdvisorTool = mode => {
         description: "Exactly one requested proposal when status is draft; empty only when declined." },
     }, ["status", "text", "memory", "proposal"]),
   };
+  return mode === "project" && context ? projectToolForContext(tool, context) : tool;
 };
 
-export const typedAdvisorRequestDirective = mode => [
+// Keep the cost estimate in the same units as the planner. The national
+// limit is useful context for a draft, never a ceiling granted by the player.
+export const advisorProjectBudgetGuidance = ({ world, game } = {}) => {
+  if (projectFundingMode(world) === "nonmonetary") return "Non-monetary scenario. Use monthlyCost 0 and omit monetary ceilings.";
+  const maximum = monthlyProjectCostLimitUsd(sheetOf(world, game?.country));
+  return [
+    "For a new project give monthlyCost in constant 2026 USD per 30 days. Use at most two decimal places. A ceiling is in integer cents. For example, 1500 USD costs 150000 cents. Never exceed a player limit, including zero.",
+    maximum === null ? "The national allowance is unassessed. Do not invent it." :
+      `National maximum for one project at normal funding: ${maximum.toFixed(2)} USD per 30 days. Use a realistic cost within this and any lower player limit.`,
+    "Omit recommendedMonthlyCeilingMinor unless the player requests a spending limit in the message. Respect any limit entered separately. Check monthlyCost * 100 against the binding ceiling. If over budget reduce cost and scope or spread the work over more days. Do not increase or remove a requested limit.",
+  ].join(" ");
+};
+
+export const typedAdvisorRequestDirective = (mode, context) => [
   "[Native Advisor request mode: " + mode + "]",
   "The human selected this mode for the current message. Your output is ONLY the JSON/tool contract supplied with this request, not the legacy fenced-block or ADVISOR_MEMORY format. Write the conversational introduction in text, the durable memory in memory, and exactly one requested proposal in proposal, which is always a list: [ { ... } ] with the one proposal in it, or [] when declined. A genuinely impossible or inappropriate request may be explicitly declined with a substantive explanation and an empty proposal. Never silently omit the requested deliverable or switch to another mode.",
   "You are preparing work for human review, not authorizing or executing it. No statement is published, letter sent, Action queued or Project opened by your reply. Never include machine-readable fences or a memory suffix in narrative text.",
-  mode === "project" ? "Plan one new sustained undertaking OR propose a financial amendment to one existing own open Project using its exact ID. Preserve historical work and all existing benefits/checkpoints on amendment. Never authorize a change yourself. A player-entered spending ceiling binds the reviewed proposal; if no ceiling is entered, recommend a sensible price and optionally a ceiling. You may advise a higher allocation, but cannot override an explicit ceiling. The native engine prices benefits. Use constant 2026 USD; no cash in non-monetary scenarios. Do not promise numerical results beyond the proposed effect rows. Use the reviewed card as the source of exact price and duration; do not state conflicting estimates as final terms." : "",
+  mode === "project" ? "Plan one new sustained undertaking OR propose a financial amendment to one existing own open Project using its exact ID. Preserve historical work and all existing benefits/checkpoints on amendment. Never authorize a change yourself. A player-entered spending ceiling binds the reviewed proposal; if no ceiling is entered, recommend a sensible price. You may advise a higher allocation, but cannot override an explicit ceiling. The native engine prices benefits. Use constant 2026 USD; no cash in non-monetary scenarios. Do not promise numerical results beyond the proposed effect rows. Use the reviewed card as the source of exact price and duration; do not state conflicting estimates as final terms." : "",
+  mode === "project" ? advisorProjectBudgetGuidance(context) : "",
+  mode === "project" ? advisorProjectTargetGuidance(context) : "",
   mode === "letter" ? "Draft one private message. Default to the exact foreign polity ID. When the player explicitly requests a direct personal recipient (including DM > Name), or a reply in an existing personal thread, set recipientKind to personal and country to the exact person name. A new named recipient need not be a registered polity. Do not substitute their country. Formal institutional business and Council messages use ordinary Chat." : "",
 ].filter(Boolean).join("\n");
 
 export const typedAdvisorQuestion = (text, mode = "chat", monthlyCeilingMinor) => !ADVISOR_REQUEST_MODES.some(entry => entry.id === mode && mode !== "chat") ? text
   : "[Player-selected request mode: " + normalizeAdvisorRequestMode(mode) + "]\n"
-    + (mode === "project" && monthlyCeilingMinor !== undefined ? "[Native player-entered maximum monthly expenditure: " + normalizeProjectMonthlyCeiling(monthlyCeilingMinor) + " constant-2026 USD cents per 30 game days; binding on this draft.]\n" : "") + text;
+    + (mode === "project" && monthlyCeilingMinor !== undefined ? "[Native player-entered maximum monthly expenditure: " + normalizeProjectMonthlyCeiling(monthlyCeilingMinor) + " constant-2026 USD cents per 30 game days (" + (monthlyCeilingMinor / 100).toFixed(2) + " USD), binding on this draft.]\n" : "") + text;
 
 const plain = (value, limit, field) => {
   if (typeof value !== "string" || !value.trim() || value.length > limit) throw new Error(field + " is missing or oversized.");
@@ -264,7 +337,7 @@ const answerForRepair = value => {
 // One normal request plus at most one explicit correction. Transport failures
 // retain ordinary provider error handling; do not turn an outage into a refusal.
 export const runTypedAdvisorRequest = async ({ mode, context, ask, assertCurrent = () => {} }) => {
-  const tool = typedAdvisorTool(mode);
+  const tool = typedAdvisorTool(mode, context);
   let correction = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     await assertCurrent();
@@ -274,9 +347,10 @@ export const runTypedAdvisorRequest = async ({ mode, context, ask, assertCurrent
     catch (error) {
       if (attempt === 1) throw new Error("The selected Advisor draft could not be validated after one correction. No proposal was executed. " + String(error.message || error));
       correction = { problem: String(error.message || error).slice(0, 1200), previous: answerForRepair(answer),
+        ...(mode === "project" ? { budgetGuidance: advisorProjectBudgetGuidance(context), targetGuidance: advisorProjectTargetGuidance(context) } : {}),
         // The most the player allowed, beside the problem: a second draft over it fails as the first did.
         ...(mode === "project" && context?.monthlyCeilingMinor !== undefined
-          ? { playerMaximumMonthlyCents: normalizeProjectMonthlyCeiling(context.monthlyCeilingMinor) } : {}) };
+          ? { playerMaximumMonthlyCents: normalizeProjectMonthlyCeiling(context.monthlyCeilingMinor), playerMaximumMonthlyUSD: context.monthlyCeilingMinor / 100 } : {}) };
     }
   }
   throw new Error("Typed Advisor request failed.");

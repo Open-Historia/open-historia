@@ -54,6 +54,34 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-advisor-project-stats",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Project benefits in Advisor drafts",
+      items: [
+        "The Advisor now sees your country’s current figures when drafting a project.",
+        "The Advisor can see which scores have already reached their maximum.",
+        "When revising a plan, the Advisor gets the same figures for both one-time and monthly benefits.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-project-budget-check",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Project budgets in Advisor drafts",
+      items: [
+        "The Advisor can see how much your country can spend on one project each month.",
+        "If a draft exceeds its spending limit, the Advisor gets both amounts when revising the plan.",
+        "Project estimates and budget checks now round the national limit down to the same cent.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

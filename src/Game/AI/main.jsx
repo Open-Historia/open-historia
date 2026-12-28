@@ -67,7 +67,7 @@ import {
   parseDiplomaticEnvelope,
 } from "../../runtime/diplomaticEnvelope.js";
 import { chatLanguageDirective, languageDirective } from "../../runtime/i18n.js";
-import { PROJECT_EFFECTS_RULE } from "./projectsDirective.js";
+import { PROJECT_EFFECTS_RULE, ADVISOR_PROJECT_EFFECTS_RULE } from "./projectsDirective.js";
 import { withDifficultyPriority } from "../../runtime/difficulty.js";
 import { guardPromptTemplate, normalizePromptPack } from "./gameplayPrompts.js";
 import {
@@ -3781,7 +3781,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         typed || discussionOnly || meetingMode ? "" : recipient ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
         typed ? [
             "[Current Projects & Operations]", variables.projectsSummary,
-            requestMode === "project" ? PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
+            requestMode === "project" ? ADVISOR_PROJECT_EFFECTS_RULE + "\nScenario Project metric targets: " + (describeProjectStatTargets(statDefinition) || "[]") : "",
         ].filter(Boolean).join("\n") : discussionOnly ? "" : buildAdvisorProjectsDirective(variables.projectsSummary, statDefinition),
         // Subordinations as the PLAYER knows them (runtime/puppets.js). worldData
         // is already the world as the player has been shown it (viewAsSeen), so a
@@ -3837,7 +3837,7 @@ ${recipient.personality ? `Personality and operating principles: ${recipient.per
     ].join("\n") : "";
     // i18n-ignore: provider-bound typed request contract and canonical options.
     const typedDirective = typed ? [
-        typedAdvisorRequestDirective(requestMode),
+        typedAdvisorRequestDirective(requestMode, { world: worldData, game: gameData, statDefinition }),
         requestMode === "statement" ? "Available issuing offices: " + JSON.stringify(publicIssuerOptions(worldData, gameData)) : "",
         requestMode === "statement" ? "Available public audiences: " + JSON.stringify(publicAudienceOptions(worldData)) : "",
         requestMode === "letter" ? "Canonical bilateral recipient options (exact IDs; personal recipients are a separate explicit choice): " + JSON.stringify(publicAudienceOptions(worldData).polities) : "",
