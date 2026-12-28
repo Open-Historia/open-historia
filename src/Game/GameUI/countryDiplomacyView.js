@@ -1,4 +1,5 @@
 /*! Open Historia — Country Diplomacy roster presentation helpers © 2026 Open Historia contributors, AGPL-3.0-or-later (see LICENSE). */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 // These helpers operate on the already scoped/visible diplomatic rows produced
 // by the Country drawer. They never read canonical world state or puppet ledgers.
 const clean = (value) => String(value ?? "").trim();
@@ -16,7 +17,7 @@ export const filterAndSortCountryRelations = (rows, { search = "", sort = "stron
   const query = clean(search).toLocaleLowerCase();
   const visible = (Array.isArray(rows) ? rows : []).filter((row) => {
     if (!query) return true;
-    return [row?.counterpartName, row?.summary, row?.displayStatus].some(
+    return matchesCountrySearch(query, row?.counterpartName, row?.counterpart) || [row?.summary, row?.displayStatus].some(
       (value) => clean(value).toLocaleLowerCase().includes(query),
     );
   });

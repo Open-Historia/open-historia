@@ -1,4 +1,5 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
@@ -1123,8 +1124,7 @@ const CountrySelectorModal = ({
                 .map(([, code]) => code))
             : new Set();
         return uniqueCountries.filter((country) => (
-            country.name.toLowerCase().includes(query)
-            || String(country.code || "").toLowerCase().includes(query)
+            matchesCountrySearch(query, country.name, country.code)
             || aliasCodes.has(resolveStockCountryCode(country.code || country.name))
         ));
     }, [uniqueCountries, search]);
@@ -3817,7 +3817,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     operationLog.slice(0, 3).forEach((record) => recentItems.push({ kind: "operation", title: `${OPERATION_LABELS[record.kind]} · ${record.target}`, meta: record.date || "", text: operationOutcomeText(record) }));
     recentItems.sort((a, b) => String(b.meta || "").localeCompare(String(a.meta || "")));
 
-    const filteredCountries = countryRows.filter((country) => String(country.name || "").toLowerCase().includes(countryQuery.trim().toLowerCase()));
+    const filteredCountries = countryRows.filter((country) => matchesCountrySearch(countryQuery, country.name, country.code));
     const selectedCountryRecord = countryByName(selectedCountry || filteredCountries[0]?.name || "");
     const selectedSpy = spies.find((spy) => sameCountry(spy.target, selectedCountryRecord?.name));
     const selectedRawEntry = intercepts[selectedCountryRecord?.name] || Object.entries(intercepts).find(([target]) => sameCountry(target, selectedCountryRecord?.name))?.[1] || null;
@@ -4228,8 +4228,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const searchedChats = visibleChats.filter((chat) => {
         const query = contactQuery.toLocaleLowerCase().trim();
         if (!query) return true;
-        return [chat.title, ...(chat.countries || []).map((country) => country.name || country.code)]
-            .some((value) => String(value || "").toLocaleLowerCase().includes(query));
+        return String(chat.title || "").toLocaleLowerCase().includes(query)
+            || (chat.countries || []).some((country) => matchesCountrySearch(query, country.name, country.code));
     });
 
     // Single writer for a chat's read state: updates BOTH the persisted baseline

@@ -232,6 +232,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
       ? buildLocalPlaceEntries({
         cities: placeIndex.cities,
         polities: placeIndex.polities,
+        includeStockAliases: !fictionalWorld,
         markers,
         cityRenames,
         polityOverrides,
@@ -240,7 +241,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
         units,
       })
       : NO_LOCAL_PLACES),
-    [expanded, placeIndex, markers, cityRenames, polityOverrides, groups, units],
+    [expanded, placeIndex, markers, cityRenames, polityOverrides, groups, units, fictionalWorld],
   );
 
   const suggestions = useMemo(() => {

@@ -1,3 +1,4 @@
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getNationFlags } from "../../runtime/assets.js";
@@ -273,13 +274,13 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
     const filteredExisting = useMemo(() => gameFlagChoices(flags, q), [flags, q]);
     const filteredCommunity = useMemo(
         () => (q
-            ? community.filter((post) => searchText(post?.title, post?.author, post?.code).includes(q))
+            ? community.filter((post) => searchText(post?.title, post?.author, post?.code).includes(q) || matchesCountrySearch(q, post?.code))
             : community),
         [community, q],
     );
     const filteredCommunityPackFlags = useMemo(
         () => (q
-            ? communityPackFlags.filter((flag) => searchText(flag?.code).includes(q))
+            ? communityPackFlags.filter((flag) => searchText(flag?.code).includes(q) || matchesCountrySearch(q, flag?.code))
             : communityPackFlags),
         [communityPackFlags, q],
     );

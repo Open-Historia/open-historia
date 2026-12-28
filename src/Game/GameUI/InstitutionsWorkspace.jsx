@@ -1,3 +1,4 @@
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { institutionLogoUrl } from "../../runtime/institutionLogos.js";
 import { INSTITUTION_KINDS } from "../../runtime/institutions.js";
@@ -282,7 +283,7 @@ export const PolityMultiPicker = ({ value = "", onChange, polities = [], label =
   const normalizedQuery = lower(query);
   const matches = useMemo(() => polities
     .filter((polity) => !selectedKeys.has(lower(polity)))
-    .filter((polity) => !normalizedQuery || lower(polity).includes(normalizedQuery))
+    .filter((polity) => matchesCountrySearch(normalizedQuery, polity))
     .sort((a, b) => {
       const aStarts = normalizedQuery && lower(a).startsWith(normalizedQuery) ? 0 : 1;
       const bStarts = normalizedQuery && lower(b).startsWith(normalizedQuery) ? 0 : 1;

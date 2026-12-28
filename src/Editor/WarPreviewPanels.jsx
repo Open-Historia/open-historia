@@ -22,6 +22,7 @@
 //   SeaAirFound     the Sea and air tab: how many harbours, waters and
 //                   airfields the engine finds
 
+import { matchesCountrySearch } from "../runtime/countrySearch.js";
 import { useMemo, useState } from "react";
 import { Row, Toggle } from "./fields.jsx";
 import { pillButton } from "./editorStyles.js";
@@ -71,7 +72,7 @@ export const OpeningForces = ({ value, polityName = (key) => key, colorOf = () =
   const rows = useMemo(() => {
     const words = query.trim().toLowerCase();
     const all = Array.isArray(value?.tallies) ? value.tallies : [];
-    return words ? all.filter((row) => `${polityName(row.owner)} ${row.owner}`.toLowerCase().includes(words)) : all;
+    return words ? all.filter((row) => matchesCountrySearch(words, polityName(row.owner), row.owner) || `${polityName(row.owner)} ${row.owner}`.toLowerCase().includes(words)) : all;
   }, [value, query, polityName]);
   if (!value) return null;
   const visible = rows.slice(0, shown);

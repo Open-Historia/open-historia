@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-country-search",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Multilingual country search",
+      items: [
+        "Search for a country in another language without changing your interface language.",
+        "Try the first few letters in diplomacy, intelligence or the country picker.",
+        "The same names also work on the map and in Rostra.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

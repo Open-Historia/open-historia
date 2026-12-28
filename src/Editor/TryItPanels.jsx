@@ -18,6 +18,7 @@
 //
 // Read only: nothing here changes the scenario.
 
+import { matchesCountrySearch } from "../runtime/countrySearch.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { inputStyle, pillButton } from "./editorStyles.js";
 import { WorkspaceMore, WorkspaceSearch, workspaceCard, workspaceMuted } from "./EditorWorkspaceControls.jsx";
@@ -78,7 +79,7 @@ export const RehearsalSummary = ({ rows, polityName = (key) => key, colorOf = ()
   const found = useMemo(() => {
     const words = query.trim().toLowerCase();
     const all = Array.isArray(rows) ? rows : [];
-    return words ? all.filter((entry) => `${polityName(entry.owner)} ${entry.owner}`.toLowerCase().includes(words)) : all;
+    return words ? all.filter((entry) => matchesCountrySearch(words, polityName(entry.owner), entry.owner) || `${polityName(entry.owner)} ${entry.owner}`.toLowerCase().includes(words)) : all;
   }, [rows, query, polityName]);
   if (!Array.isArray(rows)) return null;
   if (rows.length === 0) return <div style={workspaceMuted}>Nobody fought by this day.</div>;

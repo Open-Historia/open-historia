@@ -1,3 +1,4 @@
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 // The flag picker's "In this game" list (GameFlagPicker.jsx): every image the
 // campaign's flags.json holds, once each, with every name that uses it.
 //
@@ -24,7 +25,7 @@ export const gameFlagChoices = (flags, query = "") => {
     const q = str(query).toLowerCase();
     const choices = [];
     for (const [imageUrl, names] of byImage) {
-        const label = q ? names.find((name) => str(name).toLowerCase().includes(q)) : names[0];
+        const label = q ? names.find((name) => matchesCountrySearch(q, name)) : names[0];
         if (label === undefined) continue;
         choices.push({ imageUrl, label, names });
     }

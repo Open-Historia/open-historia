@@ -1,6 +1,7 @@
 // Places this world invented rather than inherited, which no geocoder can know: scenario cities and polities, AI-built structures, AI renames, etc
 
 import { getMarkerPresentation } from "../Game/Map/vnext/presentationPolicy.js";
+import { countrySearchAliases } from "./countrySearch.js";
 import { isRealCountryName } from "./ownerNames.js";
 import { isPrimaryCityCapital } from "./cityFeatures.js";
 
@@ -180,10 +181,10 @@ const polityNames = (owner, override) => {
     ...(Array.isArray(override?.aliases) ? override.aliases : []),
     ...(Array.isArray(override?.formerNames) ? override.formerNames : []),
   ];
-  return { name: named || owner, aliases: unique([named, owner, ...extra].map(normalizePlaceText)) };
+  return { name: named || owner, aliases: unique([named, owner, ...extra, ...countrySearchAliases(named, owner)].map(normalizePlaceText)) };
 };
 
-export const buildPolityPlaceEntries = (polityIndex, polityOverrides) => {
+export const buildPolityPlaceEntries = (polityIndex, polityOverrides, includeStockAliases = false) => {
   const overrides = polityOverrides && typeof polityOverrides === "object" ? polityOverrides : {};
   const placed = new Set();
   const entries = [];
@@ -211,7 +212,10 @@ export const buildPolityPlaceEntries = (polityIndex, polityOverrides) => {
     if (!owner || placed.has(normalizePlaceText(owner)) || !isRealCountryName(owner)) continue;
 
     const { name, aliases } = polityNames(owner, override);
-    if (normalizePlaceText(name) === normalizePlaceText(owner)) continue;
+    // A stock country without a local label can still be located by its
+    // canonical English name when the player searches in another language.
+    const unchanged = normalizePlaceText(name) === normalizePlaceText(owner);
+    if (unchanged && (!includeStockAliases || !countrySearchAliases(owner).length)) continue;
 
     placed.add(normalizePlaceText(owner));
     entries.push({
@@ -219,7 +223,7 @@ export const buildPolityPlaceEntries = (polityIndex, polityOverrides) => {
       source: "polity",
       family: "polity",
       name,
-      aliases,
+      aliases: unchanged ? countrySearchAliases(owner).map(normalizePlaceText) : aliases,
       detail: "Country",
       lookup: owner,
       weight: POLITY_WEIGHT,
@@ -368,11 +372,11 @@ export const buildUnitPlaceEntries = (units) =>
     }));
 
 // Groups and units sit outside the dedupe: a militia named for the town it holds is not that town.
-export const buildLocalPlaceEntries = ({ cities, markers, polities, cityRenames, polityOverrides, groups, groupRecords, units } = {}) => [
+export const buildLocalPlaceEntries = ({ cities, markers, polities, cityRenames, polityOverrides, includeStockAliases, groups, groupRecords, units } = {}) => [
   ...dedupePlaceEntries([
     ...buildMarkerPlaceEntries(markers),
     ...buildCityPlaceEntries(cities, cityRenames),
-    ...buildPolityPlaceEntries(polities, polityOverrides),
+    ...buildPolityPlaceEntries(polities, polityOverrides, includeStockAliases),
     ...buildRenamePlaceEntries(cityRenames, cities),
   ]),
   ...buildGroupPlaceEntries(groups, groupRecords),

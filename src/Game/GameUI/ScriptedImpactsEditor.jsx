@@ -1,4 +1,5 @@
 /*! Open Historia — a scripted event's impacts, written as rows instead of prose © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, {useEffect,useState} from "react";
 import { downloadScenarioJsonAsset } from "../../runtime/library.js";
@@ -134,7 +135,7 @@ const PolityInput = ({ ariaLabel, listId, options, styles, value, onChange }) =>
 
 const CapitalCityInput = ({ value, cityName, options, loading, failed, styles, onChange }) => {
   const [query, setQuery] = useState("");
-  const matches = options.filter((c) => c.name.toLowerCase().includes(query.toLowerCase())).slice(0, 80);
+  const matches = options.filter((c) => matchesCountrySearch(query, c.name, c.code)).slice(0, 80);
   const selected = options.find((c) => c.id === value);
   const shown = selected && !matches.some((c) => c.id === selected.id) ? [selected, ...matches] : matches;
   return (

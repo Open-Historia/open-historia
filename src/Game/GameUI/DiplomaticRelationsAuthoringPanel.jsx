@@ -1,4 +1,5 @@
 /*! Open Historia - scenario bilateral relations authoring. AGPL-3.0-or-later. */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {PoliticsFlag,PoliticsFacts,useDesignerScenarioFlags,usePoliticsDomain} from "./DesignerPoliticsPrimitives.jsx";
@@ -227,7 +228,7 @@ export default function DiplomaticRelationsAuthoringPanel({ details, onDetailsCh
     .filter((item) => (
       (!country || item.a === country || item.b === country)
       && (!designer || !band || relationBandOf(item.row)===band)
-      && (!needle || [names.get(item.a), names.get(item.b), item.a, item.b, item.row.summary, relationBandForScore(item.row.score)]
+      && (!needle || matchesCountrySearch(needle, names.get(item.a), item.a) || matchesCountrySearch(needle, names.get(item.b), item.b) || [names.get(item.a), names.get(item.b), item.a, item.b, item.row.summary, relationBandForScore(item.row.score)]
         .join(" ")
         .toLowerCase()
         .includes(needle))
