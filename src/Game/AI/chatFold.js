@@ -6,6 +6,7 @@
 
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { nextChatActivityOrdinal } from "../../runtime/chatInboxOrder.js";
+import { isChatReplyRequest } from "../../runtime/chatThreads.js";
 
 const clean = (value) => String(value ?? "").trim();
 const asArray = (value) => (Array.isArray(value) ? value : []);
@@ -78,6 +79,12 @@ const appendMessages = (messages, incoming) => {
   const out = [...asArray(messages)];
   for (const msg of asArray(incoming)) {
     const previous = out[out.length - 1];
+    // Two outgoing letters can say the same thing. Their pending replies
+    // belong to the individual message ids. Replaying a write keeps one copy.
+    if (isChatReplyRequest(msg) && clean(msg.id)) {
+      if (!out.some(line => clean(line?.id) === clean(msg.id))) out.push(msg);
+      continue;
+    }
     // The first copy stays: the skip folds its own outreach first, so a peace
     // offer's letter keeps the message id the offer is shown on.
     if (previous && clean(msg?.text) && sameLineKey(previous) === sameLineKey(msg)) continue;

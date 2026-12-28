@@ -206,7 +206,7 @@ export const parseTypedAdvisorResponse = (answer, mode, context = {}) => {
       throw new Error("Use one coherent Action create, edit or remove proposal.");
     }
     const reviewed = reviewAdvisorActionProposals([proposal], "advisor-reply-typedcheck", context.actions, { round: game?.round });
-    if (reviewed.repeatProblems.length) return { reply: text + "\n\n" + reviewed.repeatProblems.join(" "), memory, status: "declined" };
+    if (reviewed.repeatProblems.length) return { reply: text, memory, status: "declined", repeatProblems: reviewed.repeatProblems };
     if (reviewed.problems.length || reviewed.proposals.length !== 1) throw new Error(reviewed.problems.join(" ") || "No reviewable Action.");
     reply = text + "\n\n" + fence("actions", [proposal]);
   } else if (mode === "statement") {

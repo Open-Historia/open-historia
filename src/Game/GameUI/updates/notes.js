@@ -54,6 +54,48 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-advisor-delivery",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Advisor orders and letters",
+      items: [
+        "The Advisor waits for a busy turn before applying decisions.",
+        "When the turn changes, review the orders and unsent letters before confirming them.",
+        "The report now separates completed and unfinished tasks.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-diplomatic-replies",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Replies to diplomatic letters",
+      items: [
+        "When the Advisor sends an ordinary letter, it now asks the recipient for a reply.",
+        "In single player, you can close the chat or switch to another country while you wait.",
+        "For an older unanswered letter, choose Request reply without sending the letter again.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-repeats",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Reviewing repeated actions",
+      items: [
+        "The Advisor checks the queue and recent turns before suggesting new actions.",
+        "Repeated actions show whether they were already queued or processed.",
+        "Choose Ask for new options to prepare a follow-up you can edit before sending.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

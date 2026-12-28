@@ -14,6 +14,8 @@ import { buildMessageDrafts } from "./advisorDrafts.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
 import { parseAdvisorReply } from "./advisorReply.js";
 import { actionProposalsFromReply } from "./advisorActionReview.js";
+import { completeAdvisorActionReply } from "./advisorActionCompleteness.js";
+import { splitAdvisorMemory } from "../AI/advisorMemory.js";
 
 const fence = (lang, body) => "```" + lang + "\n" + body + "\n```";
 
@@ -381,6 +383,66 @@ test("a reply with no fences has no problems", () => {
   const parsed = parseAdvisorReply("Just advice.");
   assert.equal(parsed.text, "Just advice.");
   assert.deepEqual([parsed.draftProblems, parsed.institutionDraftProblems, parsed.deployProblems], [[], [], []]);
+});
+
+test("A fused actions opener hides only the recognized list and its extra markers, with no second recovery", async () => {
+  const orders = [
+    { title: "Консультации", text: "Согласовать дату.", kind: "action" },
+    { title: "纪要", text: "起草会议记录。", kind: "action" },
+  ];
+  for (const prose of ["Подготовлены **два действия**.", "已准备两项建议。", "تم تجهيز الإجراءين."]) {
+    for (const newline of ["\n", "\r\n"]) {
+      const source = prose + fence("actions", JSON.stringify(orders, null, 2)).replaceAll("\n", newline);
+      for (const chunk of [source.slice(0, source.indexOf("[") + 1), source.slice(0, -12), source]) {
+        const partial = parseAdvisorReply(chunk, { streaming: true });
+        assert.equal(partial.text, prose);
+        assert.equal(partial.actionsProposal, null);
+      }
+      const result = parseAdvisorReply(source);
+      assert.equal(result.text, prose);
+      assert.deepEqual(result.actionsProposal, orders);
+      assert.deepEqual(result.actionBlockProblems, []);
+      assert.deepEqual(parseAdvisorReply(source), result);
+      const completion = await completeAdvisorActionReply({ reply: source, canPropose: true, check: () => assert.fail("Unexpected recovery") });
+      assert.equal(completion.status, "skipped");
+      assert.equal(completion.reply, source);
+    }
+  }
+});
+
+test("An attached action list preserves later prose and each independently fenced proposal exactly once", () => {
+  const first = { title: "会议", text: "安排会议。" };
+  const second = { title: "Briefing", text: "Prepare minutes." };
+  const reply = "Сначала." + fence("actions", JSON.stringify([first])) + "\nЗатем.\n" + fence("actions", JSON.stringify([second]));
+  const result = parseAdvisorReply(reply);
+  assert.equal(result.text, "Сначала.\nЗатем.");
+  assert.deepEqual(result.actionsProposal, [first, second]);
+});
+
+test("Display cleanup never treats inline examples, quotes or unrelated JSON as Action paperwork", () => {
+  for (const source of [
+    "Упоминание ```actions в тексте.",
+    "Пример.```actions\n[текст]\n```",
+    "Пример.```actions\n[{\"id\":\"a\",\"remove\":true}]\n```",
+    "Пример.```actions\n[{\"title\":\"A\",\"text\":\"B\",\"extra\":1}]\n```",
+    "> Цитата.```actions\n> [{\"title\":\"A\",\"text\":\"B\"}]\n> ```",
+    "Пример.```actions\n```",
+  ]) {
+    for (const streaming of [true, false]) {
+      const result = parseAdvisorReply(source, { streaming });
+      assert.equal(result.text, source);
+      assert.equal(result.actionsProposal, null);
+    }
+  }
+});
+
+test("Removing Advisor memory preserves the line break before a proper Action block", () => {
+  const actions = fence("actions", '[{"title":"Test","text":"Schedule a meeting."}]');
+  for (const memory of ["\nADVISOR_MEMORY: brief\n", " ADVISOR_MEMORY: brief\n"]) {
+    const { reply } = splitAdvisorMemory("Ready." + memory + actions);
+    assert.equal(reply, "Ready.\n" + actions);
+    assert.equal(parseAdvisorReply(reply).text, "Ready.");
+  }
 });
 
 test("Advisors still proactively submit ordinary strategic Actions through structured review cards", () => {

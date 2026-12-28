@@ -185,6 +185,7 @@ import { advisorRostraContext } from "../../runtime/advisorRostra.js";
 import { publicAudienceOptions, publicIssuerOptions, publicStatementContext, permitsPublicDraft } from "../../runtime/publicCommunications.js";
 import { withCatchUp } from "./conversationCatchUp.js";
 import { advisorMemoryDirectiveForMode, advisorMemoryContextEntry, latestAdvisorMemory, splitAdvisorMemory } from "./advisorMemory.js";
+import { advisorOrderStatus } from "./advisorOrderStatus.js";
 import { pendingAdvisorActionDrafts, redactHistoricalAdvisorActionBlocks, renderHistoricalAdvisorReply, renderPendingAdvisorActionDrafts, sanitizeAdvisorModelHistory } from "./advisorActionHistory.js";
 import { advisorDiplomaticLookups, renderAdvisorDiplomaticContext } from "./advisorDiplomaticContext.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorMessagesFor, advisorGroupForReply, advisorOfficeStatus, advisorRecipientForReply, advisorRecipientType, assertAdvisorRecipientCanReply, chiefAdvisorProfile } from "../../runtime/advisorThreads.js";
@@ -3311,7 +3312,7 @@ Internal acts belong HERE, not on the Projects board: renaming or recolouring th
 
 Example:
 \`\`\`actions
-[{"title":"Reinforce the eastern border","text":"Deploy two additional divisions to reinforce the frontier garrisons before the thaw."}]
+[{"title":"Review the school year","text":"Prepare the education ministry’s annual report."}]
 \`\`\`
 
 [Current Planned Actions]
@@ -3750,6 +3751,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
         typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds, { carryOut: !meetingMode }),
+        discussionOnly || (typed && requestMode !== "action") ? "" :
+            advisorOrderStatus(actionData, gameData?.round, { hidden: Boolean(hiddenFinanceEvents?.size) }),
         // What the player tells the advisor to do, done in the same reply
         // (advisorCarryOut.js). One-to-one only: a meeting's replies are each
         // a member's view, and each carries proposals for the player to review.
@@ -4378,9 +4381,9 @@ export async function sendMessage(userMessage, options) {
 // A second, bounded provider request verifies an omitted Action proposal
 // without sending the entire campaign prompt again. The UI owns the final
 // parser and native review state; this function creates NO canonical changes.
-export async function checkAdvisorActionCompleteness({ playerRequest, advisorReply, delivered } = {}) {
+export async function checkAdvisorActionCompleteness({ playerRequest, advisorReply, delivered, orderStatus = "" } = {}) {
     const result = await callAI(ADVISOR_ACTION_COMPLETION_SYSTEM, [
-        { role: "user", parts: [{ text: buildAdvisorActionCompletionQuestion({ playerRequest, advisorReply, delivered }) }] },
+        { role: "user", parts: [{ text: buildAdvisorActionCompletionQuestion({ playerRequest, advisorReply, delivered, orderStatus }) }] },
     ], {
         maxTokens: ADVISOR_ACTION_COMPLETION_MAX_TOKENS,
         taskKey: "advisor",        logLabel: "advisor Action completeness", languageMode: "none",
@@ -4475,20 +4478,26 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     // `catchUp` is what the world did since this thread last spoke, written by
     // the panel and kept on the player's message (conversationCatchUp.js
     // buildThreadCatchUp); the leader reads it ahead of what the player typed.
-    const { chatId = "", catchUp = "", proposal = false, ...opts } = options || {};
+    const { chatId = "", catchUp = "", proposal = false, priorMessages = null, ...opts } = options || {};
     // The thread this reply is for, its history and the memory it was asked
     // with, taken before the first await: the player may open another thread
     // before the reply lands (liveConversation.js).
     const conversation = diplomaticConversation.current();
-    const priorHistory = diplomaticHistory;
-    const priorMemory = diplomaticMemorySummary;
-    const priorMemoryTime = diplomaticMemoryThroughTime;
+    // A background reply has an explicit, immutable history. The live chat
+    // can now belong to an entirely different country, even before this call.
+    const detached = Array.isArray(priorMessages);
+    const memory = detached ? latestSavedDiplomaticMemory(priorMessages) : null;
+    const priorHistory = detached ? priorMessages.filter(msg => ["user", "leader"].includes(msg.role))
+        .map(msg => ({ role: msg.role === "user" ? "user" : "model",
+            parts: [{ text: formatDiplomaticTranscriptEntry(withCatchUpOn(msg), formatDateReadable) }] })) : diplomaticHistory;
+    const priorMemory = detached ? memory?.summary || "" : diplomaticMemorySummary;
+    const priorMemoryTime = detached ? memory?.time || "" : diplomaticMemoryThroughTime;
     let identity = {};
     const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
 
     const asked = { role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, time: opts.messageTime || identity.gameDate, text: withCatchUp(playerMessage, catchUp) }, formatDateReadable) }] };
     const history = compactConversationHistory([...priorHistory, asked]);
-    if (diplomaticConversation.isCurrent(conversation)) diplomaticHistory = history;
+    if (!detached && diplomaticConversation.isCurrent(conversation)) diplomaticHistory = history;
 
     const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory });
 
@@ -4515,7 +4524,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
         const memorySummary = generatedMemorySummary || priorMemory;
-        const stillOpen = diplomaticConversation.isCurrent(conversation);
+        const stillOpen = !detached && diplomaticConversation.isCurrent(conversation);
         if (memorySummary && stillOpen) {
             diplomaticMemorySummary = memorySummary;
             if (generatedMemorySummary) diplomaticMemoryThroughTime = opts?.messageTime || diplomaticMemoryThroughTime;
@@ -4538,7 +4547,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // (gameplay.js answerTreatyInChat).
         return { reply, reaction, memorySummary, peace, treaty };
     } catch (err) {
-        if (diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
+        if (!detached && diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
         logDebugEvent("diplomacy", `${speakingAs} failed to reply after ${elapsedSeconds(startedAt)} — the message was rolled back off the history.`, err);
         throw err;
     }

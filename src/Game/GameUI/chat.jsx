@@ -1,4 +1,6 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { mergeDiplomaticSnapshot } from "../../runtime/mergeDiplomaticSnapshot.js";
+import { appendDiplomaticReply, clearReplyRequest, createReplyQueue, matchQuestion, replyScope, unansweredLine } from "./diplomaticReplies.js";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
@@ -9,7 +11,7 @@ import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import OFFICIAL_COUNTRY_CODES_BY_NAME from "../../runtime/generated/officialCountryAliases.js";
 import ReactDOM from "react-dom";
 import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
-import { SharedGameRefusal, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
+import { SharedGameRefusal, writeTableReply, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
 import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
@@ -19,7 +21,7 @@ import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT } from "./advisorDoneLook.js";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
 import { describeTerms, warBetween } from "../../runtime/peaceTerms.js";
 import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
-import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
+import { isChatReplyRequest, createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { describeChatCutIn, planChatReveal, randomChatRevealPauseMs } from "../AI/chatActions.js";
 import { logForNextStep, startChatReveal } from "./chatReveal.js";
@@ -62,7 +64,7 @@ import { uiString } from "../../runtime/translator.js";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
 import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { hasActorControl, playerChatsFor, playerWriteOptions, mergeActorChatSnapshot } from "../../runtime/playerControlActions.js";
+import { hasActorControl, playerChatsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
 import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
 import InstitutionsWorkspace, { Emblem as InstitutionEmblem, Facts as InstitutionFacts, SmallPill as InstitutionPill } from "./InstitutionsWorkspace.jsx";
@@ -103,10 +105,10 @@ const sameChatId = (a, b) => a != null && b != null && String(a) === String(b);
 
 // Whether the save landed: a failed one is said in the panel and kept in
 // memory for its Retry.
-const saveAllChats = async (chats, game, campaignId) => {
+const saveAllChats = async (chats, game, campaignId, previous) => {
     try {
         if (inSharedGame()) await writeChatsState(chats);
-        else await mutatePlayerChatsState(current=>hasActorControl(game) ? mergeActorChatSnapshot(current,chats) : chats,
+        else await mutatePlayerChatsState(current => mergeDiplomaticSnapshot(current, chats, previous),
             playerWriteOptions(game,campaignId));
         return true;
     } catch (err) {
@@ -1073,6 +1075,126 @@ const LifecycleOutcomePanel = ({ cases = [], institution = null, concluded = fal
 // turn that produced it (runtime/campaignGuard.js).
 const activeCampaignNow = () => String(getLibraryState()?.activeGameId ?? "").trim();
 
+// The answer belongs to the stored question. Neither a component unmount nor
+// opening a different country's live history can move it to another thread.
+const soloReplies = createReplyQueue();
+const requestStoredReply = (chat, line, game, campaign, manual = false) => {
+    if (!campaign || !line || !game?.country || game.humanCountries?.length || inSharedGame()) return;
+    const player = game.country;
+    const key = replyScope(campaign, game, chat.id);
+    const current = () => !inSharedGame() && activeCampaignNow() === campaign
+        && key === replyScope(campaign, getRuntimeSlice("game"), chat.id);
+    const write = mutate => mutatePlayerChatsState(rows => current() ? mutate(rows) : null, playerWriteOptions(game, campaign));
+    return soloReplies.run(key, line, async () => {
+        if (!current()) return null;
+        let saved = false;
+        try {
+            const rows = await loadAllChats({ force: true });
+            if (!current()) return null;
+            if (!rows) throw new Error("The reply could not be saved.");
+            const thread = matchQuestion(rows, chat, line, player);
+            const asked = unansweredLine(thread, player);
+            if (!asked || (!manual && !isChatReplyRequest(asked))) return null;
+            const countries = thread.countries.filter(row => !countryMatchesIdentity(row, player));
+            if (!countries.length) return null;
+            const country = countries[0];
+            const time = asked.time || game.gameDate;
+            const proposal = asked.replyRequest === "proposal" || (manual && soloReplies.get(key)?.proposal === true);
+            const unseen = unseenEventIdsFor(getRuntimeSlice("world"));
+            const history = withoutUnseenMessages(thread.messages.slice(0, thread.messages.findIndex(row => row.id === asked.id)), unseen);
+            const makeLine = (speaker, code, text, summary) => ({
+                id: "msg-" + crypto.randomUUID(), role: "leader", speaker, code, text, time,
+                ...(summary ? { memorySummary: summary } : {}),
+            });
+            const store = async (replies, reaction = "") => {
+                if (!current()) return null;
+                if (!replies.length || replies.some(row => !row.text?.trim())) throw new Error("No one replied to this message.");
+                const updated = await write(latest => appendDiplomaticReply(latest, thread, asked, player, replies, reaction));
+                if (!updated || !current()) return null;
+                const delivered = updated.find(row => row.id === thread.id);
+                if (!delivered?.messages?.some(row => row.id === replies[0].id)) throw new Error("The reply could not be saved.");
+                saved = true;
+                window.dispatchEvent(new CustomEvent("oh:diplomacy-chats-updated", { detail: { source: "reply", chatId: thread.id } }));
+                return delivered;
+            };
+            // Joint letters get one conversational group request, never a set
+            // of independent side effects or one paid request per government.
+            if (countries.length > 1) {
+                const { lines } = await writeTableReply({ chat: thread, playerCountry: player, playerMessage: asked.text,
+                    governments: countries.map(row => row.name) });
+                const replies = lines.map(row => makeLine(row.speaker, countries.find(c => c.name === row.speaker)?.code || "", row.text));
+                return await store(replies) ? "" : null;
+            }
+            const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(asked.text, country.name, countries, {
+                chatId: thread.id, catchUp: asked.catchUp || "", proposal, messageTime: time, priorMessages: history,
+            });
+            // A model can return just a peace or treaty decision. Keep the
+            // existing decision path, with a durable anchor for the card.
+            const visible = reply?.trim() || (peace || treaty ? uiString("Diplomacy") : "");
+            const leaderMessage = makeLine(country.name, country.code || "", visible, memorySummary);
+            const delivered = await store([leaderMessage], reaction);
+            if (!delivered || !current()) return null;
+            const failed = error => logDebugEvent("diplomacy", "Could not apply a diplomatic reply.", error, { problem: true });
+            if (peace) {
+                void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id }).catch(failed);
+            }
+            if (treaty) {
+                void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? asked.text : "" }).catch(failed);
+            }
+            if (puppetMarkersFor(getRuntimeSlice("world"), player)[country.name]?.theyAre) {
+                void checkDemandReply({ chat: delivered, speaker: country.name, reply, answering: asked.text,
+                    messageId: leaderMessage.id, time }).then(events => {
+                    if (!events?.length || !current()) return;
+                    return write(latest => {
+                        const live = latest.find(row => row.id === chat.id && row.status !== "closed");
+                        if (!live?.messages.some(row => row.id === leaderMessage.id)) return null;
+                        const log = live.events?.length ? live.events : eventsFromLegacyChat(live);
+                        return latest.map(row => row === live ? { ...live, events: [...log, ...events] } : row);
+                    });
+                }).catch(failed);
+            }
+            return "";
+        } catch (error) {
+            if (!current()) return null;
+            logDebugEvent("diplomacy", "Diplomatic reply stopped.", error, { problem: true });
+            if (saved) return "";
+            await write(rows => clearReplyRequest(rows, chat, line, player))
+                .catch(reason => logDebugEvent("diplomacy", "Could not clear the reply request.", reason, { problem: true }));
+            return error?.message === "The reply could not be saved." ? error.message : "No one replied to this message.";
+        }
+    }, manual);
+};
+
+// The HUD lives above the panel. Store changes start the reply even when
+// the Advisor posted a letter before the player ever opened Diplomacy.
+const useSoloReplies = (mainMenuOpen) => {
+    const game = useRuntimeState("game", selectGameIdentity);
+    const campaign = activeCampaignNow();
+    useEffect(() => {
+        if (!campaign || mainMenuOpen || !game.country || game.humanCountries?.length || inSharedGame()) return;
+        const scan = rows => {
+            if (!Array.isArray(rows) || campaign !== activeCampaignNow() || inSharedGame()) return;
+            for (const chat of playerChatsFor(rows, game, getRuntimeSlice("world"))) {
+                const line = unansweredLine(chat, game.country);
+                if (isChatReplyRequest(line)) void requestStoredReply(chat, line, game, campaign);
+            }
+        };
+        const unsubscribe = subscribeRuntime("chat", scan);
+        // The Advisor can post while the diplomacy drawer has never mounted.
+        // Refresh from disk on its explicit delivery receipt as well. If the
+        // store already published that write, the same id shares its worker.
+        const posted = event => {
+            if (event.detail?.source === "advisor") void refreshRuntimeState(["chat"]);
+        };
+        window.addEventListener("oh:diplomacy-chats-updated", posted);
+        return () => {
+            unsubscribe();
+            window.removeEventListener("oh:diplomacy-chats-updated", posted);
+        };
+    }, [campaign, game, mainMenuOpen]);
+};
+
+
 // ── Country selector ──────────────────────────────────────────────────────────
 
 const CountryTile = ({ country, flagUrl, isSelected, onToggle }) => (
@@ -1286,7 +1408,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const isInstitutionCouncil = isInstitutional && !isLifecycleConversation;
     // A player's advisor in a shared game, bringing their government's secrets
     // (multiplayer/host/advisorDesk.js): theirs to read, not a government to write to.
-    const isAdvisorDesk = chat?.source === "advisor";
+    // In solo, "advisor" is also the origin of an ordinary outgoing
+    // diplomatic letter. Its recipient remains available for conversation.
+    const isAdvisorDesk = chat?.source === "advisor" && inSharedGame();
     // Ordinary multi-party diplomacy already has a canonical poll event log;
     // expose it to the human too. Institution Councils use their separate formal
     // governance/ballot system and lifecycle hearings are membership workflows,
@@ -1329,7 +1453,14 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // what the leader is sent. The stored thread keeps it all along.
     const unseen = useUnseenEventIds();
     const [visibleMessageLimit, setVisibleMessageLimit] = useState(CHAT_INITIAL_RENDER_WINDOW);
-    const [isLoading, setIsLoading]             = useState(false);
+    const [localLoading, setIsLoading] = useState(false);
+    const replyGame = useRuntimeState("game", selectGameIdentity);
+    const replyCampaign = activeCampaignNow();
+    const scope = replyScope(replyCampaign, replyGame, chat.id);
+    const job = useSyncExternalStore(soloReplies.subscribe, () => soloReplies.get(scope), () => null);
+    const solo = !inSharedGame() && !replyGame.humanCountries?.length && !isInstitutional && !isLifecycleConversation;
+    const unanswered = solo ? unansweredLine({ ...chat, messages }, playerCountry) : null;
+    const isLoading = localLoading || (solo && Boolean(job?.pending || job?.sending));
     // A shared game whose host has each player's own device answer for the
     // AI's governments (ownTableReplies.js): the reply this device is writing
     // for this thread, or what stopped it. Not `isLoading`: the thread goes on
@@ -1355,7 +1486,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const [pollQuestion, setPollQuestion] = useState("");
     const [pollOptionsText, setPollOptionsText] = useState("Yes\nNo\nAbstain");
     const [pollError, setPollError] = useState("");
-    const [speakingCountry, setSpeakingCountry] = useState(null);
     const [lifecycleCaseOverrides, setLifecycleCaseOverrides] = useState({});
     const [lifecycleRevealInProgress, setLifecycleRevealInProgress] = useState(false);
     const [stagedLifecycleSpeaker, setStagedLifecycleSpeaker] = useState(null);
@@ -1681,7 +1811,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         messagesRef.current = incoming;
         setMessages(incoming);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [chat.messages]);
+    }, [chat.messages, isLoading]);
 
         useEffect(() => {
             const scroller = messagesScrollRef.current;
@@ -1826,94 +1956,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         const isPlayerCountry = (country) => countryMatchesIdentity(country, playerCountry);
 
+        // A retry refers to the same stored message, never another send.
         const fetchLeaderResponse = async (country, playerMessage) => {
-            if (isPlayerCountry(country)) {
-                return;
-            }
-            // In a shared game the host says who answers a line (sayToHost,
-            // answerAgainOnHost): a reply written here is the host's never.
-            if (inSharedGame()) {
-                await answerAgainOnHost(playerMessage);
-                return;
-            }
-            setIsLoading(true);
-            setSpeakingCountry(country);
-            // The player's message as stored: the catch-up it was sent with
-            // (AI/conversationCatchUp.js), and the moment it was asked from — a
-            // reply is dated with its question. A retry finds the same one.
-            const asked = [...messagesRef.current].reverse().find((msg) => msg.role === "user" && msg.text === playerMessage);
-            const repliedOn = asked?.time || gameDate;
-            try {
-                const proposal = proposalsRef.current.has(playerMessage);
-                const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
-                // The thread's rolling durable memory rides on the reply that
-                // produced it, so a reopened thread, the advisor's one-off sends
-                // and the world director read the same continuity. Its id is set
-                // here so a demand this reply makes can be attached to it.
-                const leaderMessage = {
-                    id: newThreadId("msg"),
-                    role: "leader", speaker: country.name, code: country.code, text: reply, time: repliedOn,
-                    ...(memorySummary ? { memorySummary } : {}),
-                };
-
-                if (reaction) {
-                    const msgs = [...messagesRef.current];
-                    const lastUserIdx = msgs.map(m => m.role).lastIndexOf("user");
-                    if (lastUserIdx !== -1) {
-                        msgs[lastUserIdx] = {
-                            ...msgs[lastUserIdx],
-                            reactions: { ...(msgs[lastUserIdx].reactions ?? {}), [country.name]: { emoji: reaction, code: country.code } },
-                        };
-                    }
-                    pushMessages([...msgs, leaderMessage]);
-                } else {
-                    pushMessages([...messagesRef.current, leaderMessage]);
-                }
-                // Did this reply make, answer or settle a demand? Only asked in
-                // the one-on-one thread between the player and their own Overlord
-                // or Puppet — everywhere else checkDemandReply returns at once,
-                // without a request. It runs after the reply is shown, so the
-                // player is never kept waiting for it; a failure records nothing.
-                if (!isGroup && theyAre) {
-                    void checkDemandReply({
-                        chat: { ...(chatRef.current ?? chat), messages: messagesRef.current },
-                        speaker: country.name,
-                        reply,
-                        answering: playerMessage,
-                        messageId: leaderMessage.id,
-                        time: repliedOn,
-                    })
-                        .then((events) => appendThreadEvents(events))
-                        .catch((error) => logDebugEvent("diplomacy", `Demand check on ${country.name}'s reply failed; nothing recorded.`, error));
-                }
-                // What the leader decided of peace with the player, its reply's
-                // hidden PEACE line: carried out by the game, its offer shown on
-                // this reply. No request: the line came with the reply.
-                if (peace && !isGroup) {
-                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })
-                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
-                }
-                if (proposal) proposalsRef.current.delete(playerMessage);
-                // What the leader decided of a treaty, its hidden TREATY line (AI/treatyTalk.js): the treaty
-                // written as the game models it, signed, put as a counter-offer, refused or broken. No request.
-                if (treaty && !isGroup) {
-                    void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? playerMessage : "" })
-                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on a treaty could not be carried out.`, error));
-                }
-            } catch (err) {
-                pushMessages([...messagesRef.current, {
-                    role: "error", speaker: country.name, code: country.code, text: err.message, time: repliedOn,
-                    // Everything handleRetry needs to re-issue this exact turn.
-                    // Plain data so it survives a save/reload of the chat.
-                    retry: {
-                        country: { name: country.name, code: country.code ?? "" },
-                        playerMessage,
-                    },
-                }]);
-            } finally {
-                setIsLoading(false);
-                setSpeakingCountry(null);
-            }
+            if (isPlayerCountry(country)) return;
+            if (inSharedGame()) return answerAgainOnHost(playerMessage);
+            const source = { ...chat, messages: messagesRef.current };
+            const line = unansweredLine(source, playerCountry);
+            if (line?.text === playerMessage) await requestStoredReply(source, line, replyGame, replyCampaign, !isChatReplyRequest(line));
         };
 
         // A GROUP turn in one request (AI/chatActions.js): every AI participant
@@ -2149,7 +2198,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 return true;
             } finally {
                 setIsLoading(false);
-                setSpeakingCountry(null);
             }
         };
 
@@ -2418,36 +2466,68 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             // What the world did since this thread last spoke, told to the
             // leaders with the player's line and kept on it (AI/conversationCatchUp.js
             // buildThreadCatchUp), dated from the moment the player is looking at.
-            const moment = await readSeenChatMoment(gameDate);
-            const catchUp = buildLeaderCatchUp(messagesRef.current, chat, playerCountry, moment);
-            const messageId = id || newThreadId("msg");
-            const nextMessages = [...messagesRef.current, {
-                id: messageId, role: "user", speaker: playerCountry, text, time: moment.date || gameDate,
-                ...(fromDraft ? { fromDraft } : {}),
-                ...(catchUp.text ? { catchUp: catchUp.text, catchUpLabel: catchUp.label } : {}),
-            }];
-            pushMessages(nextMessages);
-            onSent?.({ messageId, time: moment.date || gameDate });
-            // Groups and institution conversations have one canonical response path:
-            // runChatActionBatch decides who speaks, reacts, votes or stays silent in
-            // the same AI request that writes the turn. There is no legacy sequential
-            // group-chat fallback. A one-on-one thread has exactly one AI counterpart,
-            // so native code selects it directly and makes only the diplomacy request.
-            // An institution's Council is never that, even with one AI member: it
-            // has an agenda, a charter and votes, which only the batch can act on.
-            if (isGroup || isInstitutional || isLifecycleConversation) {
-                await runGroupTurn(text, nextMessages);
-                return;
+            if (solo && !soloReplies.reserve(scope)) return;
+            try {
+                const moment = await readSeenChatMoment(gameDate);
+                const catchUp = buildLeaderCatchUp(messagesRef.current, chat, playerCountry, moment);
+                const messageId = id || newThreadId("msg");
+                const nextMessages = [...messagesRef.current, {
+                    id: messageId, role: "user", speaker: playerCountry, text, time: moment.date || gameDate,
+                    ...(fromDraft ? { fromDraft } : {}),
+                    ...(catchUp.text ? { catchUp: catchUp.text, catchUpLabel: catchUp.label } : {}),
+                }];
+
+                // Groups and institution conversations have one canonical response path:
+                // runChatActionBatch decides who speaks, reacts, votes or stays silent in
+                // the same AI request that writes the turn. There is no legacy sequential
+                // group-chat fallback. A one-on-one thread has exactly one AI counterpart,
+                // so native code selects it directly and makes only the diplomacy request.
+                // An institution's Council is never that, even with one AI member: it
+                // has an agenda, a charter and votes, which only the batch can act on.
+                if (isGroup || isInstitutional || isLifecycleConversation) {
+                    pushMessages(nextMessages);
+                    onSent?.({ messageId, time: moment.date || gameDate });
+                    await runGroupTurn(text, nextMessages);
+                    return;
+                }
+                const counterpart = countries.find((country) => !isPlayerCountry(country));
+                if (!counterpart) {
+                    pushMessages([...nextMessages, { role: "error", speaker: "System", text: "This chat has no valid counterpart.", time: gameDate }]);
+                    return;
+                }
+                logDebugEvent("diplomacy",
+                    `Player sent in chat #${chat.id}; one-on-one counterpart: ${counterpart.name}.`,
+                    undefined, { verbose: true });
+                // Save just the outgoing line, serialized with other writers.
+                // A render of this panel might never happen again after Send.
+                const proposal = proposalsRef.current.delete(text);
+                const outgoing = { ...nextMessages.at(-1), replyRequest: proposal ? "proposal" : "letter" };
+                recordRecentDiplomaticOutgoing(chat.id);
+                let saved;
+                try {
+                    saved = await mutatePlayerChatsState(rows => {
+                        const live = rows.find(row => sameChatId(row.id, chat.id));
+                        if (!live || live.status === "closed" || live.messages.some(row => row.id === outgoing.id)) return null;
+                        return promoteChatActivity(rows, chat.id, [...live.messages, outgoing]);
+                    }, playerWriteOptions(replyGame, replyCampaign));
+                } catch (error) {
+                    logDebugEvent("diplomacy", "Could not save an outgoing diplomatic letter.", error, { problem: true });
+                }
+                const stored = saved?.find(row => sameChatId(row.id, chat.id));
+                if (!stored) {
+                    if (proposal) proposalsRef.current.add(text);
+                    setPlayerInput(text);
+                    draftFromRef.current = fromDraft;
+                    setMessages([...messagesRef.current, { role: "error", text: uiString("It could not be sent."), time: gameDate }]);
+                    return;
+                }
+                messagesRef.current = stored.messages;
+                setMessages(stored.messages);
+                onSent?.({ messageId, time: moment.date || gameDate });
+                await fetchLeaderResponse(counterpart, text);
+            } finally {
+                if (solo) soloReplies.release(scope);
             }
-            const counterpart = countries.find((country) => !isPlayerCountry(country));
-            if (!counterpart) {
-                pushMessages([...nextMessages, { role: "error", speaker: "System", text: "This chat has no valid counterpart.", time: gameDate }]);
-                return;
-            }
-            logDebugEvent("diplomacy",
-                `Player sent in chat #${chat.id}; one-on-one counterpart: ${counterpart.name}.`,
-                undefined, { verbose: true });
-            await fetchLeaderResponse(counterpart, text);
         };
 
         const handleLifecycleContinue = async () => {
@@ -2528,9 +2608,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // One-request lifecycle turns ask every unresolved government at the table
         // in the same model call. Do not pretend the first roster entry alone is
         // "thinking" while that grouped request is in flight.
-        const lifecycleGroupThinking = isLifecycleConversation && isLoading && !speakingCountry && !stagedLifecycleSpeaker && countries.length > 1;
-        const ordinaryGroupThinking = isGroup && !isLifecycleConversation && isLoading && !speakingCountry;
-        const typingSpeaker = stagedLifecycleSpeaker ?? speakingCountry ?? (!lifecycleGroupThinking && !ordinaryGroupThinking ? countries[0] : null);
+        const lifecycleGroupThinking = isLifecycleConversation && isLoading && !stagedLifecycleSpeaker && countries.length > 1;
+        const ordinaryGroupThinking = isGroup && !isLifecycleConversation && isLoading;
+        const typingSpeaker = stagedLifecycleSpeaker ?? (!lifecycleGroupThinking && !ordinaryGroupThinking ? countries[0] : null);
         // What the reveal has reached, each with its place in the stored thread
         // (a retry replays the stored message at that index).
         const shownEntries = presentedMessages
@@ -2754,6 +2834,21 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 : isLoading && ordinaryGroupThinking
                     ? <GroupThinkingBubble count={countries.length} />
                     : isLoading && typingSpeaker && <TypingBubble speaker={typingSpeaker.name} code={typingSpeaker.code} />}
+            {solo && isLoading && !localLoading && !typingSpeaker && !ordinaryGroupThinking && (
+                <div data-oh-part="diplomacy.awaitingReply" role="status" style={{ fontSize: ".7rem", color: "var(--oh-grey-muted)" }}>{uiString("Waiting for a reply…")}</div>
+            )}
+            {unanswered && !isLoading && !typingNext && !messages.at(-1)?.retry && (
+                <div data-oh-part="diplomacy.unanswered" data-no-translate style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: ".55rem", margin: ".55rem 0", padding: ".65rem .75rem", borderRadius: 9, background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)" }}>
+                    <span role="status" style={{ flex: "1 1 11rem", color: "var(--oh-grey-muted)", fontSize: ".72rem", lineHeight: 1.4 }}>
+                        {job?.id === unanswered.id && job.error ? uiString(job.error) : uiString("No reply yet. Request one without sending your message again.")}
+                    </span>
+                    <button className="oh-tap-row" data-oh-part="diplomacy.requestReply" type="button"
+                        onClick={() => void requestStoredReply(chat, unanswered, replyGame, replyCampaign, true)}
+                        style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, cursor: "pointer", padding: ".45rem .65rem", color: "var(--oh-grey-text)", background: "var(--oh-grey-selected)", fontSize: ".73rem", fontWeight: 700 }}>
+                        {uiString("Request reply")}
+                    </button>
+                </div>
+            )}
             {!isLoading && typingNext && (
                 <TypingBubble speaker={typingNext.speaker} code={typingNext.code} label="Typing" hint="Send a message now to cut in: what is still to come will not be said." />
             )}
@@ -4078,9 +4173,9 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     chatsLoadFailedRef.current = chatsLoadFailed;
     const chatsRef = useRef(chats);
     chatsRef.current = chats;
-    const persistChats = (list) => {
+    const persistChats = (list, previous) => {
         if (chatsLoadFailedRef.current) return;
-        void saveAllChats(list,identity,campaignId).then((ok) => setChatsSaveFailed(!ok));
+        void saveAllChats(list,identity,campaignId,previous).then((ok) => setChatsSaveFailed(!ok));
     };
     // The list could be read at last (a Retry, or the store's own read): the
     // chats begun meanwhile, kept in memory and unsaved, join it and are saved
@@ -4298,11 +4393,11 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // read yet, and marks the thread new when it arrives.
     const shownActiveCount = shownVersion(activeChat)?.messages?.length ?? 0;
     useEffect(() => {
-        if (!activeChat) return;
+        if (!isOpen || !activeChat) return;
         if (heldUnreadId === String(activeChat.id)) return;
         setChatReadState(shownVersion(activeChat), true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeChat?.id, shownActiveCount, heldUnreadId]);
+    }, [isOpen, activeChat?.id, shownActiveCount, heldUnreadId]);
 
     // Leaving a chat ends the hold — the next visit is an ordinary read.
     useEffect(() => {
@@ -4469,7 +4564,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         if (newMessages?.at(-1)?.role === "user") recordRecentDiplomaticOutgoing(chatId);
         setChats(prev => {
             const updated = promoteChatActivity(prev, chatId, newMessages);
-            persistChats(updated);
+            persistChats(updated, prev);
             const touched = updated.find((chat) => sameChatId(chat.id, chatId));
             setActiveChat(ac => sameChatId(ac?.id, chatId) ? (touched || ac) : ac);
             return updated;
@@ -4487,7 +4582,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 : c));
             // Institutional one-request turns are already committed atomically
             // with their legal governance/world/event changes in gameplay.js.
-            if (!committed) persistChats(updated);
+            if (!committed) persistChats(updated, prev);
             setActiveChat((ac) => (sameChatId(ac?.id, chatId) ? updated.find((c) => sameChatId(c.id, chatId)) ?? ac : ac));
             return updated;
         });
@@ -4647,7 +4742,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             return;
         }
         const newChat = { id: newChatId(), ...(hasActorControl(identity)?{player:identity.country}:{}), countries: selected, messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
-        setChats(prev => { const u = [newChat, ...prev]; persistChats(u); return u; });
+        setChats(prev => { const u = [newChat, ...prev]; persistChats(u, prev); return u; });
         setShowSelector(false);
         setActiveChat(newChat);
     };
@@ -4677,7 +4772,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         }
         setChats(prev => {
             const updated = prev.map(chat => sameChatId(chat.id, id) ? { ...chat, status: "closed" } : chat);
-            persistChats(updated);
+            persistChats(updated, prev);
             return updated;
         });
         if (sameChatId(activeChat?.id, id)) setActiveChat(null);
@@ -4794,7 +4889,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             }
             const newChat = { id: newChatId(), ...(hasActorControl(identity)?{player:identity.country}:{}), countries: [{ name: country.name, code }], messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
             const u = [newChat, ...prev];
-            persistChats(u);
+            persistChats(u, prev);
             setView("chats");
             setActiveChat(newChat);
             if (draftText) setComposerDraft({ chatId: newChat.id, text: draftText, fromDraft });
@@ -5051,6 +5146,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
     // The bell and the toasts portal to document.body above the main menu's
     // layer, so they would sit on the home screen unless told not to.
     const mainMenuOpen = useMainMenuOpen();
+    useSoloReplies(mainMenuOpen);
     const [isGenerating, setIsGenerating] = useState(false);
     const setChatOpen = () => { onToggle(); };
     // Incoming diplomacy notifications: a toast and a chime for a foreign message

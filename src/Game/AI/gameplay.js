@@ -237,6 +237,7 @@ import { eventReactionAfterFailure } from "./eventReactionRetry.js";
 import { formalAgendaProposals } from "./formalAgenda.js";
 import { abandonWorkerJob, createWorkerFailureStreak } from "./statsWorkerJobs.js";
 import { chatParticipantKey, foldGeneratedChatsIntoStorage, isLifecycleNegotiationChat, logGeneratedChat } from "./chatFold.js";
+import { nextChatActivityOrdinal, promoteChatActivity } from "../../runtime/chatInboxOrder.js";
 import { openingSpeaker } from "./chatSpeaker.js";
 import { sharedDocumentNoteOf, sharedLetterDropped, sharedLetterOf, sharedNoteOf } from "./sharedLetters.js";
 import { advisorOfSeat, withSeatAdvisor } from "../../runtime/seatAdvisors.js";
@@ -9232,20 +9233,33 @@ export const proposeAdvisorDeal = async ({ name = "", text = "" } = {}) => {
 // A letter the advisor sends in the player's name while carrying out a task
 // (advisorCarryOut.js): the player's line, marked as the advisor's, put in the
 // thread with exactly those governments (one name is a private thread, several
-// a joint one) through the same fold every note the game writes goes through.
-// No reply is asked for here: the governments answer it the way they answer any
-// line the player left them, in their own turn (the quiet-moment notes, a
-// reaction, the next time skip), so a letter to nine powers costs no request.
+// a joint one). The single-player Diplomacy panel picks up the reply request
+// from the saved message, even if a different thread is on screen. Peace
+// offers use the war's own answer procedure and do not request a second reply.
 // Names, as the game knows them; one it cannot place is refused with its name.
-// Resolves { chatId, to } with the names as the thread has them.
+// Resolves { chatId, to, messageId } with the names as the thread has them.
 //   byAdvisor  false for a line the player wrote themselves (their own answer to a question: GameUI/advisorQuestions)
-export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdvisor = true } = {}) => {
+//   guard      the saved reply's authority, checked again inside the chat write queue
+//   recovery   only for an explicit retry of a refused solo letter, never an ordinary send
+export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdvisor = true, requestReply = true, guard = null, recovery = null } = {}) => {
   const trimmedText = normalizeString(text);
   if (!trimmedText) throw new Error("There's no message text to send.");
   if (isSimulationBusy()) throw new Error(TURN_RUNNING_NOTE);
+  const campaign = activeCampaignId();
+  const shared = inSharedGame() || hostingSharedGame();
+  const checked = guard != null || recovery != null;
+  if (checked && shared) throw new Error("It could not be sent.");
+  if (recovery != null && (requestReply !== true
+    || typeof recovery.replyId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(recovery.replyId)
+    || !Number.isSafeInteger(recovery.index) || recovery.index < 0)) throw new Error("It could not be sent.");
+  const recoveryId = recovery ? `msg-recovered-${recovery.replyId}-${recovery.index}` : "";
+  const since = recovery?.since;
   const bundle = await readGameStateBundle({ force: true });
   const playerName = normalizeString(bundle.game?.country);
   if (!playerName) throw new Error("No active game to send a message in.");
+  guard?.({ game: bundle.game });
+  const options = shared ? null : playerWriteOptions(bundle.game, campaign);
+  const scoped = !shared && hasActorControl(bundle.game);
   const names = normalizeArray(countryNames).map(normalizeString).filter(Boolean);
   if (!names.length) throw new Error("The letter names no government to send it to.");
   const recipients = [];
@@ -9257,36 +9271,78 @@ export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdviso
   }
   if (!recipients.length) throw new Error("Can't send a diplomatic message to your own polity.");
   const key = chatParticipantKey(recipients);
-  const existing = normalizeChats(bundle.chats).find((chat) =>
-    chat.status !== "closed" && !isLifecycleNegotiationChat(chat) && chatParticipantKey(chat.countries) === key);
+  const letterId = recoveryId || mintDemandId("msg");
   const built = normalizeChatEntry({
+    ...(scoped ? { player: playerName } : {}),
     countries: recipients,
     messages: [{
-      id: mintDemandId("msg"),
+      id: letterId,
       role: "user",
       speaker: playerName,
       text: trimmedText,
       time: normalizeString(bundle.game?.gameDate),
+      ...(!shared && requestReply === true ? { replyRequest: "letter" } : {}),
       ...(byAdvisor === false ? {} : { byAdvisor: true }),
     }],
     source: "advisor",
     status: "open",
-    title: existing?.title || `Chat with ${recipients.map((entry) => entry.name).join(", ")}`,
+    title: `Chat with ${recipients.map((entry) => entry.name).join(", ")}`,
   });
-  if (!built) throw new Error("Could not build the message.");
+  if (built?.messages[0]?.id !== letterId) throw new Error("Could not build the message.");
   let chatId = "";
-  await mutateChatsState((latest) => {
+  let delivered = null;
+  const post = async (latest) => {
     if (isSimulationBusy()) return null;
-    const nextChats = foldGeneratedChatsIntoStorage(latest, [built], {});
-    chatId = normalizeString(nextChats.find((chat) => chat.status !== "closed"
-      && !isLifecycleNegotiationChat(chat) && chatParticipantKey(chat.countries) === key)?.id);
-    return nextChats;
-  });
+    assertCampaignUnchanged(campaign, activeCampaignId(), "advisor letter");
+    if (checked) {
+      const game = normalizeGameData(await readJson(JSON_URLS.game, { force: true }));
+      assertCampaignUnchanged(campaign, activeCampaignId(), "advisor letter");
+      if (campaign !== activeCampaignId() || inSharedGame() || hostingSharedGame() || game.humanCountries?.length
+        || game.country !== playerName || (game.playerControl?.revision ?? 0) !== options.expectedActor.revision) {
+        throw new Error("It could not be sent.");
+      }
+      if (isSimulationBusy()) return null;
+      guard?.({ game });
+    }
+    if (shared) {
+      const nextChats = foldGeneratedChatsIntoStorage(latest, [built], {});
+      chatId = normalizeString(nextChats.find(chat => chat.status !== "closed"
+        && !isLifecycleNegotiationChat(chat) && chatParticipantKey(chat.countries) === key)?.id);
+      return nextChats;
+    }
+    // The mutator already owns just this actor's records. An ordinary letter
+    // must not enter a Council or hearing with the very same participants.
+    const sameThread = chat => !chat.institutionId && !chat.lifecycleInstitutionId
+      && (scoped || !chat.player) && chatParticipantKey(chat.countries) === key;
+    if (recoveryId) {
+      // The chat write can succeed before the Advisor's receipt saves. Older
+      // sends have a random id, so also check the player's exact words since
+      // the refusal, even in a thread closed in the meantime. Never wake the
+      // reply worker again for a letter already delivered.
+      for (const chat of latest) {
+        const matches = sameThread(chat);
+        for (const line of chat.messages) {
+          const sameLetter = matches && line.role === "user" && line.speaker === playerName && line.text === trimmedText;
+          if (line.id === letterId && !sameLetter) throw new Error("It could not be sent.");
+          if (!sameLetter || (line.id !== letterId && (diffGameDays(since, line.time) ?? 0) < 0)) continue;
+          delivered = { chatId: chat.id, to: recipients.map(entry => entry.name), messageId: line.id };
+          return null;
+        }
+      }
+    }
+    const existing = latest.find(chat => chat.status !== "closed" && sameThread(chat));
+    chatId = existing?.id || built.id;
+    if (!existing) return [{ ...built, activityOrdinal: nextChatActivityOrdinal(latest) }, ...latest];
+    return promoteChatActivity(latest, chatId, [...existing.messages, ...built.messages]);
+  };
+  if (shared) await mutateChatsState(post);
+  else await mutatePlayerChatsState(post, options);
+  if (delivered) return delivered;
   if (!chatId) throw new Error(TURN_RUNNING_NOTE);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("oh:diplomacy-chats-updated", { detail: { source: "advisor", chatId } }));
   }
-  return { chatId, to: recipients.map((entry) => entry.name), messageId: built.messages[0]?.id || "" };
+  return { chatId, to: recipients.map((entry) => entry.name), messageId: letterId };
 };
 
 // Whether a point is at sea on this game's map, for the patrols that drift

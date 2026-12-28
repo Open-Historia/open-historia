@@ -13,7 +13,7 @@ import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, vali
 import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
-import { fenceBareActionLists, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
+import { fenceBareActionLists, isBareAdvisorActionList, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
 import { extractAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
 import { CARRY_OUT_FENCE } from "../AI/advisorCarryOut.js";
 import { ADVISOR_ASK_FENCE } from "../AI/advisorAutopilot.js";
@@ -105,6 +105,24 @@ const extractActionBlocks = (rawText, { streaming }) => {
   return { rest, json: found ? operations : null, problems };
 };
 
+// A provider sometimes attaches the opener to the preceding sentence. Its
+// standalone order list has already been extracted by fenceBareActionLists,
+// leaving just two backtick lines in the bubble. Hide only that exact remnant
+// of a recognized list. Never feed an inline marker back to any command parser.
+const hideAttachedActionFences = (rest, source, streaming) => {
+  if (!rest.includes("```actions")) return rest;
+  const attached = /^((?![ \t]*>)[^\r\n]*[^\s`])(```actions[ \t]*\r?\n)(?=[ \t]*\[)([\s\S]*?)(^[ \t]{0,3}```[ \t]*(?=\r?$)|(?![\s\S]))/gm;
+  for (const [whole, prose, marker, body, closing] of source.matchAll(attached)) {
+    if (closing) {
+      if (!isBareAdvisorActionList(body)) continue;
+    } else if (!streaming || !/^\s*\[\s*(?:$|\{\s*(?:$|"))/.test(body) || body.includes("```")) continue;
+    // Streaming does not extract bare lists. Keep an unfinished array out of
+    // the bubble while waiting for the full, strictly validated reply.
+    rest = rest.replace(streaming ? whole : prose + marker + closing, () => prose);
+  }
+  return rest;
+};
+
 // `allowedUnitTypes` is the scenario's world.allowedUnitTypes: a deployment of
 // any other type gets no button.
 // `streaming`: the reply is still arriving, so an open fence is hidden rather
@@ -158,7 +176,7 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   const deployments = canPlaceDeployments ? validDeployments : [];
 
   return {
-    text: stripAdvisorActionHistoryAnnotations(rest.trim()),
+    text: stripAdvisorActionHistoryAnnotations(hideAttachedActionFences(rest, rawText, streaming).trim()),
     chartConfig: chart.config,
     chartProblem: chart.problem,
     actionsProposal: Array.isArray(actionsRaw) ? actionsRaw : null,
