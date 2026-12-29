@@ -38,12 +38,13 @@
 // Pure, the same on every machine, and runs in bare node.
 
 import { advisedPosture, createAdvice, leftAlone, mayCallBeyond } from "./advised.js";
-import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, STOCK_DAYS, TAKE_KM } from "./constants.js";
+import { CLEAR_SHARE, ENGINEER_BEHIND_KM, ENGINEER_OUTMATCHED, FRONT_KM_OF_TAKE, LINK_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACKER_ADVANCES, STAFF_ATTACK_ODDS, STAFF_CALL_UP_CEILING, STAFF_CALL_UP_DAYS, STAFF_CALL_UP_LOSING, STAFF_CALL_UP_MOBILISE, STAFF_CALL_UP_THIN, STAFF_CAPITAL_THREAT_KM, STAFF_DEFENDER_ADVANCES, STAFF_DIGS_IN_UNDER, STAFF_EVERY_DAYS, STAFF_HOLDS_AGAINST, STAFF_HOMELAND_SHARE, STAFF_RESERVE, STAFF_RETAKE_ODDS, STAFF_THIN_SHARE, STALL_DAYS, STOCK_DAYS, TAKE_KM, TIRED_ATTACK } from "./constants.js";
 import { attackOf, defenceOf, mayPress } from "./combat.js";
 import { deployAttack, deployDefence, deployReserve, waitingOrders } from "./deploy.js";
 import { LINE_DENSITY } from "./formationKinds.js";
 import { kmBetween, pointBetween } from "./globe.js";
 import { shareOut } from "./muster.js";
+import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 import { nameKey } from "./parties.js";
 import { PATH_POINTS_MOST, pathOf, pointOf } from "./state.js";
 import { rulesForReading } from "./taking.js";
@@ -116,7 +117,7 @@ export const readingOf = (run, owner, what, last = null) => {
     // (One standing at its jump-off for a part of a formation still to step off is not free: deploy.js.)
     const waiting = waitingOrders(run);
     free = own.filter((troop) => {
-      if (troop.out || troop.kind === "garrison" || troop.fought) return false;
+      if (troop.out || troop.kind === "garrison" || troop.fought || troop.flight || troop.drive) return false;
       const order = live.get(troop.orderId);
       return !order || (order.by === "staff" && (order.kind === "hold" || order.kind === "dig") && !waiting.has(order.id));
     });
@@ -252,6 +253,36 @@ export const holdBorder = (run, owner, entry, troops, by = "staff") => {
 // How many formations hold a border of so many kilometres as one line.
 export const lineWants = (run, km) => Math.max(1, Math.ceil(km / (LINK_KM[run.era] * LINE_DENSITY)));
 
+// A stalled staff order wakes the commander the very next morning. Give it one planning
+// interval to try another objective before sending the same troops straight back. Saved orders
+// carry the date, so starting a new turn does not reset this. Recapturing home ground is exempt.
+const stalled = orderWords(ORDER_REASON_TEXTS.stalled, { days: STALL_DAYS });
+export const reconsiderTargets = (run, owner, war) => {
+  const key = nameKey(owner);
+  const recent = new Set();
+  for (const order of run.orders) {
+    if (order.state !== "stopped" || order.by !== "staff" || order.reason !== stalled || nameKey(order.owner) !== key) continue;
+    const age = run.day - run.dayOfDate(order.closed);
+    if (age >= 0 && age <= STAFF_EVERY_DAYS) for (const id of order.regions) recent.add(id);
+  }
+  if (recent.size) war.targets = war.targets.filter((target) => target.lawful || !recent.has(run.atlas.regions[target.region].id));
+};
+
+// Use the very test combat uses. Also leave room for a day of fatigue before sending a formation
+// forward. The next reading can put recovered formations back in the pool without a new order.
+export const readyToPress = (troop) => mayPress(troop) && troop.tired + TIRED_ATTACK <= 1;
+
+export const regroup = (run, owner, war) => {
+  const rest = [];
+  war.free = war.free.filter((troop) => {
+    if (readyToPress(troop)) return true;
+    // Keep an existing hold, and leave formations away from home available to their own withdrawal rules.
+    if (!troop.orderId && war.mine(troop.region)) rest.push(troop.id);
+    return false;
+  });
+  if (rest.length) run.give({ owner, by: "staff", kind: "dig", units: rest });
+};
+
 // The enemy standing on a country's own ground cleared off it: each region he stands in, the most of him first, with
 // the odds that settle it, in a ring round him where it has the men (deploy.js).
 export const clearIntruders = (run, owner, war, odds) => {
@@ -351,6 +382,8 @@ export const plainStaff = (run, owner, posture = "attack") => {
   const war = readWar(run, owner);
   if (war.own.length === 0) return;
   mobilise(run, owner);
+  reconsiderTargets(run, owner, war);
+  regroup(run, owner, war);
   const { free } = war;
 
   clearIntruders(run, owner, war, STAFF_ALL_OUT_ODDS);

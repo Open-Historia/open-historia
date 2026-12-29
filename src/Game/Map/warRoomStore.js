@@ -92,6 +92,7 @@ const CLOSED = Object.freeze({
   // Whether the fleets' plate is out beside the rail, the fleet picked out on
   // it (its id), and what a click on the map orders for that fleet while the
   // fleet tool is in hand ("move" or "patrol"): GameUI/warRoomFleets.jsx.
+  coverage: null,
   fleets: false,
   fleet: "",
   station: "",

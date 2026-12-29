@@ -54,6 +54,27 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-fronts-and-coverage",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "War Room",
+      items: [
+        "Click a country or draw a front to position selected divisions. Draw an offensive line and start when ready.",
+        "Armies can take new divisions automatically. Generals adjust plans to available forces and supplies.",
+        "View naval and air coverage on the map. Warning markers show where troops need support.",
+      ],
+    }, {
+      title: "World news",
+      items: [
+        "Continuous time now reports battles, agreements and economic changes in the news feed.",
+        "Open the news feed beside the clock.",
+        "Modern Day economies update daily as wars, blockades and trade affect them.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-clock-letters",
     kind: "minor",
     date: "2026-12-29",

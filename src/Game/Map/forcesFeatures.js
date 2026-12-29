@@ -22,6 +22,7 @@
 // Pure, and runs in bare node.
 
 import { kmBetween } from "../../runtime/forces/globe.js";
+import { concernOf } from "./battleAlerts.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { modeOf } from "../../runtime/forces/state.js";
 import { portStacks } from "./seaAirFeatures.js";
@@ -45,7 +46,7 @@ const LIVE = new Set(["standing", "under-way"]);
 // A counter a formation.
 //   colorOf   (owner) => the CSS colour its counter is drawn in
 //   player    the country whose formations are the player's own
-export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", player = "" } = {}) => {
+export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)", player = "", fieldAlerts = false } = {}) => {
   const own = nameKey(player);
   const features = [];
   for (const formation of list(forces?.formations)) {
@@ -61,6 +62,7 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
         rgb: colorOf(formation.owner),
         strength: formation.strength,
         state: formation.state,
+        ...(fieldAlerts && nameKey(formation.owner) === own ? { warning: concernOf(formation) } : {}),
         mode: modeOf(formation),
         dug: formation.works > 0,
         // With no supply left at all, or cut off from its country.
@@ -296,7 +298,13 @@ export const orderFeatures = (forces, { player = "", placeOf = () => null } = {}
     for (const place of path ? [] : list(order.via)) way.push(near(place, way[way.length - 1][0]));
     const [end] = near(to, way[way.length - 1][0]);
     const properties = { id: order.id, kind: order.kind, colour, count: from.count };
-    features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [...way, [end, to[1]]] } });
+    // A front with assigned positions has no common destination. Drawing
+    // a line to the middle of its first stretch suggests that everyone
+    // converges there. The active front shows each division's own approach.
+    const stationed = path && order.kind === "hold" && from.formations.some(unit => order.slots?.[unit.id]);
+    if (!stationed) {
+      features.push({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [...way, [end, to[1]]] } });
+    }
     if (path) {
       // The line itself, drawn whole: each place the short way round from the one before it (a line astride the date
       // line went the long way round the world), in the copy of the world its middle is drawn in.

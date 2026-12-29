@@ -10,6 +10,7 @@ const t = key => uiString(key);
 const colours = ["#6ad5fd", "#efb96c", "#87d1a2", "#c5a6fd", "#fa9593", "#9ebeff"];
 // i18n-ignore: SVG path commands.
 const paths = {
+  reinforce: "M4 13a8 8 0 1 0 3-7L4 9m0-5v5h5m0 4h6m-3-3v6",
   list: "M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3",
   front: "M3 18l3-7 6 2 6-9 3 2M8 5l2 2M16 17l3 2",
   arrow: "M3 18Q8 6 20 7M14 2l7 5-6 7",
@@ -109,7 +110,8 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
   const allHere = rows.length > 0 && rows.every(({ unit }) => selected.has(unit.id));
   const newGroup = count ? picked : loose.ids;
   const whole = active && count === byArmy.get(active)?.count;
-  const narrow = isMobile && (plan?.open || roster);
+  const narrow = isMobile && roster;
+  const army = byArmy.get(active);
   return (
     <div data-oh-army-dock="" data-no-translate="" data-phone={isMobile} data-short={narrow}
       className="oh-army-dock" role="region" aria-label={t("Army bar")}
@@ -178,12 +180,15 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
             <Tool icon="clear" title="Clear selection" data-oh-army-clear="" onClick={() => choose([])} disabled={locked} />
             {!isMobile && <Tool icon="locate" title="Show on map" onClick={() => onFocus(picked)} />}
           </>}
+          {army && <Tool icon="reinforce" title="New divisions join this army." caption={t("Auto-reinforce")}
+            data-oh-army-reinforce="" aria-pressed={!!army.reinforce} disabled={locked}
+            onClick={() => act({ op: "reinforce", army: army.id, enabled: !army.reinforce })} />}
           {!narrow && <>
             <Tool icon="front" title="Front line" caption={t("Front line")} data-oh-army-front=""
               onClick={() => command("drawFront")} disabled={locked || !plan} />
-            <Tool icon="line" title="Offensive line" caption={t("Offensive line")} data-oh-army-objective=""
+            <Tool icon="line" title={!plan?.canObjective && plan?.advanceHint || "Offensive line"} caption={t("Offensive line")} data-oh-army-objective=""
               onClick={() => command("drawObjective")} disabled={!plan?.canObjective} />
-            <Tool icon="arrow" title="Draw advance" caption={t("Draw advance")} data-oh-army-advance=""
+            <Tool icon="arrow" title={!plan?.canAdvance && plan?.advanceHint || "Draw advance"} caption={t("Draw advance")} data-oh-army-advance=""
               onClick={() => command("drawAdvance")} disabled={!plan?.canAdvance} />
             {plan?.issued
               ? <Tool icon="stop" title="Stop movement" caption={t("Stop movement")} data-oh-army-stop=""
@@ -219,7 +224,7 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
                     if (ids && g.id && ids.some(id => mineById.get(id)?.army !== g.id)) change(g, ids);
                   }}>
                   <Rank loose={!g.id} />
-                  <span><b>{nameOf(g)}</b><small>{amount && !full ? amount + "/" : ""}{g.count} · {strength}%</small>
+                  <span><b>{nameOf(g)}</b><small>{g.reinforce && <span title={t("Auto-reinforce")}>↻ </span>}{amount && !full ? amount + "/" : ""}{g.count} · {strength}%</small>
                     <i><span style={{ width: strength + "%" }} /></i></span>
                 </button>
               );

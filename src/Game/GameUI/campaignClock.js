@@ -2,7 +2,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
+import { setMarch, marchTime } from "../Map/clockMarch.js";
+import { getRuntimeSlice, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { frontsOn, onOldBattlefields } from "../AI/frontsGate.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
@@ -41,6 +42,7 @@ const clock = createCampaignClock({
       console.debug(next.running ? "__oh_clock_running__" : "__oh_clock_paused__");
     }
     fine = next;
+    marchTime(next);
     if (fine.enabled !== coarse.enabled || fine.available !== coarse.available) coarse = next;
     if (next.running && !timer) timer = setInterval(() => clock.tick(), 80);
     if (!next.running && timer) { clearInterval(timer); timer = null; }
@@ -55,10 +57,16 @@ const clock = createCampaignClock({
   },
   async prepare(args) {
     service ??= await import("../AI/continuousDay.js");
-    return service.prepareDay(args);
+    const day = await service.prepareDay(args);
+    if (!args.signal.aborted && day?.plan) setMarch(day);
+    return day;
   },
-  commit: (day, current) => service.commitDay(day, current),
-  release: () => service?.releaseDay(),
+  async commit(day, current) {
+    const result = await service.commitDay(day, current);
+    if (current()) setMarch(null);
+    return result;
+  },
+  release() { setMarch(null); service?.releaseDay(); },
   save(id, value) {
     try { localStorage.setItem(key(id), JSON.stringify(value)); } catch { /* session only */ }
   },
@@ -90,10 +98,15 @@ export const useCampaignClockSession = (id, ready) => {
     if (!id || !ready || isSharedMultiplayerSession()) return;
     if (frontsOn() && onOldBattlefields(getRuntimeSlice("world"))) return;
     clock.open(id, today(), saved(id));
+    const ordersOf = world => JSON.stringify(world?.forces?.orders ?? []);
+    const unsubscribe = subscribeRuntime("world", () => clock.replan(), {
+      select: ordersOf, seed: ordersOf(getRuntimeSlice("world")),
+    });
     const leave = () => clock.pause();
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
+      unsubscribe();
       clock.close();
     };
   }, [id, ready]);

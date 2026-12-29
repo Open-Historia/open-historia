@@ -1657,17 +1657,21 @@ const formatRankingValue = (metric, value, displayCurrency) => {
     return formatCompactNumber(value);
 };
 
-const OpeningFigures = ({ displayCurrency, estimated, money, mixed }) => (
+const OpeningFigures = ({ displayCurrency, estimated, estimatedPopulation, money, mixed, simulated, fiscal }) => (
     <div data-oh-part="country.rankingOpening" style={{ fontSize: "0.76rem", lineHeight: 1.5, color: "#b7c8db", margin: "0.6rem 0" }}>
         {mixed && <span data-no-translate>• </span>}
-        <span>Starting figures</span> <span data-no-translate>· 2016{money ? " · " + displayCurrency + " 2026" : ""}</span>
+        {simulated ? <span>Simulated economy</span> : <><span>Starting figures</span> <span data-no-translate>· 2016</span></>}
+        {money && <span data-no-translate>{" · " + displayCurrency + " 2026"}</span>}
+        {fiscal && <div>Central government figures are used where available.</div>}
+        {estimatedPopulation && <div>~ marks an estimated population.</div>}
         {estimated && <div>~ marks an estimated GDP.</div>}
     </div>
 );
 
-const StartingEconomy = ({ world, country, estimated, displayCurrency, onAssess }) => (
+const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simulated, displayCurrency, onAssess }) => (
     <section data-oh-part="country.startingEconomy" style={{ padding: "0.4rem 0.9rem 0.9rem", background: "rgba(255,255,255,0.04)", borderRadius: "10px" }}>
-        <OpeningFigures displayCurrency={displayCurrency} estimated={estimated} money />
+        <OpeningFigures displayCurrency={displayCurrency} estimated={estimated} money simulated={simulated}
+            estimatedPopulation={estimatedPopulation} fiscal={["publicDebt", "budgetBalance"].some(key => world.countryStats[country].economy[key] != null)} />
         <dl style={{ margin: "0.5rem 0 1rem" }}>
             {RANKING_METRICS.filter(m => m.key === "population" || m.kind.startsWith("money") || m.kind === "rate").map(metric => {
                 const value = rankingValue(metric, world, country);
@@ -1676,7 +1680,7 @@ const StartingEconomy = ({ world, country, estimated, displayCurrency, onAssess 
                     <div key={metric.key} style={{ display: "flex", justifyContent: "space-between", gap: "0.8rem", padding: "0.45rem 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
                         <dt>{metric.label}</dt>
                         <dd data-no-translate style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>
-                            {estimated && metric.kind.startsWith("money") && "~"}{formatRankingValue(metric, value, displayCurrency)}
+                            {((estimated && metric.kind.startsWith("money")) || (estimatedPopulation && metric.key === "population")) && "~"}{formatRankingValue(metric, value, displayCurrency)}
                         </dd>
                     </div>
                 );
@@ -1694,7 +1698,7 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
     const game = useRuntimeState("game");
     const { activeGame, runtimeScenario } = useLibraryState();
     const scenarioId = activeGame?.scenarioId || runtimeScenario?.id;
-    const { world: rankingWorld, estimated, opening: openingKeys } = useMemo(
+    const { world: rankingWorld, estimated, estimatedPopulation, opening: openingKeys, simulated } = useMemo(
         () => rankingEconomy(world, { game, scenarioId, custom: definition?.custom }),
         [world, game, scenarioId, definition?.custom],
     );
@@ -1788,8 +1792,10 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
                     <button data-oh-part="country.rankingMine" type="button" className="oh-tap-row" style={{ ...refreshMenuButtonStyle, maxWidth: "48%" }} onClick={jumpToMine}>Your country</button>
                 )}
             </div>
-            {startingRows.length > 0 && (
-                <OpeningFigures displayCurrency={displayCurrency} estimated={money && estimated.size > 0} money={money} mixed={mixed} />
+            {economic && (startingRows.length > 0 || simulated.size > 0) && (
+                <OpeningFigures displayCurrency={displayCurrency} estimated={money && estimated.size > 0} money={money} mixed={mixed}
+                    simulated={!startingRows.length} estimatedPopulation={metric.key === "population" && estimatedPopulation.size > 0}
+                    fiscal={["publicDebt", "budgetBalance"].includes(metric.key)} />
             )}
 
             <div className="oh-country-ranking-context">
@@ -1812,7 +1818,7 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
                     const flagUrl = resolvePolityFlag({ polity: { name: row.label, code: row.key }, world: world || {}, flags: flags || {}, identityIndex: flagIdentityIndex }).imageUrl;
                     const mine = Boolean(myKey) && row.key === myKey;
                     const starting = economic && openingKeys.has(row.key) && isOpeningReading(row.key, metric.key, row.value);
-                    const approximate = money && estimated.has(row.key);
+                    const approximate = (money && estimated.has(row.key)) || (metric.key === "population" && estimatedPopulation.has(row.key));
                     const open = row.key === targetCountry;
                     return (
                         <button data-oh-part="country.rankingRow"
@@ -3005,6 +3011,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
 
             {initialEconomy && !statSheetDefinitionError && state.status !== "ready" && state.status !== "loading" && (
                 <StartingEconomy world={worldSnapshot} country={resolvedTargetKey} estimated={initialEconomy.estimated}
+                    simulated={initialEconomy.simulated} estimatedPopulation={initialEconomy.estimatedPopulation}
                     displayCurrency={displayCurrency} onAssess={() => void loadSheet()} />
             )}
 

@@ -70,7 +70,7 @@ button.oh-clock-entry {
     display: grid;
     align-items: center;
     gap: .4rem;
-    grid-template-columns: auto 2.3rem 1fr;
+    grid-template-columns: auto 2.3rem 1fr 2rem;
     padding: .35rem 0 .45rem;
     border-top: 1px solid var(--clock-edge);
     direction: ltr;
@@ -101,7 +101,7 @@ button.oh-clock-entry {
     .oh-clock-shortcut { display: none; }
 }
 @media (max-width: 365px) {
-    .oh-clock-hud { gap: .22rem; grid-template-columns: auto 2.1rem 1fr; }
+    .oh-clock-hud { gap: .22rem; grid-template-columns: auto 2.1rem 1fr 1.8rem; }
     .oh-clock-hud .oh-clock-face svg { display: none; }
 }
 @media (max-height: 600px) {
@@ -111,3 +111,41 @@ button.oh-clock-entry {
     .oh-clock-shortcut { display: none; }
     .oh-clock-help { font-size: .73rem; line-height: 1.3; }
 }
+.oh-clock-hud button[data-unread=true] { position: relative; }
+.oh-clock-hud button[data-unread=true]::after {
+    content: "";
+    position: absolute;
+    top: .15rem;
+    right: .15rem;
+    width: .44rem;
+    height: .44rem;
+    background: #f5bb78;
+    border-radius: 50%;
+}
+.oh-clock-news {
+    position: fixed;
+    z-index: 10900;
+    width: min(22rem, calc(100vw - 1rem));
+    max-height: 46dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--clock-edge);
+    border-radius: .8rem;
+    background: var(--oh-ui-panel, #171d25);
+    box-shadow: var(--oh-hud-shadow-soft);
+    outline: none;
+    overflow-wrap: anywhere;
+}
+.oh-clock-news header {
+    position: sticky;
+    top: 0;
+    background: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .5rem .85rem;
+}
+.oh-clock-news header button { width: 1.7rem; height: 1.7rem; }
+.oh-clock-news article, .oh-clock-news > p { padding: .7rem .85rem; border-top: 1px solid var(--clock-edge); }
+.oh-clock-news time { float: inline-end; color: var(--clock-accent); margin-inline-start: .65rem; font-size: .73rem; }
+.oh-clock-news p { margin: .25rem 0 0; line-height: 1.48; opacity: .8; }

@@ -246,6 +246,17 @@ test("the fleets and the wings circling have their place on the map, still and m
   assert.ok(index("forces-fleets") < index("forces-carriers-moving"), "the moving over all of those standing still");
 });
 
+test("assigned positions on a front do not show a march to a single destination", () => {
+  const { forces, ids: [one, two] } = army();
+  const path = [[10, 52], [11, 52], [12, 52]];
+  const [ordered] = withOrder(forces, { owner: "Aland", kind: "hold", shape: "border",
+    shapeAt: "Borduria", units: [one, two], path, slots: { [one]: path[0], [two]: path[2] } });
+  const { features } = orderFeatures(ordered, { player: "Aland" });
+  assert.equal(features.length, 1);
+  assert.equal(features[0].properties.drawn, true);
+  assert.deepEqual(features[0].geometry.coordinates, path);
+});
+
 test("a line to form up along astride the date line is drawn the short way round, point to point", () => {
   const [forces, made] = withFormations(emptyForces(), [{ owner: "Aland", kind: "infantry", lng: 178, lat: 60, strength: 100 }]);
   const [ordered] = withOrder(forces, { owner: "Aland", kind: "hold", units: [made[0].id], path: [[179, 60], [-179, 61], [-177, 62]] });

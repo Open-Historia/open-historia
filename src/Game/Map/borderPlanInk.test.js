@@ -1,10 +1,29 @@
 /*! Open Historia — border plan preview tests. AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { borderArrow, borderGesture, borderInk } from "./borderPlanInk.js";
+import { borderArrow, borderGesture, borderInk, borderPointerMode } from "./borderPlanInk.js";
 import { nearLng } from "./mapScreen.js";
 
 const screen = ([x, y]) => [x * 10, y * 10];
+
+test("front tool separates choosing a country, panning and freehand fronts without changing tools", () => {
+  const from = [3, 5], to = [4, 6];
+  const draw = (button, type, span) => borderGesture(borderPointerMode("front", button, type), span, span, from, to);
+  assert.deepEqual(draw(0, "mouse", 1), [to]);
+  assert.deepEqual(draw(0, "mouse", 72), []);
+  assert.deepEqual(draw(2, "mouse", 1), []);
+  assert.deepEqual(draw(2, "mouse", 72), [from, to]);
+  assert.deepEqual(draw(1, "mouse", 72), []);
+  for (const type of ["touch", "pen"]) {
+    assert.deepEqual(draw(0, type, 1), [to]);
+    assert.deepEqual(draw(0, type, 72), [from, to]);
+    assert.deepEqual(draw(0, type, 15), []);
+  }
+  for (const tool of ["draw", "objective"]) {
+    assert.equal(borderPointerMode(tool, 0, "mouse"), tool);
+    assert.equal(borderPointerMode(tool, 2, "mouse"), tool);
+  }
+});
 
 test("a border tap names one place, a drag names a direction only during drawing", () => {
   const start = [179, 2];

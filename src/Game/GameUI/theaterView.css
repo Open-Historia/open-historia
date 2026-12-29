@@ -1,0 +1,27 @@
+.oh-theater-tabs, .oh-field-alerts { display: flex; gap: .3rem; padding: 0 .8rem; }
+.oh-theater-tabs { margin-top: .55rem; flex-shrink: 0; }
+.oh-theater-tabs button, .oh-field-alerts button, .oh-coverage button {
+  color: inherit;
+  font: inherit;
+  font-size: .73rem;
+  font-weight: 650;
+  background: rgba(175,200,215,.075);
+  border: 1px solid var(--oh-grey-border);
+  border-radius: .5rem;
+  padding: .42rem .3rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.oh-theater-tabs button { flex: 1; }
+.oh-theater-tabs button[aria-pressed=true], .oh-theater-tabs button:hover,
+.oh-field-alerts button:hover, .oh-coverage button:hover {
+  border-color: #84bebfa1;
+  background: rgba(97,177,190,.18);
+}
+.oh-theater-tabs small { font-size: .68rem; opacity: .8; }
+.oh-field-alerts { flex-wrap: wrap; padding: 0; margin-bottom: .45rem; }
+.oh-field-alerts:empty { display: none; }
+.oh-coverage { padding: .5rem 0; font-size: .82rem; }
+.oh-coverage p { opacity: .8; font-size: .75rem; line-height: 1.4; margin: .4rem 0 .65rem; }
+.oh-coverage button { display: flex; width: 100%; text-align: start; gap: .7rem; margin-bottom: .32rem; justify-content: space-between; padding-inline: .55rem; }

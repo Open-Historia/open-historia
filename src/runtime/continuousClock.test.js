@@ -228,3 +228,26 @@ test("the clock groups days into 30-day rounds without duplicating history or sk
   assert.deepEqual(state.world.simulationHistory.map(entry => entry.eventIds.length), [3, 30, 30]);
   assert.equal(new Set(state.events.map(entry => entry.id)).size, 63);
 });
+
+test("new orders discard the old march, retain the hour and can wait on pause", async () => {
+  const signals = [];
+  const { clock, wait, dates } = fixture({ prepare: async ({ date, signal }) => {
+    signals.push(signal);
+    return { date: addGameDays(date, 1) };
+  } });
+  clock.enable(today);
+  clock.setSpeed(4);
+  clock.play();
+  await wait(7500);
+  clock.replan();
+  await flush();
+  assert.equal(signals[0].aborted, true);
+  assert.equal(clock.snapshot().hour, 6);
+  clock.pause();
+  clock.replan();
+  assert.equal(signals.length, 2);
+  assert.equal(signals[1].aborted, true);
+  clock.play();
+  await wait(22500);
+  assert.deepEqual(dates, [addGameDays(today, 1)]);
+});

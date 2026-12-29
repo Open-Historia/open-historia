@@ -6,6 +6,7 @@ import { DAY_MS } from "../../runtime/continuousClock.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
 import { campaignClock, useCampaignClock } from "./campaignClock.js";
+import { ClockNews } from "./ClockNews.jsx";
 import "./continuousTime.css";
 
 const speeds = [1, 2, 3, 4];
@@ -120,6 +121,7 @@ export const ClockHud = ({ blocked }) => {
             <ClockFace clock={clock} />
             <RunButton clock={clock} blocked={blocked} compact />
             <Speeds speed={clock.speed} />
+            <ClockNews />
         </div>
     );
     return mount ? createPortal(controls, mount) : controls;

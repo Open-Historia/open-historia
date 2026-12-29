@@ -7,7 +7,8 @@
 // speak to him from the war room's drawer (forcesRoom.jsx), which this fills
 // while it is open:
 //
-//   one thing said     is one request (AI/gameplay.js askArmyGeneral). He is
+//   /status            reads the current roster locally (generalStatus.js)
+//   other messages     cost one request each (AI/gameplay.js askArmyGeneral). He is
 //                      told the engine's own reading of his army and the ground
 //                      it stands on, made that moment (runtime/forces/briefing.js)
 //   what he does       the orders in his answer are sent as the room's own keys
@@ -32,6 +33,8 @@ import { FormationWords } from "./forcesDeployedWords.jsx";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { mutateWorldState } from "../../runtime/gameState.js";
 import { keepTalk, readTalk } from "../../runtime/generalTalks.js";
+import { uiString } from "../../runtime/translator.js";
+import { generalStatus, isGeneralStatus } from "./generalStatus.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { ALARM, AMBER, BONE, BONE_SOFT, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
@@ -128,10 +131,13 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
   useEffect(() => {
     linesRef.current = lines;
   });
+  const player = game?.country;
+  const forces = world?.forces;
+  const gameDate = game?.gameDate;
   const send = useCallback(async () => {
     const text = draft.trim();
     if (!text || busy || locked || !armyId) return;
-    const date = clean(game?.gameDate);
+    const date = clean(gameDate);
     const before = linesRef.current;
     const mine = { who: "commander", text, date };
     const controller = new AbortController();
@@ -142,10 +148,13 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
     setDraft("");
     let answer = null;
     try {
-      // (All of them at once: one request for all, never one each.)
-      answer = council
-        ? await askGeneralsTogether({ text, talk: before, signal: controller.signal })
-        : await askArmyGeneral({ armyId, text, talk: before, signal: controller.signal });
+      answer = generalStatus({ text, armyId, player, forces }, uiString);
+      if (!answer) {
+        // All of them at once still make one request for all, never one each.
+        answer = council
+          ? await askGeneralsTogether({ text, talk: before, signal: controller.signal })
+          : await askArmyGeneral({ armyId, text, talk: before, signal: controller.signal });
+      }
     } catch (error) {
       // Nothing came of it: what was written is back in the box, and nothing is kept.
       if (mounted.current) {
@@ -181,7 +190,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
     } catch (error) {
       if (mounted.current) setProblem(String(error?.message || error));
     }
-  }, [draft, busy, locked, armyId, council, game?.gameDate, shared, campaign]);
+  }, [draft, busy, locked, armyId, council, gameDate, player, forces, shared, campaign]);
 
   const cancel = () => controllerRef.current?.abort(new DOMException("Cancelled.", "AbortError"));
   const cannotSend = busy || locked || !draft.trim();
@@ -257,6 +266,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
           value={draft}
           rows={2}
           disabled={busy}
+          title={`/status · ${uiString("Summary")}`}
           placeholder={council ? "Speak to all your generals" : "Speak to the general"}
           aria-label={council ? "Speak to all your generals" : "Speak to the general"}
           dir="auto"
@@ -269,7 +279,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
           style={{ background: "rgba(0,0,0,0.22)", border: "1px solid var(--oh-grey-border)", borderRadius: "8px", boxSizing: "border-box", color: BONE, fontFamily: "inherit", fontSize: "0.82rem", lineHeight: 1.4, outline: "none", padding: "0.45rem 0.55rem", resize: "vertical", width: "100%" }}
         />
         <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", marginTop: "0.4rem" }}>
-          <button type="button" className="oh-tap" disabled={cannotSend} onClick={send} title="One request to your AI model" style={keyStyle(false, cannotSend)}>Send</button>
+          <button type="button" className="oh-tap" disabled={cannotSend} onClick={send} title={isGeneralStatus(draft, uiString) ? uiString("Summary") : uiString("One request to your AI model")} style={keyStyle(false, cannotSend)}>Send</button>
           {busy && <button type="button" onClick={cancel} style={linkStyle}>Cancel</button>}
         </div>
       </div>

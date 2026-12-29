@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { openingEconomySheet, isOpeningReading, rankingEconomy, seedOpeningEconomy } from "./modernDayEconomy.js";
+import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { isCompleteCountryStatSheet, normalizeCountryStatSheet } from "./countryStats.js";
 import { defaultCustomStatSheetDefinition } from "./statIndexDefinitions.js";
 import { buildRanking, rankingMetricsFor } from "../Game/GameUI/countryRanking.js";
@@ -23,18 +24,25 @@ test("Modern Day supplies offline economic readings for every playable polity wi
   for (const [key, sheet] of Object.entries(world.countryStats)) {
     assert.equal(isCompleteCountryStatSheet(sheet), false);
     assert.ok(sheet.economy.gdp > 0 && sheet.population.total > 0, key);
-    assert.equal(sheet.population.total, source.polityOverrides[key].population ?? 145000, key);
+    assert.equal(sheet.population.total, openingFigures[key].native.totalPopulation, key);
     assert.equal(sheet.economy.gdpPerCapita, Math.round(sheet.economy.gdp / sheet.population.total * 100) / 100, key);
     assert.deepEqual(normalizeCountryStatSheet(sheet).economy, sheet.economy);
     assert.equal(openingEconomySheet(world, key, context).sheet, sheet);
   }
-  assert.equal(world.countryStats["United States"].economy.gdp, 25105758320239);
-  assert.equal(world.countryStats.Russia.economy.gdpGrowth, -1.973);
-  assert.equal(world.countryStats.Afghanistan.economy.inflation, -0.662);
+  assert.equal(world.countryStats["United States"].economy.gdp, 25483988229827);
+  assert.equal(world.countryStats.Russia.economy.gdpGrowth, 0.194);
+  assert.equal(world.countryStats.Afghanistan.economy.inflation, 4.384);
   const projected = rankingEconomy(world, context);
   assert.equal(projected.world, world);
   assert.equal(projected.opening.size, 202);
-  assert.equal(projected.estimated.size, 11);
+  assert.equal(projected.estimated.size, 12);
+  assert.equal(projected.estimated.has("South Sudan"), true);
+  assert.equal(projected.estimatedPopulation.size, 9);
+  assert.equal(projected.estimatedPopulation.has("North Korea"), false);
+  assert.equal(world.countryStats["United States"].population.total, 324353340);
+  assert.equal(world.countryStats["United States"].population.annualGrowthRate, 0.7856);
+  assert.equal(world.countryStats["United States"].economy.publicDebt, 98.117);
+  assert.equal(world.countryStats["United States"].economy.budgetBalance, -3.83);
   assert.equal(projected.estimated.has("Taiwan"), true);
   assert.equal(projected.estimated.has("Portugal"), false);
   assert.equal(seed(world), world);
@@ -45,15 +53,18 @@ test("all ranked countries and sparse rate coverage are available without assess
   const countries = buildHistoricalTrackingCandidateRows({ world, playerCountry: "Portugal" }).rows;
   assert.equal(countries.length, 202);
   const metrics = rankingMetricsFor({ world });
-  const readings = { gdp: [202, 45], gdpPerCapita: [202, 38], gdpGrowth: [190, 136], inflation: [182, 124], unemployment: [179, 35] };
+  const readings = {
+    gdp: [202, 46], gdpPerCapita: [202, 40], gdpGrowth: [189, 134], inflation: [182, 126],
+    unemployment: [179, 41], publicDebt: [51, undefined], budgetBalance: [139, 77],
+  };
   for (const [key, [count, portugalRank]] of Object.entries(readings)) {
     const metric = metrics.find(m => m.key === key);
     const { rows, total } = buildRanking({ world, countries, metric });
     assert.equal(total, 202);
     assert.equal(rows.length, count, key);
-    assert.equal(rows.find(row => row.key === "Portugal").rank, portugalRank, key);
+    assert.equal(rows.find(row => row.key === "Portugal")?.rank, portugalRank, key);
   }
-  assert.equal(metrics.some(m => ["budgetBalance", "publicDebt"].includes(m.key)), false);
+  assert.equal(world.countryStats.Portugal.economy.publicDebt, undefined);
 });
 
 test("other scenarios, changed dates, edited maps and custom sheets stay in control of their own data", () => {

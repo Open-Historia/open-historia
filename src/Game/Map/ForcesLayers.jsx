@@ -41,6 +41,7 @@
 // unit counters.
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { TheaterLayer, WarningLayer } from "./TheaterLayer.jsx";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { useDiplomaticMapState, useDiplomaticView } from "./useDiplomaticView.js";
@@ -293,7 +294,7 @@ const ForcesLayers = () => {
   const hidden = useSyncExternalStore(subscribeGroundHeldIds, getGroundHeldIds, getGroundHeldIds);
   const groundData = useMemo(() => groundFeatures(ground, { hidden, landColor: colors.land, groupColor: colors.group }), [ground, hidden, colors]);
 
-  const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player, fieldAlerts: roomOpen }) : EMPTY), [begun, forces, colors, player, roomOpen]);
   // Each counter is drawn where its formation stands, at every zoom: the engine never lets two stand on one place
   // (runtime/forces/separation.js), so none is drawn anywhere else for it not to cover another.
   // A skip that lands is played: each counter goes the way its formation went in the run, at the head of its arrow
@@ -639,6 +640,7 @@ const ForcesLayers = () => {
       </Source>
       <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
       {/* Harbours, airfields, wings and the day's fire between ships, shore and air (SeaAirMarks.jsx). */}
+      {roomOpen && begun && <TheaterLayer beforeId={lineBefore} />}
       <SeaAirMarks forces={begun ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
       <Source id="forces-orders-source" type="geojson" data={orderData}>
         <Layer
@@ -926,6 +928,7 @@ const ForcesLayers = () => {
             }}
             paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
           />
+          {roomOpen && <WarningLayer sourceId={sourceId} suffix={suffix} beforeId={troopBefore} />}
         </Source>
       ))}
     </>

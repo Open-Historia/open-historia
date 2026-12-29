@@ -33,6 +33,7 @@ import { CANON_KINDS } from "../../runtime/historyTiers.js";
 import { SOCIAL_POST_REACH } from "../../runtime/socialFeed.js";
 import { MARKER_FAMILIES, SAID_MARKER_FAMILIES } from "../../runtime/markerFamily.js";
 import { markerOpKind } from "../../runtime/markerOps.js";
+import { FORMATION_KINDS } from "../../runtime/forces/formationNames.js";
 import { GENERAL_GIVES, GENERAL_MODES, GENERAL_STANCES, GENERAL_WHATS } from "./armyGeneral.js";
 import { ADVISOR_QUESTION_FIELD, ADVISOR_QUESTION_SCHEMA, ADVISOR_REPLY_FIELD, ADVISOR_REPLY_SCHEMA, withAdvisorReplyField } from "./advisorAutopilot.js";
 import { AGREEMENT_EFFECTS_SCHEMA } from "../../runtime/agreementEffects.js";
@@ -3946,9 +3947,12 @@ const armyGeneralSchema = (sent) => ({
           mode: sent
             ? { type: "string", enum: [...GENERAL_MODES], description: "The mode to put them in with the order, or that their mode stays as it is." }
             : textSchema("The mode to put them in with the order."),
+          formation: sent
+            ? { type: "string", enum: ["auto", ...FORMATION_KINDS], description: "Preferred formation for a group taking or attacking named regions or holding a place. Use auto for other orders or to let the game choose." }
+            : textSchema("Preferred formation, if any."),
           withoutLeave: { type: "boolean", description: "true only when the commander has said in so many words to go onto the ground of a country that has not let his troops in." },
         },
-        required: sent ? ["what", "who", "place", "placeTo", "regions", "target", "mode", "withoutLeave"] : ["what"],
+        required: sent ? ["what", "who", "place", "placeTo", "regions", "target", "mode", "formation", "withoutLeave"] : ["what"],
         additionalProperties: false,
       },
     },
@@ -5895,6 +5899,7 @@ const normalizeArmyGeneralShape = (value) => {
     regions: names(order.regions),
     target: words(order.target),
     mode: words(order.mode),
+    ...(words(order.formation) ? { formation: words(order.formation) } : {}),
     withoutLeave: order.withoutLeave === true,
   }));
   // (An answer that lists orders and does not say whether it gives them gives them: nothing in it says otherwise.)

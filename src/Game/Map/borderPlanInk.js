@@ -5,13 +5,26 @@ const point = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(
 const round = n => Math.round(n * 10) / 10;
 const xy = ([x, y]) => round(x) + "," + round(y);
 
+// Only a deliberate right drag lays a custom mouse front. Touch and pen
+// can tap to choose a neighbour or drag to lay the line in a single tool.
+export const borderPointerMode = (mode, button, type) => {
+  if (button !== 0 && button !== 2) return "";
+  if (mode !== "front") return mode;
+  if (button === 2) return "front";
+  return type === "touch" || type === "pen" ? "touchFront" : "pick";
+};
+
 // A short drag, or a stroke dragged back to where it started, should leave
 // the previous plan alone. Keep both ends even on a very long freehand line.
 const MOST_POINTS = 128;
 export const borderGesture = (mode, moved, span, from, to, way = []) => {
   if (!point(to) || !point(from)) return [];
   const home = ([lng, lat]) => [((lng % 360 + 540) % 360) - 180, lat];
-  if (mode === "pick") return moved < 5 && span < 5 ? [home(to)] : [];
+  if (mode === "pick" || mode === "touchFront") {
+    if (moved < 5 && span < 5) return [home(to)];
+    if (mode === "pick") return [];
+    mode = "front";
+  }
   if ((mode !== "front" && mode !== "draw" && mode !== "objective") || span < 22) return [];
   const points = [home(from)];
   for (const place of [...way, to]) {

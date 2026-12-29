@@ -13,7 +13,7 @@ test("the desktop store seeds the built-in scenario without changing its source 
   const id = store.createGame({ name: "Modern Day", scenarioId: "default", gamePatch: { country: "Portugal" } }).game.id;
   const world = store.getGameDetails(id).data.world;
   assert.equal(Object.keys(world.countryStats).length, 202);
-  assert.equal(world.countryStats.Portugal.economy.gdpGrowth, 1.59);
+  assert.equal(world.countryStats.Portugal.economy.gdpGrowth, 2.004);
   assert.equal(store.getScenarioDetails("default").data.world.countryStats, undefined);
   world.countryStats.Portugal.economy.gdpGrowth = 0;
   delete world.countryStats.Spain;

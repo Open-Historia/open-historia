@@ -16,6 +16,7 @@
 //   cancel     an order is called off: its formations are under none
 //   army       an army made of the formations picked out, with a name and a
 //              general; or (with `army`) one that exists renamed
+//   reinforce  choose the one army that receives new formations, or stop sending them to it
 //   disperse   an army broken up: its formations stay, under no army
 //   name       a formation named
 //   callup     so many formations more called up, from today (as many of them
@@ -69,7 +70,7 @@ import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, sendsAway, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 import { ORDER_REASON_TEXTS, ORDER_REFUSAL_TEXTS } from "./orderWords.js";
 
-export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
+export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "reinforce", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
 // What a player may tell a fleet himself (a transport is sent by a landing).
 const FLEET_OPS_ORDERS = Object.freeze(FLEET_ORDERS.filter((kind) => kind !== "transport"));
 const BUILD_MOST = 24;
@@ -136,6 +137,10 @@ export const cleanForcesOp = (op) => {
     const army = clean(op.army, 40);
     if (units.length === 0 && !army) return null;
     return { op: "army", units, ...(army ? { army } : {}), name: clean(op.name, 80), general: clean(op.general, 80) };
+  }
+  if (op.op === "reinforce") {
+    const army = clean(op.army, 40);
+    return army && typeof op.enabled === "boolean" ? { op: "reinforce", army, enabled: op.enabled } : null;
   }
   if (op.op === "disperse") return clean(op.army, 40) ? { op: "disperse", army: clean(op.army, 40) } : null;
   if (op.op === "name") return clean(op.unit, 40) ? { op: "name", unit: clean(op.unit, 40), name: clean(op.name, 80) } : null;
@@ -329,9 +334,18 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     return army ? { forces: normalizeForces(next), army } : { error: "That army could not be made." };
   }
 
-  if (sent.op === "disperse") {
+  if (sent.op === "disperse" || sent.op === "reinforce") {
     const army = all.armies.find((entry) => entry.id === sent.army && nameKey(entry.owner) === key);
     if (!army) return { error: "That army is not yours." };
+    if (sent.op === "reinforce") {
+      const armies = all.armies.map((entry) => {
+        if (entry === army) return { ...entry, reinforce: sent.enabled };
+        // A delayed "off" for the previous army must not clear the new selection.
+        if (sent.enabled && entry.reinforce && mine(entry)) return { ...entry, reinforce: false };
+        return entry;
+      });
+      return { forces: normalizeForces({ ...all, armies }) };
+    }
     const formations = all.formations.map((formation) => (formation.army === army.id ? { ...formation, army: "" } : formation));
     return { forces: normalizeForces({ ...all, formations, armies: all.armies.filter((entry) => entry.id !== army.id) }) };
   }

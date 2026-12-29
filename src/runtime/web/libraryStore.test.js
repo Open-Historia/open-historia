@@ -2372,7 +2372,7 @@ test("the web store starts Modern Day with offline economics, without reseeding 
   const id = await newGame("Modern Day", { gamePatch: { country: "Portugal" } });
   const stats = db.get("games").get(id).json.world.countryStats;
   assert.equal(Object.keys(stats).length, 202);
-  assert.equal(stats.Portugal.economy.gdpGrowth, 1.59);
+  assert.equal(stats.Portugal.economy.gdpGrowth, 2.004);
   assert.equal(source.world.countryStats, undefined);
   stats.Portugal.economy.gdpGrowth = 0;
   delete stats.Spain;

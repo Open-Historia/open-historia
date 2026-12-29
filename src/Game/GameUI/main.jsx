@@ -1,5 +1,5 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { useCampaignClockSession } from "./campaignClock.js";
+import { useCampaignClock, useCampaignClockSession } from "./campaignClock.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
 import { AchievementToast } from "./achievements/AchievementToast.jsx";
@@ -604,6 +604,7 @@ const Main = ({
   // the player has "Countries write to me between time skips" off (Settings →
   // AI → AI requests); on, the background daily cap does not stop it
   // (AI/requestBudget.js UNCAPPED_BACKGROUND_TASKS).
+  const { enabled: continuous } = useCampaignClock({ coarse: true });
   const idleDiplomacyOn = useMapSettingDefaultOn(MAP_SETTING_KEYS.idleDiplomacy);
   useEffect(() => {
     // The main menu owns Scenario Workshop / Map Editor as overlays while the
@@ -616,6 +617,9 @@ const Main = ({
     if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
     // The player's switch is off: no pulse is scheduled.
     if (!idleDiplomacyOn) return undefined;
+    // The clock reports world changes directly. Avoid the wall-clock request
+    // loop, including while paused. Actual conversations keep their reply queue.
+    if (continuous) return undefined;
     const activity = createPlayerActivity();
     const listenerOptions = { capture: true, passive: true };
     for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
@@ -631,7 +635,7 @@ const Main = ({
       clearInterval(iv);
       for (const type of PLAYER_ACTIVITY_EVENTS) window.removeEventListener(type, activity.note, listenerOptions);
     };
-  }, [idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered]);
+  }, [idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered, continuous]);
 
   // Spy reports, on the same rhythm and with the same guards: a roll each
   // minute the tab is visible, at odds that work out to roughly one report

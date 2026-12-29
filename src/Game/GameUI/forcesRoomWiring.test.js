@@ -131,7 +131,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.doesNotMatch(panel, /kind: "move", path:/);
   assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("move", points\.length >= 2 && length >= WAY_LEAST_PX \? points\.map\(home\) : \[home\(points\[points\.length - 1\]\)\], \{\}\);/);
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
-  assert.match(rail, /const says = shown && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
+  assert.match(rail, /const says = shown && tool !== "border" && !frontRibbon && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
   assert.match(rail, /\{turnRunning && <>A turn is being resolved\. Orders are taken once it has landed\.<\/>\}/);
   assert.match(rail, /setWarRoom\(\{ rail: Math\.round\(railRef\.current\?\.getBoundingClientRect\(\)\.right \?\? 0\) \}\)/);
   // The rail only shows and asks: it writes nothing itself.

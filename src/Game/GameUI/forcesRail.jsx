@@ -32,6 +32,7 @@
 // The rail only shows and asks: what a key does is the panel's (forcesRoom.jsx),
 // which sends every change through runtime/forcesWrites.js.
 
+import { RailButton, RailHelp } from "./RailHelp.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
@@ -96,10 +97,10 @@ const keyLook = (on, disabled) => ({
 
 // `on` is given for a tool, which is in hand or not; an order is a key that is only pressed.
 const RailKey = ({ label, title, on, disabled = false, onClick, children, front = false }) => (
-  <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" data-oh-front-tool={front ? "" : undefined} style={keyLook(on === true, disabled)}>
+  <RailButton front={front} className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} data-oh-war-room-key="" data-oh-front-tool={front ? "" : undefined} style={keyLook(on === true, disabled)}>
     {children}
     <span style={{ maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textWrap: "balance", hyphens: "auto" }}>{label}</span>
-  </button>
+  </RailButton>
 );
 
 const Rule = () => <div aria-hidden="true" style={{ background: "var(--oh-grey-border)", flex: "0 0 auto", height: "1px", margin: "0.12rem 0.2rem", width: "calc(100% - 0.4rem)" }} />;
@@ -148,6 +149,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
   const drawing = tool !== "pan";
   const frontAvailable = useWarRoom((state) => state.frontAvailable);
   const drawingFront = useWarRoom((state) => state.tool === "border" && state.border?.mode === "front");
+  const frontRibbon = useWarRoom(state => state.planControls?.open && state.planControls?.pending);
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
   const [tucked, setTucked] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
@@ -175,7 +177,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
     };
   }, [out]);
 
-  const says = shown && (turnRunning || drawing || !none || Boolean(notice) || supply);
+  const says = shown && tool !== "border" && !frontRibbon && (turnRunning || drawing || !none || Boolean(notice) || supply);
   return (
     <>
       <div
@@ -226,6 +228,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
             display: "flex", flex: "0 0 auto", fontSize: "0.86rem", fontWeight: 700, height: "1.45rem", justifyContent: "center", width: KEY_SIZE,
           }}
         >{picked.length}</div>
+        <RailHelp shown={out} isMobile={isMobile}>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
         <RailKey front label="Front" title="Front line" on={drawingFront} disabled={locked || !frontAvailable} onClick={() => window.dispatchEvent(new CustomEvent("oh:draw-front"))}><FrontIcon /></RailKey>
         <RailKey label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
@@ -256,6 +259,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0} onClick={onFleets}><FleetIcon /></RailKey>}
         {/* How far the supply lines are laid, shaded on the map. */}
         <RailKey label="Supply" title="Supply: shade where your ground is stretched thin or cut off, and where the enemy's is cut off" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
+        </RailHelp>
       </div>
 
       {/* The tab that tucks the rail against the edge and brings it out again. */}

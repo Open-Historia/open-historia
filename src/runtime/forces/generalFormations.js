@@ -3,7 +3,7 @@
 // attack the enemy in them, hold at this town. Where he gives one to several formations, they are laid out as a
 // country nobody plays would deploy them there (deploy.js, formationKinds.js): the formation the place calls for is
 // chosen, and his one order becomes its parts, each an op the war room sends as it sends its own (ops.js), marked with
-// the formation and the place it was laid out at. He chooses what and where; the engine chooses the formation.
+// the formation and the place it was laid out at. His requested formation is used where the scene allows it, otherwise the engine chooses.
 //
 // There is no run here: the scene is read from the world as it stands (readingOf). Nothing waits either: a part that
 // in a staff's formation would step off a day or two later is given at once, as an op is all he gives.
@@ -12,11 +12,11 @@
 //
 // Pure, and runs in bare node.
 
-import { deployScene } from "./deploy.js";
+import { askedLayout, deployScene } from "./deploy.js";
 import { chooseFormation, layOutFormation } from "./formationKinds.js";
 import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { borderLine } from "./staff.js";
-import { normalizeForces } from "./state.js";
+import { marches, normalizeForces } from "./state.js";
 
 // A general's order to so many formations or more is laid out in a formation; fewer go as he gave it.
 export const GENERAL_FORMATION_LEAST = 3;
@@ -79,8 +79,8 @@ export const layOutGeneralOps = (answer, reading, owner) => {
   const byId = new Map(reading.troops.filter((troop) => nameKey(troop.owner) === nameKey(owner)).map((troop) => [troop.id, troop]));
   for (const entry of list(answer.ops)) {
     const { op, shown } = entry;
-    const troops = list(op?.units).map((id) => byId.get(id)).filter((troop) => troop && troop.region >= 0);
-    const laid = op?.op === "order" && troops.length >= GENERAL_FORMATION_LEAST ? layOut(reading, owner, op, troops) : null;
+    const troops = list(op?.units).map((id) => byId.get(id)).filter((troop) => troop && troop.region >= 0 && marches(troop));
+    const laid = op?.op === "order" && troops.length >= GENERAL_FORMATION_LEAST ? layOut(reading, owner, op, troops, entry.wanted) : null;
     if (!laid) {
       ops.push(entry);
       continue;
@@ -92,12 +92,17 @@ export const layOutGeneralOps = (answer, reading, owner) => {
 
 // One order of his laid out: { layout, place }, or null where it is one a formation does not lay out (a move, a fall
 // back, an attack on a country's troops, a hold with no place) or nothing could be laid out.
-const layOut = (reading, owner, op, troops) => {
+const layOut = (reading, owner, op, troops, wanted) => {
   const { atlas } = reading;
   if ((op.kind === "take" || op.kind === "attack") && list(op.regions).length > 0) {
     const regions = op.regions.map((id) => atlas.indexOf.get(id)).filter((region) => region !== undefined);
     const scene = deployScene(reading, owner, { aim: op.kind === "take" ? "attack" : "strike", regions, troops });
-    return scene ? laidIn(reading, scene) : null;
+    if (!scene) return null;
+    // A formation may split the given order, never silently extend it to a new region.
+    // The autonomous staff normally looks beyond the front for follow-on objectives.
+    scene.deeper = () => scene.rest;
+    scene.behind = () => null;
+    return laidIn(reading, scene, wanted);
   }
   if (op.kind === "hold" && op.to && !op.path) {
     const region = atlas.regionAt(op.to[0], op.to[1]);
@@ -111,14 +116,13 @@ const layOut = (reading, owner, op, troops) => {
     const scene = line
       ? deployScene(reading, owner, { aim: "defend", entry: { region, path: line.path, km: line.km, threat: 0 }, troops })
       : deployScene(reading, owner, { aim: "defend", place: { region, at: op.to }, troops });
-    return scene ? laidIn(reading, scene) : null;
+    return scene ? laidIn(reading, scene, wanted) : null;
   }
   return null;
 };
 
-const laidIn = (reading, scene) => {
-  const { kind } = chooseFormation(scene);
-  const layout = layOutFormation(scene, kind);
+const laidIn = (reading, scene, wanted) => {
+  const layout = askedLayout(scene, wanted) ?? layOutFormation(scene, chooseFormation(scene).kind);
   if (!layout) return null;
   const region = layout.at ?? scene.named;
   const place = region >= 0 ? reading.townsOf(region)[0] || reading.atlas.regions[region].name : "";

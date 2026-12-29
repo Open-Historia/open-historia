@@ -93,6 +93,7 @@ import { weatherAhead } from "./forcesWeather.js";
 import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { TheaterTabs, TheaterView, useCoverage } from "./TheaterView.jsx";
 import { WingsList, WingsPlate } from "./warRoomWings.jsx";
 import { FleetsList, FleetsPlate, fleetTitle } from "./warRoomFleets.jsx";
 import { isTransport } from "../../runtime/forces/fleets.js";
@@ -1080,6 +1081,15 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const begun = mine.length > 0 || (forces?.formations?.length ?? 0) > 0;
   const panelWidth = `calc(${width || WAR_ROOM_WIDTH} + ${SAFE_RIGHT})`;
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
+  const domain = !open || !begun ? "land" : navies && fleetsOut ? "sea" : aircraft && aircraftOut ? "air" : "land";
+  const zones = useCoverage({ domain, forces, player, enemies, types: armTypes, measure: view?.atlas?.measure });
+  const switchBranch = branch => {
+    if (branch === domain) return;
+    setPlate("");
+    setAsking(null);
+    dropFormations();
+    setWarRoom({ fleets: branch === "sea", aircraft: branch === "air", tool: "pan", callup: null, station: "" });
+  };
   const railShown = open && begun && (!isMobile || foldedNow);
   const allowPlans = open && begun && !onBattlefields && !guest && !isSharedMultiplayerSession() && !talkArmy;
   const planKey = JSON.stringify([getLibraryState()?.activeGameId, player]);
@@ -1421,7 +1431,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         </div>
 
         {allowPlans && (
-          <BorderPlanner key={planKey} panelRef={borderRef} pickedArmy={pickedArmy?.id ?? ""} mine={mine} {...{ ground, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
+          <BorderPlanner panelWidth={panelWidth} key={planKey} panelRef={borderRef} pickedArmy={pickedArmy?.id ?? ""} mine={mine} {...{ ground, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
             picked={pickedOwn} orders={orders.standing}
             request={borderRequest?.player === player && borderRequest?.round === game?.round ? borderRequest : null}
             onOpen={() => {
@@ -1436,12 +1446,17 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
           />
         )}
 
+        {begun && !foldedNow && !talkArmy && (
+          <TheaterTabs {...{ domain, navies, aircraft }} select={switchBranch}
+            counts={{ land: mine.length, sea: fleets.length, air: wings.length }} />
+        )}
+
         {/* The general of one of the player's armies, spoken to: his panel takes the drawer while it is open. */}
         {!foldedNow && talkArmy && (
           <ForcesGeneralPanel key={talkArmy.id} army={talkArmy} world={world} game={game} locked={locked} turnRunning={turnRunning} onClose={() => setTalking("")} />
         )}
         {!foldedNow && !talkArmy && (
-          <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
+          <div key={domain} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
             {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
             {/* A game begun on the old engine: its armies are moved over only when its player says so. */}
@@ -1473,6 +1488,12 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
 
             {begun && (
               <>
+                <TheaterView {...{ domain, zones, mine, names }} onFocus={goToPlaces} select={pickArmy} />
+                {domain === "sea" ? (
+                  <FleetsList fleets={fleets} picked={pickedFleet} types={armTypes} onPick={pickFleet} />
+                ) : domain === "air" ? (
+                  <WingsList wings={wings} picked={pickedWing} onPick={pickWing} />
+                ) : <>
                 {/* Who leads it: the player, or the trained commander for them. */}
                 <ForcesCommand game={game} navies={navies} air={aircraft} />
 
@@ -1744,9 +1765,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
                 {/* What the player's agents have carried off of other countries' plans (forcesIntel.jsx). */}
                 <ForcesIntel world={world} game={game} forces={forces} view={view} names={names} act={act} locked={locked} />
 
-                <FleetsList fleets={fleets} picked={pickedFleet} types={armTypes} onPick={pickFleet} />
-                <WingsList wings={wings} picked={pickedWing} onPick={pickWing} />
                 <LinesList world={world} country={player} gameDate={game?.gameDate} locked={locked} onStop={(id) => orderWith(sendFortifyOp, { op: "unfortify", id })} />
+                </>}
               </>
             )}
           </div>

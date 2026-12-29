@@ -1,4 +1,7 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
+import { dayReports } from "../../runtime/clockNews.js";
+import { advanceDailyEconomy } from "../../runtime/dailyEconomy.js";
+import { uiString } from "../../runtime/translator.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { getPrimedScenarioRegionCatalog, JSON_URLS, loadRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
@@ -82,7 +85,17 @@ export const prepareDay = async ({ campaignId, date, signal }) => {
     world, previousWorld: baseWorld, events, regionCatalog: catalog, fromDate, toDate,
     round, signal, groups: isActiveFeatureEnabled("groups"),
   });
-  world = political.world;
+  const library = getLibraryState();
+  world = advanceDailyEconomy({
+    world: political.world, baseWorld, game, scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id,
+    fromDate, toDate, round,
+  });
+  const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString);
+  for (const report of reports) {
+    const id = "clock-" + round + "-" + plan.day + "-" + events.length;
+    const entry = normalizeEventEntry({ ...report, id, date: toDate, round }, events.length);
+    if (entry) events.push(entry);
+  }
   const changes = changesBetween(baseWorld, world);
   return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks };
 };

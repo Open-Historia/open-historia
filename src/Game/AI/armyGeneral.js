@@ -30,8 +30,8 @@
 
 import { foldName, readNameRef } from "./nameRefs.js";
 import { ALL_FORMATIONS, MODE_WORDS } from "../../runtime/forces/briefing.js";
-import { formationPhrase } from "../../runtime/forces/formationNames.js";
-import { MODES } from "../../runtime/forces/state.js";
+import { formationKindNamed, formationPhrase } from "../../runtime/forces/formationNames.js";
+import { MODES, modeForOrder } from "../../runtime/forces/state.js";
 import { COUNCIL_TALK } from "../../runtime/generalTalks.js";
 
 // What an order of his may be, the mode it may put his formations in, and whether he gives any.
@@ -206,8 +206,12 @@ export const readGeneralAnswer = (payload, briefing) => {
       continue;
     }
     // The mode he puts them in with the order. To take is to conquer and nothing else; to attack is to attack, or to conquer.
-    const follows = mode !== "unchanged" && what !== "take" && (what !== "attack" || mode === "conquer");
-    ops.push({ op, shown: { ...shown, mode: follows ? mode : "" }, quiet: false });
+    // Keep the stance the order requires, e.g. a withdrawal must not turn its formations back to attacking.
+    const follows = mode !== "unchanged" && what !== "take" && (what !== "attack" || mode === "conquer")
+      && (op.op !== "order" || modeForOrder(op.kind, mode) === mode);
+    // The preference belongs to the layout step only. Only a formation actually laid out is ever reported or saved.
+    const wanted = formationKindNamed(order.formation);
+    ops.push({ op, shown: { ...shown, mode: follows ? mode : "" }, quiet: false, ...(wanted ? { wanted } : {}) });
     if (follows) ops.push({ op: { op: "mode", units: who, mode }, shown: { ...shown, what: "mode only", mode }, quiet: true });
   }
   return { say, ops, notes };

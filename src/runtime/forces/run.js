@@ -66,7 +66,7 @@ import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relat
 import { keepRunApart } from "./separation.js";
 import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
-import { FORCES_VERSION, MODES, SEATED, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
@@ -642,10 +642,12 @@ export const createForcesRun = (input = {}, from = null) => {
   run.layDownWings = (owner, count, given) => layDownWings(run, owner, count, given);
   run.flyTo = (owner, given) => flyTo(run, owner, given);
   // A formation raised during the run.
+  const receiving = reinforcingArmies(run.armies);
   run.raise = (given) => {
     const record = formationRecord({ stock: 0, ...given, id: `f${mint ? mint("f", given?.owner) : run.next}` });
     if (!record) return null;
     if (!mint) run.next += 1;
+    if (!record.army) record.army = receiving.get(nameKey(record.owner)) ?? "";
     const troop = enlist(record);
     byId.set(troop.id, troop);
     raisedToday.add(troop);
@@ -1307,6 +1309,8 @@ export const createForcesRun = (input = {}, from = null) => {
       mode: troop.mode,
       army: troop.army,
       order: troop.orderId,
+      // Tie a blocked advance to this order only. Replacing the order clears it.
+      stalled: troop.stuck || troop.barred || troop.pinned || troop.wall ? troop.orderId : "",
       state: troop.state,
       dry: troop.dry,
       pocket: troop.pocket,

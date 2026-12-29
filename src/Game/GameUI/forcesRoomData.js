@@ -95,6 +95,7 @@ export const armiesOf = (forces, player) => {
       id: army.id,
       name: army.name,
       general: army.general,
+      ...(army.reinforce ? { reinforce: true } : {}),
       ids: members.map((formation) => formation.id),
       orders: [...new Set(members.map((formation) => formation.order).filter(Boolean))],
       ...summed(members),

@@ -33,6 +33,8 @@ const valid = row => row && text(row.armyId) && text(row.sectionId)
   && Number.isSafeInteger(row.count) && row.count >= 0
   && Array.isArray(row.ids) && row.ids.length <= 10000 && row.ids.every(id => text(id) && id)
   && (!row.armyId || row.ids.length) && new Set(row.ids).size === row.ids.length
+  && (row.previous == null || (row.previous?.issued && !row.previous.previous
+    && row.previous.armyId === row.armyId && valid(row.previous)))
   && (row.date == null || isGameDate(row.date))
   && (row.round == null || Number.isSafeInteger(row.round))
   && (row.issued === null || (row.ids.length && text(row.issued?.id) && row.issued.id && text(row.issued.country)
@@ -90,7 +92,7 @@ export const issuedOrder = (draft, orders) => {
   return order.ids.every(id => known.has(id)) ? order : null;
 };
 
-export const issuedInk = (draft, order) => {
+export const issuedInk = (draft, order, section) => {
   const stations = {}, arrows = {};
   const remaining = new Set(order.ids);
   for (const id of draft.ids) {
@@ -99,7 +101,10 @@ export const issuedInk = (draft, order) => {
     if (route?.length > 1) arrows[id] = route;
     stations[id] = route?.[1] ?? order.slots?.[id];
   }
-  const lines = draft.front.length ? [draft.front] : order.path?.length ? [order.path] : [Object.values(stations)];
+  // An order stores just one path, while a shared border can have several
+  // disjoint stretches. Never join separate stretches with a straight line.
+  const lines = draft.front.length ? [draft.front] : section?.lines ??
+    (order.path?.length ? [order.path] : []);
   const moving = Object.keys(arrows).length > 0;
   return { section: { lines }, stations, arrows, advances: moving ? draft.advances : [], objective: moving ? draft.objective : [], mode: "" };
 };

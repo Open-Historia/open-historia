@@ -6,7 +6,7 @@ import { normalizeBaselineDefinition, seedScenarioStatBaselines } from "./scenar
 const start = "2016-01-01";
 const names = Object.keys(openingFigures);
 const regionCount = names.reduce((total, key) => total + openingFigures[key].regions, 0);
-const standard = (world, { game, scenarioId, custom }) => !custom && scenarioId === "default"
+export const isModernDayEconomy = (world, { game, scenarioId, custom }) => !custom && scenarioId === "default"
   && world?.builtInMap === "modern-day-world-2026-10-v1" && game?.startDate === start;
 
 // Only use the opening map's data on the opening roster. In particular, a
@@ -23,9 +23,9 @@ const originalMap = (world, { allowBorderChanges = false } = {}) => {
   }
   return names.every(name => {
     const polity = polities[name];
-    const { native, regions } = openingFigures[name];
+    const { mapPopulation, regions } = openingFigures[name];
     return polity?.name === name && polity.status === "active"
-      && (polity.population ?? null) === (name === "Nagorno-Karabakh" ? null : native.totalPopulation)
+      && (polity.population ?? null) === mapPopulation
       && (allowBorderChanges || (counts.get(name) ?? 0) === regions);
   });
 };
@@ -34,7 +34,7 @@ const originalMap = (world, { allowBorderChanges = false } = {}) => {
 // custom definitions and other scenarios keep the ordinary seeding path.
 export function seedOpeningEconomy(freshWorld, sourceWorld, definition, game, scenarioId) {
   let source = sourceWorld;
-  if (standard(source, { game, scenarioId }) && game.gameDate === start
+  if (isModernDayEconomy(source, { game, scenarioId }) && game.gameDate === start
     && !normalizeBaselineDefinition(definition).custom && !source.startingStatBaselines
     && !Object.keys(source.countryStats ?? {}).length && !Object.keys(freshWorld.countryStats ?? {}).length
     && originalMap(source)) {
@@ -47,10 +47,13 @@ export function seedOpeningEconomy(freshWorld, sourceWorld, definition, game, sc
 // A starting record is deliberately only a few readings. Never present it
 // as a complete national assessment or replace a campaign's later readings.
 export function openingEconomySheet(world, key, context) {
-  if (!standard(world, context) || !Object.hasOwn(openingFigures, key)) return null;
+  if (!isModernDayEconomy(world, context) || !Object.hasOwn(openingFigures, key)) return null;
   const sheet = world.countryStats?.[key];
-  if (!sheet || sheet.territorialComponents?.length || sheet.economy?.gdp !== openingFigures[key].native.gdp) return null;
-  return { sheet, estimated: Boolean(openingFigures[key].estimated) };
+  if (!sheet || Array.isArray(sheet.territorialComponents) || !(sheet.economy?.gdp > 0)) return null;
+  const { native, estimated, estimatedPopulation } = openingFigures[key];
+  const simulated = Boolean(sheet.continuity?.lastProgressedDate);
+  if (!simulated && sheet.economy.gdp !== native.gdp) return null;
+  return { sheet, simulated, estimated: Boolean(estimated), estimatedPopulation: Boolean(estimatedPopulation) };
 }
 
 // A mixed ranking may include a fresh value for one indicator and a
@@ -63,12 +66,14 @@ export const isOpeningReading = (key, metric, value) => {
   return native[metric] === value;
 };
 
-// Earlier saves have no starter records. The projection belongs only to the
-// ranking: no save migration, writes, background assessments or military input.
+// Read-only projection for older saves. Only accepting a new clock day
+// can start previously missing markets. Loading and ranking never write.
 export function rankingEconomy(world, context) {
   const opening = new Set();
   const estimated = new Set();
-  if (!standard(world, context)) return { world, opening, estimated };
+  const estimatedPopulation = new Set();
+  const simulated = new Set();
+  if (!isModernDayEconomy(world, context)) return { world, opening, estimated, estimatedPopulation, simulated };
   const stats = world.countryStats ?? {};
   // Once turns have elapsed, changes of owner are ordinary play. Still
   // require the shipped map, roster and region count for the projection.
@@ -80,19 +85,25 @@ export function rankingEconomy(world, context) {
   for (const key of names) {
     const previous = stats[key];
     const { native, estimated: approximate } = openingFigures[key];
-    if (!openingEconomySheet(world, key, context)) {
-      if (!legacy || previous?.territorialComponents?.length || previous?.economy?.gdp != null
+    const preview = openingEconomySheet(world, key, context);
+    if (!preview) {
+      if (!legacy || Array.isArray(previous?.territorialComponents) || previous?.continuity?.progressionBlocked
+        || previous?.customStats || previous?.territorialScope || previous?.economy?.gdp != null
         || previous?.economy?.gdpPerCapita != null) continue;
-      const { totalPopulation, ...economy } = native;
+      const { totalPopulation, annualPopulationGrowth, ...economy } = native;
       if (projected === stats) projected = { ...stats };
       projected[key] = withDerivedWholeGdpPerCapita({
         ...previous,
-        population: { total: totalPopulation, ...previous?.population },
+        population: { total: totalPopulation,
+          ...(annualPopulationGrowth != null ? { annualGrowthRate: annualPopulationGrowth } : {}),
+          ...previous?.population },
         economy: { ...economy, ...previous?.economy },
       });
     }
-    opening.add(key);
+    if (preview?.simulated) simulated.add(key);
+    else opening.add(key);
+    if (openingFigures[key].estimatedPopulation && (preview || previous?.population?.total == null)) estimatedPopulation.add(key);
     if (approximate) estimated.add(key);
   }
-  return { world: projected === stats ? world : { ...world, countryStats: projected }, opening, estimated };
+  return { world: projected === stats ? world : { ...world, countryStats: projected }, opening, estimated, estimatedPopulation, simulated };
 }

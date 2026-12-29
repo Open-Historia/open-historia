@@ -5,7 +5,7 @@ import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { readGround } from "../../runtime/forces/report.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { ordersOf } from "./forcesRoomData.js";
-import { confirmBorder, drawFront, planBorder } from "./borderPlanOps.js";
+import { advanceFrom, borderAt, borderSections, confirmBorder, drawFront, planBorder, positionAtFront } from "./borderPlanOps.js";
 import { blankPlan, borderBook, issuedInk, issuedOrder, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 
 const player = "Aland", rival = "Borduria";
@@ -164,4 +164,66 @@ test("a saved offensive line is a preview until confirmed once and follows only 
     assert.equal(issuedOrder(saved, [{ ...live, ...patch }]), null);
   }
   assert.equal(forces.orders.length, 1);
+});
+
+test("choosing a neighbour or redrawing a front sends only a hold for the mobile selection", () => {
+  const { kit, input } = frontOf();
+  const { ground, world, picked, objective } = input;
+  const borders = borderSections(input);
+  const automatic = borderAt(ground, borders, kit.place(1, 3));
+  assert.equal(automatic.country, rival);
+  assert.equal(borderAt(ground, borders, kit.place(0, 0)), null);
+  assert.equal(borderAt(ground, borders, [-65, -65]), null);
+  assert.equal(positionAtFront({ ...input, picked: [] }).reason, "selected");
+  for (const section of [automatic, input.section]) {
+    const position = positionAtFront({ ...input, section, advances: [objective], count: 1 });
+    assert.equal(position.ok, true);
+    assert.deepEqual(position.units, [picked[0], picked[2]]);
+    assert.deepEqual(position.arrows, {});
+    assert.deepEqual(position.objective, []);
+    const { order, forces } = confirmBorder(position, world, game);
+    assert.equal(order.kind, "hold");
+    assert.equal(order.shape, section.manual ? "line" : "border");
+    assert.deepEqual(order.units, position.units);
+    const own = normalizeForces(forces).formations;
+    for (const unit of own) assert.equal(unit.order, order.units.includes(unit.id) ? order.id : "");
+    const live = ordersOf(normalizeForces(forces), player).standing[0];
+    const draft = { ...blankPlan(input.armyId, live.ids), front: section.points ?? [] };
+    const ink = issuedInk(draft, live, section);
+    if (!section.manual) assert.deepEqual(ink.section.lines, automatic.lines);
+    const origin = advanceFrom(ground, borders, section, objective);
+    const proposal = planBorder({ ...input, section: origin, world: { ...world, forces }, picked: live.ids });
+    assert.equal(proposal.ok, true);
+    assert.equal(forces.orders.length, 1, "an offensive line is a preview until ordered");
+    assert.equal(forces.orders[0].kind, "hold");
+  }
+});
+
+test("an offensive line can choose its own hostile front without targeting a neutral country", () => {
+  const { input } = frontOf();
+  const { ground, objective } = input;
+  const sections = borderSections(input);
+  const target = advanceFrom(ground, sections, null, objective);
+  assert.equal(target.country, rival);
+  assert.ok(planBorder({ ...input, section: target }).ok);
+  const friendly = borderSections({ ...input, world: { ...input.world, wars: [] } });
+  assert.equal(advanceFrom(ground, friendly, null, objective), null);
+  assert.equal(advanceFrom(ground, friendly, friendly[0], objective), null);
+});
+
+test("undoing an offensive preview can recover the exact signed hold across room reopens", () => {
+  const open = library();
+  const { input, front } = frontOf();
+  const { world, armyId, objective } = input;
+  const { order, forces } = confirmBorder(positionAtFront(input), world, game);
+  const { id, kind, shape, shapeAt, issued } = order;
+  const previous = { ...blankPlan(armyId, order.units), front, issued: { id, kind, shape, shapeAt, issued, country: "" } };
+  open().write(armyId, { ...previous, objective, previous, issued: null }, game);
+  const saved = open().read(armyId);
+  assert.deepEqual(saved.objective, objective);
+  assert.deepEqual(saved.previous, previous);
+  const active = ordersOf(normalizeForces(forces), player).standing;
+  assert.equal(issuedOrder(saved, active), null);
+  assert.equal(issuedOrder(saved.previous, active)?.id, order.id);
+  assert.equal(issuedOrder(saved.previous, []), null);
 });

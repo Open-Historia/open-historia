@@ -16,8 +16,10 @@
 // event: forcesReveal.js); the counters then stand where they were that day,
 // every one of them drawn, until it is sent on.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
+import { useMotionReduced } from "../../runtime/motion.js";
+import { onMarchFrame, readFraction, readMarch, subscribeMarch } from "./clockMarch.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { FRAMES_PER_SECOND_TOUCH, arrive, frameOf, isFresh, noteFrameCost, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
 
@@ -133,5 +135,28 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
     redrawRef.current();
   }, [troops]);
 
-  return shown;
+  // Only the moving source needs refreshing when the campaign minute changes.
+  // Leave the normal skip replay entirely in charge while it is showing.
+  const day = useSyncExternalStore(subscribeMarch, readMarch, readMarch);
+  const reduce = useMotionReduced("troops");
+  const routes = !reduce && !held && drawing && day?.clock === forces?.clock ? day?.routes : null;
+  const live = useMemo(() => {
+    if (!routes) return null;
+    const split = splitMoving(troops, routes);
+    if (!split.moving.features.length) return null;
+    const frame = () => replayFrame(split.moving, routes, readFraction());
+    return { frame, still: split.still, moving: frame() };
+  }, [troops, routes]);
+  useEffect(() => {
+    if (!live || !map?.getSource) return undefined;
+    const draw = () => {
+      if (document.hidden) return;
+      try { map.getSource(MOVING_TROOP_SOURCE)?.setData(live.frame()); }
+      catch { /* The map is between styles. */ }
+    };
+    const stop = onMarchFrame(draw);
+    document.addEventListener("visibilitychange", draw);
+    return () => { stop(); document.removeEventListener("visibilitychange", draw); };
+  }, [map, live]);
+  return live ?? shown;
 };

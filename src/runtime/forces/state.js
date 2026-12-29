@@ -352,8 +352,8 @@ const READ_FROM = new WeakMap();
 // The row is every field formationRecord reads and keeps, and nothing else: state.test.js holds the two together, so
 // a field kept in memory cannot be dropped on disk (a beachhead's `beach` once was, and the formation starved after
 // every save). Saves are rows in this order, so a new field only ever goes on the end.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "" });
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "" });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
@@ -440,6 +440,7 @@ export const formationRecord = (given) => {
     army: clean(value.army, 40),
     order: clean(value.order, 40),
     state: FORMATION_STATES.includes(value.state) ? value.state : "ready",
+    ...(value.order && value.stalled === value.order ? { stalled: clean(value.order, 40) } : {}),
     dry: Math.round(numberIn(value.dry, 0, 3650, 0)),
     // The days it has been shut in a pocket (pockets.js), where it is.
     ...(Number(value.pocket) > 0 ? { pocket: Math.round(numberIn(value.pocket, 0, 3650, 0)) } : {}),
@@ -873,11 +874,16 @@ const readForces = (value) => {
   const orders = [...closed.slice(-CLOSED_ORDERS_KEPT), ...open].slice(-ORDERS_MOST);
   const live = new Set(orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => order.id));
   const armyIds = new Set();
+  const receiving = new Set();
   const manned = new Set(formations.map((formation) => formation.army).filter(Boolean));
   const armies = [];
   for (const entry of list(value.armies)) {
     const army = armyOf(entry);
     if (!army || armyIds.has(army.id) || !manned.has(army.id) || armies.length >= ARMIES_MOST) continue;
+    if (entry.reinforce === true && !receiving.has(army.owner.toLowerCase())) {
+      receiving.add(army.owner.toLowerCase());
+      army.reinforce = true;
+    }
     armyIds.add(army.id);
     armies.push(army);
   }
@@ -1130,11 +1136,16 @@ const mint = (forces, letter) => {
   return id;
 };
 
+// Only newly raised formations go to the designated army. Leave an explicit assignment, the
+// place of muster, and existing orders alone, even when the army already has a front.
+export const reinforcingArmies = (armies) => new Map(armies.filter((army) => army.reinforce).map((army) => [army.owner.toLowerCase(), army.id]));
+
 // The forces with a formation added: [forces, formation]. `forces` itself is left as it was.
 export const withFormation = (forces, given) => {
   const next = { ...forces, formations: [...forces.formations] };
   const formation = formationRecord({ ...given, id: mint(next, "f") });
   if (!formation || next.formations.length >= FORMATIONS_MOST) return [forces, null];
+  if (!formation.army) formation.army = reinforcingArmies(next.armies).get(formation.owner.toLowerCase()) ?? "";
   next.formations.push(formation);
   return [READ.has(forces) ? read(next) : next, formation];
 };
@@ -1217,11 +1228,13 @@ export const withWings = (forces, given) => {
 // Many formations added at once (a new game's armies): [forces, formations].
 export const withFormations = (forces, given) => {
   const next = { ...forces, formations: [...forces.formations] };
+  const receiving = reinforcingArmies(next.armies);
   const added = [];
   for (const entry of list(given)) {
     if (next.formations.length >= FORMATIONS_MOST) break;
     const formation = formationRecord({ ...entry, id: mint(next, "f") });
     if (!formation) continue;
+    if (!formation.army) formation.army = receiving.get(formation.owner.toLowerCase()) ?? "";
     next.formations.push(formation);
     added.push(formation);
   }
@@ -1241,7 +1254,7 @@ export const forcesForViewer = (forces, viewer) => {
   const sightedBy = new Set(Object.entries(all.sightings).filter(([name]) => mine(name)).flatMap(([, ids]) => ids));
   return read({
     ...all,
-    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "" })),
+    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "", stalled: "" })),
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),

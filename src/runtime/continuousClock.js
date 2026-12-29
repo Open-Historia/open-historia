@@ -167,6 +167,13 @@ export const createCampaignClock = ({
       set({ speed: speedOf(speed) });
       remember();
     },
+    // A changed field order should be visible before the next midnight.
+    // The write fence in commit still checks every input at midnight.
+    replan() {
+      if (!pending || state.committing) return;
+      cancel();
+      if (state.running && check()) startDay();
+    },
     tick, pause, abort, remember,
   };
 };

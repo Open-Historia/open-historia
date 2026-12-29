@@ -17,9 +17,9 @@
 //     own arrow (AdvanceLayers.jsx, from the room's `advance`), and once it is
 //     let go each goes along its own (runtime/forces/advance.js). A click
 //     names nothing;
-//   - with Border plan, tap a neighbour or draw your own front, then drag
-//     one or more arrows from that line, following the bends of the march.
-//     This edits the preview only. The panel signs off on the orders;
+//   - with Front, click a neighbour or right-drag to draw a custom line.
+//     Selected divisions move into position. Arrows and offensive lines
+//     still wait for the player's order to start the advance;
 //   - with Take and Fall back, a click names the place; a drag moves the map
 //     and names nothing;
 //   - with the Formation tool, the shape troops are to stand in is drawn, as a
@@ -54,7 +54,7 @@ import { normalizeForces } from "../../runtime/forces/state.js";
 import { motionReduced } from "../../runtime/motion.js";
 import BorderPlanLayer from "./BorderPlanLayer.jsx";
 import { watchOffensiveLine } from "./offensiveLine.js";
-import { borderGesture } from "./borderPlanInk.js";
+import { borderGesture, borderPointerMode } from "./borderPlanInk.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
@@ -108,7 +108,7 @@ const ForcesTools = () => {
   const borderMode = tool === "border" ? border?.mode : null;
   const ready = useWarRoom(state => state.planControls?.canObjective);
   const [objective, setObjective] = useState(null);
-  const rightDrag = open && !!border && ((tool === "pan" && ready) || borderMode === "draw" || borderMode === "objective");
+  const rightDrag = open && !!border && tool === "pan" && ready;
   useEffect(() => {
     if (!rightDrag || !map?.getContainer?.()) return undefined;
     return watchOffensiveLine(map, setObjective, way => reportWarRoomWay("border", way, { mode: "objective" }));
@@ -241,13 +241,14 @@ const ForcesTools = () => {
       return best;
     };
     const down = (event) => {
-      if (event.button !== undefined && event.button !== 0) return;
-      if (tool === "border" && (held || event.isPrimary === false)) return;
+      const gesture = planning ? borderPointerMode(borderMode, event.button, event.pointerType) : "";
+      if (planning ? !gesture : event.button !== undefined && event.button !== 0) return;
+      if (tool === "border" && (!planning || held || event.isPrimary === false)) return;
       event.preventDefault();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
       const place = placeAt(point);
-      held = { id: event.pointerId, from: place, last: point, moved: 0, add: event.shiftKey, way: [place] };
+      held = { id: event.pointerId, gesture, from: place, last: point, moved: 0, add: event.shiftKey, way: [place] };
       if (!placing) setBox({ from: place, to: place });
     };
     const move = (event) => {
@@ -264,7 +265,7 @@ const ForcesTools = () => {
         setWarRoom({ advance: drawn });
         return;
       }
-      if (shaping || planning) {
+      if (shaping || (planning && held.gesture !== "pick")) {
         held.last = point;
         if (held.moved < CLICK_PX) return;
         const last = screenOf(held.way[held.way.length - 1]);
@@ -274,6 +275,7 @@ const ForcesTools = () => {
         return;
       }
       if (placing) {
+        if (held.gesture === "pick" && held.moved < CLICK_PX) return;
         // The place may be far off: dragging moves the map under the pointer, and only a click names it.
         try {
           map.panBy([held.last[0] - point[0], held.last[1] - point[1]], { duration: 0 });
@@ -297,7 +299,7 @@ const ForcesTools = () => {
         // the normal Advance handler.
         if (!sheet.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
         const [x0, y0] = screenOf(done.from);
-        const way = borderGesture(borderMode, done.moved, Math.hypot(point[0] - x0, point[1] - y0), done.from, placeAt(point), done.way);
+        const way = borderGesture(done.gesture, done.moved, Math.hypot(point[0] - x0, point[1] - y0), done.from, placeAt(point), done.way);
         if (way.length) reportWarRoomWay("border", way, { mode: borderMode });
         return;
       }
@@ -372,7 +374,7 @@ const ForcesTools = () => {
       passToMap(map, event);
     };
     const button = (event) => {
-      if (event.button === 2) passToMap(map, event);
+      if (!planning && event.button === 2) passToMap(map, event);
     };
     // The browser's menu is kept off the sheet, as MapLibre keeps it off the map.
     const menu = (event) => event.preventDefault();

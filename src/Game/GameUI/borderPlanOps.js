@@ -4,6 +4,7 @@ import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameB
 import { getLibraryState } from "../../runtime/library.js";
 import { mutateWorldState, readGameData } from "../../runtime/gameState.js";
 import { borderSections, drawFront, draftBorder, issueBorder } from "../../runtime/forces/borderPlan.js";
+import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 import { forcesOn } from "../AI/frontsGate.js";
@@ -12,6 +13,23 @@ import { validSelection } from "./borderPlanNotes.js";
 import { ownFormations } from "./forcesRoomData.js";
 
 export { borderSections, drawFront };
+
+// Read the actual holder on contested land. A sea click or a non-neighbour
+// must never silently select whichever country happens to be listed first.
+export const borderAt = (ground, sections, point) => {
+  const index = ground.atlas.regionAt(...point);
+  if (index < 0) return null;
+  const country = ground.ground.holderAt(...point, index) || ground.holders.holder(index);
+  return sections.find(item => nameKey(item.country) === nameKey(country)) ?? null;
+};
+
+// A selected force may start with the far edge. Resolve it from the end of
+// the stroke only when there isn't already a hostile front being edited.
+export const advanceFrom = (ground, sections, section, points) => {
+  if (section?.enemy) return section;
+  const target = borderAt(ground, sections, points.at(-1));
+  return target?.enemy ? target : null;
+};
 
 // A review lives only as long as its preview. Do not copy the atlas, the
 // campaign or its clock into the map's public state or into the save.
@@ -46,6 +64,13 @@ export const planBorder = input => {
     });
   }
   return plan;
+};
+
+// Position only the selected force. Do not copy arrows, free-unit counts,
+// objectives or an earlier army from the sketch this replaces.
+export const positionAtFront = ({ ground, player, world, game, armyId, picked, section }) => {
+  if (!picked?.length) return { ok: false, reason: "selected" };
+  return planBorder({ ground, player, world, game, armyId, picked, section });
 };
 
 const check = review => {
