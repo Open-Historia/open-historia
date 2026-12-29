@@ -86,3 +86,57 @@ test("a historical receipt can only recover its own unique, visibly unsent lette
     assert.deepEqual(recoverableLetters(row, [letter,letter]), []);
     assert.deepEqual(recoverableLetters(row, [{ ...letter, kind: "peace" }]), []);
 });
+
+const clockRow = (round, fromDate, toDate) => ({
+    mode: "clock", source: "native", round, fromDate, toDate, date: toDate,
+});
+
+test("delegated letters follow consecutive clock days, including the first day of a new period", async () => {
+    const days = [
+        [2, "2020-03-02", [clockRow(2, "2020-02-28", "2020-03-02")]],
+        [3, "2020-03-02", [clockRow(3, "2020-03-01", "2020-03-02")]],
+        [3, "2020-03-04", [clockRow(3, "2020-03-02", "2020-03-04"), clockRow(2, "2020-02-01", "2020-03-02")]],
+    ];
+    for (const [round, gameDate, history] of days) {
+        const live = { ...game, round, gameDate };
+        for (const autopilot of [true, false]) {
+            const send = offer({ turn: { ...turn, autopilot }, readGame: async () => live, readClockHistory: () => history });
+            assert.equal(await send("letter", guard => { guard({ game: live }); return 1; }), 1);
+            for (const kind of ["order", "peace", "deal", "statement"]) {
+                await assert.rejects(send(kind, assert.fail), { message: TURN_CHANGED });
+            }
+        }
+        const direct = offer({ turn: { ...turn, automatic: false }, readGame: async () => live, readClockHistory: () => history });
+        await assert.rejects(direct("letter", assert.fail), { message: TURN_CHANGED });
+    }
+});
+
+test("a skip, a gap in history, a rewind or a change of authority cannot pass as a clock tick", async () => {
+    const head = clockRow(3, "2020-03-02", "2020-03-03");
+    const previous = clockRow(2, "2020-02-01", "2020-03-02");
+    const today = { ...game, round: 3, gameDate: head.toDate };
+    const history = [head, previous];
+    for (const rows of [[], null, [head], [{ ...head, mode: "skip" }, previous],
+        [head, { ...previous, source: "other" }], [head, { ...previous, round: 1 }],
+        [head, { ...previous, toDate: "2020-03-01" }], [head, { ...previous, fromDate: "broken" }],
+        [{ ...head, toDate: "2020-03-04" }, previous]]) {
+        const send = offer({ readGame: async () => today, readClockHistory: () => rows });
+        await assert.rejects(send("letter", assert.fail), { message: TURN_CHANGED });
+    }
+    for (const live of [{ ...today, country: "Farland" }, { ...today, humanCountries: ["Farland"] },
+        { ...today, playerControl: { revision: 1 } }, { ...today, gameDate: "2020-02-29" },
+        { ...today, gameDate: "2020-04-02" }, withAdvisorAutopilotKind(today, "diplomacy", false)]) {
+        const send = offer({ readGame: async () => live, readClockHistory: () => history });
+        await assert.rejects(send("letter", assert.fail), { message: TURN_CHANGED });
+    }
+    const send = offer({ readGame: async () => today, readClockHistory: () => history });
+    await assert.rejects(send("letter", guard => guard({ game: withAdvisorAutopilot(today, false) })), { message: TURN_CHANGED });
+});
+
+test("the end of a busy wait cannot poison a later ready letter", async () => {
+    let time = 0, busy = true;
+    const send = offer({ busy: () => busy, now: () => time, pause: async ms => { time += ms; }, timeout: 500 });
+    await assert.rejects(send("order", assert.fail), { message: TURN_HELD });
+    busy = false;
+    assert.equal(await send("letter", () => "sent"), "sent");
+});

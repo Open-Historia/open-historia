@@ -14,6 +14,8 @@ import {
   carryOutAdvisorDeeds,
   readCarryOutBlock,
 } from "./advisorCarryOut.js";
+import { advisorDelivery } from "../GameUI/advisorDelivery.js";
+import { clockPatch, dayPlan } from "../../runtime/continuousDay.js";
 import { parseAdvisorReply } from "../GameUI/advisorReply.js";
 import { redactHistoricalAdvisorActionBlocks } from "./advisorActionHistory.js";
 import { advisorDeedsOfAnswer, withAdvisorAutopilot, withAdvisorAutopilotKind } from "./advisorAutopilot.js";
@@ -219,8 +221,8 @@ test("the panel sends each kind through the door the player would have used", ()
 
 // Exercise the real gameplay entry point with an in-memory chat store. The
 // rest of gameplay.js imports the browser and the model transports.
-const letterStore = ({ chats = [], shared = false, switched = false, changeCampaign = false } = {}) => {
-  const game = { country: "France", round: 2, gameDate: "2016-03-01",
+const letterStore = ({ chats = [], shared = false, switched = false, changeCampaign = false, live = null } = {}) => {
+  const game = live || { country: "France", round: 2, gameDate: "2016-03-01",
     ...(switched ? { playerControl: { version: 1, revision: 1, formerCountries: ["Italy"] } } : {}) };
   const world = { polityOverrides: { France: { name: "France" }, Italy: { name: "Italy" } } };
   const state = { chats: normalizeChats(chats), events: [], campaign: "current", fresh: { ...game }, busy: false };
@@ -487,4 +489,38 @@ test("the advisor is told whether its letters go out or wait, and the panel send
   assert.match(advisorSource, /advisorDeedsOfAnswer\(carryOut\.deeds, gameAsAnswered\)/);
   assert.match(advisorSource, /onSend=\{\(\) => onSendWaiting\(msg\.id, index\)\}/);
   assert.match(advisorSource, /carryOutAdvisorDeeds\(\[\{ \.\.\.deed, own: true \}\], carryOutDoorsRef\.current/);
+});
+
+test("midnight during a batch stamps each chat with its delivery date and never repeats the first letter", async () => {
+  const game = withAdvisorAutopilot({ country: "France", round: 2, gameDate: "2016-03-01" }, true);
+  const turn = { ...game, revision: 0, automatic: true, autopilot: true };
+  const store = letterStore({ live: game });
+  const base = { game: { ...game }, world: { simulationHistory: [] }, colors: {} };
+  const plan = dayPlan(game, base.world);
+  const { patch } = clockPatch({ ...base, events: [] }, { base, plan, world: base.world, colors: {}, changes: [], events: [] });
+  let reads = 0;
+  store.onRead = () => {
+    if (++reads !== 2) return;
+    Object.assign(game, patch.game);
+    store.fresh = { ...game };
+  };
+  const submit = advisorDelivery({
+    turn, readGame: async () => ({ ...game }), stillHere: () => true,
+    readClockHistory: () => patch.world.simulationHistory, pause: async () => {},
+  });
+  const letters = [
+    { kind: "letter", to: ["Belgium"], text: "Welcome." },
+    { kind: "letter", to: ["Germany", "Italy"], text: "Please join us." },
+  ];
+  const receipts = await carryOutAdvisorDeeds(letters, {
+    letter: ({ to, text }) => submit("letter", guard => store.send({ countryNames: to, text, guard })),
+  });
+  assert.deepEqual(receipts.map(r => [r.to, r.ok]), letters.map(row => [row.to, true]));
+  assert.equal(reads, 3);
+  assert.equal(store.events.length, 2);
+  assert.equal(store.chats.length, 2);
+  const lines = store.chats.flatMap(chat => chat.messages).sort((a, b) => a.time.localeCompare(b.time));
+  assert.deepEqual(lines.map(m => [m.text, m.time, m.replyRequest]), [
+    ["Welcome.", "2016-03-01", "letter"], ["Please join us.", "2016-03-02", "letter"],
+  ]);
 });

@@ -54,6 +54,19 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-clock-letters",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Advisor letters",
+      items: [
+        "The Advisor can send letters even when the clock advances while a reply is being prepared.",
+        "Letters to one or more countries use the date they are sent.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-army-dock",
     kind: "minor",
     date: "2026-12-29",

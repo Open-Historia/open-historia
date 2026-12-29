@@ -60,6 +60,7 @@ import { commitWithVotingRuleBackfill } from "../AI/institutionGovernanceRetry.j
 import { gmChangesSince } from "../../runtime/gmChanges.js";
 import { compareGameDates, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { getRuntimeSlice } from "../../runtime/runtimeStore.js";
 import { playerActionsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { commitInstitutionGovernanceCommand, commitInstitutionalPlayerProposal, commitInstitutionalPlayerVoteRequest } from "../../runtime/institutionalGovernance.js";
@@ -383,7 +384,7 @@ const AdvisorCarriedOutCard = ({ message, retryLetters }) => {
             const [done, failed] = CARRIED_OUT_LINES[receipt.kind] || ["", ""];
             if (!done) return null;
             const retry = retryLetters.some(item => item.index === index);
-            const values = { names: recipientNames(receipt.to), reason: retry
+            const values = { names: recipientNames(receipt.to), reason: retry && receipt.error === TURN_RUNNING_NOTE
                 ? uiString("The letter was not sent during the turn. Review it below.")
                 : carryProblemText(receipt.error || "That could not be done.", uiString) };
             return (
@@ -1968,6 +1969,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             turn: { ...options.expectedActor, round: round ?? 1, gameDate: source.carryOutDate || source.time,
                 autopilot: source.carryOutAutopilot === true, automatic: byAdvisor },
             readGame, stillHere, onWait: setWaitingForTurn,
+            readClockHistory: shared ? null : async game => {
+                const history = getRuntimeSlice("world")?.simulationHistory;
+                if (history?.[0]?.toDate === game.gameDate && history[0].round === game.round) return history;
+                return (await readJson(JSON_URLS.world, { force: true, clone: false }))?.simulationHistory;
+            },
         });
         const problems = [];
         for (const proposal of proposals) {

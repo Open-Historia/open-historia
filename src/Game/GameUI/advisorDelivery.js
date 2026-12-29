@@ -2,25 +2,50 @@
 import { HELD_TURN, TURN_RUNNING_NOTE, getHeldTurn, getParkedTurn, isSimulationBusy } from "../AI/simulationStatus.js";
 import { advisorAsksFirst, advisorHandles } from "../AI/advisorAutopilot.js";
 import { readCarryOutBlock } from "../AI/advisorCarryOut.js";
+import { diffGameDays } from "../../runtime/gameDates.js";
+import { PERIOD_DAYS } from "../../runtime/continuousDay.js";
 
 export const TURN_CHANGED = "The turn changed. Review this item before proceeding.";
 export const TURN_HELD = "The turn is still running. Review this item when it ends.";
 const heldHere = () => Boolean(getParkedTurn() || Object.values(HELD_TURN).some(kind => getHeldTurn(kind)));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const needsReview = () => { throw new Error(TURN_CHANGED); };
+const sameDay = (a, b) => Number(a.round ?? 1) === Number(b.round ?? 1) && a.gameDate === b.gameDate;
+
+// Only the saved clock can account for a date change. A new period starts
+// on its first tick (including the first day of a new campaign). Never
+// cross a skip, an older save, or more than one period of elapsed time.
+export const letterClockAdvanced = (turn, game, history) => {
+    const elapsed = diffGameDays(turn.gameDate, game.gameDate);
+    if (!(elapsed > 0 && elapsed <= PERIOD_DAYS) || !Array.isArray(history)) return false;
+    const start = Number(turn.round ?? 1);
+    let round = Number(game.round ?? 1);
+    if (!Number.isSafeInteger(start) || start < 1 || (round !== start && round !== start + 1)) return false;
+    let end = game.gameDate;
+    for (const row of history) {
+        if (row?.mode !== "clock" || row.source !== "native" || row.round !== round || row.toDate !== end) return false;
+        const span = diffGameDays(row.fromDate, end);
+        if (!(span > 0 && span <= PERIOD_DAYS)) return false;
+        if (round === start) return diffGameDays(row.fromDate, turn.gameDate) > 0 && diffGameDays(turn.gameDate, end) > 0;
+        if (row.fromDate === turn.gameDate) return true;
+        end = row.fromDate;
+        round--;
+    }
+    return false;
+};
 
 // One bounded wait budget for the entire answer. Do not enterSimulation here:
 // each door still refuses a running turn, including one we own ourselves.
 export const advisorDelivery = ({
     turn, readGame, stillHere, onWait = () => {}, busy = isSimulationBusy, held = heldHere,
-    pause = sleep, now = Date.now, timeout = 30000,
+    pause = sleep, now = Date.now, timeout = 30000, readClockHistory = null,
 }) => {
     let waited = 0;
     const perform = async (kind, apply) => {
-        const guard = ({ game }) => {
+        const clockLetter = kind === "letter" && turn.automatic && typeof readClockHistory === "function";
+        const checkAuthority = game => {
             if (!stillHere() || !game || !turn.country || game.country !== turn.country
-                || (game.playerControl?.revision ?? 0) !== turn.revision
-                || Number(game.round ?? 1) !== Number(turn.round) || game.gameDate !== turn.gameDate) needsReview();
+                || (game.playerControl?.revision ?? 0) !== turn.revision || (clockLetter && game.humanCountries?.length)) needsReview();
             if (turn.automatic && (kind !== "order" || turn.autopilot)) {
                 const permission = kind === "order" ? "actions" : kind === "statement" ? "statements" : "diplomacy";
                 if (!advisorHandles(game, permission) || (kind === "peace" && turn.autopilot && advisorAsksFirst(game))) needsReview();
@@ -30,15 +55,16 @@ export const advisorDelivery = ({
         let retries = 0;
         for (;;) {
             if (!stillHere()) needsReview();
-            if (held() || waited >= timeout || retries > 6) throw new Error(TURN_HELD);
+            if (held() || retries > 6) throw new Error(TURN_HELD);
             if (busy() || retries > 0) {
+                if (waited >= timeout) throw new Error(TURN_HELD);
                 const start = now();
                 onWait(true);
                 try {
                     do {
                         await pause(250);
                         if (!stillHere()) needsReview();
-                        if (held() || waited + now() - start >= timeout) throw new Error(TURN_HELD);
+                        if (held() || (busy() && waited + now() - start >= timeout)) throw new Error(TURN_HELD);
                     } while (busy());
                 } finally {
                     waited += Math.max(0, now() - start);
@@ -47,7 +73,30 @@ export const advisorDelivery = ({
             }
             let started = false;
             try {
-                guard({ game: await readGame() });
+                const current = await readGame();
+                checkAuthority(current);
+                if (!sameDay(turn, current)) {
+                    if (!clockLetter) needsReview();
+                    const history = await readClockHistory(current);
+                    if (!letterClockAdvanced(turn, current, history)) {
+                        // Game and history may have been read on opposite sides of midnight.
+                        const latest = await readGame();
+                        checkAuthority(latest);
+                        if (!sameDay(current, latest)) throw new Error(TURN_RUNNING_NOTE);
+                        needsReview();
+                    }
+                    checkAuthority(current);
+                }
+                // postAdvisorLetter checks both its dated bundle and the
+                // queued write. If midnight fell between them, rebuild the
+                // unsent letter from fresh data, including its timestamp.
+                const guard = ({ game }) => {
+                    checkAuthority(game);
+                    if (!sameDay(current, game)) {
+                        if (clockLetter) throw new Error(TURN_RUNNING_NOTE);
+                        needsReview();
+                    }
+                };
                 started = true;
                 return await apply(guard);
             } catch (error) {
