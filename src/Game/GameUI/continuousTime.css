@@ -1,0 +1,113 @@
+/*! Open Historia — continuous campaign time controls, AGPL-3.0-or-later (see LICENSE). */
+.oh-clock, .oh-clock-entry {
+    --clock-accent: var(--oh-ui-accent, #93c5fd);
+    --clock-edge: var(--oh-ui-line, rgba(255,255,255,.15));
+    color: var(--oh-ui-text, #f4f4f5);
+    font-size: .82rem;
+}
+.oh-clock button, button.oh-clock-entry {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    color: inherit;
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+    border: 1px solid var(--clock-edge);
+    border-radius: .55rem;
+    padding: .5rem;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+button.oh-clock-entry {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    font-size: .83rem;
+    width: min(100%, 16rem);
+    min-height: 2.6rem;
+    margin-bottom: .95rem;
+    padding-inline: .8rem;
+}
+.oh-clock-entry svg, .oh-clock-face svg { color: var(--clock-accent); }
+.oh-clock button:disabled, .oh-clock-entry:disabled { opacity: .48; cursor: default; }
+.oh-clock button:enabled:hover, .oh-clock-entry:enabled:hover {
+    background-color: var(--oh-ui-hover, rgba(255,255,255,.14));
+    border-color: var(--clock-accent);
+}
+.oh-clock button:focus-visible, .oh-clock-entry:focus-visible {
+    outline: 2px solid var(--clock-accent);
+    outline-offset: 1px;
+}
+.oh-clock-face {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-variant-numeric: tabular-nums;
+    font-size: .94rem;
+    font-weight: 700;
+}
+.oh-clock-speeds {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .2rem;
+}
+.oh-clock-speeds button { white-space: nowrap; padding-inline: 0; }
+.oh-clock button[aria-pressed=true], .oh-clock .oh-clock-run {
+    color: var(--clock-accent);
+    background-color: var(--oh-ui-active, rgba(96,165,250,.16));
+    border-color: color-mix(in srgb, var(--clock-accent) 70%, transparent);
+}
+.oh-clock[data-running=true] .oh-clock-run {
+    color: inherit;
+    border-color: var(--clock-edge);
+    background-color: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+}
+.oh-clock-hud {
+    flex: 0 0 100%;
+    display: grid;
+    align-items: center;
+    gap: .4rem;
+    grid-template-columns: auto 2.3rem 1fr;
+    padding: .35rem 0 .45rem;
+    border-top: 1px solid var(--clock-edge);
+    direction: ltr;
+}
+.oh-clock-hud button { height: 2.05rem; padding: 0; }
+.oh-clock-panel { display: grid; width: 100%; gap: .65rem; }
+.oh-clock-panel button { min-height: 2.5rem; }
+.oh-clock-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .3rem;
+}
+.oh-clock-row:first-child {
+    border-bottom: 1px solid var(--clock-edge);
+    padding-bottom: .8rem;
+    margin-bottom: .2rem;
+    font-weight: 600;
+    font-size: .93rem;
+}
+.oh-clock-panel .oh-clock-face { font-size: 1.15rem; }
+.oh-clock-shortcut { font-size: .76rem; text-align: center; opacity: .75; margin-bottom: .25rem; }
+.oh-clock-help { font-size: .76rem; line-height: 1.48; opacity: .8; display: grid; gap: .25rem; }
+.oh-clock-reason { line-height: 1.45; overflow-wrap: anywhere; }
+@media (pointer: coarse), (max-width: 700px) {
+    .oh-clock-hud button { height: 2.55rem; }
+    .oh-clock-shortcut { display: none; }
+}
+@media (max-width: 365px) {
+    .oh-clock-hud { gap: .22rem; grid-template-columns: auto 2.1rem 1fr; }
+    .oh-clock-hud .oh-clock-face svg { display: none; }
+}
+@media (max-height: 600px) {
+    .oh-clock-panel { gap: .35rem; }
+    .oh-clock-panel button { min-height: 2.25rem; }
+    .oh-clock-row:first-child { padding-bottom: .35rem; margin-bottom: 0; }
+    .oh-clock-shortcut { display: none; }
+    .oh-clock-help { font-size: .73rem; line-height: 1.3; }
+}

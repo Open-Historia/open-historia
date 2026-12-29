@@ -1,4 +1,5 @@
 /*! Open Historia — portions (map-editor embed, apply-to-scenario, country picker) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import ColorPicker from "../../runtime/ColorPicker.jsx";
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import NewScenarioArms from "./NewScenarioArms.jsx";
@@ -2560,7 +2561,9 @@ const EditorDrawer = ({
   );
 };
 
+const selectCurrentDate = game => game?.gameDate || game?.startDate || "";
 const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debugOpen }) => {
+  const liveGameDate = useRuntimeState("game", selectCurrentDate);
   const {
     activeGame,
     activeGameId,
@@ -4048,11 +4051,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   const activeCountryName = useCountryDisplayName(activeGame?.country || "", { wait: !gameEntered });
   const summaryText = useMemo(() => {
     if (activeGame) {
-      return `${activeGame.name} / ${activeCountryName || "No country"} / ${activeGame.currentDate || "No date"}`;
+      return `${activeGame.name} / ${activeCountryName || "No country"} / ${(gameEntered && liveGameDate) || activeGame.currentDate || "No date"}`;
     }
 
     return "No active game";
-  }, [activeGame, activeCountryName]);
+  }, [activeGame, activeCountryName, gameEntered, liveGameDate]);
 
   const isMobile = useIsMobile();
   const touch = useTouchPrimary();

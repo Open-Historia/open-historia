@@ -21,13 +21,17 @@
 // may be fought on cores of their own, the pool of them for that map (runtime/forces/theatrePool.js), or null.
 
 import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
-import { applyTurn, forecastTurn, rehearseTurn, theatreTurn } from "./forcesTurnCore.js";
+import { applyTurn, clockTurn, forecastTurn, rehearseTurn, releaseClockRun, theatreTurn } from "./forcesTurnCore.js";
 
 const ATLASES_KEPT = 2;
 
 const DOINGS = { forecast: forecastTurn, apply: applyTurn, rehearse: rehearseTurn };
 
 export const answerTurn = async (message, { state, buildAtlas, post, theatres = null }) => {
+  if (message?.kind === "releaseClock") {
+    releaseClockRun(state);
+    return;
+  }
   if (message?.kind === "map") {
     try {
       const atlas = buildAtlas(message.regions, message.options ?? {});
@@ -49,7 +53,7 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
     return;
   }
   const doing = message?.kind === "theatre" ? null : DOINGS[message?.kind];
-  if (!doing && message?.kind !== "theatre") return;
+  if (!doing && message?.kind !== "theatre" && message?.kind !== "clock") return;
   const { id } = message;
   const atlas = state.atlases.get(message.key);
   if (!atlas) {
@@ -67,6 +71,12 @@ export const answerTurn = async (message, { state, buildAtlas, post, theatres = 
   try {
     // (The ground is fought in the engine's core, WebAssembly: loaded once, before the first war. forcesCoreReady.js)
     await readyForcesCore();
+    if (message.kind === "clock") {
+      await pause();
+      const value = await clockTurn({ ...message.args, atlas }, state);
+      post({ kind: "done", id, value });
+      return;
+    }
     if (!doing) {
       const part = await theatreTurn(message.what, { ...message.args, atlas }, message.job, { onDay: (record) => post({ kind: "day", id, record }), pause, from: message.from ?? null, token: message.token, state });
       post({ kind: "done", id, value: part });

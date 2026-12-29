@@ -54,6 +54,37 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-continuous-time",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        theme: "continuousTime",
+        title: "Continuous time",
+        lead: "Stay on the map and keep chatting while your troops move.",
+        sections: [
+          {
+            heading: "On the map",
+            icon: "map",
+            items: [
+              "In a single-player game, open the time panel and turn on Continuous time.",
+              "Use a time skip to resolve queued actions. The clock leaves them in the queue.",
+            ],
+          },
+          {
+            heading: "Speed",
+            icon: "gear",
+            items: [
+              "Each game loads paused. Choose 1×, 2×, 3× or 4×.",
+              "Use the pause button or press Space to pause or resume.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

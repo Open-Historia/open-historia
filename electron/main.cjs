@@ -1008,6 +1008,7 @@ const createMainWindow = () => {
   });
   // Ctrl+= zooms in as Ctrl+- zooms out (zoomKeys.cjs).
   attachZoomKeys(win.webContents);
+  require("./campaignClock.cjs").attachCampaignClock(win.webContents, `http://localhost:${process.env.PORT || 3000}`);
   // The Advisor's microphone, for the game's own page only (microphone.cjs).
   installMicrophonePermission(win.webContents.session, {
     origin: () => `http://localhost:${process.env.PORT || 3000}`,

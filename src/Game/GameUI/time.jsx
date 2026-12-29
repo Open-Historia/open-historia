@@ -1,6 +1,8 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./eventsWorkspace.css";
+import { useCampaignClock } from "./campaignClock.js";
+import { ClockHud, ClockPanel, EnableClock } from "./ContinuousTime.jsx";
 import { createEventFlagLookup, eventMatchesSearch, eventReaderMode } from "./eventsWorkspace.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import dayjs from "dayjs";
@@ -74,7 +76,8 @@ import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { useMotionSetting } from "../../runtime/motion.js";
-import { formatGameDateReadable, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { formatGameDateReadable, formatGameDateShort, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import {
     MAP_CHANGE_KIND_LABELS,
@@ -1042,6 +1045,7 @@ const PanelChrome = ({
     onClose,
     eventMode = null,
     eventToolbar = null,
+    compact = false,
 }) => {
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
 
@@ -1050,7 +1054,7 @@ const PanelChrome = ({
         className={eventMode ? "oh-events-workspace" : undefined}
         data-reading-mode={eventMode || undefined}
         data-open={eventMode ? isOpen : undefined}
-        inert={eventMode && !isOpen ? true : undefined}
+        inert={!isOpen ? true : undefined}
         style={{
             ...panelSurface,
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
@@ -1064,6 +1068,12 @@ const PanelChrome = ({
             left: `calc(0.5rem + ${SAFE_LEFT})`,
             maxWidth: `calc(100vw - 1rem - ${SAFE_LEFT} - ${SAFE_RIGHT})`,
             minHeight: "10rem",
+            // The clock adds a second row to the date bar. On a short
+            // phone keep its buttons clear of the panel's Close button.
+            ...(compact ? {
+                height: "auto", minHeight: 0,
+                maxHeight: `calc(${APP_HEIGHT} - 12rem - ${topOffset} - ${SAFE_BOTTOM})`,
+            } : null),
             opacity: isOpen ? 1 : 0,
             pointerEvents: isOpen ? "auto" : "none",
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
@@ -1523,6 +1533,8 @@ const useRestorePointReading = (read, initial, deps) => {
 };
 
 const TimelineSkipPanel = ({
+    clockEnabled,
+    clockBlocked,
     canUndo,
     currentDate,
     error,
@@ -1590,10 +1602,10 @@ const TimelineSkipPanel = ({
     // war's own worker; typing again calls it off and begins again (AI/frontPrethink.js). Only at a war: with none
     // there is nothing to think through, and nothing is run.
     useEffect(() => {
-        if (!(Number.isFinite(customDays) && customDays >= 1) || blocked) return undefined;
+        if (clockEnabled || !(Number.isFinite(customDays) && customDays >= 1) || blocked) return undefined;
         scheduleFrontsPrethink({ days: customDays, delay: 1500 });
         return undefined;
-    }, [customDays, blocked]);
+    }, [customDays, blocked, clockEnabled]);
     const jumpOptions = [
         { label: "6 hours", sublabel: jumpLandingLabel(currentDate, 0.25), days: 0.25 },
         { label: "1 day", sublabel: jumpLandingLabel(currentDate, 1), days: 1 },
@@ -1610,7 +1622,8 @@ const TimelineSkipPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        title="Timeline"
+        title={clockEnabled ? "Continuous time" : "Timeline"}
+        compact={clockEnabled}
         topOffset={topOffset}
         >
         <div
@@ -1649,6 +1662,11 @@ const TimelineSkipPanel = ({
                 </button>
             </div>
         )}
+        {clockEnabled ? (
+            isOpen && <ClockPanel blocked={clockBlocked} date={formatGameDateShort(currentDate, getStoredLanguage())} />
+        ) : (
+        <>
+        {!sharedRound && !held && !parkedHeld && <EnableClock disabled={clockBlocked} />}
         {canUndo && (
             <>
             <button data-oh-part="timeSkip.undo"
@@ -1827,6 +1845,8 @@ const TimelineSkipPanel = ({
             </div>
         )}
         <RequestsTodayCaption />
+        </>
+        )}
         </>
         )}
         </div>
@@ -2611,6 +2631,7 @@ const DateWidget = ({
 }) => {
     // Shared store rather than three local copies on a 5s poll of their own.
     const gameData = useRuntimeState("game");
+    const { enabled: clockEnabled, available: clockAvailable } = useCampaignClock({ coarse: true });
     const events = useRuntimeState("events");
     const worldState = useRuntimeState("world");
     const { activeGame } = useLibraryState();
@@ -2648,10 +2669,10 @@ const DateWidget = ({
     const preDate = gameData?.gameDate || "";
     const preWar = Array.isArray(worldState?.battlefields) && worldState.battlefields.some((record) => record?.status === "active");
     useEffect(() => {
-        if (!preDate || !preWar) return undefined;
+        if (!preDate || !preWar || clockEnabled) return undefined;
         scheduleFrontsPrethink({ delay: 6000 });
         return () => stopFrontsPrethink();
-    }, [preDate, preWar]);
+    }, [preDate, preWar, clockEnabled]);
     const [countryBounds, setCountryBounds] = useState(new Map());
     const [countryCatalog, setCountryCatalog] = useState([]);
     const [regionBounds, setRegionBounds] = useState(new Map());
@@ -2758,7 +2779,10 @@ const DateWidget = ({
     // back more than one turn, and the engine refuses it. Re-read whenever the
     // round changes — after a jump or undo — and when a restore point is saved.
     const loadRollbackSnapshotCount = async () => undoableTurns(await loadRollbackSnapshotIndex(), { round: gameData?.round || 1, game:gameData });
-    const [undoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
+    const [savedUndoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
+    // Returning to classic time restores both rollback controls. A running
+    // clock must never race a second writer restoring an earlier world.
+    const undoCount = clockEnabled ? 0 : savedUndoCount;
     const openPanel = typeof onSetPanel === "function" ? activePanel : localOpenPanel;
     const isMobile = useIsMobile();
     // Wherever the « » are finger-sized (a touch screen, a phone either way
@@ -2841,6 +2865,8 @@ const DateWidget = ({
     // because nothing else re-renders this when the player finally enters the
     // game.
     const mainMenuOpen = useMainMenuOpen();
+    const clockBlocked = !clockAvailable || !gameData || mainMenuOpen || turnRunning ||
+        Boolean(held || parkedHeld || sceneInProgress || sharedDays > 0 || inSharedGame());
     const pregameAttemptedRef = React.useRef(null);
     useEffect(() => () => {
         pregameAttemptedRef.current?.abort();
@@ -2973,6 +2999,7 @@ const DateWidget = ({
         // would run a second turn from the same pre-jump world, and the later
         // write would replace the earlier. The panel greys the buttons out
         // (`busy`); this is the backstop behind them.
+        if (clockEnabled) return;
         if (!gameData || days == null || isLoading || jumpAbortRef.current) {
             return;
         }
@@ -3468,6 +3495,7 @@ const DateWidget = ({
     // the panel then shows the shorter turn, fully revealed.
     const runIntervene = async () => {
         const keep = Math.max(1, visibleEventCount);
+        if (clockEnabled) return false;
         if (isLoading || jumpAbortRef.current || !canInterveneTurn) return false;
         setIsLoading(true);
         setError("");
@@ -4176,6 +4204,8 @@ const DateWidget = ({
     return (
         <>
         <TimelineSkipPanel
+        clockEnabled={clockEnabled}
+        clockBlocked={clockBlocked}
         canUndo={undoCount > 0}
         currentDate={currentDate}
         error={error}
@@ -4264,6 +4294,10 @@ const DateWidget = ({
                 : playerCountry
                 ? { maxWidth: "min(28rem, calc(100vw - 8rem))" }
                 : null),
+            ...(clockEnabled ? {
+                flexWrap: "wrap", height: "auto", paddingTop: "0.35rem", rowGap: "0.35rem",
+                ...(!isMobile ? { width: "min(22rem, calc(100vw - 8rem))" } : null),
+            } : null),
         }}
         >
         <button data-oh-part="hud.events"
@@ -4339,7 +4373,8 @@ const DateWidget = ({
             ...buttonStyle,
             color: openPanel === "skip" ? "#e4e4e7" : buttonStyle.color,
         }}
-        onClick={() => {
+        onClick={(event) => {
+            if (clockEnabled && event.detail > 0) event.currentTarget.blur();
             if (isLoading) {
                 setPanel("skip");
                 return;
@@ -4360,6 +4395,7 @@ const DateWidget = ({
         >
         {isLoading ? <SpinnerRing size={15} tone="rgba(255,255,255,0.28)" /> : "\u00BB"}
         </button>
+        {clockEnabled && <ClockHud blocked={clockBlocked} />}
         </div>
         </>
     );

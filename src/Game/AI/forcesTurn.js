@@ -45,6 +45,7 @@ import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { copier, sizeOf } from "../../runtime/forces/copy.js";
 import { createForcesRun, endedRun } from "../../runtime/forces/run.js";
+import { seaResult } from "../../runtime/forces/naval.js";
 import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { createStaff, plainStaff } from "../../runtime/forces/staff.js";
 import { createAdvice, normalizeAdvised } from "../../runtime/forces/advised.js";
@@ -720,6 +721,55 @@ const runTurnWhole = async ({ pause = null, pauseEvery = 10, onDay = null, check
     fights: (owner) => fought.run.relations.fights(owner),
     ...(fought.every > 0 ? { kept: { checkpoints: fought.checkpoints, peak: fought.peak } } : {}),
   }));
+};
+
+// A clock run lives in the worker. Keep the terrain, staffs and orders in
+// memory between mornings. Only the day's reports start over. In particular
+// `drawn` is part of the engine's reserve calculation and must stay cumulative.
+export const openForcesClock = (given) => {
+  const input = forcesInput(given);
+  const run = createForcesRun(input);
+  const drawn = new Map();
+  return {
+    release: () => run.release(),
+    step() {
+      const day = run.day;
+      if (day > 0) {
+        run.openBattles.clear();
+        run.losses.clear();
+        run.attrition.clear();
+        run.blockadeLog.clear();
+        for (const key of ["battles", "seaBattles", "seaLog", "airPaths", "flips", "captures", "log", "incidents", "fillsMade"]) run[key] = [];
+      }
+      const lostWings = run.wings.filter(wing => wing.gone).length;
+      const count = createWarCount(run, run.era);
+      count.morning();
+      run.step();
+      count.evening();
+      input.standing?.endPeace?.(owner => run.relations.atWar(owner));
+      const result = run.result();
+      result.days = 1;
+      // The blockade log covers this day alone. seaResult divides by the
+      // length of the reporting period, not the age of the campaign.
+      if (day > 0) {
+        result.seas = seaResult({ ...run, day: 1 });
+        result.forces.seas = normalizeForces({ v: result.forces.v, formations: [], seas: result.seas }).seas;
+      }
+      if (result.air) result.air.lost -= lostWings;
+      result.incursions = result.incursions.filter(entry => entry.date === input.dateOf(day));
+      for (const row of result.drawn) {
+        const total = row.men;
+        row.men -= drawn.get(row.owner) ?? 0;
+        drawn.set(row.owner, total);
+      }
+      result.drawn = result.drawn.filter(row => row.men > 0);
+      // Troops stood down before the run began are returned exactly once.
+      const today = day ? { ...given, fromDate: input.dateOf(day), world: {} } : given;
+      return finishTurn(today, { ...input, dateOf: n => input.dateOf(day + n) }, result, {
+        count: count.write(1), foughtIn: new Set(), fights: owner => run.relations.atWar(owner),
+      });
+    },
+  };
 };
 
 // A run of a turn's war stepped to its last day, checkpointed as runTurnForces says, and counted (createWarCount).

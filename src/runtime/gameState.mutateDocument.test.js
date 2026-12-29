@@ -185,3 +185,21 @@ test("a canonical mutation keeps the GM's same-prose corrections only when asked
   await mutateCanonicalTurnState(() => ({ events: [twin("a"), twin("b")] }));
   assert.equal(JSON.parse(store.get("events")).length, 1);
 });
+
+test("a clock day cannot overwrite the queue or log when a document could not be read", async () => {
+  reset();
+  for (const key of ["actions", "events"]) store.set(key, "[]");
+  for (const key of ["game", "colors"]) store.set(key, "{}");
+  const advance = () => mutateCanonicalTurnState(() => ({ game: { round: 2 } }), { strictDocuments: true });
+  for (const key of CANONICAL_KEYS) {
+    const saved = store.get(key);
+    store.delete(key);
+    await assert.rejects(advance());
+    store.set(key, "null");
+    await assert.rejects(advance());
+    store.set(key, saved);
+  }
+  assert.equal(puts, 0);
+  await advance();
+  assert.equal(puts, 1);
+});

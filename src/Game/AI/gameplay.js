@@ -8851,7 +8851,7 @@ const readFlagsForRename = () => readJson(JSON_URLS.flags, { force: true }).catc
 // `flags` is flags.json as it stood before the turn, kept only when the turn
 // rewrote it (a rename moves a flag to the new name): flags can be large, and
 // no other part of a turn touches them.
-const captureRollbackSnapshot = async ({ campaignId = "", round, fromDate, toDate, game, world, events, actions, chat, colors, intercepts = null, flags = null, turn = null }) => {
+export const captureRollbackSnapshot = async ({ campaignId = "", round, fromDate, toDate, game, world, events, actions, chat, colors, intercepts = null, flags = null, turn = null }) => {
   try {
     const text = JSON.stringify({
       id: `snap-${round}-${Date.now()}`,
@@ -9343,7 +9343,7 @@ const projectsForecastText = (outcomes, world, host) =>
 //                  override) has its legal title settled from it, as an event's is
 //                  (gameState.js applyEventImpactsToWorld), and a region it does
 //                  not list is refused rather than guessed.
-const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null, fiscalEvents = undefined }) => {
+export const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, toDate, host, round, regionCatalog = null, people = [], projectTurn = null, fiscalEvents = undefined }) => {
   const prepared = projectTurn?.finish(world,{events:fiscalEvents});
   const advanced = prepared?.advanced ?? advanceProjectsInWorld({ baseWorld, world, fromDate, toDate, host, round });
   if (!advanced.days) return { world, colors, renamedPolities: [] };

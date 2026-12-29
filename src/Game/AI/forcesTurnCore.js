@@ -30,7 +30,7 @@
 // read, and the whole of each, are its print, and the applied run's world must
 // have the very same in each.
 
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
@@ -55,7 +55,7 @@ import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js"
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
-import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
+import { openForcesClock, facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
 import { theatreName } from "../../runtime/forces/theatres.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 import { advisedForces } from "./advisorAutopilot.js";
@@ -390,6 +390,79 @@ let kept = null;
 let forecasts = 0;
 export const forgetForecast = () => {
   kept = null;
+};
+
+// Keep one live run in the turn worker. Never trust a continuation just
+// because its date matches: an order, a saved game loaded over this game, or
+// a rule changed while paused can all leave the date exactly as it was.
+export const releaseClockRun = state => {
+  state.clock?.run.release();
+  state.clock = null;
+};
+
+const clockPrint = (args, fields, result = null) => {
+  const { world, game, front, players, campaignId, mapKey, groups, navies, air, airTransport, operations, espionage } = args;
+  // As in a 30-day skip, supply, funding and the manpower pool are set at
+  // the start of the period. Their daily accounting must not restart it.
+  const figures = Object.entries(world.countryStats ?? {}).map(([country, sheet]) =>
+    [country, sheet?.capital, sheet?.military]);
+  const expected = {
+    ...world, countryStats: figures, warWeariness: null, warResources: null, blockades: null,
+    // A treaty's payment counter changes every day while the military
+    // access it grants stays the same. A change to its terms still replans.
+    agreements: list(world.agreements).map(({ carryDays: _days, ...terms }) => terms),
+    forces: normalizeForces(result?.forces ?? world.forces),
+    fortifications: result?.fortifications ?? world.fortifications,
+    ...(result ? { formerUnits: [], startingForces: null, battlefields: [] } : {}),
+  };
+  // A control change made by this run is already in its ground. Only
+  // continue when the world accepted exactly that change and kept title.
+  if (result?.flips.length) {
+    const control = { ...world.regionOwnershipOverrides };
+    const owners = { ...world.regionSovereigntyOverrides };
+    for (const { regionId, from, to } of result.flips) {
+      const owner = owners[regionId] || control[regionId] || from;
+      control[regionId] = to;
+      if (owner && fold(owner) !== fold(to)) owners[regionId] = owner;
+      else delete owners[regionId];
+    }
+    expected.regionOwnershipOverrides = control;
+    expected.regionSovereigntyOverrides = owners;
+  }
+  return hashOf(JSON.stringify([campaignId, mapKey, players, groups, navies, air, airTransport, operations,
+    espionage, game.country, game.difficulty, advisedForces(game, players, { navies, air }),
+    [...front.baseOwners], front.map.cities, worldPrintOf(expected, fields)]));
+};
+
+export const clockTurn = async (args, state) => {
+  const { atlas, world, game } = args;
+  const date = game.gameDate;
+  const entry = state.clock;
+  const resumed = Boolean(entry && entry.atlas === atlas && entry.date === date
+    && entry.print === clockPrint(args, entry.fields));
+  if (!resumed) {
+    releaseClockRun(state);
+    const watched = watchedWorld(world);
+    const { runArgs } = turnOf("rehearse", { ...args, world: watched.world, days: 30 });
+    state.clock = { atlas, fields: watched.read, run: openForcesClock(runArgs), age: 0 };
+  }
+  const current = state.clock;
+  try {
+    const result = await drawn(current.run.step(), atlas);
+    // Drop a month's histories, and restart when groups change hands.
+    // A release while rendering a pocket must stay released.
+    if (state.clock === current) {
+      if (++current.age >= 30 || result.flips.some(flip => flip.kind !== "control")) releaseClockRun(state);
+      else {
+        current.date = addGameDays(date, 1);
+        current.print = clockPrint(args, current.fields, result);
+      }
+    }
+    return { result, resumed };
+  } catch (error) {
+    if (state.clock === current) releaseClockRun(state);
+    throw error;
+  }
 };
 
 // (Everything a run reads that is not of the world: the turn, the map, the parts of war the game has, and the weather it

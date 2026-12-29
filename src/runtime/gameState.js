@@ -5431,6 +5431,7 @@ export const mutateCanonicalTurnState = (mutator, {
   preserveApprovedEvents = false,
   fence = null,
   expectedActor = null,
+  strictDocuments = false,
 } = {}) => {
   if (typeof mutator !== "function") {
     return Promise.reject(new TypeError("mutateCanonicalTurnState requires a mutator function."));
@@ -5450,12 +5451,12 @@ export const mutateCanonicalTurnState = (mutator, {
     const strictRead = async (url, expectsArray, key) => {
       const value = await readJson(url, { force: true });
       if (expectsArray ? !Array.isArray(value) : !value || typeof value !== "object" || Array.isArray(value)) {
-        throw new Error("Invalid canonical document during actor transition.");
+        throw new Error(expectedActor ? "Invalid canonical document during actor transition." : "Invalid campaign document: " + key);
       }
-      transitionBase[key]=cloneValue(value);
+      if (expectedActor) transitionBase[key]=cloneValue(value);
       return value;
     };
-    const [actions, chats, events, game, world, colors] = await Promise.all(expectedActor ? [
+    const [actions, chats, events, game, world, colors] = await Promise.all((expectedActor || strictDocuments) ? [
       strictRead(JSON_URLS.actions, true, "actions").then(normalizeActions),
       strictRead(JSON_URLS.chat, true, "chat").then(normalizeChats),
       strictRead(JSON_URLS.events, true, "events").then(normalizeEvents),

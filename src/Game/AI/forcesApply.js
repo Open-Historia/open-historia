@@ -332,7 +332,7 @@ const fightAway = async (kind, args, how) => {
   workerRest.begin();
   try {
     // (A forecast lets the last one's checkpoints go as it begins, an applied run as it ends: forcesTurnCore.js.)
-    if (kind !== "rehearse") forecastWaits = false;
+    if (kind !== "rehearse" && kind !== "clock") forecastWaits = false;
     const away = await fightInWorker(kind, args, how);
     if (kind === "forecast") forecastWaits = Boolean(away?.value);
     return away;
@@ -427,6 +427,17 @@ const fightSomewhere = async (kind, doing, args, { world, game, campaignId, load
   if (!atlas) return null;
   return doing({ ...shared, atlas, pause: pauseFor(signal), onDay });
 };
+
+// The clock may run behind an open map. It must never fall back to fighting
+// a day synchronously in the renderer when a worker is unavailable.
+export const runClockInWorker = async ({ world, game, campaignId, loadRegions, signal }) => {
+  const fought = await fightSomewhere("clock", null, { world, game, campaignId },
+    { world, game, campaignId, loadRegions, signal, pageToo: false });
+  if (!fought || fought === NOT_FOUGHT) throw new Error("The military clock requires a worker and a readable map.");
+  return fought;
+};
+
+export const releaseClockWorker = () => turnWorker?.postMessage({ kind: "releaseClock" });
 
 // The last periods fought ahead of their story, kept while the same turn is
 // being asked for: a request that is retried finds its period fought.

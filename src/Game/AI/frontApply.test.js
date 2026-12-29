@@ -302,7 +302,7 @@ test("the engine runs after the events are tallied and before they are applied, 
   assert.match(functionBody("finishTimelineJump"), /\brequestedDays: context\.safeDays,/);
 });
 
-test("every other place that applies events is one the engine has no part in", () => {
+test("every place that applies events accounts for when the military engine runs", () => {
   // A new caller has to be thought about: whether game days pass through it
   // (then the engine must run, as in applySimulationResult), or whether it only
   // replays events that already carry the engine's operations, or passes no time.
@@ -322,6 +322,9 @@ test("every other place that applies events is one the engine has no part in", (
   assert.deepEqual(callers.sort(), [
     // The Projects board's operations, an event at a time: no time passes.
     "Game/AI/boardPassApply.js:1",
+    // The clock first runs a military day in the worker. Only its native
+    // battlefield operations are then applied, once, to the forecast.
+    "Game/AI/continuousForces.js:1",
     // applySimulationResult (the engine runs before it; a round stopped by
     // Intervene, a held turn and a kept one all come through it again), the
     // Game Master's Apply (no time passes: what it changes on a battlefield the

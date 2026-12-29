@@ -1,0 +1,119 @@
+/*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
+import { getLibraryState } from "../../runtime/library.js";
+import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
+import { getPrimedScenarioRegionCatalog, JSON_URLS, loadRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
+import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
+import {
+  advanceStandingOrders, applyCountryStatPatchToWorld, confirmResolvedDeployments, mutateCanonicalTurnState,
+  normalizeEventEntry, readGameData, readWorldState, standingOrdersAskWater,
+} from "../../runtime/gameState.js";
+import { incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
+import { withWarAsks } from "./advisorAutopilot.js";
+import { humanCountriesOf } from "../../runtime/humanPolities.js";
+import { advancePoliticalBackgroundSimulation } from "../../runtime/politicalBackground.js";
+import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
+import { createNativeAgreementCollector, settleNativeAgreementPayments } from "../../runtime/nativeAgreementTurn.js";
+import { turnAgreements } from "./agreementEngine.js";
+import { regionHoldingsOf } from "./frontApply.js";
+import { turnWarAndPeace } from "./warAndPeace.js";
+import { isSimulationBusy } from "./simulationStatus.js";
+import { isSceneInProgress } from "./interactiveRewind.js";
+import { captureRollbackSnapshot, runProjectsEngine, waterTestFor } from "./gameplay.js";
+import { forecastClockDay, releaseClockForces } from "./continuousForces.js";
+import { clockReasons } from "../../runtime/continuousClock.js";
+import { changesBetween, clockPatch, dayPlan, PERIOD_DAYS } from "../../runtime/continuousDay.js";
+
+const blocked = (id, world) => {
+  if (!id || id !== getLibraryState().activeGameId || isSharedMultiplayerSession()) return clockReasons.changed;
+  if (isSimulationBusy()) return clockReasons.busy;
+  return isSceneInProgress(world?.activeInteractive) ? clockReasons.scene : "";
+};
+const loadRegions = () => readJson(JSON_URLS.regionsGeojson, { clone: false });
+loadRegions.file = () => prepareWorkerFetchableUrl(JSON_URLS.regionsGeojson);
+export const releaseDay = () => releaseClockForces();
+
+// No text generation or paid requests here. Orders in the action queue
+// belong to a normal time skip. Standing movement orders are native.
+export const prepareDay = async ({ campaignId, date, signal }) => {
+  signal.throwIfAborted();
+  const [game, baseWorld, colors] = await Promise.all([
+    readGameData(), readWorldState(), readJson(JSON_URLS.colors),
+  ]);
+  const reason = blocked(campaignId, baseWorld);
+  if (reason || game.gameDate !== date) return { reason: reason || clockReasons.changed };
+  const base = { game, world: baseWorld, colors };
+  const plan = dayPlan(game, baseWorld);
+  const { from: fromDate, to: toDate, round } = plan;
+  const people = humanCountriesOf(game);
+  const forecast = await forecastClockDay({ world: baseWorld, game, campaignId, loadRegions, signal });
+  signal.throwIfAborted();
+  if (forecast.toDate && forecast.toDate !== toDate) throw new Error("Unexpected day in forecast");
+  const events = forecast.events.map((event, index) => normalizeEventEntry({
+    ...event, date: toDate, round, id: "clock-" + round + "-" + plan.day + "-" + index,
+  }, index)).filter(Boolean);
+  let world = forecast.world;
+  if (world.pendingUnitOrders?.length) {
+    world = confirmResolvedDeployments(advanceStandingOrders(world, {
+      fromDate, toDate, round, onWater: standingOrdersAskWater(world) ? await waterTestFor(world) : null,
+    }));
+  }
+  const catalog = getPrimedScenarioRegionCatalog() ?? await loadRegionCatalog();
+  const cash = createNativeAgreementCollector(baseWorld);
+  const period = { days: 1, date: toDate, round, regions: catalog, onPayment: cash.onPayment };
+  world = turnWarAndPeace({
+    ...period, world, baseWorld, players: people, fronts: forecast.fronts,
+    held: await regionHoldingsOf(world, { ...game, gameDate: toDate, round }, campaignId),
+    deferredReparationIds: prepareNativeReparationClaims(baseWorld, fromDate).map(c => c.id),
+  });
+  world = turnAgreements({ world, ...period }).world;
+  if (forecast.incursions?.length) {
+    world = withIncursions(world, incursionsFromForces(forecast.incursions, { round }));
+  }
+  const projects = await runProjectsEngine({
+    world, baseWorld, colors, fromDate, toDate, round, host: game.country, people,
+    regionCatalog: async () => catalog,
+  });
+  // A rename also migrates flags, chats, player and queued action references.
+  // Leave the entire day intact for the regular turn to migrate in one write.
+  if (projects.renamedPolities?.length) return { reason: clockReasons.rename };
+  world = settleNativeAgreementPayments(projects.world, cash.sources, toDate, applyCountryStatPatchToWorld);
+  signal.throwIfAborted();
+  const political = await advancePoliticalBackgroundSimulation({
+    world, previousWorld: baseWorld, events, regionCatalog: catalog, fromDate, toDate,
+    round, signal, groups: isActiveFeatureEnabled("groups"),
+  });
+  world = political.world;
+  const changes = changesBetween(baseWorld, world);
+  return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks };
+};
+
+export const commitDay = async (day, current) => {
+  const { campaignId, plan } = day;
+  let outcome;
+  const result = await mutateCanonicalTurnState(async latest => {
+    if (!current()) return null;
+    const reason = blocked(campaignId, latest.world);
+    if (reason) { outcome = { reason }; return null; }
+    outcome = clockPatch(latest, day);
+    if (!outcome.patch) return null;
+    if (day.asks?.length) {
+      outcome.patch.game = withWarAsks(outcome.patch.game, day.asks, { asked: plan.to, round: plan.round });
+    }
+    if (plan.first) {
+      const ok = await captureRollbackSnapshot({
+        ...latest, campaignId, chat: latest.chats, round: latest.game.round, fromDate: plan.from, toDate: plan.to,
+      });
+      if (!ok) throw new Error("Could not save the clock restore point");
+    }
+    if (!current() || blocked(campaignId, latest.world)) return null;
+    return outcome.patch;
+  }, { expectedGameId: campaignId, preserveApprovedEvents: true, strictDocuments: true });
+  if (result.skipped) return { reason: outcome?.patch ? "" : outcome?.reason };
+  if (result.published === false || isSharedMultiplayerSession() || getLibraryState().activeGameId !== campaignId) {
+    return { reason: clockReasons.changed };
+  }
+  // The canonical commit already published these documents to the runtime.
+  // Normalizing and publishing the same map again can stall the next frame.
+  if (plan.day === PERIOD_DAYS) releaseDay();
+  return { date: result.game.gameDate, reason: outcome?.reason };
+};
