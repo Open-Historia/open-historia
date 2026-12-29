@@ -7,11 +7,13 @@ const EDGE = "#f4c65e";
 const POSITION = "#72e0fb";
 const ADVANCE = "#f36a56";
 
-const BorderPlanLayer = ({ plan, own, screen, centre, drawing }) => {
+const BorderPlanLayer = ({ plan, own, screen, centre, drawing, objectiveStroke }) => {
   // Keep the accepted strokes in view as another one is drawn.
   const { edge, pins, approaches, advances, arrows } = useMemo(
     () => borderInk(plan, own, screen, centre), [plan, own, screen, centre],
   );
+  const target = objectiveStroke || (plan.mode === "objective" && drawing) || plan.objective;
+  const finish = pathOf(target, screen, centre);
   const front = plan.mode === "front" && drawing ? pathOf(drawing, screen, centre) : "";
   const arrow = plan.mode === "draw" && drawing ? borderArrow(drawing, screen, centre) : "";
   return (
@@ -26,11 +28,15 @@ const BorderPlanLayer = ({ plan, own, screen, centre, drawing }) => {
         <path d={edge} stroke={DARK} strokeWidth="7" />
         <path data-oh-border-line="" d={edge} stroke={EDGE} strokeWidth="3.6" />
       </>}
-      {!drawing && advances && <g strokeDasharray="7 5">
+      {!drawing && !objectiveStroke && advances && <g strokeDasharray="7 5">
         <path d={advances} stroke={DARK} strokeWidth="4" />
         <path data-oh-border-routes="" d={advances} stroke={ADVANCE} strokeWidth="2" />
       </g>}
       {!front && arrows.map((path, i) => <path key={i} data-oh-border-arrow={i} d={path} fill={ADVANCE} stroke={DARK} strokeWidth="2.2" />)}
+      {finish && !front && <>
+        <path d={finish} stroke={DARK} strokeWidth="8" />
+        <path data-oh-border-objective="" d={finish} stroke={ADVANCE} strokeWidth="4.5" />
+      </>}
       {arrow && <path data-oh-border-ink="draw" d={arrow} fill={EDGE} stroke={DARK} strokeWidth="2.2" />}
       {front && <>
         <path d={front} stroke={DARK} strokeWidth="8" />

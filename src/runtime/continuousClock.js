@@ -2,7 +2,10 @@
 
 // The displayed minutes are a fraction of the day in progress. Only a
 // successful commit below crosses midnight. There is no offline catch-up.
-export const DAY_MS = Object.freeze([0, 6000, 3000, 2000, 1500]);
+export const DAY_MS = Object.freeze([0, 120_000, 60_000, 40_000, 30_000]);
+// Background ticks advance normally. Do not fast-forward a suspended
+// campaign when a laptop wakes up or an overloaded tab finally runs.
+const maxTickMs = 1500;
 const minuteCount = 1440;
 const speedOf = n => Number.isInteger(n) && n >= 1 && n <= 4 ? n : 1;
 export const clockReasons = {
@@ -111,7 +114,7 @@ export const createCampaignClock = ({
   const tick = () => {
     if (!state.running || state.committing || !check()) return;
     const t = now();
-    const elapsed = Math.min(1500, Math.max(0, t - last));
+    const elapsed = Math.min(maxTickMs, Math.max(0, t - last));
     last = t;
     fraction = Math.min(1, fraction + elapsed / DAY_MS[state.speed]);
     if (1 - fraction < 1e-10) fraction = 1; // Exact tick boundary after fractional steps.

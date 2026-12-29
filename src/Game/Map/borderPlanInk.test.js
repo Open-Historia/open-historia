@@ -21,7 +21,7 @@ test("a drawn front or advance follows the sampled bends and ends at the release
   const start = [179, 2];
   const way = [start, [180, 5], [181, 7], [181, 7], [182, 6]];
   const end = [183, 3];
-  for (const tool of ["front", "draw"]) {
+  for (const tool of ["front", "draw", "objective"]) {
     assert.deepEqual(borderGesture(tool, 80, 68, start, end, way), [
       [179, 2], [-180, 5], [-179, 7], [-178, 6], [-177, 3],
     ]);
@@ -84,4 +84,14 @@ test("the advance tip stays on the objective, without a stroke across the back o
   const pacific = ([x, y]) => screen([nearLng(x, 180), y]);
   assert.equal(borderInk(plan, [], pacific, 180).edge, "M1790,50L1810,70");
   assert.match(borderArrow(crossing, pacific, 180), /^M1810,70L/);
+});
+
+test("the offensive line shows the direction from a real station, omitting a unit that holds", () => {
+  const objective = [[10, 0], [10, 10]];
+  const own = [{ id: "a", lng: 0, lat: 1 }, { id: "b", lng: 0, lat: 9 }];
+  const plan = { objective, stations: { a: [2, 1], b: [2, 9] },
+    arrows: { a: [[0, 1], [2, 1], [10, 2]] } };
+  const { arrows } = borderInk(plan, own, screen, 0);
+  assert.deepEqual(arrows, [borderArrow([[2, 1], [10, 2]], screen, 0)]);
+  assert.deepEqual(borderInk(plan, own.slice(1), screen, 0).arrows, []);
 });

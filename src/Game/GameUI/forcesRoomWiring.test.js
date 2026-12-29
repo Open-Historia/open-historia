@@ -104,7 +104,11 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
     assert.match(text, /transform: out \? "translateX\(0\)" : "translateX\(-100%\)",/);
     assert.match(text, /aria-expanded=\{!tucked\}/);
     assert.match(text, /flexDirection: "column",\s*alignItems: "center",\s*gap: "0\.28rem",/);
-    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",\s*height: KEY_(?:SIZE|HEIGHT),/, "a key is a picture over a word");
+    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",/, "a key is a picture over a word");
+    if (text === rail) {
+      assert.match(text, /minHeight: KEY_HEIGHT,/, "translated labels can grow beyond the usual key height");
+      assert.match(text, /whiteSpace: "normal", overflowWrap: "anywhere"/, "a long label wraps inside its key");
+    } else assert.match(text, /height: KEY_SIZE,/);
     assert.match(text, /role="toolbar"\s*aria-label="Troop tools"\s*aria-orientation="vertical"/);
     assert.match(text, /data-oh-war-room-rail-tab=""/);
     assert.match(text, /data-oh-war-room-hint=""/);

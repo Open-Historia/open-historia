@@ -1,0 +1,167 @@
+/*! Open Historia — War Room front plans. AGPL-3.0-or-later (see LICENSE). */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { war, worldOf } from "../../runtime/forces/testKit.js";
+import { readGround } from "../../runtime/forces/report.js";
+import { normalizeForces } from "../../runtime/forces/state.js";
+import { ordersOf } from "./forcesRoomData.js";
+import { confirmBorder, drawFront, planBorder } from "./borderPlanOps.js";
+import { blankPlan, borderBook, issuedInk, issuedOrder, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
+
+const player = "Aland", rival = "Borduria";
+const game = { country: player, gameDate: "2016-01-05", startDate: "2016-01-01", round: 2 };
+const library = () => {
+  const rows = new Map();
+  const storage = {
+    getItem: key => rows.get(key),
+    setItem: (key, value) => rows.set(key, value),
+    removeItem: key => rows.delete(key),
+  };
+  return overrides => borderBook({ campaign: "first", player, game, storage, ...overrides });
+};
+
+test("each campaign, player and army has its own draft and reset, including across a rewind", () => {
+  const open = library();
+  const first = { ...blankPlan("north", ["a", "b"]), sectionId: rival };
+  const second = { ...blankPlan("south", ["c"]), front: [[0, 0], [1, 0]], advances: [[[1, 0], [1, 3]]] };
+  const book = open();
+  book.write("north", first, game);
+  book.write("south", second, game);
+  assert.equal(open().read().armyId, "south");
+  assert.deepEqual(open().read("south").advances, second.advances);
+  assert.equal(open().read("north").sectionId, rival);
+  for (const overrides of [
+    { campaign: "another" }, { player: rival }, { campaign: "" },
+    { game: { ...game, humanCountries: [player, rival] } },
+    { game: { ...game, startDate: "1916-01-01" } },
+    { game: { ...game, gameDate: "2016-01-04" } },
+    { game: { ...game, round: 1 } },
+  ]) assert.equal(open(overrides).read(), undefined);
+  open().write("south", null, game);
+  assert.equal(open().read().armyId, "north");
+  assert.equal(open().read("south"), undefined);
+});
+
+test("a deliberate roster change keeps the line and uses the new selection without sending an order", () => {
+  const book = library()();
+  const draft = { ...blankPlan("north", ["a", "b"]), front: [[1, 0], [1, 1]], objective: [[3, 0], [3, 1]] };
+  book.write("north", draft, game);
+  book.write("", { ...blankPlan("", ["a"]), sectionId: rival }, game);
+  const mine = [{ id: "a", army: "north" }, { id: "b", army: "new" }];
+  assert.equal(validSelection(draft, mine), false);
+  assert.equal(validSelection(blankPlan("north"), mine), false);
+  assert.equal(validSelection(blankPlan("", ["missing"]), mine), false);
+  assert.equal(validSelection(blankPlan(), mine), true);
+  const next = planForSelection(book, "north", ["a"]);
+  assert.equal(validSelection(next, mine), true);
+  assert.deepEqual(next.objective, draft.objective);
+  assert.deepEqual(next.front, draft.front);
+  assert.deepEqual(next.ids, ["a"]);
+  assert.equal(next.issued, null);
+  assert.equal(sameSelection(next.ids, draft.ids), false);
+  assert.equal(sameSelection(["b", "a"], draft.ids), true);
+  assert.deepEqual(planForSelection(book, "new", ["b"]), blankPlan("new", ["b"]));
+  assert.deepEqual(planForSelection(book, "", []), blankPlan());
+  assert.deepEqual(book.read("north").ids, draft.ids);
+});
+
+test("a malformed or unavailable notebook never erases a valid in-room sketch", () => {
+  const book = library()({ storage: {
+    getItem: () => "{broken",
+    setItem: () => { throw new Error("storage full"); },
+  } });
+  assert.equal(book.read(), undefined);
+  const good = { ...blankPlan("north", ["a"]), front: [[1, 1], [1, 2]] };
+  book.write("north", good, game);
+  for (const patch of [{ ids: [] }, { ids: ["a", "a"] }, { armyId: "another" },
+    { objective: [[0, 0], [0, 100]] }, { advances: [good.front], objective: good.front }]) {
+    book.write("north", { ...good, ...patch }, game);
+    assert.deepEqual(book.read().front, good.front);
+    assert.deepEqual(book.read().ids, good.ids);
+  }
+});
+
+const frontOf = () => {
+  const kit = worldOf({ layout: ["AABB", "AABB", "AABB"], legend: { A: player, B: rival }, wars: [war(player, rival)] });
+  const ids = [0, 1, 2].map(row => kit.stand(player, row, 0, row === 1 ? { kind: "garrison" } : {}).id);
+  const armyId = kit.army({ owner: player, units: ids }).id;
+  kit.stand(player, 0, 1); // A free division outside this army.
+  const world = { forces: kit.forces, wars: kit.wars };
+  const ground = readGround(kit.input());
+  const front = [kit.place(0, 1), kit.place(2, 1)];
+  const objective = [kit.place(0, 3), kit.place(2, 3)];
+  const section = drawFront({ ground, player, world, points: front });
+  return { kit, front, input: { world, player, game, ground, section, armyId, picked: ids, objective } };
+};
+
+test("a mixed army sends only its reviewed mobile divisions, and never after their transfer", () => {
+  const { kit, input } = frontOf();
+  assert.equal(planBorder({ ...input, picked: [...input.picked, "missing"] }).reason, "selected");
+  assert.equal(planBorder({ ...input, armyId: "other" }).reason, "selected");
+  const plan = planBorder(input);
+  assert.deepEqual(plan.units, [input.picked[0], input.picked[2]]);
+  kit.army({ owner: player, units: [plan.units[0]] });
+  assert.throws(() => confirmBorder(plan, { ...input.world, forces: kit.forces }, game), /stale/);
+  assert.equal(kit.forces.orders.length, 0);
+});
+
+test("the same army can add an offensive line immediately after a hold is saved as compact rows", () => {
+  const { input } = frontOf();
+  const review = planBorder({ ...input, objective: [] });
+  const hold = confirmBorder(review, input.world, game);
+  assert.equal(hold.order.kind, "hold");
+  const world = JSON.parse(JSON.stringify({
+    ...input.world, forces: normalizeForces(hold.forces), polityOverrides: { [player]: { name: player } },
+  }));
+  assert.ok(Array.isArray(world.forces.formations[0]));
+  const forces = normalizeForces(world.forces);
+  const [active] = ordersOf(forces, player).standing;
+  const next = planBorder({ ...input, world, picked: active.ids });
+  assert.equal(next.ok, true);
+  assert.deepEqual(next.units, review.units);
+  assert.equal(world.forces.orders.length, 1);
+  assert.equal(world.forces.orders[0].state, "standing");
+  const fresh = { ...world, forces, polityOverrides: { [player]: { name: player, code: player } } };
+  const advance = confirmBorder(next, fresh, game);
+  assert.equal(advance.order.kind, "move");
+  assert.deepEqual(advance.order.units, review.units);
+  assert.equal(advance.forces.orders.find(item => item.id === hold.order.id).state, "stopped");
+  for (const patch of [{ code: rival }, { aliases: ["renamed"] }]) {
+    const changed = { ...fresh, polityOverrides: { [player]: { name: player, ...patch } } };
+    const again = planBorder({ ...input, world, picked: active.ids });
+    assert.throws(() => confirmBorder(again, changed, game), /stale/);
+  }
+});
+
+test("a saved offensive line is a preview until confirmed once and follows only its live order", () => {
+  const open = library();
+  const { front, input } = frontOf();
+  const { armyId, picked, objective, world } = input;
+  const draft = { ...blankPlan(armyId, picked), front, objective };
+  open().write(armyId, draft, game);
+  const restored = open().read();
+  assert.equal(issuedOrder(restored, []), null);
+  const plan = planBorder({ ...input, objective: restored.objective });
+  assert.equal(world.forces.orders.length, 0);
+  const { forces, order } = confirmBorder(plan, world, game);
+  assert.throws(() => confirmBorder(plan, world, game), /stale/);
+  assert.equal(order.kind, "move");
+  const { id, kind, shape, shapeAt, issued } = order;
+  const mark = { id, kind, shape, shapeAt, issued, country: rival };
+  open().write(armyId, { ...draft, ids: plan.units, issued: mark }, game);
+  const saved = planForSelection(open(), armyId, [picked[0]]);
+  assert.deepEqual(saved.ids, plan.units);
+  const live = issuedOrder(saved, ordersOf(forces, player).standing);
+  const ink = issuedInk(saved, live);
+  assert.deepEqual(ink.objective, objective);
+  assert.deepEqual(ink.section.lines, [front]);
+  assert.deepEqual(ink.stations, plan.stations);
+  assert.deepEqual(ink.arrows, order.arrows);
+  const reduced = issuedOrder(saved, [{ ...live, state: "under-way", ids: [picked[2]] }]);
+  assert.deepEqual(Object.keys(issuedInk(saved, reduced).stations), [picked[2]]);
+  assert.equal(issuedOrder(saved, []), null);
+  for (const patch of [{ state: "stopped" }, { id: "other" }, { ids: ["new"] }, { issued: "2016-01-02" }, { shapeAt: "elsewhere" }]) {
+    assert.equal(issuedOrder(saved, [{ ...live, ...patch }]), null);
+  }
+  assert.equal(forces.orders.length, 1);
+});

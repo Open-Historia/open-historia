@@ -50,6 +50,7 @@ const CLOSED = Object.freeze({
   // portal so its existing turn guards and Space shortcut stay in charge.
   border: null,
   frontAvailable: false,
+  planControls: null,
   clockMount: null,
   // The player's troops picked out, by their places in the record's list.
   selected: Object.freeze([]),

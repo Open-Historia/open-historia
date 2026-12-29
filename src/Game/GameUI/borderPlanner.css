@@ -58,6 +58,19 @@
 .oh-front-tally { flex-wrap: wrap; justify-content: space-between; }
 .oh-front-panel small[role=alert] { color: #ffb4a8; }
 .oh-front-line :is(button,span,strong) { overflow-wrap: anywhere; }
+.oh-front-line:has(> [data-oh-border-start], > [data-oh-border-stop]) {
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+.oh-front-line:has(> [data-oh-border-start], > [data-oh-border-stop]) > button {
+  flex: 1 0 min-content;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+.oh-front-line:has(> [data-oh-border-start]:nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .oh-front-panel [data-oh-border-pick] { max-width: 48%; }
 @media (pointer:coarse) {
   .oh-front-panel :is(button,input,select) { min-height: 2.45rem; }

@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-army-dock",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Army bar",
+      items: [
+        "Select armies or form new ones directly on the map.",
+        "Draw an offensive line to spread advancing divisions along it.",
+        "Each army keeps its front plan when you reopen the War Room.",
+        "At 4× speed, a full day now takes at least 30 seconds.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-front-lines",
     kind: "minor",
     date: "2026-12-29",

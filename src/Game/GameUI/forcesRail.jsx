@@ -84,12 +84,12 @@ const keyLook = (on, disabled) => ({
   fontSize: "0.5rem",
   fontWeight: 700,
   gap: "0.16rem",
-  height: KEY_HEIGHT,
+  minHeight: KEY_HEIGHT,
   justifyContent: "center",
-  letterSpacing: "0.03em",
+  letterSpacing: "-0.03em",
   lineHeight: 1,
   opacity: disabled ? 0.5 : 1,
-  padding: "0.2rem 0.05rem",
+  padding: "0.2rem 0",
   textTransform: "uppercase",
   width: KEY_SIZE,
 });
@@ -98,7 +98,7 @@ const keyLook = (on, disabled) => ({
 const RailKey = ({ label, title, on, disabled = false, onClick, children, front = false }) => (
   <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" data-oh-front-tool={front ? "" : undefined} style={keyLook(on === true, disabled)}>
     {children}
-    <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap" }}>{label}</span>
+    <span style={{ maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textWrap: "balance", hyphens: "auto" }}>{label}</span>
   </button>
 );
 

@@ -31,8 +31,8 @@ const fixture = (extra = {}) => {
   return { clock, wait, dates, prefs: () => prefs, sleep: ms => { time += ms; } };
 };
 
-test("the classic timeline stays idle, each speed consumes one whole calendar day", async () => {
-  for (const speed of [1, 2, 3, 4]) {
+test("a full day takes at least 120, 60, 40 or 30 seconds at the selected speed", async () => {
+  for (const [speed, seconds] of [[1, 120], [2, 60], [3, 40], [4, 30]]) {
     const { clock, wait, dates } = fixture();
     clock.play();
     await wait(1000);
@@ -47,7 +47,11 @@ test("the classic timeline stays idle, each speed consumes one whole calendar da
     await wait(3000);
     assert.deepEqual(dates, []);
     clock.play();
-    await wait(DAY_MS[speed] / 2);
+    await wait(seconds * 500 - 1);
+    assert.equal(clock.snapshot().hour, 23);
+    assert.equal(clock.snapshot().minute, 59);
+    assert.deepEqual(dates, []);
+    await wait(1);
     assert.deepEqual(dates, [tomorrow]);
     clock.disable();
     await wait(2000);
@@ -60,9 +64,9 @@ test("speed changes and reloads keep the fraction, never advance time while clos
   const { clock, wait, prefs, dates, sleep } = fixture();
   clock.enable(today);
   clock.play();
-  await wait(3000);
+  await wait(DAY_MS[1] / 2);
   clock.setSpeed(4);
-  await wait(375);
+  await wait(DAY_MS[4] / 4);
   clock.close();
   sleep(86400000);
   clock.open("first", today, prefs());
@@ -70,15 +74,37 @@ test("speed changes and reloads keep the fraction, never advance time while clos
   assert.equal(clock.snapshot().hour, 18);
   assert.equal(clock.snapshot().speed, 4);
   clock.play();
-  await wait(375);
+  await wait(DAY_MS[4] / 4);
   assert.deepEqual(dates, [tomorrow]);
-  sleep(120000);
-  clock.tick();
-  await flush();
-  assert.equal(dates.length, 2);
   clock.close();
   clock.open("first", today, prefs());
   assert.equal(clock.snapshot().hour, 0);
+});
+
+test("background ticks run at 4× but a suspended timer cannot burst through days", async () => {
+  const { clock, dates, sleep, wait } = fixture();
+  clock.enable(today);
+  clock.setSpeed(4);
+  clock.play();
+  // A background timer may fire just once a second.
+  for (let second = 0; second < 15; second++) {
+    sleep(1000);
+    clock.tick();
+    await flush();
+  }
+  assert.equal(clock.snapshot().hour, 12);
+  sleep(120_000);
+  for (let i = 0; i < 50; i++) clock.tick();
+  await flush();
+  assert.deepEqual(dates, []);
+  assert.equal(clock.snapshot().hour, 13);
+  assert.equal(clock.snapshot().minute, 12);
+  await wait(13_500);
+  assert.deepEqual(dates, [tomorrow]);
+  await wait(29_999);
+  assert.deepEqual(dates, [tomorrow]);
+  await wait(1);
+  assert.deepEqual(dates, [tomorrow, "2024-03-01"]);
 });
 
 test("a delayed forecast cannot pile up days, move a paused game or follow a switched campaign", async () => {
@@ -90,7 +116,7 @@ test("a delayed forecast cannot pile up days, move a paused game or follow a swi
   } });
   clock.enable(today);
   clock.play();
-  await wait(40000);
+  await wait(2 * DAY_MS[1]);
   assert.equal(clock.snapshot().waiting, true);
   assert.equal(prepared, 1);
   clock.pause();
@@ -116,7 +142,7 @@ test("a slow save runs once, cannot race a skip and the pause survives it", asyn
   } });
   clock.enable(today);
   clock.play();
-  await wait(23000);
+  await wait(2 * DAY_MS[1]);
   assert.equal(saves, 1);
   clock.pause();
   clock.disable();
@@ -135,7 +161,7 @@ test("the clock stops safely for a busy simulation, a failed forecast or a faile
       ? { blocked: () => clockReasons.busy } : reason === "compute" ? { prepare: fail } : { commit: fail });
     clock.enable(today);
     clock.play();
-    await wait(10000);
+    await wait(DAY_MS[1]);
     assert.equal(clock.snapshot().reason, clockReasons[reason]);
     assert.equal(clock.snapshot().running, false);
     assert.equal(prefs().date, today);

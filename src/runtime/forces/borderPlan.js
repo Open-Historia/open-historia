@@ -236,12 +236,47 @@ const follow = (route, station, measure, allowed, foeAt) => {
   return null;
 };
 
-export const draftBorder = ({ section, ground, player, world, picked = [], count = 0, arrow = [], advances = [] }) => {
+// An objective marks the whole far edge of the advance. Match the fronts
+// in the direction with less marching, regardless of which end was drawn
+// first. Country borders consist of unordered stretches, so first order
+// their stations by their position along the objective's axis.
+const objectiveRoutes = (assigned, section, objective, ground, allowed) => {
+  const { measure } = ground.atlas;
+  const first = objective[0], last = objective.at(-1);
+  const line = first[0] < last[0] || (first[0] === last[0] && first[1] < last[1])
+    ? objective : [...objective].reverse();
+  const slots = stationsAlong(line, assigned.length, ground, nameKey(section.country));
+  const rows = [...assigned];
+  if (!section.manual) {
+    const local = localKmAround(...line[0], measure);
+    const [dx, dy] = local(...line.at(-1));
+    const along = ({ station }) => {
+      const [x, y] = local(...station);
+      return x * dx + y * dy;
+    };
+    rows.sort((a, b) => along(a) - along(b) || compare(a.unit.id, b.unit.id));
+  }
+  const total = reverse => rows.reduce((sum, { station }, i) =>
+    sum + kmBetween(...station, ...slots[reverse ? rows.length - 1 - i : i], measure), 0);
+  if (total(true) < total(false)) slots.reverse();
+  const ways = new Map(), taken = new Set();
+  for (const [i, { unit, station }] of rows.entries()) {
+    const way = [station, slots[i]];
+    const key = slots[i].join(",");
+    if (taken.has(key) || !trace(way, measure, allowed)) continue;
+    ways.set(unit.id, way);
+    taken.add(key);
+  }
+  return ways;
+};
+
+export const draftBorder = ({ section, ground, player, world, picked = [], count = 0, arrow = [], advances = [], objective = [], allowPartial = false }) => {
   const owner = nameKey(player);
   if (!owner || !section?.lines?.length || !ground?.atlas || !world?.forces) return refused("stale");
   const { atlas } = ground;
   const relations = relationsOf({ wars: world.wars });
-  const strokes = advances.length ? advances : arrow.length ? [arrow] : [];
+  if (!Array.isArray(objective) || (objective.length && (advances.length || arrow.length))) return refused("route");
+  const strokes = objective.length ? [objective] : advances.length ? advances : arrow.length ? [arrow] : [];
   const sectors = [];
   let country = section.manual ? "" : section.country;
   if (strokes.length && (!relations.atWar(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
@@ -255,11 +290,16 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     if (!path || !advanceDrawn(path, atlas.measure)) return refused("arrow");
     const end = path.at(-1), region = atlas.regionAt(...end);
     if (region < 0 || held(ground, ...end) === owner) return refused("route");
-    if (section.manual && !inset(ground, owner, path[0])) return refused("route");
+    if (!objective.length && section.manual && !inset(ground, owner, path[0])) return refused("route");
     const target = ground.ground.holderAt(...end, region);
     if (!relations.hostile(player, target)) return refused("neutral");
     if (country && nameKey(country) !== nameKey(target)) return refused("route");
     country = target;
+    if (objective.length) {
+      if (!trace(path, atlas.measure, foeAt)) return refused("route");
+      objective = path;
+      continue;
+    }
     if (!trace(path, atlas.measure, allowed)) return refused("route");
     const route = bends(path, ARROW_POINTS_MOST - 1, atlas.measure);
     sectors.push({ route, local: localKmAround(...path[0], atlas.measure), body: [] });
@@ -288,7 +328,10 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     for (const point of positions.get(group)) km2 = Math.min(km2, distance(local, ...point));
     candidates.push({ unit, group, km2 });
   }
-  if (pickedIds.size && candidates.length !== pickedIds.size) return refused("selected");
+  // A named army can contain fixed garrisons and marching divisions.
+  // Interactive previews list the exact eligible subset before approval.
+  // Never complete a short selection with someone else's divisions.
+  if (pickedIds.size && (!candidates.length || (!allowPartial && candidates.length !== pickedIds.size))) return refused("selected");
   if (!candidates.length) return refused("empty");
   candidates.sort((a, b) => a.km2 - b.km2 || compare(a.unit.id, b.unit.id));
   const selected = pickedIds.size || !count ? candidates : candidates.slice(0, Math.max(1, Math.floor(count)));
@@ -303,7 +346,8 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     const points = section.manual ? stationsAlong(line, units.length, ground, owner) : line;
     assigned.push(...distribute(units, points, atlas.measure));
   }
-  const ways = new Map();
+  const ways = objective.length ? objectiveRoutes(assigned, section, objective, ground, allowed) : new Map();
+  if (objective.length && !ways.size) return refused("route");
   if (sectors.length) {
     for (const row of assigned) {
       let nearest = Infinity, chosen;
@@ -346,7 +390,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     // stretch while the rest advance. An absent arrow uses the slot itself.
     if (way) arrows[id] = [[unit.lng, unit.lat], ...way];
   }
-  return { ok: true, reason: "", section, units, slots, arrows, stations, previous, available: candidates.length };
+  return { ok: true, reason: "", section, objective, units, slots, arrows, stations, previous, available: candidates.length };
 };
 
 export const issueBorder = ({ plan, ground, world, game }) => {

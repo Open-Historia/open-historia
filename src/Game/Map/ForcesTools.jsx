@@ -53,6 +53,7 @@ import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { motionReduced } from "../../runtime/motion.js";
 import BorderPlanLayer from "./BorderPlanLayer.jsx";
+import { watchOffensiveLine } from "./offensiveLine.js";
 import { borderGesture } from "./borderPlanInk.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
@@ -105,6 +106,13 @@ const ForcesTools = () => {
   const callup = useWarRoom((state) => (state.open && state.forces && state.tool === "callup" ? state.callup : null));
   const border = useWarRoom((state) => (state.open && state.forces ? state.border : null));
   const borderMode = tool === "border" ? border?.mode : null;
+  const ready = useWarRoom(state => state.planControls?.canObjective);
+  const [objective, setObjective] = useState(null);
+  const rightDrag = open && !!border && ((tool === "pan" && ready) || borderMode === "draw" || borderMode === "objective");
+  useEffect(() => {
+    if (!rightDrag || !map?.getContainer?.()) return undefined;
+    return watchOffensiveLine(map, setObjective, way => reportWarRoomWay("border", way, { mode: "objective" }));
+  }, [map, rightDrag]);
   // Where places are on the screen as the map is now: drawn again as the map moves while anything is drawn on it.
   const following = Boolean(shape) || waiting.length > 0 || Boolean(box) || Boolean(callup) || Boolean(arrow) || Boolean(border);
   const screen = useMapScreen(map, following);
@@ -164,7 +172,7 @@ const ForcesTools = () => {
     const shaping = tool === "formation" || routing;
     // (Advance drags the arrow they are to push along.)
     const pushing = tool === "advance";
-    const planning = borderMode === "draw" || borderMode === "front";
+    const planning = borderMode === "draw" || borderMode === "front" || borderMode === "objective";
     let held = null;
     let corners = [];
     const at = (event) => {
@@ -471,7 +479,7 @@ const ForcesTools = () => {
     </svg>
   );
   const borderPreview = border && (
-    <BorderPlanLayer plan={border} own={own} screen={screen} centre={map.getCenter().lng}
+    <BorderPlanLayer objectiveStroke={objective} plan={border} own={own} screen={screen} centre={map.getCenter().lng}
       drawing={borderMode && shape?.mode === borderMode ? shape.points : null} />
   );
   if (!mine) return preview || borderPreview ? createPortal(<>{preview}{borderPreview}</>, container) : null;

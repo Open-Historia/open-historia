@@ -82,6 +82,7 @@ import { FormationWords } from "./forcesDeployedWords.jsx";
 import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { requestDiplomaticChat } from "./chat.jsx";
+import { ArmyDock } from "./ArmyDock.jsx";
 import { BorderPlanner, borderName } from "./BorderPlanner.jsx";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { ForcesCommand } from "./forcesCommand.jsx";
@@ -693,7 +694,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   useEffect(() => {
     if (!open) return undefined;
     return onWarRoomWay(async (named, way, extra) => {
-      if (named === "border") return borderRef.current?.receive(way);
+      if (named === "border") return borderRef.current?.receive(way, extra?.mode);
       const place = way?.[0];
       const regionAt = () => {
         const atlas = atlasRef.current;
@@ -1080,9 +1081,12 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const panelWidth = `calc(${width || WAR_ROOM_WIDTH} + ${SAFE_RIGHT})`;
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
   const railShown = open && begun && (!isMobile || foldedNow);
+  const allowPlans = open && begun && !onBattlefields && !guest && !isSharedMultiplayerSession() && !talkArmy;
+  const planKey = JSON.stringify([getLibraryState()?.activeGameId, player]);
   const railTop = `calc(${SAFE_TOP} + 3.6rem)`;
-  const pickArmy = (ids) => {
-    setWarRoom({ picked: ids });
+  const pickArmy = (ids, armyId = "") => {
+    if (borderRef.current?.switchArmy?.(armyId, ids) === false) return;
+    setWarRoom({ picked: ids, tool: "pan", pointedArmy: "" });
     if (isMobile) setFolded(true);
   };
   // The camera sent to some places (Map/ForcesTools.jsx fits them into what the drawer and the rail leave of the map).
@@ -1134,6 +1138,13 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
 
   return (
     <>
+      {allowPlans && mine.length > 0 && (
+        <ArmyDock key={planKey} {...{ armies, loose, mine, mineById, troopTypes, locked, isMobile, panelWidth, act }}
+          hidden={!railShown || !!plate || fleetsOut || aircraftOut || !!draft || !!asking || rehearsalShown}
+          picked={pickedOwn} planner={borderRef} foot={foot}
+          onSelect={pickArmy} onFocus={ids => goToPlaces(placesOf(ids))}
+          onEdit={() => showPlate("army")} />
+      )}
       <ForcesRail
         shown={railShown}
         top={railTop}
@@ -1409,8 +1420,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
           >✕</button>
         </div>
 
-        {open && begun && !onBattlefields && !guest && !isSharedMultiplayerSession() && !talkArmy && (
-          <BorderPlanner key={player} panelRef={borderRef} {...{ ground, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
+        {allowPlans && (
+          <BorderPlanner key={planKey} panelRef={borderRef} pickedArmy={pickedArmy?.id ?? ""} mine={mine} {...{ ground, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
             picked={pickedOwn} orders={orders.standing}
             request={borderRequest?.player === player && borderRequest?.round === game?.round ? borderRequest : null}
             onOpen={() => {
@@ -1551,7 +1562,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
                         </span>
                         <button type="button" className="oh-tap" onClick={() => setTalking(army.id)} title="Speak to the general" style={{ ...linkStyle, flex: "0 0 auto" }}>Speak</button>
                         <button type="button" className="oh-tap" onClick={() => goToPlaces(placesOf(army.ids))} data-oh-war-room-go-to="" style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
-                        <button type="button" className="oh-tap" onClick={() => pickArmy(army.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
+                        <button type="button" className="oh-tap" onClick={() => pickArmy(army.ids, army.id)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                       </div>
                       <div style={softText}>
                         {army.general && <><Name>{army.general}</Name> · </>}{army.count} formations at {army.strength}%

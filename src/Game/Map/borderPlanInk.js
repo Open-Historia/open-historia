@@ -12,7 +12,7 @@ export const borderGesture = (mode, moved, span, from, to, way = []) => {
   if (!point(to) || !point(from)) return [];
   const home = ([lng, lat]) => [((lng % 360 + 540) % 360) - 180, lat];
   if (mode === "pick") return moved < 5 && span < 5 ? [home(to)] : [];
-  if ((mode !== "front" && mode !== "draw") || span < 22) return [];
+  if ((mode !== "front" && mode !== "draw" && mode !== "objective") || span < 22) return [];
   const points = [home(from)];
   for (const place of [...way, to]) {
     if (!point(place)) return [];
@@ -51,6 +51,7 @@ export const pathOf = (places, screen, centre) => {
 export const borderInk = (plan, own, screen, centre) => {
   const edge = (plan.section?.lines ?? []).map(line => pathOf(line, screen, centre)).join("");
   const pins = [];
+  const routes = [];
   let approaches = "";
   let advances = "";
   for (const formation of own) {
@@ -64,10 +65,21 @@ export const borderInk = (plan, own, screen, centre) => {
     const route = plan.arrows?.[id];
     // An arrow includes the march to the station. Only its legs past
     // that point are the advance; keep the approach in the line colour.
-    if (route?.length > 1) advances += pathOf([at, ...route.slice(1)], screen, centre);
+    if (route?.length > 1) {
+      const line = route[1]?.[0] === at[0] && route[1]?.[1] === at[1] ? route.slice(1) : [at, ...route.slice(1)];
+      const path = pathOf(line, screen, centre);
+      advances += path;
+      if (path && plan.objective?.length > 1) routes.push(line);
+    }
   }
   const paths = plan.advances ?? (plan.arrow ? [plan.arrow] : []);
   const arrows = paths.map(way => borderArrow(way, screen, centre)).filter(Boolean);
+  // Show the direction on a real march, never a shortcut between the
+  // centres of two curves that might run across impassable terrain.
+  if (!arrows.length && routes.length) {
+    const main = borderArrow(routes[Math.floor(routes.length / 2)], screen, centre);
+    if (main) arrows.push(main);
+  }
   return { edge, pins, approaches, advances, arrows };
 };
 
