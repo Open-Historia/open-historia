@@ -352,8 +352,8 @@ const READ_FROM = new WeakMap();
 // The row is every field formationRecord reads and keeps, and nothing else: state.test.js holds the two together, so
 // a field kept in memory cannot be dropped on disk (a beachhead's `beach` once was, and the formation starved after
 // every save). Saves are rows in this order, so a new field only ever goes on the end.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "" });
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled", "heldByEnemy"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "", heldByEnemy: "" });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
@@ -441,6 +441,7 @@ export const formationRecord = (given) => {
     order: clean(value.order, 40),
     state: FORMATION_STATES.includes(value.state) ? value.state : "ready",
     ...(value.order && value.stalled === value.order ? { stalled: clean(value.order, 40) } : {}),
+    ...(value.order && value.heldByEnemy === value.order ? { heldByEnemy: clean(value.order, 40) } : {}),
     dry: Math.round(numberIn(value.dry, 0, 3650, 0)),
     // The days it has been shut in a pocket (pockets.js), where it is.
     ...(Number(value.pocket) > 0 ? { pocket: Math.round(numberIn(value.pocket, 0, 3650, 0)) } : {}),
@@ -1254,7 +1255,7 @@ export const forcesForViewer = (forces, viewer) => {
   const sightedBy = new Set(Object.entries(all.sightings).filter(([name]) => mine(name)).flatMap(([, ids]) => ids));
   return read({
     ...all,
-    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "", stalled: "" })),
+    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "", stalled: "", heldByEnemy: "" })),
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),

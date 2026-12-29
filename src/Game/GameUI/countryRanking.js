@@ -29,6 +29,7 @@ import { landAmount, landIn, landShares } from "../../runtime/dividedRegions.js"
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
+import { tradeMarkets } from "../../runtime/modernDayTrade.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 
 // What a figure is, for how it is written: a count of people or things, money,
@@ -69,6 +70,11 @@ export const rankingMetricsFor = ({ definition = null, rows = [], world = null, 
   const weary = Array.isArray(world?.warWeariness) && world.warWeariness.length > 0;
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
   if (!definition?.custom) {
+    if (revenueBudget) standing.push(
+      { key: "independence", label: "Economic independence", kind: "index", sheet: true, market: true },
+      { key: "pressure", label: "Sanctions pressure", kind: "index", sheet: true, market: true },
+      { key: "competitiveness", label: "Competitiveness", kind: "index", sheet: true, market: true },
+    );
     const sheets = Object.values(record(world?.countryStats));
     return standing.filter(metric => metric.kind !== "rate" || sheets.some(sheet => finite(sheet?.economy?.[metric.key]) !== null))
       .map(metric => revenueBudget && metric.key === "budgetBalance"
@@ -124,6 +130,7 @@ const peopleOf = (world, key) => {
 //             whole ranking; worked out for the one country when not given)
 export const rankingValue = (metric, world, key, context = {}) => {
   const sheet = record(record(world?.countryStats)[key]);
+  if (metric?.market) return finite((context.markets ?? tradeMarkets(world)).get(key)?.[metric.key]);
   const held = context.regions?.get(lower(key)) ?? 0;
   switch (metric?.key) {
     case "population":
@@ -198,6 +205,7 @@ export const openingMetric = ({ world = {}, countries = [], metrics = [], catalo
 //   most       the largest figure, for a bar
 export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [] } = {}) => {
   const context = {
+    markets: metric?.market ? tradeMarkets(world) : null,
     regions: regionCountsOf(catalog, world),
     middle: middleFundingPerHead(record(world?.countryStats)),
     military: metric?.key === "military" || ["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric) ? militaryLookup(world) : null,

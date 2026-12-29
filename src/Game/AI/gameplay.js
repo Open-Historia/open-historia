@@ -40,6 +40,8 @@ import { effectiveCityPopulation } from "../../runtime/cityPopulation.js";
 import { hostingSharedGame, humanCountriesOf, humanCountriesWith, orderOwner } from "../../runtime/humanPolities.js";
 import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings.js";
 import { translateNow, uiString } from "../../runtime/translator.js";
+import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { settleSupply } from "../../runtime/supplyDecisions.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { advanceModernDayFinance } from "../../runtime/modernDayFinance.js";
 import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
@@ -11205,10 +11207,13 @@ const applySimulationResult = async ({
     const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
     const fromDate = baseGame.gameDate, toDate = nextGame.gameDate;
     if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
+      const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
+        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow) : null;
+      if (finished) nextWorld = priceTrade(finished.world);
       nextWorld = advanceModernDayFinance({
         world: nextWorld, before: baseWorld, fromDate, toDate, projectSpending: projectsRun.projectSpending,
       });
-      const reports = financeNews(nextWorld, fromDate, toDate, nextGame, uiString, translateNow);
+      const reports = [...(finished?.reports ?? []), ...financeNews(nextWorld, fromDate, toDate, nextGame, uiString, translateNow)];
       for (const story of reports) {
         const entry = normalizeEventEntry(story, freshEvents.length);
         if (!entry || nextEvents.some(e => e.id === entry.id)) continue;

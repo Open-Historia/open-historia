@@ -1,4 +1,7 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
+import { tradeEnabled, tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { settleSupply, localInvestment } from "../../runtime/supplyDecisions.js";
+import { marketEdition } from "../../runtime/supplyReports.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { dayReports } from "../../runtime/clockNews.js";
 import { advanceDailyEconomy } from "../../runtime/dailyEconomy.js";
@@ -92,11 +95,28 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     round, signal, groups: isActiveFeatureEnabled("groups"),
   });
   const library = getLibraryState();
-  const dispatch = resolveWorldEvent({ world: political.world, slot, date: toDate, round, t: uiString, nameOf: translateNow });
+  const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
+  const trade = tradeEnabled(political.world, { game, scenarioId });
+  const tomorrow = { ...game, round, gameDate: toDate };
+  const finished = trade ? settleSupply(political.world, toDate, tomorrow, uiString, translateNow)
+    : { world: political.world, reports: [] };
+  // The calendar only picks a date and a country in Modern Day. First
+  // settle the actual accounts. A report cannot manufacture its own shock.
+  let dispatch = trade ? { world: finished.world } :
+    resolveWorldEvent({ world: political.world, slot, date: toDate, round, t: uiString, nameOf: translateNow });
   world = advanceDailyEconomy({
-    world: dispatch.world, baseWorld, game, scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id,
+    world: dispatch.world, baseWorld, game, scenarioId,
     fromDate, toDate, round, projectSpending: projects.projectSpending,
   });
+  if (trade && slot) {
+    const market = tradeMarkets(world).get(slot.country);
+    if (market) {
+      const project = localInvestment(world, slot.country, market, tomorrow, uiString, translateNow);
+      dispatch = project || marketEdition({ world, market, country: slot.country, draw: slot.draw,
+        date: toDate, round, t: uiString, nameOf: translateNow, player: game.country });
+      world = dispatch.world;
+    }
+  }
   const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString);
   for (const report of reports) {
     const id = "clock-" + round + "-" + plan.day + "-" + events.length;
@@ -104,7 +124,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     if (entry) events.push(entry);
   }
   if (dispatch.event) events.push(normalizeEventEntry(dispatch.event, events.length));
-  for (const story of financeNews(world, fromDate, toDate, { country: game.country, round }, uiString, translateNow)) {
+  for (const story of [...finished.reports, ...financeNews(world, fromDate, toDate, tomorrow, uiString, translateNow)]) {
     events.push(normalizeEventEntry({ ...story, source: "clock" }, events.length));
   }
   const changes = changesBetween(baseWorld, world);

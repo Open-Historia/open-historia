@@ -8,7 +8,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EVENT_LINKS_MAX, buildFocusContext, deriveEventLinks } from "./eventFocus.js";
+import { EVENT_LINKS_MAX, buildFocusContext, deriveEventFocusBounds, deriveEventLinks } from "./eventFocus.js";
 
 const COUNTRY_BOXES = {
   GBR: [[-8.6, 49.9], [1.8, 58.7]],
@@ -226,4 +226,49 @@ test("nothing is linked twice, and a busy event is capped", () => {
   assert.equal(deriveEventLinks(busy, context).length, EVENT_LINKS_MAX);
   assert.equal(deriveEventLinks(busy, context, { max: 3 }).length, 3);
   assert.deepEqual(deriveEventLinks(null, context), []);
+});
+
+test("a clock dispatch links its named countries and uses their bounds only if it lacks a more precise place", () => {
+  const dispatch = { concerns: ["Ireland", "Ireland", "Nowhere"], description: "Guinea" };
+  assert.deepEqual(summary(deriveEventLinks(dispatch, context)), ["polity:Ireland"]);
+  assert.deepEqual(deriveEventFocusBounds(dispatch, context), deriveEventLinks(dispatch, context)[0].bounds);
+  const local = { ...dispatch, places: [{ kind: "region", name: "Kerry", regionId: "IRL.7_1" }] };
+  assert.deepEqual(summary(deriveEventLinks(local, context)), ["region:Kerry", "polity:Ireland"]);
+  assert.deepEqual(deriveEventFocusBounds(local, context), REGION_BOXES["IRL.7_1"]);
+});
+
+test("country news frames the mainland even when overseas districts outnumber it, while named regions stay exact", () => {
+  const regions = [
+    { id: "west", name: "West", country: "France", bounds: [[-5, 43], [2, 49]] },
+    { id: "east", name: "East", country: "France", bounds: [[1, 44], [8, 51]] },
+    ...Array.from({ length: 5 }, (_, i) => ({
+      id: "isle" + i, country: "Overseas", name: "District " + i,
+      bounds: [[45 + i * .1, -13], [45.1 + i * .1, -12.9]],
+    })),
+  ];
+  const ctx = buildFocusContext({
+    countries: [{ code: "FRA", name: "France" }],
+    countryBounds: new Map([["FRA", [[-5, 42], [9, 51]]]]),
+    regions, world: { regionOwnershipOverrides: Object.fromEntries(regions.map(r => [r.id, "France"])) },
+  });
+  const country = { concerns: ["France"] };
+  const expected = [[-5, 43], [8, 51]];
+  assert.deepEqual(deriveEventFocusBounds(country, ctx), expected);
+  assert.deepEqual(deriveEventLinks(country, ctx)[0].bounds, expected);
+  const local = { ...country, places: [{ kind: "region", name: "District 0", regionId: "isle0" }] };
+  assert.deepEqual(deriveEventFocusBounds(local, ctx), regions[2].bounds);
+  assert.deepEqual(deriveEventLinks(local, ctx)[0].bounds, regions[2].bounds);
+});
+
+test("a small archipelago stays together across the date line and a displaced country follows its remaining land", () => {
+  const held = (bounds) => buildFocusContext({
+    countries: [{ code: "FJI", name: "Fiji" }],
+    countryBounds: new Map([["FJI", [[177, -19], [181, -16]]]]),
+    regions: bounds.map((box, i) => ({ id: "isle" + i, name: "Island " + i, country: "Fiji", bounds: box })),
+  });
+  const event = { concerns: ["Fiji"] };
+  const islands = held([[[177, -19], [179, -17]], [[-180, -17], [-179, -16]]]);
+  assert.deepEqual(deriveEventFocusBounds(event, islands), [[177, -19], [181, -16]]);
+  const distant = held([[[10, 12], [12, 14]], [[12, 12], [13, 14]]]);
+  assert.deepEqual(deriveEventFocusBounds(event, distant), [[10, 12], [13, 14]]);
 });

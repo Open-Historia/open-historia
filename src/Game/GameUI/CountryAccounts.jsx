@@ -29,7 +29,7 @@ const Cash = ({ value, currency, signed = false }) => {
     return <b title={exact} aria-label={exact} data-tone={signed ? tone(value) : undefined} dir="ltr">{text}</b>;
 };
 
-export const CountryAccounts = ({ view, cash, currency, date }) => {
+export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estimatedDebt, estimatedBudget }) => {
     if (!view) return null;
     const [income, spending, interest] = spendingBars(view);
     const days = daysToReview(date, view);
@@ -56,8 +56,15 @@ export const CountryAccounts = ({ view, cash, currency, date }) => {
                     <Cash value={view.dailyBorrowingMinor} currency={currency} />
                 </div></>}
             </div>}
-            <div className="oh-accounts-book">
-                <header><strong>{t("Budget balance")}</strong><span>{t("Next 30 days")}</span></header>
+            <details className="oh-accounts-book">
+                <summary data-oh-opening-stat="budgetBalance">
+                    <strong>{t("Budget balance (% of revenue)")}</strong>
+                    <b data-tone={tone(view.balancePercent)} dir="ltr">
+                        {(view.estimatedRevenue || estimatedBudget) && "~"}{rateLabel(view.balancePercent, true)}
+                    </b>
+                    <span>{t("Next 30 days")}</span>
+                    <Cash value={view.balanceMinor} currency={currency} signed />
+                </summary>
                 <div className="oh-flow">
                     <span>{t("Revenue")}</span>
                     <div aria-hidden="true"><i style={{ width: income + "%" }} /></div>
@@ -68,27 +75,25 @@ export const CountryAccounts = ({ view, cash, currency, date }) => {
                     <div aria-hidden="true"><i style={{ width: spending + "%" }} /><i style={{ width: interest + "%" }} /></div>
                     <Cash value={view.expenditureMinor} currency={currency} />
                 </div>
-                <div className="oh-accounts-balance" data-oh-opening-stat="budgetBalance">
-                    <span>{t("Budget balance (% of revenue)")}</span>
-                    <b data-tone={tone(view.balancePercent)} dir="ltr">{rateLabel(view.balancePercent, true)}</b>
-                    <Cash value={view.balanceMinor} currency={currency} signed />
-                </div>
-            </div>
-            <div className="oh-accounts-book">
-                <header><strong>{t("Public debt")}</strong><Cash value={view.debtMinor} currency={currency} /></header>
+            </details>
+            <details className="oh-accounts-book">
+                <summary data-oh-opening-stat="publicDebt">
+                    <strong>{t("Public debt (% of GDP)")}</strong>
+                    <b dir="ltr">{estimatedDebt && "~"}{rateLabel(publicDebt)}</b>
+                    <span data-oh-part="country.debtRisk">
+                        {t("Default risk")} · <b data-risk={risk}>{t(riskLabels[risk] || "—")}</b>
+                    </span>
+                    <Cash value={view.debtMinor} currency={currency} />
+                </summary>
                 <dl>
                     <div><dt>{t("Annual interest rate")}</dt><dd dir="ltr">{rateLabel(view.annualRate)}</dd></div>
                     <div><dt>{t("Debt interest")} · {t("Next 30 days")}</dt><dd><Cash value={view.interestMinor} currency={currency} /></dd></div>
                     <div><dt>{t("Interest (% of revenue)")}</dt><dd dir="ltr">{rateLabel(view.debtServicePercent)}</dd></div>
-                    <div data-oh-part="country.debtRisk">
-                        <dt>{t("Default risk")}</dt>
-                        <dd data-risk={risk}>{t(riskLabels[risk] || "—")}</dd>
-                    </div>
                     {view.defaulted && view.recoveryDate && <div>
                         <dt>{t("Review date")}</dt><dd>{formatGameDateShort(view.recoveryDate, language)}</dd>
                     </div>}
                 </dl>
-            </div>
+            </details>
             {days != null && <div className="oh-quarter" data-oh-part="country.quarterlyReview">
                 <CountrySymbol name="review" />
                 <span>{t("Next quarterly review")}</span>

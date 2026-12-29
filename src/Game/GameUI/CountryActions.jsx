@@ -5,6 +5,7 @@ import { isSharedGame } from "../../runtime/humanPolities.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { uiString } from "../../runtime/translator.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { Sanctions } from "./CountryResources.jsx";
 import { DeclareWar } from "./DeclareWar.jsx";
 import { countryActions } from "./countryActions.js";
 import { requestDiplomaticChat, useCountryReplyBusy } from "./chat.jsx";
@@ -33,7 +34,7 @@ export function CountryActions({ country, code = "", onNavigate }) {
     const entry = useMemo(() => countryActions({ world, actor, country, people, shared, unseen }),
         [world, actor, country, people, shared, unseen]);
     const busy = useCountryReplyBusy(entry?.target, game, world);
-    const running = useTurnRunning(entry?.declare === true);
+    const running = useTurnRunning(!shared && Boolean(entry));
     if (!entry) return null;
     const { target, form } = entry;
     const open = action => {
@@ -50,6 +51,7 @@ export function CountryActions({ country, code = "", onNavigate }) {
                 onClick={() => open("")}>{uiString("Chat")}</button>
             {form && <button type="button" className="oh-tap" data-oh-part={forms[form][0]} style={actionStyle}
                 onClick={() => open(form)}>{uiString(forms[form][1])}</button>}
+            {!shared && !unseen && <Sanctions key={"trade-" + target} actor={actor} target={target} world={world} busy={running || busy} />}
             {entry.declare && <DeclareWar key={target} actor={actor} target={target} world={world} busy={running || busy} />}
         </div>
     );

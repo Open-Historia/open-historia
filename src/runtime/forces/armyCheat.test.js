@@ -1,9 +1,10 @@
 /*! Open Historia — formation editor checks. AGPL-3.0-or-later. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyArmyChange, armyFields, armyTypes, reviewArmyChange, personnel } from "./armyCheat.js";
-import { normalizeForces } from "./state.js";
-import { FORMATIONS_PER_OWNER_MOST } from "./constants.js";
+import { applyArmyChange, armyFields, armyTypes, reviewArmyChange, personnel,
+  applyArmyRoster, armyRosterDraft, reviewArmyRoster } from "./armyCheat.js";
+import { normalizeForces, withArmy, withFormation, withOrder } from "./state.js";
+import { ARMIES_MOST, FORMATIONS_PER_OWNER_MOST } from "./constants.js";
 
 const game = { country:"North", gameDate:"2016-01-01" };
 const fixture = () => ({
@@ -102,4 +103,102 @@ test("only permitted scenario land types can be selected", () => {
   const changed = applyArmyChange(world,game,request(world,{type:"type:test"}));
   assert.equal(changed.forces.formations[0].unitType,"test");
   assert.throws(()=>applyArmyChange(world,game,request(world,{type:"armor"})),/unavailable/);
+});
+
+const roster = (world, id = "") => armyRosterDraft(world.forces, "South", id);
+const persisted = world => normalizeForces(JSON.parse(JSON.stringify(world.forces)));
+const groups = () => {
+  const world = fixture();
+  for (const [owner, units] of [["South", ["f1"]], ["South", ["f2"]], ["North", ["f3"]]]) {
+    const request = armyRosterDraft(world.forces, owner);
+    world.forces = applyArmyRoster(world, game, { ...request, units, name: owner + " " + units[0],
+      general: "Captain", reinforce: units[0] !== "f2" }).forces;
+  }
+  return world;
+};
+
+test("the army editor uses the real divisions and IDs, saves commanders, and sends new units to one army per country", () => {
+  const world = groups();
+  const [south, second, north] = world.forces.armies;
+  const request = { ...roster(world, second.id), name: "  Coast  Guard  ", general: "Иван", reinforce: true };
+  const cache = JSON.stringify(world);
+  const preview = reviewArmyRoster(world, game, request);
+  assert.equal(preview.previous.id, south.id);
+  const saved = persisted(applyArmyRoster(world, game, request));
+  assert.equal(JSON.stringify(world),cache);
+  assert.deepEqual(saved.formations, world.forces.formations);
+  assert.equal(saved.armies[0].reinforce, undefined);
+  assert.deepEqual(saved.armies[1], { ...second, name: "Coast Guard", general: "Иван", reinforce: true });
+  assert.deepEqual(saved.armies[2], north);
+  for (const [owner, expected] of [["North", north.id], ["South", second.id]]) {
+    const [, newUnit] = withFormation(saved, { owner, kind:"infantry", lng:11, lat:22 });
+    assert.equal(newUnit.army, expected);
+  }
+  const cleared = applyArmyRoster({ forces:saved },game,{ ...armyRosterDraft(saved, "South", second.id), general:"", reinforce:false });
+  assert.equal(cleared.forces.armies[1].general, "");
+  assert.equal(cleared.forces.armies[1].reinforce, undefined);
+});
+
+test("a transfer that empties another army is confirmed, and detach or disband never erases troops or their orders", () => {
+  const world = groups();
+  const [first, second, north] = world.forces.armies;
+  [world.forces] = withOrder(world.forces, { owner:"South", army:second.id, kind:"move", to:[10,11] }, { date:game.gameDate });
+  const move = { ...roster(world,first.id), units:["f1","f2"] };
+  const preview = reviewArmyRoster(world,game,move);
+  assert.deepEqual(preview.closing,[second]);
+  assert.equal(preview.joining,1);
+  assert.throws(()=>applyArmyRoster(world,game,move),/changed/);
+  const joined = applyArmyRoster(world,game,move,true);
+  assert.deepEqual(joined.forces.armies,[first,north]);
+  const detach = { ...roster(joined,first.id), units:["f1"] };
+  assert.equal(reviewArmyRoster(joined,game,detach).leaving,1);
+  const fewer = applyArmyRoster(joined,game,detach);
+  assert.deepEqual(fewer.forces.formations.map(f=>f.army), [first.id,"",north.id]);
+  const disband = { ...roster(joined,first.id), disband:true };
+  assert.throws(()=>applyArmyRoster(joined,game,disband),/changed/);
+  const end = applyArmyRoster(joined,game,disband,true);
+  assert.deepEqual(persisted(end).armies, [north]);
+  assert.deepEqual(end.forces.formations,world.forces.formations.map(f=>f.owner==="North" ? f : {...f,army:""}));
+  for (const next of [joined,fewer,end]) {
+    assert.deepEqual(next.forces.orders,world.forces.orders);
+    assert.deepEqual(next.forces.returned,[]);
+    assert.equal(next.treasury,55);
+  }
+});
+
+test("a clock update can move or resupply divisions during the edit without being rolled back", () => {
+  const world = fixture();
+  const draft = { ...roster(world), name:"Reserve", units:["f1","f2"] };
+  const [latest] = withOrder(world.forces, { owner:"South", kind:"hold", units:["f1"] }, { date:game.gameDate });
+  const live = { ...world, forces:normalizeForces({ ...latest, formations:latest.formations.map(f=>({ ...f, stock:5, lng:50 })) }) };
+  const created = persisted(applyArmyRoster(live,game,draft));
+  assert.deepEqual(created.orders,live.forces.orders);
+  assert.deepEqual(created.formations,live.forces.formations.map(f=>f.owner==="South" ? { ...f,army:created.armies[0].id } : f));
+  const [moved] = withArmy(live.forces, { owner:"South", units:["f1"] });
+  assert.throws(()=>applyArmyRoster({ ...live, forces:moved },game,draft,true),/changed/);
+});
+
+test("stale, invalid, foreign, shared and unresolved edits are rejected, including a stale disband", () => {
+  const world = groups();
+  const [first,, other] = world.forces.armies;
+  const draft = roster(world,first.id);
+  for (const change of [{}, { units:["f1","f3"] }, { units:["f1","f1"] }, { units:["lost"] },
+    { units:[] }, { army:other.id }, { army:other.id,disband:true }, { owner:"North" }, { reinforce:1 },
+    { name:"x".repeat(81) }, { general:{} }, { disband:1 }]) {
+    assert.throws(()=>applyArmyRoster(world,game,{...draft,...change},true));
+  }
+  const edit = { ...draft, general:"General" };
+  assert.throws(()=>applyArmyRoster(world,{...game,humanCountries:["South"]},edit),/single player/);
+  assert.throws(()=>applyArmyRoster({ ...world,activeInteractive:{} },game,edit),/current turn/);
+  const changed = applyArmyRoster(world,game,edit);
+  assert.throws(()=>applyArmyRoster(changed,game,{ ...draft,disband:true },true),/changed/);
+  assert.throws(()=>applyArmyRoster(world,game,{ ...roster(world), units:[] }),/at least one/);
+});
+
+test("creating a group at the army limit cannot erase another one", () => {
+  const armies = Array.from({length:ARMIES_MOST},(_,i)=>({id:"a"+(i+1), owner:"South"}));
+  const formations = armies.map((a,i)=>({...fixture().forces.formations[0],id:"f"+(i+1),army:a.id}));
+  const world = { forces:normalizeForces({ armies, formations }) };
+  assert.throws(()=>applyArmyRoster(world,game,{ ...roster(world),units:["f1"] },true),/limit/);
+  assert.equal(world.forces.armies.length,ARMIES_MOST);
 });

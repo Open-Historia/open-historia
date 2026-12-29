@@ -84,6 +84,7 @@ import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { getLibraryState } from "../../runtime/library.js";
+import { tradeMarkets } from "../../runtime/modernDayTrade.js";
 import { modernEditor, patchCash, patchRevenueBalance } from "./countryEditorStats.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
@@ -198,7 +199,7 @@ const transferWholeCountry = async (source, owner, game) => {
 };
 
 const TOOLS = [
-    { id: "army", title: "Division editor", subtitle: "Edit land divisions, strength and supplies", icon: "♜" },
+    { id: "army", title: "Division and army editor", subtitle: "Edit divisions, army assignments, commanders and reinforcements", icon: "♜" },
     { id: "master-ai", title: "GM Console", subtitle: "Master AI · AI-assisted world intervention and canonical changes", icon: "✦", badge: "AI" },
     { id: "reminders", title: "Simulation Reminders", subtitle: "Standing facts every AI in the game is told until you withdraw them — and what the next skip will hear", icon: "❖" },
     { id: "roll-back-turn", title: "Roll Back Turn", subtitle: "Restore the game to the start of an earlier turn", icon: "↶" },
@@ -723,6 +724,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 const library = getLibraryState();
                 const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
                 const modernDay = modernEditor(world, target, gameData, scenarioId, statsDefinition);
+                const resources = modernDay && !isSharedGame(gameData) ? tradeMarkets(world).get(target) : null;
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
@@ -744,9 +746,9 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     currency: sheet?.economy?.currency || "",
                     stability: sheet?.stability ?? "",
                     sovereignty: sheet?.indices?.sovereignty ?? "",
-                    foodAutonomy: sheet?.indices?.foodAutonomy ?? "",
-                    energyAutonomy: sheet?.indices?.energyAutonomy ?? "",
-                    economicIndependence: sheet?.indices?.economicIndependence ?? "",
+                    foodAutonomy: sheet?.indices?.foodAutonomy ?? (resources ? Math.round(Math.min(100, resources.rows.food.domestic)) : ""),
+                    energyAutonomy: sheet?.indices?.energyAutonomy ?? (resources ? Math.round(Math.min(100, resources.rows.energy.domestic)) : ""),
+                    economicIndependence: sheet?.indices?.economicIndependence ?? (resources ? Math.round(resources.independence) : ""),
                     internalSecurity: sheet?.indices?.internalSecurity ?? "",
                     internationalReputation: sheet?.indices?.internationalReputation ?? "",
                     agriculture: sheet?.gdpBreakdown?.agriculture ?? "",

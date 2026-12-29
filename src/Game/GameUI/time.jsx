@@ -452,7 +452,7 @@ const loadCountryBounds = async () => {
 
 const getMapInstance = (mapRef) => mapRef?.current?.getMap?.() ?? mapRef?.current ?? null;
 
-const focusMapOnBounds = (mapRef, bounds) => {
+const focusMapOnBounds = (mapRef, bounds, instant = false) => {
     const map = getMapInstance(mapRef);
     if (!map || !bounds) {
         return;
@@ -482,8 +482,8 @@ const focusMapOnBounds = (mapRef, bounds) => {
             [east, north],
         ],
         {
-            duration: 1800,
-            essential: true,
+            duration: instant ? 0 : 1800,
+            essential: !instant,
             maxZoom: 6.8,
             padding,
         },
@@ -680,11 +680,11 @@ const EventLinkGlyph = ({ kind, flagUrl }) => {
         : <span aria-hidden="true" style={{ opacity: 0.7 }}>{LINK_GLYPHS[kind] || "?"}</span>;
 };
 
-const LinkPill = ({ link, onFocus, flagUrl }) => (
-    <button data-oh-part="events.link"
+const LinkPill = ({ link, onFocus, flagUrl, news = false }) => (
+    <button data-oh-part={news ? "clock.newsLocation" : "events.link"}
     type="button"
     className="oh-tap-row oh-events-link"
-    title={`Show ${link.label} on the map`}
+    title={link.mapTitle || `Show ${link.label} on the map`}
     onClick={() => onFocus?.(link.bounds)}
     style={{
         alignItems: "center",
@@ -888,7 +888,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
                 <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
             ))}
             {(links ?? []).map((link) => (
-                <LinkPill key={`${event.id}-link-${link.kind}-${link.label}`} link={link} onFocus={lookups?.focusLink} flagUrl={lookups?.eventFlag?.(link)} />
+                <LinkPill key={`${event.id}-link-${link.kind}-${link.label}`} link={link} news={lookups?.news} onFocus={lookups?.focusLink} flagUrl={lookups?.eventFlag?.(link)} />
             ))}
             </div>
         )}
@@ -3905,7 +3905,12 @@ const DateWidget = ({
         eventLinks: (event) => deriveEventLinks(event, currentFocusContext(), {
             unitName: unitNameById,
         }),
-        focusLink: (bounds) => focusMapOnBounds(mapRef, bounds),
+        focusLink: (bounds, instant) => focusMapOnBounds(mapRef, bounds, instant),
+        followNews: (event) => {
+            const map = getMapInstance(mapRef);
+            if (!map || map.isMoving?.() || map.dragPan?.isActive?.() || map.boxZoom?.isActive?.()) return;
+            focusMapOnBounds(mapRef, deriveEventFocusBounds(event, currentFocusContext()));
+        },
         eventDocuments: (event) => documentsForEvent(documentReports, event?.id, documentPlayer),
         eventStrikes: (event) => strikesOfEvent(worldStrikes, event?.id),
         watchStrikes: (event) => {
@@ -4395,7 +4400,9 @@ const DateWidget = ({
         >
         {isLoading ? <SpinnerRing size={15} tone="rgba(255,255,255,0.28)" /> : "\u00BB"}
         </button>
-        {clockEnabled && <ClockHud blocked={clockBlocked} />}
+        {clockEnabled && <ClockHud EventCard={EventCard} blocked={clockBlocked} news={cardLookups} unseen={unseenEventIds}
+            cameraDisabled={disableEventCamera} panelOpen={Boolean(openPanel)}
+            newsKey={JSON.stringify([flagGameId, gameData?.country, gameData?.playerControl?.revision])} />}
         </div>
         </>
     );

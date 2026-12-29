@@ -935,17 +935,19 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-country-update progress::-webkit-progress-value { background: var(--dossier-accent); }
 .oh-country-update strong { font-variant-numeric: tabular-nums; color: var(--dossier-text); }
 .oh-country-record { color: var(--dossier-muted); font-size: .73rem; margin-top: .5rem; }
-.oh-country-markets dl {
+.oh-country-markets {
   margin: .6rem 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   padding: 1px;
   background: var(--dossier-line);
   overflow: hidden;
   border-radius: .5rem;
 }
-.oh-country-markets dl > div {
+.oh-country-markets > div {
+  min-width: 0;
+  flex: 1 1 7rem;
   padding: .65rem;
   display: flex;
   flex-direction: column;
@@ -953,6 +955,10 @@ button.oh-country-parliament-row {cursor:pointer;}
   background: var(--dossier-surface);
   overflow-wrap: anywhere;
 }
+.oh-country-markets > [data-oh-opening-stat=gdp],
+.oh-country-markets > [data-oh-opening-stat=gdpPerCapita],
+.oh-country-markets > [data-oh-opening-stat=population],
+.oh-country-markets > [data-oh-opening-stat=annualPopulationGrowth] { flex-basis: calc(50% - 1px); box-sizing: border-box; }
 .oh-country-markets dt { font-size: .73rem; line-height: 1.35; color: var(--dossier-muted); }
 .oh-country-markets dd {
   font-variant-numeric: tabular-nums;
@@ -968,7 +974,7 @@ button.oh-country-parliament-row {cursor:pointer;}
    scale, with interest highlighted inside spending, never added twice. */
 .oh-accounts {
   display: grid;
-  gap: .65rem;
+  gap: .5rem;
   margin-top: .75rem;
   color: var(--dossier-text);
   font-variant-numeric: tabular-nums;
@@ -1012,7 +1018,6 @@ button.oh-country-parliament-row {cursor:pointer;}
   padding-top: .45rem;
 }
 .oh-accounts-loan b { font-size: .82rem; color: var(--dossier-gold); }
-.oh-accounts-book > header,
 .oh-accounts-book dl > div, .oh-quarter {
   display: flex;
   flex-wrap: wrap;
@@ -1020,17 +1025,48 @@ button.oh-country-parliament-row {cursor:pointer;}
   justify-content: space-between;
   gap: .3rem .6rem;
 }
-.oh-accounts-book header { border-bottom: 1px solid var(--dossier-line); padding-bottom: .5rem; }
-.oh-accounts-book header strong { font-size: .9rem; }
-.oh-accounts-book header span { font-size: .72rem; color: var(--dossier-muted); }
-.oh-flow, .oh-accounts-balance {
+/* Both the amount and its denominator stay visible when collapsed. */
+.oh-accounts-book { padding: 0; }
+.oh-accounts-book > summary {
+  display: grid;
+  grid-template-columns: .55rem minmax(0, 1fr) fit-content(43%);
+  align-items: baseline;
+  gap: .24rem .65rem;
+  padding: .62rem .9rem;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+.oh-accounts-book > summary::-webkit-details-marker { display: none; }
+.oh-accounts-book > summary::before {
+  content: "";
+  grid-row: span 2;
+  align-self: center;
+  width: .38rem;
+  height: .38rem;
+  border-block-end: 2px solid var(--dossier-accent);
+  border-inline-end: 2px solid var(--dossier-accent);
+  transform: rotate(-45deg);
+}
+.oh-accounts-book > summary:dir(rtl)::before { transform: rotate(45deg); }
+.oh-accounts-book[open] > summary::before { transform: rotate(45deg); }
+.oh-accounts-book[open] > summary:dir(rtl)::before { transform: rotate(-45deg); }
+.oh-accounts-book > summary:focus-visible { outline: 2px solid var(--dossier-accent); outline-offset: -2px; }
+.oh-accounts-book > summary:hover { background: var(--oh-ui-active, #233748); }
+.oh-accounts-book > summary > strong, .oh-accounts-book > summary > b:first-of-type { font-size: .87rem; }
+.oh-accounts-book > summary > b { justify-self: end; }
+.oh-accounts-book > summary > span { font-size: .73rem; color: var(--dossier-muted); }
+.oh-accounts-book[open] { padding-bottom: .7rem; }
+.oh-accounts-book[open] > summary { border-bottom: 1px solid var(--dossier-line); }
+.oh-accounts-book > :not(summary) { padding-inline: .9rem; }
+.oh-flow {
   display: grid;
   grid-template-columns: minmax(4.5rem, 24%) minmax(0,1fr) minmax(5rem, 26%);
   align-items: center;
   gap: .4rem;
   margin-top: .6rem;
 }
-.oh-flow > :last-child, .oh-accounts-balance > b { text-align: end; }
+.oh-flow > :last-child { text-align: end; }
 .oh-flow > div {
   display: flex;
   background: var(--dossier-line);
@@ -1041,11 +1077,6 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-flow i { background: var(--dossier-gain); }
 .oh-outflow i { background: var(--dossier-loss); }
 .oh-outflow i + i { background: var(--dossier-gold); }
-.oh-accounts-balance {
-  grid-template-columns: minmax(0,1fr) auto minmax(5rem, 26%);
-  border-top: 1px solid var(--dossier-line);
-  padding-top: .6rem;
-}
 .oh-accounts-book dl { margin: .55rem 0 0; display: grid; gap: .35rem; }
 .oh-accounts-book dt { color: var(--dossier-muted); }
 .oh-accounts-book dd { margin: 0; font-weight: 650; }
@@ -1061,10 +1092,9 @@ button.oh-country-parliament-row {cursor:pointer;}
   .oh-country-ranking-picker .oh-country-ranking-select { flex-basis: 100%; font-size: .82rem; padding-inline: .4rem; }
   .oh-country-dossier-tabs { padding-inline: .2rem; }
   .oh-country-dossier-tabs button { font-size: .69rem !important; }
-  .oh-accounts-book, .oh-accounts-reserve { padding: .68rem; }
-  .oh-accounts-balance { grid-template-columns: minmax(0,1fr) auto; }
-  .oh-accounts-balance > span { grid-column: 1 / -1; }
-  .oh-accounts-balance > b:nth-child(2) { text-align: start; }
+  .oh-accounts-reserve { padding: .68rem; }
+  .oh-accounts-book > summary { column-gap: .5rem; padding-inline: .68rem; }
+  .oh-accounts-book > :not(summary) { padding-inline: .68rem; }
   .oh-accounts-book dd { margin-inline-start: auto; }
   .oh-accounts-reserve { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
   .oh-chamber-preview { max-width: 8rem; }

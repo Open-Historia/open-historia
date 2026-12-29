@@ -68,6 +68,24 @@ const concerned = (run, names, order, issued) => {
     || Object.values(order.slots ?? {}).some(at) || Object.values(order.arrows ?? {}).some(path => path.some(at));
 };
 
+// A wartime march to a position abroad may still be set to 'defend'.
+// When every destination belonged to the former enemy and has become
+// inaccessible, keeping the old order sends them at a closed border
+// every day. Never cancel a return route, a mixed order or agreed access.
+const closedByTreaty = (run, order, names, issued) => {
+  if (order.kind !== "move" || order.trespass || !order.troops.length) return false;
+  return order.troops.every(t => {
+    const point = order.slots?.[t.id] ?? order.to;
+    if (!point || t.orderId !== order.id) return false;
+    const region = run.atlas.regionAt(...point);
+    if (region < 0) return false;
+    const holder = run.ground.holderAt(...point, region) || run.holders.holder(region);
+    const key = nameKey(holder);
+    return names.has(key) && (!issued || !names.get(key) || compareGameDates(issued, names.get(key)) <= 0)
+      && !run.warRelations.mayEnter(order.owner, holder);
+  });
+};
+
 // Clear only the old offensive orders. A later explicit incursion, other
 // wars, orders to hold the line and the route home all remain in force.
 export const standDownAfterWar = (run, before) => {
@@ -79,10 +97,20 @@ export const standDownAfterWar = (run, before) => {
   const orders = new Map(run.orders.filter(live).map(order => [order.id, order]));
   for (const order of orders.values()) {
     const names = ended(order.owner);
-    if (!names.size || (!offensive(order) && (order.kind !== "move" || !order.troops.some(t => pressingModes([t.mode]))))) continue;
-    if (!concerned(run, names, order, before ? "" : order.issued)) continue;
+    if (!names.size) continue;
+    // A formation's stance can be changed independently of its order. An
+    // old front still set to attack was reopening the conflict every morning
+    // from the far side of the border, pinning both armies after peace.
+    // Keep its defensive line and stations, only retiring that stale stance.
+    const defensive = ["hold", "dig", "man"].includes(order.kind);
+    const issued = before ? "" : order.issued;
+    const pressing = (defensive || order.kind === "move") &&
+      order.troops.some(t => t.orderId === order.id && pressingModes([t.mode]));
+    if (offensive(order) || pressing) {
+      if (!concerned(run, names, order, issued)) continue;
+    } else if (!closedByTreaty(run, order, names, issued)) continue;
     for (const t of order.troops) if (t.orderId === order.id && pressingModes([t.mode])) t.mode = "defend";
-    closeOrder(run, order, "stopped", ORDER_REASON_TEXTS.warOver);
+    if (!defensive) closeOrder(run, order, "stopped", ORDER_REASON_TEXTS.warOver);
     run.wake(order.owner);
   }
   for (const t of run.troops) {

@@ -6,7 +6,7 @@ import { visibleMapForces, formationFeatures } from "../Map/forcesFeatures.js";
 import { MAP_LAYER_ORDER } from "../Map/mapLayerOrder.js";
 import { coverage } from "./theaterData.js";
 import { concernOf } from "../Map/battleAlerts.js";
-import { formationRow, formationRecord } from "../../runtime/forces/state.js";
+import { formationRow, formationRecord, forcesForViewer } from "../../runtime/forces/state.js";
 import { dayWays, readMarch, setMarch, marchTime, readFraction } from "../Map/clockMarch.js";
 import { placeOnWay } from "../Map/forcesMarchReplay.js";
 
@@ -56,8 +56,23 @@ test("a stopped advance is associated only with its current order across the com
   assert.equal(concernOf(saved), "stalled");
   assert.equal(concernOf({ ...saved, order: "new" }), "");
   assert.equal(concernOf({ ...saved, order: "", dry: 1 }), "dry");
+  assert.equal(concernOf({ ...saved, state: "moving" }), "");
+  assert.equal(concernOf({ ...saved, state: "fighting" }), "fighting");
+  assert.equal(concernOf({ ...saved, state: "cut-off" }), "dry");
+  assert.equal(concernOf({ ...saved, tired: .89 }), "tired");
   assert.equal(concernOf({ state: "fighting" }), "fighting");
   assert.equal(concernOf({ tired: 0.9 }), "tired");
+});
+test("a stand-off follows its order through a save and is private to the division's owner", () => {
+  const troop = { id: "u", owner: "One", order: "o", heldByEnemy: "o", lng: 2, lat: 50 };
+  const saved = formationRecord(JSON.parse(JSON.stringify(formationRow(formationRecord(troop)))));
+  assert.equal(concernOf(saved), "contact");
+  assert.equal(concernOf({ ...saved, order: "another" }), "");
+  const forces = { formations: [saved, { ...saved, id: "v", owner: "Two" }] };
+  const points = formationFeatures(forces, { player: "One", fieldAlerts: true }).features;
+  assert.equal(points[0].properties.warning, "contact");
+  assert.equal(Object.hasOwn(points[1].properties, "warning"), false);
+  assert.equal(concernOf(forcesForViewer(forces, "One").formations.find(f => f.owner === "Two")), "");
 });
 test("the day preview moves existing own counters across the dateline and leaves documents alone", () => {
   const a = { id: "u", owner: "One", lng: 179, lat: 20 };

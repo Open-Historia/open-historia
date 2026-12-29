@@ -97,7 +97,7 @@ const Speeds = ({ speed }) => (
     </div>
 );
 
-export const ClockHud = ({ blocked }) => {
+export const ClockHud = ({ EventCard, blocked, news, unseen, cameraDisabled, panelOpen, newsKey }) => {
     const clock = useCampaignClock();
     const { available, running } = clock;
     const mount = useWarRoom(state => state.clockMount);
@@ -112,7 +112,8 @@ export const ClockHud = ({ blocked }) => {
             <ClockFace clock={clock} />
             <RunButton clock={clock} blocked={blocked} compact />
             <Speeds speed={clock.speed} />
-            <ClockNews />
+            <ClockNews key={newsKey} EventCard={EventCard} dayMs={DAY_MS[clock.speed]} lookups={news} unseen={unseen} cameraDisabled={cameraDisabled}
+                allowFollow={running && !blocked && !panelOpen && !mount} />
         </div>
     );
     return mount ? createPortal(controls, mount) : controls;

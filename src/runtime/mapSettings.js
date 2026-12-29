@@ -39,6 +39,8 @@ export const MAP_SETTING_KEYS = {
     hideCountryLabels: "map_hide_country_labels",
     disableIdleRotation: "map_disable_idle_rotation",
     disableEventCamera: "map_disable_event_camera",
+    // The clock's international bulletins. Following the camera is opt-in.
+    worldNewsDisplay: "map_world_news_display",
     // Not a map setting, but the same localStorage-toggle mechanism: when ON,
     // an AI task gives up when the model goes quiet — 5 minutes part-way through
     // an answer, 15 with no answer at all — and falls back to canned events. Off
@@ -242,6 +244,7 @@ export function getMapSettingValue(key, fallback = "") {
 // The value settings' names in the diagnostics log, as the Settings panel shows
 // them; an empty value is the scenario author's choice.
 const VALUE_SETTING_LABELS = {
+    [MAP_SETTING_KEYS.worldNewsDisplay]: "World news alerts",
     [MAP_SETTING_KEYS.defaultBasemap]: "Default basemap",
     [MAP_SETTING_KEYS.labelFont]: "Label font",
     [MAP_SETTING_KEYS.polityLabelMaxZoom]: "Polity name visibility",

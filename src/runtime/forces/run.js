@@ -1265,8 +1265,12 @@ export const createForcesRun = (input = {}, from = null) => {
       mode: troop.mode,
       army: troop.army,
       order: troop.orderId,
-      // Tie a blocked advance to this order only. Replacing the order clears it.
-      stalled: troop.stuck || troop.barred || troop.pinned || troop.wall ? troop.orderId : "",
+      // Reaching the enemy after a march or fighting it is normal progress.
+      // Only a stationary stand-off needs support. Only a failed route needs
+      // replanning. Bind both notices to the actual order, not the division.
+      stalled: troop.state === "ready" && troop.stuck && troop.stuck !== ORDER_REASON_TEXTS.noSupply ? troop.orderId : "",
+      heldByEnemy: troop.state === "ready" && !troop.stuck &&
+        (troop.pinned || troop.barred || troop.wall) ? troop.orderId : "",
       state: troop.state,
       dry: troop.dry,
       pocket: troop.pocket,

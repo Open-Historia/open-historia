@@ -125,8 +125,9 @@ button.oh-clock-entry {
 .oh-clock-news {
     position: fixed;
     z-index: 10900;
-    width: min(22rem, calc(100vw - 1rem));
-    max-height: 46dvh;
+    width: min(524px, calc(100vw - 16px));
+    max-height: min(72dvh, 48rem);
+    box-sizing: border-box;
     overflow: auto;
     overscroll-behavior: contain;
     border: 1px solid var(--clock-edge);
@@ -136,7 +137,7 @@ button.oh-clock-entry {
     outline: none;
     overflow-wrap: anywhere;
 }
-.oh-clock-news header {
+.oh-news-report > header, .oh-clock-news > header {
     position: sticky;
     top: 0;
     background: inherit;
@@ -145,15 +146,14 @@ button.oh-clock-entry {
     justify-content: space-between;
     padding: .5rem .85rem;
 }
-.oh-clock-news header button { width: 1.7rem; height: 1.7rem; }
-.oh-clock-news article, .oh-clock-news > p { padding: .7rem .85rem; border-top: 1px solid var(--clock-edge); }
-.oh-clock-news time { float: inline-end; color: var(--clock-accent); margin-inline-start: .65rem; font-size: .73rem; }
-.oh-clock-news p { margin: .25rem 0 0; line-height: 1.48; opacity: .8; }
+.oh-news-report > header button, .oh-clock-news > header button { width: 1.7rem; height: 1.7rem; }
+.oh-clock-news article, .oh-clock-news > p { padding: .4rem .55rem; }
+.oh-clock-news > p { margin: .25rem 0 0; line-height: 1.48; opacity: .8; }
 .oh-clock-horizon { display: grid; gap: .35rem; font-size: .79rem; }
 .oh-clock-horizon > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .3rem; }
 .oh-clock-horizon button { padding: .38rem .2rem; min-height: 2rem; line-height: 1.15; }
 .oh-clock-news .oh-clock-horizon { padding: 0 .85rem .75rem; }
-.oh-clock-news p, .oh-clock-flash span { white-space: pre-line; }
+.oh-clock-flash span { white-space: pre-line; }
 .oh-clock-flash {
     position: fixed;
     top: max(4.5rem, env(safe-area-inset-top));
@@ -172,6 +172,91 @@ button.oh-clock-entry {
     padding: .36rem;
 }
 .oh-clock-flash button { border-color: transparent; background-color: transparent; }
-.oh-clock-flash button:first-child { flex: 1; text-align: start; display: grid; gap: .28rem; line-height: 1.32; }
+.oh-clock-flash > div { flex: 1; min-width: 0; }
+.oh-clock-flash .oh-news-summary { width: 100%; justify-content: start; text-align: start; display: grid; gap: .28rem; line-height: 1.32; }
 .oh-clock-flash small { color: var(--clock-accent); font-variant-numeric: tabular-nums; }
 .oh-clock-flash span { opacity: .8; font-weight: 400; font-size: .77rem; }
+.oh-clock-news header { z-index: 1; }
+.oh-clock-news .oh-news-filter { padding-top: .55rem; background: var(--oh-ui-overlay-card, rgba(255,255,255,.04)); }
+.oh-clock-news article[data-scope=personal] { border-inline-start: .22rem solid var(--clock-accent); }
+.oh-clock-flash[data-scope=world] {
+    top: auto;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    left: max(.65rem, env(safe-area-inset-left, 0px));
+    transform: none;
+    width: min(20rem, calc(100vw - 1.3rem));
+    border-inline-start-color: #e7bd77;
+}
+.oh-clock-flash[data-scope=world] small { color: #e7bd77; }
+.oh-clock-flash .oh-news-summary > span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.oh-news-places { display: flex; flex-wrap: wrap; gap: .35rem; padding-top: .4rem; }
+.oh-clock .oh-news-places button {
+    border: 1px solid var(--clock-edge);
+    border-radius: 1rem;
+    color: var(--clock-accent);
+    font-size: .73rem;
+    padding: .3rem .6rem;
+    gap: .35rem;
+}
+.oh-clock-flash .oh-news-places { padding: 0 .45rem .45rem; }
+.oh-news-places img { height: .85rem; width: 1.2rem; object-fit: contain; }
+@media (pointer: coarse) {
+    .oh-clock .oh-news-places button { min-height: 2.4rem; }
+}
+
+/* A report is an ordinary event card over the map, never a modal. Only the
+   scrollable story captures input. Clock controls remain available. */
+.oh-news-report, .oh-clock-news {
+    --events-text: var(--oh-ui-text, #f4f4f5);
+    --events-muted: var(--oh-ui-muted, rgba(255,255,255,.62));
+    --events-line: var(--clock-edge);
+    --events-accent: var(--clock-accent);
+}
+.oh-news-report {
+    position: fixed;
+    left: max(.75rem, env(safe-area-inset-left, 0px));
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    z-index: 301;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: min(clamp(25rem, 34vw, 33rem), calc(100vw - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: min(65dvh, calc(100dvh - 9rem));
+    background: var(--oh-ui-panel, #171d25);
+    border: 1px solid var(--clock-edge);
+    border-radius: .8rem;
+    box-shadow: var(--oh-hud-shadow-soft);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.oh-news-report > header, .oh-news-report > footer { flex-shrink: 0; gap: .5rem; }
+.oh-news-report > header b { color: var(--clock-accent); }
+.oh-news-report > footer { display: flex; justify-content: space-between; padding: .5rem .65rem; }
+.oh-news-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; margin-inline: .5rem; }
+.oh-clock .timeline-markdown { color: var(--events-text) !important; font-size: .93rem !important; line-height: 1.6 !important; }
+.oh-clock .timeline-markdown p { margin: 0 0 .8em; }
+.oh-clock .timeline-markdown p:last-child { margin-bottom: 0; }
+.oh-clock .timeline-markdown pre, .oh-clock .oh-md-table-wrap { max-width: 100%; overflow-x: auto; }
+.oh-clock-news [data-oh-part="clock.worldAlerts"] > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.oh-clock-news [data-oh-part="clock.newsMore"] { margin: .4rem auto .8rem; }
+.oh-clock-news input[type=search] {
+    min-width: 0; width: 100%; box-sizing: border-box;
+    border-radius: .5rem; padding: .55rem .65rem;
+    font: inherit; color: inherit;
+    border: 1px solid var(--clock-edge);
+    background-color: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+}
+.oh-clock-news input[type=search]::placeholder { color: var(--events-muted); }
+.oh-clock-news input[type=search]:focus-visible, .oh-news-scroll:focus-visible { outline: 2px solid var(--clock-accent); outline-offset: -2px; }
+@media (max-width: 455px) {
+    .oh-clock-news [data-oh-part="clock.worldAlerts"] > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .oh-news-report { max-height: 48dvh; }
+}
+@media (pointer: coarse) {
+    .oh-news-report button, .oh-clock-news button { min-height: 2.75rem; min-width: 2.75rem; }
+}

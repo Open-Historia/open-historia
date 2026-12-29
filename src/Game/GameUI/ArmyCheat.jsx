@@ -1,8 +1,10 @@
-/*! Open Historia — division editor. AGPL-3.0-or-later. */
+/*! Open Historia — division and army editor. AGPL-3.0-or-later. */
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { uiString as t } from "../../runtime/translator.js";
 import CheatCountryPicker from "./CheatCountryPicker.jsx";
+import { useTurnRunning } from "./useTurnRunning.js";
+import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
@@ -10,6 +12,7 @@ import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { inSharedGame, isSharedMultiplayerSession, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { MODES, normalizeForces } from "../../runtime/forces/state.js";
 import { CHANGED, SOLO, TURN, armyFields, armyTypes, reviewArmyChange, applyArmyChange, personnel } from "../../runtime/forces/armyCheat.js";
+import { ARMY_TURN, ARMY_CHANGED, armyRosterDraft, reviewArmyRoster, applyArmyRoster } from "../../runtime/forces/armyCheat.js";
 
 const grid = { display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,170px),1fr))" };
 const stack = { display: "grid", gap: 5, minWidth: 0 };
@@ -30,6 +33,9 @@ export default function ArmyCheat({ polities = [], inputStyle, buttonStyle, muta
   const world = useRuntimeState("world");
   const game = useRuntimeState("game");
   const multiplayer = useSyncExternalStore(subscribeSharedGameRole, shared);
+  const running = useTurnRunning();
+  const unseen = useUnseenEventIds();
+  const [grouping, setGrouping] = useState(false);
   const saving = useRef(false);
   const [country, setCountry] = useState("");
   const [query, setQuery] = useState("");
@@ -64,7 +70,7 @@ export default function ArmyCheat({ polities = [], inputStyle, buttonStyle, muta
   let preview, error;
   if (before) {
     try {
-      if (blocked(world)) throw new Error(TURN);
+      if (running || unseen.size || blocked(world)) throw new Error(TURN);
       if (selection.actor !== game.country || selection.campaign !== getLibraryState()?.activeGameId) throw new Error(CHANGED);
       preview = reviewArmyChange(world, game, request);
     } catch (reason) { error = t(reason.message); }
@@ -117,6 +123,16 @@ export default function ArmyCheat({ polities = [], inputStyle, buttonStyle, muta
       <CheatCountryPicker polities={owners} value={owner} disabled={busy} clearable={false}
         onChange={code => { setCountry(code); setQuery(""); choose(""); }} />
     </div>
+    <div className="oh-cheats-country-tabs" role="group" aria-label={t("Division and army editor")} style={{ margin: 0 }}>
+      <button type="button" aria-pressed={!grouping} data-oh-part="cheats.armyDivisions"
+        onClick={() => { setGrouping(false); setStatus(""); }}>{t("Divisions")} · {rows.length}</button>
+      <button type="button" aria-pressed={grouping} data-oh-part="cheats.armyArmies"
+        onClick={() => { setGrouping(true); setStatus(""); }}>{t("Armies")} · {forces.armies.filter(a => a.owner === owner).length}</button>
+    </div>
+    <ArmyRosterEditor key={JSON.stringify([getLibraryState()?.activeGameId, game.country, game.playerControl?.revision, owner])}
+      {...{ owner, world, game, forces, rows, describe, inputStyle, buttonStyle, mutate, busy, runBusy, setStatus }}
+      visible={grouping} locked={running || !!unseen.size} />
+    {!grouping && <>
     <div style={{ ...grid, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,220px),1fr))" }}>
       <label style={stack}>{t("Find division by name, type or ID")}<input type="search" style={inputStyle} value={query}
         onChange={e => { setQuery(e.target.value); choose(""); }} /></label>
@@ -130,6 +146,7 @@ export default function ArmyCheat({ polities = [], inputStyle, buttonStyle, muta
       <strong>{t("Divisions")} · {rows.length}{preview && op !== "edit" && " → " + preview.nextCount}</strong>
       <div>{t("Estimated personnel")} · {men(strength)}{preview && men(total) !== men(strength) && " → " + men(total)}</div>
       {before && <div>{describe(before)} · {before.lat}°, {before.lng}°</div>}
+      {before && <div>{t("Army")} · {before.army ? armyName(forces.armies.find(a => a.id === before.army)) : t("Unassigned")}</div>}
       {next && Object.keys(labels).filter(key => old[key] !== next[key]).map(key =>
         <div key={key}>{t(labels[key])} · {display(key,old[key])} → {display(key,next[key])}</div>)}
     </div>
@@ -145,5 +162,161 @@ export default function ArmyCheat({ polities = [], inputStyle, buttonStyle, muta
           data-oh-part="cheats.armySave" onClick={save}>{t(operations[op])}</button>
       </div>
     </>}
+    </>}
   </fieldset>;
+}
+
+const armyName = army => army?.name ? army.name + " · " + army.id : army?.id || "—";
+const rowStyle = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 };
+const muted = { color: "var(--oh-ui-muted,#b3b3ba)", fontSize: ".74rem", lineHeight: 1.4 };
+const checks = { margin: 0, width: 17, height: 17, flex: "0 0 auto", accentColor: "var(--oh-ui-accent,#78c4e6)" };
+const pageSize = 50;
+
+function ArmyRosterEditor({ visible, owner, world, game, forces, rows, describe, inputStyle, buttonStyle,
+  mutate, busy, runBusy, setStatus, locked }) {
+  const armies = forces.armies.filter(a => a.owner === owner);
+  const [id, setId] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("");
+  const [offset, setOffset] = useState(0);
+  const saving = useRef(false);
+  if (!visible) return null;
+
+  const byId = new Map(armies.map(a => [a.id, a]));
+  const army = id === "" ? "" : byId.has(id) ? id : armies[0]?.id || "";
+  const draft = pending || armyRosterDraft(forces, owner, army);
+  const campaign = getLibraryState()?.activeGameId;
+  const update = change => { setStatus(""); setPending({ ...draft, ...change }); };
+  const choose = next => {
+    setPending(null); setId(next); setQuery(""); setFilter(""); setOffset(0); setStatus("");
+  };
+  const chosen = new Set(draft.units);
+  const counts = new Map();
+  for (const f of rows) counts.set(f.army, (counts.get(f.army) || 0) + 1);
+  const needle = query.trim().toLocaleLowerCase();
+  // i18n-ignore: internal prefix for a filter value.
+  const rosterFilter = id => "army:" + id;
+  const matches = rows.filter(f => (!filter || (filter === "free" ? !f.army : filter === rosterFilter(f.army)))
+    && (!needle || describe(f).toLocaleLowerCase().includes(needle)));
+  const toggle = (members, add) => {
+    const units = new Set(chosen);
+    for (const f of members) {
+      if (add) units.add(f.id);
+      else units.delete(f.id);
+    }
+    update({ units: [...units] });
+  };
+  const first = offset < matches.length ? offset : 0;
+  const shown = matches.slice(first, first + pageSize);
+  const allMatched = matches.length > 0 && matches.every(f => chosen.has(f.id));
+  const editing = byId.get(draft.army);
+  const disabled = busy || locked || blocked(world) || !!world.activeInteractive;
+  let preview, error = "";
+  try { preview = reviewArmyRoster(world, game, draft); }
+  catch (reason) { error = reason.message; }
+  const save = async disband => {
+    if (disabled || saving.current || (!disband && !preview)) return;
+    const request = { ...draft, disband };
+    const closing = disband ? [editing] : preview.closing;
+    if (closing.length && !window.confirm(t("Disband these armies? Their divisions stay on the map and keep their orders.")
+      + "\n" + closing.map(armyName).join("\n"))) return;
+    saving.current = true;
+    try {
+      await runBusy(async () => {
+        let destination = draft.army;
+        await mutate(current => {
+          if (shared()) throw new Error(t(SOLO));
+          if (blocked(current)) throw new Error(t(ARMY_TURN));
+          if (getLibraryState()?.activeGameId !== campaign) throw new Error(t(ARMY_CHANGED));
+          try {
+            const next = applyArmyRoster(current, game, request, closing.length > 0);
+            if (!destination) destination = next.forces.formations.find(f => f.id === draft.units[0])?.army;
+            return next;
+          } catch (reason) { throw new Error(t(reason.message)); }
+        }, playerWriteOptions(game, campaign));
+        choose(disband ? null : destination);
+        return t(disband ? "Army disbanded. The divisions kept their orders." : "Army changes saved.");
+      });
+    } finally { saving.current = false; }
+  };
+  const action = (inactive, primary = false) => ({ ...buttonStyle, opacity: inactive ? .5 : 1,
+    ...(primary ? {} : { background: "transparent" }), overflowWrap: "anywhere", minWidth: 0 });
+
+  return <section data-oh-part="cheats.armyRoster" style={{ ...stack, gap: 10, overflowWrap: "anywhere" }}>
+    <div style={rowStyle}>
+      <select aria-label={t("Army")} data-oh-part="cheats.armyGroup" value={draft.army}
+        style={{ ...inputStyle, minWidth: 0, flex: "1 1 11rem" }} onChange={e => choose(e.target.value)}>
+        {!editing && <option value="">{t("New army")}</option>}
+        {armies.map(a => <option value={a.id} key={a.id}>{armyName(a)} ({counts.get(a.id)})</option>)}
+      </select>
+      <button type="button" data-oh-part="cheats.armyNew" style={action(!editing)} disabled={!editing}
+        onClick={() => choose("")}>＋ {t("New army")}</button>
+    </div>
+    <div style={grid}>
+      <label style={stack}>{t("Army name")}
+        <input style={inputStyle} value={draft.name} maxLength={80} data-oh-part="cheats.armyGroupName"
+          onChange={e => update({ name: e.target.value })} />
+      </label>
+      <label style={stack}>{t("Commander")}
+        <input style={inputStyle} value={draft.general} maxLength={80} data-oh-part="cheats.armyCommander"
+          onChange={e => update({ general: e.target.value })} />
+      </label>
+    </div>
+    <label style={{ ...rowStyle, cursor: "pointer" }}>
+      <input type="checkbox" checked={draft.reinforce} style={checks} data-oh-part="cheats.armyReinforce"
+        onChange={e => update({ reinforce: e.target.checked })} />
+      <b>{t("Auto-reinforce")}</b>
+      <span style={muted}>{t("New divisions join this army.")}</span>
+    </label>
+    <div style={muted}>{t("Check the divisions to include in this army. Uncheck members to detach them. Existing orders stay in effect.")}</div>
+    <div style={grid}>
+      <input type="search" data-oh-part="cheats.armyRosterSearch" style={inputStyle} value={query}
+        placeholder={t("Find division by name, type or ID")} aria-label={t("Find division by name, type or ID")}
+        onChange={e => { setQuery(e.target.value); setOffset(0); }} />
+      <select data-oh-part="cheats.armyRosterFilter" value={filter} style={inputStyle} aria-label={t("Divisions")}
+        onChange={e => { setFilter(e.target.value); setOffset(0); }}>
+        <option value="">{t("All divisions")} ({rows.length})</option>
+        <option value="free">{t("Unassigned")} ({counts.get("") || 0})</option>
+        {armies.map(a => <option value={rosterFilter(a.id)} key={a.id}>{armyName(a)} ({counts.get(a.id)})</option>)}
+      </select>
+    </div>
+    <div style={{ ...rowStyle, justifyContent: "space-between" }}>
+      <b>{t("Selected")} · {chosen.size} / {rows.length}</b>
+      <button type="button" data-oh-part="cheats.armyToggleMatches" disabled={!matches.length} style={action(!matches.length)}
+        onClick={() => toggle(matches, !allMatched)}>{t(allMatched ? "Clear matches" : "Select matches")} ({matches.length})</button>
+    </div>
+    <div className="oh-cheats-info" key={JSON.stringify([filter, first])}
+      style={{ maxHeight: "min(26vh,15rem)", overflowY: "auto", padding: 3, scrollbarWidth: "thin" }}>
+      {!shown.length && <div style={{ padding: 8 }}>{t("No matches")}</div>}
+      {shown.map(f => <label key={f.id} style={{ ...rowStyle, flexWrap: "nowrap", padding: "8px 7px", cursor: "pointer",
+        borderRadius: 5, background: chosen.has(f.id) ? "var(--oh-ui-active,rgba(255,255,255,.1))" : undefined }}>
+        <input type="checkbox" value={f.id} checked={chosen.has(f.id)} style={checks}
+          data-oh-part="cheats.armyMember" onChange={e => toggle([f], e.target.checked)} />
+        <span style={{ flex: 1, minWidth: 0, color: "var(--oh-ui-text,#fff)" }}>{describe(f)}</span>
+        <span style={{ maxWidth: "38%", textAlign: "end" }}>{f.army ? armyName(byId.get(f.army)) : t("Unassigned")}</span>
+      </label>)}
+    </div>
+    {matches.length > pageSize && <div style={{ ...rowStyle, justifyContent: "space-between" }}>
+      <button type="button" style={action(!first)} disabled={!first} onClick={() => setOffset(first - pageSize)}>{t("Previous")}</button>
+      <span>{first + 1}–{first + shown.length} / {matches.length}</span>
+      <button type="button" style={action(first + pageSize >= matches.length)} disabled={first + pageSize >= matches.length}
+        onClick={() => setOffset(first + pageSize)}>{t("Next")}</button>
+    </div>}
+    <div data-oh-part="cheats.armyRosterPreview" style={muted} aria-live="polite">
+      {preview && <div style={rowStyle}><span>{t("Divisions joining")} · {preview.joining}</span>
+        <span>{t("Divisions leaving")} · {preview.leaving}</span></div>}
+      {preview?.previous && <div>{t("Reinforcements will switch from")} · {armyName(preview.previous)}</div>}
+      {preview?.closing.length > 0 && <div>{t("Armies that will disband")} · {preview.closing.map(armyName).join(", ")}</div>}
+      {t(disabled && !busy ? ARMY_TURN : error || "Saving cheats disables achievements for this game.")}
+    </div>
+    <div style={{ ...rowStyle, justifyContent: "flex-end" }}>
+      {editing && <button type="button" style={{ ...action(disabled || error === ARMY_CHANGED), marginInlineEnd: "auto" }}
+        data-oh-part="cheats.armyDisband" disabled={disabled || error === ARMY_CHANGED}
+        onClick={() => save(true)}>{t("Disband army")}</button>}
+      <button type="button" style={action(false)} data-oh-part="cheats.armyReset" onClick={() => choose(army)}>{t("Reset")}</button>
+      <button type="button" data-oh-part="cheats.armyGroupSave" style={action(disabled || !preview, true)}
+        disabled={disabled || !preview} onClick={() => save(false)}>{t(editing ? "Save army" : "Create army")}</button>
+    </div>
+  </section>;
 }

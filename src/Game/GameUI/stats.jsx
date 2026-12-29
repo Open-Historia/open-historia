@@ -56,6 +56,7 @@ import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { publicOpeningRoster } from "../../runtime/modernDayPolitics.js";
 import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
+import { CountryResources } from "./CountryResources.jsx";
 import { CountryActions } from "./CountryActions.jsx";
 import { CountryAccounts, CountrySymbol } from "./CountryAccounts.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -1657,8 +1658,9 @@ const formatRankingValue = (metric, value, displayCurrency) => {
     if (metric.stat) return formatCustomStatValue(metric.stat, value, { economicDisplayCurrency: displayCurrency });
     if (metric.kind === "money") return formatDollarTotal(value);
     if (metric.kind === "money each") return formatDollarPerCapita(value);
+    if (metric.market) return Number(value.toFixed(2)) + "%";
     if (metric.kind === "index") return String(Math.round(value));
-    if (metric.kind === "rate") return value.toLocaleString(undefined, { maximumSignificantDigits: 6 }) + "%";
+    if (metric.kind === "rate") return value.toLocaleString(undefined, { maximumFractionDigits: 3 }) + "%";
     if (metric.kind === "weight") return formatMilitaryPower(value);
     return formatCompactNumber(value);
 };
@@ -1689,14 +1691,26 @@ const CountryUpdate = () => {
 };
 
 const overviewMetrics = ["stability", "reputation"];
+const marketMetrics = RANKING_METRICS.filter(m => m.kind.startsWith("money") || m.kind === "rate");
+const populationGrowth = { key: "annualPopulationGrowth", label: "Annual population growth", kind: "rate" };
+const societyMetrics = [
+    RANKING_METRICS.find(m => m.key === "population"), populationGrowth,
+    ...RANKING_METRICS.filter(m => overviewMetrics.includes(m.key)),
+];
+
 const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simulated, displayCurrency, player, shared }) => {
     const unseen = useUnseenEventIds();
     const accounts = useMemo(() => modernDayFinanceView(world, country, player.date), [world, country, player.date]);
-    const metrics = RANKING_METRICS.filter(m => m.key !== "budgetBalance" &&
-        (m.key === "population" || m.kind.startsWith("money") || m.kind === "rate" || overviewMetrics.includes(m.key)));
-    const own = !shared && !unseen.size && player.code === country;
-    const cash = own && accounts ? accounts.cashMinor : null;
-    const row = (metric, value) => {
+    const sheet = world.countryStats[country];
+    const visible = !shared && !unseen.size;
+    const own = visible && player.code === country;
+    // A ledger owns both fiscal readings, including their percentages. Legacy
+    // sheets without a ledger still report their original GDP-based figures.
+    const markets = accounts ? marketMetrics.filter(m => m.key !== "publicDebt" && m.key !== "budgetBalance") : marketMetrics;
+    const valueOf = metric => metric === populationGrowth
+        ? sheet.population?.annualGrowthRate : rankingValue(metric, world, country);
+    const row = metric => {
+        const value = valueOf(metric);
         if (value == null) return null;
         const approximate = (estimated && metric.kind.startsWith("money")) || (estimatedPopulation && metric.key === "population")
             || isEstimatedIndicator(country, metric.key, value);
@@ -1712,19 +1726,19 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
     };
     return (
         <section data-oh-part="country.startingEconomy" className="oh-country-economy">
-            <CountryAccounts view={accounts} cash={cash} currency={displayCurrency} date={player.date} />
+            {accounts && <CountryAccounts key={"accounts-" + country} view={accounts} cash={own ? accounts.cashMinor : null}
+                currency={displayCurrency} date={player.date} publicDebt={sheet.economy.publicDebt}
+                estimatedDebt={isEstimatedIndicator(country, "publicDebt", sheet.economy.publicDebt)}
+                estimatedBudget={isEstimatedIndicator(country, "budgetBalance", sheet.economy.budgetBalance)} />}
             {!accounts && own && world.nationalTreasury && <NationalTreasuryCard target={country} own shared={shared} />}
-            <div className="oh-country-markets">
-            <div className="oh-country-section-heading">{uiString("Economy and society")}</div>
-            <dl>
-                {metrics.map(m => row(m, rankingValue(m, world, country)))}
-                {row({ key: "annualPopulationGrowth", label: "Annual population growth", kind: "rate" }, world.countryStats[country].population?.annualGrowthRate)}
-            </dl>
-            </div>
+            <dl className="oh-country-markets">{markets.map(row)}</dl>
+            {visible && <CountryResources key={country} world={world} country={country} currency={displayCurrency} />}
+            <div className="oh-country-section-heading">{uiString("Population and society")}</div>
+            <dl className="oh-country-markets">{societyMetrics.map(row)}</dl>
             <OpeningFigures displayCurrency={displayCurrency} estimated={estimated} money simulated={simulated}
                 estimatedPopulation={estimatedPopulation} reputation
-                estimatedIndicator={accounts?.estimatedRevenue || metrics.some(m => isEstimatedIndicator(country, m.key, rankingValue(m, world, country)))
-                    || isEstimatedIndicator(country, "annualPopulationGrowth", world.countryStats[country].population?.annualGrowthRate)} />
+                estimatedIndicator={accounts?.estimatedRevenue
+                    || [...marketMetrics, ...societyMetrics].some(m => isEstimatedIndicator(country, m.key, valueOf(m)))} />
         </section>
     );
 };
@@ -1759,7 +1773,7 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
     // (One index of who is who for every row's flag: building it reads every region's owner.)
     const flagIdentityIndex = useMemo(() => (world ? buildPolityIdentityIndex(world) : null), [world]);
     const money = metric?.key === "gdp" || metric?.key === "gdpPerCapita";
-    const economic = money || metric?.kind === "rate" || metric?.key === "population" || overviewMetrics.includes(metric?.key);
+    const economic = money || metric?.market || metric?.kind === "rate" || metric?.key === "population" || overviewMetrics.includes(metric?.key);
     const source = economic ? rankingWorld : world;
     const ranking = useMemo(
         () => (metric ? buildRanking({ world: source ?? {}, countries, metric, catalog: getPrimedScenarioRegionCatalog() ?? [] }) : null),
@@ -1947,6 +1961,10 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
     const selectionRef = useRef({ gameKey: player.gameKey, code: targetCountry });
     selectionRef.current = { gameKey: player.gameKey, code: targetCountry };
     const [statsView, setStatsView] = useState("politics");
+    const dossierBody = useRef(null);
+    React.useLayoutEffect(() => {
+        if (dossierBody.current) dossierBody.current.scrollTop = 0;
+    }, [statsView, targetCountry]);
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [sourceReviewFocus, setSourceReviewFocus] = useState(null);
     const sourceReviewRegion = useRef(null);
@@ -2805,7 +2823,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
 
     return (
         <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-        <div data-oh-part="country.body" className="oh-country-dossier-scroll" style={{ flex: 1, overflowY: "auto", padding: "0 1rem 1.25rem", scrollbarWidth: "thin" }}>
+        <div ref={dossierBody} data-oh-part="country.body" className="oh-country-dossier-scroll" style={{ flex: 1, overflowY: "auto", padding: "0 1rem 1.25rem", scrollbarWidth: "thin" }}>
 
         {!targetCountry && (
             <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.85rem" }}>
@@ -3117,9 +3135,62 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                     </>
                 ) : (
                     <>
-                {detailedAccounts && <CountryAccounts view={detailedAccounts}
+                {detailedAccounts && <CountryAccounts key={"accounts-" + resolvedTargetKey} view={detailedAccounts}
+                    publicDebt={worldSnapshot.countryStats[resolvedTargetKey].economy.publicDebt}
                     cash={isPlayer && !sharedGame && !sourceReviewUnseen.size ? detailedAccounts.cashMinor : null}
                     currency={displayCurrency} date={player.date} />}
+                {/* Economy */}
+                {!detailedAccounts && <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>📈 Economy</div>}
+                <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+                <EconomyCard
+                label="GDP"
+                value={formatDollarTotal(sheet.economy?.gdp)}
+                sub={`Growth ${formatPercent(sheet.economy?.gdpGrowth, { signed: true })} · ${economicDisplayUnitLabel(displayCurrency)}`}
+                tone="#34d399"
+                />
+                <EconomyCard
+                label="GDP/capita"
+                value={formatDollarPerCapita(displayedPerCapita)}
+                sub={capitaScope}
+                tone="#e7e7e9"
+                />
+                <EconomyCard label="Inflation" value={formatPercent(sheet.economy?.inflation)} tone="#34d399" />
+                <EconomyCard label="Unemployment" value={formatPercent(sheet.economy?.unemployment)} tone="#34d399" />
+                {!detailedAccounts && <EconomyCard label="Public debt" value={formatPercent(sheet.economy?.publicDebt)} sub="of GDP" tone="#34d399" />}
+                {!detailedAccounts && <EconomyCard
+                label="Budget balance"
+                value={formatPercent(sheet.economy?.budgetBalance, { signed: true })}
+                sub={`${budgetNegative ? "Deficit" : "Surplus"} · of GDP`}
+                tone={budgetNegative ? "#f87171" : "#34d399"}
+                />}
+                </div>
+                {sheet.economy?.currency && (
+                    <div style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.66rem", marginTop: "0.45rem" }}>
+                    Domestic currency: <span data-no-translate>{sheet.economy.currency}</span> · GDP display: {economicDisplayUnitLabel(displayCurrency)}. Canonical calculations remain in USD.
+                    </div>
+                )}
+
+                {/* GDP breakdown */}
+                <div style={{ ...cardStyle, marginTop: "0.9rem" }}>
+                <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.74rem", marginBottom: "0.5rem" }}>
+                GDP breakdown
+                </div>
+                <div style={{ borderRadius: "999px", display: "flex", height: "10px", overflow: "hidden" }}>
+                {breakdown.map((part) => (
+                    <div key={part.key} style={{ backgroundColor: part.color, width: `${part.share}%` }} />
+                ))}
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem 0.8rem", marginTop: "0.5rem" }}>
+                {breakdown.map((part) => (
+                    <span key={part.key} style={{ alignItems: "center", color: "rgba(255,255,255,0.6)", display: "flex", fontSize: "0.68rem", gap: "0.3rem" }}>
+                    <span style={{ backgroundColor: part.color, borderRadius: "2px", height: "7px", width: "7px" }} />
+                    {part.label} <span data-no-translate>{part.value}%</span>
+                    </span>
+                ))}
+                </div>
+                </div>
+                {detailedAccounts && !sharedGame && !sourceReviewUnseen.size && <CountryResources key={resolvedTargetKey}
+                    world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
                 {/* National stability */}
                 <div style={{ ...cardStyle, marginTop: "1rem" }}>
                 <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.45rem" }}>
@@ -3159,56 +3230,6 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 )}
                 </div>
 
-                {/* Economy */}
-                <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>📈 Economy</div>
-                <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "1fr 1fr" }}>
-                <EconomyCard
-                label="GDP"
-                value={formatDollarTotal(sheet.economy?.gdp)}
-                sub={`Growth ${formatPercent(sheet.economy?.gdpGrowth, { signed: true })} · ${economicDisplayUnitLabel(displayCurrency)}`}
-                tone="#34d399"
-                />
-                <EconomyCard
-                label="GDP/capita"
-                value={formatDollarPerCapita(displayedPerCapita)}
-                sub={capitaScope}
-                tone="#e7e7e9"
-                />
-                <EconomyCard label="Inflation" value={formatPercent(sheet.economy?.inflation)} tone="#34d399" />
-                <EconomyCard label="Unemployment" value={formatPercent(sheet.economy?.unemployment)} tone="#34d399" />
-                <EconomyCard label="Public debt" value={formatPercent(sheet.economy?.publicDebt)} sub="of GDP" tone="#34d399" />
-                {!detailedAccounts && <EconomyCard
-                label="Budget balance"
-                value={formatPercent(sheet.economy?.budgetBalance, { signed: true })}
-                sub={`${budgetNegative ? "Deficit" : "Surplus"} · of GDP`}
-                tone={budgetNegative ? "#f87171" : "#34d399"}
-                />}
-                </div>
-                {sheet.economy?.currency && (
-                    <div style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.66rem", marginTop: "0.45rem" }}>
-                    Domestic currency: <span data-no-translate>{sheet.economy.currency}</span> · GDP display: {economicDisplayUnitLabel(displayCurrency)}. Canonical calculations remain in USD.
-                    </div>
-                )}
-
-                {/* GDP breakdown */}
-                <div style={{ ...cardStyle, marginTop: "0.9rem" }}>
-                <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.74rem", marginBottom: "0.5rem" }}>
-                GDP breakdown
-                </div>
-                <div style={{ borderRadius: "999px", display: "flex", height: "10px", overflow: "hidden" }}>
-                {breakdown.map((part) => (
-                    <div key={part.key} style={{ backgroundColor: part.color, width: `${part.share}%` }} />
-                ))}
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem 0.8rem", marginTop: "0.5rem" }}>
-                {breakdown.map((part) => (
-                    <span key={part.key} style={{ alignItems: "center", color: "rgba(255,255,255,0.6)", display: "flex", fontSize: "0.68rem", gap: "0.3rem" }}>
-                    <span style={{ backgroundColor: part.color, borderRadius: "2px", height: "7px", width: "7px" }} />
-                    {part.label} <span data-no-translate>{part.value}%</span>
-                    </span>
-                ))}
-                </div>
-                </div>
                     </>
                 )}
 

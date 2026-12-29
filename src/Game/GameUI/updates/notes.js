@@ -54,6 +54,24 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-resources",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Resources and trade",
+      items: [
+        "See the budget and debt together at the top of Economy. Open each row for details.",
+        "Check domestic supply, imports and shortages in Country. Invest treasury funds to expand production.",
+        "Impose or lift sanctions from a country’s card. Review their effect on both economies first.",
+        "War halts all deliveries between opposing sides. Other suppliers can still trade.",
+        "Read full reports from abroad as time passes. Search past events by country.",
+        "Create and edit armies in Cheats. Reassign divisions without clearing their orders.",
+        "Fixed false stall warnings and attacks continuing after peace.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-country-finance",
     kind: "minor",
     date: "2026-12-29",

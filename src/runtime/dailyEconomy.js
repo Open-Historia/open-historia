@@ -4,6 +4,7 @@ import { captureCountryStatsHistory } from "./countryStats.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { diffGameDays } from "./gameDates.js";
 import { isModernDayEconomy, needsOpeningIndicators, rankingEconomy } from "./modernDayEconomy.js";
+import { priceTrade } from "./modernDayTrade.js";
 import { advanceModernDayFinance } from "./modernDayFinance.js";
 import { refreshFinanceDebtRatios } from "./projectFinanceWorld.js";
 import { countriesAtWar } from "./warWeariness.js";
@@ -75,7 +76,7 @@ function economicConditions(world, baseWorld) {
 // Game parameters, not historical readings. Annual rates move gradually,
 // letting the economy recover after a peace or a reopening of ports. The
 // blockade engine already charges lost output and customs revenue directly.
-function dailyRates(sheet, { stress, blockade, imported }) {
+function dailyRates(sheet, { stress, blockade, imported }, drag) {
   const current = sheet.economy;
   const growth = current.gdpGrowth ?? 2;
   if (!Number.isFinite(growth) || growth <= -100 || growth > 100) return null;
@@ -83,14 +84,14 @@ function dailyRates(sheet, { stress, blockade, imported }) {
   const pressure = stress + unstable * 0.25;
   const economy = {
     ...current,
-    gdpGrowth: rate(growth + (2 - growth) / 730 - (20 * pressure + 5 * imported) / 365, -99.99, 100),
+    gdpGrowth: rate(growth + (2 + (drag?.gdpGrowth || 0) - growth) / 730 - (20 * pressure + 5 * imported) / 365, -99.99, 100),
   };
   if (Number.isFinite(current.inflation)) {
-    const target = 2 + 16 * pressure + 12 * blockade + 5 * imported;
+    const target = 2 + (drag?.inflation || 0) + 16 * pressure + 12 * blockade + 5 * imported;
     economy.inflation = rate(current.inflation + (target - current.inflation) / 365, -100, 1000);
   }
   if (Number.isFinite(current.unemployment)) {
-    const target = 5 + 9 * pressure + 3 * blockade + 2 * imported + clamp((2 - growth) / 2, -3, 10);
+    const target = 5 + (drag?.unemployment || 0) + 9 * pressure + 3 * blockade + 2 * imported + clamp((2 - growth) / 2, -3, 10);
     economy.unemployment = rate(current.unemployment + (target - current.unemployment) / 730, 0, 100);
   }
   return { ...sheet, economy };
@@ -118,15 +119,16 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   // Older saves can have only military ratings for many countries. Start
   // otherwise missing markets at their first accepted day, never on load or
   // through retroactive growth. Only the original roster permits projection.
-  const source = Object.keys(openingFigures).some(key => !world.countryStats?.[key]?.economy?.gdp
+  const available = Object.keys(openingFigures).some(key => !world.countryStats?.[key]?.economy?.gdp
     || needsOpeningIndicators(world.countryStats?.[key]))
     ? rankingEconomy(world, { game, scenarioId, custom }).world : world;
+  const source = priceTrade(available);
   const conditions = economicConditions(source, baseWorld);
   const candidates = {};
   for (const [key, sheet] of Object.entries(source.countryStats ?? {})) {
     const local = conditions(key);
     if (!local || !sheet?.population?.total || sheet.customStats || sheet.continuity?.progressionBlocked) continue;
-    const next = dailyRates(sheet, local);
+    const next = dailyRates(sheet, local, source.modernDayTrade?.effects?.[key]);
     if (next) candidates[key] = next;
   }
   const { countryStats, advanced } = advanceCountryStatsInterval(candidates, { fromDate, toDate });
@@ -134,7 +136,7 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   const stats = { ...world.countryStats };
   for (const key of advanced) stats[key] = countryStats[key];
   const updated = refreshFinanceDebtRatios(advanceModernDayFinance({
-    world: { ...world, countryStats: stats }, before: source, fromDate, toDate, advanced, projectSpending,
+    world: { ...source, countryStats: stats }, before: source, fromDate, toDate, advanced, projectSpending,
   }));
   return monthlyHistory(updated, game.country, toDate, round ?? game.round);
 }

@@ -1,6 +1,6 @@
-/*! Open Historia — single-player formation editor. AGPL-3.0-or-later. */
+/*! Open Historia — single-player division and army editor. AGPL-3.0-or-later. */
 import { BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "./constants.js";
-import { MODES, formationRecord, formationRow, modeOf, normalizeForces, withFormation } from "./state.js";
+import { MODES, formationRecord, formationRow, modeOf, normalizeForces, withArmy, withFormation } from "./state.js";
 import { fieldableTypes, troopTypesOf } from "./troopTypes.js";
 import { armsOf } from "../unitTypeSets.js";
 import { eraOf } from "../unitMotion.js";
@@ -11,6 +11,8 @@ export const TURN = "Finish the current turn before editing divisions.";
 export const SOLO = "The army editor is available in single player only.";
 export const LOCKED = "Only unassigned, idle divisions can be copied or removed.";
 export const INVALID = "Check the name, numbers and ranges.";
+export const ARMY_CHANGED = "The army roster changed. Reset to load the latest assignments.";
+export const ARMY_TURN = "Finish the current turn before editing armies.";
 const fail = message => { throw new Error(message); };
 const era = (world, game) => eraOf(game?.gameDate || game?.startDate, eraSettingOf(world));
 export const personnel = (world, game, strength) => Math.round(strength * MEN_PER_FORMATION[era(world, game)] / FULL_STRENGTH);
@@ -99,3 +101,86 @@ export const applyArmyChange = (world, game, request, confirmed = false) => {
     : forces.formations.map(row => row.id === before.id ? after : row);
   return { ...world, forces: normalizeForces({ ...forces, formations }) };
 };
+
+// An army edit only owns membership and command details. In particular, a
+// midnight movement, a new order or a change in supply does not invalidate
+// the selection, and must never be copied back from an earlier preview.
+const rosterKey = (forces, owner) => JSON.stringify([
+  forces.armies.filter(a => a.owner === owner).map(a => [a.id, a.name, a.general, !!a.reinforce]),
+  forces.formations.filter(f => f.owner === owner).map(f => [f.id, f.army]),
+]);
+
+export function armyRosterDraft(forces, owner, army = "") {
+  const current = forces.armies.find(a => a.owner === owner && a.id === army);
+  if (army && !current) fail(ARMY_CHANGED);
+  return {
+    owner, army, before: rosterKey(forces, owner),
+    name: current?.name || "", general: current?.general || "", reinforce: !!current?.reinforce,
+    units: army ? forces.formations.filter(f => f.owner === owner && f.army === army).map(f => f.id) : [],
+  };
+}
+
+const armyText = value => {
+  if (typeof value !== "string" || value.length > 80) fail(INVALID);
+  return value.trim().replace(/\s+/gu, " ");
+};
+
+export function reviewArmyRoster(world, game, request = {}) {
+  if (!game?.country || game.humanCountries?.length) fail(SOLO);
+  if (world?.activeInteractive) fail(ARMY_TURN);
+  const forces = normalizeForces(world?.forces);
+  const { owner, army, units, before, disband = false } = request;
+  const current = forces.armies.find(a => a.id === army && a.owner === owner);
+  if (!owner || typeof owner !== "string" || typeof army !== "string" || typeof disband !== "boolean"
+    || ((army || disband) && !current) || before !== rosterKey(forces, owner)) fail(ARMY_CHANGED);
+  const ownIds = new Set(forces.armies.filter(a => a.owner === owner).map(a => a.id));
+  // Do not repair a damaged cross-country reference by silently commandeering
+  // another country's troops or removing their army.
+  if (forces.formations.some(f => f.army && ownIds.has(f.army) !== (f.owner === owner))) fail(ARMY_CHANGED);
+  const members = forces.formations.filter(f => f.owner === owner);
+  if (!members.length || !Array.isArray(units)) fail(ARMY_CHANGED);
+  const picked = new Set(disband ? [] : units);
+  const selected = members.filter(f => picked.has(f.id));
+  if (!disband && (picked.size !== units.length || selected.length !== picked.size)) fail(ARMY_CHANGED);
+  if (!disband && !picked.size) fail(army ? "Select at least one division or disband the army."
+    : "Select at least one division to create an army.");
+  const name = disband ? current.name : armyText(request.name);
+  const general = disband ? current.general : armyText(request.general);
+  const reinforce = disband ? false : request.reinforce;
+  if (typeof reinforce !== "boolean") fail(INVALID);
+  const joining = selected.filter(f => !army || f.army !== army).length;
+  const leaving = army ? members.filter(f => f.army === army && !picked.has(f.id)).length : 0;
+  if (current && !joining && !leaving && name === current.name && general === current.general
+    && reinforce === !!current.reinforce) fail("No changes yet.");
+
+  // The same army IDs and formation rows are used by the War Room. An
+  // existing order keeps its original unit list even after a transfer.
+  let edited = forces;
+  let target = army;
+  if (!army) {
+    if (!Number.isSafeInteger(forces.next + 1)) fail("The army limit has been reached.");
+    const [next, created] = withArmy(forces, { owner, name, general, units });
+    if (!created) fail("The army limit has been reached.");
+    edited = next;
+    target = created.id;
+  }
+  const formations = !army ? edited.formations : edited.formations.map(f => {
+    if (f.owner !== owner) return f;
+    if (picked.has(f.id)) return f.army === army ? f : { ...f, army };
+    return f.army === army ? { ...f, army: "" } : f;
+  });
+  const occupied = new Set(formations.map(f => f.army));
+  const closing = forces.armies.filter(a => a.owner === owner && !occupied.has(a.id));
+  const previous = reinforce && forces.armies.find(a => a.owner === owner && a.id !== target && a.reinforce);
+  const armies = edited.armies.filter(a => occupied.has(a.id)).map(a => {
+    if (a.id === target) return { ...a, name, general, reinforce };
+    return a.id === previous?.id ? { ...a, reinforce: false } : a;
+  });
+  return { target: disband ? "" : target, joining, leaving, closing, previous, forces: { ...edited, armies, formations } };
+}
+
+export function applyArmyRoster(world, game, request, confirmed = false) {
+  const update = reviewArmyRoster(world, game, request);
+  if (update.closing.length && confirmed !== true) fail(ARMY_CHANGED);
+  return { ...world, forces: normalizeForces(update.forces) };
+}

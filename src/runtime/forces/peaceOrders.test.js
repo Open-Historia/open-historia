@@ -24,6 +24,51 @@ test("reload after peace retires staff counterattacks, orphan stances and old ro
   assert.deepEqual(result.incursions, []);
 });
 
+test("a stale attacking stance on a defensive front cannot restart a war after peace", () => {
+  const kit = worldOf({ layout: ["AAABBB"], legend, wars: [ended], players: [A] });
+  const unit = kit.stand(A, 0, 3, { mode: "attack" });
+  const opponent = kit.stand(B, 0, 3, { mode: "attack", east: .4 });
+  const line = kit.order({ owner: A, by: "player", kind: "hold", shape: "border", shapeAt: B,
+    units: [unit.id], issued: old, slots: { [unit.id]: kit.place(0, 2) }, path: [kit.place(0, 1), kit.place(0, 2)] });
+  const reply = kit.order({ owner: B, by: "staff", kind: "attack", regions: [kit.id(0, 2)], issued: later, units: [opponent.id] });
+  kit.forces.staffs = [staff(B, "aland")];
+  const result = kit.run(3);
+  assert.equal(result.at(unit.id).mode, "defend");
+  assert.equal(result.at(unit.id).order, line.id);
+  assert.ok(result.at(unit.id).lng < unit.lng);
+  assert.equal(result.order(reply.id).reason, ORDER_REASON_TEXTS.warOver);
+  assert.deepEqual(result.incursions, []);
+});
+
+test("only wholly inaccessible marches to the former enemy are retired at peace", () => {
+  for (const kind of ["blocked", "access", "mixed", "new"]) {
+    const kit = worldOf({ layout: ["AAAAAABBB"], legend, wars: [ended], players: [A], access: () => kind === "access" });
+    const units = [0, 1].map(col => kit.stand(A, 0, col, { mode: "defend" }).id);
+    const slots = { [units[0]]: kit.place(0, 7), [units[1]]: kit.place(0, kind === "mixed" ? 5 : 6) };
+    const order = kit.order({ owner: A, by: "player", kind: "move", units, slots, issued: kind === "new" ? later : old });
+    const result = kit.run(1);
+    assert.equal(result.order(order.id).reason === ORDER_REASON_TEXTS.warOver, kind === "blocked", kind);
+    if (kind === "mixed") assert.equal(result.at(units[0]).stalled, order.id);
+    if (kind === "access") assert.equal(result.at(units[0]).order, order.id);
+  }
+});
+
+test("contact during a march or battle does not mean a failed route", () => {
+  for (const [mode, east, state] of [["defend", .3, "ready"], ["defend", .1, "moving"], ["attack", .3, "fighting"]]) {
+    const kit = worldOf({ layout: ["AAABBB"], legend, wars: [war(A, B)], players: [A, B] });
+    const unit = kit.stand(A, 0, 2, { mode, east });
+    kit.stand(B, 0, 3, { mode: "defend", east: -.4 });
+    const order = kit.order({ owner: A, by: "player", kind: "move", units: [unit.id], to: kit.place(0, 5) });
+    const result = kit.run(1);
+    const troop = result.at(unit.id);
+    assert.equal(troop.state, state);
+    assert.equal(result.run.troops[0].pinned, true);
+    assert.equal(troop.order, order.id);
+    assert.equal(troop.stalled, undefined);
+    assert.equal(troop.heldByEnemy, state === "ready" ? order.id : undefined);
+  }
+});
+
 test("fresh player orders after the treaty still work", () => {
   const kit = worldOf({ layout: ["AAABB"], legend, wars: [ended], players: [A] });
   const unit = kit.stand(A, 0, 0);

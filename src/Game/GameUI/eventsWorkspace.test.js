@@ -63,3 +63,13 @@ test("history switch can use available width before wrapping and retains short-h
  assert.match(css,/\.oh-events-history-switch\s*\{[^}]*flex:1 1 min-content;[^}]*max-width:max-content;/);
  assert.match(css,/@media\(max-height:480px\)\s*\{[\s\S]*?\.oh-events-toolbar\s*\{[^}]*flex-wrap:nowrap;[^}]*overflow-x:auto;[^}]*\}[\s\S]*?\.oh-events-history-switch\s*\{[^}]*flex:0 0 auto;/);
 });
+
+test("archive search uses multilingual structured country names as well as the visible text", async () => {
+  const { searchNewsArchive } = await import("./eventsWorkspace.js");
+  const { matchesCountrySearch } = await import("../../runtime/countrySearch.js");
+  const visible = [{ title: "Port opens", concerns: ["Kazakhstan"] }, { title: "Other", concerns: ["Turkey"] }];
+  assert.deepEqual(searchNewsArchive(visible, "казах", matchesCountrySearch), [visible[0]]);
+  assert.deepEqual(searchNewsArchive(visible, "哈萨克斯坦", matchesCountrySearch), [visible[0]]);
+  assert.deepEqual(searchNewsArchive(visible, "port", matchesCountrySearch), [visible[0]]);
+  assert.deepEqual(searchNewsArchive(visible, "no match", matchesCountrySearch), []);
+});
