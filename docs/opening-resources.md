@@ -66,3 +66,11 @@ Each row splits demand between domestic supply (green), deliveries from abroad (
 - The one- and three-month calendars reserve reporting dates for countries. Full reports use public parliamentary figures, economic conditions, population changes and funded investments on the publication date. They appear in sequence while the game continues. Select a country in the archive to locate it, or enable automatic camera movement with **Follow on map**. Opening, filtering or replaying a report has no effect on a country's accounts.
 
 All weights, response times, cost thresholds and effects beyond the source observations are gameplay assumptions.
+
+## Economy settings
+
+In a single-player Modern Day game, open **Country → Economy → Economy settings** to review the next 30 days. Each slider starts at 100% of the existing provision. For example, 110% on the income tax line raises receipts from that line by a tenth. The setting does not specify a statutory tax rate. Adjust four sources of revenue, seven categories of civilian spending and the defence allocation. Review the projected treasury change, borrowing, prices, employment, growth, stability and readiness before saving. Restoring the default settings keeps past payments and outstanding debts.
+
+Peacetime defence starts with a provision of up to 3% of GDP inside the existing spending total. A quarter of the provision covers permanent costs. The rest scales with personnel, equipment, fleets, aircraft and their condition relative to the original forces, with diminishing cost increases above the standing force. In older games without a recorded force size, the peacetime muster estimate limits the initial land allowance so a prior mobilisation still has a cost. Wartime overhead adds 45% of current maintenance. Operations cost extra. Several wars on the same day incur a single overhead. Defence settings from 50% to 200% change the readiness multiplier from 75% to 120% with diminishing returns above 100%.
+
+These are game balance assumptions. The trade estimates above and the opening national accounts do not measure each country's actual defence spending or tax mix.

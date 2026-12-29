@@ -1,0 +1,135 @@
+/*! Open Historia — Modern Day annual allocations. AGPL-3.0-or-later. */
+import { defenceBudget } from "./defenceBudget.js";
+
+// A setting scales one part of the country's existing budget. A value of
+// 100 always means the original provision, never a 100% tax rate.
+export const policyLines = {
+  income: ["Personal income tax", 65, 145, .32],
+  business: ["Corporate tax", 60, 150, .19],
+  sales: ["Consumption tax", 60, 140, .30],
+  customs: ["Customs duties", 0, 200, .06],
+  health: ["Healthcare", 50, 180, .17],
+  schools: ["Education", 50, 180, .14],
+  welfare: ["Social protection", 50, 180, .28],
+  works: ["Infrastructure", 25, 200, .12],
+  science: ["Industry and science", 25, 200, .08],
+  security: ["Security", 50, 160, .08],
+  administration: ["Government", 60, 130, .13],
+  defence: ["Military spending", 50, 200, 0],
+};
+export const receipts = ["income", "business", "sales", "customs"];
+export const civil = ["health", "schools", "welfare", "works", "science", "security", "administration"];
+const keys = Object.keys(policyLines);
+const normalize = (key, value) => {
+  const [, min, max] = policyLines[key];
+  return Number.isInteger(value) && value >= min && value <= max ? value : 100;
+};
+export const policyFor = (world, country) => {
+  const current = world.modernDayFinance?.policy?.[country];
+  return Object.fromEntries(keys.map(k => [k, normalize(k, current?.[k])]));
+};
+export const validPolicy = value => value && typeof value === "object" && !Array.isArray(value)
+  && Object.keys(value).length === keys.length && keys.every(k => value[k] === normalize(k, value[k]));
+const round = n => Number(n.toFixed(6));
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const portion = (cents, ratio) => (cents * BigInt(Math.round(ratio * 1e6)) + 500000n) / 1000000n;
+const shares = (p, key) => (p[key] - 100) / 100;
+
+// Annual rate offsets and a one-time change in confidence. Only changes
+// from the previously implemented package are applied on confirmation.
+export function policyEffects(p) {
+  const f = k => shares(p, k);
+  const taxes = 1.7 * f("income") + 2.2 * f("business") + 1.5 * f("sales") + .45 * f("customs");
+  const investment = .78 * f("science") + .66 * f("works") + .55 * f("schools") + .34 * f("health");
+  const demand = .45 * f("welfare") + .25 * f("defence") + .12 * f("security") + .16 * f("administration");
+  return {
+    gdpGrowth: round(investment + demand - taxes),
+    inflation: round(2.8 * f("sales") + 1.15 * f("customs") + 1.3 * demand + .6 * f("works") - .2 * f("science")),
+    unemployment: round(.6 * taxes - .65 * investment - demand),
+    stability: Math.round(7 * f("health") + 4 * f("schools") + 9 * f("welfare") + 4 * f("security")
+      + 4 * f("administration") - 10 * f("income") - 8 * f("sales") - 2 * f("customs")),
+  };
+}
+
+export function previewPolicy(world, country, plan) {
+  const sheet = world.countryStats?.[country];
+  if (!sheet || !validPolicy(plan)) return null;
+  const old = world.modernDayFinance || {};
+  const applied = old.policyEffects?.[country];
+  const target = policyEffects(plan);
+  const next = { ...sheet, economy: { ...sheet.economy } }, actual = {};
+  for (const [k, [lo, hi]] of Object.entries({ gdpGrowth: [-99, 100], inflation: [-100, 1000], unemployment: [0, 100], stability: [0, 100] })) {
+    const row = k === "stability" ? next : next.economy;
+    if (!Number.isFinite(row[k])) continue;
+    const before = row[k];
+    const prior = Number.isFinite(applied?.[k]) ? applied[k] : 0;
+    row[k] = round(clamp(before + target[k] - prior, lo, hi));
+    actual[k] = round(prior + row[k] - before);
+  }
+  return {
+    ...world, countryStats: { ...world.countryStats, [country]: next },
+    modernDayFinance: { ...old, version: 1, policy: { ...old.policy, [country]: { ...plan } },
+      policyEffects: { ...old.policyEffects, [country]: actual } },
+  };
+}
+
+// A closed trade route reduces receipts at customs. Revenue outside the
+// four adjustable categories remains in the accounts. Defence replaces its
+// share of primary spending, so the baseline is never charged twice.
+export function allocateBudget({ world, country, gdp, originalRevenue, originalSpending, index }) {
+  const p = policyFor(world, country);
+  const forces = defenceBudget(world, country, p.defence, index);
+  const transfer = world.modernDayTrade?.effects?.[country]?.gdpGrowth || 0;
+  const salesLost = clamp(-transfer / 25, 0, .9);
+  let revenue = originalRevenue, unallocated = originalRevenue;
+  const income = {}, spending = {}, military = {};
+  for (const k of receipts) {
+    const standard = portion(originalRevenue, policyLines[k][3]);
+    unallocated -= standard;
+    income[k] = portion(standard, p[k] / 100 * (k === "customs" ? 1 - salesLost : 1));
+    revenue += income[k] - standard;
+  }
+  income.other = unallocated;
+  const baseline = BigInt(Math.round(gdp * forces.baseline));
+  const provision = baseline > originalSpending ? originalSpending : baseline;
+  const civilian = originalSpending - provision;
+  let ordinary = 0n, left = civilian;
+  for (const k of civil) {
+    const share = portion(civilian, policyLines[k][3]);
+    const standard = k === "administration" || share > left ? left : share;
+    left -= standard;
+    spending[k] = portion(standard, p[k] / 100);
+    ordinary += spending[k];
+  }
+  // Existing provision is bounded by the initial budget. Extra forces,
+  // operations or war can still increase spending beyond that provision.
+  const cost = provision + BigInt(Math.round(gdp * forces.delta));
+  spending.defence = cost < 0n ? 0n : cost;
+  ordinary += spending.defence;
+  let remainder = spending.defence;
+  for (const k of ["land", "navy", "air", "operations", "war"]) {
+    const line = forces.total > 0 ? portion(spending.defence, forces[k] / forces.total) : 0n;
+    military[k] = line > remainder ? remainder : line;
+    remainder -= military[k];
+  }
+  military.land += remainder;
+  return { revenue, ordinary, income, spending, military, forces, lostCustoms: portion(portion(originalRevenue, .06), p.customs / 100) - income.customs };
+}
+
+// Split a rounded monthly total in proportion to the exact annual lines.
+// Carry the remainder so visible cents always reconcile, even in tiny states.
+export function monthlyAllocation(lines, total) {
+  const sum = Object.values(lines).reduce((a, b) => a + b, 0n);
+  let running = 0n, before = 0n;
+  return Object.fromEntries(Object.entries(lines).map(([k, value]) => {
+    running += value;
+    const cumulative = sum > 0n ? (running * total + sum / 2n) / sum : 0n;
+    const cents = cumulative - before;
+    before = cumulative;
+    return [k, String(cents)];
+  }));
+}
+
+export function policyStamp(world, country, plan) {
+  return JSON.stringify([country, policyFor(world, country), keys.map(k => plan?.[k])]);
+}

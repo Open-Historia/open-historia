@@ -54,13 +54,17 @@ export function planWorldCalendar({ campaignId, first, months, names }) {
     const pair = Math.floor(ordinal / 2);
     const draw = hashSeed(campaignId + "|" + date);
     const extra = ordinal - pair * 2 !== (hashSeed(seed + "|" + pair) % 2);
-    if (extra && draw % 4) continue;
+    // A fifth issue every four pairs. Its absolute issue number also
+    // survives a reload in the middle of a month and an empty cache.
+    const period = pair + seed;
+    if (extra && (period % 4 + 4) % 4 !== 3) continue;
+    const issue = period + Math.floor(period / 4) + Number(extra);
     const take = index => names[((index % names.length) + names.length) % names.length];
     const deck = Math.floor(pair / stories.length);
     const offset = extra ? 7 : 0;
     const kind = ((pair + offset + hashSeed(seed + "|" + deck + "|news")) % stories.length + stories.length) % stories.length;
     const country = take(pair + seed + offset);
-    slots.set(date, { date, country, kind, draw });
+    slots.set(date, { date, country, kind, draw, issue });
   }
   return slots;
 }

@@ -91,6 +91,12 @@ export function tradeMarkets(world, figures = resourceFigures) {
     // the resource-based estimate. A score of 100 absorbs all sanctions.
     const rating = world.countryStats[name].indices?.economicIndependence;
     const assessed = Number.isFinite(rating) ? clamp(rating, 100) : null;
+    // A larger issuing market can withhold more production. The same
+    // disruption costs a larger buyer more output in dollars and exposes
+    // more of its import network. Domestic coverage offsets that risk.
+    const network = .8 + .2 * clamp(Math.sqrt(gdp(name) / 2e13));
+    const local = Object.fromEntries(keys.map(k => [k, production(name, k)]));
+    const independence = assessed ?? keys.reduce((n, k) => n + weights[k] * Math.min(100, local[k]), 0);
     const rows = {}, issuers = [...(incoming.get(name) ?? [])];
     const blockade = ports.get(name) || 0;
     const enemies = [...(borders.get(name) ?? [])].filter(n => active(world, n));
@@ -98,7 +104,7 @@ export function tradeMarkets(world, figures = resourceFigures) {
     const trade = [...(pacts ?? [])].filter(n => !borders.get(name)?.has(n));
     const orders = new Map();
     for (const key of keys) {
-      const domestic = production(name, key);
+      const domestic = local[key];
       const imports = Math.max(0, 100 - domestic);
       // Source weights are gameplay estimates. Output, the size of the
       // issuing market and a bilateral trading relationship all matter.
@@ -119,7 +125,7 @@ export function tradeMarkets(world, figures = resourceFigures) {
       const exposed = imports * (1 - clamp(alternative, .75));
       const stopped = exposed * wartime;
       const disrupted = 1 - (1 - wartime) * (1 - blockade);
-      const denied = exposed * (1 - disrupted) * embargo * (1 - (assessed ?? 0) / 100);
+      const denied = exposed * (1 - disrupted) * embargo * network * (1 - clamp(independence / 100));
       const shortage = clamp(exposed * disrupted + denied, imports);
       const lostOrders = (sources, loss) => {
         if (!loss) return;
@@ -133,9 +139,8 @@ export function tradeMarkets(world, figures = resourceFigures) {
         estimated: figures[name].estimated.includes(key) };
     }
     const shortage = weighted(rows, "shortage");
-    const exposure = weighted(rows, "imports");
     const competitiveness = 100 - clamp(shortage * 1.15 + Math.max(...keys.map(k => rows[k].shortage)) * .2, 95);
-    result.set(name, { rows, issuers, enemies, blockade, orders, partners: trade, independence: assessed ?? (100 - exposure),
+    result.set(name, { rows, issuers, enemies, blockade, orders, partners: trade, independence: round(independence),
       pressure: weighted(rows, "denied"), shortage, competitiveness, exportLoss: 0 });
   }
   // An exporter loses orders only on goods actually denied, proportionally

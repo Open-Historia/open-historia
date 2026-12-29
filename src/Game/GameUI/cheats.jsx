@@ -167,6 +167,7 @@ const noteGmChange = async (kind, summary, step = null) => {
 // time skip's annexations go: the title moves, old claims are settled
 // and the sovereign is the new owner (runtime/gmAnnex.js).
 const annexByHand = (world, impacts, game) => applyEventImpactsToWorld({
+    preservePolityKeys: true,
     world,
     round: game?.round || 0,
     events: [{
@@ -194,7 +195,8 @@ const transferWholeCountry = async (source, owner, game) => {
     const world = await readWorldState({ force: true });
     const { impacts, count } = countryAnnexation(world, await loadRegionCatalog(), source, owner);
     if (count === 0) return 0;
-    await writeWorldState(annexByHand(world, impacts, game));
+    const whole = { ...impacts, polityChanges: [{ code: source, operation: "dissolve" }] };
+    await writeWorldState(annexByHand(world, whole, game));
     return count;
 };
 

@@ -421,6 +421,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
   // (Those the story told anything of their own in the period: no lead member's word directs them.)
   const told = new Set(moments.filter((moment) => moment.order).map((moment) => nameKey(moment.order.country)));
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
+  const readiness = readers.defenceReadinessOf ?? (() => 1);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military, share: manpowerShare });
@@ -466,7 +467,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     capitalOf: typeof readers.capitalOf === "function" ? readers.capitalOf : null,
     access,
     seaOpen,
-    seaWorthOf,
+    seaWorthOf: readers.defenceReadinessOf && seaWorthOf ? owner => seaWorthOf(owner) * readiness(owner) : seaWorthOf,
     seas,
     navies: navies === true,
     // The war in the air (forces/airWar.js): the wings are the forces' own (forces/wings.js); what each country's
@@ -474,7 +475,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     shipping: arms.shipping,
     airfields: airfieldsOf(world),
     airTransport: airTransport !== false,
-    airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1),
+    airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1) * readiness(owner),
     fortifications: world.fortifications,
     terrainAreas,
     // (Whether troops tire: the scenario's fatigue switch. run.js)
@@ -490,7 +491,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // (The seasons and weather, where the scenario has them: { seed, zones, freezing }. runtime/forces/conditions.js skyOn)
     weather,
     // (A country that keeps no army, land 0, has only what its author placed: they fight at the land arm's least.)
-    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1),
+    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1) * readiness(owner),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: arms.unitTypes,

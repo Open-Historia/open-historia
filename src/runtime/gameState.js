@@ -149,6 +149,7 @@ import { noteMapMeasure } from "./mapMeasure.js";
 import { compareGameDates, diffGameDays, normalizeGameDate } from "./gameDates.js";
 import { normalizeBattlefields, withWarIdFrontsRenamed } from "./fronts/record.js";
 import { normalizeTransports } from "./fronts/transports.js";
+import { inheritForces, repairSubjectForces } from "./forces/succession.js";
 import { normalizeForces, renameInForces, withPartHandedOver, withoutPolityInForces } from "./forces/state.js";
 import { normalizeForcesWarLog } from "./forces/warLog.js";
 import { WING_MISSIONS as UNIT_AIR_MISSIONS } from "./forces/wings.js";
@@ -879,6 +880,7 @@ const normalizeChatMessage = (message, index = 0) => {
     ...(catchUp ? { catchUp, ...(catchUpLabel ? { catchUpLabel } : {}) } : {}),
     ...(fromDraft ? { fromDraft } : {}),
     ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
+    ...(message.role === "leader" && ["ready", "prepare", "decline"].includes(message.accession) ? { accession: message.accession } : {}),
     // The player's line their advisor wrote for them (AI/advisorAutopilot.js,
     // AI/advisorCarryOut.js): shown in the advisor's colour.
     ...(message.byAdvisor === true ? { byAdvisor: true } : {}),
@@ -4854,7 +4856,7 @@ export const normalizeWorldState = (world) => {
     // every read of the world.
     battlefields: normalizeBattlefields(nextWorld.battlefields),
     // (Read through its bounds once: a record already read is handed back as it is.)
-    forces: normalizeForces(nextWorld.forces),
+    forces: repairSubjectForces(nextWorld, normalizeForces(nextWorld.forces)),
     transports: normalizeTransports(nextWorld.transports),
     strikes: normalizeStrikes(nextWorld.strikes),
     seaBattles: normalizeSeaBattles(nextWorld.seaBattles),
@@ -6433,7 +6435,7 @@ const applyPolityAndTerritoryImpacts = ({
   // agreements end on the event's date. So do its wars: it leaves every side it
   // fought on, and a war with nobody left on one side ends that day (the sides
   // are kept as they were, so the record still says who fought). Its units
-  // leave the map with it, and their standing orders with them.
+  // pass to a sole successor, if any, without their standing orders.
   for (const { code } of dissolutions) {
     // What its going settles by itself (dissolvedPolityLand): ground it only
     // occupies goes back to its lawful sovereign, and the rest of its land, and
@@ -6466,10 +6468,15 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
     return false;
   }
   applyDissolvedPolityLand(world, code, settlement);
-  // Its armies on the forces engine leave with it, and its ground goes as its land went: to the heir of each region,
-  // else back to the region's holder (forces/state.js withoutPolityInForces).
+  // A single, active successor inherits forces and facilities. Settle
+  // control of each region independently, including in partitions.
+  const markerOwner = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
+  const successor = markerOwner(resolveOwner(heir) || heir);
+  const soleHeir = successor && !samePolity(successor, code) && !isDissolvedPolity(world, successor)
+    && typeof heirOf !== "function" ? successor : "";
   if (world.forces && typeof world.forces === "object") {
     const heirs = new Map(settlement.control.map(({ regionId, to }) => [regionId, to]));
+    if (soleHeir) world.forces = inheritForces(world.forces, code, soleHeir);
     world.forces = withoutPolityInForces(world.forces, code, {
       heirOf: (regionId) => heirs.get(regionId) || (typeof heirOf === "function" ? normalizeOptionalString(heirOf(regionId)) : "") || heir,
       holderOf: (regionId) => normalizeOptionalString(world.groupAreas?.[regionId]) || normalizeOptionalString(world.regionOwnershipOverrides?.[regionId]),
@@ -6515,23 +6522,28 @@ export const dissolvePolity = (world, code, { heir = "", heirOf = null, date = "
     }
     return { ...war, sideA, sideB, lastUpdatedDate };
   });
-  // Structures are persistent assets, unlike formations. A sole named heir
-  // inherits the dissolved owner's operational assets. With a partition or
-  // no heir we cannot infer a facility's successor from coordinates alone:
-  // retain its historical owner and record it inactive, not destroyed.
-  const markerOwner = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
-  const successor = markerOwner(resolveOwner(heir) || heir);
-  const markerHeir = successor && !samePolity(successor, code) && !isDissolvedPolity(world, successor)
-    && typeof heirOf !== "function" ? successor : "";
+  // During a partition a facility keeps its historical owner and becomes
+  // inactive. A location alone does not determine the intended successor.
   world.markers = normalizeArray(world.markers).map(marker => {
     if (!markerOperational(marker) || !samePolity(markerOwner(marker.ownerCode), code)) return marker;
-    if (!markerHeir) console.warn("[polity lifecycle] facility ownership unresolved after dissolution", { markerId: marker.id, owner: code });
-    return touchMarker(markerHeir ? { ...marker, ownerCode: markerHeir } : { ...marker, status: "inactive" },
+    if (!soleHeir) console.warn("[polity lifecycle] facility ownership unresolved after dissolution", { markerId: marker.id, owner: code });
+    return touchMarker(soleHeir ? { ...marker, ownerCode: soleHeir } : { ...marker, status: "inactive" },
       { gameDate: endedDate, eventId });
   });
-  world.units = normalizeArray(world.units).filter((unit) => !samePolity(unit?.ownerCode, code));
+  const retired = new Set(normalizeArray(world.units).filter(u => samePolity(u?.ownerCode, code)).map(u => u.id));
+  const takeOver = units => normalizeArray(units).flatMap(unit => !samePolity(unit?.ownerCode, code)
+    ? [unit] : soleHeir ? [{ ...unit, ownerCode: soleHeir }] : []);
+  world.units = takeOver(world.units);
+  if (world.formerUnits) world.formerUnits = takeOver(world.formerUnits);
+  if (world.startingForces) {
+    world.startingForces = { ...world.startingForces };
+    for (const k of ["formations", "fleets", "wings", "armies"]) {
+      if (Array.isArray(world.startingForces[k])) world.startingForces[k] = world.startingForces[k].flatMap(unit =>
+        !samePolity(unit?.owner, code) ? [unit] : soleHeir ? [{ ...unit, owner: soleHeir }] : []);
+    }
+  }
   const unitIds = new Set(world.units.map((unit) => unit?.id));
-  world.pendingUnitOrders = normalizeArray(world.pendingUnitOrders).filter((order) => unitIds.has(order?.unitId));
+  world.pendingUnitOrders = normalizeArray(world.pendingUnitOrders).filter((order) => unitIds.has(order?.unitId) && !retired.has(order?.unitId));
   // It leaves its institutions (seats, open ballots, open cases), and every
   // subordination it was party to ends: released when it was the Overlord,
   // annexed when it was the Puppet and this event handed its land to the
@@ -6759,7 +6771,7 @@ export const settleEndedGroups = (world, events = []) => {
 export const applyEventImpactsToWorld = ({
   colors = {}, events = [], world, motion = null, round = 0, boardOnlyEventIds = [],
   regionCatalog = null, recordDatedStatEffects = false, statDefinition = null,
-  projectTurn = null, requirePoliticalActorOps = false, scriptedPoliticalOutcomes = [],
+  projectTurn = null, requirePoliticalActorOps = false, scriptedPoliticalOutcomes = [], preservePolityKeys = false,
 }) => {
   const boardOnly = new Set(normalizeArray(boardOnlyEventIds).map(normalizeOptionalString).filter(Boolean));
   let nextColors = cloneValue(colors) ?? {};
@@ -6865,7 +6877,9 @@ export const applyEventImpactsToWorld = ({
   // it is brought across first, the same way, so this turn and every prompt
   // after it see one name for one country.
   const renamedPolities = [];
-  for (const { from, to } of displayNameMigrations(nextWorld, { isReserved: isRealCountryName })) {
+  // An immediate treaty or administrative change has no simultaneous
+  // migration of the player's seat, historical flags or other documents.
+  for (const { from, to } of preservePolityKeys ? [] : displayNameMigrations(nextWorld, { isReserved: isRealCountryName })) {
     try {
       const result = renamePolityInWorld(nextWorld, from, to);
       Object.assign(nextWorld, result.world);

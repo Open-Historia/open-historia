@@ -9,7 +9,7 @@ const names = values => [...new Set(values.filter(Boolean))].slice(0, 5).join(" 
 
 // Reporting is a read of the settled state. Never apply another impact or
 // turn a private project or diplomatic exchange into a public event.
-export function dayReports({ before, after, country, battles, date }, t = key => key) {
+export function dayReports({ before, after, country, battles }, t = key => key) {
   const reports = [];
   const report = (title, description, countries, details = {}) => {
     if (!description) return;
@@ -44,22 +44,8 @@ export function dayReports({ before, after, country, battles, date }, t = key =>
   report("Battles", names(fronts.map(b => b.name)), fronts.flatMap(b => rows(b.sides).map(side => side.owner)), {
     places: fronts.filter(b => b.regionId).slice(0, 5).map(b => ({ kind: "region", name: b.name, regionId: b.regionId })),
   });
-  const markets = [];
-  for (const [name, sheet] of Object.entries(after.countryStats ?? {})) {
-    const previous = before.countryStats?.[name]?.economy?.gdp;
-    const gdp = sheet?.economy?.gdp;
-    if (!(previous > 0 && gdp > 0) || !Number.isFinite(gdp)) continue;
-    markets.push({ name, gdp, change: (gdp / previous - 1) * 100, rate: sheet.economy.gdpGrowth });
-  }
-  const major = markets.filter(m => Math.abs(m.change) >= 0.25).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
-  if (major.length) report("GDP", names(major.map(m => m.name + " " + (m.change > 0 ? "+" : "") + m.change.toFixed(2) + "%")), major.slice(0, 5).map(m => m.name));
-  if (gameDateDayNumber(date) % 7 === 0) {
-    const economies = markets.filter(m => Number.isFinite(m.rate)).sort((a, b) => b.gdp - a.gdp);
-    const domestic = economies.find(m => m.name === country);
-    const largest = economies.filter(m => m !== domestic).slice(0, 4);
-    if (domestic) largest.unshift(domestic);
-    report("GDP growth", names(largest.map(m => m.name + " " + m.rate.toFixed(2) + "%")), largest.map(m => m.name));
-  }
+  // Ordinary GDP movements already appear in the economy and rankings.
+  // Keep the journal for events, including actual defaults and recoveries.
   return reports;
 }
 

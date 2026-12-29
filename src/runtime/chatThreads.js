@@ -153,6 +153,7 @@ export const normalizeChatEvent = (entry, index = 0) => {
             // The advisor's drafted letter a player's line was sent from (GameUI/advisorDrafts.js).
             ...(asText(entry.fromDraft) ? { fromDraft: asText(entry.fromDraft) } : {}),
             ...(isChatReplyRequest(entry) ? { replyRequest: entry.replyRequest } : {}),
+            ...(entry.role === "leader" && ["ready", "prepare", "decline"].includes(entry.accession) ? { accession: entry.accession } : {}),
             // The player's line their advisor wrote (AI/advisorCarryOut.js).
             ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
             // In a shared game, the country whose player's own device wrote this
@@ -309,6 +310,7 @@ export const eventsFromLegacyChat = (chat) => {
             fromDraft: asText(message?.fromDraft),
             ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
             byAdvisor: message?.byAdvisor === true,
+            accession: message?.accession,
             writtenBy: asText(message?.writtenBy),
         });
         // Reactions were a map on the message; each becomes its own event.
@@ -383,6 +385,7 @@ export const projectChatThread = (events) => {
                 ...(event.fromDraft ? { fromDraft: event.fromDraft } : {}),
                 ...(isChatReplyRequest(event) ? { replyRequest: event.replyRequest } : {}),
                 ...(event.byAdvisor ? { byAdvisor: true } : {}),
+                ...(event.accession ? { accession: event.accession } : {}),
                 ...(event.writtenBy ? { writtenBy: event.writtenBy } : {}),
             };
             messages.push(message);
@@ -659,6 +662,7 @@ export const withUnloggedMessages = (events, messages, { threadId = "" } = {}) =
             fromDraft: asText(message?.fromDraft),
             ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
             byAdvisor: message?.byAdvisor === true,
+            accession: message?.accession,
             writtenBy: asText(message?.writtenBy),
         });
     }

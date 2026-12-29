@@ -30,6 +30,7 @@ import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
 import { tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { defenceIndex } from "../../runtime/defenceBudget.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 
 // What a figure is, for how it is written: a count of people or things, money,
@@ -149,7 +150,7 @@ export const rankingValue = (metric, world, key, context = {}) => {
     case "publicDebt":
       return finite(sheet.economy?.[metric.key]);
     case "budgetBalance":
-      return metric.revenueBudget ? finite(modernDayFinanceView(world, key)?.balancePercent) : finite(sheet.economy?.budgetBalance);
+      return metric.revenueBudget ? finite(modernDayFinanceView(world, key, null, context.defence)?.balancePercent) : finite(sheet.economy?.budgetBalance);
     case "stability":
       return finite(sheet.stability);
     case "regions":
@@ -206,6 +207,7 @@ export const openingMetric = ({ world = {}, countries = [], metrics = [], catalo
 export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [] } = {}) => {
   const context = {
     markets: metric?.market ? tradeMarkets(world) : null,
+    defence: metric?.revenueBudget ? defenceIndex(world) : undefined,
     regions: regionCountsOf(catalog, world),
     middle: middleFundingPerHead(record(world?.countryStats)),
     military: metric?.key === "military" || ["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric) ? militaryLookup(world) : null,

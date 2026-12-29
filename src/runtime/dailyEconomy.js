@@ -128,7 +128,11 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   for (const [key, sheet] of Object.entries(source.countryStats ?? {})) {
     const local = conditions(key);
     if (!local || !sheet?.population?.total || sheet.customStats || sheet.continuity?.progressionBlocked) continue;
-    const next = dailyRates(sheet, local, source.modernDayTrade?.effects?.[key]);
+    const supply = source.modernDayTrade?.effects?.[key];
+    const policy = source.modernDayFinance?.policyEffects?.[key];
+    const drag = policy ? Object.fromEntries(["gdpGrowth", "inflation", "unemployment"].map(k =>
+      [k, (policy[k] || 0) + (supply?.[k] || 0)])) : supply;
+    const next = dailyRates(sheet, local, drag);
     if (next) candidates[key] = next;
   }
   const { countryStats, advanced } = advanceCountryStatsInterval(candidates, { fromDate, toDate });

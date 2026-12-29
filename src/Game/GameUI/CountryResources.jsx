@@ -26,7 +26,7 @@ const name = (world, country) => {
 };
 const scenario = () => getLibraryState()?.activeGame?.scenarioId || getLibraryState()?.runtimeScenario?.id;
 
-function useDecision(world, target) {
+export function useDecision(world, target) {
     const game = useRuntimeState("game");
     const id = getLibraryState()?.activeGameId;
     const locked = useRef(false);

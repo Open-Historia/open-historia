@@ -1,7 +1,7 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
-import { tradeEnabled, tradeMarkets } from "../../runtime/modernDayTrade.js";
-import { settleSupply, localInvestment } from "../../runtime/supplyDecisions.js";
-import { marketEdition } from "../../runtime/supplyReports.js";
+import { tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { settleSupply } from "../../runtime/supplyDecisions.js";
+import { worldEdition } from "../../runtime/worldEditions.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { dayReports } from "../../runtime/clockNews.js";
 import { advanceDailyEconomy } from "../../runtime/dailyEconomy.js";
@@ -109,13 +109,9 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     fromDate, toDate, round, projectSpending: projects.projectSpending,
   });
   if (trade && slot) {
-    const market = tradeMarkets(world).get(slot.country);
-    if (market) {
-      const project = localInvestment(world, slot.country, market, tomorrow, uiString, translateNow);
-      dispatch = project || marketEdition({ world, market, country: slot.country, draw: slot.draw,
-        date: toDate, round, t: uiString, nameOf: translateNow, player: game.country });
-      world = dispatch.world;
-    }
+    dispatch = worldEdition({ world, slot, game: tomorrow, t: uiString, nameOf: translateNow });
+    world = dispatch.world;
+    if (dispatch.receipt) events.push(normalizeEventEntry(dispatch.receipt, events.length));
   }
   const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString);
   for (const report of reports) {

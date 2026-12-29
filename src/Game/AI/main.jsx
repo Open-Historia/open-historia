@@ -52,6 +52,7 @@ import { toCountryName } from "../../runtime/ownerNames.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import { describeGroupLeaderBrief } from "./groupDealTalk.js";
 import { describeTreatyTalk } from "./treatyTalk.js";
+import { accessionInstruction, readAccessionAnswer } from "../../runtime/accession.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { TERMS_FORM } from "../../runtime/peaceTerms.js";
 import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
@@ -4494,7 +4495,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     // `catchUp` is what the world did since this thread last spoke, written by
     // the panel and kept on the player's message (conversationCatchUp.js
     // buildThreadCatchUp); the leader reads it ahead of what the player typed.
-    const { chatId = "", catchUp = "", proposal = false, priorMessages = null, ...opts } = options || {};
+    const { chatId = "", catchUp = "", proposal = false, priorMessages = null, accessionRequest = false, ...opts } = options || {};
     // The thread this reply is for, its history and the memory it was asked
     // with, taken before the first await: the player may open another thread
     // before the reply lands (liveConversation.js).
@@ -4515,7 +4516,8 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     const history = compactConversationHistory([...priorHistory, asked]);
     if (!detached && diplomaticConversation.isCurrent(conversation)) diplomaticHistory = history;
 
-    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory });
+    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory })
+        + (accessionRequest ? "\n" + accessionInstruction : "");
 
     const memoryContext = diplomaticMemoryContextEntry(priorMemory, priorMemoryTime, formatDateReadable);
     const historyWithInstruction = [
@@ -4536,7 +4538,8 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
 
     try {
         const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, taskKey: "diplomacy" });
-        const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty } = parseDiplomaticEnvelope(raw, identity);
+        const answer = accessionRequest ? readAccessionAnswer(raw) : null;
+        const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty } = parseDiplomaticEnvelope(answer?.text ?? raw, identity);
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
         const memorySummary = generatedMemorySummary || priorMemory;
@@ -4561,7 +4564,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // PEACE line, "" for nothing (the panel carries it out: gameplay.js answerPeaceInChat).
         // `treaty`: what the leader decided of a treaty and the treaty itself, its hidden TREATY line
         // (gameplay.js answerTreatyInChat).
-        return { reply, reaction, memorySummary, peace, treaty };
+        return { reply, reaction, memorySummary, peace, treaty, ...(answer?.accession ? { accession: answer.accession } : {}) };
     } catch (err) {
         if (!detached && diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
         logDebugEvent("diplomacy", `${speakingAs} failed to reply after ${elapsedSeconds(startedAt)} — the message was rolled back off the history.`, err);

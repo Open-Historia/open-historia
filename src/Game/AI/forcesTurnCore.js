@@ -31,6 +31,9 @@
 // have the very same in each.
 
 import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { defenceReadiness } from "../../runtime/defenceBudget.js";
+import { policyFor } from "../../runtime/budgetPolicy.js";
+import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
 import { isBoundToDefend } from "../../runtime/alliances.js";
@@ -156,6 +159,20 @@ const capitalsOf = (world) => {
   return (owner) => named.get(fold(owner)) ?? "";
 };
 
+// Only single-player Modern Day has a defence policy. Workers receive
+// the game and its human seats, not the page's multiplayer session state.
+// The policy affects enlisted forces, never how many units are raised.
+const fundedArms = (world, game, players) => {
+  if (list(players).length > 1 || list(game?.humanCountries).length > 1 ||
+      !isModernDayEconomy(world, { game, scenarioId: game?.scenarioId ?? "default" })) return [];
+  const funding = [];
+  for (const owner of Object.keys(world.modernDayFinance?.policy ?? {})) {
+    const readiness = defenceReadiness(policyFor(world, owner).defence);
+    if (readiness !== 1) funding.push([fold(owner), readiness]);
+  }
+  return funding;
+};
+
 // Everything the engine is told of a world that is not its forces: the map, who holds what, the towns, each
 // country's figures, who plays what, the game's difficulty, whose sea is shut and how short each country is. The war
 // room and the map read the same (forcesApply.js forcesSetting), so what they show is what the engine fights on.
@@ -170,6 +187,8 @@ const capitalsOf = (world) => {
 //             the same way
 export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true }) => {
   const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups }), capitalOf: capitalsOf(world) };
+  const funding = new Map(fundedArms(world, game, players));
+  if (funding.size) readers.defenceReadinessOf = owner => funding.get(fold(owner)) ?? 1;
   const settings = warSettingsOf(world);
   const military = settings.mechanics.military === true;
   const era = eraOf(clean(game?.gameDate), eraSettingOf(world));
@@ -408,6 +427,9 @@ const clockPrint = (args, fields, result = null) => {
     [country, sheet?.capital, sheet?.military]);
   const expected = {
     ...world, countryStats: figures, warWeariness: null, warResources: null, blockades: null,
+    // Daily interest and treasury updates do not cause a replan. A new
+    // defence appropriation does, even if the player changed it on pause.
+    modernDayFinance: fundedArms(world, game, players),
     // A treaty's payment counter changes every day while the military
     // access it grants stays the same. A change to its terms still replans.
     agreements: list(world.agreements).map(({ carryDays: _days, ...terms }) => terms),

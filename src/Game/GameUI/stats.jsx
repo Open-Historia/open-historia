@@ -56,6 +56,7 @@ import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { publicOpeningRoster } from "../../runtime/modernDayPolitics.js";
 import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
+import { BudgetSettings } from "./BudgetSettings.jsx";
 import { CountryResources } from "./CountryResources.jsx";
 import { CountryActions } from "./CountryActions.jsx";
 import { CountryAccounts, CountrySymbol } from "./CountryAccounts.jsx";
@@ -1731,6 +1732,7 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
                 estimatedDebt={isEstimatedIndicator(country, "publicDebt", sheet.economy.publicDebt)}
                 estimatedBudget={isEstimatedIndicator(country, "budgetBalance", sheet.economy.budgetBalance)} />}
             {!accounts && own && world.nationalTreasury && <NationalTreasuryCard target={country} own shared={shared} />}
+            {accounts && own && <BudgetSettings key={"policy-" + country} world={world} country={country} currency={displayCurrency} />}
             <dl className="oh-country-markets">{markets.map(row)}</dl>
             {visible && <CountryResources key={country} world={world} country={country} currency={displayCurrency} />}
             <div className="oh-country-section-heading">{uiString("Population and society")}</div>
@@ -3139,6 +3141,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                     publicDebt={worldSnapshot.countryStats[resolvedTargetKey].economy.publicDebt}
                     cash={isPlayer && !sharedGame && !sourceReviewUnseen.size ? detailedAccounts.cashMinor : null}
                     currency={displayCurrency} date={player.date} />}
+                {detailedAccounts && isPlayer && !sharedGame && !sourceReviewUnseen.size &&
+                    <BudgetSettings key={"policy-" + resolvedTargetKey} world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
                 {/* Economy */}
                 {!detailedAccounts && <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>📈 Economy</div>}
                 <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>

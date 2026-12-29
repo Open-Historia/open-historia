@@ -14,6 +14,7 @@ import ReactDOM from "react-dom";
 import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
 import { SharedGameRefusal, writeTableReply, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
+import { AccessionPanel } from "./AccessionPanel.jsx";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
 import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
@@ -1147,13 +1148,15 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
                 const replies = lines.map(row => makeLine(row.speaker, countries.find(c => c.name === row.speaker)?.code || "", row.text));
                 return await store(replies) ? "" : null;
             }
-            const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(asked.text, country.name, countries, {
+            const { reply, reaction, memorySummary, peace, treaty, accession } = await sendDiplomaticMessage(asked.text, country.name, countries, {
                 chatId: thread.id, catchUp: asked.catchUp || "", proposal, messageTime: time, priorMessages: history,
+                accessionRequest: asked.id.startsWith("accession-request-"),
             });
             // A model can return just a peace or treaty decision. Keep the
             // existing decision path, with a durable anchor for the card.
             const visible = reply?.trim() || (peace || treaty ? uiString("Diplomacy") : "");
             const leaderMessage = makeLine(country.name, country.code || "", visible, memorySummary);
+            if (accession) leaderMessage.accession = accession;
             const delivered = await store([leaderMessage], reaction);
             if (!delivered || !current()) return null;
             const failed = error => logDebugEvent("diplomacy", "Could not apply a diplomatic reply.", error, { problem: true });
@@ -3052,6 +3055,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
+                {solo && peaceCounterpart && !unseen.size && <AccessionPanel key={chat.id} world={world} chat={chat} messages={messages}
+                    target={peaceCounterpart.name} busy={isLoading || writingOwnReply || orderBusy}
+                    ask={text => submitPlayerText(text, { id: newThreadId("accession-request") })} />}
                 {orders && <SubjectWarOrders current={orders} review={review} busy={orderBusy || isLoading || writingOwnReply}
                     error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}
                     onSend={review?.command && review.command === playerInput.trim() ? () => handlePlayerSubmit(true) : null} />}

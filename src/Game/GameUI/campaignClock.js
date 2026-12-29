@@ -94,6 +94,7 @@ const play = () => {
 export const campaignClock = {
   declarationAllowed: () => fine.enabled && !fine.committing,
   pauseForWar: () => { clock.pause(clockReasons.war); clock.replan(); },
+  pauseForDiplomacy: () => { clock.pause(); clock.replan(); },
   enable: () => clock.enable(today()),
   disable: clock.disable,
   setSpeed: clock.setSpeed,

@@ -96,7 +96,7 @@ test("trade partners, active wars, port access, occupation and multiple supplier
   const regular = action(origin).after.shortage;
   assert.ok(tradeMarkets(war).get(target).shortage > 0);
   assert.equal(action(war), null);
-  assert.ok(Math.abs(tradeMarkets(war).get(target).shortage - regular) < .000001);
+  assert.ok(tradeMarkets(war).get(target).shortage > regular);
   assert.equal(tradeMarkets({ ...war, wars: [{ ...conflict, status: "ended" }] }).get(target).shortage, 0);
   const blocked = action({ ...origin, blockades: [{ country: target, pressure: 1 }] });
   assert.equal(blocked.after.pressure, 0);

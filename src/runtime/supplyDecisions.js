@@ -1,5 +1,6 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
 import { addGameDays, compareGameDates, isCanonicalGameDate } from "./gameDates.js";
+import { policyFor, policyLines, policyStamp, previewPolicy, validPolicy } from "./budgetPolicy.js";
 import { modernDayFinanceView, writeModernDayCash } from "./modernDayFinance.js";
 import { closedTradeRoutes, previewSanctions, sectors, tradeEnabled, tradeMarkets } from "./modernDayTrade.js";
 import { productionStory, supplyDescription } from "./supplyReports.js";
@@ -73,6 +74,25 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   const event = { id: "supply-order-" + date + "-" + events.length, date, round, source: "clock",
     playerRelated: true, kind: "world", concerns: [actor] };
   if (events.some(e => e.id === event.id)) return null;
+  if (request.type === "budget" && target === actor) {
+    if (!validPolicy(sector) || review !== policyStamp(world, actor, sector)) return null;
+    const before = policyFor(world, actor);
+    const changed = Object.keys(before).filter(k => before[k] !== sector[k]);
+    if (!changed.length) return null;
+    const book = modernDayFinanceView(world, actor, date);
+    if (!book?.canEditCash) return null;
+    const draft = previewPolicy(world, actor, sector);
+    if (!draft) return null;
+    const ledger = draft.modernDayFinance;
+    const base = book.allocation.forces.reference;
+    if (base) ledger.reference = { ...ledger.reference, [actor]: base };
+    const after = modernDayFinanceView(draft, actor, date);
+    event.title = nameOf(actor) + " · " + t("Budget changes");
+    event.description = [t("Budget balance (% of revenue)") + " " + book.balancePercent.toFixed(2) + "% → " +
+      after.balancePercent.toFixed(2) + "%", ...changed.map(k => t(policyLines[k][0]) + " " + before[k] + "% → " + sector[k] + "%")].join("\n");
+    event.audience = [actor];
+    return { world: draft, event };
+  }
   if (request.type === "invest" && target === actor) {
     const offer = investment(world, actor, sector, date, tradeMarkets(world).get(actor));
     if (!offer?.funded || offer.cost !== review) return null;

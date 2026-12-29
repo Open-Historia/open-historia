@@ -61,12 +61,13 @@ const NEW_UPDATES = [
     banners: [{
       title: "Resources and trade",
       items: [
-        "See the budget and debt together at the top of Economy. Open each row for details.",
+        "Manage taxes and spending. Review the impact on the treasury and military readiness before confirming.",
         "Check domestic supply, imports and shortages in Country. Invest treasury funds to expand production.",
         "Impose or lift sanctions from a country’s card. Review their effect on both economies first.",
         "War halts all deliveries between opposing sides. Other suppliers can still trade.",
         "Read full reports from abroad as time passes. Search past events by country.",
         "Create and edit armies in Cheats. Reassign divisions without clearing their orders.",
+        "Ratify a union in chat. After full annexation, the armed forces now join the new country.",
         "Fixed false stall warnings and attacks continuing after peace.",
       ],
     }],

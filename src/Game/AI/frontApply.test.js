@@ -320,6 +320,8 @@ test("every place that applies events accounts for when the military engine runs
   };
   walk(root);
   assert.deepEqual(callers.sort(), [
+    // A confirmed accession transfers ownership on the current date without advancing time.
+    "Game/AI/accessionPatch.js:1",
     // The Projects board's operations, an event at a time: no time passes.
     "Game/AI/boardPassApply.js:1",
     // The clock first runs a military day in the worker. Only its native
