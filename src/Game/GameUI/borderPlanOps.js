@@ -23,10 +23,15 @@ export const borderAt = (ground, sections, point) => {
   return sections.find(item => nameKey(item.country) === nameKey(country)) ?? null;
 };
 
-// A selected force may start with the far edge. Resolve it from the end of
-// the stroke only when there isn't already a hostile front being edited.
+// A stroke starting at home traces a specific advance. A stroke on enemy
+// land sets a destination line for all divisions, in either direction.
+export const startsAtHome = (ground, player, at) => {
+  const region = ground.atlas.regionAt(...at);
+  return region >= 0 && nameKey(ground.ground.holderAt(...at, region) || ground.holders.holder(region)) === nameKey(player);
+};
+
 export const advanceFrom = (ground, sections, section, points) => {
-  if (section?.enemy) return section;
+  if (section?.manual && section.enemy) return section;
   const target = borderAt(ground, sections, points.at(-1));
   return target?.enemy ? target : null;
 };

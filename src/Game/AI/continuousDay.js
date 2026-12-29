@@ -1,7 +1,8 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
 import { dayReports } from "../../runtime/clockNews.js";
 import { advanceDailyEconomy } from "../../runtime/dailyEconomy.js";
-import { uiString } from "../../runtime/translator.js";
+import { createWorldCalendar, resolveWorldEvent } from "../../runtime/worldCalendar.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { getPrimedScenarioRegionCatalog, JSON_URLS, loadRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
@@ -26,6 +27,7 @@ import { forecastClockDay, releaseClockForces } from "./continuousForces.js";
 import { clockReasons } from "../../runtime/continuousClock.js";
 import { changesBetween, clockPatch, dayPlan, PERIOD_DAYS } from "../../runtime/continuousDay.js";
 
+const worldCalendar = createWorldCalendar();
 const blocked = (id, world) => {
   if (!id || id !== getLibraryState().activeGameId || isSharedMultiplayerSession()) return clockReasons.changed;
   if (isSimulationBusy()) return clockReasons.busy;
@@ -37,7 +39,7 @@ export const releaseDay = () => releaseClockForces();
 
 // No text generation or paid requests here. Orders in the action queue
 // belong to a normal time skip. Standing movement orders are native.
-export const prepareDay = async ({ campaignId, date, signal, onMarch }) => {
+export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonths = 1 }) => {
   signal.throwIfAborted();
   const [game, baseWorld, colors] = await Promise.all([
     readGameData(), readWorldState(), readJson(JSON_URLS.colors),
@@ -48,6 +50,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch }) => {
   const plan = dayPlan(game, baseWorld);
   const { from: fromDate, to: toDate, round } = plan;
   const people = humanCountriesOf(game);
+  const slot = worldCalendar({ campaignId, first: toDate, months: eventMonths, world: baseWorld });
   const forecast = await forecastClockDay({ world: baseWorld, game, campaignId, loadRegions, signal });
   signal.throwIfAborted();
   if (forecast.toDate && forecast.toDate !== toDate) throw new Error("Unexpected day in forecast");
@@ -88,8 +91,9 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch }) => {
     round, signal, groups: isActiveFeatureEnabled("groups"),
   });
   const library = getLibraryState();
+  const dispatch = resolveWorldEvent({ world: political.world, slot, date: toDate, round, t: uiString, nameOf: translateNow });
   world = advanceDailyEconomy({
-    world: political.world, baseWorld, game, scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id,
+    world: dispatch.world, baseWorld, game, scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id,
     fromDate, toDate, round,
   });
   const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString);
@@ -98,6 +102,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch }) => {
     const entry = normalizeEventEntry({ ...report, id, date: toDate, round }, events.length);
     if (entry) events.push(entry);
   }
+  if (dispatch.event) events.push(normalizeEventEntry(dispatch.event, events.length));
   const changes = changesBetween(baseWorld, world);
   return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks };
 };

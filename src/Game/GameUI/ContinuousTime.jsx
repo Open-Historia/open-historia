@@ -2,11 +2,12 @@
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useWarRoom } from "../Map/warRoomStore.js";
+import { bindClockShortcut } from "../../runtime/clockShortcut.js";
 import { DAY_MS } from "../../runtime/continuousClock.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
 import { campaignClock, useCampaignClock } from "./campaignClock.js";
-import { ClockNews } from "./ClockNews.jsx";
+import { ClockNews, EventHorizon } from "./ClockNews.jsx";
 import "./continuousTime.css";
 
 const speeds = [1, 2, 3, 4];
@@ -102,17 +103,7 @@ export const ClockHud = ({ blocked }) => {
     const mount = useWarRoom(state => state.clockMount);
     useEffect(() => {
         if (!running && (blocked || !available)) return undefined;
-        const onSpace = event => {
-            if (event.code !== "Space" && event.key !== " ") return;
-            if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
-            if (event.target?.isContentEditable || event.target?.closest?.(
-                'input,textarea,select,button,a[href],form,summary,[role="button"],[role="textbox"],[role="combobox"],[role="slider"],[role="menu"],[role="dialog"]'
-            ) || document.querySelector('dialog[open],[aria-modal="true"]:not([hidden])')) return;
-            event.preventDefault();
-            if (!event.repeat) campaignClock.toggle();
-        };
-        window.addEventListener("keydown", onSpace);
-        return () => window.removeEventListener("keydown", onSpace);
+        return bindClockShortcut(window, campaignClock.toggle);
     }, [available, blocked, running]);
 
     const controls = (
@@ -143,6 +134,7 @@ export const ClockPanel = ({ blocked, date }) => {
             <Speeds speed={speed} />
             <RunButton clock={clock} blocked={blocked} />
             {reason && <div role="status" className="oh-clock-reason">{uiString(reason)}</div>}
+            <EventHorizon />
             <small className="oh-clock-shortcut">{uiString("Press Space to pause or resume.")}</small>
             <div className="oh-clock-help">
                 <div>{uiString("The clock starts paused when you load a game.")}</div>

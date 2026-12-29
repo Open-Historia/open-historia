@@ -4,6 +4,7 @@ import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { concerns, concernOf } from "../Map/battleAlerts.js";
 import { setWarRoom } from "../Map/warRoomStore.js";
 import { bands, coverage } from "./theaterData.js";
+import { FieldButton } from "./RailHelp.jsx";
 import "./theaterView.css";
 
 export const TheaterTabs = ({ domain, navies, aircraft, select, counts }) => (
@@ -30,10 +31,10 @@ export const TheaterView = ({ domain, zones, mine, names, onFocus, select }) => 
       {Object.entries(concerns).map(([key, concern]) => {
         const units = mine.filter(unit => concernOf(unit) === key);
         if (!units.length) return null;
-        return <button key={key} className="oh-tap" type="button" style={{ color: concern.color }} onClick={() => {
+        return <FieldButton key={key} data-oh-field-alert={key} advice={t(concern.advice)} style={{ color: concern.color }} onClick={() => {
           select(units.map(u => u.id));
           onFocus(units.map(u => [u.lng, u.lat]));
-        }}>{concern.symbol} {t(concern.label)} · {units.length}</button>;
+        }}>{concern.symbol} {t(concern.label)} · {units.length}</FieldButton>;
       })}
     </div>
   );

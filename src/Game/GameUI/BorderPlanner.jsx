@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { getLibraryState } from "../../runtime/library.js";
 import { blankPlan, borderBook, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 import { getWarRoom, setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
-import { advanceFrom, borderAt, borderSections, drawFront, planBorder, positionAtFront, sendBorderPlan } from "./borderPlanOps.js";
+import { advanceFrom, borderAt, borderSections, drawFront, planBorder, positionAtFront, sendBorderPlan, startsAtHome } from "./borderPlanOps.js";
 import { isExactCountryName } from "../../runtime/countrySearch.js";
 import { polityDisplayName } from "../../runtime/polityNames.js";
 import { lookupLabel, uiString } from "../../runtime/translator.js";
@@ -134,6 +134,11 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
   }, [editing, section, plan, advances, objective, drawing, active, draft, tool, land, world?.forces?.clock]);
   const hasFront = !!section && (pending || !!active || !!proposed);
   const hostile = !!section?.enemy || sections.some(item => item.enemy);
+  const canRelease = useMemo(() => {
+    const chosen = new Set(picked);
+    return mine.some(unit => chosen.has(unit.id) && (unit.order || unit.mode === "conquer" || unit.mode === "attack"));
+  }, [mine, picked]);
+  const canClear = !locked && !!picked.length && (canRelease || (pending && !changed));
   const directionHint = locked ? explain.busy : !ground ? explain.stale
     : (!hasFront || changed) && !picked.length ? "Select divisions or draw a front line first."
     : hostile ? "" : relations?.fights(player) ? "No shared land border." : explain.neutral;
@@ -141,12 +146,12 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     open: open && land, drawing, armyId, issued: !!active, pending, ids,
     total: active?.ids.length ?? total,
     advancing: active ? active.ids.filter(id => active.arrows?.[id]).length : advancing,
-    canStart: !disabled, canAdvance: !directionHint && !drawing,
+    canStart: !disabled, canAdvance: !directionHint && !drawing, canClear, attacking,
     canObjective: !directionHint && !drawing, advanceHint: directionHint,
     objective: !!objective.length,
     canStop: !locked && !!active && !changed, canUndo: !locked && !drawing && pending && attacking,
     canReset: !locked && pending,
-  }), [open, land, drawing, armyId, active, pending, ids, total, advancing, disabled, locked, directionHint, changed, attacking, objective.length]);
+  }), [open, land, drawing, armyId, active, pending, ids, total, advancing, disabled, locked, directionHint, changed, attacking, objective.length, canClear]);
   useEffect(() => {
     setWarRoom({ frontAvailable: !!ground && !locked, planControls: controls });
   }, [ground, locked, controls]);
@@ -263,8 +268,9 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
       interact("");
       return;
     }
-    const targetLine = gestureMode === "objective" || drawing === "objective";
-    if (!targetLine && drawing !== "draw") return;
+    const offensive = gestureMode === "objective" || drawing === "objective";
+    if (!offensive && drawing !== "draw") return;
+    const targetLine = offensive && !startsAtHome(ground, player, points[0]);
     if (directionHint || (!drawing && !hasFront)) return;
     if (!open) begin();
     const origin = advanceFrom(ground, sections, section, points);
@@ -292,6 +298,20 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     commit(next);
     interact("");
   };
+  const clearOrders = async () => {
+    if (!canClear || writing.current || !sameSelection(getWarRoom().picked, picked)) return;
+    writing.current = true;
+    try {
+      if (canRelease && !await act({ op: "release", units: picked, defend: true })) return;
+      book.release(picked);
+      setDraft(blankPlan(pickedArmy, picked));
+      setProposed("");
+      setOpen(false);
+      interact("");
+    } finally {
+      writing.current = false;
+    }
+  };
   const stop = async () => {
     if (!controls.canStop || writing.current) return;
     writing.current = true;
@@ -305,7 +325,7 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     }
   };
   useImperativeHandle(panelRef, () => ({
-    switchArmy, drawFront: sketch, drawAdvance, drawObjective, start, stop, undo, reset, receive,
+    switchArmy, drawFront: sketch, drawAdvance, drawObjective, start, stop, clearOrders, undo, reset, receive,
     dismiss() {
       if (!open || !land) return false;
       close();
@@ -313,7 +333,7 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     },
   }));
   const reason = problem || (drawing === "front" ? frontHint : drawing === "draw" ? advanceHint
-    : drawing === "objective" ? objectiveHint : overLimit ? explain.selected
+    : drawing === "objective" ? "Draw across enemy territory for a line, or drag from your side to draw an arrow." : overLimit ? explain.selected
     : !section ? (sectionId || front.length ? explain.stale : "No shared land border.")
     : plan?.reason ? plan.reason === "route" ? (objective.length ? objectiveHint : advanceHint)
       : explain[plan.reason] || explain.stale : "");
@@ -342,7 +362,10 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
               </>}
               <span>{label("Divisions")} · {controls.total}{selected && controls.total < ids.length ? " / " + ids.length : ""}</span>
               {attacking && <span>{label("Advancing")} · {controls.advancing}</span>}
-              {plan?.ok && <strong data-oh-front-ready="" role="status">{label("Plan ready")}</strong>}
+              {plan?.ok && (attacking
+                ? <button type="button" className="oh-tap" data-oh-front-ready="" data-oh-front-start="" onClick={start}
+                  disabled={disabled}>{label("Start offensive")}</button>
+                : <strong data-oh-front-ready="" role="status">{label("Plan ready")}</strong>)}
               {replacing && <span>{label("Replace their current orders")}</span>}
               {changed && !!picked.length && <button type="button" className="oh-tap" disabled={locked}
                 onClick={() => commit({ ids: picked, armyId: pickedArmy, count: 0, previous: undefined })}>{label("Use these divisions")}</button>}

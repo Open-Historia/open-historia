@@ -54,6 +54,29 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-monthly-command",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "War Room",
+      items: [
+        "Draw an offensive line to preview each division’s route before starting. Clear orders to reassign selected divisions.",
+        "Divisions abroad can return to a home front after peace.",
+        "The chief of staff can prepare joint orders for the army, fleets and air force. Review them together or choose which ones to issue.",
+      ],
+    }, {
+      title: "World news",
+      items: [
+        "At normal speed, a day takes 60 seconds. Press Space to pause or resume.",
+        "Schedule world events one or three months ahead. Their effects appear on the day they happen.",
+        "Modern Day now starts with economic data, political groups and a treasury for every country.",
+        "The Country panel counts down to the next daily update.",
+        "Peace offers now show additional terms in your language where available.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-hourly-front",
     kind: "minor",
     date: "2026-12-29",
@@ -65,7 +88,6 @@ const NEW_UPDATES = [
         "Advances update each hour without replaying earlier days at midnight.",
         "Fixed offensive lines staying unavailable during active fighting.",
         "You can now declare war directly in a private chat while continuous time is enabled.",
-        "One day now takes 45 seconds at normal speed.",
         "Modern Day starts with debt, budget balance, stability and reputation for every country.",
       ],
     }],

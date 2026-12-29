@@ -65,6 +65,7 @@ import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREA
 import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
+import { returnToFront } from "./frontReturn.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
@@ -1080,5 +1081,6 @@ export const assignTasks = (run) => {
   standApart(run);
   // (And none on an errand is sent past the room the player's order gives it.)
   keepToIntent(run);
+  returnToFront(run);
   arrivals(run);
 };

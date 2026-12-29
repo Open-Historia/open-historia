@@ -31,8 +31,8 @@ const fixture = (extra = {}) => {
   return { clock, wait, dates, prefs: () => prefs, sleep: ms => { time += ms; } };
 };
 
-test("a day takes 45 seconds at normal speed and scales exactly at 2×, 3× and 4×", async () => {
-  for (const [speed, seconds] of [[1, 45], [2, 22.5], [3, 15], [4, 11.25]]) {
+test("a day takes 60 seconds at normal speed and scales exactly at 2×, 3× and 4×", async () => {
+  for (const [speed, seconds] of [[1, 60], [2, 30], [3, 20], [4, 15]]) {
     const { clock, wait, dates } = fixture();
     clock.play();
     await wait(1000);
@@ -60,13 +60,13 @@ test("a day takes 45 seconds at normal speed and scales exactly at 2×, 3× and 
   }
 });
 
-test("an existing 1× save resumes its current hour at the new 45-second pace", async () => {
+test("an existing 1× save resumes its current hour at the new 60-second pace", async () => {
   const { clock, wait, dates } = fixture();
   clock.open("first", today, { date: today, enabled: true, speed: 1, fraction: 0.25 });
   assert.equal(clock.snapshot().hour, 6);
   assert.equal(clock.snapshot().running, false);
   clock.play();
-  await wait(33_749);
+  await wait(44_999);
   assert.deepEqual(dates, []);
   await wait(1);
   assert.deepEqual(dates, [tomorrow]);
@@ -104,17 +104,17 @@ test("background ticks run at 4× but a suspended timer cannot burst through day
     clock.tick();
     await flush();
   }
-  await wait(625);
+  await wait(2_500);
   assert.equal(clock.snapshot().hour, 12);
   sleep(120_000);
   for (let i = 0; i < 50; i++) clock.tick();
   await flush();
   assert.deepEqual(dates, []);
-  assert.equal(clock.snapshot().hour, 15);
-  assert.equal(clock.snapshot().minute, 12);
-  await wait(4_125);
+  assert.equal(clock.snapshot().hour, 14);
+  assert.equal(clock.snapshot().minute, 24);
+  await wait(6_000);
   assert.deepEqual(dates, [tomorrow]);
-  await wait(11_249);
+  await wait(14_999);
   assert.deepEqual(dates, [tomorrow]);
   await wait(1);
   assert.deepEqual(dates, [tomorrow, "2024-03-01"]);
@@ -263,4 +263,31 @@ test("new orders discard the old march, retain the hour and can wait on pause", 
   clock.play();
   await wait(DAY_MS[4] * 3 / 4);
   assert.deepEqual(dates, [addGameDays(today, 1)]);
+});
+
+test("the event horizon belongs to the campaign and changing it discards a pending day, even while paused", async () => {
+  const calls = [];
+  const { clock, prefs, wait } = fixture({ prepare: async ({ eventMonths, signal }) => {
+    calls.push({ eventMonths, signal });
+    return { date: tomorrow };
+  } });
+  clock.enable(today);
+  clock.play();
+  await wait(30000);
+  assert.equal(calls[0].eventMonths, 1);
+  clock.pause();
+  clock.setEventMonths(3);
+  assert.ok(calls[0].signal.aborted);
+  assert.equal(prefs().eventMonths, 3);
+  clock.open("first", today, prefs());
+  assert.equal(clock.snapshot().eventMonths, 3);
+  clock.play();
+  await wait(100);
+  assert.equal(calls[1].eventMonths, 3);
+  clock.setEventMonths(0);
+  await wait(100);
+  assert.equal(calls[2].eventMonths, 0);
+  assert.equal(clock.snapshot().hour, 12);
+  clock.open("second", today, { eventMonths: 999 });
+  assert.equal(clock.snapshot().eventMonths, 1);
 });

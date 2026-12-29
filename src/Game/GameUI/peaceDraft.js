@@ -1,4 +1,5 @@
 /*! Open Historia — editing a proposal in the diplomatic chat. AGPL-3.0-or-later (see LICENSE). */
+import { localConditions } from "./peaceLanguage.js";
 import {
   PEACE_CONDITIONS_MOST, PEACE_CONDITION_CHARS, PEACE_CESSIONS_MOST, REPARATIONS_SHARE_CAP,
   REPARATIONS_SHARE_LEAST, REPARATIONS_YEARS_CAP, TERRITORY_RESTORED, normalizeTerms, samePeaceTerms, termsInWords,
@@ -83,6 +84,6 @@ export const draftProblem = (draft, terms, original) => {
 export const peaceWording = (terms, translate) => termsInWords(terms, {
   word: key => translate(key),
   say: (key, values) => translate(key, Object.fromEntries(Object.entries(values).map(([field, value]) => [
-    field, ["country", "value", "to", "subject", "overlord", "payer", "receiver"].includes(field) ? translate(value) : value,
+    field, field === "conditions" ? localConditions(value, translate) : ["country", "value", "to", "subject", "overlord", "payer", "receiver"].includes(field) ? translate(value) : value,
   ]))),
 });

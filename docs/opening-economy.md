@@ -1,6 +1,6 @@
 # Modern Day economy
 
-A new standard Modern Day game on 1 January 2016 starts with 202 partial national sheets. The local table is shared by the desktop and web stores. The game makes no network requests to obtain these readings. The Economy tab can show them offline. The player can request the remaining figures, and the normal assessment paths in other parts of the game still apply.
+A new standard Modern Day game on 1 January 2016 starts with economic readings and political groups for all 202 countries. The local table is shared by the desktop and web stores. The game makes no network requests to obtain these readings. The Economy tab can show them offline. The Country panel displays the time remaining until midnight at the selected speed and updates from the accepted game state. Pausing freezes the countdown. Broader assessments, such as a territorial GDP breakdown, remain separate.
 
 Older saves can show missing starting figures in the ranking without writing to disk. On the first accepted day of continuous time, eligible missing economies begin at those figures. They keep previously recorded values and receive one day of growth. There is no catch-up from 2016. This fallback requires the original roster and region count. Once play has begun, borders may differ. Custom scenarios, nonmonetary campaigns, explicit territorial ledgers and existing GDP totals never receive this fallback.
 
@@ -11,7 +11,7 @@ At midnight the game updates the national sheets from one shared snapshot. The d
 - National GDP and population compound at annual rates using the existing daily calendar and fractional carry. GDP per person follows those two totals. An assessed territory keeps its own component ledger. An unresolved boundary change can block progression for that country.
 - Active war, war weariness, low stability and the fraction of home regions under occupation slow growth. Port blockades put pressure on prices and employment. The naval rules already apply lost production and customs receipts directly.
 - A disruption abroad reaches other countries according to the affected share of world output and their exposure to trade. Active trading partners feel additional effects. Changes to GDP during the day, including completed projects, can also affect other markets. The existing agreement, project and treasury rules retain control of payments and balances.
-- Peace allows recovery. Growth, inflation and unemployment gradually move toward game targets of 2%, 2% and 5% in an undisturbed economy. Missing growth starts at the simulation target when the clock first advances. An unknown trade share uses 60% of GDP in the simulation. These tuning values and all later simulated figures are gameplay assumptions. Missing historical population trends, inflation and unemployment are left blank.
+- Peace allows recovery. Growth, inflation and unemployment gradually move toward game targets of 2%, 2% and 5% in an undisturbed economy. An unknown trade share uses 60% of GDP in the simulation. These tuning values and all later simulated figures are gameplay assumptions.
 
 ## National indicators
 
@@ -44,7 +44,7 @@ GDP per capita uses the same population as the national sheet. Rates are rounded
 
 ## Game estimates
 
-The Economy and Ranking panels use ~ to mark estimates. The game fills 15 missing debt ratios, 13 missing budget balances and 8 missing stability readings with the median of the 12 closest economies by GDP per person. The comparison uses the absolute difference in log GDP per person, so proportional differences have the same weight at either end of the range. Each peer must have a published population, GDP and observation for that indicator. Fiscal estimates are rounded to one decimal place.
+The Economy and Ranking panels use ~ to mark estimates. The game fills 15 missing debt ratios, 13 budget balances, 8 stability readings, 9 population trends, 13 GDP growth rates, 20 inflation rates and 23 unemployment rates with the median of the 12 closest economies by GDP per person. The comparison uses the absolute difference in log GDP per person, so proportional differences have the same weight at either end of the range. Each peer must have a published population, GDP and observation for that indicator. Rate estimates are rounded to one decimal place.
 
 Nine populations come from the scenario or its assumptions, including 145,000 residents of Nagorno-Karabakh. Of the 12 missing GDP readings, South Sudan uses its [2015 World Bank figure](https://api.worldbank.org/v2/country/SSD/indicator/NY.GDP.MKTP.CD?date=2015&format=json). The other 11 use the existing game estimates below, multiplied by the population on the sheet. All 12 are expressed in 2015 dollars and converted with the 2015 CPI-U of 237.017.
 
@@ -62,7 +62,33 @@ Nine populations come from the scenario or its assumptions, including 145,000 re
 | Transnistria | 1,900 |
 | Western Sahara | 2,500 |
 
-## Rebuilding the table
+## Treasury
+
+A stock campaign supplies each country with a scenario cash balance. Any existing balance, including zero, takes precedence. Without one, a surplus starts at USD 100 in game currency (10,000 cents). A deficit or a balanced budget starts at zero. These are game defaults. The budget balance remains a percentage of GDP. The opening amount is neither a historical cash estimate nor a monthly revenue stream. The default table starts 41 countries at USD 100 and 161 at zero.
+
+Only the player's own balance is displayed in a private game. The starting balances do not enable automatic settlement, add monthly receipts or alter a saved journal. Nonmonetary games bypass this seeding.
+
+## Political groups
+
+The Politics view uses 156 election references and 46 explicitly estimated political structures. Each recorded chamber reflects the most recent lower-house election in the source between 2008 and the end of 2015. The displayed election year identifies the reference point. Governments, party names and alliances can change between that election and 1 January 2016. Recorded support represents the election vote share where available. Party roles describe the first government formed after that election. A party supporting a cabinet from outside is left unclassified. Unknown seats stay unallocated and unpublished support stays unknown. The game never converts votes to seats.
+
+The local conversion selects parties with positive seat counts and excludes umbrella records without seats. It normalizes quotation marks, a spelling error and a later name of the Petro Poroshenko Bloc. The United Kingdom uses its published party results. In Belarus five party-affiliated winners are counted from individual constituency results. The allocations exclude any later by-elections.
+
+- Staffan I. Lindberg, Nils Düpont, Masaaki Higashijima et al. (2022), [Varieties of Party Identity and Organization (V-Party) Dataset V2](https://doi.org/10.23696/vpartydsv2), Varieties of Democracy Project. The [data and codebook](https://www.v-dem.net/data/v-party-dataset/) identify each party, election date, seat count, vote share and initial government alignment. V-Dem [allows free use and requests citation](https://www.v-dem.net/graphing/graphing-tools/).
+- UK Parliament, [Results for the UK general election on 7 May 2015](https://electionresults.parliament.uk/general-elections/2). Contains Parliamentary information licensed under the [Open Parliament Licence v3.0](https://www.parliament.uk/site-information/copyright-parliament/open-parliament-licence/).
+- OSCE/ODIHR, [Republic of Belarus, Parliamentary Elections, 23 September 2012, final report](https://odihr.osce.org/sites/default/files/f/documents/1/0/98146.pdf), constituency results for districts 56, 79, 95, 101 and 103.
+
+For countries without a usable election return, a neutral scenario template assigns supporters, opposition and independents 50%, 40% and 10% support, with no claimed seat totals. The six party-state templates assign influence to the ruling party. Courts, military councils and non-party systems distribute influence among three blocs at 55%, 30% and 15%. All templates are marked as estimates. Existing campaign rosters take precedence.
+
+Rebuild the election reference from an unmodified V-Party 2 CSV archive using Python 3.9 or later.
+
+```sh
+curl --fail --location https://www.v-dem.net/media/datasets/CPD_V-Party_CSV_v2.zip --output VParty.zip
+python3 scripts/generate-opening-parties.py VParty.zip
+node --test src/runtime/modernDayGovernment.test.js src/Game/GameUI/countryUpdate.test.js
+```
+
+## Rebuilding the economic table
 
 The checked-in table uses the WDI snapshot updated 16 December 2026, the WGI series updated 25 September 2026 and the April 2026 Fiscal Space workbook. Revised source data may change rankings. To refresh, run these commands from the repository root and review changes to coverage, estimates and test expectations.
 

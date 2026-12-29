@@ -149,3 +149,29 @@ button.oh-clock-entry {
 .oh-clock-news article, .oh-clock-news > p { padding: .7rem .85rem; border-top: 1px solid var(--clock-edge); }
 .oh-clock-news time { float: inline-end; color: var(--clock-accent); margin-inline-start: .65rem; font-size: .73rem; }
 .oh-clock-news p { margin: .25rem 0 0; line-height: 1.48; opacity: .8; }
+.oh-clock-horizon { display: grid; gap: .35rem; font-size: .79rem; }
+.oh-clock-horizon > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .3rem; }
+.oh-clock-horizon button { padding: .38rem .2rem; min-height: 2rem; line-height: 1.15; }
+.oh-clock-news .oh-clock-horizon { padding: 0 .85rem .75rem; }
+.oh-clock-news p, .oh-clock-flash span { white-space: pre-line; }
+.oh-clock-flash {
+    position: fixed;
+    top: max(4.5rem, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(24rem, calc(100vw - 1rem));
+    display: flex;
+    align-items: flex-start;
+    gap: .4rem;
+    z-index: 301;
+    background-color: var(--oh-ui-panel, #171d25);
+    box-shadow: var(--oh-hud-shadow-soft);
+    border: 1px solid var(--clock-edge);
+    border-inline-start: .22rem solid var(--clock-accent);
+    border-radius: .75rem;
+    padding: .36rem;
+}
+.oh-clock-flash button { border-color: transparent; background-color: transparent; }
+.oh-clock-flash button:first-child { flex: 1; text-align: start; display: grid; gap: .28rem; line-height: 1.32; }
+.oh-clock-flash small { color: var(--clock-accent); font-variant-numeric: tabular-nums; }
+.oh-clock-flash span { opacity: .8; font-weight: 400; font-size: .77rem; }

@@ -5,7 +5,7 @@ import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { readGround } from "../../runtime/forces/report.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { ordersOf } from "./forcesRoomData.js";
-import { advanceFrom, borderAt, borderSections, confirmBorder, drawFront, planBorder, positionAtFront } from "./borderPlanOps.js";
+import { advanceFrom, borderAt, borderSections, confirmBorder, drawFront, planBorder, positionAtFront, startsAtHome } from "./borderPlanOps.js";
 import { blankPlan, borderBook, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 
 const player = "Aland", rival = "Borduria";
@@ -63,6 +63,25 @@ test("a deliberate roster change keeps the line and uses the new selection witho
   assert.deepEqual(planForSelection(book, "new", ["b"]), blankPlan("new", ["b"]));
   assert.deepEqual(planForSelection(book, "", []), blankPlan());
   assert.deepEqual(book.read("north").ids, draft.ids);
+});
+
+test("clearing selected divisions preserves other routes, gaps and signed holds after reopening", () => {
+  const open = library();
+  const book = open();
+  const signed = { ...blankPlan("north", ["a", "b", "c"]), sectionId: rival,
+    issued: { id: "first", country: rival, issued: game.gameDate, shapeAt: rival,
+      shape: "border", kind: "hold", onLine: [0, 2], breaks: [] } };
+  book.write("north", { ...signed, ids: ["b"], issued: null, previous: signed, objective: [[1, 0], [1, 1]] }, game);
+  book.write("south", { ...blankPlan("south", ["d"]), sectionId: rival }, game);
+  book.release(["b"]);
+  const held = open().read("north");
+  assert.deepEqual(held.ids, ["a", "c"]);
+  assert.deepEqual(held.issued.onLine, [0, 1]);
+  assert.deepEqual(held.issued.breaks, [1]);
+  assert.deepEqual(planForSelection(open(), "north", ["b"]), blankPlan("north", ["b"]));
+  open().release(["a", "c"]);
+  assert.equal(open().read("north"), undefined);
+  assert.deepEqual(open().read("south").ids, ["d"]);
 });
 
 test("a malformed or unavailable notebook never erases a valid in-room sketch", () => {
@@ -197,6 +216,17 @@ test("choosing a neighbour or redrawing a front sends only a hold for the mobile
     assert.equal(forces.orders.length, 1, "an offensive line is a preview until ordered");
     assert.equal(forces.orders[0].kind, "hold");
   }
+});
+
+test("one offensive tool separates a direct advance from an objective drawn in either direction", () => {
+  const { input, front } = frontOf();
+  const { ground, objective } = input;
+  assert.equal(startsAtHome(ground, player, front[0]), true);
+  for (const point of objective) assert.equal(startsAtHome(ground, player, point), false);
+  const arrow = planBorder({ ...input, objective: [], advances: [[front[0], objective[0]]] });
+  assert.equal(arrow.ok, true);
+  assert.deepEqual(planBorder(input).arrows, planBorder({ ...input, objective: [...objective].reverse() }).arrows);
+  assert.equal(input.world.forces.orders.length, 0);
 });
 
 test("an offensive line can choose its own hostile front without targeting a neutral country", () => {

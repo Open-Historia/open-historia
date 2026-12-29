@@ -48,14 +48,14 @@ test("Modern Day supplies offline economic readings for every playable polity wi
   assert.equal(seed(world), world);
 });
 
-test("all ranked countries and sparse rate coverage are available without assessments", () => {
+test("all ranked countries and rates are available without assessments", () => {
   const world = seed(read("world"));
   const countries = buildHistoricalTrackingCandidateRows({ world, playerCountry: "Portugal" }).rows;
   assert.equal(countries.length, 202);
   const metrics = rankingMetricsFor({ world });
   const readings = {
-    gdp: [202, 46], gdpPerCapita: [202, 40], gdpGrowth: [189, 134], inflation: [182, 126],
-    unemployment: [179, 41], publicDebt: [202, 7], budgetBalance: [202, 80], stability: [202, 24], reputation: [202, 1],
+    gdp: [202, 46], gdpPerCapita: [202, 40], gdpGrowth: [202, 147], inflation: [202, 141],
+    unemployment: [202, 41], publicDebt: [202, 7], budgetBalance: [202, 80], stability: [202, 24], reputation: [202, 1],
   };
   for (const [key, [count, portugalRank]] of Object.entries(readings)) {
     const metric = metrics.find(m => m.key === key);

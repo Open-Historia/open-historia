@@ -76,7 +76,8 @@ import { airOn, forcesAllowed, naviesOn } from "../AI/frontsGate.js";
 import { carryOutAdvisorDeeds, readCarryOutBlock } from "../AI/advisorCarryOut.js";
 import { postAdvisorLetter, proposeAdvisorDeal } from "../AI/gameplayLazy.js";
 import { sendPeaceAnswer, peaceRefusalText } from "./warAndPeace.jsx";
-import { describeTerms, readTermsLine, warBetween } from "../../runtime/peaceTerms.js";
+import { peaceWording } from "./peaceDraft.js";
+import { readTermsLine, warBetween } from "../../runtime/peaceTerms.js";
 import { advisorCanMakeStatements, advisorPublicStatementDoor } from "../AI/advisorPublicStatement.js";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 
@@ -1941,7 +1942,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const letter = await postAdvisorLetter({
                 countryNames: to,
                 requestReply: false,
-                text: text || uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(settled) }),
+                text: text || uiString("We propose peace on these terms: {{terms}}.", { terms: peaceWording(settled, uiString).join("; ") }),
             });
             const put = await sendPeaceAnswer("propose", war.id, settled, { chatId: letter.chatId, messageId: letter.messageId });
             if (!put.ok) throw new Error(peaceRefusalText(put.error));
@@ -2298,7 +2299,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const waitingDeeds = (answered?.waiting ?? []).map(({ kind, to, text: words, terms }) => ({
                 kind, to, text: words, terms,
                 // (The terms in words, as the letter that puts them would say them.)
-                ...(kind === "peace" ? { termsText: describeTerms(readTermsLine(terms, { from: playerCountry, to: to[0] })) } : {}),
+                ...(kind === "peace" ? { termsText: peaceWording(readTermsLine(terms, { from: playerCountry, to: to[0] }), uiString).join("; ") } : {}),
             }));
             // The questions it puts to the player: its ```ask block's, and each peace it would
             // have offered. No request: they came in this reply.

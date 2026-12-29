@@ -2,7 +2,8 @@
 
 // The displayed minutes are a fraction of the day in progress. Only a
 // successful commit below crosses midnight. There is no offline catch-up.
-const normalDayMs = 45_000;
+const normalDayMs = 60_000;
+export const horizonMonths = n => n === 0 || n === 3 ? n : 1;
 export const DAY_MS = Object.freeze([0, normalDayMs, normalDayMs / 2, normalDayMs / 3, normalDayMs / 4]);
 // Background ticks advance normally. Do not fast-forward a suspended
 // campaign when a laptop wakes up or an overloaded tab finally runs.
@@ -22,7 +23,7 @@ export const clockReasons = {
 };
 export const initialClock = Object.freeze({
   enabled: false, available: false, running: false, waiting: false, committing: false,
-  speed: 1, hour: 0, minute: 0, reason: "",
+  speed: 1, eventMonths: 1, hour: 0, minute: 0, reason: "",
 });
 
 // Preparation may run for seconds in a worker. It owns no lock on user
@@ -48,7 +49,7 @@ export const createCampaignClock = ({
   };
   const remember = () => {
     lastSaved = now();
-    if (campaign) save(campaign, { enabled: state.enabled, speed: state.speed, fraction, date });
+    if (campaign) save(campaign, { enabled: state.enabled, speed: state.speed, eventMonths: state.eventMonths, fraction, date });
   };
   const cancel = (hold = false) => {
     generation++;
@@ -75,7 +76,7 @@ export const createCampaignClock = ({
     const day = { control: new AbortController(), ready: false };
     pending = day;
     Promise.resolve().then(() => {
-      if (day === pending) return prepare({ campaignId: campaign, date, signal: day.control.signal });
+      if (day === pending) return prepare({ campaignId: campaign, date, eventMonths: state.eventMonths, signal: day.control.signal });
     }).then(value => {
       if (day !== pending) return;
       if (value?.reason) return abort(value.reason);
@@ -132,7 +133,7 @@ export const createCampaignClock = ({
       date = gameDate;
       fraction = prefs.date === date && prefs.enabled === true && Number.isFinite(prefs.fraction)
         ? Math.min(1, Math.max(0, prefs.fraction)) : 0;
-      state = { ...initialClock, speed: speedOf(prefs.speed), enabled: prefs.enabled === true };
+      state = { ...initialClock, speed: speedOf(prefs.speed), eventMonths: horizonMonths(prefs.eventMonths), enabled: prefs.enabled === true };
       set({ available: !!campaign });
     },
     close() {
@@ -161,6 +162,16 @@ export const createCampaignClock = ({
       last = now();
       set({ running: true, reason: "" });
       startDay();
+    },
+    setEventMonths(months) {
+      const eventMonths = horizonMonths(months);
+      if (!state.enabled || state.committing || state.eventMonths === eventMonths) return;
+      set({ eventMonths });
+      remember();
+      // Leave the displayed hour and the running state alone. An already
+      // prepared day must respect the new setting even if the game is paused.
+      if (pending) cancel(true);
+      if (state.running && check()) startDay();
     },
     setSpeed(speed) {
       if (!state.enabled) return;

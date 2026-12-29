@@ -262,3 +262,60 @@ test("only a confirmed opponent stops prompting for a new incursion, in either d
   assert.deepEqual(warnings(read().world, neutral), [legend.N]);
   assert.deepEqual(kit.wars, []);
 });
+
+test("a new border after peace brings the selected divisions home, including one deep on the far side", () => {
+  const { kit, read } = start({ layout: ["AABBBB", "AABBBB"] });
+  const a = kit.stand(player, 0, 0);
+  const b = kit.stand(player, 1, 5, { mode: "defend" });
+  kit.wars = [{ ...war(player, legend.B), status: "ended", endedDate: game.gameDate }];
+  const args = read();
+  const hold = planBorder({ ...args, picked: [a.id, b.id] });
+  assert.equal(hold.ok, true);
+  assert.deepEqual(new Set(hold.units), new Set([a.id, b.id]));
+  const result = confirmBorder(hold, args.world, game);
+  assert.equal(result.order.kind, "hold");
+  assert.equal(result.order.trespass, false);
+  assert.equal(result.forces.formations.find(u => u.id === b.id).lng, b.lng);
+  kit.forces = result.forces;
+  const landed = kit.run(10);
+  assert.equal(landed.at(b.id).mode, "defend");
+  assert.ok(landed.at(b.id).lng < 21, "the division came back across the border");
+  assert.equal(landed.order(result.order.id).state, "standing");
+  assert.deepEqual(landed.incursions, []);
+  assert.deepEqual(landed.incidents, []);
+});
+
+test("a returning division cannot use a neutral shortcut, a sea crossing or an isolated enclave", () => {
+  for (const gap of ["N", "~"]) {
+    const { kit, read } = start({ layout: ["AAB" + gap + "BB"] });
+    const abroad = kit.stand(player, 0, 5, { mode: "defend" });
+    assert.equal(planBorder({ ...read(), picked: [abroad.id] }).ok, false);
+  }
+  const { kit, read } = start({ layout: ["AABNBB", "AABBBB"] });
+  const abroad = kit.stand(player, 0, 5, { mode: "defend" });
+  const args = read();
+  const plan = planBorder({ ...args, picked: [abroad.id] });
+  kit.forces = confirmBorder(plan, args.world, game).forces;
+  const run = kit.begin();
+  const troop = run.troops.find(t => t.id === abroad.id);
+  for (let i = 0; i < 14; i++) {
+    run.step();
+    assert.notEqual(troop.region, kit.region(0, 3));
+    assert.ok(!troop.route?.regions.includes(kit.region(0, 3)));
+  }
+  assert.ok(troop.lng < 21);
+  assert.deepEqual(run.incidents, []);
+  assert.equal(run.incursionLog.size, 0);
+});
+
+test("an offensive line ahead of a division already across the border does not send it back to the old front", () => {
+  const { kit, read } = start({ layout: ["AABBB", "AABBB"], fighting: true });
+  const unit = kit.stand(player, 0, 3, { mode: "conquer" });
+  const args = read();
+  const objective = [kit.place(0, 4), kit.place(1, 4)];
+  const plan = planBorder({ ...args, picked: [unit.id], objective });
+  assert.ok(plan.ok);
+  const { order } = confirmBorder(plan, args.world, game);
+  assert.equal(order.kind, "move");
+  assert.ok(order.arrows[unit.id].every(point => point[0] >= unit.lng));
+});

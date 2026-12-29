@@ -1,6 +1,7 @@
 /*! Open Historia — border deployments for the War Room. AGPL-3.0-or-later (see LICENSE). */
 import { ADVANCE_LEAST_KM, advanceDrawn, planAdvance } from "./advance.js";
 import { acrossLink } from "./atlas.js";
+import { returnGroups } from "./frontReturn.js";
 import { kmBetween, localKmAround, offsetBy, pointBetween, wayKm } from "./globe.js";
 import { applyForcesOp } from "./ops.js";
 import { borderRelations } from "./activeFighting.js";
@@ -240,14 +241,14 @@ const follow = (route, station, measure, allowed, foeAt) => {
 // in the direction with less marching, regardless of which end was drawn
 // first. Country borders consist of unordered stretches, so first order
 // their stations by their position along the objective's axis.
-const objectiveRoutes = (assigned, section, objective, ground, allowed) => {
+const objectiveRoutes = (assigned, section, objective, ground, allowed, across) => {
   const { measure } = ground.atlas;
   const first = objective[0], last = objective.at(-1);
   const line = first[0] < last[0] || (first[0] === last[0] && first[1] < last[1])
     ? objective : [...objective].reverse();
   const slots = stationsAlong(line, assigned.length, ground, nameKey(section.country));
   const rows = [...assigned];
-  if (!section.manual) {
+  if (!section.manual || across) {
     const local = localKmAround(...line[0], measure);
     const [dx, dy] = local(...line.at(-1));
     const along = ({ station }) => {
@@ -317,16 +318,36 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
   }
   const pickedIds = new Set(picked);
   const candidates = [];
+  const homeward = returnGroups(ground, section.component, positions);
   for (const unit of normalizeForces(world.forces).formations) {
     if (nameKey(unit.owner) !== owner || !marches(unit) || unit.strength <= 0 ||
-        ["at-sea", "flying", "falling-back", "cut-off"].includes(unit.state)) continue;
+        ["at-sea", "flying", "falling-back"].includes(unit.state)) continue;
     if (pickedIds.size ? !pickedIds.has(unit.id) : unit.order || unit.state === "fighting") continue;
-    const group = section.component[atlas.regionAt(unit.lng, unit.lat)];
-    if (!positions.has(group) || held(ground, unit.lng, unit.lat) !== owner) continue;
+    const region = atlas.regionAt(unit.lng, unit.lat);
+    if (region < 0) continue;
+    const host = nameKey(ground.holders.holder(region));
+    const at = held(ground, unit.lng, unit.lat);
+    const group = section.component[region];
+    if (objective.length && pickedIds.size && host === nameKey(country) &&
+        (at === owner || at === host) && unit.state !== "cut-off") {
+      // A division already across the line must not march back to its
+      // original starting position before continuing the offensive.
+      candidates.push({ unit, group: -1, km2: 0 });
+      continue;
+    }
+    const home = positions.has(group) && at === owner;
+    if (!home && (strokes.length || !host || host === owner || relations.hostile(player, host)
+        || (!pickedIds.size && host !== nameKey(country)) || (at !== owner && at !== host))) continue;
+    if (home && unit.state === "cut-off") continue;
     const local = localKmAround(unit.lng, unit.lat, atlas.measure);
-    let km2 = Infinity;
-    for (const point of positions.get(group)) km2 = Math.min(km2, distance(local, ...point));
-    candidates.push({ unit, group, km2 });
+    let km2 = Infinity, nearest;
+    for (const key of home ? [group] : homeward(region)) {
+      for (const point of positions.get(key)) {
+        const d = distance(local, ...point);
+        if (d < km2) { km2 = d; nearest = key; }
+      }
+    }
+    if (nearest !== undefined) candidates.push({ unit, group: nearest, km2 });
   }
   // A named army can contain fixed garrisons and marching divisions.
   // Interactive previews list the exact eligible subset before approval.
@@ -342,11 +363,15 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
   }
   const assigned = [];
   for (const [group, units] of groups) {
+    if (group === -1) {
+      for (const unit of units) assigned.push({ unit, station: [unit.lng, unit.lat] });
+      continue;
+    }
     const line = positions.get(group);
     const points = section.manual ? stationsAlong(line, units.length, ground, owner) : line;
     assigned.push(...distribute(units, points, atlas.measure));
   }
-  const ways = objective.length ? objectiveRoutes(assigned, section, objective, ground, allowed) : new Map();
+  const ways = objective.length ? objectiveRoutes(assigned, section, objective, ground, allowed, groups.has(-1)) : new Map();
   if (objective.length && !ways.size) return refused("route");
   if (sectors.length) {
     for (const row of assigned) {

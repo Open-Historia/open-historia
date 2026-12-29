@@ -34,6 +34,7 @@
 import React, { useState } from "react";
 import { TERRITORY_AS_HELD, TERRITORY_RESTORED, REPARATIONS_YEARS_CAP, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
 import { uiString } from "../../runtime/translator.js";
+import { localConditions } from "./peaceLanguage.js";
 import { draftProblem, peaceDraft, peaceWording, termsFromForm } from "./peaceDraft.js";
 export { termsFromForm };
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
@@ -81,13 +82,21 @@ export { refusalText as peaceRefusalText };
 
 // Terms in the player's words: the ground, the land and the country handed
 // over, the money, and any other conditions.
-export const TermsText = ({ terms }) => (
-  <div data-no-translate style={{ overflowWrap: "anywhere" }}>
-    {peaceWording(terms, uiString).map((text, index) => (
-      <div key={index}>{text.charAt(0).toUpperCase() + text.slice(1)}{/[.!?。！？]$/.test(text) ? "" : "."}</div>
-    ))}
-  </div>
-);
+export const TermsText = ({ terms }) => {
+  const original = Array.isArray(terms?.conditions) ? terms.conditions.join("; ") : "";
+  const translated = original && original !== localConditions(original, uiString);
+  return (
+    <div data-no-translate style={{ overflowWrap: "anywhere" }}>
+      {peaceWording(terms, uiString).map((text, index) => (
+        <div key={index} dir="auto">{text.charAt(0).toUpperCase() + text.slice(1)}{/[.!?。！？]$/.test(text) ? "" : "."}</div>
+      ))}
+      {translated && <details style={{ marginTop: ".4rem", fontSize: ".76rem", opacity: .8 }}>
+        <summary style={{ cursor: "pointer" }}>{uiString("Original")}</summary>
+        <div dir="auto">{original}</div>
+      </details>}
+    </div>
+  );
+};
 
 const buttonStyle = (primary) => ({
   backgroundColor: primary ? "#2bc1f3" : "rgba(255,255,255,0.06)",

@@ -44,7 +44,7 @@ const clock = createCampaignClock({
     fine = next;
     marchTime(next);
     if (fine.enabled !== coarse.enabled || fine.available !== coarse.available) coarse = next;
-    if (next.running && !timer) timer = setInterval(() => clock.tick(), 75);
+    if (next.running && !timer) timer = setInterval(() => clock.tick(), 50);
     if (!next.running && timer) { clearInterval(timer); timer = null; }
     if (!next.running && !next.committing) free();
     for (const listener of listeners) listener();
@@ -97,6 +97,7 @@ export const campaignClock = {
   enable: () => clock.enable(today()),
   disable: clock.disable,
   setSpeed: clock.setSpeed,
+  setEventMonths: clock.setEventMonths,
   toggle: () => fine.running ? clock.pause() : play(),
 };
 export const useCampaignClockSession = (id, ready) => {

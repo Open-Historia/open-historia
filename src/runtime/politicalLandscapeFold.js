@@ -70,7 +70,7 @@ const namesOf = (party) => [party?.name, party?.shortName, party?.abbreviation, 
 // Whether a polity's Political World record has its parties filled in: their
 // ideologies, seats or roles (the Politics view's Compile parties). In a shared
 // game a record filled in stands, as a stat sheet does.
-export const partiesCompiled = (actor) => (Array.isArray(actor?.parties) ? actor.parties : [])
+export const partiesCompiled = (actor) => Boolean(actor?.openingPolitics && actor?.powerBlocs?.length) || (Array.isArray(actor?.parties) ? actor.parties : [])
   .some((party) => party?.ideologyFamily || Number.isFinite(party?.seats) || party?.role);
 
 // One compiled landscape (politics.js normalizePoliticalLandscape) folded into a

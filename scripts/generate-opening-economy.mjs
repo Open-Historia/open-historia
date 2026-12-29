@@ -99,7 +99,7 @@ const perPerson = row => row.native.gdp / row.native.totalPopulation;
 const peers = [...countries.values()].filter(row => !row.estimated && !row.estimatedPopulation);
 for (const [country, row] of countries) {
   const distance = other => Math.abs(Math.log(perPerson(other) / perPerson(row)));
-  for (const metric of ["publicDebt", "budgetBalance", "nationalStability"]) {
+  for (const metric of ["publicDebt", "budgetBalance", "nationalStability", "annualPopulationGrowth", "gdpGrowth", "inflation", "unemployment"]) {
     if (row.native[metric] !== undefined) continue;
     const values = peers.filter(r => r.native[metric] != null && !r.estimates?.includes(metric))
       .sort((a, b) => distance(a) - distance(b)).slice(0, 12).map(r => r.native[metric]).sort((a, b) => a - b);

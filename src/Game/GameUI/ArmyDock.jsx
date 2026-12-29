@@ -4,6 +4,7 @@ import { uiString } from "../../runtime/translator.js";
 import { troopTypeName } from "../../runtime/forces/troopTypes.js";
 import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { armyFor, nextArmyName, rosterMatches, splitGroup, toggleGroup } from "./armyDockData.js";
+import { FieldButton } from "./RailHelp.jsx";
 import "./armyDock.css";
 
 const t = key => uiString(key);
@@ -13,7 +14,7 @@ const paths = {
   reinforce: "M4 13a8 8 0 1 0 3-7L4 9m0-5v5h5m0 4h6m-3-3v6",
   list: "M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3",
   front: "M3 18l3-7 6 2 6-9 3 2M8 5l2 2M16 17l3 2",
-  arrow: "M3 18Q8 6 20 7M14 2l7 5-6 7",
+  erase: "M4 14L14 4l6 6-10 10H8l-4-4ZM9 10l6 6M10 20h11",
   line: "M3 6v12M7 12h10M13 8l4 4-4 4M21 5v14",
   start: "M6 4l13 8-13 8Z", stop: "M5 5h14v14H5Z",
   locate: "M12 2v5M12 17v5M2 12h5M17 12h5M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
@@ -34,10 +35,10 @@ const Rank = ({ loose }) => (
     <path d={loose ? "M7 9h12v8H7ZM7 9l12 8M7 17l12-8" : "M6 12l7-4 7 4M6 17l7-4 7 4"} />
   </svg>
 );
-const Tool = ({ icon, title, caption, ...rest }) => (
-  <button type="button" className="oh-tap" title={t(title)} aria-label={t(title)} {...rest}>
+const Tool = ({ icon, title, caption, advice, ...rest }) => (
+  <FieldButton advice={advice || t(title)} aria-label={t(title)} {...rest}>
     <Icon name={icon} />{caption && <span>{caption}</span>}
-  </button>
+  </FieldButton>
 );
 const strengthOf = n => Math.round(Math.max(0, Math.min(100, n || 0)));
 const nameOf = army => army?.name || (army?.id ? t("Army") : t("Unassigned"));
@@ -111,6 +112,9 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
   const newGroup = count ? picked : loose.ids;
   const whole = active && count === byArmy.get(active)?.count;
   const narrow = isMobile && roster;
+  const frontHint = t(isMobile ? "Tap a neighbour to cover its border, or drag to draw your own front."
+    : "Click a neighbour to cover its border, or right-drag to draw your own front.");
+  const launch = plan?.attacking ? "Start offensive" : "Start movement";
   const army = byArmy.get(active);
   return (
     <div data-oh-army-dock="" data-no-translate="" data-phone={isMobile} data-short={narrow}
@@ -185,15 +189,18 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
             onClick={() => act({ op: "reinforce", army: army.id, enabled: !army.reinforce })} />}
           {!narrow && <>
             <Tool icon="front" title="Front line" caption={t("Front line")} data-oh-army-front=""
+              advice={count ? frontHint + " " + t("Selected divisions will move to the front immediately.") : frontHint}
               onClick={() => command("drawFront")} disabled={locked || !plan} />
-            <Tool icon="line" title={!plan?.canObjective && plan?.advanceHint || "Offensive line"} caption={t("Offensive line")} data-oh-army-objective=""
+            <Tool icon="line" title="Offensive line" caption={t("Offensive line")} data-oh-army-objective=""
+              advice={t(plan?.advanceHint || "Draw across enemy territory for a line, or drag from your side to draw an arrow.")}
               onClick={() => command("drawObjective")} disabled={!plan?.canObjective} />
-            <Tool icon="arrow" title={!plan?.canAdvance && plan?.advanceHint || "Draw advance"} caption={t("Draw advance")} data-oh-army-advance=""
-              onClick={() => command("drawAdvance")} disabled={!plan?.canAdvance} />
+            {count > 0 && <Tool icon="erase" title="Clear orders" caption={t("Clear orders")} data-oh-army-release=""
+              advice={t("Release: these formations leave the order they are under")} disabled={!plan?.canClear}
+              onClick={() => command("clearOrders")} />}
             {plan?.issued
               ? <Tool icon="stop" title="Stop movement" caption={t("Stop movement")} data-oh-army-stop=""
                 disabled={!plan.canStop} onClick={() => command("stop")} />
-              : <Tool icon="start" title="Start movement" caption={t("Start movement")} data-oh-army-start=""
+              : <Tool icon="start" title={launch} caption={t(launch)} data-oh-army-start=""
                 disabled={!plan?.canStart} onClick={() => command("start")} />}
           </>}
           <Tool icon={compact ? "up" : "down"} title={compact ? "Show armies" : "Hide armies"} onClick={() => { close(); collapse(!compact); }} />

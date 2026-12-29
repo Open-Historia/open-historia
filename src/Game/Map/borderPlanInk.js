@@ -94,6 +94,7 @@ const strokeOf = (stroke, routes) => {
 export const borderInk = (plan, own, screen, centre, day = null, fraction = 0) => {
   const edge = (plan.section?.lines ?? []).map(line => pathOf(line, screen, centre)).join("");
   const pins = [];
+  const destinations = [];
   const routes = [];
   const advancingAt = new Map();
   const forecast = plan.issued && day?.clock === plan.clock ? day?.routes : null;
@@ -116,7 +117,19 @@ export const borderInk = (plan, own, screen, centre, day = null, fraction = 0) =
     if (route?.length > 1) {
       const line = advancing ? [here, ...route.slice(1 + passed)]
         : same(route[1], at) ? route.slice(1) : [at, ...route.slice(1)];
-      advances += pathOf(line, screen, centre);
+      const path = pathOf(line, screen, centre);
+      advances += path;
+      if (path && plan.objective?.length > 1 && line.length > 1) {
+        const from = line.at(-2), to = line.at(-1);
+        if (point(from) && point(to) && !gap(from, to, centre)) {
+          const a = screen(from), b = screen(to);
+          if (point(a) && point(b)) {
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            const angle = Math.hypot(dx, dy) >= 24 ? Math.atan2(dy, dx) * 180 / Math.PI : null;
+            destinations.push({ id, x: b[0], y: b[1], angle });
+          }
+        }
+      }
       routes.push({ line, advancing });
     }
   }
@@ -139,7 +152,7 @@ export const borderInk = (plan, own, screen, centre, day = null, fraction = 0) =
     const main = borderArrow(routes[Math.floor(routes.length / 2)].line, screen, centre);
     if (main) arrows.push(main);
   }
-  return { edge, liveEdge, pins, approaches, advances, arrows };
+  return { edge, liveEdge, pins, approaches, advances, arrows, destinations };
 };
 
 // Each side of the shaft follows the stroke, with rounded bends between

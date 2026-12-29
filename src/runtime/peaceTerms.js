@@ -392,7 +392,7 @@ export const TERM_KEYS = Object.freeze(["ground", "cede", "annex", "puppet", "pa
 export const TERMS_LINE_EXAMPLE = "as held; cede~Klow~Syldavia; pay~Borduria~2~5; condition~the border forts are razed";
 // How the form is told to a model, after "the terms" (AI/peacePrompt.js, AI/warStatsPrompt.js).
 // i18n-ignore: the model's briefing, never shown.
-export const TERMS_FORM = `in the game's form, its keys as here in any language: parts parted by ";", the ground first ("as held": each keeps what it holds; "restored": the old borders), then as agreed cede~region~country (one region, by its map name, to the one of the two that gains it), annex~country (gives all its land to the other), puppet~country~kind (becomes the other's protectorate, satellite or client), pay~country~percent~years (pays the other that % of its economy a year) and condition~words (anything else), as in "${TERMS_LINE_EXAMPLE}"`;
+export const TERMS_FORM = `in the game's form, its keys as here in any language: parts parted by ";", the ground first ("as held": each keeps what it holds; "restored": the old borders), then as agreed cede~region~country (one region, by its map name, to the one of the two that gains it), annex~country (gives all its land to the other), puppet~country~kind (becomes the other's protectorate, satellite or client), pay~country~percent~years (pays the other that % of its economy a year) and condition~words (free text in the player's language even in hidden records), as in "${TERMS_LINE_EXAMPLE}"`;
 // A figure as a model writes one: "2", "2%", "2,5", "5 years".
 const termFigure = (value) => Number.parseFloat(clean(value).replace(",", "."));
 // A region as the game names one, with the game's own "region:" before it or not.

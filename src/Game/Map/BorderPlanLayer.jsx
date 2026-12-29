@@ -17,7 +17,7 @@ const BorderPlanLayer = ({ plan, own, screen, centre, drawing, objectiveStroke }
   const reduce = useMotionReduced("troops");
   const moving = !reduce && plan.issued;
   const frame = useSyncExternalStore(moving ? onHourFrame : idle, moving ? readHourFrame : still, still);
-  const { edge, liveEdge, pins, approaches, advances, arrows } = useMemo(
+  const { edge, liveEdge, pins, approaches, advances, arrows, destinations } = useMemo(
     () => borderInk(plan, own, screen, centre, frame?.day, frame?.at), [plan, own, screen, centre, frame],
   );
   const target = objectiveStroke || (plan.mode === "objective" && drawing) || plan.objective;
@@ -44,7 +44,7 @@ const BorderPlanLayer = ({ plan, own, screen, centre, drawing, objectiveStroke }
         <path d={advances} stroke={DARK} strokeWidth="4" />
         <path data-oh-border-routes="" d={advances} stroke={ADVANCE} strokeWidth="2" />
       </g>}
-      {!front && arrows.map((path, i) => <path key={i} data-oh-border-arrow={i} d={path} fill={ADVANCE} stroke={DARK} strokeWidth="2.2" />)}
+      {!front && !destinations.length && arrows.map((path, i) => <path key={i} data-oh-border-arrow={i} d={path} fill={ADVANCE} stroke={DARK} strokeWidth="2.2" />)}
       {finish && !front && <>
         <path d={finish} stroke={DARK} strokeWidth="8" />
         <path data-oh-border-objective="" d={finish} stroke={ADVANCE} strokeWidth="4.5" />
@@ -56,6 +56,12 @@ const BorderPlanLayer = ({ plan, own, screen, centre, drawing, objectiveStroke }
       </>}
       {!front && pins.map(({ id, x, y, advancing }) => (
         <circle data-oh-border-slot={id} key={id} cx={x} cy={y} r="5" fill={DARK} stroke={advancing ? EDGE : POSITION} strokeWidth="2.4" />
+      ))}
+      {!drawing && !objectiveStroke && destinations.map(({ id, x, y, angle }) => (
+        <g key={id} data-oh-border-destination={id} transform={`translate(${x} ${y}) rotate(${angle ?? 0})`}>
+          {angle != null && <path d="M-19,-5L-9,0L-19,5L-16,0Z" fill={ADVANCE} stroke={DARK} strokeWidth="1.5" />}
+          <circle r="4.3" fill={DARK} stroke={ADVANCE} strokeWidth="2.3" />
+        </g>
       ))}
     </svg>
   );

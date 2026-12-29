@@ -6,6 +6,45 @@ import { BONE, STEEL, plateStyle } from "./warRoomLook.js";
 
 const Help = createContext(null);
 
+// Cards in the scrolling room and the army dock also need help when a
+// command is disabled. Anchor outside either clipping container.
+export const FieldButton = ({ advice, children, ...rest }) => {
+  const [at, place] = useState(null);
+  const id = useId();
+  const clear = () => place(null);
+  useEffect(() => {
+    if (!at) return undefined;
+    const key = e => { if (e.key === "Escape") clear(); };
+    window.addEventListener("keydown", key);
+    window.addEventListener("resize", clear);
+    document.addEventListener("scroll", clear, true);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("resize", clear);
+      document.removeEventListener("scroll", clear, true);
+    };
+  }, [at]);
+  const explain = event => {
+    if (!advice || event.pointerType === "touch") return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const width = Math.min(290, innerWidth - 20);
+    const left = Math.max(10, Math.min(innerWidth - width - 10, rect.left + (rect.width - width) / 2));
+    place({ left, width, ...(rect.top > innerHeight / 2 ? { bottom: innerHeight - rect.top + 8 } : { top: rect.bottom + 8 }) });
+  };
+  return <>
+    <button type="button" className="oh-tap" {...rest} aria-describedby={at ? id : undefined}
+      onPointerEnter={explain} onPointerLeave={clear} onPointerDown={clear}
+      onFocus={e => { if (e.currentTarget.matches(":focus-visible")) explain(e); }} onBlur={clear}>
+      {children}
+    </button>
+    {at && advice && createPortal(
+      <div role="tooltip" data-oh-field-advice="" data-no-translate="" id={id} style={{ ...plateStyle(), ...at,
+        position: "fixed", zIndex: 11000, lineHeight: 1.45, fontSize: ".8rem", padding: ".65rem .8rem", borderRadius: 9,
+        color: BONE, pointerEvents: "none", boxSizing: "border-box", border: "1px solid " + STEEL.seam,
+        boxShadow: "var(--oh-hud-shadow-soft)" }}>{advice}</div>, document.body)}
+  </>;
+};
+
 export const RailHelp = ({ shown, isMobile, children }) => {
   const [reading, read] = useState(false);
   const [hint, show] = useState(null);

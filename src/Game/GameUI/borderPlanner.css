@@ -48,6 +48,7 @@
   cursor: pointer;
 }
 .oh-front-ribbon button { font-weight: 650; }
+.oh-front-ribbon button[data-oh-front-start] { background: #2bc1f322; border-color: #2bc1f399; }
 .oh-front-ribbon button:enabled:hover {
   background: rgba(255,255,255,.12);
   border-color: var(--oh-ui-accent, #2bc1f3);

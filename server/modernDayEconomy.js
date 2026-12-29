@@ -1,4 +1,5 @@
 /*! Open Historia — Modern Day's starting economy, AGPL-3.0-or-later (see LICENSE). */
+import { seedModernDayGovernment } from "./modernDayGovernment.js";
 import { openingFigures } from "./modernDayEconomyData.js";
 import { withDerivedWholeGdpPerCapita } from "./nationalStatNumbers.js";
 import { normalizeBaselineDefinition, seedScenarioStatBaselines } from "./scenarioStatBaselines.js";
@@ -40,18 +41,23 @@ export const isEstimatedIndicator = (key, metric, value) =>
 
 export const needsOpeningIndicators = sheet => sheet?.stability == null
   || sheet.indices?.internationalReputation == null || sheet.economy?.publicDebt == null
-  || sheet.economy?.budgetBalance == null;
+  || sheet.economy?.budgetBalance == null || sheet.economy?.inflation == null
+  || sheet.economy?.unemployment == null || sheet.economy?.gdpGrowth == null
+  || sheet.population?.annualGrowthRate == null;
 
 function withIndicators(world, key, sheet) {
   if (!sheet || !needsOpeningIndicators(sheet) || sheet.customStats || sheet?.continuity?.progressionBlocked
     || Array.isArray(sheet?.territorialComponents) || sheet?.territorialScope) return sheet;
-  const { nationalStability, publicDebt, budgetBalance } = openingFigures[key].native;
+  const { nationalStability, publicDebt, budgetBalance, inflation, unemployment, gdpGrowth, annualPopulationGrowth } = openingFigures[key].native;
   return {
     ...sheet,
     stability: sheet.stability ?? nationalStability,
     indices: { ...sheet.indices, internationalReputation: sheet.indices?.internationalReputation
       ?? world.internationalReputation?.[key] ?? neutralReputation },
+    population: { ...sheet.population, annualGrowthRate: sheet.population?.annualGrowthRate ?? annualPopulationGrowth },
     economy: { ...sheet.economy, publicDebt: sheet.economy?.publicDebt ?? publicDebt,
+      gdpGrowth: sheet.economy?.gdpGrowth ?? gdpGrowth, inflation: sheet.economy?.inflation ?? inflation,
+      unemployment: sheet.economy?.unemployment ?? unemployment,
       budgetBalance: sheet.economy?.budgetBalance ?? budgetBalance },
   };
 }
@@ -67,7 +73,7 @@ export function seedOpeningEconomy(freshWorld, sourceWorld, definition, game, sc
     const startingStatBaselines = Object.fromEntries(names.map(name => [name, { native: openingFigures[name].native }]));
     const seeded = seedScenarioStatBaselines(freshWorld, { ...source, startingStatBaselines }, definition);
     const countryStats = Object.fromEntries(names.map(key => [key, withIndicators(seeded, key, seeded.countryStats[key])]));
-    return { ...seeded, countryStats };
+    return seedModernDayGovernment({ ...seeded, countryStats }, start);
   }
   return seedScenarioStatBaselines(freshWorld, source, definition);
 }

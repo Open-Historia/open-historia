@@ -857,3 +857,52 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-country-party-estimate {color:#e6c67b;font-size:.57rem;}
 .oh-country-party-extra {display:grid;gap:.25rem;font-size:.69rem;color:var(--oh-ui-muted,#a8b7c5);padding:.35rem 0 .45rem;}
 .oh-country-parliament-dialog {color-scheme:dark;}
+
+.oh-country-update {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .6rem 0;
+  color: var(--dossier-muted);
+  font-size: .73rem;
+}
+.oh-country-update progress {
+  min-width: 24px;
+  flex: 1;
+  height: 4px;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--dossier-line);
+  accent-color: var(--dossier-accent);
+}
+.oh-country-update progress::-webkit-progress-bar { background: var(--dossier-line); }
+.oh-country-update progress::-webkit-progress-value { background: var(--dossier-accent); }
+.oh-country-update strong { font-variant-numeric: tabular-nums; color: var(--dossier-text); }
+.oh-country-record { color: var(--dossier-muted); font-size: .73rem; margin-top: .5rem; }
+.oh-country-markets dl {
+  margin: .6rem 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .45rem;
+}
+.oh-country-markets dl > div {
+  padding: .65rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--dossier-surface);
+  border: 1px solid var(--dossier-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.oh-country-markets dt { font-size: .73rem; line-height: 1.35; color: var(--dossier-muted); }
+.oh-country-markets dd {
+  font-variant-numeric: tabular-nums;
+  margin: .25rem 0 0;
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--dossier-text);
+}
+.oh-country-markets dd[data-tone=positive] { color: #77dcac; }
+.oh-country-markets dd[data-tone=negative] { color: #ff9a94; }

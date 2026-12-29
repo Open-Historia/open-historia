@@ -4,6 +4,37 @@ import { createPortal } from "react-dom";
 import { recentNews } from "../../runtime/clockNews.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { uiString } from "../../runtime/translator.js";
+import { campaignClock, useCampaignClock } from "./campaignClock.js";
+
+export function EventHorizon() {
+  const { eventMonths, committing } = useCampaignClock();
+  const label = uiString("Plan world events ahead");
+  return <div className="oh-clock-horizon" data-oh-part="clock.events" data-no-translate="">
+    <span>{label}</span>
+    <div role="group" aria-label={label}>
+      {[[0, "Off"], [1, "1 month"], [3, "3 months"]].map(([value, name]) =>
+        <button key={value} type="button" disabled={committing} data-months={value} aria-pressed={eventMonths === value}
+          onClick={() => campaignClock.setEventMonths(value)}>{uiString(name)}</button>)}
+    </div>
+  </div>;
+}
+
+function NewsFlash({ report, onOpen }) {
+  const [shown, show] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => show(false), 6500);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!shown) return null;
+  return createPortal(<div className="oh-clock oh-clock-flash" data-no-translate="" aria-live="polite">
+    <button type="button" onClick={onOpen}>
+      <small>{uiString("World news")} · {report.date}</small>
+      <strong>{report.title}</strong>
+      <span>{report.description}</span>
+    </button>
+    <button type="button" aria-label={uiString("Close")} onClick={() => show(false)}>×</button>
+  </div>, document.body);
+}
 
 export const ClockNews = memo(function ClockNews() {
   const events = useRuntimeState("events");
@@ -50,10 +81,13 @@ export const ClockNews = memo(function ClockNews() {
         <path d="M5 6H2v10q0 2 2 2h12q2 0 2-2V2H5v14q0 2-1 2M8 6h7M8 10h7M8 14h5"/>
       </svg>
     </button>
+    {!open && latest !== seen && latest?.startsWith("calendar-") && reports[0].date === game?.gameDate &&
+      <NewsFlash key={latest} report={reports[0]} onOpen={toggle} />}
     {open && createPortal(
       <section ref={panel} tabIndex={-1} className="oh-clock oh-clock-news" style={position}
         data-no-translate="" aria-label={title} role="dialog" data-oh-clock-news="">
         <header><b>{title}</b><button type="button" aria-label={uiString("Close")} onClick={toggle}>×</button></header>
+        <EventHorizon />
         {reports.length === 0 && <p>{uiString("No reports yet.")}</p>}
         {reports.map(e => <article key={e.id}>
           <time dir="ltr">{e.date}</time><strong>{e.title}</strong>

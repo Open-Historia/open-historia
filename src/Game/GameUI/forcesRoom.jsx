@@ -97,6 +97,7 @@ import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { ForcesRail } from "./forcesRail.jsx";
 import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { TheaterTabs, TheaterView, useCoverage } from "./TheaterView.jsx";
+import { ChiefOfStaff } from "./ChiefOfStaff.jsx";
 import { WingsList, WingsPlate } from "./warRoomWings.jsx";
 import { FleetsList, FleetsPlate, fleetTitle } from "./warRoomFleets.jsx";
 import { isTransport } from "../../runtime/forces/fleets.js";
@@ -827,7 +828,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
     }
   };
   const releasePicked = async () => {
-    if (await act({ op: "release", units: pickedOwn })) setWarRoom({ picked: [] });
+    if (borderRef.current) return borderRef.current.clearOrders();
+    if (pickedOwn.length) await act({ op: "release", units: pickedOwn, defend: true });
   };
   // Stand down: those picked out, or with none picked out all of the player's.
   const homeward = useMemo(
@@ -1459,12 +1461,15 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
 
         {/* The general of one of the player's armies, spoken to: his panel takes the drawer while it is open. */}
         {!foldedNow && talkArmy && (
-          <ForcesGeneralPanel key={talkArmy.id} army={talkArmy} world={world} game={game} locked={locked} turnRunning={turnRunning} onClose={() => setTalking("")} />
+          <ForcesGeneralPanel key={talkArmy.id} army={talkArmy} world={world} game={game} locked={locked} turnRunning={turnRunning}
+            command={{ ground, view, navies, aircraft, onFocus: goToPlaces }} onClose={() => setTalking("")} />
         )}
         {!foldedNow && !talkArmy && (
           <div key={domain} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
             {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
+            {begun && !onBattlefields && <ChiefOfStaff {...{ game, world, player, ground, view, navies, aircraft, locked, picked: pickedOwn }}
+              onFocus={goToPlaces} domain={domain} />}
             {/* A game begun on the old engine: its armies are moved over only when its player says so. */}
             {onBattlefields && (
               <div data-oh-war-room-move="" style={{ ...trayStyle(false), padding: "0.65rem 0.7rem" }}>

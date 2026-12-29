@@ -33,7 +33,8 @@ test("a clock day advances all markets once, persists the cursor and keeps the o
     assert.equal(openingEconomySheet(saved, key, context).simulated, true, key);
   }
   assert.ok(saved.countryStats.India.population.total > seeded.countryStats.India.population.total);
-  assert.equal(saved.countryStats.Taiwan.economy.inflation, undefined);
+  assert.equal(seeded.countryStats.Taiwan.economy.inflation, 0.6);
+  assert.ok(saved.countryStats.Taiwan.economy.inflation > seeded.countryStats.Taiwan.economy.inflation);
   assert.equal(saved.countryStatsHistory, undefined);
 });
 

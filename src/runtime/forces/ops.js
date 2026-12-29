@@ -131,7 +131,8 @@ export const cleanForcesOp = (op) => {
     const army = clean(op.army, 40);
     return MODES.includes(op.mode) && (units.length > 0 || army) ? { op: "mode", mode: op.mode, units, ...(army ? { army } : {}) } : null;
   }
-  if (op.op === "release" || op.op === "standdown") return units.length > 0 ? { op: op.op, units } : null;
+  if (op.op === "release" || op.op === "standdown") return units.length > 0
+    ? { op: op.op, units, ...(op.op === "release" && op.defend === true ? { defend: true } : {}) } : null;
   if (op.op === "cancel") return clean(op.order, 40) ? { op: "cancel", order: clean(op.order, 40) } : null;
   if (op.op === "army") {
     const army = clean(op.army, 40);
@@ -299,9 +300,11 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     if (picked.length === 0) return { error: "None of your formations was picked out." };
     const freed = new Set(picked);
     const advances = new Set(all.orders.filter(isBorderAdvance).map(order => order.id));
-    const formations = all.formations.map(formation => freed.has(formation.id) && formation.order
-      ? { ...formation, order: "", ...(advances.has(formation.order) ? { mode: "defend" } : {}) }
-      : formation);
+    const formations = all.formations.map(formation => {
+      if (!freed.has(formation.id)) return formation;
+      const halt = advances.has(formation.order) || (sent.defend && ["conquer", "attack"].includes(formation.mode));
+      return formation.order || halt ? { ...formation, order: "", ...(halt ? { mode: "defend" } : {}) } : formation;
+    });
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
       ? { ...order, state: "stopped", reason: ORDER_REASON_TEXTS.calledOff, closed: date }

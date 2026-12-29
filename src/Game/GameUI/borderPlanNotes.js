@@ -12,7 +12,7 @@ export const blankPlan = (armyId = "", ids = []) => ({
 export const planForSelection = (book, armyId, ids) => {
   if (!ids.length) return blankPlan();
   const saved = book.read(armyId);
-  if (!saved) return blankPlan(armyId, ids);
+  if (!saved || (saved.ids.length && !saved.ids.some(id => ids.includes(id)))) return blankPlan(armyId, ids);
   return saved.issued ? saved : { ...saved, ids, count: 0 };
 };
 
@@ -41,6 +41,27 @@ const valid = row => row && text(row.armyId) && text(row.sectionId)
     && text(row.issued.issued) && text(row.issued.shapeAt) && ["border", "line"].includes(row.issued.shape)
     && ["move", "hold"].includes(row.issued.kind)));
 
+// Preserve the other divisions' paths when part of an army is detached.
+// The marks use indices in the original selection, so leave a break at a gap.
+const without = (sheet, released) => {
+  const previous = sheet.previous && without(sheet.previous, released);
+  if (previous === sheet.previous && !sheet.ids.some(id => released.has(id))) return sheet;
+  const ids = [], onLine = [], breaks = [];
+  const starts = new Set(Array.isArray(sheet.issued?.onLine) ? sheet.issued.onLine : []);
+  const gaps = new Set(Array.isArray(sheet.issued?.breaks) ? sheet.issued.breaks : []);
+  let gap = false;
+  for (const [i, id] of sheet.ids.entries()) {
+    if (released.has(id)) { gap = true; continue; }
+    if (starts.has(i)) onLine.push(ids.length);
+    if (ids.length && (gap || gaps.has(i))) breaks.push(ids.length);
+    ids.push(id);
+    gap = false;
+  }
+  if (!ids.length && sheet.ids.length) return previous;
+  const issued = sheet.issued && { ...sheet.issued, onLine, breaks };
+  return { ...sheet, ids, issued, previous };
+};
+
 // One sheet per army, including one for an ungrouped selection. A bounded
 // in-memory copy still works when browser storage is disabled or full.
 export const borderBook = ({ campaign, player, game, storage }) => {
@@ -56,8 +77,20 @@ export const borderBook = ({ campaign, player, game, storage }) => {
         && !(row.round > game?.round)).slice(0, 40);
     } catch { /* A missing or unreadable local notebook starts empty. */ }
   }
+  const save = () => {
+    if (!key) return;
+    try {
+      if (sheets.length) storage?.setItem(key, JSON.stringify(sheets));
+      else storage?.removeItem(key);
+    } catch { /* Keep the sketch in the room. */ }
+  };
   return {
     read: army => army === undefined ? sheets[0] : sheets.find(row => row.armyId === army),
+    release(ids) {
+      const released = new Set(ids);
+      sheets = sheets.map(row => without(row, released)).filter(Boolean);
+      save();
+    },
     write(army, draft, current) {
       if (draft && (draft.armyId !== army || !valid(draft))) return;
       sheets = sheets.filter(row => row.armyId !== army);
@@ -65,11 +98,7 @@ export const borderBook = ({ campaign, player, game, storage }) => {
         sheets.unshift({ ...draft, date: current?.gameDate, round: current?.round });
         sheets.length = Math.min(sheets.length, 40);
       }
-      if (!key) return;
-      try {
-        if (sheets.length) storage?.setItem(key, JSON.stringify(sheets));
-        else storage?.removeItem(key);
-      } catch { /* Keep the sketch in the room. */ }
+      save();
     },
   };
 };

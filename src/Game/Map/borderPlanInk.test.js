@@ -91,6 +91,18 @@ test("the border preview keeps disjoint sections, friendly approaches and onward
   assert.deepEqual(moved.pins, [{ id: "ours", x: 9, y: 3 }]);
 });
 
+test("the offensive line shows individual directions and endpoints for each assigned division", () => {
+  const objective = [[10, 0], [10, 6]];
+  const own = ["a", "b", "c"].map((id, i) => ({ id, lng: 1, lat: 1 + 2 * i }));
+  const plan = { objective, stations: { a: [2, 1], b: [2, 3], c: [2, 5] },
+    arrows: { a: [[1, 1], [2, 1], [10, 1]], c: [[1, 5], [2, 5], [10, 5]] } };
+  const preview = borderInk(plan, own, screen, 0);
+  assert.equal(preview.advances, "M20,10L100,10M20,50L100,50");
+  assert.deepEqual(preview.destinations, [{ id: "a", x: 100, y: 10, angle: 0 }, { id: "c", x: 100, y: 50, angle: 0 }]);
+  own[2].order = "second";
+  assert.deepEqual(borderInk({ ...plan, issued: "second" }, own, screen, 0).destinations, [preview.destinations[1]]);
+});
+
 test("the advance tip stays on the objective, without a stroke across the back of the map", () => {
   assert.match(borderArrow([[1, 2], [3, 2]], screen, 0), /^M30,20L.*Z$/);
   assert.equal(borderArrow([[1, 2], [1, 2]], screen, 0), "");

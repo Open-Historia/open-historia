@@ -1005,6 +1005,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // A formation that went onto ground it had no leave to be on: told once for each country it does it to.
   run.entered = (troop, region) => {
     const holder = run.holders.holder(region);
+    // Crossing another district on a checked way out of the same host
+    // country is not a new entry. Any other country is still reported.
+    if (troop.task?.leaving && troop.task.leaving === nameKey(holder)) return;
     if (!holder || run.relations.mayEnter(troop.owner, holder) || run.relations.mayEnter(troop.owner, run.holders.land(region))) return;
     const key = `${troop.key}|${nameKey(holder)}`;
     if (run.trespassed.has(key)) return;
