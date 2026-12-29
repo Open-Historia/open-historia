@@ -342,6 +342,17 @@ const normalizeDay = (value, at) => {
 export const BACKGROUND_REQUEST = "background";
 export const PLAYER_REQUEST = "player";
 
+// Some opt-in background features promise a single submission, even when
+// the provider asks for another format or another connection is available.
+// Count before sending. A lost response can still have cost the player.
+export function singleBackgroundSend() {
+    let used = false;
+    return () => {
+        if (used) throw new DOMException("Background request already sent", "AbortError");
+        used = true;
+    };
+}
+
 // Background tasks the daily cap does not count (backgroundAllowance below).
 // Idle diplomacy has a switch of its own (Settings → AI → AI requests,
 // runtime/mapSettings.js MAP_SETTING_KEYS.idleDiplomacy), and while it is on

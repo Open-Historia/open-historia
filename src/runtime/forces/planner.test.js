@@ -6,7 +6,7 @@ import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 import { DETAIL_NAMES, FEATURE_NAMES, HABITS, JOINT_NAMES, LAND_PLANS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
-import { createStaff } from "./staff.js";
+import { createStaff, readWar } from "./staff.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -179,6 +179,26 @@ test("in training the commander can be made to give what the teacher found best,
   const best = [...mine.values].sort((one, other) => other.value - one.value)[0];
   assert.equal(mine.values.find((entry) => entry.name === mine.chosen).value, best.value);
   assert.equal(mine.values.length, LAND_PLANS.length);
+});
+
+test("a crowded drive opens supporting sectors only on the chosen enemy's permitted frontier", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB", "AAB", "AAC", "AAD"],
+    legend: { ...legend, C: "Calida", D: "Doria" }, wars: [...atWar, war("Aland", "Calida")] });
+  for (let i = 0; i < 120; i++) kit.stand("Aland", i % 3, 1, { north: (i % 7 - 3) * .03 });
+  const run = kit.begin();
+  const reading = readWar(run, "Aland");
+  const targets = reading.targets.filter(t => !t.lawful);
+  assert.equal(targets.length, 4);
+  const primary = run.holders.holder(targets.sort((a, b) => a.region - b.region)[0].region);
+  assert.equal(primary, "Borduria");
+  PLANS.find(p => p.name === "thrust").give(run, "Aland", reading);
+  const orders = openOrders(run, "Aland").filter(o => o.kind === "take");
+  const aims = new Set(orders.flatMap(o => o.regions));
+  assert.deepEqual(aims, new Set([0, 1, 2].map(row => kit.id(row, 2))));
+  const units = orders.flatMap(o => o.troops.map(t => t.id));
+  assert.equal(new Set(units).size, units.length);
+  assert.ok(units.length > 60);
+  assert.equal(reading.free.length, 0);
 });
 
 test("the basic strategies it is measured against each always do their one thing", () => {

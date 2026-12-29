@@ -42,6 +42,26 @@ const numeric = (input, min, max, digits = 2) => {
   return Number(value);
 };
 
+// Bulk edits name just the fields the player filled in. Use the same
+// validation as a single-division edit, even for an army on the move.
+const conditionKeys = ["strength", "stock", "fatigue", "works"];
+function divisionCondition(fields, partial = false) {
+  if (!fields || typeof fields !== "object" || Array.isArray(fields) ||
+      (partial && Object.keys(fields).some(key => !conditionKeys.includes(key)))) fail(INVALID);
+  const patch = {};
+  for (const key of conditionKeys) {
+    if (partial && (!Object.hasOwn(fields, key) || fields[key] === "")) continue;
+    if (key === "strength") patch.strength = numeric(fields[key], 0.01, FULL_STRENGTH);
+    if (key === "stock") {
+      patch.stock = numeric(fields[key], 0, 60);
+      if (patch.stock > 0) patch.dry = 0;
+    }
+    if (key === "fatigue") patch.tired = Math.round(numeric(fields[key], 0, 100, 1) * 10) / 1000;
+    if (key === "works") patch.works = numeric(fields[key], 0, BASE_WORKS_MOST);
+  }
+  return patch;
+}
+
 const assetsLocked = (forces, row) => Boolean(row.order || row.state !== "ready" || row.beach || row.pocket
   || forces.drops.some(d => d.units.includes(row.id))
   || forces.parts.some(p => p.units?.includes(row.id) || p.when?.units?.includes(row.id))
@@ -80,8 +100,7 @@ export const reviewArmyChange = (world, game, { before, fields, op = "edit" } = 
   const after = formationRecord({
     ...current,
     name: fields.name, kind: type.kind, unitType: type.unitType, mode: fields.mode,
-    strength: numeric(fields.strength, 0.01, FULL_STRENGTH), stock: numeric(fields.stock, 0, 60),
-    tired: numeric(fields.fatigue, 0, 100, 1) / 100, works: numeric(fields.works, 0, BASE_WORKS_MOST),
+    ...divisionCondition(fields),
   });
   if (!after) fail(INVALID);
   if (op === "edit" && same(current, after)) fail("No changes yet.");
@@ -104,9 +123,8 @@ export const applyArmyChange = (world, game, request, confirmed = false) => {
   return { ...world, forces: normalizeForces({ ...forces, formations }) };
 };
 
-// An army edit only owns membership and command details. In particular, a
-// midnight movement, a new order or a change in supply does not invalidate
-// the selection, and must never be copied back from an earlier preview.
+// Roster edits and explicitly chosen condition values use the latest
+// formations. Movement, orders and untouched fields may change in between.
 const rosterKey = (forces, owner) => JSON.stringify([
   forces.armies.filter(a => a.owner === owner).map(a => [a.id, a.name, a.general, !!a.reinforce]),
   forces.formations.filter(f => f.owner === owner).map(f => [f.id, f.army]),
@@ -152,7 +170,10 @@ export function reviewArmyRoster(world, game, request = {}) {
   if (typeof reinforce !== "boolean") fail(INVALID);
   const joining = selected.filter(f => !army || f.army !== army).length;
   const leaving = army ? members.filter(f => f.army === army && !picked.has(f.id)).length : 0;
-  if (current && !joining && !leaving && name === current.name && general === current.general
+  const patch = disband || request.condition === undefined ? {} : divisionCondition(request.condition, true);
+  const keys = Object.keys(patch);
+  const adjusted = new Set(selected.filter(row => keys.some(k => row[k] !== patch[k])).map(f => f.id));
+  if (current && !joining && !leaving && !adjusted.size && name === current.name && general === current.general
     && reinforce === !!current.reinforce) fail("No changes yet.");
 
   // The same army IDs and formation rows are used by the War Room. An
@@ -167,10 +188,13 @@ export function reviewArmyRoster(world, game, request = {}) {
     edited = next;
     target = created.id;
   }
-  const formations = !army ? edited.formations : edited.formations.map(f => {
+  const formations = edited.formations.map(f => {
     if (f.owner !== owner) return f;
-    if (picked.has(f.id)) return f.army === army ? f : { ...f, army };
-    return f.army === army ? { ...f, army: "" } : f;
+    if (picked.has(f.id)) {
+      if (adjusted.has(f.id)) return { ...f, army: target, ...patch };
+      return f.army === target ? f : { ...f, army: target };
+    }
+    return army && f.army === army ? { ...f, army: "" } : f;
   });
   const occupied = new Set(formations.map(f => f.army));
   const closing = forces.armies.filter(a => a.owner === owner && !occupied.has(a.id));
@@ -181,7 +205,7 @@ export function reviewArmyRoster(world, game, request = {}) {
   });
   const result = { ...edited, armies, formations };
   if (army && joining) inheritOrders(forces, result, picked, context);
-  return { target: disband ? "" : target, joining, leaving, closing, previous, forces: result };
+  return { target: disband ? "" : target, joining, leaving, adjusted: adjusted.size, closing, previous, forces: result };
 }
 
 export function applyArmyRoster(world, game, request, confirmed = false) {

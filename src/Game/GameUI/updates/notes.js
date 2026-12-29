@@ -54,6 +54,45 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-cabinet",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      theme: "cabinet",
+      title: "Budget, command and world news",
+      lead: "Follow events abroad while the clock runs. Open the news archive to choose a month or a quarter of detailed reports.",
+      sections: [
+        {
+          heading: "Domestic market",
+          icon: "gear",
+          items: [
+            "Compare wages, taxes and spending before the next quarterly review. Military costs are under Spending.",
+            "Projects can follow the daily surplus. Removing a limit lets work resume.",
+            "Right-click public debt to repay $1 billion. Hold Shift to repay up to $100 billion.",
+          ],
+        },
+        {
+          heading: "Front lines",
+          icon: "map",
+          items: [
+            "A country front follows the ground you hold. A line you draw stays in place.",
+            "Enemy occupation limits call-ups and replacements. Existing divisions stay in service.",
+            "With Offensive line, click an opponent to advance across the country or drag with the right button to draw a goal.",
+          ],
+        },
+        {
+          heading: "Command",
+          icon: "flag",
+          items: [
+            "Hand over command to replace your orders. A manual order takes back just that service.",
+            "In Cheats, edit strength, supply, fatigue and fortifications for an entire army at once.",
+          ],
+        },
+      ],
+    }],
+  },
+  {
     id: "2026-12-central-bank",
     kind: "minor",
     date: "2026-12-29",

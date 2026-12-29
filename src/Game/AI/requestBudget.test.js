@@ -16,6 +16,7 @@ import assert from "node:assert/strict";
 import {
     BACKGROUND_DAILY_CAP,
     BACKGROUND_REQUEST,
+    singleBackgroundSend,
     DEFAULT_DAILY_REQUEST_LIMIT,
     JUMP_REQUEST_CAP,
     REQUEST_BUDGET_KEYS,
@@ -513,4 +514,11 @@ test("a refused folded skip is asked again with a request of its own", () => {
     assert.equal(keepForRefusedSkip(pieces), 1);
     assert.deepEqual([1, 2, 3].map(() => pieces.take("jump")), [true, true, true], "this segment again, and the two after it");
     assert.equal(keepForRefusedSkip(null), 0);
+});
+
+test("one background submission covers retries across formats, routes and fallback connections", () => {
+    const send = singleBackgroundSend();
+    assert.doesNotThrow(send);
+    for (let retry = 0; retry < 3; retry++) assert.throws(send, { name: "AbortError" });
+    assert.doesNotThrow(singleBackgroundSend());
 });

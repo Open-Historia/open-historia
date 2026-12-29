@@ -1,5 +1,8 @@
 /*! Open Historia — the Country ledger. AGPL-3.0-or-later. */
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { fixedRepayments, quoteRepayment, repaymentRoom } from "../../runtime/productionProgram.js";
+import { useTurnRunning } from "./useTurnRunning.js";
+import { useDecision } from "./useSupplyDecision.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
@@ -70,12 +73,112 @@ function CashForecast({ view, language, currency }) {
     </details>;
 }
 
+function DebtRepayment({ world, country, currency, view, children }) {
+    const { enabled, game, issue, pending, failed } = useDecision(world, country);
+    const [share, setShare] = useState(0);
+    const [receipt, setReceipt] = useState(null);
+    const running = useTurnRunning(enabled);
+    useEffect(() => {
+        if (!receipt) return undefined;
+        const timer = window.setTimeout(() => setReceipt(null), 4200);
+        return () => window.clearTimeout(timer);
+    }, [receipt]);
+    const date = game?.gameDate;
+    const preview = useMemo(() => enabled && share > 0 && quoteRepayment(world, country, date, share),
+        [enabled, share, world, country, date]);
+    if (!enabled || game.country !== country || !view) return children();
+    const limit = repaymentRoom(view);
+    const available = BigInt(view.sovereignMinor) > 0n;
+    const hint = t("Right-click to repay {{small}}. Shift + right-click repays {{large}}. Payments stop at the available cash or debt.", {
+        small: cashLabel(fixedRepayments.billion, currency).text,
+        large: cashLabel(fixedRepayments.hundredBillion, currency).text,
+    });
+    const repay = async key => {
+        if (pending) return;
+        const offer = !running && quoteRepayment(world, country, date, key);
+        if (!offer) {
+            setReceipt({ error: running ? "Try again" : "No funds available" });
+            return;
+        }
+        if (await issue("repay", key, offer.review)) {
+            setShare(0);
+            setReceipt({ amount: offer.amount });
+        } else setReceipt({ error: "Try again" });
+    };
+    const shortcut = e => {
+        if (e.button !== 2 || e.nativeEvent.pointerType === "touch") return;
+        e.preventDefault();
+        e.stopPropagation();
+        repay(e.shiftKey ? "hundredBillion" : "billion");
+    };
+    const figure = (label, amount, after) => <div className="oh-production-figure">
+        <span>{t(label)}</span><strong dir="ltr"><Cash value={amount} currency={currency} />
+            {after != null && <> → <Cash value={after} currency={currency} /></>}</strong>
+    </div>;
+    const controls = available && <div className="oh-debt-payment" data-oh-part="country.debtPayment">
+        <h4>{t("Debt repayment")}</h4>
+        {figure("Available", limit)}
+        <small>{hint}</small>
+        <div className="oh-production-options oh-debt-fast">
+            {Object.entries(fixedRepayments).filter(([key]) => key === "billion" || limit > fixedRepayments.billion)
+                .map(([key, amount]) => <button key={key} type="button"
+                data-oh-part={key === "billion" ? "country.repaySmall" : "country.repayLarge"}
+                disabled={pending || running || !limit} onClick={() => repay(key)}>
+                {t("Repay")} · <Cash value={limit && limit < amount ? limit : amount} currency={currency} />
+            </button>)}
+        </div>
+        <div className="oh-production-options">
+            {[10, 25, 50, 100].map(n => <button key={n} type="button" aria-pressed={share === n}
+                disabled={pending || limit * BigInt(n) < 100n} onClick={() => setShare(n === share ? 0 : n)}>{n}%</button>)}
+        </div>
+        {preview && <div className="oh-production-review">
+            {figure("Public debt", view.debtMinor, preview.after.debtMinor)}
+            {figure("Monthly interest", view.interestMinor, preview.after.interestMinor)}
+            {figure("Treasury", view.cashMinor, preview.after.cashMinor)}
+            <button className="oh-production-confirm" type="button" data-oh-part="country.repayConfirm" disabled={pending || running}
+                onClick={() => repay(share)}>
+                {t("Confirm")} · <Cash value={preview.amount} currency={currency} />
+            </button>
+        </div>}
+        {failed && !receipt && <div role="alert">{t("Try again")}</div>}
+    </div>;
+    return <>
+        {children(controls, available ? shortcut : undefined, available ? hint : undefined)}
+        {receipt && <output className="oh-repayment-receipt" data-oh-part="country.repaid" role="status">
+            {receipt.error ? t(receipt.error) : <>{t("Debt repayment")} · <Cash value={receipt.amount} currency={currency} /></>}
+        </output>}
+    </>;
+}
+
 export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estimatedDebt, estimatedBudget, debtControl }) => {
     if (!view) return null;
     const [income, spending, interest] = spendingBars(view);
     const days = daysToReview(date, view);
     const language = getStoredLanguage();
     const risk = view.defaulted ? "default" : view.risk;
+    const debtBook = (controls, shortcut, hint) => (
+        <details className="oh-accounts-book">
+            <summary data-oh-opening-stat="publicDebt" onContextMenu={shortcut} title={hint}>
+                <strong>{t("Public debt (% of GDP)")}</strong>
+                <b dir="ltr">{estimatedDebt && "~"}{rateLabel(publicDebt)}</b>
+                <span data-oh-part="country.debtRisk">
+                    {t("Default risk")} · <b data-risk={risk}>{t(riskLabels[risk] || "—")}</b>
+                </span>
+                <Cash value={view.debtMinor} currency={currency} />
+            </summary>
+            <dl>
+                {view.bank && <div data-oh-part="country.policyRate"><dt>{t("Policy rate")}</dt>
+                    <dd dir="ltr">{view.bank.estimated && "~"}{rateLabel(view.bank.rate)}</dd></div>}
+                <div><dt>{t("Annual interest rate")}</dt><dd dir="ltr">{rateLabel(view.annualRate)}</dd></div>
+                <div><dt>{t("Debt interest")} · {t("Next 30 days")}</dt><dd><Cash value={view.interestMinor} currency={currency} /></dd></div>
+                <div><dt>{t("Interest (% of revenue)")}</dt><dd dir="ltr">{rateLabel(view.debtServicePercent)}</dd></div>
+                {view.defaulted && view.recoveryDate && <div>
+                    <dt>{t("Review date")}</dt><dd>{formatGameDateShort(view.recoveryDate, language)}</dd>
+                </div>}
+            </dl>
+            {controls}
+        </details>
+    );
     return (
         <section className="oh-accounts" data-oh-part="country.fiscalOverview" data-no-translate="">
             {cash != null && <div className="oh-accounts-reserve">
@@ -121,27 +224,7 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                             <dd><Cash value={view.allocation.dailyConstructionMinor} currency={currency} /></dd></div>
                     </dl>}
             </details>
-            <details className="oh-accounts-book">
-                <summary data-oh-opening-stat="publicDebt">
-                    <strong>{t("Public debt (% of GDP)")}</strong>
-                    <b dir="ltr">{estimatedDebt && "~"}{rateLabel(publicDebt)}</b>
-                    <span data-oh-part="country.debtRisk">
-                        {t("Default risk")} · <b data-risk={risk}>{t(riskLabels[risk] || "—")}</b>
-                    </span>
-                    <Cash value={view.debtMinor} currency={currency} />
-                </summary>
-                <dl>
-                    {view.bank && <div data-oh-part="country.policyRate"><dt>{t("Policy rate")}</dt>
-                        <dd dir="ltr">{view.bank.estimated && "~"}{rateLabel(view.bank.rate)}</dd></div>}
-                    <div><dt>{t("Annual interest rate")}</dt><dd dir="ltr">{rateLabel(view.annualRate)}</dd></div>
-                    <div><dt>{t("Debt interest")} · {t("Next 30 days")}</dt><dd><Cash value={view.interestMinor} currency={currency} /></dd></div>
-                    <div><dt>{t("Interest (% of revenue)")}</dt><dd dir="ltr">{rateLabel(view.debtServicePercent)}</dd></div>
-                    {view.defaulted && view.recoveryDate && <div>
-                        <dt>{t("Review date")}</dt><dd>{formatGameDateShort(view.recoveryDate, language)}</dd>
-                    </div>}
-                </dl>
-                {debtControl}
-            </details>
+            {debtControl ? <DebtRepayment {...debtControl} view={view} currency={currency}>{debtBook}</DebtRepayment> : debtBook()}
             {days != null && <div className="oh-quarter" data-oh-part="country.quarterlyReview">
                 <CountrySymbol name="review" />
                 <span>{t("Next quarterly review")}</span>

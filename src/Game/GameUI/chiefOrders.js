@@ -2,7 +2,8 @@
 import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { mutateWorldState, readGameData } from "../../runtime/gameState.js";
+import { mutateCanonicalTurnState } from "../../runtime/gameState.js";
+import { takingCommand } from "../../runtime/commandTransfer.js";
 import { chiefTalk, withTalkLines } from "../../runtime/generalTalks.js";
 import { commandDesk, issueJointOrders, jointOrders } from "../../runtime/forces/chief.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
@@ -100,25 +101,26 @@ export const confirmCommand = (review, approved, world, game) => {
   return issueJointOrders(desk, chosen);
 };
 
-const write = async (saved, lines, update) => {
+const write = async (saved, lines, update, arms = []) => {
   const check = () => {
     if (isSimulationBusy()) throw new Error("busy");
     if (!saved?.campaign || saved.campaign !== getLibraryState()?.activeGameId || isSharedMultiplayerSession()
       || saved.input.navies !== naviesOn() || saved.input.aircraft !== airOn()) stale();
   };
   check();
-  await mutateWorldState(async world => {
-    const game = await readGameData({ force: true });
+  await mutateCanonicalTurnState(({ game, world }) => {
     check();
     assertActorStamp(saved.actor, game);
     if (!forcesOn(world) || game.humanCountries?.length || isSceneInProgress(world.activeInteractive)) stale();
     const next = update ? { ...world, forces: update(world, game) } : world;
-    if (!lines?.length) return next;
-    return { ...next, generalTalks: withTalkLines(next.generalTalks, chiefTalk(game.country), lines) };
-  }, { expectedActor: saved.actor, expectedGameId: saved.campaign });
+    return { world: !lines?.length ? next : { ...next,
+      generalTalks: withTalkLines(next.generalTalks, chiefTalk(game.country), lines) },
+      ...takingCommand(game, arms) };
+  }, { expectedGameId: saved.campaign, strictDocuments: true });
 };
 
 export const sendCommand = (review, approved, lines) =>
-  write(pending.get(review), lines, (world, game) => confirmCommand(review, approved, world, game));
+  write(pending.get(review), lines, (world, game) => confirmCommand(review, approved, world, game),
+    review.filter(row => approved.includes(row.key)).map(row => row.branch));
 
 export const rememberBrief = (input, campaign, lines) => write({ input, actor: actorStamp(input.game), campaign }, lines);

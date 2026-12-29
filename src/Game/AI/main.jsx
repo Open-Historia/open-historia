@@ -18,7 +18,7 @@ import {
     updateEntry,
 } from "./providerConfig.js";
 import { fallbackAvailability, formatResetTime, runWithFallback } from "./fallbackRunner.js";
-import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, unlimitedRequests } from "./requestBudget.js";
+import { BACKGROUND_REQUEST, PLAYER_REQUEST, lookupRoundLimit, noRequestLimit, requestLedger, savingRequests, singleBackgroundSend, unlimitedRequests } from "./requestBudget.js";
 import { requestActivity } from "./requestActivity.js";
 import { isPoliticalActorTool, collectPoliticalActorToolCalls } from "./politicalWorldV2/stagedActorContract.js";
 import { TIMELINE_CONSEQUENCE_TOOL_NAME, collectTimelineConsequenceToolCalls } from "./timelineConsequenceWire.js";
@@ -702,7 +702,10 @@ const directFetch = (url, { method = "POST", headers = {}, payload, signal } = {
 // trigger the relay fallback.
 async function providerFetch(url, options = {}) {
     const origin = endpointOrigin(url);
-    const send = (route, request) => observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
+    const send = (route, request) => {
+        options.onSend?.();
+        return observeProviderTransport(route, request, options.onTransport, {streamRequested: options.payload?.stream === true});
+    };
 
     if (PAGE_IS_LOCAL && relayOnlyOrigins.has(origin)) {
         return relayOnlyOrigins.remember(origin, await send("relay", () => relayFetch(url, options)));
@@ -1278,6 +1281,7 @@ async function callGemini(systemPrompt, history, {
         let chatToolsRefused = false;
         for (let pass = 1; ; pass += 1) {
             const chatTools = chatLookupsFor(tool, onChunk, lookupTools, chatToolsRefused);
+            onSend?.();
             const response = await fetch(streamUrl, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1583,10 +1587,10 @@ async function callOpenAIStyleChatCompletions({
         const streamThisRequest = !streamingDisabled;
         // The request goes out now: the skip's progress row starts its count
         // from here, again on every retry (requestActivity.js).
-        onSend?.();
         const response = await providerFetch(`${normalizeEndpoint(endpoint)}/chat/completions`, {
             headers,
             signal,
+            onSend,
             onTransport,
             payload: {
                 model,
@@ -2331,11 +2335,11 @@ async function callAnthropicTransport(systemPrompt, history, {
         };
         const serializedBody = JSON.stringify(body);
         const requestChars = serializedBody.length;
-        onSend?.();
         let response;
         if (compatible) {
-            response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onTransport });
+            response = await providerFetch(`${endpoint}/messages`, { headers, payload: body, signal, onSend, onTransport });
         } else {
+            onSend?.();
             onTransport?.({ stage: "send", attempt, route: "direct", sentAt: Date.now() });
             response = await fetch(`${endpoint}/messages`, {
                 method: "POST",
@@ -2792,7 +2796,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // only inside a skip.
     const {
         languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, __pinnedModel: pinnedModel = null, lookups = null,
-        requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "",
+        requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", singleSubmission = false,
         groupDebug = null,
         ...providerOpts
     } = opts;
@@ -2898,6 +2902,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // be watching a spinner for: a conversation shows its own reply as it
     // arrives, and nobody waits on a background call or a translation.
     const showsActivity = languageMode !== "chat" && requestKind !== BACKGROUND_REQUEST;
+    const backgroundSend = requestKind === BACKGROUND_REQUEST && singleSubmission ? singleBackgroundSend() : undefined;
     // The request budget (requestBudget.js): every response any provider path
     // gets is one request against the player's daily allowance, so it is counted
     // HERE, under the lookup rounds, the retries and the Fallback list, rather
@@ -3043,11 +3048,11 @@ export async function callAI(systemPrompt, history, opts = {}) {
                         entrySettings: entry,
                         canFallBack,
                         rateLimitPolicy: getRateLimitPolicy(),
-                        retries: getProviderTries(),
+                        retries: backgroundSend ? 1 : getProviderTries(),
                         koboldCpp,
                         onActivity: timer.note,
                         onTransport: noteTransport,
-                        onSend: live?.sent,
+                        onSend: live?.sent ?? backgroundSend,
                         onReceived: live?.received,
                         spender,
                         onUnmarkedEnd: () => { endedUnmarked = true; },

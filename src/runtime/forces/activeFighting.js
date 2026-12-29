@@ -2,6 +2,7 @@
 import { compareGameDates, isGameDate } from "../gameDates.js";
 import { incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { peaceOpponents } from "./peaceOrders.js";
+import { isCountryOffensive } from "./armyCommand.js";
 import { isBorderAdvance, normalizeForces } from "./state.js";
 
 const pair = (a, b) => nameKey(a) + "|" + nameKey(b);
@@ -64,8 +65,10 @@ export const activeIncursions = ({ orders, troops, atlas, holders, ground, warRe
     const checks = { ...reading(owner), relations: {
       ...warRelations, hostile: (a, b) => nameKey(b) === nameKey(target) || warRelations.hostile(a, b),
     } };
-    if (incursionsOf(order, { ...checks, modes: ["conquer"] }).length ||
-        incursionsWhere(Object.values(order.arrows).flat(), checks).length) {
+    // A country order refreshes its current goals in assignTasks. Old
+    // arrows are a display record, not permission to enter another country.
+    if (!isCountryOffensive(order) && (incursionsOf(order, { ...checks, modes: ["conquer"] }).length ||
+        incursionsWhere(Object.values(order.arrows).flat(), checks).length)) {
       stop?.(order, declared);
       continue;
     }

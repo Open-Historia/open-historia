@@ -2279,6 +2279,8 @@ export const normalizeProjectEntry = (entry, index = 0, { ownerScope = "", propo
     // paid over the last period (1: in full).
     spent: finiteAtLeastZero(entry.spent),
     ...(hasSpentRemainder ? { spentRemainder: entry.spentRemainder } : {}),
+    ...(Number.isFinite(entry.progressRemainder) && Math.abs(entry.progressRemainder) <= .000050001
+      ? { progressRemainder: entry.progressRemainder } : {}),
     paidShare: Number.isFinite(paidShare) ? Math.max(0, Math.min(1, paidShare)) : 1,
     starvedDays: Math.trunc(finiteAtLeastZero(entry.starvedDays)),
     costOverrun,

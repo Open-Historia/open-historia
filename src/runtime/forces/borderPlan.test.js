@@ -319,3 +319,131 @@ test("an offensive line ahead of a division already across the border does not s
   assert.equal(order.kind, "move");
   assert.ok(order.arrows[unit.id].every(point => point[0] >= unit.lng));
 });
+
+test("country click orders the selected land force through successive regions and survives a save", () => {
+  const { kit, read } = start({ layout: ["AABBBB~B", "AABBBBNB"], fighting: true });
+  const units = Array.from({ length: 10 }, (_, n) => kit.stand(player, n % 2, 1, { north: n / 30 - .15 }));
+  const idle = kit.stand(player, 0, 0);
+  const old = kit.stand(player, 0, 1, { kind: "garrison" });
+  const args = read();
+  const picked = [...units.map(f => f.id), old.id];
+  const plan = planBorder({ ...args, picked, countrywide: true });
+  assert.equal(plan.ok, true, plan.reason);
+  assert.equal(plan.regions.length, 8);
+  assert.equal(plan.units.length, 10);
+  assert.equal(Object.keys(plan.arrows).length, 10);
+  const { order, forces } = confirmBorder(plan, args.world, game);
+  assert.equal(order.kind, "take");
+  assert.equal(order.target, legend.B);
+  assert.equal(order.units.includes(idle.id), false);
+  assert.equal(order.units.includes(old.id), false);
+  kit.forces = forces;
+  const first = kit.run(1);
+  assert.equal(first.order(order.id).state, "under-way");
+  assert.equal(first.at(idle.id).order, "");
+  assert.equal(first.at(units[0].id).mode, "conquer");
+  assert.ok(Object.keys(first.order(order.id).arrows).length > 0);
+  kit.forces = JSON.parse(JSON.stringify(first.forces));
+  const result = kit.run(75);
+  assert.equal(result.order(order.id).state, "done", result.order(order.id).reason);
+  for (let row = 0; row < 2; row++) {
+    for (let col = 2; col < 6; col++) assert.equal(result.holder(row, col), player);
+    assert.equal(result.holder(row, 7), legend.B);
+  }
+  assert.equal(result.holder(1, 6), legend.N);
+  for (const unit of units) assert.equal(result.at(unit.id).mode, "defend");
+});
+
+test("a partner's strip of land allows passage during a shared war, without becoming a target", () => {
+  const { kit, read } = start({ layout: ["AABNBB"] });
+  kit.wars = [war([player, legend.N], legend.B)];
+  const picked = [kit.stand(player, 0, 1).id, kit.stand(player, 0, 0).id];
+  const args = read();
+  const plan = planBorder({ ...args, picked, countrywide: true });
+  assert.equal(plan.ok, true, plan.reason);
+  assert.deepEqual(new Set(plan.regions), new Set([2,4,5].map(i => kit.id(0, i))));
+  const { order, forces } = confirmBorder(plan, args.world, game);
+  kit.forces = forces;
+  const result = kit.run(80);
+  assert.equal(result.holder(0, 3), legend.N);
+  assert.equal(result.holder(0, 5), player);
+  assert.equal(result.order(order.id).state, "done");
+  kit.wars = [war(player, legend.B)];
+  const stopped = kit.run(80);
+  assert.equal(stopped.holder(0, 3), legend.N);
+  assert.equal(stopped.holder(0, 5), legend.B, "a former ally cannot be used for transit");
+});
+
+test("a country order needs an explicit selection and existing hostilities, and ends at peace", () => {
+  const { kit, read } = start();
+  const unit = kit.stand(player, 1, 1);
+  const picked = [unit.id];
+  assert.equal(planBorder({ ...read(), picked, countrywide: true }).reason, "neutral");
+  kit.wars = [war(player, legend.B)];
+  const args = read();
+  assert.equal(planBorder({ ...args, countrywide: true }).reason, "selected");
+  const plan = planBorder({ ...args, picked, countrywide: true });
+  const { order, forces } = confirmBorder(plan, args.world, game);
+  kit.forces = forces;
+  kit.wars = [];
+  const peace = kit.run(1);
+  assert.equal(peace.order(order.id).state, "stopped");
+  assert.equal(peace.at(unit.id).order, "");
+  assert.equal(peace.at(unit.id).mode, "defend");
+  assert.equal(peace.holder(1, 2), legend.B);
+});
+
+test("country defence follows shifting ground without changing the saved order or a drawn fallback line", () => {
+  const { kit,read } = start({ layout:["AABBB","AABBB"], fighting:true });
+  const a = kit.stand(player,0,1);
+  const b = kit.stand(player,1,1);
+  const manual = kit.stand(player,0,0);
+  const args = read();
+  const issued = confirmBorder(planBorder({ ...args,picked:[a.id,b.id] }),args.world,game);
+  kit.forces = issued.forces;
+  const fixed = kit.order({ owner:player, by:"player", shape:"line", kind:"hold", shapeAt:legend.B,
+    units:[manual.id], slots:{[manual.id]:kit.place(0,0)},path:[kit.place(0,0),kit.place(1,0)] });
+  const prior = kit.input();
+  const taken = [kit.id(0,2),kit.id(1,2)];
+  const line = kit.run(1,{controllerOf:id=>taken.includes(id) ? player : prior.controllerOf(id)});
+  const defence = line.order(issued.order.id);
+  for (const id of [a.id,b.id]) {
+    assert.ok([kit.region(0,2),kit.region(1,2)].includes(kit.atlas.regionAt(...defence.slots[id])));
+    assert.equal(line.at(id).order,issued.order.id);
+    assert.equal(line.at(id).mode,"defend");
+  }
+  assert.deepEqual(line.order(fixed.id).slots,fixed.slots);
+  assert.deepEqual(line.incursions,[]);
+  assert.equal(defence.kind,"hold");
+});
+
+test("a country front stays on its island and never borrows a neutral shore", () => {
+  const { kit,read } = start({ layout:["AABBN~AABB"], fighting:true });
+  const a = kit.stand(player,0,1);
+  const b = kit.stand(player,0,7);
+  const args = read();
+  const {order,forces} = confirmBorder(planBorder({...args,picked:[a.id,b.id]}),args.world,game);
+  kit.forces = forces;
+  const prior = kit.input();
+  const result = kit.run(2,{controllerOf:id=>id===kit.id(0,2) ? player : prior.controllerOf(id)});
+  assert.equal(kit.atlas.regionAt(...result.order(order.id).slots[a.id]),kit.region(0,2));
+  assert.equal(kit.atlas.regionAt(...result.order(order.id).slots[b.id]),kit.region(0,7));
+  assert.deepEqual(result.incursions,[]);
+});
+
+test("returning a province under a peace moves existing country stations back to home ground", () => {
+  const { kit,read } = start({ layout:["AAABB"], fighting:true });
+  const a = kit.stand(player,0,2);
+  const args = read();
+  const issued = confirmBorder(planBorder({ ...args,picked:[a.id] }),args.world,game);
+  kit.forces = issued.forces;
+  kit.wars = [{ ...war(player,legend.B), status:"ended", endedDate:game.gameDate }];
+  const prior = kit.input();
+  const handBack = id=>id===kit.id(0,2) ? legend.B : prior.controllerOf(id);
+  const result = kit.run(10,{ controllerOf:handBack, sovereignOf:handBack });
+  const current = result.at(a.id);
+  assert.equal(kit.atlas.regionAt(...result.order(issued.order.id).slots[a.id]),kit.region(0,1));
+  assert.equal(kit.atlas.regionAt(current.lng,current.lat),kit.region(0,1));
+  assert.equal(current.mode,"defend");
+  assert.deepEqual(result.incursions,[]);
+});

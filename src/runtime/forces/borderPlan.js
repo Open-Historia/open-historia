@@ -1,48 +1,16 @@
 /*! Open Historia — border deployments for the War Room. AGPL-3.0-or-later (see LICENSE). */
 import { ADVANCE_LEAST_KM, advanceDrawn, planAdvance } from "./advance.js";
+import { countryOpening } from "./countryOffensive.js";
 import { acrossLink } from "./atlas.js";
 import { returnGroups } from "./frontReturn.js";
 import { kmBetween, localKmAround, offsetBy, pointBetween, wayKm } from "./globe.js";
 import { applyForcesOp } from "./ops.js";
 import { borderRelations } from "./activeFighting.js";
 import { incursionsOf, incursionsWhere, nameKey } from "./parties.js";
-import { borderLine } from "./staff.js";
+import { held, components, frontSections } from "./frontLine.js";
 import { ARROW_POINTS_MOST, PATH_POINTS_MOST, marches, normalizeForces, pointOf } from "./state.js";
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const held = (reading, lng, lat) => {
-  const region = reading.atlas.regionAt(lng, lat);
-  return region < 0 ? "" : nameKey(reading.ground.holderAt(lng, lat, region));
-};
-
-// Connected components of the player's land. A front on the mainland must
-// never pick a nearer island division and put it on a transport.
-const components = (reading, owner, manual = false) => {
-  const { atlas, holders } = reading;
-  // A line drawn inside a partially controlled region can use ground the
-  // player already holds, even before the whole region changes hands.
-  const occupied = new Set();
-  if (manual) for (const index of reading.ground.regions?.() ?? []) {
-    if (reading.ground.shareOf(index, name => nameKey(name) === owner) > 0) occupied.add(index);
-  }
-  const ours = index => occupied.has(index) || nameKey(holders.holder(index)) === owner;
-  const component = new Int32Array(atlas.regions.length).fill(-1);
-  for (const { index } of atlas.regions) {
-    if (component[index] !== -1 || !ours(index)) continue;
-    const queue = [index];
-    component[index] = index;
-    for (const region of queue) {
-      for (const edge of atlas.regions[region].links) {
-        const link = atlas.links[edge], other = acrossLink(link, region);
-        if (link.kind !== "land" || component[other] !== -1 || !ours(other)) continue;
-        component[other] = index;
-        queue.push(other);
-      }
-    }
-  }
-  return component;
-};
-
 // Keep bends in a gesture within the space an order has for them.
 // Split at the most distant turn still missing from the line.
 const bends = (line, limit, measure) => {
@@ -131,38 +99,8 @@ export const drawFront = ({ ground, player, world, era = 2, points, relations = 
     enemy: relations.fights(player) };
 };
 
-// Use the staff's inset line on each shared land edge, not the centroids
-// of the two regions. Split stretches stay separate in the preview.
-export const borderSections = ({ ground, player, world, era = 2, relations = borderRelations(world, ground) }) => {
-  const owner = nameKey(player);
-  if (!owner || !ground?.atlas) return [];
-  const { atlas, holders } = ground;
-  const component = components(ground, owner);
-  const borders = new Map();
-  for (const { index, links } of atlas.regions) {
-    if (component[index] === -1) continue;
-    const neighbours = new Map();
-    for (const edge of links) {
-      const link = atlas.links[edge];
-      if (link.kind !== "land") continue;
-      const other = acrossLink(link, index);
-      const country = holders.holder(other);
-      if (!country || nameKey(country) === owner) continue;
-      if (!neighbours.has(country)) neighbours.set(country, new Set());
-      neighbours.get(country).add(other);
-    }
-    for (const [country, across] of neighbours) {
-      const path = borderLine({ atlas, era }, index, region => across.has(region))?.path ?? [];
-      const line = path.map(pointOf).filter(point => point && atlas.regionAt(...point) === index && held(ground, ...point) === owner);
-      if (!line.length) continue;
-      if (!borders.has(country)) borders.set(country, {
-        id: country, country, era, lines: [], enemy: relations.hostile(player, country), component,
-      });
-      borders.get(country).lines.push(line);
-    }
-  }
-  return [...borders.values()].sort((a, b) => Number(b.enemy) - Number(a.enemy) || compare(a.country, b.country));
-};
+export const borderSections = ({ ground, player, world, era = 2, relations = borderRelations(world, ground) }) =>
+  frontSections(ground, player, era, relations);
 
 const distance = (local, lng, lat) => {
   const [x, y] = local(lng, lat);
@@ -271,16 +209,17 @@ const objectiveRoutes = (assigned, section, objective, ground, allowed, across) 
   return ways;
 };
 
-export const draftBorder = ({ section, ground, player, world, picked = [], count = 0, arrow = [], advances = [], objective = [], allowPartial = false }) => {
+export const draftBorder = ({ section, ground, player, world, picked = [], count = 0, arrow = [], advances = [], objective = [], countrywide = false, allowPartial = false }) => {
   const owner = nameKey(player);
   if (!owner || !section?.lines?.length || !ground?.atlas || !world?.forces) return refused("stale");
   const { atlas } = ground;
   const relations = borderRelations(world, ground);
   if (!Array.isArray(objective) || (objective.length && (advances.length || arrow.length))) return refused("route");
   const strokes = objective.length ? [objective] : advances.length ? advances : arrow.length ? [arrow] : [];
+  if (countrywide && (section.manual || strokes.length || !picked.length)) return refused("selected");
   const sectors = [];
   let country = section.manual ? "" : section.country;
-  if (strokes.length && (!relations.fights(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
+  if ((countrywide || strokes.length) && (!relations.fights(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
   const allowed = point => {
     const who = held(ground, ...point);
     return who === owner || who === nameKey(country) || (who && relations.feeds(player, who));
@@ -328,7 +267,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     const host = nameKey(ground.holders.holder(region));
     const at = held(ground, unit.lng, unit.lat);
     const group = section.component[region];
-    if (objective.length && pickedIds.size && host === nameKey(country) &&
+    if ((objective.length || countrywide) && pickedIds.size && host === nameKey(country) &&
         (at === owner || at === host) && unit.state !== "cut-off") {
       // A division already across the line must not march back to its
       // original starting position before continuing the offensive.
@@ -336,7 +275,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
       continue;
     }
     const home = positions.has(group) && at === owner;
-    if (!home && (strokes.length || !host || host === owner || relations.hostile(player, host)
+    if (!home && (countrywide || strokes.length || !host || host === owner || relations.hostile(player, host)
         || (!pickedIds.size && host !== nameKey(country)) || (at !== owner && at !== host))) continue;
     if (home && unit.state === "cut-off") continue;
     const local = localKmAround(unit.lng, unit.lat, atlas.measure);
@@ -371,7 +310,9 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     const points = section.manual ? stationsAlong(line, units.length, ground, owner) : line;
     assigned.push(...distribute(units, points, atlas.measure));
   }
-  const ways = objective.length ? objectiveRoutes(assigned, section, objective, ground, allowed, groups.has(-1)) : new Map();
+  const opening = countrywide ? countryOpening({ ...ground, relations }, player, country, assigned) : null;
+  if (opening && !opening.ways.size) return refused("route");
+  const ways = opening ? opening.ways : objective.length ? objectiveRoutes(assigned, section, objective, ground, allowed, groups.has(-1)) : new Map();
   if (objective.length && !ways.size) return refused("route");
   if (sectors.length) {
     for (const row of assigned) {
@@ -407,6 +348,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
   const units = [], slots = {}, arrows = {}, stations = {}, previous = {};
   for (const { unit, station } of assigned) {
     const id = unit.id, way = ways.get(id);
+    if (opening && !way) continue;
     units.push(id);
     previous[id] = [unit.order, unit.mode, unit.lng, unit.lat];
     stations[id] = station;
@@ -415,7 +357,8 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     // stretch while the rest advance. An absent arrow uses the slot itself.
     if (way) arrows[id] = [[unit.lng, unit.lat], ...way];
   }
-  return { ok: true, reason: "", section, objective, units, slots, arrows, stations, previous, available: candidates.length };
+  return { ok: true, reason: "", section, objective, units, slots, arrows, stations, previous, available: candidates.length,
+    ...(opening && { countrywide: true, regions: opening.regions }) };
 };
 
 export const issueBorder = ({ plan, ground, world, game }) => {
@@ -427,7 +370,8 @@ export const issueBorder = ({ plan, ground, world, game }) => {
   const line = plan.section.lines.find(path => path.length > 1);
   const custom = plan.section.manual && !move;
   const op = {
-    op: "order", kind: move ? "move" : "hold", units: plan.units, slots: plan.slots,
+    op: "order", kind: plan.countrywide ? "take" : move ? "move" : "hold", units: plan.units, slots: plan.slots,
+    ...(plan.countrywide && { target: plan.section.country, regions: plan.regions }),
     shape: custom ? "line" : "border",
     shapeAt: custom ? ground.nameOf(ground.atlas.regionAt(...line[Math.floor(line.length / 2)])) : plan.section.country,
     ...(move ? { arrows: plan.arrows } : { path: custom ? bends(line, PATH_POINTS_MOST, ground.atlas.measure) : line }),

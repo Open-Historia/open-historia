@@ -33,6 +33,7 @@
 //
 // Pure, the same on every machine (every list in the run's own order), and runs in bare node.
 
+import { isCountryOffensive } from "./armyCommand.js";
 import { releaseTroop } from "./state.js";
 import { samplesOf } from "./atlas.js";
 import { ATTACK_LAPSE_DAYS, COME_UP_FROM, COME_UP_TO, CONTACT_KM, DEEP_KM, LINE_GAP, RANK_BAND_KM, RANK_KM, RANK_LEAST, RANK_SLACK_KM, ROOM_KM, SPREAD_ROOM_KM, STALL_DAYS, STALL_KM, STEER_KM, STEER_PRESS, FALL_BACK_SEARCH_KM, FRONT_KM_OF_TAKE, GAVE_REST_DAYS, HOLD_BACK_TO, MARCH_KM, OUTFLANKED_FROM_KM, OUTFLANKED_NARROW, OUTFLANKED_NECK_KM, SLIDE_BAND, SLIDE_FAR_KM, SLIDE_KM, SLIDE_LEAST_DEPTH, SLIDE_NEAR_KM, STRAIGHT_FURTHER, TAKE_KM, TRIAL_FIDELITY } from "./constants.js";
@@ -399,7 +400,7 @@ export const watchStalls = (run) => {
     const troops = order.troops.filter((troop) => !troop.gone && troop.orderId === order.id);
     if (troops.length === 0) continue;
     const age = typeof run.dayOfDate === "function" ? run.day - run.dayOfDate(order.issued) : -Infinity;
-    if (order.by !== "story" && age >= ATTACK_LAPSE_DAYS) {
+    if (order.by !== "story" && !isCountryOffensive(order) && age >= ATTACK_LAPSE_DAYS) {
       give(order, orderWords(ORDER_REASON_TEXTS.lapsed, { days: ATTACK_LAPSE_DAYS }));
       continue;
     }

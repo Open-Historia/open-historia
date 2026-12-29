@@ -61,14 +61,17 @@
 //
 // Pure, and runs in bare node.
 
-import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
+import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM, TIRED_ADVANCE, TIRED_ATTACK } from "./constants.js";
 import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
+import { followFront } from "./frontLine.js";
 import { returnToFront } from "./frontReturn.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
+import { countryColumns } from "./countryOffensive.js";
+import { isCountryOffensive } from "./armyCommand.js";
 import { releaseTroop } from "./state.js";
 import { foeTroopsOf } from "./nearby.js";
 import { separationKm } from "./separation.js";
@@ -382,6 +385,39 @@ const lineOrPlaceGoals = (run, order) => {
   return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(run, order, troop, "far"), turn: strayOf(run, order, troop, "turn") }));
 };
 
+// A country's territory can exceed the stored order's region list. Scope
+// each morning's ordinary take tasks to the current reachable front. Hold
+// disconnected columns in place, never order a sea crossing or a trespass.
+const taskOfCountry = (run, order) => {
+  if (!run.relations.hostile(order.owner, order.target)) return close(run, order, "stopped", ORDER_REASON_TEXTS.warOver);
+  const columns = countryColumns(run, order.owner, order.target, order.troops);
+  const goals = [], slots = {}, arrows = {};
+  let blocked = false;
+  for (const { troops, regions } of columns) {
+    const open = regions.filter(i => !whollyOurs(run, order.owner, i));
+    if (!open.length) continue;
+    const ids = open.filter(i => takeable(run, order.owner, i)).map(i => run.atlas.regions[i].id);
+    if (!ids.length) { blocked = true; continue; }
+    goals.push(...ids);
+    const leg = { ...order, troops, regions: ids, trespass: false };
+    taskOfTake(run, leg);
+    for (const troop of troops) {
+      const here = [troop.lng, troop.lat];
+      const goal = troop.task?.goal;
+      slots[troop.id] = goal ? goal.slice(0, 2) : here;
+      if (goal) arrows[troop.id] = [here, slots[troop.id]];
+    }
+  }
+  if (!goals.length) {
+    if (blocked || order.troops.every(t => t.out)) return;
+    return close(run, order, "done", ORDER_REASON_TEXTS.landHeld);
+  }
+  order.state = "under-way";
+  order.regions = goals;
+  order.arrows = arrows;
+  order.slots = slots;
+};
+
 const taskOfTake = (run, order) => {
   const { atlas, ground, relations } = run;
   const { measure } = atlas;
@@ -469,7 +505,18 @@ const taskOfTake = (run, order) => {
     give(troop, prey ? [prey.lng, prey.lat] : null, prey);
   };
   // (One on an errand off its way, intent.js, is not counted in the line until it is back.)
-  const present = order.troops.filter((troop) => !troop.detour);
+  // A staff or country advance can rotate tired formations while fresh
+  // ones take their lanes. Keep their orders so they join again after rest.
+  // Forced marches and explicit objectives still follow their own pace.
+  const rotate = !forced && (order.by === "staff" || isCountryOffensive(order)) && run.input?.fatigue !== false;
+  const present = order.troops.filter(troop => {
+    if (troop.detour) return false;
+    if (rotate && !troop.drive && !troop.out && troop.tired + 2 * (TIRED_ADVANCE + TIRED_ATTACK) > 1) {
+      give(troop, null, null);
+      return false;
+    }
+    return true;
+  });
   if (places.length === 0) {
     // Every place it is measured at is held: the rest falls once nobody of the enemy's stands in it.
     huntAmong(run, present, pool, hunt);
@@ -645,14 +692,46 @@ const taskOfTake = (run, order) => {
     rows.set(lead, row);
     entry.troop.sweepGoal = null;
     // (Each a little off its place behind the line, as it comes.)
-    const back = (row + STRAY * strayOf(run, order, entry.troop, "back")) * gap;
-    if (entry.along >= lead.along - back) {
-      give(entry.troop, null, null);
-      return;
-    }
+    const stray = STRAY * strayOf(run, order, entry.troop, "back");
+    const back = (row + stray) * gap;
     const aside = STRAY * strayOf(run, order, entry.troop, "across") * gap;
-    const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
-    give(entry.troop, atlas.regionAt(place[0], place[1]) >= 0 ? place : null, null);
+    const canJoin = place => {
+      const region = atlas.regionAt(...place);
+      return region >= 0 && mayGo(run, entry.troop, order, region);
+    };
+    if (entry.along < lead.along - back && back <= 4 * gap) {
+      const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
+      if (canJoin(place)) return give(entry.troop, place, null);
+    }
+    // A long queue can project hundreds of kilometres behind the line.
+    // On a bend, a distant formation can also look ahead of its leader
+    // along the order's axis. Close up on the nearest actual stretch
+    // instead. Never pull a reserve already near the objective backwards.
+    if (!entry.spent && entry.near > 16 * gap * gap) {
+      let closest = Infinity;
+      for (const other of ranked) {
+        const dx = other.x - entry.x, dy = other.y - entry.y;
+        const square = dx * dx + dy * dy;
+        if (square < closest) { lead = other; closest = square; }
+      }
+      const km = Math.sqrt(closest);
+      const depth = (1 + (row - 1) % 3 + stray) * gap;
+      if (km > depth + gap) {
+        const dx = (entry.x - lead.x) / km, dy = (entry.y - lead.y) / km;
+        for (const distance of [depth, depth / 2, 0]) {
+          const place = offsetBy(lead.troop.lng, lead.troop.lat, dx * distance + dy * aside, dy * distance - dx * aside, measure);
+          if (!canJoin(place)) continue;
+          const holder = ground.holderAt(...place);
+          if (friend(holder)) return give(entry.troop, place, null);
+        }
+        // The leading formation may already be across the border.
+        if (km > 4 * gap) {
+          const place = [lead.troop.lng, lead.troop.lat];
+          if (canJoin(place)) return give(entry.troop, place, null);
+        }
+      }
+    }
+    give(entry.troop, null, null);
   };
   const entryOf = new Map(reserve.map((entry) => [entry.troop, entry]));
   // (Those nearest the line first, so that the rows behind it fill from the front.)
@@ -716,6 +795,7 @@ const joinWay = (run, order) => {
 };
 
 const taskOfPlace = (run, order, kind) => {
+  followFront(run, order);
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
@@ -1031,13 +1111,20 @@ export const assignTasks = (run) => {
     // as given, it was never over: nothing it named was ever taken.) Among others that take ground they go with them.
     // (Its notes say so: intent.js note.)
     if (order.kind === "take" && order.troops.every((troop) => !(troop.brush > 0))) {
+      // A country campaign must retain its scope and peace checks. If no
+      // division can occupy ground, never turn it into a free attack.
+      if (isCountryOffensive(order)) {
+        close(run, order, "stopped", ORDER_REASON_TEXTS.cannotOccupy);
+        continue;
+      }
       order.kind = "attack";
       for (const troop of order.troops) troop.mode = "attack";
       note(run, order, ORDER_NOTE_TEXTS.takesNoGround);
     }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
     if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${run.seed}|${order.id}|${troop.id}|wait`);
-    if (order.kind === "take") taskOfTake(run, order);
+    if (isCountryOffensive(order)) taskOfCountry(run, order);
+    else if (order.kind === "take") taskOfTake(run, order);
     else if (order.kind === "attack") taskOfAttack(run, order);
     else if (order.kind === "move") taskOfPlace(run, order, "go");
     else if (order.kind === "withdraw") taskOfPlace(run, order, "back");

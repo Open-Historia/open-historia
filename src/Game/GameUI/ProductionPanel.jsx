@@ -4,8 +4,7 @@ import { diffGameDays, formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
 import { RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "../../runtime/modernDayTrade.js";
-import { PROGRAM_SIZE, phaseProgress, productionPlan, quoteExpansion, quoteQueueChange,
-    quoteRepayment, repaymentRoom } from "../../runtime/productionProgram.js";
+import { PROGRAM_SIZE, phaseProgress, productionPlan, quoteExpansion, quoteQueueChange } from "../../runtime/productionProgram.js";
 import { dailySurplus, releaseStamp, stockQuote, stockValue } from "../../runtime/strategicReserves.js";
 import { cashLabel, rateLabel } from "./countryAccounts.js";
 import { CountrySymbol } from "./CountryAccounts.jsx";
@@ -312,33 +311,4 @@ export function CountryProduction({ world, country, currency, blocked }) {
             <small>{t("All figures are estimates of supply as a share of domestic demand.")}</small>
         </div>
     </section>;
-}
-
-export function DebtRepayment({ world, country, currency, view }) {
-    const { enabled, game, issue, pending, failed } = useDecision(world, country);
-    const [share, setShare] = useState(0);
-    const running = useTurnRunning(!!share);
-    const date = game?.gameDate;
-    const preview = useMemo(() => enabled && share && quoteRepayment(world, country, date, share),
-        [enabled, share, world, country, date]);
-    if (!enabled || game.country !== country || !view || !Number(view.sovereignMinor)) return null;
-    const limit = repaymentRoom(view);
-    return <div className="oh-debt-payment" data-oh-part="country.debtPayment">
-        <h4>{t("Debt repayment")}</h4>
-        {figure("Available", money(String(limit), currency))}
-        <div className="oh-production-options">
-            {[10, 25, 50, 100].map(n => <button key={n} type="button" aria-pressed={share === n}
-                disabled={pending || limit * BigInt(n) < 100n} onClick={() => setShare(n === share ? 0 : n)}>{n}%</button>)}
-        </div>
-        {preview && <div className="oh-production-review">
-            {figure("Public debt", change(money(view.debtMinor, currency), money(preview.after.debtMinor, currency)))}
-            {figure("Monthly interest", change(money(view.interestMinor, currency), money(preview.after.interestMinor, currency)))}
-            {figure("Treasury", change(money(view.cashMinor, currency), money(preview.after.cashMinor, currency)))}
-            <button className="oh-production-confirm" type="button" data-oh-part="country.repayConfirm" disabled={pending || running}
-                onClick={async () => { if (await issue("repay", share, preview.review)) setShare(0); }}>
-                {t("Confirm")} · {money(preview.amount, currency)}
-            </button>
-        </div>}
-        {failed && <div role="alert">{t("Try again")}</div>}
-    </div>;
 }

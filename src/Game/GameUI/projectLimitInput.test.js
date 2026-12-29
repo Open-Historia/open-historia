@@ -1,7 +1,7 @@
 /*! Open Historia — the project ceiling in the campaign's display currency. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { limitField, readLimit, surplusLimit } from "./projectLimitInput.js";
+import { limitField, readLimit } from "./projectLimitInput.js";
 
 test("the project amount distinguishes zero, unlimited and invalid input across game languages", () => {
     assert.equal(limitField(null, "USD"), "");
@@ -25,15 +25,4 @@ test("currency conversions use the same fixed rates as the rest of the treasury"
         const cents = 300000000;
         assert.ok(Math.abs(readLimit(limitField(cents, currency), currency) - cents) <= 1);
     }
-});
-
-test("using the surplus keeps construction and debt service, and also checks tomorrow's cash flow", () => {
-    const offer = (monthly, daily) => surplusLimit({
-        balanceMinor: monthly, dailyBalanceMinor: daily,
-        allocation: { projectMinor: 120000, dailyProjectMinor: 4000, serviceMinor: 60, constructionMinor: 950 },
-    });
-    assert.equal(offer(-90_000, -3000), 30_000);
-    assert.equal(offer(10_000, -3900), 3_000);
-    assert.equal(offer(-120_001, 10), 0);
-    assert.equal(offer(-119_999, -4001), 0);
 });

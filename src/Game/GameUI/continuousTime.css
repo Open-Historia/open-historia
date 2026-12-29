@@ -149,6 +149,10 @@ button.oh-clock-entry {
 .oh-news-report > header button, .oh-clock-news > header button { width: 1.7rem; height: 1.7rem; }
 .oh-clock-news article, .oh-clock-news > p { padding: .4rem .55rem; }
 .oh-clock-news > p { margin: .25rem 0 0; line-height: 1.48; opacity: .8; }
+.oh-clock-press { display: flex; align-items: flex-start; gap: .45rem; line-height: 1.35; cursor: pointer; margin-top: .2rem; }
+.oh-clock-press input { accent-color: var(--clock-accent); margin: .15rem 0 0; width: 1rem; height: 1rem; flex-shrink: 0; }
+.oh-clock-press b { font-size: .73rem; margin-inline-start: .45rem; color: var(--clock-accent); }
+.oh-clock-press small { display: block; opacity: .8; font-size: .72rem; }
 .oh-clock-horizon { display: grid; gap: .35rem; font-size: .79rem; }
 .oh-clock-horizon > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .3rem; }
 .oh-clock-horizon button { padding: .38rem .2rem; min-height: 2rem; line-height: 1.15; }

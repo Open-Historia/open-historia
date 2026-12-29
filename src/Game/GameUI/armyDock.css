@@ -92,3 +92,15 @@
   .oh-army-orders button { padding: .21rem; }
   .oh-army-orders button svg { width: 14px; }
 }
+.oh-army-country {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem .6rem;
+  flex-wrap: wrap;
+  padding: .23rem .55rem;
+  color: #ffcd91;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.oh-army-country span { color: #d3dae0; font-variant-numeric: tabular-nums; }

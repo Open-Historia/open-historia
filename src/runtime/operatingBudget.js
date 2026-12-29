@@ -1,0 +1,118 @@
+/*! Open Historia — operating balance before discretionary projects. AGPL-3.0-or-later. */
+import { openingFigures } from "../../server/modernDayEconomyData.js";
+import { allocateBudget } from "./budgetPolicy.js";
+import { addGameMonths, compareGameDates, formatGameDate, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
+import { constructionCharge, productionSchedule } from "./constructionBilling.js";
+import { bankFor, policySpread } from "./monetaryPolicy.js";
+
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+const positive = n => n > 0n ? n : 0n;
+const signed = (a, b) => a < 0n ? -((-a + b / 2n) / b) : (a + b / 2n) / b;
+// GDP in dollars * percent = annual cents. Avoid unsafe floating-point
+// arithmetic when a large economy owes more than 2^53 cents.
+const shareOfGdp = (gdp, percent) => signed(BigInt(gdp) * BigInt(Math.round(percent * 1e6)), 1000000n);
+const supportedWorld = world => world?.builtInMap === "modern-day-world-2026-10-v1"
+  && world.projectFundingMode !== "nonmonetary" && !world.nationalTreasury?.settlement
+  && !world.startingStatBaselines && !world.customStatGrowthRules?.length;
+const supportedSheet = sheet => sheet && !sheet.customStats && !sheet.continuity?.progressionBlocked
+  && Number.isSafeInteger(sheet.economy?.gdp) && sheet.economy.gdp > 0
+  && Number.isFinite(sheet.economy.publicDebt) && sheet.economy.publicDebt >= 0
+  && Number.isFinite(sheet.economy.budgetBalance);
+
+const nextQuarter = date => {
+  const { year, month } = parseGameDate(date);
+  return addGameMonths(formatGameDate({ year, month: 1 + 3 * Math.floor((month - 1) / 3), day: 1 }), 3);
+};
+
+// The source budget already includes net interest. Calibrate once to the
+// primary minus overall balance, then charge actual interest on residual
+// outstanding principal. Project debt has its own exact coupon and receipts.
+function referenceRate(opening) {
+  const { publicDebt, budgetBalance } = opening.native;
+  const expense = opening.primaryBalance - budgetBalance;
+  return expense > 0 && publicDebt > 0 ? clamp(100 * expense / publicDebt, 0.5, 15) : 3;
+}
+
+function principal(sheet, last, projectDebt) {
+  const { gdp, publicDebt } = sheet.economy;
+  const unchanged = last && publicDebt === last.publicDebt;
+  // A loan draw has already established the residual in projectFinanceDebt.
+  // Never reconstruct it from the aggregate ratio or charge its principal twice.
+  if (projectDebt) {
+    const residual = BigInt(projectDebt.otherMinor);
+    const total = BigInt(Math.round(gdp * publicDebt));
+    return { residual, loans: positive(total - residual) };
+  }
+  return { residual: unchanged && last.otherMinor != null ? BigInt(last.otherMinor) : shareOfGdp(gdp, publicDebt), loans: 0n };
+}
+
+function review(sheet, opening, debt, date, last, spread) {
+  // Keep the risk component separate so a manual decision changes interest
+  // immediately without rebasing the historical allowance or stacking rates.
+  const priced = baseRateBps => ({ baseRateBps, rateBps: clamp(baseRateBps + spread, 50, 2000) });
+  const { gdp, publicDebt, budgetBalance, inflation } = sheet.economy;
+  // Rate changes from organic daily growth wait for the next quarter.
+  // Direct edits to principal or budget take effect on the next reading.
+  if (last && compareGameDates(last.nextReviewDate, date) > 0 && last.publicDebt === publicDebt
+    && last.budgetBalance === budgetBalance && last.gdp === gdp && !last.reprice) {
+    return { reviewDate: last.reviewDate, nextReviewDate: last.nextReviewDate, ...priced(last.baseRateBps ?? last.rateBps), includedDebt: last.includedDebt };
+  }
+  const debtRise = Math.max(0, Number(debt.residual + debt.loans) / gdp - opening.native.publicDebt);
+  const inflationRise = Math.max(0, (inflation ?? 0) - opening.native.inflation);
+  // Fix the historical interest allowance before borrowing. Recalculating
+  // it from every new balance would cancel interest on new borrowing.
+  const includedDebt = last?.publicDebt === publicDebt ? last.includedDebt
+    : Math.min(opening.native.publicDebt, Number(debt.residual) / gdp);
+  const rate = referenceRate(opening) + debtRise * 0.045 + 0.12 * inflationRise;
+  return { reviewDate: date, nextReviewDate: nextQuarter(date), includedDebt, ...priced(Math.round(clamp(rate, 0.5, 20) * 100)) };
+}
+
+function annualBudget(sheet, opening, debt, pricing, world, country, index, market) {
+  const { gdp, budgetBalance } = sheet.economy;
+  const referencePrincipal = shareOfGdp(gdp, pricing.includedDebt);
+  const embedded = signed(referencePrincipal * BigInt(Math.round(referenceRate(opening) * 100)), 10000n);
+  const interest = signed(debt.residual * BigInt(pricing.rateBps), 10000n);
+  const primary = shareOfGdp(gdp, budgetBalance) + embedded;
+  const base = shareOfGdp(gdp, opening.revenue);
+  // A deliberately extreme surplus in the editor must never create
+  // negative ordinary spending or a nonpositive revenue denominator.
+  const originalRevenue = primary > base ? primary : base || 1n;
+  const allocation = allocateBudget({ world, country, index, gdp, originalRevenue, originalSpending: originalRevenue - primary, market });
+  const balance = allocation.revenue - allocation.ordinary - interest;
+  const burden = Number(interest) * 100 / Number(allocation.revenue);
+  return { ...allocation, interest, balance, burden, originalRevenue, embedded };
+}
+
+// Keep the unpaid fraction of a cent through day boundaries. A negative
+// numerator has a negative remainder and carries through a sign reversal.
+const accrue = (annual, days, carry = 0) => {
+  const numerator = annual * BigInt(days) + BigInt(carry);
+  return { cents: numerator / 360n, carry: Number(numerator % 360n) };
+};
+
+export { accrue, annualBudget, clamp, nextQuarter, positive, principal, review, signed, supportedSheet, supportedWorld };
+
+// A day of projects can use its operating surplus only once. Use the same
+// income, interest, upkeep, construction schedule and fractional cents as
+// the treasury. A skip holds the opening conditions until the next review.
+// A new accepted day always starts from the actual accounts again.
+export function surplusCalendar(world, country, start, index) {
+  const opening = openingFigures[country], sheet = world.countryStats?.[country];
+  if (!supportedWorld(world) || !opening || !supportedSheet(sheet) || !isCanonicalGameDate(start)) return () => 0n;
+  const last = world.modernDayFinance?.byPolity?.[country];
+  const debt = principal(sheet, last, world.projectFinanceDebt?.find(row => row.owner === country));
+  const spread = policySpread(country, bankFor(world, country));
+  const schedule = productionSchedule(world, country);
+  let from = start, carry = last?.carry ?? 0, pricing, balance;
+  return (date, service = 0n) => {
+    if (!pricing || compareGameDates(from, pricing.nextReviewDate) >= 0) {
+      pricing = review(sheet, opening, debt, from, last, spread);
+      balance = annualBudget(sheet, opening, debt, pricing, world, country, index).balance;
+    }
+    const income = accrue(balance, 1, carry);
+    const available = income.cents - constructionCharge(schedule, from, date) - service;
+    carry = income.carry;
+    from = date;
+    return positive(available);
+  };
+}

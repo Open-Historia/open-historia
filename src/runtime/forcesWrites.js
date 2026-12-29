@@ -19,7 +19,8 @@
 
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
 import { applyForcesOp, atWarWith, cleanForcesOp } from "./forces/ops.js";
-import { mutateWorldState, readGameData } from "./gameState.js";
+import { mutateCanonicalTurnState } from "./gameState.js";
+import { manualBranches, takingCommand } from "./commandTransfer.js";
 import { eraOf } from "./unitMotion.js";
 import { armsOf } from "./unitTypeSets.js";
 import { eraSettingOf } from "./warSettings.js";
@@ -46,17 +47,17 @@ export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 
     return {};
   }
   if (turnRunning()) throw new Error(FORCES_TURN_RUNNING);
-  const game = await readGameData();
   let refusal = "";
   let made = {};
-  await mutateWorldState((world) => {
+  await mutateCanonicalTurnState(({ game, world }) => {
+    if (turnRunning()) throw new Error(FORCES_TURN_RUNNING);
     const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, men, by: general ? "general" : "player", era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), atWar: atWarWith(world?.wars, game?.country), unitTypes: armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).unitTypes });
     if (result.error) {
       refusal = result.error;
       return null;
     }
     made = { order: result.order ?? null, army: result.army ?? null, called: result.called ?? 0 };
-    return { ...world, forces: result.forces };
+    return { world: { ...world, forces: result.forces }, ...takingCommand(game, manualBranches(sent)) };
   });
   if (refusal) throw new Error(refusal);
   return made;

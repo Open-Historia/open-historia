@@ -557,7 +557,7 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
             <div data-oh-part="finance.capacity" style={cardStyle}>
               <span style={mutedStyle}>{uiString(means?.adjustable || construction > 0n ? "Allowance for other projects" : "Estimated monthly project spending capacity")}</span>
               <strong data-no-translate>{means?.unlimited ? uiString("No limit") : means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
-              <span style={mutedStyle}>{uiString(means?.adjustable ? "Next 30 days" : "An estimate, not additional cash in your Treasury.")}</span>
+              <span style={mutedStyle}>{means?.automatic && <>{uiString("Automatic")} · </>}{uiString(means?.adjustable ? "Next 30 days" : "An estimate, not additional cash in your Treasury.")}</span>
               {monthlyCommitment > 0 && <span style={mutedStyle}>{uiString("Planned monthly project costs")} · <span data-no-translate>{formatEconomicDisplayValue(monthlyCommitment, displayCurrency)}</span></span>}
               {construction > 0n && <span style={mutedStyle}>{uiString("Domestic production")} · {uiString("Next 30 days")} · <span data-no-translate>{formatTreasuryMinor(construction.toString(), displayCurrency)}</span></span>}
             </div>

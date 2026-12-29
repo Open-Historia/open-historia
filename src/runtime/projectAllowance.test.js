@@ -9,6 +9,10 @@ import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { advanceModernDayFinance, modernDayFinanceView as view, writeModernDayCash } from "./modernDayFinance.js";
 import { addGameDays } from "./gameDates.js";
 import { governmentFinanceSummary } from "./governmentFinanceView.js";
+import { bankFor } from "./monetaryPolicy.js";
+import { economyStamp, policyFor } from "./budgetPolicy.js";
+import { quoteExpansion } from "./productionProgram.js";
+import { supplyDecision } from "./supplyDecisions.js";
 
 const read = k => JSON.parse(readFileSync(new URL("../../server/seed/default/" + k + ".json", import.meta.url), "utf8"));
 const owner = "Portugal", source = read("world");
@@ -127,4 +131,74 @@ test("unassigned projects belong to the host only and every daily debit reconcil
     assert.equal(actual.posting.cashChangeMinor, book.dailyCashChangeMinor);
     assert.equal(actual.cashMinor, book.cashMinor + book.dailyCashChangeMinor);
   }
+});
+
+const budget = (world, budgetBalance) => {
+  const local = world.countryStats[owner];
+  return { ...world, countryStats: { ...world.countryStats,
+    [owner]: { ...local, economy: { ...local.economy, budgetBalance } } } };
+};
+const setLimit = (world, limit, changes = {}) => {
+  const sector = { budget: { ...policyFor(world, owner), ...changes }, bank: bankFor(world, owner), limit };
+  const review = economyStamp(world, owner, first, sector.budget, sector.bank, view(world, owner, first), limit);
+  return supplyDecision({ world, game, events: [] }, { actor: owner, target: owner, sector, revision: 0,
+    type: "economy", review }, "default", k => k, k => k);
+};
+
+test("a surplus rule survives saves and follows taxes, construction, deficits and recovery without new borrowing", () => {
+  const source = budget(structuredClone(base), .9);
+  writeModernDayCash(source, owner, 0, first);
+  const automatic = reload(setLimit(source, "surplus").world);
+  assert.equal(projectLimit(automatic, owner), "surplus");
+  const fees = view(automatic, owner, first).allocation;
+  assert.ok(fees.dailySurplusMinor > 0);
+  assert.equal(fees.dailySurplusMinor, fees.dailyProjectMinor);
+  assert.equal(fees.surplusMinor, total(tick(automatic, 30).payments));
+  assert.equal(projection(automatic).budget, fees.surplusMinor / 100);
+  assert.equal(ownerMeans(automatic, owner, automatic.projects, owner).automatic, true);
+  assert.equal(view(automatic, owner).dailyBorrowingMinor, 0);
+  const construction = quoteExpansion(automatic, owner, first, "energy").world;
+  const planned = view(construction, owner).allocation;
+  assert.equal(planned.dailySurplusMinor, Math.max(0, fees.dailySurplusMinor - planned.dailyConstructionMinor));
+  assert.equal(planned.dailyProjectMinor, planned.dailySurplusMinor);
+  assert.equal(planned.projectMinor, total(tick(construction, 30).payments));
+  const squeeze = setLimit(automatic, "surplus", { sales: 65 }).world;
+  assert.equal(total(tick(squeeze, 30).payments), 0);
+  const restored = setLimit(squeeze, "surplus", { sales: 105 }).world;
+  assert.ok(view(restored, owner).allocation.dailySurplusMinor > fees.dailySurplusMinor);
+  const inRed = budget(automatic, -4);
+  const stalled = tick(inRed, 30).projects;
+  assert.ok(stalled.every(p => p.status === "stalled"));
+  const recovery = tick(reload({ ...automatic, projects: stalled }), 1, 30);
+  assert.ok(recovery.projects.every(p => p.status === "active" && p.spent > 0 && p.progress > 0));
+  assert.equal(recovery.outcomes.filter(event => event.type === "resume").length, 3);
+});
+
+test("removing a freeze previews the funded board without paying it or releasing manual holds", () => {
+  const zero = fund(base, 0);
+  const stopped = reload({ ...zero, projects: [...tick(zero, 31).projects,
+    project("stay", 1e6, { funding: "none", status: "paused" }),
+    project("foreign", 1e6, { ownerCode: "Spain", status: "stalled", stallReason: "funds" })] });
+  for (const limit of [null, 100000000]) {
+    const next = reload(setLimit(stopped, limit).world);
+    assert.ok(next.projects.slice(0, 3).every(p => p.status === "active" && !p.starvedDays && !p.spent && !p.progress));
+    assert.deepEqual(next.projects.slice(3), stopped.projects.slice(3));
+    assert.equal(view(stopped, owner).cashMinor, view(next, owner).cashMinor);
+    const paid = tick(next, 1);
+    assert.ok(paid.projects.slice(0, 3).every(p => p.progress > 0 && p.spent > 0));
+    assert.equal(paid.payments.filter(p => p.owner === owner).length, 3);
+    assert.equal(paid.projects[3].spent, 0);
+  }
+  assert.ok(stopped.projects.slice(0, 3).every(p => p.status === "stalled"));
+});
+
+test("tiny part-payments keep their progress across midnight and reloads", () => {
+  const plan = fund({ ...base, projects: [project("metro", 1e9)] }, 10000000);
+  const all = tick(plan, 30);
+  let split = plan;
+  for (let i = 0; i < 30; i++) split = reload({ ...split, projects: tick(split, 1, i).projects });
+  assert.ok(split.projects[0].progress > 0 && split.projects[0].paidShare > 0);
+  assert.equal(split.projects[0].progress, all.projects[0].progress);
+  assert.equal(split.projects[0].spent, all.projects[0].spent);
+  assert.equal(split.projects[0].status, "active");
 });

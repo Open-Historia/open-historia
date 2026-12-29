@@ -1,12 +1,14 @@
 /*! Open Historia — Modern Day annual allocations. AGPL-3.0-or-later. */
 import { previewProjectLimit, projectLimit, validProjectLimit } from "./projectAllowance.js";
 import { bankFor, previewBank, validBank } from "./monetaryPolicy.js";
+import { taxBase } from "./domesticMarket.js";
 import { defenceBudget } from "./defenceBudget.js";
 
 // A setting scales one part of the country's existing budget. A value of
 // 100 always means the original provision, never a 100% tax rate.
 export const policyLines = {
   income: ["Personal income tax", 65, 145, .32],
+  payroll: ["Employer contributions", 50, 160, .08],
   business: ["Corporate tax", 60, 150, .19],
   sales: ["Consumption tax", 60, 140, .30],
   customs: ["Customs duties", 0, 200, .06],
@@ -18,8 +20,9 @@ export const policyLines = {
   security: ["Security", 50, 160, .08],
   administration: ["Government", 60, 130, .13],
   defence: ["Military spending", 50, 200, 0],
+  wages: ["Minimum wage", 75, 150, 0],
 };
-export const receipts = ["income", "business", "sales", "customs"];
+export const receipts = ["income", "payroll", "business", "sales", "customs"];
 export const civil = ["health", "schools", "welfare", "works", "science", "security", "administration"];
 const keys = Object.keys(policyLines);
 const normalize = (key, value) => {
@@ -41,14 +44,17 @@ const shares = (p, key) => (p[key] - 100) / 100;
 // from the previously implemented package are applied on confirmation.
 export function policyEffects(p) {
   const f = k => shares(p, k);
-  const taxes = 1.7 * f("income") + 2.2 * f("business") + 1.5 * f("sales") + .45 * f("customs");
+  const taxes = 1.7 * f("income") + 2.2 * f("business") + 1.5 * f("sales") + .45 * f("customs") + 1.15 * f("payroll");
   const investment = .78 * f("science") + .66 * f("works") + .55 * f("schools") + .34 * f("health");
-  const demand = .45 * f("welfare") + .25 * f("defence") + .12 * f("security") + .16 * f("administration");
+  // Moderate wage gains lift demand. A sharp increase in the wage floor
+  // raises employers' costs faster than the extra sales cover them.
+  const hiringCost = Math.max(0, f("wages") - .1) ** 2;
+  const demand = .36 * f("wages") + .45 * f("welfare") + .25 * f("defence") + .12 * f("security") + .16 * f("administration");
   return {
-    gdpGrowth: round(investment + demand - taxes),
-    inflation: round(2.8 * f("sales") + 1.15 * f("customs") + 1.3 * demand + .6 * f("works") - .2 * f("science")),
-    unemployment: round(.6 * taxes - .65 * investment - demand),
-    stability: Math.round(7 * f("health") + 4 * f("schools") + 9 * f("welfare") + 4 * f("security")
+    gdpGrowth: round(investment + demand - taxes - 1.9 * hiringCost),
+    inflation: round(1.3 * f("wages") + 2.8 * f("sales") + 1.15 * f("customs") + 1.3 * demand + .6 * f("works") - .2 * f("science")),
+    unemployment: round(.6 * taxes - .65 * investment - demand + 3 * hiringCost),
+    stability: Math.round(5 * f("wages") + 7 * f("health") + 4 * f("schools") + 9 * f("welfare") + 4 * f("security")
       + 4 * f("administration") - 10 * f("income") - 8 * f("sales") - 2 * f("customs")),
   };
 }
@@ -78,18 +84,20 @@ export function previewPolicy(world, country, plan) {
 // A closed trade route reduces receipts at customs. Revenue outside the
 // four adjustable categories remains in the accounts. Defence replaces its
 // share of primary spending, so the baseline is never charged twice.
-export function allocateBudget({ world, country, gdp, originalRevenue, originalSpending, index }) {
+export function allocateBudget({ world, country, gdp, originalRevenue, originalSpending, index, market = world.modernDayFinance?.byPolity?.[country]?.market }) {
   const p = policyFor(world, country);
   const forces = defenceBudget(world, country, p.defence, index);
   const trade = world.modernDayTrade?.effects?.[country];
   // Older saves only recorded the growth impact.
   const salesLost = clamp(trade?.customsLoss ?? -(trade?.gdpGrowth || 0) / 25, 0, .9);
-  let revenue = originalRevenue, unallocated = originalRevenue;
+  let revenue = originalRevenue, unallocated = originalRevenue, marketRevenue = 0n;
   const income = {}, spending = {}, military = {};
   for (const k of receipts) {
     const standard = portion(originalRevenue, policyLines[k][3]);
     unallocated -= standard;
-    income[k] = portion(standard, p[k] / 100 * (k === "customs" ? 1 - salesLost : 1));
+    const levy = portion(standard, p[k] / 100 * (k === "customs" ? 1 - salesLost : 1));
+    income[k] = portion(levy, taxBase(market,k));
+    marketRevenue += income[k] - levy;
     revenue += income[k] - standard;
   }
   income.other = unallocated;
@@ -116,7 +124,8 @@ export function allocateBudget({ world, country, gdp, originalRevenue, originalS
     remainder -= military[k];
   }
   military.land += remainder;
-  return { revenue, ordinary, income, spending, military, forces, lostCustoms: portion(portion(originalRevenue, .06), p.customs / 100) - income.customs };
+  const due = portion(portion(portion(originalRevenue, .06), p.customs / 100), taxBase(market,"customs"));
+  return { revenue, ordinary, income, spending, military, forces, policy:p, marketRevenue, lostCustoms: due - income.customs };
 }
 
 // Split a rounded monthly total in proportion to the exact annual lines.

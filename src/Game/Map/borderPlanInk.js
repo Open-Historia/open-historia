@@ -10,6 +10,7 @@ const xy = ([x, y]) => round(x) + "," + round(y);
 // can tap to choose a neighbour or drag to lay the line in a single tool.
 export const borderPointerMode = (mode, button, type) => {
   if (button !== 0 && button !== 2) return "";
+  if (mode === "objective" && button === 0) return type === "touch" || type === "pen" ? "touchObjective" : "pick";
   if (mode !== "front") return mode;
   if (button === 2) return "front";
   return type === "touch" || type === "pen" ? "touchFront" : "pick";
@@ -21,10 +22,10 @@ const MOST_POINTS = 128;
 export const borderGesture = (mode, moved, span, from, to, way = []) => {
   if (!point(to) || !point(from)) return [];
   const home = ([lng, lat]) => [((lng % 360 + 540) % 360) - 180, lat];
-  if (mode === "pick" || mode === "touchFront") {
+  if (mode === "pick" || mode === "touchFront" || mode === "touchObjective") {
     if (moved < 5 && span < 5) return [home(to)];
     if (mode === "pick") return [];
-    mode = "front";
+    mode = mode === "touchObjective" ? "objective" : "front";
   }
   if ((mode !== "front" && mode !== "draw" && mode !== "objective") || span < 22) return [];
   const points = [home(from)];
@@ -148,7 +149,18 @@ export const borderInk = (plan, own, screen, centre, day = null, fraction = 0) =
   }
   const paths = plan.advances ?? (plan.arrow ? [plan.arrow] : []);
   const arrows = paths.map(way => borderArrow(advancingAt.size ? strokeOf(way, routes) : way, screen, centre)).filter(Boolean);
-  if (!paths.length && plan.objective?.length > 1 && routes.length) {
+  if (plan.countrywide && routes.length) {
+    // Limit the number of large markers on fronts with hundreds of units.
+    // Individual lanes remain visible, including those still assembling.
+    const tips = [];
+    for (const route of routes) {
+      const tip = screen(route.line.at(-1));
+      if (!point(tip) || tips.some(p => Math.hypot(p[0] - tip[0], p[1] - tip[1]) < 72)) continue;
+      const arrow = borderArrow(route.line, screen, centre);
+      if (arrow) { tips.push(tip); arrows.push(arrow); }
+      if (tips.length === 5) break;
+    }
+  } else if (!paths.length && plan.objective?.length > 1 && routes.length) {
     const main = borderArrow(routes[Math.floor(routes.length / 2)].line, screen, centre);
     if (main) arrows.push(main);
   }

@@ -4,7 +4,9 @@
 // where it could not be saved.
 
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
-import { mutateGameData } from "../../runtime/gameState.js";
+import { handsOver, transferCommand } from "../../runtime/commandTransfer.js";
+import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { mutateCanonicalTurnState, mutateGameData } from "../../runtime/gameState.js";
 import { uiString } from "../../runtime/translator.js";
 import { withAutopilotOp } from "../AI/advisorAutopilot.js";
 
@@ -14,5 +16,10 @@ export const changeAutopilot = async (op) => {
     if (!answer.ok) throw new Error(answer.error || uiString("The host could not save that. Try again."));
     return;
   }
-  await mutateGameData((game) => withAutopilotOp(game, op));
+  if (handsOver(op)) {
+    await mutateCanonicalTurnState(state => {
+      if (isSimulationBusy()) throw new Error(uiString("A turn is running. This can be changed once it ends."));
+      return transferCommand(state, op);
+    });
+  } else await mutateGameData((game) => withAutopilotOp(game, op));
 };

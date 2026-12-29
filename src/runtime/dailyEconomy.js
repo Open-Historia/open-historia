@@ -7,25 +7,13 @@ import { isModernDayEconomy, needsOpeningIndicators, rankingEconomy } from "./mo
 import { priceTrade } from "./modernDayTrade.js";
 import { advanceModernDayFinance } from "./modernDayFinance.js";
 import { refreshFinanceDebtRatios } from "./projectFinanceWorld.js";
+import { occupationShares } from "./occupiedHome.js";
 import { countriesAtWar } from "./warWeariness.js";
 
 const fold = name => String(name ?? "").trim().toLowerCase();
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const share = x => Number.isFinite(x) ? clamp(x, 0, 1) : 0;
 const rate = (x, min, max) => Number(clamp(x, min, max).toFixed(6));
-
-// An occupation interferes with production, but does not transfer legal
-// title or duplicate the territorial ledger's population/GDP transfers.
-const occupationShares = world => {
-  const title = world.regionSovereigntyOverrides ?? {};
-  const home = new Map(), lost = new Map();
-  for (const [region, holder] of Object.entries(world.regionOwnershipOverrides ?? {})) {
-    const owner = title[region] || holder;
-    home.set(owner, (home.get(owner) ?? 0) + 1);
-    if (owner !== holder) lost.set(owner, (lost.get(owner) ?? 0) + 1);
-  }
-  return new Map([...lost].map(([key, count]) => [key, count / home.get(key)]));
-};
 
 // Every country reads the same snapshot. A large war can disrupt distant
 // economies. A trade partner feels a greater share of a damaged market.
@@ -43,7 +31,7 @@ function economicConditions(world, baseWorld) {
     const name = fold(key);
     const fighting = war.has(name);
     const blockade = ports.get(name) ?? 0;
-    const stress = share((fighting ? 0.22 : 0) + 0.3 * (weary.get(name) ?? 0) + 0.7 * (occupied.get(key) ?? 0));
+    const stress = share((fighting ? 0.22 : 0) + 0.3 * (weary.get(name) ?? 0) + 0.7 * (occupied.get(name) ?? 0));
     // A one-off GDP shock (damage, a territorial loss, a project) affects
     // other markets without changing the amount already booked domestically.
     const prior = baseWorld?.countryStats?.[key]?.economy?.gdp;
@@ -130,8 +118,9 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
     if (!local || !sheet?.population?.total || sheet.customStats || sheet.continuity?.progressionBlocked) continue;
     const supply = source.modernDayTrade?.effects?.[key];
     const policy = source.modernDayFinance?.policyEffects?.[key];
-    const drag = policy ? Object.fromEntries(["gdpGrowth", "inflation", "unemployment"].map(k =>
-      [k, (policy[k] || 0) + (supply?.[k] || 0)])) : supply;
+    const market = source.modernDayFinance?.byPolity?.[key]?.market?.effects;
+    const drag = policy || market ? Object.fromEntries(["gdpGrowth", "inflation", "unemployment"].map(k =>
+      [k, (policy?.[k] || 0) + (supply?.[k] || 0) + (Number.isFinite(market?.[k]) ? market[k] : 0)])) : supply;
     const next = dailyRates(sheet, local, drag);
     if (next) candidates[key] = next;
   }

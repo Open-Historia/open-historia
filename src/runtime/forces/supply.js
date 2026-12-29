@@ -492,7 +492,9 @@ export const consume = (run) => {
     if (troop.gone) continue;
     const use = troop.fought ? USE_FIGHT : troop.moved > 1 ? USE_MARCH * (troop.forced ? FORCED_COST : 1) : USE_REST;
     const before = troop.stock;
-    troop.stock = Math.max(0, Math.min(most, troop.stock + REFILL_PER_DAY * troop.feed - use));
+    // Scenario or editor stock above the usual carrying allowance is
+    // consumed normally. Field supply can only refill to the usual level.
+    troop.stock = Math.max(0, before - use, Math.min(most, before + REFILL_PER_DAY * troop.feed - use));
     if (troop.stock > 0) {
       troop.dry = 0;
       continue;

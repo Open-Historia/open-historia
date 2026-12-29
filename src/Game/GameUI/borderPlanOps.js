@@ -2,7 +2,8 @@
 import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { mutateWorldState, readGameData } from "../../runtime/gameState.js";
+import { mutateCanonicalTurnState } from "../../runtime/gameState.js";
+import { takingCommand } from "../../runtime/commandTransfer.js";
 import { borderSections, drawFront, draftBorder, issueBorder } from "../../runtime/forces/borderPlan.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -41,7 +42,7 @@ export const advanceFrom = (ground, sections, section, points) => {
 const reviews = new WeakMap();
 const display = (plan, world) => {
   const armies = new Map(normalizeForces(world.forces).formations.map(unit => [unit.id, unit.army]));
-  return JSON.stringify([plan.units, plan.slots, plan.arrows, plan.stations, plan.previous, plan.units.map(id => armies.get(id))]);
+  return JSON.stringify([plan.units, plan.slots, plan.arrows, plan.stations, plan.previous, plan.regions, plan.units.map(id => armies.get(id))]);
 };
 const groundKeys = ["regionOwnershipOverrides", "regionSovereigntyOverrides",
   "groupAreas", "groups", "customRegions", "wars", "agreements", "peaceTreaties"];
@@ -60,11 +61,11 @@ export const planBorder = input => {
   }
   const plan = draftBorder({ ...input, allowPartial: true });
   if (plan.ok) {
-    const { game, world, player, ground, section, picked, count, arrow, advances, objective } = input;
+    const { game, world, player, ground, section, picked, count, arrow, advances, objective, countrywide } = input;
     let actor;
     try { actor = actorStamp(game); } catch { return { ok: false, reason: "stale" }; }
     reviews.set(plan, {
-      actor, world, player, ground, country: section.country, era: section.era, points: section.manual ? section.points : null, picked, count, arrow, advances, objective,
+      actor, world, player, ground, country: section.country, era: section.era, points: section.manual ? section.points : null, picked, count, arrow, advances, objective, countrywide,
       campaign: getLibraryState()?.activeGameId, preview: display(plan, world),
     });
   }
@@ -92,7 +93,7 @@ export const confirmBorder = (draft, world, game) => {
   if (!review) throw new Error("stale");
   reviews.delete(draft);
   try { assertActorStamp(review.actor, game); } catch { throw new Error("stale"); }
-  const { player, world: before, ground, country, points, picked, count, arrow, advances, objective, preview } = review;
+  const { player, world: before, ground, country, points, picked, count, arrow, advances, objective, countrywide, preview } = review;
   if (!player || player !== game.country || game.humanCountries?.length || isSceneInProgress(world.activeInteractive) ||
       groundKeys.some(key => !same(before[key], world[key])) || !same(polities(before), polities(world)) ||
       ["tree", "bases", "shares", "claims"].some(key => !same(before.forces?.[key], world.forces?.[key]))) {
@@ -100,7 +101,7 @@ export const confirmBorder = (draft, world, game) => {
   }
   const geometry = { ground, player, world, era: review.era };
   const section = points ? drawFront({ ...geometry, points }) : borderSections(geometry).find(row => row.country === country);
-  const plan = draftBorder({ section, ground, player, world, picked, count, arrow, advances, objective, allowPartial: true });
+  const plan = draftBorder({ section, ground, player, world, picked, count, arrow, advances, objective, countrywide, allowPartial: true });
   if (!plan.ok || preview !== display(plan, world)) throw new Error("stale");
   return issueBorder({ plan, ground, world, game });
 };
@@ -108,15 +109,15 @@ export const confirmBorder = (draft, world, game) => {
 export const sendBorderPlan = async plan => {
   const review = reviews.get(plan);
   check(review);
-  const expectedActor = review.actor;
+  // confirmBorder checks the actor and round inside the write queue.
+  // This issues orders without transferring the player's country.
   let order;
-  await mutateWorldState(async world => {
-    const game = await readGameData({ force: true });
+  await mutateCanonicalTurnState(({ game, world }) => {
     check(review);
     if (!forcesOn(world)) throw new Error("stale");
     const result = confirmBorder(plan, world, game);
     order = result.order;
-    return { ...world, forces: result.forces };
-  }, { expectedActor, expectedGameId: review.campaign });
+    return { world: { ...world, forces: result.forces }, ...takingCommand(game, ["land"]) };
+  }, { expectedGameId: review.campaign, strictDocuments: true });
   return { order };
 };

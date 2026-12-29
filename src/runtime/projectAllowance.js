@@ -5,7 +5,10 @@ export const openingAccountId = "modern-day-2016:opening-cash:";
 export const managedPublicAccount = account => account?.source?.kind === "scenario" && account.source.id?.startsWith(openingAccountId)
   && !account.monthlyCashFlows && !account.openingAssessment && !account.budgetComposition;
 
-export const validProjectLimit = limit => limit === null || (Number.isSafeInteger(limit) && limit >= 0);
+// Distinct from a fixed zero and from an uncapped budget. Persist the
+// rule itself, never a one-off copy of today's surplus.
+export const SURPLUS_LIMIT = "surplus";
+export const validProjectLimit = limit => limit === SURPLUS_LIMIT || limit === null || (Number.isSafeInteger(limit) && limit >= 0);
 
 // undefined keeps the scenario's own rules. A managed treasury has no
 // aggregate ceiling until the player sets one. Zero is an explicit freeze.
@@ -37,4 +40,24 @@ export function dailyProjectLimit(limit, date) {
   const phase = ((gameDateDayNumber(date) % 30) + 30) % 30;
   const cents = BigInt(limit), day = BigInt(phase);
   return cents * (day + 1n) / 30n - cents * day / 30n;
+}
+
+// A binding daily pool needs a single cent split. Rounding each job in
+// isolation could lose the last cents or consistently cut the final job.
+// Rotate the first claimant so even a one-cent pool can reach equal peers.
+export function splitProjectAllowance(cents, dues, date) {
+  const available = Number(cents);
+  const total = dues.reduce((sum, due) => sum + due, 0);
+  if (!Number.isSafeInteger(available) || !(total > 0) || total * 100 <= available) return null;
+  let running = 0, prior = 0;
+  const start = Math.abs(gameDateDayNumber(date)) % dues.length;
+  const amounts = [];
+  for (let n = 0; n < dues.length; n++) {
+    const index = (start + n) % dues.length;
+    running += dues[index];
+    const end = n === dues.length - 1 ? available : Math.min(available, Math.round(available * (running / total)));
+    amounts[index] = end - prior;
+    prior = end;
+  }
+  return amounts;
 }

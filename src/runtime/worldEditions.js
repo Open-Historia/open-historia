@@ -150,7 +150,7 @@ function applyStory(world, names, [headline, text, adjustments], game, t, nameOf
   }
   const event = {
     id: "calendar-" + game.gameDate, date: game.gameDate, round: game.round, kind: "world", source: "clock",
-    concerns: names, playerRelated: names.includes(game.country),
+    concerns: names, places: names.map(name => ({ kind: "country", name })), playerRelated: names.includes(game.country),
     title: names.map(n => nameOf(n)).join(" / ") + " · " + t(headline),
     description: [t(text), details.join("\n")].join("\n\n"),
   };
@@ -162,7 +162,7 @@ function applyStory(world, names, [headline, text, adjustments], game, t, nameOf
 // the remaining issues rather than independent random draws: each article
 // gets a turn before the first can be repeated. The day, never wall time or
 // the amount of calendar look-ahead, determines the edition.
-export function worldEdition({ world, slot, game, t = key => key, nameOf = key => key }) {
+export function worldEdition({ world, slot, game, international, t = key => key, nameOf = key => key }) {
   if (!slot || slot.date !== game.gameDate || !eligible(world, slot.country)
       || world.projectFundingMode === "nonmonetary" || world.customStatGrowthRules?.length
       || world.startingStatBaselines) return { world };
@@ -176,6 +176,8 @@ export function worldEdition({ world, slot, game, t = key => key, nameOf = key =
   // separately so a public works order doesn't displace the day's article.
   const source = project?.world ?? world;
   const receipt = project ? { ...project.event, id: "clock-investment-" + game.gameDate } : null;
+  if (international?.event) return { event: international.event, receipt,
+    world: international.relations ? { ...source, relations: international.relations } : source };
   const serial = issue - Math.floor(issue / 7);
   const start = ((serial % editions.length) + editions.length) % editions.length;
   const atWar = countriesAtWar(source.wars).has(country.toLowerCase());

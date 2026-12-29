@@ -1,37 +1,51 @@
 /*! Open Historia — reports from completed days. AGPL-3.0-or-later (see LICENSE). */
 import { eventNamesPolity, normalizeEventConcerns } from "./eventConcerns.js";
+import { publicRecord } from "./internationalCalendar.js";
+import { LIVE_WAR_STATUSES, warPolityName } from "./warRecord.js";
 import { compareGameDates, gameDateDayNumber } from "./gameDates.js";
 
 const rows = value => Array.isArray(value) ? value : [];
-const hot = war => war?.status === "active";
-const parties = war => [rows(war.sideA).join(", "), rows(war.sideB).join(", ")].filter(Boolean).join(" / ");
+const participants = war => [rows(war.sideA).map(warPolityName), rows(war.sideB).map(warPolityName)];
 const names = values => [...new Set(values.filter(Boolean))].slice(0, 5).join(" · ");
 
 // Reporting is a read of the settled state. Never apply another impact or
 // turn a private project or diplomatic exchange into a public event.
-export function dayReports({ before, after, country, battles }, t = key => key) {
+export function dayReports({ before, after, country, battles }, t = key => key, nameOf = key => key) {
   const reports = [];
   const report = (title, description, countries, details = {}) => {
     if (!description) return;
     const concerns = normalizeEventConcerns(countries);
     reports.push({ title: t(title), description, source: "clock", kind: "world", concerns,
-      playerRelated: countries.includes(country), ...details });
+      playerRelated: countries.includes(country), places: concerns.slice(0, 5).map(name => ({ kind: "country", name })), ...details });
   };
   const warNews = (war, previous) => {
-    const source = war && parties(war) ? war : previous || war;
-    report(hot(war) ? "War declared" : "War ended", parties(source),
-      [...rows(source.sideA), ...rows(source.sideB)], { notable: true });
+    if ((war && !publicRecord(war)) || (previous && !publicRecord(previous))) return;
+    const live = LIVE_WAR_STATUSES.has(war?.status);
+    const wasLive = LIVE_WAR_STATUSES.has(previous?.status);
+    if (!live && !wasLive) return;
+    const sides = participants(live ? war : previous);
+    const countries = sides.flat();
+    const label = sides.map(side => side.map(nameOf).join(", ")).filter(Boolean).join(" / ");
+    if (war?.status === previous?.status) {
+      const prior = new Set(participants(previous).flat());
+      const added = countries.filter(n => !prior.has(n));
+      if (added.length) report("Joined the war", names(added.map(nameOf)) + " · " + label, countries, { notable: true });
+      return;
+    }
+    const title = !live ? "War ended" : war.status === "ceasefire" ? "Ceasefire" :
+      previous?.status === "ceasefire" ? "Fighting resumed" : "War declared";
+    report(title, label, countries, { notable: true });
   };
   const old = new Map(rows(before.wars).map(w => [w.id, w]));
   for (const war of rows(after.wars)) {
     const then = old.get(war.id);
     old.delete(war.id);
-    if (hot(war) !== hot(then)) warNews(war, then);
+    warNews(war, then);
   }
-  for (const war of old.values()) if (hot(war)) warNews(null, war);
+  for (const war of old.values()) warNews(null, war);
   const ports = new Set(rows(before.blockades).filter(b => b.pressure > 0).map(b => b.country));
   const blocked = rows(after.blockades).filter(b => b.pressure > 0 && !ports.has(b.country)).map(b => b.country);
-  report("Blockades", names(blocked), blocked, { notable: true });
+  report("Blockades", names(blocked.map(nameOf)), blocked, { notable: true });
   const prior = new Map(rows(before.projects).map(p => [p.id, p.status]));
   const own = { audience: [country], notable: true };
   report("Project completed", names(rows(after.projects).filter(p => (p.ownerCode || p.owner || country) === country && prior.has(p.id)
@@ -39,6 +53,32 @@ export function dayReports({ before, after, country, battles }, t = key => key) 
   const known = new Set(rows(before.agreements).filter(a => a.status === "active").map(a => a.id));
   report("Agreement", names(rows(after.agreements).filter(a => !known.has(a.id) && a.status === "active"
     && rows(a.parties).includes(country)).map(a => a.title || a.name || names(a.parties))), [country], own);
+  const pacts = new Map(rows(before.agreements).map(p => [p.id, p]));
+  const announce = (pact, ended) => {
+    if (!publicRecord(pact) || rows(pact.parties).includes(country) || rows(pact.parties).length < 2) return;
+    const parties = normalizeEventConcerns(pact.parties);
+    const detail = names(parties.map(nameOf));
+    report(ended ? "Agreement ended" : "Agreement signed", [detail, pact.title || pact.name].filter(Boolean).join(" · "),
+      parties, { notable: true });
+  };
+  for (const pact of rows(after.agreements)) {
+    const priorPact = pacts.get(pact.id);
+    if (pact.status === "active" && !known.has(pact.id)) announce(pact, false);
+    else if (known.has(pact.id) && ["ended", "expired"].includes(pact.status) && publicRecord(pact)) announce(priorPact, true);
+  }
+  const members = body => rows(body.members).filter(m => publicRecord(m) && m.status === "member").map(m => m.polity);
+  for (const [id, body] of Object.entries(after.institutions?.byId ?? {})) {
+    const priorBody = before.institutions?.byId?.[id];
+    if (!publicRecord(body) || !publicRecord(priorBody) || body.status !== "active" || priorBody.status !== "active" ||
+        !publicRecord(body.charter ?? {}) || !publicRecord(priorBody.charter ?? {})) continue;
+    const earlier = new Set(members(priorBody)), now = new Set(members(body));
+    const joining = [...now].filter(p => !earlier.has(p));
+    const leaving = [...earlier].filter(p => !now.has(p) && !rows(body.members).some(m => m.polity === p && !publicRecord(m)));
+    for (const [label, changed] of [["New members", joining], ["Withdrawal", leaving]]) {
+      if (changed.length) report(label, [body.name || body.shortName, names(changed.map(nameOf))].filter(Boolean).join(" · "),
+        changed, { notable: true });
+    }
+  }
   // Combine contacts into one dispatch, even in a very large war.
   const fronts = rows(battles).filter(b => b.name && !b.secret);
   report("Battles", names(fronts.map(b => b.name)), fronts.flatMap(b => rows(b.sides).map(side => side.owner)), {

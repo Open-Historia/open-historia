@@ -103,7 +103,7 @@
 .oh-bank-forecast { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: .78rem; }
 .oh-bank-forecast th { text-align: start; font-weight: 500; overflow-wrap: anywhere; color: #bfd0dd; }
 .oh-bank-forecast th:first-child { width: 33%; }
-.oh-bank-forecast thead th { text-align: end; font-size: .71rem; line-height: 1.18; }
+.oh-bank-forecast thead th { text-align: end; font-size: .71rem; line-height: 1.22; vertical-align: bottom; padding-inline-start: .4rem; }
 .oh-bank-forecast td, .oh-bank-forecast th { padding-block: .48rem; border-bottom: 1px solid #a1c5e51d; }
 .oh-bank-forecast td { text-align: right; white-space: nowrap; padding-inline: 0; font-size: .76rem; }
 .oh-bank-forecast td[data-change=true] { color: #9ee1ff; font-weight: 700; }
@@ -116,9 +116,14 @@
 .oh-limit-input input:focus { outline: 2px solid #92d2f3; outline-offset: 1px; }
 .oh-limit-input input[aria-invalid=true] { border-color: #ff9a8d; }
 .oh-project-limit [role=alert] { color: #ffb1a1; }
-.oh-limit-choices { display: flex; gap: .45rem; margin-top: .8rem; align-items: stretch; }
+.oh-limit-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; margin: .8rem 0 .4rem; }
 .oh-limit-choices button { font-size: .8rem; padding: .5rem; overflow-wrap: anywhere; }
-.oh-limit-choices button:first-child { flex: 1; color: #b8e4ff; background: #214156; border-color: #41647a; }
+.oh-limit-choices button:first-child { grid-column: 1 / -1; }
+.oh-limit-choices button[aria-pressed=true] { border-color: #9cddff; color: #fff; background: #245270; }
+.oh-project-limit .oh-bank-title > span { font-size: .95rem; font-weight: 650; color: #ddecf8; }
+.oh-military-breakdown { margin: .3rem 0 .65rem; background: #142433; border: 1px solid #2e4659; border-radius: .6rem; padding: .62rem .8rem; }
+.oh-military-breakdown summary { cursor: pointer; color: #a4dffa; font-weight: 650; font-size: .83rem; }
+.oh-military-breakdown .oh-budget-sum { margin: 0; }
 @media (max-width: 500px) {
     .oh-budget-window nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .oh-budget-window nav button, .oh-budget-window nav button:nth-child(n+4) { grid-column: span 1; }
@@ -127,4 +132,26 @@
     .oh-bank-dial { padding: .7rem; }
     .oh-budget-sum { flex-wrap: wrap; column-gap: .45rem; row-gap: .16rem; }
     .oh-budget-window aside { padding: .78rem; min-width: 0; }
+}
+.oh-budget-line > small { grid-column: 1 / -1; color: #abc0d2; font-size: .75rem; line-height: 1.33; }
+.oh-market { margin: 1rem 0 .4rem; }
+.oh-market table { border-collapse: collapse; width: 100%; margin-top: .65rem; font-size: .82rem; table-layout: fixed; }
+.oh-market thead th { color: #aec8da; font-size: .73rem; font-weight: 500; text-align: end; vertical-align: bottom; }
+.oh-market th, .oh-market td { padding: .5rem .18rem; border-bottom: 1px solid #a1c5e51d; overflow-wrap: anywhere; }
+.oh-market th:first-child { width: 37%; text-align: start; font-weight: 550; }
+.oh-market td { text-align: right; white-space: nowrap; }
+.oh-market td:last-child { font-weight: 650; color: #c5e5f8; }
+.oh-market td[data-change=up] { color: #8fe6c0; }
+.oh-market td[data-change=down] { color: #ffaba0; }
+.oh-market-bar { display: block; position: relative; margin: .32rem .4rem .1rem 0; height: .3rem; border-radius: .2rem; background: #30455a; }
+.oh-market-bar::after { content: ""; position: absolute; background: #acc9dc; top: -.1rem; height: .5rem; left: 50%; width: 1px; }
+.oh-market-bar i { position: absolute; top: 0; bottom: 0; background: #87ddbd; border-radius: .2rem; }
+.oh-market-bar i[data-low=true] { background: #ffaba0; }
+@media (max-width: 430px) {
+    .oh-market table { font-size: .73rem; }
+    .oh-market thead th { font-size: .68rem; }
+    .oh-market th:first-child { width: 32%; }
+    .oh-market td:last-child { white-space: normal; }
+    .oh-budget-line { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; }
+    .oh-budget-line > span { display: flex; flex-wrap: wrap; max-width: 36vw; justify-content: flex-end; gap: .15rem; }
 }

@@ -1,13 +1,21 @@
 /*! Open Historia — live Country account and editor regressions. AGPL-3.0-or-later. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cashLabel, daysToReview, rateLabel, spendingBars } from "./countryAccounts.js";
+import { cashLabel, daysToReview, marketForecastRow, rateLabel, spendingBars } from "./countryAccounts.js";
 import { countryStatPatchFromForm, modernEditor, patchCash, patchRevenueBalance } from "./countryEditorStats.js";
 import { rankingMetricsFor, rankingValue } from "./countryRanking.js";
 import { applyCountryStatPatchToWorld, normalizeWorldState } from "../../runtime/gameState.js";
 import { previewEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { setHostingSharedGame } from "../../runtime/humanPolities.js";
+
+test("market arrows compare both quarterly forecasts in the selected language at the displayed precision", () => {
+    assert.deepEqual(marketForecastRow(100, 98.28, 99.13, "ru"), {
+        today: "100", before: "98,28", after: "99,13", change: "up",
+    });
+    assert.equal(marketForecastRow(100, 102.2, 101.8, "en").change, "down");
+    assert.equal(marketForecastRow(105, 100.996, 101.004, "da").change, "");
+});
 
 const game = { country: "Portugal", startDate: "2016-01-01", gameDate: "2016-01-01" };
 const { country, gameDate } = game;

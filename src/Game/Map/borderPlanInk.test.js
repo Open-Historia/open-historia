@@ -20,8 +20,22 @@ test("front tool separates choosing a country, panning and freehand fronts witho
     assert.deepEqual(draw(0, type, 15), []);
   }
   for (const tool of ["draw", "objective"]) {
-    assert.equal(borderPointerMode(tool, 0, "mouse"), tool);
+    assert.equal(borderPointerMode(tool, 0, "mouse"), tool === "objective" ? "pick" : tool);
     assert.equal(borderPointerMode(tool, 2, "mouse"), tool);
+  }
+});
+
+test("a left click picks an enemy, only a deliberate right drag lays an offensive line", () => {
+  const from = [3, 5], to = [4, 6];
+  const draw = (button, type, span) => borderGesture(borderPointerMode("objective", button, type), span, span, from, to);
+  assert.deepEqual(draw(0, "mouse", 1), [to]);
+  assert.deepEqual(draw(0, "mouse", 70), []);
+  assert.deepEqual(draw(2, "mouse", 2), []);
+  assert.deepEqual(draw(2, "mouse", 70), [from, to]);
+  for (const type of ["touch", "pen"]) {
+    assert.deepEqual(draw(0, type, 1), [to]);
+    assert.deepEqual(draw(0, type, 70), [from, to]);
+    assert.deepEqual(draw(0, type, 13), []);
   }
 });
 

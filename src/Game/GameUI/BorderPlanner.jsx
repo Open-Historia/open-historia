@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getLibraryState } from "../../runtime/library.js";
-import { blankPlan, borderBook, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
+import { blankPlan, borderBook, borderReceipt, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 import { getWarRoom, setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { advanceFrom, borderAt, borderSections, drawFront, planBorder, positionAtFront, sendBorderPlan, startsAtHome } from "./borderPlanOps.js";
 import { isExactCountryName } from "../../runtime/countrySearch.js";
@@ -49,6 +49,7 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
   const waiting = useRef(null);
   const [proposed, setProposed] = useState(request?.country || "");
   const [mode, setMode] = useState("");
+  const [receipt, setReceipt] = useState(null);
   const [problem, setProblem] = useState("");
   const [revision, setRevision] = useState(0);
   const writing = useRef(false);
@@ -58,7 +59,8 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
   const editing = land && (open || pending) && !issued;
   const active = issuedOrder(draft, orders);
   const showing = land && (editing || !!active || picked.length > 0);
-  const attacking = advances.length > 0 || objective.length > 0;
+  const countrywide = active?.kind === "take";
+  const attacking = countrywide || advances.length > 0 || objective.length > 0;
   const selected = ids.length > 0;
   const valid = useMemo(() => validSelection(draft, mine), [draft, mine]);
   const changed = useMemo(() => !sameSelection(ids, picked), [ids, picked]);
@@ -84,6 +86,8 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     : "Click a neighbour to cover its border, or right-drag to draw your own front.";
   const advanceHint = "Draw from the front line into enemy territory.";
   const objectiveHint = "Draw a line across enemy territory.";
+  const offensiveHint = isMobile ? "Tap an enemy to start an advance across the country. Drag to plan an offensive line."
+    : "Click an enemy to start an advance across the country. Right-drag to plan an offensive line.";
   const interact = useCallback(next => {
     setMode(next);
     setProblem("");
@@ -148,10 +152,11 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     advancing: active ? active.ids.filter(id => active.arrows?.[id]).length : advancing,
     canStart: !disabled, canAdvance: !directionHint && !drawing, canClear, attacking,
     canObjective: !directionHint && !drawing, advanceHint: directionHint,
-    objective: !!objective.length,
+    objective: !!objective.length, countrywide: countrywide ? borderName(active.shapeAt) : "",
+    remaining: countrywide ? active.regions?.length : 0,
     canStop: !locked && !!active && !changed, canUndo: !locked && !drawing && pending && attacking,
     canReset: !locked && pending,
-  }), [open, land, drawing, armyId, active, pending, ids, total, advancing, disabled, locked, directionHint, changed, attacking, objective.length, canClear]);
+  }), [open, land, drawing, armyId, active, countrywide, pending, ids, total, advancing, disabled, locked, directionHint, changed, attacking, objective.length, canClear]);
   useEffect(() => {
     setWarRoom({ frontAvailable: !!ground && !locked, planControls: controls });
   }, [ground, locked, controls]);
@@ -226,6 +231,8 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
       const { order } = await sendBorderPlan(review);
       const { id, kind, shape, shapeAt, issued: date } = order;
       waiting.current = orders;
+      const result = borderReceipt(review, next.ids, mine, ground);
+      setReceipt(result && { ...result, id });
       commit({ ...next, previous: undefined, ids: review.units,
         issued: { id, kind, shape, shapeAt, issued: date, country: review.section.country, ...marchNotes(review, order) } });
       setMode("");
@@ -270,8 +277,22 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     }
     const offensive = gestureMode === "objective" || drawing === "objective";
     if (!offensive && drawing !== "draw") return;
-    const targetLine = offensive && !startsAtHome(ground, player, points[0]);
     if (directionHint || (!drawing && !hasFront)) return;
+    if (offensive && points.length === 1) {
+      // Only a deliberate tap in the offensive tool can issue the order.
+      // No automatic drafting of unselected units from the rest of the map.
+      if (drawing !== "objective") return;
+      const soldiers = picked.length ? picked : active?.ids ?? ids;
+      const army = picked.length ? pickedArmy : armyId;
+      if (!soldiers.length) { setProblem(explain.selected); return; }
+      const target = borderAt(ground, sections, points[0]);
+      if (!target?.enemy) { setProblem("Choose an enemy across a shared land border."); return; }
+      const review = planBorder({ section: target, ground, player, world, game, armyId: army,
+        picked: soldiers, countrywide: true });
+      if (!review.ok) { setProblem(explain[review.reason] || explain.stale); return; }
+      return issue(review, { ...blankPlan(army, soldiers), sectionId: target.id });
+    }
+    const targetLine = offensive && !startsAtHome(ground, player, points[0]);
     if (!open) begin();
     const origin = advanceFrom(ground, sections, section, points);
     if (!origin) { setProblem(targetLine ? objectiveHint : advanceHint); return; }
@@ -333,13 +354,22 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
     },
   }));
   const reason = problem || (drawing === "front" ? frontHint : drawing === "draw" ? advanceHint
-    : drawing === "objective" ? "Draw across enemy territory for a line, or drag from your side to draw an arrow." : overLimit ? explain.selected
+    : drawing === "objective" ? offensiveHint : overLimit ? explain.selected
     : !section ? (sectionId || front.length ? explain.stale : "No shared land border.")
     : plan?.reason ? plan.reason === "route" ? (objective.length ? objectiveHint : advanceHint)
       : explain[plan.reason] || explain.stale : "");
   const ribbon = land && (drawing || problem || (open && (pending || proposed))) && (tool === "pan" || tool === "border");
   return <>
     <div className="oh-front-clock" ref={clockSlot} data-folded={foldedNow} />
+    {!ribbon && land && tool === "pan" && receipt && receipt.id === active?.id && createPortal(
+      <div className="oh-front-ribbon" data-mobile={isMobile} style={{ "--oh-room-size": isMobile ? "0px" : panelWidth }} data-no-translate="">
+        <section data-oh-front-receipt="" role="status">
+          <strong>{label("Divisions")} · {receipt.accepted} / {receipt.total}</strong>
+          <span>{label("Left out of this order")} · {receipt.total - receipt.accepted}</span>
+          {receipt.rows.map(([reason, number]) => <span key={reason}>{label(reason)} · {number}</span>)}
+          <button type="button" className="oh-tap" aria-label={label("Close")} onClick={() => setReceipt(null)}>×</button>
+        </section>
+      </div>, document.body)}
     {ribbon && createPortal(
       <div className="oh-front-ribbon" data-mobile={isMobile} style={{ "--oh-room-size": isMobile ? "0px" : panelWidth }} data-no-translate="">
         <section data-oh-front-review="" aria-label={label("Front line")}>

@@ -28,11 +28,3 @@ export function readLimit(text, currency) {
     if (value === null || (cents && !value)) return undefined;
     return value;
 }
-
-// Leave room for construction and loan service, even on a handover.
-// This is an estimate based on today's numbers, never a promise of funds.
-export function surplusLimit(view) {
-    const monthly = BigInt(view.balanceMinor) + BigInt(view.allocation.projectMinor);
-    const daily = (BigInt(view.dailyBalanceMinor) + BigInt(view.allocation.dailyProjectMinor)) * 30n;
-    return Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Number(monthly), Number(daily)));
-}

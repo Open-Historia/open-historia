@@ -54,7 +54,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { LAND_KINDS, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
+import { LAND_KINDS, LINE_GAP, TAKE_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
 import { drawFrom, kmBetween, localKm } from "./globe.js";
 import { shareOut } from "./muster.js";
 import { nameKey } from "./parties.js";
@@ -161,6 +161,47 @@ const frontier = (war) => war.targets.filter((target) => !target.lawful).sort((o
 const screen = (run, owner, war, needed = 1) => {
   const count = war.threatened.reduce((sum, entry) => sum + Math.max(1, Math.ceil(lineWants(run, entry.km) / 2)), 0);
   holdLines(run, owner, war, Math.min(war.free.length - needed, count));
+};
+
+// Keep the main drive, but do not add an unlimited queue behind it.
+// Only the staff can open supporting sectors. Use its own permitted
+// frontier against the same opponent, never a player's assigned line.
+const drive = (run, owner, war, way, allowed) => {
+  const regions = way.slice(0, DRIVE_REGIONS_MOST);
+  const primary = regions[0];
+  const holder = nameKey(run.holders.holder(primary));
+  const places = frontier(war).filter(t => !regions.includes(t.region) &&
+    nameKey(run.holders.holder(t.region)) === holder);
+  const width = region => Math.max(1, Math.ceil(Math.sqrt(run.atlas.regions[region].areaKm2 || 0) /
+    (LINE_GAP * TAKE_KM[run.era])));
+  // Room for the leading line, supporting ranks and the next leg.
+  const needed = Math.max(12, width(primary) * 4, Math.ceil((war.foe[primary] || 0) * STAFF_ATTACK_ODDS));
+  const extra = war.free.length - needed;
+  if (!places.length || extra < 6) {
+    take(run, owner, war.free.splice(0), regions, { allowed, war });
+    return;
+  }
+  const busy = new Map();
+  for (const order of run.orders) {
+    if (order.owner !== owner || order.kind !== "take" || !["standing", "under-way"].includes(order.state)) continue;
+    const region = run.atlas.indexOf.get(order.regions[0]);
+    const deployed = order.troops.filter(t => t.orderId === order.id && !t.gone).length;
+    busy.set(region, (busy.get(region) ?? 0) + deployed);
+  }
+  const sectors = [primary, ...places.map(t => t.region)];
+  const weights = sectors.map((region, index) => {
+    const room = width(region) + Math.min(width(region), war.foe[region] || 0);
+    return (index === 0 ? 2 : 1) * room / (1 + (busy.get(region) || 0) / room);
+  });
+  const shares = shareOut(extra, weights);
+  const main = nearestFree(run, war.free, run.atlas.regions[primary].at, needed + shares[0]);
+  take(run, owner, main, regions, { allowed, war });
+  for (let i = 1; i < sectors.length; i++) {
+    if (!shares[i]) continue;
+    const region = sectors[i];
+    const troops = nearestFree(run, war.free, run.atlas.regions[region].at, shares[i]);
+    take(run, owner, troops, [region], { allowed: BROAD_KINDS, war });
+  }
 };
 
 // Find a pair on opposite sides in the map's own measurement. The old longitude plus latitude
@@ -346,7 +387,7 @@ export const PLANS = Object.freeze([
       screen(run, owner, war);
       const seat = seatBehind(run, first.region);
       const way = (seat >= 0 ? wayThrough(run, first.region, seat, war.enemys) : null) ?? [first.region];
-      take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST), { allowed: THRUST_KINDS, war });
+      drive(run, owner, war, way, THRUST_KINDS);
     },
   },
   {
@@ -362,13 +403,13 @@ export const PLANS = Object.freeze([
         const way = seat >= 0 ? wayThrough(run, target.region, seat, (region) => empty(region) || region === seat) : null;
         if (!way) continue;
         screen(run, owner, war);
-        take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST), { allowed: GAP_KINDS, war });
+        drive(run, owner, war, way, GAP_KINDS);
         return;
       }
       // An opening can still be taken when there is no route all the way to a capital.
       if (targets.length && !targets[0].foe) {
         screen(run, owner, war);
-        take(run, owner, war.free.splice(0), [targets[0].region], { allowed: ["line"], war });
+        drive(run, owner, war, [targets[0].region], ["line"]);
       }
     },
   },

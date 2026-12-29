@@ -9,11 +9,13 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { MAP_SETTING_KEYS, setMapSettingValue, useMapSettingDefaultOn, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import { translateNow, uiString } from "../../runtime/translator.js";
+import { setDetailedNews, useWorldPress } from "./worldPress.js";
 import { campaignClock, useCampaignClock } from "./campaignClock.js";
 
 export function EventHorizon() {
   const { eventMonths, committing } = useCampaignClock();
   const label = uiString("Plan world events ahead");
+  const { detailed, status } = useWorldPress();
   return <div className="oh-clock-horizon" data-oh-part="clock.events" data-no-translate="">
     <span>{label}</span>
     <div role="group" aria-label={label}>
@@ -21,6 +23,14 @@ export function EventHorizon() {
         <button key={value} type="button" disabled={committing} data-months={value} aria-pressed={eventMonths === value}
           onClick={() => campaignClock.setEventMonths(value)}>{uiString(name)}</button>)}
     </div>
+    {detailed !== null && eventMonths > 0 && <label className="oh-clock-press" data-oh-part="clock.detailedNews">
+      <input type="checkbox" checked={detailed} disabled={committing} onChange={event => setDetailedNews(event.target.checked)} />
+      <span>{uiString("Detailed world news")}
+        {detailed && <b role="status">{uiString(status === "preparing" ? "Preparing reports…" :
+          status === "ready" ? "Reports ready" : "Local reports")}</b>}
+        <small>{uiString("One background request per period. Provider charges may apply.")}</small>
+      </span>
+    </label>}
   </div>;
 }
 

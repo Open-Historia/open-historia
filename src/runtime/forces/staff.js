@@ -48,29 +48,10 @@ import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 import { nameKey } from "./parties.js";
 import { PATH_POINTS_MOST, pathOf, pointOf } from "./state.js";
 import { rulesForReading } from "./taking.js";
-import { takingFor, worldOf } from "./core/worlds.js";
+export { borderLine } from "./frontLine.js";
 
 // The formations a staff clears the enemy off its own ground in: a ring round him where it has the men, else all at him.
 export const CLEARING_KINDS = Object.freeze(["encirclement", "line"]);
-
-// The line a country holds a region's border with the enemy on: the places that
-// border may be crossed at, in the order they lie round the region, each a
-// little back from the border on its own ground. null where it has no such border.
-// (The engine's core: planner.rs border_line. `enemys` is asked of the region across each of the region's links.)
-export const borderLine = (run, region, enemys) => {
-  const { atlas, era } = run;
-  const links = atlas.regions[region].links;
-  const enemy = new Uint8Array(links.length);
-  links.forEach((at, k) => {
-    const link = atlas.links[at];
-    enemy[k] = enemys(link.a === region ? link.b : link.a) ? 1 : 0;
-  });
-  const out = takingFor(atlas.measure).borderLine(worldOf(atlas), region, enemy, TAKE_KM[era], PATH_POINTS_MOST);
-  if (out.length === 0) return null;
-  const path = [];
-  for (let at = 0; at < out[1]; at += 1) path.push([out[2 + at * 2], out[3 + at * 2]]);
-  return { path, km: out[0] };
-};
 
 // The capital region of whoever holds a region, where the game knows it and that holder still has it.
 export const seatBehind = (run, region) => {

@@ -149,17 +149,20 @@ const MANPOWER_SHARE = 0.12;
 // 0 ("land 0 is no army"). It is given no peacetime army (begin.js), calls up nobody (run.js callUp, its staff's, the
 // story's and the war room's alike: ops.js reserveLeft), stands nobody up on a scenario's front (scenarioFronts.js),
 // and what its author placed is all it has, never brought back up to strength.
-//   readers    peopleOf, militaryOf (frontTurn.js frontWorldReaders)
+//   readers    peopleOf, militaryOf, recruitmentAccess (frontTurn.js frontWorldReaders)
 //   military   whether the scenario counts countries' own military figures
 //   share      the scenario's share, in percent (warSettings `manpowerShare`), or null for MANPOWER_SHARE
-export const menOfPeople = (readers = {}, { military = true, share = null } = {}) => (owner) => {
+//   standing   opening strengths and old roster migrations use the full population.
+//              Only fresh call-ups and replacements depend on current control.
+export const menOfPeople = (readers = {}, { military = true, share = null, standing = false } = {}) => (owner) => {
   const figures = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null) : null;
   if (figures && !(figures.land > 0)) return 0;
   const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
   if (!(people > 0)) return Infinity;
   const base = Number(share) > 0 ? Number(share) / 100 : MANPOWER_SHARE;
   const own = figures ? figures.manpowerShare : 0;
-  return people * (own > 0 ? Math.max(base, own / 100) : base);
+  const available = standing ? 1 : readers.recruitmentAccess?.(owner) ?? 1;
+  return people * (own > 0 ? Math.max(base, own / 100) : base) * available;
 };
 // The engine's own reports gather the changes of hands of so many days into one event.
 export const REPORT_DAYS = 30;

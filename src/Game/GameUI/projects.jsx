@@ -776,7 +776,7 @@ const ProjectCard = memo(({ project, production, fundingProjection, fundingMode,
         <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.45rem", fontSize: "0.7rem", color: "rgba(255,255,255,0.65)" }}>
           {open && <span>{uiString("Planned cost: {{amount}} per month", { amount: formatMoney(dailyCostOf(project) * DAYS_PER_MONTH, displayCurrency) })}</span>}
           {Number(project.spent) > 0 && <span>{uiString("Actually paid to date: {{amount}}", { amount: formatMoney(project.spent, displayCurrency) })}</span>}
-          {flags.underfunded && <span style={{color:"#fbbf24"}}>{uiString("Received {{share}}% of planned funding last period", { share: Math.round(Number(project.paidShare) * 100) })}</span>}
+          {flags.underfunded && <span style={{color:"#fbbf24"}}>{uiString("Received {{share}}% of planned funding last period", { share: project.paidShare > 0 && project.paidShare < .01 ? "<1" : Math.round(Number(project.paidShare) * 100) })}</span>}
           {mine&&open&&fundingProjection&&BigInt(fundingProjection.allocatedMinor)>0n&&
             <div style={{flexBasis:"100%",display:"flex",flexWrap:"wrap",columnGap:"0.6rem",rowGap:"0.2rem"}}>
               {fundingProjection.gross>0&&<>
@@ -1521,7 +1521,8 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest, producti
   const projectFundingMode = useRuntimeState("world", selectProjectFundingMode);
   const financing = useRuntimeState("world", world=>world?.projectFinance ?? null);
   const treasury = useRuntimeState("world", world=>world?.nationalTreasury ?? null);
-  const budgetRules = useRuntimeState("world", world => ({
+  const budgetRules = useRuntimeState("world", world =>
+    isOpen && Object.values(world?.modernDayFinance?.projectLimits || {}).includes("surplus") ? world : ({
     builtInMap: world?.customStatGrowthRules?.length || world?.startingStatBaselines ? null : world?.builtInMap,
     modernDayFinance: { projectLimits: world?.modernDayFinance?.projectLimits },
   }));
@@ -1725,7 +1726,6 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest, producti
   // The player's budget and when each project should be done at the pace it is
   // going (projectEngine.js), worked out here from the world as it stands.
   const engineWorld = useMemo(() => ({ ...budgetRules, countryStats, projects, projectFundingMode, nationalTreasury: treasury }), [budgetRules, countryStats, projects, projectFundingMode, treasury]);
-  const means = useMemo(() => ownerMeans(engineWorld, playerCountry, projects, playerCountry), [engineWorld, playerCountry, projects]);
   useSheetLabels();
   const financedOwners = useMemo(() => {
     if (!financing?.receipts?.length) return new Set();
@@ -1743,23 +1743,25 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest, producti
   const hiddenFinanceEvents=useUnseenEventIds();
   const treasuryView = useMemo(() => hiddenFinanceEvents.size?{status:"unavailable"}:nationalTreasuryView({ nationalTreasury: treasury, polityOverrides, projectFundingMode }, { country, gameDate, round }, { shared: sharedSession }), [treasury, polityOverrides, projectFundingMode, country, gameDate, round, sharedSession,hiddenFinanceEvents.size]);
   const fundingProjection=useMemo(()=>{
-    if(sharedSession||hiddenFinanceEvents.size||!playerCountry||treasuryView.status==="clock-mismatch")return null;
+    if(!isOpen||sharedSession||hiddenFinanceEvents.size||!playerCountry||treasuryView.status==="clock-mismatch")return null;
     try{return projectFundingProjection({...engineWorld,projectFinance:financing},playerCountry,projects,playerCountry,gameDate);}
     catch{return null;}
-  },[sharedSession,hiddenFinanceEvents.size,playerCountry,treasuryView.status,engineWorld,financing,projects,gameDate]);
+  },[isOpen,sharedSession,hiddenFinanceEvents.size,playerCountry,treasuryView.status,engineWorld,financing,projects,gameDate]);
+  const means = useMemo(() => fundingProjection || ownerMeans(engineWorld, playerCountry, projects, playerCountry, null),
+    [fundingProjection, engineWorld, playerCountry, projects]);
   // Construction draws daily from public accounts. It counts towards
   // total commitments but does not reduce the ordinary projects' allowance.
   const construction = supply?.active && !sharedSession && !hiddenFinanceEvents.size
     ? constructionForecast([supply.active, ...supply.queue], gameDate) : 0n;
   const scheduled = fundingProjection?.scheduled;
-  const finishes = useMemo(() => new Map(visible.map(project => {
+  const finishes = useMemo(() => new Map((isOpen ? visible : []).map(project => {
     const owner = projectOwnerOf(project, playerCountry);
     if (financedOwners.has(owner) || hasSettledProjectTreasury(engineWorld, projectOwnerOf(project, playerCountry))) return [project.id, ""];
     // An allowance can change in the middle of a day. Prefer the actual
     // funding preview over yesterday's completion estimate.
     if (owner === playerCountry && scheduled?.finishes.has(project.id)) return [project.id, scheduled.finishes.get(project.id)];
     return [project.id, project.targetDate || estimateProjectFinish(project, { world: engineWorld, projects, host: playerCountry, date: gameDate })];
-  })), [visible, engineWorld, projects, playerCountry, gameDate, financedOwners, scheduled]);
+  })), [isOpen, visible, engineWorld, projects, playerCountry, gameDate, financedOwners, scheduled]);
   const otherProjects = scheduled ? scheduled.government + scheduled.financed : means.committed;
   const monthlyCommitment = otherProjects + Number(construction) / 100;
   const scheduledCredit = scheduled?.financed ?? fundingProjection?.financed ?? 0;
@@ -2064,7 +2066,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest, producti
               </div>}
               <div style={{borderTop:"1px solid var(--oh-ui-line, rgba(255,255,255,0.1))",paddingTop:"0.7rem",display:"grid",gap:"0.45rem"}}>
                 <div style={{display:"flex",justifyContent:"space-between",gap:"0.5rem",flexWrap:"wrap",fontSize:"0.77rem"}}>
-                  <span>{means.adjustable || construction > 0n ? uiString("Allowance for other projects") : uiString("Estimated project allowance")}{scheduledCredit>0&&<> · <span data-no-translate>{formatMoney(scheduled?.government ?? ordinaryCommitment,displayCurrency)}</span> {uiString("From Treasury")}</>}</span>
+                  <span>{means.automatic ? uiString("Use the available surplus") : means.adjustable || construction > 0n ? uiString("Allowance for other projects") : uiString("Estimated project allowance")}{scheduledCredit>0&&<> · <span data-no-translate>{formatMoney(scheduled?.government ?? ordinaryCommitment,displayCurrency)}</span> {uiString("From Treasury")}</>}</span>
                   <strong data-no-translate>{means.unlimited ? uiString("No limit") : means.budget === null ? "—" : formatMoney(means.budget, displayCurrency)}</strong>
                 </div>
                 {means.unlimited ? null : means.budget === null ? <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>{fundingProjection?.financed > 0 || ["settled", "opening", "clock-mismatch"].includes(treasuryView.status)
@@ -2072,7 +2074,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest, producti
                   : uiString("Economy not assessed yet: projects work at their planned pace, and nothing is paid until it is")}</span> : (
                   <>
                     <Bar value={means.budget > 0 ? ordinaryCommitment / means.budget * 100 : ordinaryCommitment > 0 ? 100 : 0} color={ordinaryCovered < 1 ? "#fbbf24" : CHROME_ACCENT} />
-                    <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{uiString(means.adjustable ? "Next 30 days" : "Monthly spending capacity, not liquid cash")}</span>
+                    <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{means.automatic && <>{uiString("Automatic")} · </>}{uiString(means.adjustable ? "Next 30 days" : "Monthly spending capacity, not liquid cash")}</span>
                     {ordinaryCovered < 1 && <span style={{color:"#fbbf24",fontSize:"0.72rem"}}>
                       {scheduled ? <>{uiString("Planned monthly commitments")} · <strong data-no-translate>{formatMoney(means.committed, displayCurrency)}</strong>
                         {" · "}{uiString("Funding")} {Math.round(ordinaryCovered * 100)}%</> : uiString("Underfunded: planned costs exceed allowance")}

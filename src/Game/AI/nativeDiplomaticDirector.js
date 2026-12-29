@@ -266,7 +266,8 @@ const normalizeAgreementStatus = (value, fallback = "active") => {
   return AGREEMENT_STATUS_SET.has(status) ? status : fallback;
 };
 
-const normalizedRelations = (world) => array(normalizeWorldState(world)?.relations)
+const normalizedRelations = (world) => relationsIn(normalizeWorldState(world));
+const relationsIn = (world) => array(world?.relations)
   .map((entry) => entry && typeof entry === "object"
     ? { ...entry, status: normalizeRelationStatus(entry.status, entry.score) }
     : null)
@@ -553,8 +554,10 @@ export const pregameAgreementBaselineCompatibilityError = (expected, actual, wor
 
 const relationMapFromWorld = (world) => {
   const map = new Map();
-  for (const relation of normalizedRelations(world)) {
-    const key = relationPairKey(relation.a, relation.b, world);
+  // The world normalizer has already resolved and deduplicated these
+  // identities. Do not rebuild its index twice per record on every day.
+  for (const relation of relationsIn(world)) {
+    const key = relationPairKey(relation.a, relation.b);
     if (key) map.set(key, relation);
   }
   return map;
@@ -1254,8 +1257,12 @@ const citedEventIds = (causalEvents) => unique(causalEvents.map((event) => clean
 // `stopDate` (the skip's, the GM's game date): the answer said it, and the
 // numbers it was written with are what was missing, not the change. It cites no
 // event. A record is never tied to an event by what its words share with one.
-export const applyRelationUpdates = ({ world, updates, events = [], stopDate = "", round = 0, limit } = {}) => {
-  const nextWorld = normalizeWorldState(world);
+export const applyRelationUpdates = ({ world, ...options } = {}) =>
+  applySettledRelationUpdates({ ...options, world: normalizeWorldState(world) });
+
+// A continuous day already holds a normalized world. Share precisely the
+// skip's relation rules without decoding the entire map and all formations.
+export const applySettledRelationUpdates = ({ world: nextWorld, updates, events = [], stopDate = "", round = 0, limit }) => {
   const map = relationMapFromWorld(nextWorld);
   const decoded = bindRelationUpdatesToEvents(updates, events, { limit });
   const applied = [];

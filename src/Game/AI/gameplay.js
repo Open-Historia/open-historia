@@ -13989,7 +13989,9 @@ const projectMeansText = (world, owner, statDefinition = null) => {
   if (means.mode === "nonmonetary") {
     lines.push("This scenario uses non-monetary Project funding; set monthlyCost to 0. Work consumes time and capacity, with no recorded cash payments.");
   } else if (gdp > 0 && means.adjustable) {
-    const limit = means.unlimited ? "no aggregate ceiling" : readableFigure(means.budget) + " USD per 30 days";
+    const limit = means.unlimited ? "no aggregate ceiling" : means.automatic
+      ? "only the daily surplus after fixed costs, currently estimated at " + readableFigure(means.budget) + " USD over 30 days"
+      : readableFigure(means.budget) + " USD per 30 days";
     lines.push(`Canonical GDP ${readableFigure(gdp)} USD a year. Ordinary projects have ${limit}. Current planned costs: ${readableFigure(means.committed)} USD/month. Single-project maximum: ${readableFigure(means.reference * COST_SHARE_OF_BUDGET_MOST)} USD/month. Domestic production and loan service are separate. Use constant 2026 USD accounting.`);
   } else if (gdp > 0) {
     lines.push(`Canonical GDP ${readableFigure(gdp)} USD a year. Project budget ${readableFigure(means.budget)} USD a month, of which its running projects take ${readableFigure(means.committed)} USD; one project may cost at most ${readableFigure(means.budget * COST_SHARE_OF_BUDGET_MOST)} USD a month. All these amounts use constant 2026 USD accounting, not domestic currency.`);

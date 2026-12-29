@@ -48,5 +48,5 @@ test("portfolio allowance and runway use the same financing-aware read projectio
  assert.match(card,/Received \{\{share\}\}% of planned funding last period/);
  assert.doesNotMatch(card,/uiString\("Underfunded"\)/);
  assert.doesNotMatch(card,/No finish in sight/);
- assert.match(source,/if\(sharedSession\|\|hiddenFinanceEvents.size/);
+ assert.match(source,/if\(!isOpen\|\|sharedSession\|\|hiddenFinanceEvents\.size/);
 });

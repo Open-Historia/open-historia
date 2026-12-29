@@ -202,3 +202,42 @@ test("creating a group at the army limit cannot erase another one", () => {
   assert.throws(()=>applyArmyRoster(world,game,{ ...roster(world),units:["f1"] },true),/limit/);
   assert.equal(world.forces.armies.length,ARMIES_MOST);
 });
+
+test("the roster can change condition without moving a division, detaching it or replacing its order", async () => {
+  const world = fixture();
+  [world.forces] = withArmy(world.forces, { owner:"South", units:["f1","f2"] });
+  const army = world.forces.armies[0].id;
+  [world.forces] = withOrder(world.forces, { owner:"South", army, kind:"move", to:[10,11] }, { date:game.gameDate });
+  const draft = { ...roster(world, army), condition:{ strength:"91,25", stock:"60", fatigue:"0", works:"" } };
+  world.forces.formations[0].stock = 0;
+  world.forces.formations[0].dry = 4;
+  world.forces.formations[1].works = 2.45;
+  world.forces.formations[1].lng = 12;
+  const state = JSON.stringify(world);
+  assert.equal(reviewArmyRoster(world, game, draft).adjusted, 2);
+  const updated = persisted(applyArmyRoster(world, game, draft));
+  assert.equal(JSON.stringify(world), state);
+  assert.deepEqual(updated.orders,world.forces.orders);
+  assert.deepEqual(updated.formations,world.forces.formations.map(f=>f.owner==="North" ? f :
+    { ...f, strength:91.25, stock:60, dry:0, tired:0 }));
+  const { consume } = await import("./supply.js");
+  const troop = { ...updated.formations[0], feed:1, moved:0 };
+  consume({ era:3, troops:[troop] });
+  assert.ok(troop.stock > 58 && troop.stock < 60, "carried extra supplies are used, not discarded at midnight");
+});
+
+test("a condition change applies to the final checked roster and validates the whole patch together", () => {
+  const world = groups();
+  const army = world.forces.armies[0].id;
+  const draft = { ...roster(world, army), units:["f2"], condition:{ works:"3", stock:"0", fatigue:"82.5" } };
+  const adjusted = persisted(applyArmyRoster(world,game,draft,true)).formations;
+  assert.deepEqual(adjusted[0], { ...world.forces.formations[0], army:"" });
+  assert.deepEqual(adjusted[1], { ...world.forces.formations[1], army, stock:0, works:3, tired:.825 });
+  assert.deepEqual(adjusted[2],world.forces.formations[2]);
+  for (const condition of [{stock:61},{strength:0},{works:"4"},{fatigue:100.1},{army:"a2"},{order:""},{stock:null},[]]) {
+    assert.throws(()=>applyArmyRoster(world,game,{...draft,condition},true),/ranges/);
+  }
+  for (const condition of [{strength:85},{works:""},{},undefined]) {
+    assert.throws(()=>applyArmyRoster(world,game,{...roster(world,army),condition}),/No changes/);
+  }
+});

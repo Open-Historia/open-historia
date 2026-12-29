@@ -72,7 +72,8 @@ import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
 import { formatGameDateReadable, formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
-import { translateNow } from "../../runtime/translator.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
+import { isCountryOffensive } from "../../runtime/forces/armyCommand.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
@@ -160,8 +161,25 @@ const AdvanceWords = ({ order }) => {
   return <>Advance north about {km} km</>;
 };
 
+// Use the very same share that caps the call-up plate. Existing troops
+// are retained even when the accessible pool falls below their strength.
+const RecruitmentBase = ({ readers, country }) => {
+  const part = readers?.recruitmentAccess?.(country);
+  if (!(part >= 0 && part < 1) || !(readers.peopleOf(country) > 0)) return null;
+  const percent = part.toLocaleString(getStoredLanguage(), { style: "percent", maximumFractionDigits: 1 });
+  return <div data-no-translate="" data-oh-part="command.recruitment" style={{ ...softText, marginTop: ".25rem" }}>
+    {uiString("Recruitment base")} · <bdi>{percent}</bdi>
+    <div>{uiString("Enemy occupation limits call-ups and replacements. Existing divisions stay in service.")}</div>
+  </div>;
+};
+
 // What an order asks, in words.
 const OrderWords = ({ order, names, home = false }) => {
+  // A country order covers the entire reachable front. Its first few
+  // regions can be far from this army and change as other armies advance.
+  if (isCountryOffensive(order)) return <span data-no-translate="" data-oh-part="army.countryOrder">
+    {uiString("Take territory")} · <bdi>{borderName(order.target)}</bdi>
+  </span>;
   // (A line to form up along is told by the place its middle is at.)
   const line = Array.isArray(order.path) && order.path.length >= 2 ? order.path[Math.floor(order.path.length / 2)] : null;
   const spot = Array.isArray(order.to) ? order.to : line;
@@ -1141,6 +1159,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         <span data-no-translate style={{ flex: 1, fontSize: "0.8rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{party.name}</span>
         <span style={{ ...softText, flex: "0 0 auto" }}>{party.formations} formations{party.formations > 0 && <> at {party.strength}%</>}</span>
       </div>
+      <RecruitmentBase readers={view?.readers} country={party.name} />
       <div style={softText}>
         {party.own > 0 && (party.ownWhole === party.own
           ? <>Holds all {party.own} regions of its own land.</>
@@ -1500,14 +1519,13 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
             {begun && (
               <>
                 <TheaterView {...{ domain, zones, mine, names }} onFocus={goToPlaces} select={pickArmy} />
+                <ForcesCommand game={game} navies={navies} air={aircraft} fighting={!!relations?.fights(player)}
+                  divisions={domain === "land" ? mine : null} orders={liveOrders} select={pickArmy} />
                 {domain === "sea" ? (
                   <FleetsList fleets={fleets} picked={pickedFleet} types={armTypes} onPick={pickFleet} />
                 ) : domain === "air" ? (
                   <WingsList wings={wings} picked={pickedWing} onPick={pickWing} />
                 ) : <>
-                {/* Who leads it: the player, or the trained commander for them. */}
-                <ForcesCommand game={game} navies={navies} air={aircraft} />
-
                 {/* The army, in a line. */}
                 <div data-oh-war-room-army-line="" style={{ ...trayStyle(false), padding: "0.55rem 0.65rem" }}>
                   <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
@@ -1521,6 +1539,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
                     About {men.toLocaleString()} men under arms.
                     {coming > 0 && <> {coming} more formations are being called up.</>}
                   </div>
+                  <RecruitmentBase readers={view?.readers} country={player} />
                 </div>
 
                 {/* The formations picked out: where they are, whose ground it is, what is near. */}
@@ -1667,7 +1686,11 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
                     >
                       {advisors && <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.66rem", fontWeight: 700, marginBottom: "0.15rem" }}>Your commander's order</div>}
                       <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} home={home} /></div>
-                      {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shape === "border" ? borderName(order.shapeAt) : order.shapeAt} /></div>}
+                      {order.shape && <div data-oh-war-room-order-formation="" style={softText}>
+                        {isCountryOffensive(order)
+                          ? <span data-no-translate="">{uiString("Regions left")} · {order.regions.length}{order.regions.length >= 200 ? "+" : ""}</span>
+                          : <FormationWords kind={order.shape} place={order.shape === "border" ? borderName(order.shapeAt) : order.shapeAt} />}
+                      </div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                         <span style={{ ...softText, flex: 1 }}>{order.count} formations · <OrderState state={order.state} /></span>
                         <button type="button" className="oh-tap" onClick={() => goToPlaces(orderPlaces(order))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>

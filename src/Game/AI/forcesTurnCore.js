@@ -228,6 +228,7 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     // the weather wears troops down (off: never, and the turn keeps no ledger of it: warAndPeace.js).
     mechanics: { muster: settings.mechanics.muster, fatigue: settings.mechanics.fatigue, walls: settings.mechanics.walls, attrition: settings.mechanics.attrition },
     menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
+    standingMenOf: menOfPeople(readers, { military, share: settings.manpowerShare, standing: true }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
     access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
     // Whose sea the blockades the world records shut, and how short each country is (seaOpenOf, landShortagesOf).
@@ -260,7 +261,7 @@ export const beginWith = (world, setting) => {
     weightOf: setting.weightOf,
     weighed: setting.weighed,
     mixOf: setting.mixOf,
-    menOf: setting.menOf,
+    menOf: setting.standingMenOf ?? setting.menOf,
     era: setting.era,
     navies: setting.navies,
     unitTypes: setting.unitTypes,

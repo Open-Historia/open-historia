@@ -31,6 +31,12 @@ const panel = read("forcesGeneral.jsx");
 
 const store = new Map();
 globalThis.fetch = async (url, init = {}) => {
+  if (String(url).includes("/api/runtime/turn-commit")) {
+    assert.equal(init.method, "PUT");
+    const assets = JSON.parse(String(init.body));
+    for (const key of ["actions", "chat", "events", "game", "colors", "world"]) store.set(key, JSON.stringify(assets[key]));
+    return Response.json({ assets, transactionId: "order-commit" });
+  }
   const match = /\/api\/runtime\/json\/(\w+)/.exec(String(url));
   const key = match ? match[1] : null;
   if (!key) return new Response("not found", { status: 404 });

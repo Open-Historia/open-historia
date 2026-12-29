@@ -20,10 +20,12 @@ export const modeFitsOrder = (mode, kind) => {
   if (kind === "attack") return mode === "attack" || mode === "conquer";
   return true;
 };
-// Only the War Room's border advance combines player-authored arrows
-// with a named border. Its marching stance lasts for that order.
-export const isBorderAdvance = order => order?.by === "player" && order.kind === "move"
-  && order.shape === "border" && Boolean(order.shapeAt && order.arrows);
+// The country order and a hand-drawn route share the same checks for
+// hostilities, peace and release. A regular regional take stays local.
+export const isCountryOffensive = order => order?.by === "player" && order.kind === "take" &&
+  order.shape === "border" && !!order.shapeAt && order.target === order.shapeAt;
+export const isBorderAdvance = order => isCountryOffensive(order) || (order?.by === "player" && order.kind === "move"
+  && order.shape === "border" && Boolean(order.shapeAt && order.arrows));
 
 // What cannot move is given no order to: whether formations of a kind march at all (a garrison does not: MARCH_KM; a
 // troop type's speed is a share of its base kind's pace, so one based on a garrison does not either), and whether an
@@ -125,7 +127,7 @@ export function enlistUnder(order, body, f, atWar) {
   if (!mobile(f, order) || order.trespass || f.gone || f.pocket || f.beach ||
       !["ready", "moving"].includes(f.state) || (order.units.length >= FORMATIONS_PER_OWNER_MOST && !order.units.includes(f.id))) return null;
   if (order.against?.some(country => !atWar?.(country, true))) return null;
-  const front = isBorderAdvance(order);
+  const front = isBorderAdvance(order) && order.kind === "move";
   if (front || order.kind === "take" || order.kind === "attack") {
     const foe = front ? order.shapeAt : order.target;
     if (!atWar?.(foe, true)) return null;

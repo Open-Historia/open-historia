@@ -1,6 +1,7 @@
 /*! Open Historia — daily domestic construction. AGPL-3.0-or-later (see LICENSE). */
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { modernDayFinanceView, movePublicFunds } from "./modernDayFinance.js";
+import { formatEconomicDisplayMinor } from "../../server/economicDisplayCurrency.js";
 import { sectors, tradeMarkets } from "./modernDayTrade.js";
 
 import { PROGRAM_SIZE, SUPPLY_PROJECT_DAYS, constructionReceipt, phaseStart, productionQueue,
@@ -90,13 +91,19 @@ export function quoteExpansion(world, country, date, key, plan = productionPlan(
 
 // Separate project loans belong to the contract, not the general debt.
 export function repaymentRoom(book) {
-  return min(BigInt(book.sovereignMinor), BigInt(book.cashMinor));
+  const available = min(BigInt(book.sovereignMinor), BigInt(book.cashMinor));
+  return available > 0n ? available : 0n;
 }
+// Denominated in canonical USD cents. Never confuse the larger shortcut with
+// the existing 100% option, even when the display currency changes.
+export const fixedRepayments = Object.freeze({ billion: 100_000_000_000n, hundredBillion: 10_000_000_000_000n });
 export function quoteRepayment(world, country, date, share) {
-  if (![10, 25, 50, 100].includes(share)) return null;
+  const fixed = typeof share === "string" && Object.hasOwn(fixedRepayments, share);
+  if (!fixed && ![10, 25, 50, 100].includes(share)) return null;
   const book = modernDayFinanceView(world, country, date);
   if (!book) return null;
-  const amount = repaymentRoom(book) * BigInt(share) / 100n;
+  const room = repaymentRoom(book);
+  const amount = fixed ? min(room, fixedRepayments[share]) : room * BigInt(share) / 100n;
   if (amount <= 0n) return null;
   const draft = movePublicFunds(world, country, date, -amount, -amount);
   if (!draft) return null;
@@ -132,7 +139,8 @@ export function productionDecision(world, country, date, request, t) {
   if (type === "repay") {
     const result = quoteRepayment(world, country, date, sector);
     if (!result || result.review !== review) return null;
-    return { world: result.world, title: t("Debt repayment"), description: t("Public debt (% of GDP)") + " · " +
+    return { world: result.world, title: t("Debt repayment"), description: formatEconomicDisplayMinor(result.amount) +
+      " · " + t("Public debt (% of GDP)") + " · " +
       result.world.countryStats[country].economy.publicDebt.toFixed(2) + "%" };
   }
   const quote = quoteQueueChange(world, country, date, sector, type);

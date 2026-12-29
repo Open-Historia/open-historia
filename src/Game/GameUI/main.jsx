@@ -1,4 +1,5 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { useWorldPressSession } from "./worldPress.js";
 import { useCampaignClock, useCampaignClockSession } from "./campaignClock.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
@@ -540,6 +541,8 @@ const Main = ({
   const [isGameMenuDropOpen, setIsGameMenuDropOpen] = useState(false);
   const closeGameMenuDrop = useCallback(() => setIsGameMenuDropOpen(false), []);
   const providerReady = aiSetup.ready;
+  useWorldPressSession(activeGame?.id, gameEntered && !hasNoGames && !mainMenuOpen && !sharedRole,
+    liveGameDate, playedCountry, providerReady);
   const showApiPrompt = loaded && Boolean(activeGame?.id) && !mainMenuOpen && !providerReady
     && apiPromptAnsweredFor !== String(activeGame?.id) && !isSettingsOpen && !showGameLoading
     && (sharedRole !== "guest" || Boolean(sharedRules));

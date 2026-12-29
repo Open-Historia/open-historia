@@ -1,6 +1,6 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
 import { isCanonicalGameDate } from "./gameDates.js";
-import { projectLimit, validProjectLimit } from "./projectAllowance.js";
+import { projectLimit, SURPLUS_LIMIT, validProjectLimit } from "./projectAllowance.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { bankFor, sameBank, validBank } from "./monetaryPolicy.js";
 import { economyStamp, policyFor, policyLines, policyStamp, previewEconomySettings, validPolicy } from "./budgetPolicy.js";
@@ -65,7 +65,8 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     event.title = nameOf(actor) + " · " + t(changed.length || oldLimit !== limit ? "Budget changes" : "Central bank");
     const lines = changed.map(k => t(policyLines[k][0]) + " " + before[k] + "% → " + plan[k] + "%");
     if (oldLimit !== limit) {
-      const amount = value => value === null ? t("No limit") : formatEconomicDisplayMinor(value, game.economicDisplayCurrency);
+      const amount = value => value === null ? t("No limit") : value === SURPLUS_LIMIT ? t("Use the available surplus")
+        : formatEconomicDisplayMinor(value, game.economicDisplayCurrency);
       lines.push(t("Allowance for other projects") + " " + amount(oldLimit) + " → " + amount(limit));
     }
     if (prior.rate !== bank.rate) {
@@ -76,6 +77,20 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     event.description = [t("Budget balance (% of revenue)") + " " + book.balancePercent.toFixed(2) + "% → " +
       after.balancePercent.toFixed(2) + "%", ...lines].join("\n");
     event.audience = [actor];
+    // Show the jobs funded for tomorrow immediately, even while paused.
+    // The clock still owns all money and progress. A blocked site, a
+    // manually paused order or a different government cannot be released.
+    if ((oldLimit !== limit || limit === SURPLUS_LIMIT) && after.allocation.lines.length) {
+      const ready = new Set(after.allocation.lines.map(line => line.id));
+      const projects = (draft.projects ?? []).map(project => {
+        if ((project.ownerCode || actor) !== actor || project.status !== "stalled" ||
+            project.stallReason !== "funds" || !ready.has(project.id) || project.funding === "none") return project;
+        const next = { ...project, status: "active", stallReason: "", starvedDays: 0 };
+        delete next.paidShare;
+        return next;
+      });
+      return { world: { ...draft, projects }, event };
+    }
     return { world: draft, event };
   }
   if (target === actor && ["expand", "up", "down", "cancel", "repay", "stock", "release"].includes(request.type)) {

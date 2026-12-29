@@ -138,7 +138,7 @@ export function resolveWorldEvent({ world, slot, date, round, t = key => key, na
     world: { ...world, countryStats: stats },
     event: {
       id: "calendar-" + date, title: t(headline), date, round, kind: "world", source: "clock",
-      description: details.join("\n"), concerns: names,
+      description: details.join("\n"), concerns: names, places: names.map(name => ({ kind: "country", name })),
     },
   };
 }

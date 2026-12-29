@@ -1,6 +1,26 @@
 /*! Open Historia — the player's War Room sketches. AGPL-3.0-or-later (see LICENSE). */
 import { compareGameDates, isGameDate } from "../../runtime/gameDates.js";
 
+// Record the original selection once, when an order is accepted. Its
+// receipt must not change as divisions recover or move the next day.
+export const borderReceipt = (review, picked, mine, ground) => {
+  const skipped = new Set(picked);
+  for (const id of review.units) skipped.delete(id);
+  if (!skipped.size) return null;
+  const counts = new Map();
+  for (const unit of mine) {
+    if (!skipped.has(unit.id)) continue;
+    const region = ground.atlas.regionAt(unit.lng, unit.lat);
+    const host = region < 0 ? "" : ground.holders.holder(region);
+    const reason = unit.state === "at-sea" ? "at sea" : unit.state === "falling-back" ? "falling back"
+      : unit.state === "cut-off" ? "cut off" : unit.kind === "garrison" ? "Garrison"
+      : unit.state === "flying" ? "In the air and at sea"
+      : host && host !== unit.owner && host !== review.section.country ? "Other countries" : "no way was found";
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  return { total: picked.length, accepted: review.units.length, rows: [...counts] };
+};
+
 // Only strokes, choices and the identity of a signed order live here. Rebuild
 // the review from the current map and troops. An order lives in the game.
 export const blankPlan = (armyId = "", ids = []) => ({
@@ -39,7 +59,7 @@ const valid = row => row && text(row.armyId) && text(row.sectionId)
   && (row.round == null || Number.isSafeInteger(row.round))
   && (row.issued === null || (row.ids.length && text(row.issued?.id) && row.issued.id && text(row.issued.country)
     && text(row.issued.issued) && text(row.issued.shapeAt) && ["border", "line"].includes(row.issued.shape)
-    && ["move", "hold"].includes(row.issued.kind)));
+    && ["move", "hold", "take"].includes(row.issued.kind)));
 
 // Preserve the other divisions' paths when part of an army is detached.
 // The marks use indices in the original selection, so leave a break at a gap.
@@ -118,7 +138,9 @@ export const issuedOrder = (draft, orders) => {
   if (!order || order.issued !== mark.issued || order.shape !== mark.shape || order.kind !== mark.kind ||
       order.shapeAt !== mark.shapeAt || !["standing", "under-way"].includes(order.state) || !order.ids?.length) return null;
   const known = new Set(draft.ids);
-  return order.ids.every(id => known.has(id)) ? order : null;
+  // Newly assigned divisions can inherit a live order. Keep the plan
+  // attached as long as part of the issued selection still follows it.
+  return order.ids.some(id => known.has(id)) ? order : null;
 };
 
 // Save only indices into the signed selection, never a second copy of an order.
@@ -152,7 +174,8 @@ export const issuedInk = (draft, order, section) => {
   const stations = {}, arrows = {};
   const remaining = new Set(order.ids);
   const onLine = new Set(Array.isArray(draft.issued?.onLine) ? draft.issued.onLine : []);
-  for (const [i, id] of draft.ids.entries()) {
+  const ids = [...new Set([...draft.ids, ...order.ids])];
+  for (const [i, id] of ids.entries()) {
     if (!remaining.has(id)) continue;
     const route = order.arrows?.[id];
     if (route?.length > 1) arrows[id] = route;
@@ -166,6 +189,6 @@ export const issuedInk = (draft, order, section) => {
   const moving = Object.keys(arrows).length > 0;
   const breaks = draft.issued?.breaks;
   return { section: { lines }, stations, arrows, advances: moving ? draft.advances : [], objective: moving ? draft.objective : [],
-    issued: order.id, passed: order.passed, ids: draft.ids,
+    issued: order.id, passed: order.passed, ids, ...(order.kind === "take" && { countrywide: true }),
     breaks: !moving || draft.front.length ? [] : Array.isArray(breaks) ? breaks : breaksOf(draft.ids, stations, section), mode: "" };
 };

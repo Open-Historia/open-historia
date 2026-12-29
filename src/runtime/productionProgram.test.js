@@ -281,3 +281,29 @@ test("the project board and government summary count only the coming 30 days, in
     if (source === started && days === 90) assert.equal(forecast, 0);
   }
 });
+
+test("fixed debt payments cap at cash and sovereign principal, independently of percentage options", () => {
+  const full = withCash(30_000_000_000_000);
+  const large = quoteRepayment(full, owner, first, "hundredBillion");
+  assert.equal(large.amount, "10000000000000");
+  assert.notEqual(large.amount, quoteRepayment(full, owner, first, 100).amount);
+  assert.equal(decide(full, "repay", "billion", large.review), null);
+  const after = reload(decide(full, "repay", "hundredBillion", large.review).world);
+  assert.equal(decide(after, "repay", "hundredBillion", large.review), null);
+  assert.equal(BigInt(book(full).sovereignMinor) - BigInt(book(after).sovereignMinor), 10_000_000_000_000n);
+  assert.equal(quoteRepayment(after, owner, first, "billion").amount, "100000000000");
+  const tiny = withCash(501);
+  assert.equal(quoteRepayment(tiny, owner, first, "billion").amount, "501");
+  assert.equal(quoteRepayment(tiny, owner, first, "hundredBillion").after.cashMinor, 0);
+  assert.equal(quoteRepayment(withCash(0), owner, first, "billion"), null);
+  for (const bad of ["100", 1, "toString", ["billion"], {}, -1]) assert.equal(quoteRepayment(full, owner, first, bad), null);
+  const toPay = BigInt(book(after).sovereignMinor) - 147n;
+  writeModernDayCash(after, owner, String(toPay), first);
+  const almost = quoteRepayment(after, owner, first, 100).world;
+  writeModernDayCash(almost, owner, "900000000000", first);
+  const receipt = quoteRepayment(almost, owner, first, "hundredBillion");
+  assert.equal(receipt.amount, "147");
+  assert.equal(receipt.after.sovereignMinor, 0);
+  assert.equal(BigInt(receipt.after.cashMinor), 900000000000n - 147n);
+  assert.equal(quoteRepayment(receipt.world, owner, first, "billion"), null);
+});

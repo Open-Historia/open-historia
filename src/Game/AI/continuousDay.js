@@ -2,6 +2,8 @@
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { settleReserves } from "../../runtime/strategicReserves.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
+import { worldPress } from "./worldPress.js";
+import { internationalReport } from "./internationalNews.js";
 import { worldEdition } from "../../runtime/worldEditions.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { dayReports } from "../../runtime/clockNews.js";
@@ -116,11 +118,13 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     finished.reports.push(...stock.reports);
   }
   if (trade && slot) {
-    dispatch = worldEdition({ world, slot, game: tomorrow, t: uiString, nameOf: translateNow });
+    const issue = { world, slot, game: tomorrow, t: uiString, nameOf: translateNow };
+    const international = internationalReport({ ...issue, saved: worldPress.due(campaignId, toDate) });
+    dispatch = worldEdition({ ...issue, international });
     world = dispatch.world;
     if (dispatch.receipt) events.push(normalizeEventEntry(dispatch.receipt, events.length));
   }
-  const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString);
+  const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString, translateNow);
   for (const report of reports) {
     const id = "clock-" + round + "-" + plan.day + "-" + events.length;
     const entry = normalizeEventEntry({ ...report, id, date: toDate, round }, events.length);

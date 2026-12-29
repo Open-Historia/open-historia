@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { war, worldOf } from "../../runtime/forces/testKit.js";
+import { transferCommand, takingCommand } from "../../runtime/commandTransfer.js";
 import { addGameDays } from "../../runtime/gameDates.js";
 import { answerTurn } from "./forcesTurnWorkerCore.js";
 import { rehearseTurn } from "./forcesTurnCore.js";
@@ -160,4 +161,24 @@ test("the clock releases its live run every thirty days, even without a manual s
     args.game.gameDate = applied.toDate;
     if (day === 29) assert.equal(state.clock, null);
   }
+});
+
+test("the clock replaces a player's plan on handover, then drops only land command on a manual order", async t => {
+  const setup = make();
+  const { request, release } = worker(setup);
+  const { args, kit } = setup;
+  t.after(release);
+  const won = transferCommand(args, { war: true });
+  const initial = await request({ ...args, ...won });
+  const moved = clockDayResult({ ...args, ...won, ...initial });
+  const ours = moved.world.forces.orders.filter(row => row.owner === "Aland");
+  assert.ok(ours.some(row => row.by === "staff" && row.state !== "stopped"));
+  assert.ok(ours.every(row => row.by !== "player" || row.state === "stopped"));
+  const unit = moved.world.forces.formations.find(row => row.owner === "Aland");
+  kit.forces = moved.world.forces;
+  const manual = kit.order({ owner: unit.owner, units: [unit.id], kind: "hold", by: "player" });
+  const take = takingCommand(won.game, ["land"]);
+  const second = await request({ ...args, world: { ...moved.world, forces: kit.forces }, game: { ...take.game, gameDate: moved.toDate } });
+  assert.equal(second.resumed, false);
+  assert.equal(second.result.forces.formations.find(row => row.id === unit.id).order, manual.id);
 });

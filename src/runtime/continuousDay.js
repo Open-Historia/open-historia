@@ -30,7 +30,7 @@ const inputs = [
   "forces", "units", "unitTypes", "wars", "warResources", "warWeariness", "warSettings", "fortifications",
   "battlefields", "regionOwnershipOverrides", "regionSovereigntyOverrides", "regionClaimants",
   "pendingUnitOrders", "blockades", "projects", "nationalTreasury", "modernDayFinance", "modernDayTrade", "projectFinanceDebt", "projectFinance", "agreements", "reparations",
-  "polityOverrides", "politicalActors", "simulationHistory", "countryStats", "peaceOffers", "callsToArms",
+  "polityOverrides", "relations", "institutions", "politicalActors", "simulationHistory", "countryStats", "peaceOffers", "callsToArms",
 ];
 export const changesBetween = (base, next) => [...new Set([...Object.keys(base), ...Object.keys(next)])]
   .filter(key => !sameValue(base[key], next[key]));

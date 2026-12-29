@@ -172,6 +172,35 @@ const muted = { color: "var(--oh-ui-muted,#b3b3ba)", fontSize: ".74rem", lineHei
 const checks = { margin: 0, width: 17, height: 17, flex: "0 0 auto", accentColor: "var(--oh-ui-accent,#78c4e6)" };
 const pageSize = 50;
 
+function ArmyCondition({ rows, chosen, values = {}, update, inputStyle, action }) {
+  const members = rows.filter(f => chosen.has(f.id)).map(armyFields);
+  if (!members.length) return null;
+  const span = key => {
+    const values = members.map(f => Number(f[key]));
+    const low = Math.min(...values), high = Math.max(...values);
+    return low === high ? String(low) : [low, high].join("–");
+  };
+  return <section className="oh-cheats-info" style={{ ...stack, gap: 8 }} data-oh-part="cheats.armyCondition">
+    <div style={{ ...rowStyle, justifyContent: "space-between" }}>
+      <b>{t("Division readiness")} · {members.length}</b>
+      <button type="button" style={action(false)} data-oh-part="cheats.armyRestore"
+        onClick={() => update({ ...values, strength: "100", stock: "60", fatigue: "0" })}>
+        {t("Restore strength and supplies")}
+      </button>
+    </div>
+    <div style={muted}>{t("Applies to all checked divisions, including those hidden by search. Leave a field blank to keep its value.")}</div>
+    <div style={{ ...grid, gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,max(170px,45%)),1fr))" }}>
+      {Object.keys(ranges).map(key => <label key={key} style={stack}>
+        <span>{t(labels[key])} · <bdi>{span(key)}</bdi></span>
+        <input style={inputStyle} type="text" inputMode="decimal" maxLength={8}
+          value={values[key] ?? ""} placeholder={t("Unchanged") + " · " + ranges[key]}
+          data-oh-part={part("group" + key[0].toUpperCase() + key.slice(1))}
+          onChange={e => update({ ...values, [key]: e.target.value })} />
+      </label>)}
+    </div>
+  </section>;
+}
+
 function ArmyRosterEditor({ visible, owner, world, game, forces, rows, describe, inputStyle, buttonStyle,
   mutate, busy, runBusy, setStatus, locked }) {
   const armies = forces.armies.filter(a => a.owner === owner);
@@ -269,6 +298,7 @@ function ArmyRosterEditor({ visible, owner, world, game, forces, rows, describe,
       <b>{t("Auto-reinforce")}</b>
       <span style={muted}>{t("New divisions join this army and follow its current order.")}</span>
     </label>
+    <ArmyCondition {...{ rows, chosen, inputStyle, action }} values={draft.condition} update={condition => update({ condition })} />
     <div style={muted}>{t("Check the divisions to include in this army. Uncheck members to detach them. Existing orders stay in effect.")}</div>
     <div style={grid}>
       <input type="search" data-oh-part="cheats.armyRosterSearch" style={inputStyle} value={query}
@@ -305,7 +335,9 @@ function ArmyRosterEditor({ visible, owner, world, game, forces, rows, describe,
     </div>}
     <div data-oh-part="cheats.armyRosterPreview" style={muted} aria-live="polite">
       {preview && <div style={rowStyle}><span>{t("Divisions joining")} · {preview.joining}</span>
-        <span>{t("Divisions leaving")} · {preview.leaving}</span></div>}
+        <span>{t("Divisions leaving")} · {preview.leaving}</span>
+        {preview.adjusted > 0 && <strong data-oh-part="cheats.armyAdjusted">{t("Divisions to update")} · {preview.adjusted}</strong>}
+      </div>}
       {preview?.previous && <div>{t("Reinforcements will switch from")} · {armyName(preview.previous)}</div>}
       {preview?.closing.length > 0 && <div>{t("Armies that will disband")} · {preview.closing.map(armyName).join(", ")}</div>}
       {t(disabled && !busy ? ARMY_TURN : error || "Saving cheats disables achievements for this game.")}

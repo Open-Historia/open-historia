@@ -31,6 +31,15 @@ export function rateLabel(value, signed = false) {
     return (signed && value > 0 ? "+" : "") + value.toLocaleString(accountLocale(), { maximumFractionDigits: 3 }) + "%";
 }
 
+// Compare the two forecasts at the precision the player sees. Both may be
+// below today's reading even when changing the policy improves the outlook.
+export function marketForecastRow(today, unchanged, proposed, locale = accountLocale()) {
+    const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
+    const before = format(unchanged), after = format(proposed);
+    const change = before === after ? "" : proposed > unchanged ? "up" : "down";
+    return { today: format(today), before, after, change };
+}
+
 export function spendingBars(view) {
     const revenue = Number(view.revenueMinor);
     const spending = Number(view.expenditureMinor);

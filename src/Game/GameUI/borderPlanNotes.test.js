@@ -6,10 +6,23 @@ import { readGround } from "../../runtime/forces/report.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { ordersOf } from "./forcesRoomData.js";
 import { advanceFrom, borderAt, borderSections, confirmBorder, drawFront, planBorder, positionAtFront, startsAtHome } from "./borderPlanOps.js";
-import { blankPlan, borderBook, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
+import { blankPlan, borderBook, borderReceipt, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 
 const player = "Aland", rival = "Borduria";
 const game = { country: player, gameDate: "2016-01-05", startDate: "2016-01-01", round: 2 };
+test("a partial order reports each skipped division once and ignores unselected armies", () => {
+  const ground = { atlas: { regionAt: lng => lng }, holders: { holder: i => i === 1 ? player : "Neutralia" } };
+  const mine = ["ready", "at-sea", "falling-back", "cut-off", "ready", "ready", "at-sea"].map((state, index) =>
+    ({ owner: player, id: String(index), state, lng: index === 4 ? 2 : 1 }));
+  const review = { units: ["0"], section: { country: rival } };
+  const receipt = borderReceipt(review, mine.slice(0, -1).map(t => t.id), mine, ground);
+  assert.deepEqual(receipt, { total: 6, accepted: 1, rows: [
+    ["at sea", 1], ["falling back", 1], ["cut off", 1], ["Other countries", 1], ["no way was found", 1],
+  ] });
+  assert.equal(borderReceipt(review, ["0"], mine, ground), null);
+  assert.equal(borderReceipt(review, [], mine, ground), null);
+});
+
 const library = () => {
   const rows = new Map();
   const storage = {

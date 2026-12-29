@@ -148,7 +148,7 @@ export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = 
     era: setting.era,
     // (A side's member that keeps no army is given none on the line: forcesTurn.js menOfPeople. Nor is one whose army
     // the scenario's author placed: it stands only what he placed, forces/begin.js placedArmsOf.)
-    menOf: setting.menOf,
+    menOf: setting.standingMenOf ?? setting.menOf,
     asPlaced: placedLandOf(world),
   });
 };

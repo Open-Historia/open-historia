@@ -25,6 +25,14 @@ const today = () => getRuntimeSlice("game")?.gameDate;
 const saved = id => {
   try { return JSON.parse(localStorage.getItem(key(id))) || {}; } catch { return {}; }
 };
+// Network-backed news stays off unless selected in this campaign.
+const readEditionClock = () => fine.available ? (fine.enabled ? fine.eventMonths : 0) : null;
+export const useEditionClock = id => {
+  const current = useSyncExternalStore(subscribe, readEditionClock);
+  if (current !== null || !id) return current;
+  const prefs = saved(id);
+  return prefs.enabled ? prefs.eventMonths ?? 1 : 0;
+};
 let service = null;
 let orders = null;
 let actionStatus = emptyActionStatus;

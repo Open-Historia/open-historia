@@ -202,3 +202,6 @@
 .oh-production-track.oh-stock-bar { background: var(--dossier-line); }
 .oh-production-track.oh-stock-bar i:first-child { background: var(--stock); }
 .oh-production-head div { flex-wrap: wrap; }
+.oh-debt-fast button { flex: 1 1 7em; overflow-wrap: anywhere; }
+.oh-debt-payment small { display: block; margin-block: .3rem; line-height: 1.4; }
+.oh-repayment-receipt { display: block; color: var(--dossier-accent); padding: .5rem; border-inline-start: 2px solid currentColor; }

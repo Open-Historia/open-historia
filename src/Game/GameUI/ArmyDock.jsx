@@ -177,6 +177,11 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
         {!isMobile && <small>{t(armies.length ? "Drag divisions onto an army to assign them." : "Select divisions to form an army.")}</small>}
       </section>}
       <div className="oh-army-bar">
+        {plan?.countrywide && !narrow && <div className="oh-army-country" data-oh-part="army.campaign" data-no-translate="">
+          <Icon name="line" /><strong>{t("Advancing")} · <bdi>{plan.countrywide}</bdi></strong>
+          <span>{t("Divisions")} · {plan.total}</span>
+          <span>{t("Regions left")} · {plan.remaining}{plan.remaining >= 200 ? "+" : ""}</span>
+        </div>}
         <div className="oh-army-controls oh-army-orders">
           <Tool icon="list" title="Divisions" caption={count + " / " + mine.length} aria-expanded={roster} data-oh-army-roster=""
             onClick={() => { if (roster) close(); else { showRoster(true); collapse(false); } }} />
@@ -192,7 +197,8 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
               advice={count ? frontHint + " " + t("Selected divisions will move to the front immediately.") : frontHint}
               onClick={() => command("drawFront")} disabled={locked || !plan} />
             <Tool icon="line" title="Offensive line" caption={t("Offensive line")} data-oh-army-objective=""
-              advice={t(plan?.advanceHint || "Draw across enemy territory for a line, or drag from your side to draw an arrow.")}
+              advice={t(plan?.advanceHint || (isMobile ? "Tap an enemy to start an advance across the country. Drag to plan an offensive line."
+                : "Click an enemy to start an advance across the country. Right-drag to plan an offensive line."))}
               onClick={() => command("drawObjective")} disabled={!plan?.canObjective} />
             {count > 0 && <Tool icon="erase" title="Clear orders" caption={t("Clear orders")} data-oh-army-release=""
               advice={t("Release: these formations leave the order they are under")} disabled={!plan?.canClear}

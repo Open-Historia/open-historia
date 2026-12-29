@@ -13,6 +13,12 @@ At midnight the game updates the national sheets from one shared snapshot. The d
 - A disruption abroad reaches other countries according to the affected share of world output and their exposure to trade. Active trading partners feel additional effects. Changes to GDP during the day, including completed projects, can also affect other markets. The existing agreement, project and treasury rules retain control of payments and balances.
 - Peace allows recovery. Growth, inflation and unemployment gradually move toward game targets of 2%, 2% and 5% in an undisturbed economy. An unknown trade share uses 60% of GDP in the simulation. These tuning values and all later simulated figures are gameplay assumptions.
 
+### Occupied regions and recruitment
+
+Each home region counts once. A divided region contributes the fraction held by each side, so production can suffer before the entire region changes hands. These fractions are an estimate of access, not a local census.
+
+In an active war, the **Recruitment base** in the War Room shows how much home territory remains available for recruitment. Only enemy control reduces this share. The share scales the country's normal manpower pool, including those already under arms. The game checks what remains for new formations and replacements at the start of each military calculation period. Losing ground does not disband standing units, change their orders or give the occupier the inhabitants as recruits. Liberating territory restores access.
+
 ## National indicators
 
 Each of the 202 countries has a public debt ratio, budget balance, stability score and reputation from the first day. Existing campaign values, including zeroes and diplomatic changes, take priority when an older partial sheet is displayed. The map and rankings do not write to the save.
@@ -83,13 +89,23 @@ The [Fiscal Space primary balance](https://www.worldbank.org/content/dam/theworl
 - Project loans keep their own repayment schedules. Only ordinary project payments and actual loan service enter cash spending. Loan-funded expenses are excluded. The 30-day projection includes scheduled project payments, loan service and construction. Expand **Daily balance** for the coming day and the last settlement, including actual borrowing and the change in cash.
 - Pricing is reviewed in January, April, July and October. Each point of debt-to-GDP or inflation above its opening reference adds 0.045 or 0.12 percentage points respectively, up to a total annual rate of 20%. A direct budget, GDP or debt edit can prompt an earlier review. On a regular time skip the game accrues the elapsed days in blocks ending at quarter boundaries using the available period readings. The daily clock can respond sooner to changes within those blocks.
 
+Right-click **Public debt** to repay $1 billion of sovereign principal. Hold Shift while right-clicking to repay $100 billion. The same amounts are available as buttons inside the debt breakdown. Each payment is in US dollars, shown in the campaign currency and limited to the lower of the cash on hand and the principal still owed. Project loans retain their own payment schedules.
+
+### Domestic market
+
+Open **Economy settings → Spending** to set the military budget and inspect its costs alongside civilian spending. **Revenue** includes employer contributions. **Domestic market** sets the minimum wage relative to its starting level. The quarterly forecast compares the current policy with the proposed changes before they take effect.
+
+Household demand, workforce, logistics, technology, private investment and tax collection start at 100 in each economy. These are game indices. Each review weights policies by the number of days in force, with gradual changes bounded between 60 and 140. Tax bases reflect the market. Logistics, labour and technology also determine how much work a funded project day delivers. Changes in wages, investment, credit costs, prices, mobilisation, trade disruption and default can affect growth, employment, inflation and stability. A continuing effect counts only once.
+
 ### Project spending
 
 In **Country → Economy → Economy settings**, open **Projects** beside **Central bank**. The project board links to the same settings. In Modern Day a treasury starts without an aggregate limit. Existing individual authorizations, funding levels and earmarked credit remain in force. A project can therefore use public funds even if its government must borrow. Removing a limit in a running campaign can increase the deficit.
 
 A limit in the campaign's display currency applies to the next 30 days of ordinary project payments. The game allocates whole cents over a repeating 30-day cycle. Unused portions expire each day. A change affects future payments without reversing earlier ones. Priority is given to projects with higher funding. Projects of the same priority share their allocation in proportion to cost. Setting the limit to zero halts regular treasury funding. Debt service, earmarked funds and domestic production construction have separate schedules.
 
-**Use the available surplus** suggests the lower of the projected 30-day surplus and 30 times tomorrow's surplus, before ordinary project costs and after construction and loan payments. The suggestion cannot go below zero. This is a fixed figure until the player changes it. Revenue and expenses can still change with events.
+**Use the available surplus** is a continuing choice. Each day, ordinary project spending can use the positive balance left after regular expenses, interest, loan payments and construction. The panel shows today's allowance and an estimate for the next 30 days. A deficit suspends those payments until the balance improves. **Manual** keeps a fixed limit, including any amount previously saved in an older campaign.
+
+**No limit** removes the ceiling. At the next settlement, projects stalled for lack of funds share the available payments with other work at the same priority. Even a small payment earns progress. Paused projects, projects with funding turned off and work blocked for other reasons stay on hold.
 
 ### Central bank
 
