@@ -140,7 +140,8 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   const stats = { ...world.countryStats };
   for (const key of advanced) stats[key] = countryStats[key];
   const updated = refreshFinanceDebtRatios(advanceModernDayFinance({
-    world: { ...source, countryStats: stats }, before: source, fromDate, toDate, advanced, projectSpending,
+    world: { ...source, countryStats: stats }, before: source, constructionSource: baseWorld,
+    fromDate, toDate, advanced, projectSpending,
   }));
   return monthlyHistory(updated, game.country, toDate, round ?? game.round);
 }

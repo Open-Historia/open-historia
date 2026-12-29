@@ -8,6 +8,7 @@ import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
 import { campaignClock, useCampaignClock } from "./campaignClock.js";
 import { ClockNews, EventHorizon } from "./ClockNews.jsx";
+import { ClockActions } from "./ClockActions.jsx";
 import "./continuousTime.css";
 
 const speeds = [1, 2, 3, 4];
@@ -139,7 +140,7 @@ export const ClockPanel = ({ blocked, date }) => {
             <small className="oh-clock-shortcut">{uiString("Press Space to pause or resume.")}</small>
             <div className="oh-clock-help">
                 <div>{uiString("The clock starts paused when you load a game.")}</div>
-                <div>{uiString("Use a time skip to resolve queued actions. The clock leaves them in the queue.")}</div>
+                <ClockActions compact />
             </div>
             <button type="button" data-oh-part="clock.disable" disabled={committing} onClick={press(() => campaignClock.disable())}>
                 {uiString("Switch to time skips")}

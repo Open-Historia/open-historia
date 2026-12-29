@@ -1,10 +1,9 @@
 /*! Open Historia — read-only production entries for the Projects board. AGPL-3.0-or-later. */
-import { addGameDays, diffGameDays, formatGameDateShort, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { compareGameDates, formatGameDateShort, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { sectors } from "../../runtime/modernDayTrade.js";
-import { SUPPLY_PROJECT_DAYS } from "../../runtime/supplyDecisions.js";
-
-const valid = row => row && Object.hasOwn(sectors, row.key) && isCanonicalGameDate(row.due);
+import { constructionReceipt, phaseProgress, phaseStart, productionSchedule,
+  validSupplyProject as valid } from "../../runtime/constructionBilling.js";
 
 // Only the current country may see its receipts, even when another
 // government is also investing in the same sector on the same day.
@@ -17,7 +16,8 @@ export function ownSupplyWork(world, country) {
   const history = own(ledger.completed);
   const active = valid(current) ? current : null;
   const completed = Array.isArray(history) ? history.filter(valid) : [];
-  return active || completed.length ? { ownerCode, active, completed } : null;
+  const queue = active ? productionSchedule(world, ledger.projects[country] ? country : ownerCode).slice(1) : [];
+  return active || completed.length ? { ownerCode, active, completed, queue } : null;
 }
 
 // Adapt these rows only for the board's display, sort and search. They
@@ -25,24 +25,26 @@ export function ownSupplyWork(world, country) {
 export function supplyProjectCards(work, playerCountry, date, t, language = "en") {
   if (!work || work.ownerCode !== playerCountry || !isCanonicalGameDate(date)) return [];
   const cards = [];
-  const add = ({ key, due, cost }, complete) => {
-    const startedAt = addGameDays(due, -SUPPLY_PROJECT_DAYS);
-    const elapsed = diffGameDays(startedAt, date);
-    if (elapsed < 0 || (complete && elapsed < SUPPLY_PROJECT_DAYS)) return;
-    const progress = complete ? 100 : Math.min(99, Math.floor(100 * elapsed / SUPPLY_PROJECT_DAYS));
+  const add = (row, complete, place = 0) => {
+    const { key, due, serial } = row;
+    const startedAt = phaseStart(due);
+    if ((!place && compareGameDates(startedAt, date) > 0) || (complete && compareGameDates(due, date) > 0)) return;
+    const progress = complete ? 100 : place ? 0 : phaseProgress(due, date);
     const dueLabel = formatGameDateShort(due, language);
     cards.push({
-      id: "supply-" + due + "-" + playerCountry, ownerCode: playerCountry,
-      name: t("Expand domestic production") + " · " + t(sectors[key]),
+      id: "supply-" + (serial ? "order-" + serial : due) + "-" + playerCountry, ownerCode: playerCountry,
+      serial, name: t("Expand domestic production") + " · " + t(sectors[key]),
       tags: [t("Domestic production")], note: [sectors[key], due, dueLabel].join(" "), dueLabel,
-      status: complete ? "complete" : "active", progress, startedAt, targetDate: due,
-      updatedAt: complete ? due : startedAt,
+      status: complete ? "complete" : place ? "planning" : "active", progress, startedAt, targetDate: due,
+      ...(place && { place }),
+      updatedAt: complete ? due : place ? phaseStart(work.active.due) : startedAt,
       ...(complete && { completedAt: due }),
-      ...(Number.isSafeInteger(cost) && cost > 0 && { paidMinor: cost }),
+      ...constructionReceipt(row, date),
       linkedMarkerIds: [], linkedUnitIds: [], eventIds: [],
     });
   };
   if (work.active) add(work.active, false);
+  for (const [i, row] of (work.queue ?? []).entries()) add(row, false, i + 1);
   for (const receipt of work.completed) add(receipt, true);
   return cards;
 }

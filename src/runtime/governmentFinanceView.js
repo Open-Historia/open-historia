@@ -1,4 +1,5 @@
 /*! Open Historia - read-only own-government financial projection. */
+import { constructionForecast, productionSchedule } from "./constructionBilling.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { modeledFiscalResult } from "./nationalTreasuryFiscalView.js";
 import { treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
@@ -53,10 +54,12 @@ export function governmentFinanceSummary(world,game,{target=game?.country,shared
   const facilities=projectFinanceSnapshot(world?.projectFinance,game.gameDate).filter(row=>row.terms.borrower===owner);
   const means=ownerMeans(world,owner,world?.projects,owner);
   const projection=projectFundingProjection(world,owner,world?.projects,owner,game.gameDate);
+  const construction = Number(constructionForecast(productionSchedule(world, owner), game.gameDate)) / 100;
   return {owner,treasury,ordinaryNetMinor:ordinaryFiscalNet(treasury.monthlyCashFlows),
     latestFiscal:modeledFiscalResult(treasury.receipts?.[0]),
-    projectCapacity:means.budget,projectCommitments:means.committed,
-    governmentProjectCommitments:projection?.government??means.committed,financedProjectCommitments:projection?.financed??0,
+    projectCapacity:means.budget,projectCommitments:means.committed + construction,
+    governmentProjectCommitments:(projection?.government??means.committed) + construction,financedProjectCommitments:projection?.financed??0,
+    ...(construction > 0 && { constructionCommitments: construction }),
     runway:treasuryCashRunway(treasury,projection??means.committed),
     facilities,financing:{outstandingMinor:total(facilities,f=>f.outstandingMinor),
       restrictedMinor:total(facilities,f=>f.remainingMinor),undrawnMinor:total(facilities,f=>f.undrawnMinor),
@@ -197,6 +200,7 @@ export function governmentFinanceAdvisorContext(world,game,options={}){
       ordinaryExpenditurePer30Days:show(treasury.monthlyCashFlows?.ordinaryExpenditureMinor),ordinaryNet:show(rest.ordinaryNetMinor),
       projectCapacity:rest.projectCapacity==null?null:formatEconomicDisplayValue(rest.projectCapacity,currency,{compact:false}),
       projectCommitments:formatEconomicDisplayValue(rest.projectCommitments,currency,{compact:false}),
+      ...(rest.constructionCommitments && { constructionCommitments: formatEconomicDisplayValue(rest.constructionCommitments,currency,{compact:false}) }),
       governmentProjectCommitments:formatEconomicDisplayValue(rest.governmentProjectCommitments,currency,{compact:false}),
       financedProjectCommitments:formatEconomicDisplayValue(rest.financedProjectCommitments,currency,{compact:false}),
       financing:Object.fromEntries(Object.entries(rest.financing).map(([key,value])=>[key,show(value)]))},

@@ -1,6 +1,7 @@
 /*! Open Historia — Modern Day defence accounts. AGPL-3.0-or-later. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { formationRow, formationRecord } from "./forces/state.js";
 import { defenceBudget, defenceIndex, defenceReadiness } from "./defenceBudget.js";
 
 const owner = "Portugal";
@@ -101,4 +102,18 @@ test("an older save already above its peacetime muster pays for the excess at th
   assert.deepEqual(defenceBudget(raised, owner), next);
   raised.forces.formations = [infantry];
   assert.ok(defenceBudget(raised, owner).total < next.total);
+});
+
+test("the roster in an economy preview and the one in a confirmed payment have identical upkeep", () => {
+  const live = fixture();
+  live.forces.formations = live.forces.formations.map((u, i) => formationRecord({
+    ...u, id: "land-" + i, lng: -8, lat: 41, state: i ? "moving" : "ready",
+    kind: i === 1 ? "armor" : "infantry",
+  }));
+  const saved = structuredClone(live);
+  saved.forces.formations = saved.forces.formations.map(formationRow);
+  const a = defenceIndex(live), b = defenceIndex(saved);
+  assert.deepEqual(b.roster, a.roster);
+  assert.equal(defenceBudget(saved, owner, 100, b).personnel, 15000);
+  assert.deepEqual(defenceBudget(saved, owner, 100, b), defenceBudget(live, owner, 100, a));
 });

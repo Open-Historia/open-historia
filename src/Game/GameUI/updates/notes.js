@@ -54,6 +54,43 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-industry",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      theme: "industry",
+      title: "Industry and continuous time",
+      lead: "Run orders while the clock advances. Plan up to four expansions in Country → Production and track them in Projects.",
+      sections: [
+        {
+          heading: "Automatic actions",
+          icon: "note",
+          items: [
+            "Review older orders in Actions. New orders run in the background, with results in your news at midnight.",
+            "Orders that need a time skip stay marked in the list.",
+          ],
+        },
+        {
+          heading: "Construction queue",
+          icon: "gear",
+          items: [
+            "Start work in Economy → Resources. Pay daily for 90 days. Reorder or cancel waiting projects in Production.",
+            "Open public debt in Economy to repay it early.",
+          ],
+        },
+        {
+          heading: "Strategic reserves",
+          icon: "ship",
+          items: [
+            "Stock up before a crisis. Reserves can automatically cover shortages.",
+            "Shortages of energy or metals slow industrial production.",
+          ],
+        },
+      ],
+    }],
+  },
+  {
     id: "2026-12-staff",
     kind: "minor",
     date: "2026-12-29",

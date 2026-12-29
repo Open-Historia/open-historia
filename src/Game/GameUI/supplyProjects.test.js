@@ -6,8 +6,8 @@ import { addGameDays } from "../../runtime/gameDates.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
 import { seedOpeningEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView, writeModernDayCash } from "../../runtime/modernDayFinance.js";
-import { tradeMarkets } from "../../runtime/modernDayTrade.js";
-import { finishSupplyProjects, investment, supplyDecision } from "../../runtime/supplyDecisions.js";
+import { quoteExpansion } from "../../runtime/productionProgram.js";
+import { finishSupplyProjects, supplyDecision } from "../../runtime/supplyDecisions.js";
 import { filterProjects, isProjectClosed, sortProjects } from "../../runtime/projects.js";
 import { ownSupplyWork, supplyProjectCards } from "./supplyProjects.js";
 
@@ -68,28 +68,60 @@ test("production receipts stay private across country changes and invalid sector
   assert.deepEqual(cards(original, "wrong"), []);
 });
 
-test("an expansion is prepaid once, survives reload and completion without entering monthly project funding", () => {
+test("an expansion displays the daily bill through reload and completion without entering monthly project funding", () => {
   const read = key => JSON.parse(readFileSync(new URL("../../../server/seed/default/" + key + ".json", import.meta.url), "utf8"));
   const game = { ...read("game"), country: owner };
   const date = game.gameDate;
   const seed = read("world");
   const world = normalizeWorldState(seedOpeningEconomy(seed, seed, null, game, "default"));
-  const offer = investment(world, owner, "energy", date, tradeMarkets(world).get(owner));
-  const order = { type: "invest", actor: owner, target: owner, sector: "energy", review: offer.cost, revision: 0 };
+  writeModernDayCash(world, owner, 3000000000000, date);
+  const offer = quoteExpansion(world, owner, date, "energy");
+  const order = { type: "expand", actor: owner, target: owner, sector: "energy", review: offer.review, revision: 0 };
   const buy = world => supplyDecision({ world, game, events: [] }, order, "default", text, text);
   const reload = world => normalizeWorldState(JSON.parse(JSON.stringify(world)));
   const balance = world => BigInt(modernDayFinanceView(world, owner, date).cashMinor);
-  writeModernDayCash(world, owner, offer.cost * 3, date);
   const saved = reload(buy(world).world);
-  assert.equal(balance(world) - balance(saved), BigInt(offer.cost));
+  assert.equal(balance(world), balance(saved));
+  assert.equal(cards(saved, date)[0].paidMinor, 0);
+  assert.equal(cards(saved, date)[0].dailyMinor, offer.dailyMinor);
   assert.equal(buy(saved), null, "even enough cash for two more cannot duplicate a pending expansion");
   const before = structuredClone(saved);
-  assert.equal(cards(saved, addGameDays(date, 45))[0].paidMinor, offer.cost);
+  const card = cards(saved, addGameDays(date, 45))[0];
+  assert.equal(card.paidMinor, Math.floor(offer.cost / 2));
+  assert.equal(card.paidMinor + card.remainingMinor, offer.cost);
   assert.deepEqual(saved, before);
   const end = addGameDays(date, 90);
   const done = reload(finishSupplyProjects(saved, end, game, text, text).world);
   assert.equal(balance(done), balance(saved));
   assert.equal(cards(done, end)[0].paidMinor, offer.cost);
+  assert.equal(cards(done, end)[0].remainingMinor, 0);
+  assert.equal(cards(done, end)[0].dailyMinor, 0);
   assert.deepEqual(done.projects, world.projects);
   assert.equal(done.modernDayTrade.completed[owner].length, 1);
+});
+
+test("unpaid stages stay in queue order after a reorder and keep their identities as work advances", () => {
+  const metals = { serial: 2, key: "metals", cost: 4000, billing: "daily" };
+  const food = { serial: 3, key: "food", cost: 5000, billing: "daily" };
+  const withQueue = rows => ({ ...original, modernDayTrade: { ...original.modernDayTrade, queues: { Portugal: rows } } });
+  const queued = withQueue([metals, food]);
+  const rows = cards(queued);
+  assert.deepEqual(rows.map(row => row.status), ["active", "planning", "planning"]);
+  for (const key of ["updated", "finish", "progress", "cost"]) assert.deepEqual(sortProjects(rows, key), rows);
+  assert.deepEqual(sortProjects(rows, "name").map(row => row.place || 0), [2, 0, 1]);
+  assert.equal(rows[1].paidMinor, 0);
+  assert.equal(rows[1].remainingMinor, 4000);
+  assert.equal(rows[1].startedAt, rows[0].targetDate);
+  assert.equal(rows[2].startedAt, rows[1].targetDate);
+  const after = cards(withQueue([food, metals]));
+  assert.equal(rows[1].id, after[2].id);
+  assert.equal(rows[2].id, after[1].id);
+  const advanced = finishSupplyProjects(queued, due, { country: owner, round: 6 }, text, text);
+  const next = cards(advanced.world, due);
+  assert.equal(next[0].id, rows[1].id);
+  assert.equal(next[0].status, "active");
+  assert.equal(next[0].paidMinor, 0);
+  assert.equal(next[0].dailyMinor, 44);
+  assert.equal(next[1].place, 1);
+  assert.equal(next[2].status, "complete");
 });

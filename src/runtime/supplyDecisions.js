@@ -1,71 +1,28 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
-import { addGameDays, compareGameDates, isCanonicalGameDate } from "./gameDates.js";
+import { isCanonicalGameDate } from "./gameDates.js";
 import { policyFor, policyLines, policyStamp, previewPolicy, validPolicy } from "./budgetPolicy.js";
-import { modernDayFinanceView, writeModernDayCash } from "./modernDayFinance.js";
-import { closedTradeRoutes, previewSanctions, sectors, tradeEnabled, tradeMarkets } from "./modernDayTrade.js";
+import { modernDayFinanceView } from "./modernDayFinance.js";
+import { closedTradeRoutes, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
 import { productionStory, supplyDescription } from "./supplyReports.js";
 import { isSharedGame } from "./humanPolities.js";
+import { reserveDecision } from "./strategicReserves.js";
+import { finishSupplyProjects, orderExpansion, productionDecision, productionPlan, SUPPLY_PROJECT_DAYS } from "./productionProgram.js";
 
-export const SUPPLY_PROJECT_DAYS = 90;
+export { finishSupplyProjects, SUPPLY_PROJECT_DAYS };
 const decisionTitle = sector => sector === "none" ? "Sanctions lifted" : "Sanctions imposed";
 export const sectorName = key => key === "all" ? "All resources" : sectors[key];
 
-export function investment(world, country, key, date, market) {
-  if (!Object.hasOwn(sectors, key) || !isCanonicalGameDate(date) || !market ||
-      world.modernDayTrade?.projects?.[country] || market.rows[key].imports < .01) return null;
-  const funds = modernDayFinanceView(world, country, date);
-  if (!funds?.canEditCash) return null;
-  const cost = Math.max(1, Math.round(world.countryStats[country].economy.gdp * .25)); // 0.25% GDP, in cents
-  const capacity = world.modernDayTrade?.capacity?.[country]?.[key] || 0;
-  if (capacity >= 100) return null;
-  return { cost, funded: BigInt(funds.cashMinor) >= BigInt(cost), due: addGameDays(date, SUPPLY_PROJECT_DAYS), key };
-}
-
-function begin(world, country, offer, date) {
-  const draft = { ...world };
-  const funds = modernDayFinanceView(world, country, date);
-  writeModernDayCash(draft, country, (BigInt(funds.cashMinor) - BigInt(offer.cost)).toString(), date);
-  const old = world.modernDayTrade;
-  draft.modernDayTrade = { ...old, version: 1, projects: { ...old?.projects, [country]: { key: offer.key, due: offer.due, cost: offer.cost } } };
-  return draft;
-}
-
-// In both time modes a project has just one receipt and one completion.
-// A time skip can cross its due date. Never book another payment at delivery.
-export function finishSupplyProjects(world, date, game, t, nameOf) {
-  const trade = world.modernDayTrade;
-  const reports = [];
-  if (!trade?.projects) return { world, reports };
-  const capacity = { ...trade.capacity }, projects = { ...trade.projects }, completed = { ...trade.completed };
-  for (const [country, project] of Object.entries(projects)) {
-    if (!isCanonicalGameDate(project?.due) || !Object.hasOwn(sectors, project.key) || compareGameDates(project.due, date) > 0) continue;
-    delete projects[country];
-    if (!world.countryStats[country] || (world.polityOverrides?.[country]?.status ?? "active") !== "active") continue;
-    const key = project.key;
-    capacity[country] = { ...capacity[country], [key]: Math.min(100, (capacity[country]?.[key] || 0) + 10) };
-    // A receipt for Closed, never a fundable entry on the monthly board.
-    // Old campaigns recorded the deadline but not the amount already paid.
-    const history = Array.isArray(completed[country]) ? completed[country] : [];
-    const receipt = { key, due: project.due, ...(project.cost != null && { cost: project.cost }) };
-    completed[country] = [...history, receipt].slice(-40); // ten expansions per sector
-    reports.push({ id: "supply-" + project.due + "-" + country, date: project.due, round: game.round, kind: "world", notable: true,
-      title: nameOf(country) + " · " + t("Domestic production expanded"), concerns: [country], playerRelated: game.country === country,
-      description: t(sectors[key]) + " +10 " + t("percentage points") });
-  }
-  if (Object.keys(projects).length === Object.keys(trade.projects).length) return { world, reports };
-  return { world: { ...world, modernDayTrade: { ...trade, capacity, projects, completed } }, reports };
-}
-
-// The suggested correspondent can actually fund an import substitution
-// programme. Never spend the player's money or run a balance below the cost.
+// Only a foreign government with a surplus and a cash cushion may
+// initiate an expansion automatically. Its daily costs follow the same rules.
 export function localInvestment(world, country, market, game, t, nameOf) {
   if (!game.country || game.country === country || !market || market.independence >= 85) return null;
   const key = Object.keys(sectors).sort((a, b) => market.rows[b].imports - market.rows[a].imports)[0];
-  const offer = investment(world, country, key, game.gameDate, market);
-  if (!offer?.funded || market.rows[key].imports < 10) return null;
-  const funds = modernDayFinanceView(world, country, game.gameDate);
-  if (funds.balancePercent <= 0 || BigInt(funds.cashMinor) < 2n * BigInt(offer.cost)) return null;
-  return { world: begin(world, country, offer, game.gameDate), event: {
+  if (market.rows[key].imports < 10 || world.modernDayTrade?.projects?.[country]) return null;
+  const plan = productionPlan(world, country, game.gameDate, market);
+  if (!plan || plan.book.balancePercent <= 0 || BigInt(plan.book.cashMinor) < 2n * BigInt(plan.cost)) return null;
+  const draft = orderExpansion(world, country, key, plan);
+  if (!draft) return null;
+  return { world: draft, event: {
     id: "calendar-" + game.gameDate, title: nameOf(country) + " · " + t("Expand domestic production"),
     description: productionStory(key, market.rows[key].imports, t),
     date: game.gameDate, round: game.round, concerns: [country], source: "clock", kind: "world",
@@ -99,12 +56,12 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     event.audience = [actor];
     return { world: draft, event };
   }
-  if (request.type === "invest" && target === actor) {
-    const offer = investment(world, actor, sector, date, tradeMarkets(world).get(actor));
-    if (!offer?.funded || offer.cost !== review) return null;
-    event.title = nameOf(actor) + " · " + t("Expand domestic production");
-    event.description = t(sectors[sector]) + " · " + t("90 days");
-    return { world: begin(world, actor, offer, date), event };
+  if (target === actor && ["expand", "up", "down", "cancel", "repay", "stock", "release"].includes(request.type)) {
+    const handler = ["stock", "release"].includes(request.type) ? reserveDecision : productionDecision;
+    const change = handler(world, actor, date, request, t);
+    if (!change) return null;
+    return { world: change.world, event: { ...event, title: nameOf(actor) + " · " + change.title,
+      description: change.description, audience: [actor] } };
   }
   if (request.type !== "sanction") return null;
   const preview = previewSanctions(world, actor, target, sector, date);

@@ -1,5 +1,6 @@
 /*! Open Historia — portions (panel sizing on small screens) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
+import { ClockActions, LiveOrderBadge, OrderStage } from "./ClockActions.jsx";
 import { APP_HEIGHT, APP_HEIGHT_VAR, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import "./governmentPortfolio.css";
@@ -457,6 +458,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             {"✕"}
             </button>
         </div>
+        <OrderStage id={normalized.id} />
         {normalized.fiscalIntent&&<span style={{fontSize:"0.72rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.65))"}}>{fiscalTermsLabel(normalized.fiscalIntent,displayCurrency)}</span>}
         {showTitle && (
             <div data-no-translate style={{ fontSize: "0.92rem", fontWeight: 750, lineHeight: 1.4, overflowWrap: "anywhere" }}>
@@ -1043,7 +1045,7 @@ const PanelResizeHandle = ({ panelRef, height, onCommit, touch, shown = true }) 
 
 // `requestedTab`: { tab } from outside (the advisor's board card opens the
 // Projects tab); a new object each time, so the same tab can be asked for twice.
-const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = null }) => {
+const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requestedTab = null }) => {
     const [tab, setTab] = React.useState("actions");
     // The board is drawn from the first time its tab is opened and then kept,
     // so its search and its ticked tags survive a look at the orders.
@@ -1063,9 +1065,12 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const campaignId=getLibraryState()?.activeGameId;
     const writeOptions=()=>playerWriteOptions(game,campaignId);
     const country = game.country || "your nation";
-    const activeSupply = useRuntimeState("world", world => ownSupplyWork(world, game.country)?.active ?? null, game.country);
+    const activeSupply = useRuntimeState("world", world => {
+        const work = ownSupplyWork(world, game.country);
+        return work?.active ? 1 + work.queue.length : 0;
+    }, game.country);
     const projectCount = React.useMemo(
-        () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length + (activeSupply ? 1 : 0),
+        () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length + activeSupply,
         [boardProjects, game.country, activeSupply],
     );
     // Full display name for the header, never the code.
@@ -1330,6 +1335,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         // is safe. If it became a physical order, use the atomic path on retry.
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
+            if (taken.removed?.status === "resolved") return { next: null, outcome: ORDER_GONE };
             if (movesUnit(taken.removed)) return {next:null,outcome:ORDER_NOT_REMOVED};
             if (taken.removed?.fiscalIntent && isSimulationBusy()) return {next:null,outcome:TURN_RUNNING_NOTE};
             return taken;
@@ -1536,13 +1542,16 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
-            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} financeRequest={requestedTab?.finance===true?requestedTab:null} />
+            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef}
+                productionRequest={requestedTab?.production ? requestedTab : null}
+                financeRequest={requestedTab?.finance===true?requestedTab:null} />
             </div>
         )}
 
         {tab === "actions" && (
         <>
         <div data-oh-part="actions.body" className="oh-government-scroll" style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem clamp(0.7rem, 2vw, 1.25rem)", flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <ClockActions onOpenTime={onOpenTime} />
 
         <StandingGoal country={game.country} round={game.round} gameDate={game.gameDate} isOpen={isOpen} open={layout.goalOpen} onToggle={() => dispatchLayout({ type: "goal" })} />
 
@@ -1844,7 +1853,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     );
 };
 
-const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHovered, isOpen, onToggle }) => {
+const Actions = ({ onOpenTime, onOpenAdvisor, mapRef, requestedTab = null, hovered, setHovered, isOpen, onToggle }) => {
     const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hasOpened, setHasOpened] = React.useState(false);
 
@@ -1861,6 +1870,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
             key={actorEpoch}
             isOpen={isOpen}
             onClose={onToggle}
+            onOpenTime={onOpenTime}
             onOpenAdvisor={onOpenAdvisor}
             mapRef={mapRef}
             requestedTab={requestedTab}
@@ -1870,6 +1880,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         type="button"
         title="Actions and Projects"
         style={{
+            position: "relative",
             alignItems: "center",
             background: isOpen
             ? "var(--oh-ui-glass-active, rgba(59,130,246,0.16))"
@@ -1896,6 +1907,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         onClick={onToggle}
         >
         <SparkleIcon />
+        <LiveOrderBadge />
         </button>
         </>
     );

@@ -6,7 +6,7 @@ import { policyFor, policyLines, policyStamp, previewPolicy, receipts, civil } f
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { cashLabel, rateLabel } from "./countryAccounts.js";
 import { useTurnRunning } from "./useTurnRunning.js";
-import { useDecision } from "./CountryResources.jsx";
+import { useDecision } from "./useSupplyDecision.js";
 import "./budgetSettings.css";
 
 const categories = ["Revenue", "Spending", "Military spending"];
@@ -82,6 +82,8 @@ function BudgetWindow({ country, world, currency, close, decision }) {
                     {page === 1 && <>
                         {civil.map(adjust)}
                         {line("Military spending", cash(allocation.spending.defence, currency))}
+                        {Number(allocation.constructionMinor) > 0 &&
+                            line("Domestic production", cash(allocation.constructionMinor, currency))}
                         {line("Debt interest", cash(next.interestMinor, currency))}
                         {line("Spending", cash(next.expenditureMinor, currency), true)}
                     </>}

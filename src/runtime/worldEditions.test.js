@@ -7,7 +7,7 @@ import { editions, worldEdition } from "./worldEditions.js";
 import { addGameDays } from "./gameDates.js";
 import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { normalizeWorldState, normalizeEventEntry } from "./gameState.js";
-import { modernDayFinanceView, writeModernDayCash } from "./modernDayFinance.js";
+import { advanceModernDayFinance, modernDayFinanceView, writeModernDayCash } from "./modernDayFinance.js";
 import { newsAlerts, newsFeeds } from "./clockNews.js";
 import { changesBetween, clockPatch, dayPlan } from "./continuousDay.js";
 
@@ -92,7 +92,19 @@ test("a funded foreign expansion has its own receipt without displacing a story 
   const { event, receipt, world: after } = local(world, civil(1));
   assert.notEqual(receipt.id, event.id);
   assert.ok(after.modernDayTrade.projects.Japan);
-  assert.ok(BigInt(modernDayFinanceView(after, "Japan", date).cashMinor) < 100000000000000n);
+  const account = modernDayFinanceView(after, "Japan", date);
+  assert.equal(BigInt(account.cashMinor), 100000000000000n);
+  const daily = Math.floor(after.modernDayTrade.projects.Japan.cost / 90);
+  assert.ok(daily > 0);
+  assert.equal(account.allocation.dailyConstructionMinor, daily);
+  const tomorrow = addGameDays(date, 1);
+  const post = source => advanceModernDayFinance({ world: source, fromDate: date, toDate: tomorrow });
+  const billed = post(after);
+  const cash = state => BigInt(modernDayFinanceView(state, "Japan", tomorrow).cashMinor);
+  // Keep the civil event's effect on the budget in both runs.
+  const sameNews = { ...after, modernDayTrade: world.modernDayTrade };
+  assert.equal(cash(post(sameNews)) - cash(billed), BigInt(daily));
+  assert.equal(post(billed), billed);
   const events = [receipt, event].map((e, i) => normalizeEventEntry(e, i));
   const feeds = newsFeeds(events, date, game.country);
   assert.equal(feeds.world.length, 2);

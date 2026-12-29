@@ -1,5 +1,6 @@
 /*! Open Historia — campaign clock controls. AGPL-3.0-or-later (see LICENSE). */
 import { useEffect, useSyncExternalStore } from "react";
+import { createClockActions, emptyActionStatus } from "../../runtime/clockActions.js";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { holdMarch, setMarch, marchTime } from "../Map/clockMarch.js";
@@ -25,6 +26,44 @@ const saved = id => {
   try { return JSON.parse(localStorage.getItem(key(id))) || {}; } catch { return {}; }
 };
 let service = null;
+let orders = null;
+let actionStatus = emptyActionStatus;
+const readOrders = () => actionStatus;
+const orderListeners = new Set();
+const subscribeOrders = listener => { orderListeners.add(listener); return () => orderListeners.delete(listener); };
+export const useClockActions = () => useSyncExternalStore(subscribeOrders, readOrders, readOrders);
+
+function startOrders(id) {
+  let loaded = false;
+  const store = actor => "oh:continuous-actions:" + id + ":" + actor;
+  const desk = createClockActions({
+    read: () => !loaded || id !== getLibraryState().activeGameId || isSharedMultiplayerSession() ? null : {
+      game: getRuntimeSlice("game"), world: getRuntimeSlice("world"), actions: getRuntimeSlice("actions"),
+      events: getRuntimeSlice("events"), blocked: isSimulationBusy() || isSceneInProgress(getRuntimeSlice("world")?.activeInteractive),
+    },
+    load(actor) {
+      try { return JSON.parse(localStorage.getItem(store(actor))); } catch { return null; }
+    },
+    save(actor, value) {
+      try { localStorage.setItem(store(actor), JSON.stringify(value)); } catch { /* session only */ }
+    },
+    async resolve(rows, state, signal) {
+      const { resolveClockOrders } = await import("../AI/clockDecisions.js");
+      return resolveClockOrders(rows, state, signal);
+    },
+    publish(value) {
+      actionStatus = value;
+      for (const listener of orderListeners) listener();
+    },
+  });
+  orders = desk;
+  const off = subscribeRuntime("actions", () => { loaded = true; desk.refresh(); });
+  return () => {
+    off();
+    desk.close();
+    if (orders === desk) orders = null;
+  };
+}
 let timer;
 let unlock = null;
 let request = 0;
@@ -41,7 +80,10 @@ const clock = createCampaignClock({
     if (fine.running !== next.running && /\bElectron\//.test(globalThis.navigator?.userAgent || "")) {
       console.debug(next.running ? "__oh_clock_running__" : "__oh_clock_paused__");
     }
+    const ordersChanged = fine.enabled !== next.enabled || fine.running !== next.running ||
+      fine.committing !== next.committing || fine.available !== next.available;
     fine = next;
+    if (ordersChanged) orders?.clock(next);
     marchTime(next);
     if (fine.enabled !== coarse.enabled || fine.available !== coarse.available) coarse = next;
     if (next.running && !timer) timer = setInterval(() => clock.tick(), 50);
@@ -62,7 +104,7 @@ const clock = createCampaignClock({
     } });
   },
   async commit(day, current) {
-    const result = await service.commitDay(day, current);
+    const result = await service.commitDay(day, current, orders);
     if (current()) setMarch(null);
     return result;
   },
@@ -97,6 +139,8 @@ export const campaignClock = {
   pauseForDiplomacy: () => { clock.pause(); clock.replan(); },
   enable: () => clock.enable(today()),
   disable: clock.disable,
+  automateActions: enabled => orders?.setAuto(enabled),
+  releaseActions: (status, id) => orders?.release(status, id),
   setSpeed: clock.setSpeed,
   setEventMonths: clock.setEventMonths,
   toggle: () => fine.running ? clock.pause() : play(),
@@ -105,6 +149,7 @@ export const useCampaignClockSession = (id, ready) => {
   useEffect(() => {
     if (!id || !ready || isSharedMultiplayerSession()) return;
     if (frontsOn() && onOldBattlefields(getRuntimeSlice("world"))) return;
+    const stopOrders = startOrders(id);
     clock.open(id, today(), saved(id));
     const ordersOf = world => JSON.stringify([world?.forces?.orders ?? [], world?.wars ?? []]);
     const unsubscribe = subscribeRuntime("world", () => clock.replan(), {
@@ -115,6 +160,7 @@ export const useCampaignClockSession = (id, ready) => {
     return () => {
       window.removeEventListener("pagehide", leave);
       unsubscribe();
+      stopOrders();
       clock.close();
     };
   }, [id, ready]);

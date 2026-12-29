@@ -135,3 +135,22 @@
 .oh-budget-track > span { display:block; height:100%; background:var(--oh-ui-accent,#85cbe6); border-radius:4px; }
 .oh-budget-track > .oh-budget-unclassified { background:var(--oh-ui-muted,#a3b2c3); }
 .oh-budget-section details p { overflow-wrap:anywhere; }
+
+.oh-construction-costs {
+  display: grid;
+  gap: .26rem;
+  padding-block: .3rem;
+  font-variant-numeric: tabular-nums;
+}
+.oh-construction-costs div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .15rem .65rem;
+}
+.oh-construction-costs strong {
+  margin-inline-start: auto;
+  color: var(--oh-ui-text, #edf2f7);
+  overflow-wrap: anywhere;
+}

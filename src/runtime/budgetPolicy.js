@@ -79,8 +79,9 @@ export function previewPolicy(world, country, plan) {
 export function allocateBudget({ world, country, gdp, originalRevenue, originalSpending, index }) {
   const p = policyFor(world, country);
   const forces = defenceBudget(world, country, p.defence, index);
-  const transfer = world.modernDayTrade?.effects?.[country]?.gdpGrowth || 0;
-  const salesLost = clamp(-transfer / 25, 0, .9);
+  const trade = world.modernDayTrade?.effects?.[country];
+  // Older saves only recorded the growth impact.
+  const salesLost = clamp(trade?.customsLoss ?? -(trade?.gdpGrowth || 0) / 25, 0, .9);
   let revenue = originalRevenue, unallocated = originalRevenue;
   const income = {}, spending = {}, military = {};
   for (const k of receipts) {

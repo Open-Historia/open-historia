@@ -1,5 +1,6 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { settleReserves } from "../../runtime/strategicReserves.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
 import { worldEdition } from "../../runtime/worldEditions.js";
 import { financeNews } from "../../runtime/financeNews.js";
@@ -9,7 +10,7 @@ import { createWorldCalendar, resolveWorldEvent } from "../../runtime/worldCalen
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
-import { getPrimedScenarioRegionCatalog, JSON_URLS, loadRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
+import { getPrimedScenarioRegionCatalog, JSON_URLS, loadCountryNames, loadRegionCatalog, prepareWorkerFetchableUrl, readJson } from "../../runtime/assets.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import {
   advanceStandingOrders, applyCountryStatPatchToWorld, confirmResolvedDeployments, mutateCanonicalTurnState,
@@ -26,7 +27,8 @@ import { regionHoldingsOf } from "./frontApply.js";
 import { turnWarAndPeace } from "./warAndPeace.js";
 import { isSimulationBusy } from "./simulationStatus.js";
 import { isSceneInProgress } from "./interactiveRewind.js";
-import { captureRollbackSnapshot, runProjectsEngine, waterTestFor } from "./gameplay.js";
+import { captureRollbackSnapshot, mergePolityCatalog, runProjectsEngine, waterTestFor } from "./gameplay.js";
+import { applyClockActions } from "./clockActionApply.js";
 import { forecastClockDay, releaseClockForces } from "./continuousForces.js";
 import { clockReasons } from "../../runtime/continuousClock.js";
 import { changesBetween, clockPatch, dayPlan, PERIOD_DAYS } from "../../runtime/continuousDay.js";
@@ -108,6 +110,11 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     world: dispatch.world, baseWorld, game, scenarioId,
     fromDate, toDate, round, projectSpending: projects.projectSpending,
   });
+  if (trade && baseWorld.modernDayTrade?.reserves) {
+    const stock = settleReserves(world, baseWorld, fromDate, toDate, tomorrow, uiString, translateNow);
+    world = stock.world;
+    finished.reports.push(...stock.reports);
+  }
   if (trade && slot) {
     dispatch = worldEdition({ world, slot, game: tomorrow, t: uiString, nameOf: translateNow });
     world = dispatch.world;
@@ -127,9 +134,16 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks };
 };
 
-export const commitDay = async (day, current) => {
+export const commitDay = async (day, current, orders) => {
   const { campaignId, plan } = day;
-  let outcome;
+  let outcome, results;
+  // Resolve only exact recipients against this forecast. Nothing remote
+  // is awaited inside the canonical write, even on a day with letters.
+  let catalog;
+  if (orders?.needsCatalog()) {
+    const countries = await loadCountryNames().catch(() => null);
+    if (countries) catalog = mergePolityCatalog(countries, day.world);
+  }
   const result = await mutateCanonicalTurnState(async latest => {
     if (!current()) return null;
     const reason = blocked(campaignId, latest.world);
@@ -146,6 +160,9 @@ export const commitDay = async (day, current) => {
       if (!ok) throw new Error("Could not save the clock restore point");
     }
     if (!current() || blocked(campaignId, latest.world)) return null;
+    if (orders) {
+      results = applyClockActions(latest, outcome.patch, orders.take(latest), { catalog, t: uiString });
+    }
     return outcome.patch;
   }, { expectedGameId: campaignId, preserveApprovedEvents: true, strictDocuments: true });
   if (result.skipped) return { reason: outcome?.patch ? "" : outcome?.reason };
@@ -154,6 +171,7 @@ export const commitDay = async (day, current) => {
   }
   // The canonical commit already published these documents to the runtime.
   // Normalizing and publishing the same map again can stall the next frame.
+  if (results?.length) orders.finish(results);
   if (plan.day === PERIOD_DAYS) releaseDay();
   return { date: result.game.gameDate, reason: outcome?.reason };
 };

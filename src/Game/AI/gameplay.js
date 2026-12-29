@@ -42,6 +42,7 @@ import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
+import { settleReserves } from "../../runtime/strategicReserves.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { advanceModernDayFinance } from "../../runtime/modernDayFinance.js";
 import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
@@ -6005,7 +6006,7 @@ const applySkipHistoryFold = (bundle, skipFold = null) => {
   });
 };
 
-const mergePolityCatalog = (countryCatalog, world) => {
+export const mergePolityCatalog = (countryCatalog, world) => {
   const merged = new Map();
 
   for (const country of countryCatalog) {
@@ -11216,7 +11217,11 @@ const applySimulationResult = async ({
     if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
       const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
         ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow) : null;
-      if (finished) nextWorld = priceTrade(finished.world);
+      if (finished) {
+        const stock = settleReserves(finished.world, baseWorld, fromDate, toDate, nextGame, uiString, translateNow);
+        nextWorld = priceTrade(stock.world);
+        finished.reports.push(...stock.reports);
+      }
       nextWorld = advanceModernDayFinance({
         world: nextWorld, before: baseWorld, fromDate, toDate, projectSpending: projectsRun.projectSpending,
       });

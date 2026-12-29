@@ -30,7 +30,7 @@ const Cash = ({ value, currency, signed = false }) => {
     return <b title={exact} aria-label={exact} data-tone={signed ? tone(value) : undefined} dir="ltr">{text}</b>;
 };
 
-export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estimatedDebt, estimatedBudget }) => {
+export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estimatedDebt, estimatedBudget, debtControl }) => {
     if (!view) return null;
     const [income, spending, interest] = spendingBars(view);
     const days = daysToReview(date, view);
@@ -76,6 +76,13 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     <div aria-hidden="true"><i style={{ width: spending + "%" }} /><i style={{ width: interest + "%" }} /></div>
                     <Cash value={view.expenditureMinor} currency={currency} />
                 </div>
+                {Number(view.allocation?.constructionMinor) > 0 &&
+                    <dl data-oh-part="country.constructionSpending">
+                        <div><dt>{t("Domestic production")} · {t("Next 30 days")}</dt>
+                            <dd><Cash value={view.allocation.constructionMinor} currency={currency} /></dd></div>
+                        <div><dt>{t("Daily payment")}</dt>
+                            <dd><Cash value={view.allocation.dailyConstructionMinor} currency={currency} /></dd></div>
+                    </dl>}
             </details>
             <details className="oh-accounts-book">
                 <summary data-oh-opening-stat="publicDebt">
@@ -94,6 +101,7 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                         <dt>{t("Review date")}</dt><dd>{formatGameDateShort(view.recoveryDate, language)}</dd>
                     </div>}
                 </dl>
+                {debtControl}
             </details>
             {days != null && <div className="oh-quarter" data-oh-part="country.quarterlyReview">
                 <CountrySymbol name="review" />

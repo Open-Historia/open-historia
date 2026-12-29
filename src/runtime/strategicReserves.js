@@ -1,0 +1,150 @@
+/*! Open Historia — strategic supplies in Modern Day. AGPL-3.0-or-later (see LICENSE). */
+import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
+import { movePublicFunds, modernDayFinanceView } from "./modernDayFinance.js";
+import { priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
+import { finishSupplyProjects, productionSchedule } from "./productionProgram.js";
+import { LIVE_WAR_STATUSES } from "./warRecord.js";
+
+const keys = Object.keys(sectors);
+// Game assumptions: the cost of a year's supply, expressed in GDP points.
+const annualCost = { energy: 4, food: 5, metals: 2, industry: 6 };
+
+export function stockQuote(world, country, date, key, days, market) {
+  if (!Object.hasOwn(sectors, key) || ![7, 30].includes(days) || !isCanonicalGameDate(date)) return null;
+  const row = (market ?? tradeMarkets(world).get(country))?.rows[key];
+  const book = row && modernDayFinanceView(world, country, date);
+  if (!book) return null;
+  const account = world.modernDayTrade?.reserves?.[country];
+  if (account && (!isCanonicalGameDate(account.date) || compareGameDates(account.date, date) > 0)) return null;
+  const stored = stockUnits(account, key);
+  const added = Math.min(days * RESERVE_DAY, RESERVE_LIMIT - stored);
+  if (added <= 0 || row.need) return null;
+  const cost = Math.max(1, Math.round(world.countryStats[country].economy.gdp * annualCost[key] * added / (360 * RESERVE_DAY)));
+  const review = JSON.stringify([country, date, key, days, cost, stored, added, account?.revision ?? 0, book.cashMinor]);
+  return { stored, added, cost, review, funded: BigInt(book.cashMinor) >= BigInt(cost) };
+}
+
+const save = (world, country, account) => {
+  const trade = world.modernDayTrade;
+  return { ...world, modernDayTrade: { ...trade, version: 1, reserves: { ...trade?.reserves, [country]: account } } };
+};
+
+export function releaseStamp(world, country, date) {
+  const row = world.modernDayTrade?.reserves?.[country];
+  return JSON.stringify([country, date, row?.revision, row?.hold, row?.units]);
+}
+
+export function reserveDecision(world, country, date, request, t) {
+  const { type, sector, review } = request;
+  const old = world.modernDayTrade?.reserves?.[country];
+  const account = { ...old, date, revision: (old?.revision ?? 0) + 1 };
+  const draft = type === "stock" && stockQuote(world, country, date, sector?.key, sector?.days);
+  if (type === "stock") {
+    if (!draft?.funded || draft.review !== review) return null;
+    const paid = movePublicFunds(world, country, date, -BigInt(draft.cost));
+    if (!paid) return null;
+    account.units = { ...old?.units, [sector.key]: draft.stored + draft.added };
+    return { world: save(paid, country, account), title: t("Strategic reserves"),
+      description: t(sectors[sector.key]) + " · " + t("{{value}} days", { value: (draft.stored + draft.added) / RESERVE_DAY }) };
+  }
+  if (type !== "release" || !old || !isCanonicalGameDate(old.date) || compareGameDates(old.date, date) > 0 ||
+      !keys.some(key => stockUnits(old, key)) || typeof sector !== "boolean" || Boolean(old.hold) !== sector ||
+      review !== releaseStamp(world, country, date) || !tradeMarkets(world).has(country)) return null;
+  account.hold = !sector;
+  return { world: priceTrade(save(world, country, account)), title: t("Strategic reserves"),
+    description: t("Automatic release") + " · " + t(sector ? "On" : "Off") };
+}
+
+// A skip can pass several completions or the start and end of an embargo
+// caused by a war. Only dated changes are projected back into the interval.
+function checkpoints(opening, closing, from, date) {
+  const days = new Set([date]);
+  const include = d => {
+    if (isCanonicalGameDate(d) && compareGameDates(d, from) > 0 && compareGameDates(d, date) < 0) days.add(d);
+  };
+  if (diffGameDays(from, date) > 1) {
+    for (const country of Object.keys(opening.modernDayTrade?.projects ?? {})) {
+      for (const row of productionSchedule(opening, country)) include(row.due);
+    }
+    for (const war of closing.wars ?? []) {
+      include(war.startedDate);
+      include(war.endedDate);
+      include(war.lastUpdatedDate);
+    }
+  }
+  for (const stock of Object.values(opening.modernDayTrade?.reserves ?? {})) include(stock?.date);
+  return [...days].sort(compareGameDates);
+}
+
+function intervalWorld(world, closing, cursor) {
+  const due = d => isCanonicalGameDate(d) && compareGameDates(d, cursor) <= 0;
+  const wars = new Map((world.wars ?? []).filter(war => war.id).map(war => [war.id, war]));
+  for (const war of closing.wars ?? []) {
+    if (!war.id) continue;
+    const old = wars.get(war.id);
+    const live = LIVE_WAR_STATUSES.has(war.status);
+    if (!live && due(war.endedDate ?? war.lastUpdatedDate)) wars.delete(war.id);
+    else if ((!old && due(war.startedDate)) || (old && due(war.lastUpdatedDate))) {
+      wars.set(war.id, live ? war : { ...war, status: "active" });
+    }
+  }
+  const elapsed = finishSupplyProjects(world, cursor, {}, k => k, k => k);
+  return { ...elapsed.world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
+}
+
+// The day's opening supplies have already cushioned its prices. Debit
+// only missing deliveries, then reprice the next day when cover runs out.
+// Jump between depletion dates, including a partial last day. Never run
+// one full world market for every day of a long time skip.
+export function settleReserves(world, opening, from, date, game, t, nameOf) {
+  const accounts = opening.modernDayTrade?.reserves;
+  const reports = [];
+  if (!accounts || !(diffGameDays(from, date) > 0)) return { world, reports };
+  const owners = Object.keys(accounts).filter(country => {
+    const account = world.modernDayTrade?.reserves?.[country];
+    return account && !account.hold && isCanonicalGameDate(account.date) && compareGameDates(account.date, date) < 0
+      && keys.some(k => stockUnits(account, k) > 0) && (world.polityOverrides?.[country]?.status ?? "active") === "active";
+  });
+  if (!owners.length) return { world, reports };
+  const reserves = { ...world.modernDayTrade.reserves };
+  let cursor = from, frame = opening, reprice = false;
+  const jumping = diffGameDays(from, date) > 1;
+  for (const end of checkpoints(opening, world, from, date)) {
+    if (jumping) frame = intervalWorld(frame, world, cursor);
+    while (compareGameDates(cursor, end) < 0) {
+      let days = diffGameDays(cursor, end);
+      const markets = tradeMarkets({ ...frame, modernDayTrade: { ...frame.modernDayTrade, reserves } });
+      for (const country of owners) {
+        const account = reserves[country];
+        const rows = markets.get(country)?.rows;
+        if (!rows || compareGameDates(account.date, cursor) > 0) continue;
+        for (const k of keys) {
+          const draw = rows[k].draw;
+          if (draw) days = Math.min(days, Math.floor(stockUnits(account, k) / draw));
+        }
+      }
+      const next = addGameDays(cursor, days);
+      for (const country of owners) {
+        const old = reserves[country];
+        const rows = markets.get(country)?.rows;
+        if (!rows || compareGameDates(old.date, cursor) > 0) continue;
+        const units = { ...old.units };
+        const empty = [];
+        for (const k of keys) {
+          const draw = rows[k].draw;
+          if (!draw) continue;
+          units[k] -= draw * days;
+          if (units[k] < rows[k].need) reprice = true;
+          if (!units[k]) empty.push(t(sectors[k]));
+        }
+        reserves[country] = { ...old, date: next, units };
+        if (empty.length) reports.push({ id: "reserves-empty-" + next + "-" + country, date: next, round: game.round,
+          title: nameOf(country) + " · " + t("Reserves depleted"), description: empty.join(" · "),
+          kind: "world", source: "clock", playerRelated: country === game.country, audience: [country], concerns: [country] });
+      }
+      cursor = next;
+    }
+  }
+  const result = { ...world, modernDayTrade: { ...world.modernDayTrade, reserves } };
+  return { world: reprice ? priceTrade(result) : result, reports };
+}

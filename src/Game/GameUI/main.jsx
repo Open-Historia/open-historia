@@ -943,8 +943,20 @@ const Main = ({
       setActionsTab({tab:"projects",finance:true,campaignId:activeGame.id,country:playedCountry,actorEpoch:playerActorEpoch});
       setActiveBottomPanel("actions");
     };
+    const openProduction = ({ detail }) => {
+      if (!gameEntered || mainMenuOpen || sharedRole || !activeGame?.id || !playedCountry ||
+          detail?.country !== playedCountry) return;
+      setIsCountryOpen(false);
+      setActionsTab({ tab: "projects", production: detail, campaignId: activeGame.id, country: playedCountry,
+        actorEpoch: playerActorEpoch });
+      setActiveBottomPanel("actions");
+    };
     window.addEventListener("oh:open-government-finances",openFinance);
-    return ()=>window.removeEventListener("oh:open-government-finances",openFinance);
+    window.addEventListener("oh:open-production-project", openProduction);
+    return () => {
+      window.removeEventListener("oh:open-government-finances",openFinance);
+      window.removeEventListener("oh:open-production-project", openProduction);
+    };
   },[gameEntered,mainMenuOpen,sharedRole,activeGame?.id,playedCountry,playerActorEpoch]);
 
   useEffect(() => {

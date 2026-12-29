@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { previewSanctions, priceTrade, sectors, tradeMarkets, sanctionsOf } from "./modernDayTrade.js";
 import { marketEdition } from "./supplyReports.js";
-import { settleSupply, finishSupplyProjects, investment, localInvestment, supplyDecision } from "./supplyDecisions.js";
+import { quoteExpansion } from "./productionProgram.js";
+import { settleSupply, finishSupplyProjects, localInvestment, supplyDecision } from "./supplyDecisions.js";
 import { normalizeWorldState, normalizeEventEntry } from "./gameState.js";
 import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { modernDayFinanceView, writeModernDayCash } from "./modernDayFinance.js";
@@ -123,16 +124,16 @@ test("decisions require a current preview, a live target, the same country, the 
   assert.match(saved.event.title, /lifted/);
 });
 
-test("domestic investment requires cash, charges just once, persists, and supplies the same capacity on a skip", () => {
+test("domestic investment locks the reviewed price, persists, and supplies the same capacity on a skip", () => {
   const local = { ...game, country: "Portugal" };
   const actor = local.country, world = structuredClone(origin);
   const before = tradeMarkets(world).get(actor);
-  const offer = investment(world, actor, "energy", date, before);
-  const buy = doc => decide(doc, { actor, target: actor, type: "invest", sector: "energy", review: offer.cost, revision: 0 });
-  assert.equal(buy({ world, game: local, events: [] }), null);
-  writeModernDayCash(world, actor, offer.cost + 37, date);
+  const offer = quoteExpansion(world, actor, date, "energy");
+  const buy = doc => decide(doc, { actor, target: actor, type: "expand", sector: "energy", review: offer.review, revision: 0 });
   const change = buy({ world, game: local, events: [] });
-  assert.equal(BigInt(modernDayFinanceView(change.world, actor, date).cashMinor), 37n);
+  const view = modernDayFinanceView(change.world, actor, date);
+  assert.equal(view.cashMinor, modernDayFinanceView(world, actor, date).cashMinor);
+  assert.equal(view.allocation.dailyConstructionMinor, offer.dailyMinor);
   assert.equal(buy({ ...base, game: local, world: change.world }), null);
   const saved = normalizeWorldState(JSON.parse(JSON.stringify(change.world)));
   const finish = (source, days) => finishSupplyProjects(source, addGameDays(date, days), local, text, text);
@@ -161,7 +162,10 @@ test("foreign reports are based on current conditions and cannot spend the playe
   assert.equal(localInvestment(world, target, market, { ...game, country: target }, text, text), null);
   const plan = localInvestment(world, target, market, game, text, text);
   assert.ok(plan.world.modernDayTrade.projects[target]);
-  assert.ok(BigInt(modernDayFinanceView(plan.world, target, date).cashMinor) < 100000000000000n);
+  const book = modernDayFinanceView(plan.world, target, date);
+  assert.equal(BigInt(book.cashMinor), 100000000000000n);
+  assert.ok(book.allocation.dailyConstructionMinor > 0);
+  assert.equal(modernDayFinanceView(plan.world, issuer, date).allocation.dailyConstructionMinor, 0);
 });
 
 test("war closes every bilateral route immediately, including allies entering later, until the last peace", () => {

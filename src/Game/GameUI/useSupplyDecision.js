@@ -1,0 +1,50 @@
+/*! Open Historia — reviewed supply decisions. AGPL-3.0-or-later. */
+import { useRef, useState } from "react";
+import { tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { supplyDecision } from "../../runtime/supplyDecisions.js";
+import { isSharedGame } from "../../runtime/humanPolities.js";
+import { uiString as t, translateNow } from "../../runtime/translator.js";
+import { mutateCanonicalTurnState, normalizeEventEntry } from "../../runtime/gameState.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
+import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { isSceneInProgress } from "../AI/interactiveRewind.js";
+import { unseenEventIdsFor } from "./useUnseenEvents.js";
+
+export const supplyCountryName = (world, country) => {
+    const label = world.polityOverrides?.[country]?.name || country;
+    return translateNow(label) || label;
+};
+const scenario = () => getLibraryState()?.activeGame?.scenarioId || getLibraryState()?.runtimeScenario?.id;
+
+export function useDecision(world, target) {
+    const game = useRuntimeState("game");
+    const id = getLibraryState()?.activeGameId;
+    const locked = useRef(false);
+    const [pending, setPending] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const enabled = game?.country && id && !isSharedGame(game) && !isSharedMultiplayerSession()
+        && tradeEnabled(world, { game, scenarioId: scenario() });
+    const issue = async (type, sector, review) => {
+        if (locked.current || !enabled) return false;
+        locked.current = true;
+        setPending(true);
+        setFailed(false);
+        try {
+            const result = await mutateCanonicalTurnState(latest => {
+                if (id !== getLibraryState()?.activeGameId || isSimulationBusy() || isSharedMultiplayerSession() ||
+                    isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size) return null;
+                const change = supplyDecision(latest, { type, actor: game.country, target, sector, review,
+                    revision: game.playerControl?.revision ?? 0 }, scenario(), t, key => supplyCountryName(latest.world, key));
+                if (!change) return null;
+                const event = normalizeEventEntry(change.event, latest.events.length);
+                return event ? { world: change.world, events: [...latest.events, event] } : null;
+            }, { expectedGameId: id, preserveApprovedEvents: true, strictDocuments: true });
+            if (result.skipped || result.published === false) { setFailed(true); return false; }
+            return true;
+        } catch { setFailed(true); return false; }
+        finally { locked.current = false; setPending(false); }
+    };
+    return { enabled, game, pending, issue, failed };
+}

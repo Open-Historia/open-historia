@@ -340,7 +340,16 @@ export const formationRow = (formation) => {
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
   return row;
 };
-const rowRecord = (row) => Object.fromEntries(FORMATION_ROW.map((field, at) => [field, row[at]]).filter(([, value]) => value !== undefined));
+// A country view can read the entire saved roster. Avoid allocating pairs
+// for every field of tens of thousands of divisions, including omitted ones.
+const rowRecord = row => {
+  const value = {};
+  const length = Math.min(row.length, FORMATION_ROW.length);
+  for (let i = 0; i < length; i++) {
+    if (row[i] !== undefined) value[FORMATION_ROW[i]] = row[i];
+  }
+  return value;
+};
 // The forces as JSON writes them: as they are, but each formation a row (a record's toJSON, never called by hand).
 function writtenDown() {
   return { ...this, formations: Array.isArray(this.formations) ? this.formations.map(formationRow) : [] };

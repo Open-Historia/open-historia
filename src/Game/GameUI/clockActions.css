@@ -1,0 +1,65 @@
+/* Continuous-time orders in the Actions drawer and clock settings. */
+.oh-live-orders {
+    display: grid;
+    gap: .38rem;
+    padding: .68rem .8rem;
+    border-radius: .75rem;
+    border: 1px solid var(--oh-ui-line, rgba(255,255,255,.14));
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.045));
+    color: var(--oh-ui-muted, #c0cddd);
+    font-size: .75rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.oh-live-orders label {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-weight: 700;
+    font-size: .85rem;
+    color: var(--oh-ui-text, white);
+    cursor: pointer;
+}
+.oh-live-orders input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--oh-ui-accent, #69c5ef); }
+.oh-order-stage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .7rem;
+    align-items: center;
+    font-size: .73rem;
+    font-weight: 650;
+    color: var(--oh-ui-accent, #92cef7);
+    overflow-wrap: anywhere;
+}
+.oh-order-stage:is([data-status="review"],[data-status="turn"],[data-status="failed"]) { color: var(--oh-ui-warning, #ffc586); }
+.oh-live-orders .oh-order-stage button, .oh-order-stage button.oh-tap {
+    border: 1px solid currentColor;
+    border-radius: .55rem;
+    padding: .3rem .6rem;
+    font: inherit;
+    color: var(--oh-ui-accent, #92cef7);
+    background: transparent;
+    cursor: pointer;
+}
+.oh-live-orders summary { cursor: pointer; color: var(--oh-ui-accent, #92cef7); font-weight: 650; }
+.oh-live-orders article { border-top: 1px solid var(--oh-ui-line, rgba(255,255,255,.14)); margin-top: .5rem; padding-top: .5rem; }
+.oh-live-orders article strong { color: var(--oh-ui-text, white); }
+.oh-live-orders article div { white-space: pre-line; margin-top: .15rem; }
+.oh-live-count {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: .22rem;
+    inset-inline-end: .18rem;
+    line-height: 1;
+    font-size: .64rem;
+    font-weight: 800;
+    min-width: 1.08rem;
+    height: 1.08rem;
+    padding-inline: .12rem;
+    background: #99dcf5;
+    color: #0c202a;
+    border-radius: 1rem;
+    border: 1px solid rgba(0,0,0,.4);
+}
+.oh-live-count[data-review="true"] { background: #ffce88; }

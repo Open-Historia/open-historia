@@ -1,5 +1,6 @@
 /*! Open Historia — Modern Day defence accounts. AGPL-3.0-or-later. */
 import { countryWeight } from "./countryWeight.js";
+import { formationRecord } from "./forces/state.js";
 import { standingSizeOf } from "./forces/muster.js";
 import { MILITARY_GDP_SHARE, forcesFunding, middleFundingPerHead } from "./militaryFunding.js";
 import { militaryLookup } from "./militaryStats.js";
@@ -63,7 +64,10 @@ export function defenceIndex(world) {
   }
   for (const [arm, field] of [["land", "formations"], ["navy", "fleets"], ["air", "wings"]]) {
     const enrolled = list(world?.forces?.[field]);
-    for (const unit of enrolled.length ? enrolled : list(world?.startingForces?.[field])) {
+    for (const entry of enrolled.length ? enrolled : list(world?.startingForces?.[field])) {
+      // The dossier can receive the compact save rows, while a confirmed
+      // transaction reads live records. Quote the same payroll in both.
+      const unit = arm === "land" && Array.isArray(entry) ? formationRecord(entry) : entry;
       if (!unit?.owner || unit.gone) continue;
       const strength = clamp(Number(unit.strength ?? FULL_STRENGTH) / FULL_STRENGTH, 0, 1);
       if (!(strength > 0)) continue;

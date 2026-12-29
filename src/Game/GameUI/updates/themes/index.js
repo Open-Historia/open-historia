@@ -24,6 +24,7 @@ import { BACK_CHANNELS_CHROME } from "./backChannelsChrome.js";
 import { CHRONICLE_CHROME } from "./chronicleChrome.js";
 import { CODING_AGENTS_CHROME } from "./codingAgentsChrome.js";
 import { COMMAND_MAP_CHROME } from "./commandMapChrome.js";
+import { INDUSTRY_CHROME } from "./industryChrome.js";
 import { CONTINUOUS_TIME_CHROME } from "./continuousTimeChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
 import { ESPIONAGE_2_CHROME } from "./espionage2Chrome.js";
@@ -42,6 +43,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  industry: { Page: lazy(() => import("./Industry.jsx")), chrome: INDUSTRY_CHROME },
   continuousTime: { Page: lazy(() => import("./ContinuousTime.jsx")), chrome: CONTINUOUS_TIME_CHROME },
   seaAndAir: { Page: lazy(() => import("./SeaAndAir.jsx")), chrome: SEA_AND_AIR_CHROME },
   commandMap: { Page: lazy(() => import("./CommandMap.jsx")), chrome: COMMAND_MAP_CHROME },

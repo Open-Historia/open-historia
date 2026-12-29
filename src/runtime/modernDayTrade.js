@@ -5,6 +5,14 @@ import { LIVE_WAR_STATUSES, warPolityName } from "./warRecord.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 
 export const sectors = { energy: "Energy", food: "Food", metals: "Metals", industry: "Industrial inputs" };
+// One full day's national demand. Store whole units to keep depletion
+// identical across saves and long time skips.
+export const RESERVE_DAY = 1_000_000;
+export const RESERVE_LIMIT = 30 * RESERVE_DAY;
+export const stockUnits = (account, key) => {
+  const value = account?.units?.[key];
+  return Number.isSafeInteger(value) && value > 0 && value <= RESERVE_LIMIT ? value : 0;
+};
 const weights = { energy: .30, food: .25, metals: .15, industry: .30 };
 const keys = Object.keys(weights);
 const clamp = (x, max = 1) => Math.min(max, Math.max(0, x));
@@ -136,12 +144,28 @@ export function tradeMarkets(world, figures = resourceFigures) {
       lostOrders(enemies, stopped);
       lostOrders(controls.map(row => row.from), denied);
       rows[key] = { domestic, imports, denied, stopped, shortage, delivered: imports - shortage,
-        estimated: figures[name].estimated.includes(key) };
+        undelivered: shortage, estimated: figures[name].estimated.includes(key) };
+    }
+    // A mill short of power or metal cannot use its full installed capacity.
+    // Substitute partners have already delivered their goods. Lost domestic
+    // output cannot create new imports or a second set of lost orders.
+    const stock = world.modernDayTrade?.reserves?.[name];
+    for (const k of keys) {
+      const row = rows[k];
+      const inputLoss = k === "industry" ? (.35 * rows.energy.shortage + .20 * rows.metals.shortage) / 100 : 0;
+      row.capacity = row.domestic;
+      row.domestic *= 1 - inputLoss;
+      row.idle = row.capacity - row.domestic;
+      row.gap = row.undelivered + Math.min(100, row.capacity) - Math.min(100, row.domestic);
+      row.need = Math.ceil(Math.max(0, row.gap * RESERVE_DAY / 100 - 1e-8));
+      row.draw = stock?.hold ? 0 : Math.min(row.need, stockUnits(stock, k));
+      row.covered = Math.min(row.gap, row.draw * 100 / RESERVE_DAY);
+      row.shortage = Math.max(0, row.gap - row.covered);
     }
     const shortage = weighted(rows, "shortage");
     const competitiveness = 100 - clamp(shortage * 1.15 + Math.max(...keys.map(k => rows[k].shortage)) * .2, 95);
     result.set(name, { rows, issuers, enemies, blockade, orders, partners: trade, independence: round(independence),
-      pressure: weighted(rows, "denied"), shortage, competitiveness, exportLoss: 0 });
+      pressure: weighted(rows, "denied"), undelivered: weighted(rows, "undelivered"), shortage, competitiveness, exportLoss: 0 });
   }
   // An exporter loses orders only on goods actually denied, proportionally
   // to the customer's size. One small market cannot cripple a large seller.
@@ -153,7 +177,7 @@ export function tradeMarkets(world, figures = resourceFigures) {
   }
   for (const m of result.values()) {
     m.effects = {
-      gdpGrowth: -round((100 - m.competitiveness) * .26 + m.exportLoss),
+      gdpGrowth: -round((100 - m.competitiveness) * .26 + m.exportLoss) || 0,
       inflation: round(m.shortage * .11 + m.rows.energy.shortage * .1 + m.rows.food.shortage * .14),
       unemployment: round((100 - m.competitiveness) * .09 + m.exportLoss * .3),
     };
@@ -187,6 +211,10 @@ export function priceTrade(world, markets = tradeMarkets(world)) {
       if (actual) applied[key] = actual;
     }
     if (next) { stats[name] = { ...sheet, economy: next }; changed = true; }
+    // Customs are collected on deliveries. Releasing a strategic reserve
+    // cushions production, but does not restore the missing import revenue.
+    if (market.undelivered > 0 || applied.gdpGrowth) applied.customsLoss = round(clamp(market.undelivered / 80, .9));
+    if ((last[name]?.customsLoss ?? 0) !== (applied.customsLoss ?? 0)) changed = true;
     if (Object.keys(applied).length) effects[name] = applied;
   }
   if (!changed && !Object.keys(last).length) return world;

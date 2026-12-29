@@ -57,7 +57,8 @@ import { publicOpeningRoster } from "../../runtime/modernDayPolitics.js";
 import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { BudgetSettings } from "./BudgetSettings.jsx";
-import { CountryProduction, CountryResources } from "./CountryResources.jsx";
+import { CountryResources } from "./CountryResources.jsx";
+import { CountryProduction, DebtRepayment } from "./ProductionPanel.jsx";
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { CountryActions } from "./CountryActions.jsx";
 import { CountryAccounts, CountrySymbol } from "./CountryAccounts.jsx";
@@ -1730,6 +1731,7 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
         <section data-oh-part="country.startingEconomy" className="oh-country-economy">
             {accounts && <CountryAccounts key={"accounts-" + country} view={accounts} cash={own ? accounts.cashMinor : null}
                 currency={displayCurrency} date={player.date} publicDebt={sheet.economy.publicDebt}
+                debtControl={own && <DebtRepayment world={world} country={country} currency={displayCurrency} view={accounts} />}
                 estimatedDebt={isEstimatedIndicator(country, "publicDebt", sheet.economy.publicDebt)}
                 estimatedBudget={isEstimatedIndicator(country, "budgetBalance", sheet.economy.budgetBalance)} />}
             {!accounts && own && world.nationalTreasury && <NationalTreasuryCard target={country} own shared={shared} />}
@@ -3150,6 +3152,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                     <>
                 {detailedAccounts && <CountryAccounts key={"accounts-" + resolvedTargetKey} view={detailedAccounts}
                     publicDebt={worldSnapshot.countryStats[resolvedTargetKey].economy.publicDebt}
+                    debtControl={isPlayer && !sharedGame && !sourceReviewUnseen.size && <DebtRepayment
+                        world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} view={detailedAccounts} />}
                     cash={isPlayer && !sharedGame && !sourceReviewUnseen.size ? detailedAccounts.cashMinor : null}
                     currency={displayCurrency} date={player.date} />}
                 {detailedAccounts && isPlayer && !sharedGame && !sourceReviewUnseen.size &&

@@ -1,62 +1,15 @@
 /*! Open Historia — trade controls and the Country supply panel. AGPL-3.0-or-later. */
-import React, { useMemo, useRef, useState } from "react";
-import { closedTradeRoutes, previewSanctions, sanctionsOf, sectors, tradeEnabled, tradeMarkets } from "../../runtime/modernDayTrade.js";
-import { investment, sectorName, supplyDecision } from "../../runtime/supplyDecisions.js";
-import { formatGameDateShort } from "../../runtime/gameDates.js";
-import { getStoredLanguage } from "../../runtime/i18n.js";
-import { isSharedGame } from "../../runtime/humanPolities.js";
-import { uiString as t, translateNow } from "../../runtime/translator.js";
-import { mutateCanonicalTurnState, normalizeEventEntry } from "../../runtime/gameState.js";
-import { getLibraryState } from "../../runtime/library.js";
-import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
-import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { isSceneInProgress } from "../AI/interactiveRewind.js";
-import { unseenEventIdsFor } from "./useUnseenEvents.js";
-import { useTurnRunning } from "./useTurnRunning.js";
-import { cashLabel } from "./countryAccounts.js";
+import React, { useMemo, useState } from "react";
+import { closedTradeRoutes, previewSanctions, sanctionsOf, sectors, tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { sectorName } from "../../runtime/supplyDecisions.js";
+import { uiString as t } from "../../runtime/translator.js";
+import { useDecision, supplyCountryName as name } from "./useSupplyDecision.js";
+import { QuickExpansion } from "./ProductionPanel.jsx";
 import "./countryResources.css";
 
 const keys = Object.keys(sectors);
 const percent = n => Number(n.toFixed(2)) + "%";
 const points = n => (n > 0 ? "+" : "") + Number(n.toFixed(2)) + " " + t("percentage points");
-const name = (world, country) => {
-    const label = world.polityOverrides?.[country]?.name || country;
-    return translateNow(label) || label;
-};
-const scenario = () => getLibraryState()?.activeGame?.scenarioId || getLibraryState()?.runtimeScenario?.id;
-
-export function useDecision(world, target) {
-    const game = useRuntimeState("game");
-    const id = getLibraryState()?.activeGameId;
-    const locked = useRef(false);
-    const [pending, setPending] = useState(false);
-    const [failed, setFailed] = useState(false);
-    const enabled = game?.country && id && !isSharedGame(game) && !isSharedMultiplayerSession()
-        && tradeEnabled(world, { game, scenarioId: scenario() });
-    const issue = async (type, sector, review) => {
-        if (locked.current || !enabled) return false;
-        locked.current = true;
-        setPending(true);
-        setFailed(false);
-        try {
-            const result = await mutateCanonicalTurnState(latest => {
-                if (id !== getLibraryState()?.activeGameId || isSimulationBusy() || isSharedMultiplayerSession() ||
-                    isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size) return null;
-                const change = supplyDecision(latest, { type, actor: game.country, target, sector, review,
-                    revision: game.playerControl?.revision ?? 0 }, scenario(), t, key => name(latest.world, key));
-                if (!change) return null;
-                const event = normalizeEventEntry(change.event, latest.events.length);
-                return event ? { world: change.world, events: [...latest.events, event] } : null;
-            }, { expectedGameId: id, preserveApprovedEvents: true, strictDocuments: true });
-            if (result.skipped || result.published === false) { setFailed(true); return false; }
-            return true;
-        } catch { setFailed(true); return false; }
-        finally { locked.current = false; setPending(false); }
-    };
-    return { enabled, game, pending, issue, failed };
-}
-
 export function Sanctions({ actor, target, world, busy }) {
     const { enabled, game, issue, failed, pending } = useDecision(world, target);
     const [choice, setChoice] = useState("");
@@ -98,8 +51,9 @@ export function Sanctions({ actor, target, world, busy }) {
     </div>;
 }
 
-export function CountryResources({ world, country }) {
-    const { enabled } = useDecision(world, country);
+export function CountryResources({ world, country, currency }) {
+    const decision = useDecision(world, country);
+    const { enabled, game } = decision;
     const market = useMemo(() => enabled && tradeMarkets(world).get(country), [world, country, enabled]);
     if (!market) return null;
     const metrics = [["Economic independence", market.independence], ["Sanctions pressure", market.pressure],
@@ -125,7 +79,11 @@ export function CountryResources({ world, country }) {
                         <b role="cell">{row.estimated && "~"}{percent(row.domestic)}</b>
                         <b role="cell">{percent(row.delivered)}</b>
                         <b role="cell" className={row.shortage > 0 ? "oh-short" : ""}>{percent(row.shortage)}</b>
-                        <i aria-hidden="true"><i style={{ width: Math.min(100, row.domestic) + "%" }} /><i style={{ width: row.delivered + "%" }} /></i>
+                        <i aria-hidden="true"><i style={{ width: Math.min(100, row.domestic) + "%" }} /><i style={{ width: row.delivered + "%" }} />
+                            <i style={{ width: row.covered + "%" }} /></i>
+                        {row.covered > 0 && <span className="oh-supply-released" role="cell">
+                            {t("From reserves")} · {percent(row.covered)}
+                        </span>}
                     </div>;
                 })}
             </div>
@@ -138,62 +96,7 @@ export function CountryResources({ world, country }) {
                     <React.Fragment key={k}><span>{t(label)}</span><b>{points(market.effects[k])}</b></React.Fragment>)}
             </div>}
             <small>{t("Trade agreements can replace part of the lost supply.")} {t("A score of 100 protects imports from sanctions.")}</small>
+            {game.country === country && <QuickExpansion {...{ decision, market, world, country, currency }} />}
         </div>
     </details>;
-}
-
-// These are the same accounts as the Projects list. Opening this view never
-// funds, settles or creates a second copy of an existing expansion.
-export function CountryProduction({ world, country, currency, blocked }) {
-    const { enabled, game, pending, failed, issue } = useDecision(world, country);
-    const [choice, setChoice] = useState("");
-    const busy = useTurnRunning(Boolean(choice));
-    const market = useMemo(() => enabled && !blocked && tradeMarkets(world).get(country), [world, country, enabled, blocked]);
-    if (!market) return <p>{t("Production")} · —</p>;
-    const own = game.country === country;
-    const project = world.modernDayTrade?.projects?.[country];
-    const capacity = world.modernDayTrade?.capacity?.[country];
-    const offer = own && choice && investment(world, country, choice, game.gameDate, market);
-    const date = value => formatGameDateShort(value, getStoredLanguage());
-    return <section className="oh-supply oh-production" data-no-translate="" data-oh-part="country.production">
-        <h3>{t("Domestic production")}</h3>
-        <div className="oh-supply-content">
-            <small>{t("All figures are estimates of supply as a share of domestic demand.")}</small>
-            <div className="oh-production-lines">
-                {keys.map(k => {
-                    const row = market.rows[k];
-                    const allowed = own && !project && row.imports >= .01 && !(capacity?.[k] >= 100);
-                    return <button key={k} type="button" data-oh-production-sector={k}
-                        aria-pressed={!!offer && choice === k} disabled={!allowed || pending}
-                        onClick={() => setChoice(choice === k ? "" : k)}>
-                        <strong>{t(sectors[k])}</strong>
-                        <b dir="ltr">{row.estimated && "~"}{percent(row.domestic)}</b>
-                        <span className="oh-production-track" aria-hidden="true">
-                            <i style={{ width: Math.min(100, row.domestic) + "%" }} />
-                        </span>
-                        <small>{t("Imports")} · {percent(row.delivered)}</small>
-                        <small className={row.shortage > 0 ? "oh-short" : ""}>{t("Shortfall")} · {percent(row.shortage)}</small>
-                    </button>;
-                })}
-            </div>
-            {project && sectors[project.key] && <div className="oh-production-active">
-                <strong>{t("Projects")} · {t(sectors[project.key])}</strong>
-                <span>{t("Expected finish")} · {date(project.due)}</span>
-            </div>}
-            {own && !project && keys.some(k => market.rows[k].imports >= .01 && !(capacity?.[k] >= 100)) &&
-                <div className="oh-supply-build">
-                    <strong>{t("Expand domestic production")}{offer && " · " + t(sectors[choice])}</strong>
-                    <small>{t("Costs 0.25% of GDP. Domestic production increases by 10 percentage points after 90 days.")}</small>
-                    {offer && <>
-                        <span>{t("Expected finish")} · {date(offer.due)}</span>
-                        <button type="button" data-oh-part="country.expandConfirm" disabled={busy || pending || !offer.funded}
-                            onClick={async () => { if (await issue("invest", choice, offer.cost)) setChoice(""); }}>
-                            {t(offer.funded ? "Confirm" : "Insufficient funds")} · {cashLabel(offer.cost, currency).text}
-                        </button>
-                    </>}
-                    {failed && <div role="alert">{t("Try again")}</div>}
-                </div>}
-            <small>{t("Trade agreements can replace part of the lost supply.")} {t("A score of 100 protects imports from sanctions.")}</small>
-        </div>
-    </section>;
 }

@@ -1,0 +1,200 @@
+/* Open Historia — production in the Country dossier. AGPL-3.0-or-later. */
+.oh-production {
+  overflow: clip;
+  container-type: inline-size;
+  --stock: #78bdf1;
+}
+.oh-production-head, .oh-production-head h3, .oh-production-head div, .oh-production-queue h4,
+.oh-production-active > div, .oh-production-figure {
+  display: flex;
+  gap: .45rem;
+  justify-content: space-between;
+  align-items: center;
+}
+.oh-production-head { padding: .8rem; flex-wrap: wrap; }
+.oh-production-head h3 { font-size: .92rem; margin: 0; }
+.oh-production-head svg { color: var(--dossier-accent); flex-shrink: 0; }
+.oh-production-head div { font-size: .88rem; color: var(--dossier-text); }
+.oh-production-options {
+  display: flex;
+  align-items: stretch;
+  gap: .24rem;
+  background: var(--dossier-ink);
+  padding: .22rem;
+  border-radius: .6rem;
+}
+.oh-production-options button, .oh-debt-payment button {
+  min-width: 0;
+  border: 1px solid transparent;
+  cursor: pointer;
+  min-height: 2rem;
+  color: var(--dossier-muted);
+  font: inherit;
+  font-weight: 650;
+  border-radius: .42rem;
+  background: transparent;
+  padding: .36rem;
+  overflow-wrap: anywhere;
+}
+.oh-production-options button { flex: 1 1 0; }
+.oh-production-options button[aria-pressed=true] {
+  border-color: var(--dossier-line);
+  background: var(--dossier-surface);
+  color: var(--dossier-accent);
+}
+.oh-debt-payment button:disabled { cursor: default; opacity: .58; }
+.oh-debt-payment button:hover:enabled { background: #79b4d52b; }
+.oh-production button:focus-visible, .oh-debt-payment button:focus-visible {
+  outline: 2px solid var(--dossier-accent);
+  outline-offset: 1px;
+}
+.oh-production small { line-height: 1.4; }
+.oh-production-lines { margin-block: .6rem; display: grid; gap: .4rem; }
+.oh-production .oh-production-lines button {
+  text-align: start;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.32rem minmax(0, 1fr) minmax(0, .8fr) auto;
+  gap: .25rem .42rem;
+  padding: .62rem .68rem;
+  color: var(--dossier-text);
+  border: 1px solid var(--dossier-line);
+  background: var(--dossier-ink);
+  opacity: 1;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.oh-production-lines svg { color: var(--dossier-muted); }
+.oh-production .oh-production-lines button[aria-pressed=true] {
+  background: var(--dossier-highlight, #265171);
+  border-color: var(--dossier-accent);
+  box-shadow: inset 3px 0 var(--dossier-accent);
+}
+.oh-production-lines button[aria-pressed=true] svg { color: var(--dossier-accent); }
+.oh-production-lines .oh-recommended { color: var(--dossier-gold); font-size: .67rem; text-align: end; }
+.oh-production-lines b, .oh-production-lines small:last-child { text-align: end; }
+.oh-production-lines b { color: var(--dossier-gain); font-size: .85rem; }
+.oh-production-lines small { grid-column: span 2; margin: 0; }
+.oh-production-track {
+  display: flex;
+  grid-column: 1 / -1;
+  height: .33rem;
+  background: var(--dossier-loss);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-block: .18rem;
+}
+.oh-supply-legend { display: flex; flex-wrap: wrap; margin-top: .9rem; gap: .25rem .7rem; }
+.oh-supply-legend > span { font-size: .69rem; color: var(--dossier-muted); }
+.oh-supply-legend > span::before {
+  content: "";
+  display: inline-block;
+  margin-inline-end: .3rem;
+  width: .44rem;
+  height: .44rem;
+  border-radius: 2px;
+}
+.oh-production-track i:first-child, .oh-supply-legend > span:first-child::before { background: var(--dossier-gain); }
+.oh-production-track i:nth-child(2), .oh-supply-legend > span:nth-child(2)::before { background: var(--dossier-gold); }
+.oh-production-track i:nth-child(3), .oh-supply-legend > span[data-stock]::before { background: var(--stock); }
+.oh-supply-legend > span:last-child::before { background: var(--dossier-loss); }
+.oh-production-active, .oh-production-review, .oh-production-remove, .oh-debt-payment {
+  display: grid;
+  gap: .5rem;
+  font-size: .79rem;
+  font-variant-numeric: tabular-nums;
+}
+.oh-production-active { padding-block: .3rem; gap: .28rem; }
+.oh-production-active > div:last-child { font-size: .72rem; color: var(--dossier-muted); }
+.oh-production-active progress { width: 100%; height: .58rem; accent-color: var(--dossier-accent); }
+.oh-production-queue { border-bottom: 1px solid var(--dossier-line); padding-bottom: .45rem; }
+.oh-production-queue h4 { margin: .55rem 0 0; }
+.oh-production-job {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) repeat(3,auto);
+  gap: .2rem .38rem;
+  align-items: center;
+  border-top: 1px solid var(--dossier-line);
+  padding-block: .42rem;
+}
+.oh-production-job small { margin: .12rem 0 0; }
+.oh-production-job button { min-width: 2.15rem; min-height: 2.15rem; }
+.oh-production-job [data-queue-edit=cancel], .oh-production-job [data-queue-confirm] { color: var(--dossier-loss); }
+.oh-production-remove { grid-column: 1 / -1; margin-block: .4rem; }
+.oh-production-choice { scroll-margin-block: 1rem; }
+.oh-production-choice:empty { display: none; }
+.oh-production-review { border-top: 1px solid var(--dossier-line); padding-block: .72rem .5rem; }
+.oh-production-review h4, .oh-debt-payment h4 { font-size: .85rem; color: var(--dossier-accent); margin-block: 0 .15rem; }
+.oh-production-review hr { margin: .25rem 0; border: 0; border-bottom: 1px solid var(--dossier-line); width: 100%; }
+.oh-production-figure { gap: .25rem .55rem; flex-wrap: wrap; }
+.oh-production-figure > span { color: var(--dossier-muted); }
+.oh-production-figure strong { margin-inline-start: auto; text-align: end; color: var(--dossier-text); }
+.oh-production-figure[data-tone=loss] strong { color: var(--dossier-loss); }
+.oh-production-figure[data-tone=gain] strong { color: var(--dossier-gain); }
+.oh-supply .oh-production-confirm, .oh-debt-payment .oh-production-confirm {
+  background: var(--dossier-accent);
+  color: var(--dossier-ink);
+  min-height: 2.35rem;
+  font-weight: 780;
+}
+.oh-supply .oh-production-confirm:enabled:hover, .oh-debt-payment .oh-production-confirm:enabled:hover {
+  background: var(--dossier-accent);
+  filter: brightness(1.09);
+}
+.oh-production-choice [role=alert], .oh-production-review [role=status] { color: var(--dossier-loss); }
+.oh-input-alert { border-inline-start: 2px solid var(--dossier-gold); color: var(--dossier-gold); padding-inline: .5rem; margin-block: .65rem; }
+.oh-production-note { color: var(--dossier-accent); margin-block: .7rem; }
+.oh-stock-intro { margin-block: .7rem; }
+.oh-stock-intro label { display: flex; gap: .48rem; align-items: center; }
+.oh-stock-intro input { accent-color: var(--dossier-accent); width: 1rem; height: 1rem; }
+.oh-debt-payment { margin-top: .7rem; padding-block: .6rem .1rem; border-top: 1px solid var(--dossier-line); }
+@container (max-width: 358px) {
+  .oh-production .oh-production-lines button {
+    padding: .58rem;
+    grid-template-columns: 1.14rem minmax(0,1fr) auto;
+    font-size: .75rem;
+  }
+  .oh-production-lines button > span:nth-child(3) { display: none; }
+  .oh-production-lines small { grid-column: span 2; }
+  .oh-production-lines small:last-child { grid-column: 3; }
+  .oh-production-job button { min-width: 2rem; padding-inline: .5rem; }
+  .oh-production-figure { font-size: .75rem; }
+}
+@media (pointer: coarse) {
+  .oh-production button, .oh-debt-payment button { min-height: 2.55rem; }
+  .oh-production-job button { min-width: 2.55rem; }
+}
+
+.oh-quick-expansion {
+  display: grid;
+  gap: .6rem;
+  padding-block-start: .7rem;
+  margin-block-start: .7rem;
+  border-top: 1px solid var(--dossier-line);
+  scroll-margin-block: .9rem;
+}
+.oh-quick-expansion [data-oh-part="country.expandProduction"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .48rem;
+}
+.oh-quick-expansion [data-oh-part="country.expandProduction"] svg { flex-shrink: 0; }
+.oh-supply .oh-construction-link {
+  min-height: 2rem;
+  color: var(--dossier-accent);
+  background: var(--dossier-ink);
+  border-color: var(--dossier-line);
+}
+.oh-construction-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.oh-construction-status strong { color: var(--dossier-gain); }
+.oh-construction-status small { display: block; margin: .25rem 0; }
+.oh-production-active .oh-construction-link { margin-block: .25rem; }
+.oh-production-active > div { flex-wrap: wrap; }
+.oh-production-review small { margin: 0; }

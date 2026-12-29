@@ -6,7 +6,7 @@ import { advanceDailyEconomy } from "./dailyEconomy.js";
 import { normalizeWorldState, applyCountryStatPatchToWorld, advanceProjectsInWorld } from "./gameState.js";
 import { seedOpeningEconomy, previewEconomy } from "./modernDayEconomy.js";
 import { advanceModernDayFinance, modernDayFinanceView as view, modernDayFinanceEvents as events,
-  budgetBalanceFromRevenue, writeModernDayCash } from "./modernDayFinance.js";
+  budgetBalanceFromRevenue, movePublicFunds, writeModernDayCash } from "./modernDayFinance.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { bookProjectFinance, financeReviewStamp, financeSourceText } from "./projectFinanceWorld.js";
 import { normalizeProjectPlan } from "./projectEngine.js";
@@ -188,6 +188,17 @@ test("loan-financed project expenses do not debit the budget twice, actual servi
     annualRateBps: 400, maturity: "2016-01-10" });
   const funded = book(signed, { type: "draw", facilityId: signed.projectFinance.receipts[0].facilityId, projectId: "rail",
     supplierId: "Supplier A", originalMinor: 100000000, amountMinor: 100000000, debtTreatment: "additional" });
+  // Early repayment changes only sovereign principal. The separate
+  // project contract retains its full claim and payment schedule.
+  const before = view(funded, owner, first);
+  const principal = BigInt(before.sovereignMinor);
+  const ready = structuredClone(funded);
+  writeModernDayCash(ready, owner, (principal + 100n).toString(), first);
+  assert.equal(movePublicFunds(ready, owner, first, -principal - 1n, -principal - 1n), null);
+  const retired = saveAndReload(movePublicFunds(ready, owner, first, -principal, -principal));
+  assert.deepEqual(retired.projectFinance, funded.projectFinance);
+  assert.equal(BigInt(retired.projectFinanceDebt[0].otherMinor), 0n);
+  assert.equal(BigInt(view(retired, owner, first).debtMinor), BigInt(before.debtMinor) - principal);
   const ticked = advanceProjectsInWorld({ baseWorld: funded, world: funded, fromDate: first, toDate: second, host: owner });
   const charges = ticked.projectSpending;
   const net = view(ticked.world, owner).dailyBalanceMinor;
