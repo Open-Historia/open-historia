@@ -68,7 +68,7 @@ import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
-import { isBorderAdvance } from "./state.js";
+import { releaseTroop } from "./state.js";
 import { foeTroopsOf } from "./nearby.js";
 import { separationKm } from "./separation.js";
 import { rulesFor, takeable, whollyOurs } from "./taking.js";
@@ -121,11 +121,7 @@ const close = (run, order, state, reason) => {
   order.state = state;
   order.reason = reason;
   order.closed = run.dateOf(run.day);
-  for (const troop of order.troops) {
-    if (troop.orderId !== order.id) continue;
-    if (isBorderAdvance(order) && troop.mode === "conquer") troop.mode = "defend";
-    troop.orderId = "";
-  }
+  for (const troop of order.troops) releaseTroop(run, troop, order);
   run.say({ k: "order", order: order.id, owner: order.owner, state, reason, what: order.kind });
 };
 export { close as closeOrder };

@@ -171,6 +171,7 @@ export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conq
 export const modeOf = (formation) => (MODES.includes(formation?.mode) ? formation.mode : "ease");
 // The mode an order of a kind puts a formation in, from the one it is in.
 export const modeForOrder = (kind, mode) => {
+  if (kind === "withdraw" && (mode === "attack" || mode === "conquer")) return "defend";
   if (kind === "take") return "conquer";
   if (kind === "attack") return mode === "conquer" ? "conquer" : "attack";
   if (kind === "hold" || kind === "dig" || kind === "man") return mode === "station" ? "station" : "defend";
@@ -186,6 +187,16 @@ export const modeFitsOrder = (mode, kind) => {
 // with a named border. Its marching stance lasts for that order.
 export const isBorderAdvance = order => order?.by === "player" && order.kind === "move"
   && order.shape === "border" && Boolean(order.shapeAt && order.arrows);
+
+export const isStaffOffensive = order => order?.by === "staff" && (order.kind === "attack" ||
+  order.kind === "take" || (order.kind === "move" && order.shape === "encirclement"));
+// A formation may have received a different order earlier the same day.
+export const releaseTroop = (run, troop, order) => {
+  if (troop.orderId !== order.id) return;
+  if ((isBorderAdvance(order) || (isStaffOffensive(order) && !run.warRelations?.atWar(order.owner)) || order.kind === "withdraw")
+      && (troop.mode === "attack" || troop.mode === "conquer")) troop.mode = "defend";
+  troop.orderId = "";
+};
 
 export const ORDER_KINDS = Object.freeze(["move", "take", "attack", "hold", "dig", "man", "withdraw"]);
 export const ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);

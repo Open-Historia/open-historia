@@ -17,6 +17,42 @@ test("a border tap names one place, a drag names a direction only during drawing
   assert.deepEqual(borderGesture("", 90, 90, start, end), []);
 });
 
+test("a drawn front or advance follows the sampled bends and ends at the release point", () => {
+  const start = [179, 2];
+  const way = [start, [180, 5], [181, 7], [181, 7], [182, 6]];
+  const end = [183, 3];
+  for (const tool of ["front", "draw"]) {
+    assert.deepEqual(borderGesture(tool, 80, 68, start, end, way), [
+      [179, 2], [-180, 5], [-179, 7], [-178, 6], [-177, 3],
+    ]);
+    assert.deepEqual(borderGesture(tool, 2, 1, start, start), []);
+    assert.deepEqual(borderGesture(tool, 80, 6, start, end, way), []);
+    assert.deepEqual(borderGesture(tool, 80, 68, start, end, [[NaN, 5]]), []);
+  }
+  const long = Array.from({ length: 700 }, (_, i) => [i / 10, i / 20]);
+  const sampled = borderGesture("front", 2500, 960, long[0], [70, 35], long);
+  assert.equal(sampled.length, 128);
+  assert.deepEqual(sampled[0], long[0]);
+  assert.deepEqual(sampled.at(-1), [70, 35]);
+  assert.ok(sampled[64][0] > 34 && sampled[64][0] < 36);
+});
+
+test("several curved advances stay on their own strokes without duplicating an older single arrow", () => {
+  const first = [[1, 0], [3, 5], [5, 6], [8, 0]];
+  const second = [[1, 9], [3, 12], [8, 11], [10, 10]];
+  const curved = borderArrow(first, screen, 0);
+  assert.match(curved, /^M80,0L.*Q.*Z$/);
+  assert.notEqual(curved, borderArrow([first[0], first.at(-1)], screen, 0));
+  const plan = { arrow: first, advances: [first, second] };
+  const { arrows } = borderInk(plan, [], screen, 0);
+  assert.deepEqual(arrows, [curved, borderArrow(second, screen, 0)]);
+  assert.deepEqual(borderInk({ arrow: first }, [], screen, 0).arrows, [curved]);
+  assert.deepEqual(borderInk({ ...plan, advances: [] }, [], screen, 0).arrows, []);
+  assert.equal(borderArrow([[176, 1], [-178, 5], [170, 2]], screen, 0), "");
+  assert.equal(borderArrow([[1, 2], [2, NaN], [8, 6]], screen, 0), "");
+  assert.doesNotMatch(borderArrow([...first, first.at(-1)], screen, 0), /NaN|Infinity/);
+});
+
 test("the border preview keeps disjoint sections, friendly approaches and onward advances separate", () => {
   const own = [{ id: "ours", lng: 1, lat: 1 }, { id: "unpicked", lng: 2, lat: 2 }];
   const plan = {

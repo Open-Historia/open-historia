@@ -71,6 +71,7 @@ import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } fr
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
+import { finishStaffAttacks, standDownAfterWar } from "./peaceOrders.js";
 import { assignTasks, closeOrder } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
@@ -664,52 +665,8 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     const warsBefore = run.warRelations;
     run.warRelations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
-    standDownAfterWar(warsBefore);
+    standDownAfterWar(run, warsBefore);
     run.networksStale = true;
-  };
-  // A war ended, or stilled by a ceasefire: those of either side still conquering or attacking on the other's ground,
-  // or sent against him, stand where they are, defending. (They would go on taking his ground, now as an incursion
-  // made on a country at peace: parties.js. Fighting on is a new war's, or an order's given again.) An order of theirs
-  // to take or attack is given up, with the reason said.
-  const standDownAfterWar = (warsBefore) => {
-    const peace = new Map();
-    const madePeaceWith = (troop) => {
-      let names = peace.get(troop.key);
-      if (!names) {
-        names = new Set(warsBefore.enemiesOf(troop.owner).filter((name) => !run.warRelations.hostile(troop.owner, name)));
-        peace.set(troop.key, names);
-      }
-      return names;
-    };
-    const orders = new Map(run.orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => [order.id, order]));
-    const ended = new Set();
-    for (const troop of run.troops) {
-      if (troop.gone || (troop.mode !== "conquer" && troop.mode !== "attack")) continue;
-      const names = madePeaceWith(troop);
-      if (names.size === 0) continue;
-      const order = orders.get(troop.orderId);
-      const onTheirs = troop.region >= 0 && [run.ground.holderAt(troop.lng, troop.lat, troop.region), run.holders.holder(troop.region), run.holders.land(troop.region)].some((name) => names.has(nameKey(name)));
-      const sentAgainst = Boolean(order) && (order.kind === "take" || order.kind === "attack")
-        && (names.has(nameKey(order.target)) || order.regions.some((id) => {
-          const region = atlas.indexOf.get(id);
-          return region !== undefined && [run.holders.holder(region), run.holders.land(region)].some((name) => names.has(nameKey(name)));
-        }));
-      if (!onTheirs && !sentAgainst) continue;
-      troop.mode = "defend";
-      if (order && (order.kind === "take" || order.kind === "attack")) {
-        troop.orderId = "";
-        ended.add(order);
-      }
-      run.wake(troop.owner);
-    }
-    for (const order of ended) {
-      order.troops = order.troops.filter((troop) => troop.orderId === order.id);
-      if (order.troops.length > 0) continue;
-      order.state = "stopped";
-      order.reason = ORDER_REASON_TEXTS.warOver;
-      order.closed = dateOf(run.day);
-      run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
-    }
   };
   // The incursions made today, read each morning before the staffs look and again before the day's tasks (the
   // orders they gave count too: tasks.js assignTasks), by the one rule (parties.js): every formation that is
@@ -751,8 +708,13 @@ export const createForcesRun = (input = {}, from = null) => {
     for (const troop of run.troops) {
       if (troop.gone || troop.out || !pressingModes([troop.mode])) continue;
       const order = live.get(troop.orderId);
-      // (Withdrawing, it is leaving: going against nobody.)
+      // A staff answers a war or an incursion. Its attack, pursuit or
+      // encirclement is not a fresh invasion, even across saves where
+      // the original incursion log is gone. Otherwise two counterattacks
+      // can keep each other alive long after peace. A mode deliberately
+      // changed on a holding order still counts.
       if (order?.kind === "withdraw") continue;
+      if (order?.by === "staff" && (order.kind === "attack" || order.kind === "take" || order.kind === "move")) continue;
       if (order) pressingUnder.add(order);
       if (troop.region < 0) continue;
       for (const entry of incursionsWhere([[troop.lng, troop.lat]], reading(troop.owner))) mark(troop.owner, entry.name, entry.regions);
@@ -1221,6 +1183,7 @@ export const createForcesRun = (input = {}, from = null) => {
 
   // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
+    if (run.day === 0) standDownAfterWar(run);
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     // (The strikes from outside whose day it is, after the day's moments: strikeFire.js.)
     if (run.strikes.length > 0) fireStrikes(run);
@@ -1231,6 +1194,7 @@ export const createForcesRun = (input = {}, from = null) => {
     giveDueParts(run);
     // (The incursions made this morning, before the staffs look: the country one is made on defends itself. staff.js)
     run.markIncursions();
+    finishStaffAttacks(run);
   };
   // (What the day files by place in the engine's core is let go when the day is done: nearby.js inSheetScope.)
   run.step = () => inSheetScope(() => {

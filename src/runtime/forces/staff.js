@@ -430,11 +430,11 @@ export const warRoleOf = (run, owner) => {
   const key = nameKey(owner);
   let began = false;
   let attacked = false;
-  for (const war of Array.isArray(run.wars) ? run.wars : []) {
-    const sideA = (Array.isArray(war?.sideA) ? war.sideA : []).map(nameKey);
-    const sideB = (Array.isArray(war?.sideB) ? war.sideB : []).map(nameKey);
-    if (sideA.includes(key) && sideB.some((name) => run.relations.hostile(owner, name))) began = true;
-    if (sideB.includes(key) && sideA.some((name) => run.relations.hostile(owner, name))) attacked = true;
+  // Only wars being fought count. A previous war may have the very
+  // same countries on opposite sides, or a fresh incursion between them.
+  for (const { sideA, sideB } of run.relations.fought) {
+    if (sideA.includes(key) && sideB.some((name) => name !== key)) began = true;
+    if (sideB.includes(key) && sideA.some((name) => name !== key)) attacked = true;
   }
   return began ? "aggressor" : attacked ? "defender" : "";
 };

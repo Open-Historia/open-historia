@@ -63,3 +63,4 @@
   .oh-front-panel :is(button,input,select) { min-height: 2.45rem; }
   .oh-front-panel [data-oh-border-close] { min-height: 2rem; width: 2rem; }
 }
+.oh-front-panel [data-oh-front-ready] { color: #96e5ff; font-weight: 650; }

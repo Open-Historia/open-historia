@@ -1,11 +1,11 @@
 /*! Open Historia — border deployments for the War Room. AGPL-3.0-or-later (see LICENSE). */
-import { advanceDrawn, planAdvance } from "./advance.js";
+import { ADVANCE_LEAST_KM, advanceDrawn, planAdvance } from "./advance.js";
 import { acrossLink } from "./atlas.js";
-import { kmBetween, localKmAround } from "./globe.js";
+import { kmBetween, localKmAround, offsetBy, pointBetween, wayKm } from "./globe.js";
 import { applyForcesOp } from "./ops.js";
 import { incursionsOf, incursionsWhere, nameKey, relationsOf } from "./parties.js";
 import { borderLine } from "./staff.js";
-import { marches, normalizeForces, pointOf } from "./state.js";
+import { ARROW_POINTS_MOST, PATH_POINTS_MOST, marches, normalizeForces, pointOf } from "./state.js";
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const held = (reading, lng, lat) => {
@@ -15,23 +15,118 @@ const held = (reading, lng, lat) => {
 
 // Connected components of the player's land. A front on the mainland must
 // never pick a nearer island division and put it on a transport.
-const components = (reading, owner) => {
+const components = (reading, owner, manual = false) => {
   const { atlas, holders } = reading;
+  // A line drawn inside a partially controlled region can use ground the
+  // player already holds, even before the whole region changes hands.
+  const occupied = new Set();
+  if (manual) for (const index of reading.ground.regions?.() ?? []) {
+    if (reading.ground.shareOf(index, name => nameKey(name) === owner) > 0) occupied.add(index);
+  }
+  const ours = index => occupied.has(index) || nameKey(holders.holder(index)) === owner;
   const component = new Int32Array(atlas.regions.length).fill(-1);
   for (const { index } of atlas.regions) {
-    if (component[index] !== -1 || nameKey(holders.holder(index)) !== owner) continue;
+    if (component[index] !== -1 || !ours(index)) continue;
     const queue = [index];
     component[index] = index;
     for (const region of queue) {
       for (const edge of atlas.regions[region].links) {
         const link = atlas.links[edge], other = acrossLink(link, region);
-        if (link.kind !== "land" || component[other] !== -1 || nameKey(holders.holder(other)) !== owner) continue;
+        if (link.kind !== "land" || component[other] !== -1 || !ours(other)) continue;
         component[other] = index;
         queue.push(other);
       }
     }
   }
   return component;
+};
+
+// Keep bends in a gesture within the space an order has for them.
+// Split at the most distant turn still missing from the line.
+const bends = (line, limit, measure) => {
+  if (line.length <= limit) return line;
+  const kept = [0, line.length - 1];
+  while (kept.length < limit) {
+    let best = 0.01, index, slot;
+    for (let k = 1; k < kept.length; k++) {
+      const local = localKmAround(...line[kept[k - 1]], measure);
+      const [x, y] = local(...line[kept[k]]);
+      for (let i = kept[k - 1] + 1; i < kept[k]; i++) {
+        const [u, v] = local(...line[i]);
+        const t = Math.max(0, Math.min(1, (u * x + v * y) / (x * x + y * y || 1)));
+        const dx = u - t * x, dy = v - t * y;
+        const d = dx * dx + dy * dy;
+        if (d > best) { best = d; index = i; slot = k; }
+      }
+    }
+    if (!index) break;
+    kept.splice(slot, 0, index);
+  }
+  return kept.map(i => line[i]);
+};
+
+const gesture = points => {
+  if (!Array.isArray(points) || points.length < 2 || points.length > 512) return null;
+  const path = points.map(pointOf);
+  return path.every(point => point && Math.abs(point[0]) <= 540) ? path : null;
+};
+
+// Look between pointer events too. A fast drag can cross a strait or
+// a third country without a single pointer event there.
+const trace = (path, measure, visit, step = 3) => {
+  if (!visit(path[0])) return false;
+  let left = 4096;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const n = Math.max(1, Math.ceil(kmBetween(...a, ...b, measure) / step));
+    if (!(n <= left)) return false;
+    left -= n;
+    for (let k = 1; k < n; k++) if (!visit(pointOf(pointBetween(...a, ...b, k / n, measure)))) return false;
+    if (!visit(b)) return false;
+  }
+  return true;
+};
+
+// A brush just across a shared edge may come back to this side, never
+// across water or onto a different island.
+const inset = (reading, owner, point) => {
+  if (held(reading, ...point) === owner) return point;
+  const { atlas } = reading;
+  const region = atlas.regionAt(...point);
+  if (region < 0) return null;
+  for (const km of [1, 3, 6]) {
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+      const near = pointOf(offsetBy(...point, x * km, y * km, atlas.measure));
+      if (!near || held(reading, ...near) !== owner) continue;
+      const home = atlas.regionAt(...near);
+      if (region === home || atlas.regions[region].links.some(edge =>
+        atlas.links[edge].kind === "land" && acrossLink(atlas.links[edge], region) === home)) return near;
+    }
+  }
+  return null;
+};
+
+export const drawFront = ({ ground, player, world, era = 2, points }) => {
+  const owner = nameKey(player), path = gesture(points);
+  if (!owner || !ground?.atlas || !path) return null;
+  const { atlas } = ground;
+  const length = wayKm(path, atlas.measure);
+  if (length < ADVANCE_LEAST_KM) return null;
+  const component = components(ground, owner, true);
+  const line = [];
+  let group;
+  const valid = trace(path, atlas.measure, point => {
+    const home = inset(ground, owner, point);
+    if (!home) return false;
+    const here = component[atlas.regionAt(...home)];
+    group ??= here;
+    if (!(here >= 0) || here !== group) return false;
+    line.push(home);
+    return true;
+  });
+  if (!valid || wayKm(line, atlas.measure) < ADVANCE_LEAST_KM) return null;
+  return { id: "manual", manual: true, points: path, country: "", era, lines: [line], component,
+    enemy: relationsOf({ wars: world?.wars }).atWar(player) };
 };
 
 // Use the staff's inset line on each shared land edge, not the centroids
@@ -73,6 +168,22 @@ const distance = (local, lng, lat) => {
   return x * x + y * y;
 };
 
+// A slower brush puts more points in one stretch. Give it no more
+// troops than another stretch of the same length.
+const stationsAlong = (line, count, ground, owner) => {
+  const { measure } = ground.atlas;
+  const km = [0];
+  for (let i = 1; i < line.length; i++) km.push(km[i - 1] + kmBetween(...line[i - 1], ...line[i], measure));
+  let next = 1;
+  return Array.from({ length: count }, (_, i) => {
+    const at = (i + 0.5) * km.at(-1) / count;
+    while (next < line.length - 1 && km[next] < at) next++;
+    const share = (at - km[next - 1]) / (km[next] - km[next - 1] || 1);
+    const point = pointOf(pointBetween(...line[next - 1], ...line[next], share, measure));
+    return held(ground, ...point) === owner ? point : line[next];
+  });
+};
+
 // Limit the force first by nearness, then distribute those chosen over
 // the whole reachable line. Break ties by id so confirming the same
 // positions on different frames gives the very same assignments.
@@ -111,18 +222,56 @@ const distribute = (body, points, measure) => {
 
 const refused = reason => ({ ok: false, reason, units: [], slots: {}, arrows: {}, stations: {} });
 
-export const draftBorder = ({ section, ground, player, world, picked = [], count = 0, arrow = [] }) => {
+// Each station follows the gesture that starts nearest to it. Keep the
+// formation's lateral offset on a bend. Where that would leave the land
+// or the enemy's front, try the actual objective before holding the line.
+const follow = (route, station, measure, allowed, foeAt) => {
+  const local = localKmAround(...route[0], measure);
+  const [east, north] = local(...station);
+  for (const share of [1, 0.5, 0]) {
+    const path = [station, ...route.slice(1).map(point =>
+      pointOf(offsetBy(...point, east * share, north * share, measure)))];
+    if (path.every(Boolean) && foeAt(path.at(-1)) && trace(path, measure, allowed)) return path;
+  }
+  return null;
+};
+
+export const draftBorder = ({ section, ground, player, world, picked = [], count = 0, arrow = [], advances = [] }) => {
   const owner = nameKey(player);
   if (!owner || !section?.lines?.length || !ground?.atlas || !world?.forces) return refused("stale");
   const { atlas } = ground;
-  const foe = nameKey(section.country);
-  const advance = arrow.length > 0;
-  if (advance && !relationsOf({ wars: world.wars }).hostile(player, section.country)) return refused("neutral");
-  if (advance && !advanceDrawn(arrow, atlas.measure)) return refused("arrow");
+  const relations = relationsOf({ wars: world.wars });
+  const strokes = advances.length ? advances : arrow.length ? [arrow] : [];
+  const sectors = [];
+  let country = section.manual ? "" : section.country;
+  if (strokes.length && (!relations.atWar(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
+  const allowed = point => {
+    const who = held(ground, ...point);
+    return who === owner || who === nameKey(country);
+  };
+  const foeAt = point => held(ground, ...point) === nameKey(country);
+  for (const stroke of strokes) {
+    const path = gesture(stroke);
+    if (!path || !advanceDrawn(path, atlas.measure)) return refused("arrow");
+    const end = path.at(-1), region = atlas.regionAt(...end);
+    if (region < 0 || held(ground, ...end) === owner) return refused("route");
+    if (section.manual && !inset(ground, owner, path[0])) return refused("route");
+    const target = ground.ground.holderAt(...end, region);
+    if (!relations.hostile(player, target)) return refused("neutral");
+    if (country && nameKey(country) !== nameKey(target)) return refused("route");
+    country = target;
+    if (!trace(path, atlas.measure, allowed)) return refused("route");
+    const route = bends(path, ARROW_POINTS_MOST - 1, atlas.measure);
+    sectors.push({ route, local: localKmAround(...path[0], atlas.measure), body: [] });
+  }
+  if (section.manual && country) section = { ...section, country };
   const positions = new Map();
   for (const point of section.lines.flat()) {
     const group = section.component[atlas.regionAt(...point)];
-    if (group === undefined || group < 0 || held(ground, ...point) !== owner) continue;
+    if (group === undefined || group < 0 || held(ground, ...point) !== owner) {
+      if (section.manual) return refused("stale");
+      continue;
+    }
     if (!positions.has(group)) positions.set(group, []);
     positions.get(group).push(point);
   }
@@ -149,21 +298,42 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     groups.get(group).push(unit);
   }
   const assigned = [];
-  for (const [group, units] of groups) assigned.push(...distribute(units, positions.get(group), atlas.measure));
+  for (const [group, units] of groups) {
+    const line = positions.get(group);
+    const points = section.manual ? stationsAlong(line, units.length, ground, owner) : line;
+    assigned.push(...distribute(units, points, atlas.measure));
+  }
   const ways = new Map();
-  if (advance) {
-    const march = planAdvance({
-      drawn: arrow, measure: atlas.measure,
-      formations: assigned.map(({ unit, station }) => ({ id: unit.id, lng: station[0], lat: station[1] })),
-      land: (lng, lat) => {
-        const who = held(ground, lng, lat);
-        return who === owner || who === foe;
-      },
-    });
-    for (const { unit, way } of march.arrows) {
-      if (held(ground, ...way.at(-1)) === foe) ways.set(unit, way);
+  if (sectors.length) {
+    for (const row of assigned) {
+      let nearest = Infinity, chosen;
+      for (const sector of sectors) {
+        const d = distance(sector.local, ...row.station);
+        if (d < nearest) { nearest = d; chosen = sector; }
+      }
+      chosen.body.push(row);
     }
-    if (!ways.size) return refused("route");
+    for (const { body, route } of sectors) {
+      const before = ways.size;
+      if (!section.manual && route.length === 2) {
+        // The War Room's straight arrows turn along a coast if they can.
+        const march = planAdvance({
+          drawn: route, measure: atlas.measure,
+          formations: body.map(({ unit, station }) => ({ id: unit.id, lng: station[0], lat: station[1] })),
+          land: (lng, lat) => allowed([lng, lat]),
+        });
+        for (const { unit, way } of march.arrows) {
+          if (foeAt(way.at(-1)) && trace(way, atlas.measure, allowed)) ways.set(unit, way);
+        }
+      } else {
+        for (const { unit, station } of body) {
+          const way = follow(route, station, atlas.measure, allowed, foeAt);
+          if (way) ways.set(unit.id, way);
+        }
+      }
+      // Never silently ignore one of the arrows the player approved.
+      if (ways.size === before) return refused("route");
+    }
   }
   const units = [], slots = {}, arrows = {}, stations = {}, previous = {};
   for (const { unit, station } of assigned) {
@@ -185,10 +355,13 @@ export const issueBorder = ({ plan, ground, world, game }) => {
   const context = { player, date: game.gameDate };
   const advanced = Object.keys(plan.arrows);
   const move = advanced.length > 0;
+  const line = plan.section.lines.find(path => path.length > 1);
+  const custom = plan.section.manual && !move;
   const op = {
     op: "order", kind: move ? "move" : "hold", units: plan.units, slots: plan.slots,
-    shape: "border", shapeAt: plan.section.country,
-    ...(move ? { arrows: plan.arrows } : { path: plan.section.lines.find(line => line.length > 1) }),
+    shape: custom ? "line" : "border",
+    shapeAt: custom ? ground.nameOf(ground.atlas.regionAt(...line[Math.floor(line.length / 2)])) : plan.section.country,
+    ...(move ? { arrows: plan.arrows } : { path: custom ? bends(line, PATH_POINTS_MOST, ground.atlas.measure) : line }),
   };
   const relations = relationsOf({ wars: world.wars });
   const reading = {

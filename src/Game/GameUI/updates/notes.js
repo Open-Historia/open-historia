@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-front-lines",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Front line",
+      items: [
+        "Drag a front line across your own territory.",
+        "Draw from the front line into enemy territory.",
+        "After peace or a ceasefire, attacks stop and withdrawals continue.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-border-plans",
     kind: "minor",
     date: "2026-12-29",

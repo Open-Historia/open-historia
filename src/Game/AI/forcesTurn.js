@@ -445,6 +445,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     atlas,
     forces: world.forces,
     wars: warsOf(world.wars),
+    peaceTreaties: world.peaceTreaties,
     drawFills: drawFills === true,
     // (A turn's war is worked out in full, always: the coarse way is a training copy's alone, planner.js.)
     fidelity: FULL_FIDELITY,

@@ -28,7 +28,7 @@ import { ringClosed } from "./intent.js";
 import { ATTACKING_KINDS, DEFENDING_KINDS, formationKindOf } from "./formationNames.js";
 import { linkPlace } from "./atlas.js";
 import { bearingOf, cosine, homeLng, kmBetween, localKm, pointBetween, sine, unwrapLng } from "./globe.js";
-import { nameKey } from "./parties.js";
+import { incursionsOf, nameKey } from "./parties.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const RAD = 3.141592653589793 / 180;
@@ -313,6 +313,16 @@ export const giveDueParts = (run) => {
     return counted > 0 && gone / counted >= when.km;
   };
   run.formationParts = waiting.filter((entry) => {
+    // A follow-up wave may still be waiting when the sides make peace.
+    // Leave it under its holding order. A war on a different front gives
+    // the staff no reason to carry out yesterday's attack on a neutral.
+    if (entry.by === "staff" && (entry.order.kind === "take" || entry.order.kind === "attack")) {
+      const reading = {
+        owner: entry.owner, modes: ["attack"], relations: run.warRelations,
+        atlas: run.atlas, holders: run.holders,
+      };
+      if (!run.warRelations.atWar(entry.owner) || incursionsOf(entry.order, reading).length) return false;
+    }
     if (entry.day > run.day && !ready(entry)) return true;
     const units = entry.units.filter((id) => {
       const troop = byId.get(id);

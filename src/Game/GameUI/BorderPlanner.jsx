@@ -1,7 +1,7 @@
 /*! Open Historia — War Room border orders. AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { getWarRoom, setWarRoom } from "../Map/warRoomStore.js";
-import { borderSections, planBorder, sendBorderPlan } from "./borderPlanOps.js";
+import { borderSections, drawFront, planBorder, sendBorderPlan } from "./borderPlanOps.js";
 import { isExactCountryName } from "../../runtime/countrySearch.js";
 import { polityDisplayName } from "../../runtime/polityNames.js";
 import { lookupLabel, uiString } from "../../runtime/translator.js";
@@ -33,13 +33,14 @@ const FlagLine = () => (
 // its controls appear, including on the folded phone drawer.
 const clockSlot = clockMount => { setWarRoom({ clockMount }); };
 export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool, locked, act, setBusy,
-  isMobile, foldedNow, picked, orders, request, onOpen, onFocus }) => {
+  foldedNow, picked, orders, request, onOpen, onFocus }) => {
   const [open, setOpen] = useState(!!request);
   const [sectionId, setSectionId] = useState("");
   const firstRequest = useRef(request);
   const [proposed, setProposed] = useState(request?.country || "");
   const [mode, setMode] = useState("");
-  const [arrow, setArrow] = useState(empty);
+  const [front, setFront] = useState(empty);
+  const [advances, setAdvances] = useState(empty);
   const [selected, setSelected] = useState(false);
   const [count, setCount] = useState(request?.count ?? 0);
   const [issued, setIssued] = useState(null);
@@ -53,36 +54,47 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
   // Once a border has been shown never silently retarget a stale order
   // to a different neighbour when the next day changes the map.
   const matches = proposed ? sections.filter(item => isExactCountryName(proposed, borderName(item.country), item.country)) : empty;
-  const section = sectionId ? sections.find(item => item.id === sectionId)
+  const line = useMemo(() => editing && ground && front.length
+    ? drawFront({ ground, player, world, era, points: front }) : null, [editing, ground, player, world, era, front]);
+  const section = front.length ? line : sectionId ? sections.find(item => item.id === sectionId)
     : proposed ? (matches.length === 1 ? matches[0] : null) : sections[0];
   const selection = JSON.stringify(selected ? picked : []);
   const plan = useMemo(() => {
     if (!section || !editing) return null;
     const ids = JSON.parse(selection);
     if (selected && !ids.length) return { ok: false, reason: "selected" };
-    return planBorder({ section, ground, player, world, game, picked: ids, count, arrow, revision });
-  }, [editing, section, ground, player, world, game, selected, selection, count, arrow, revision]);
+    return planBorder({ section, ground, player, world, game, picked: ids, count, advances, revision });
+  }, [editing, section, ground, player, world, game, selected, selection, count, advances, revision]);
   const active = issued && orders.find(row => row.id === issued.id);
   const replacing = selected && orders.some(row => row.ids.some(id => picked.includes(id)));
   const total = plan?.units?.length || 0;
   const available = plan?.available || total;
   const advancing = Object.keys(plan?.arrows || {}).length;
+  const frontHint = "Drag a front line across your own territory.";
+  const advanceHint = "Draw from the front line into enemy territory.";
   useEffect(() => {
     if (firstRequest.current && ground) {
       firstRequest.current = null;
       onOpen();
     }
-    if (section && !sectionId) {
+    if (section && !sectionId && !section.manual && drawing !== "front") {
       setSectionId(section.id);
       onFocus(section.lines.flat());
     }
-  }, [section, sectionId, onFocus, onOpen, ground]);
+  }, [section, sectionId, onFocus, onOpen, ground, drawing]);
   useEffect(() => {
     if (open && tool !== "pan" && tool !== "border") setOpen(false);
   }, [tool, open]);
   useEffect(() => {
-    setWarRoom({ border: editing && (section || drawing === "pick") ? { section, stations: plan?.stations, arrows: plan?.arrows, arrow, mode: drawing } : null });
-  }, [editing, section, plan, arrow, drawing]);
+    const preview = { section, stations: plan?.stations, arrows: plan?.arrows, advances, mode: drawing };
+    // Do not display an automatically selected neighbour under a freehand stroke.
+    setWarRoom({ border: editing && (section || drawing)
+      ? drawing === "front" ? { mode: "front", advances: empty } : preview : null });
+  }, [editing, section, plan, advances, drawing]);
+  useEffect(() => {
+    setWarRoom({ frontAvailable: !!ground && !locked });
+    return () => setWarRoom({ frontAvailable: false });
+  }, [ground, locked]);
   useEffect(() => () => {
     setWarRoom({ border: null, ...(getWarRoom().tool === "border" ? { tool: "pan" } : {}) });
   }, []);
@@ -97,22 +109,41 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
     interact("");
     setOpen(false);
     setIssued(null);
-    setArrow(empty);
+    setAdvances(empty);
   };
   const begin = () => {
     onOpen();
     setOpen(true);
     setIssued(null);
+    setFront(empty);
     setSectionId("");
     setProposed("");
     setCount(0);
-    setArrow(empty);
+    setAdvances(empty);
     setSelected(picked.length > 0);
     interact("");
   };
+  const sketch = () => {
+    if (writing.current || !ground || locked) return;
+    if (drawing === "front") { interact(""); return; }
+    if (!editing) {
+      begin();
+      if (active) {
+        setWarRoom({ picked: active.ids });
+        setSelected(true);
+      }
+    }
+    interact("front");
+  };
+  useEffect(() => {
+    window.addEventListener("oh:draw-front", sketch);
+    return () => window.removeEventListener("oh:draw-front", sketch);
+  });
   const choose = next => {
+    setFront(empty);
+    setProposed("");
     setSectionId(next.id);
-    setArrow(empty);
+    setAdvances(empty);
     interact("");
     onFocus(next.lines.flat());
   };
@@ -130,12 +161,22 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
         const next = sections.find(item => item.country === country);
         if (next) choose(next);
         else setProblem("Tap a neighbouring country on the map.");
-      } else if (drawing === "draw") {
-        if (points.length < 2) {
-          setProblem(explain.arrow);
+      } else if (drawing === "front") {
+        if (points.length < 2 || !drawFront({ ground, player, world, era, points })) {
+          setProblem(frontHint);
           return;
         }
-        setArrow(points);
+        setFront(points);
+        setAdvances(empty);
+        setSectionId("");
+        setProposed("");
+        interact("");
+      } else if (drawing === "draw") {
+        if (points.length < 2) {
+          setProblem(advanceHint);
+          return;
+        }
+        setAdvances(previous => [...previous, points]);
         interact("");
       }
     },
@@ -147,7 +188,7 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
     setProblem("");
     try {
       const { order } = await sendBorderPlan(plan);
-      setIssued({ id: order.id, country: section.country, total, advancing });
+      setIssued({ id: order.id, country: plan.section?.country || section.country, total, advancing });
       setWarRoom({ border: null, tool: "pan" });
     } catch (error) {
       setProblem(explain[error?.message] || explain.stale);
@@ -169,8 +210,9 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
   const overLimit = !selected && count > available && plan?.ok;
   const disabled = locked || !plan?.ok || !!drawing || overLimit;
   const reason = problem || (drawing === "pick" ? "Tap a neighbouring country on the map."
-    : drawing === "draw" ? explain.arrow : overLimit ? explain.selected : !section ? (sectionId ? explain.stale : "No shared land border.")
-      : plan?.reason ? explain[plan.reason] || explain.stale : "");
+    : drawing === "front" ? frontHint : drawing === "draw" ? advanceHint
+      : overLimit ? explain.selected : !section ? (sectionId || front.length ? explain.stale : "No shared land border.")
+      : plan?.reason ? plan.reason === "route" ? advanceHint : explain[plan.reason] || explain.stale : "");
   const action = (task, text, props = {}) => (
     <button type="button" className="oh-tap" onClick={task} {...props}>{label(text)}</button>
   );
@@ -190,7 +232,7 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
           </div>
           {issued ? <>
             <div className="oh-front-line" role="status">
-              <strong>{borderName(issued.country)}</strong><span>{label("Order issued")}</span>
+              <strong>{issued.country ? borderName(issued.country) : label("Front line")}</strong><span>{label("Order issued")}</span>
             </div>
             <div className="oh-front-line">
               <span>{label("Divisions")} · {active?.count ?? issued.total}</span>
@@ -202,25 +244,29 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
                 setSelected(true);
                 setCount(0);
                 setIssued(null);
-                setArrow(empty);
+                setAdvances(empty);
                 interact("");
               }, "Use these divisions", { disabled: locked })}
               {action(stop, "Stop movement", { "data-oh-border-stop": active.id, disabled: locked })}
             </div>}
             {problem && <small role="alert">{label(problem)}</small>}
           </> : <>
-            {(!isMobile || !drawing) && <>
+            {!drawing && <>
               <div className="oh-front-line">
-                <select data-oh-border-section="" value={section?.id ?? ""} aria-label={label("Choose border")} disabled={!sections.length || locked}
+                {action(sketch, front.length ? "Redraw" : "Draw front line", {
+                  "data-oh-front-draw": "", disabled: !ground || locked,
+                })}
+                {front.length > 0 && <strong>{label("Front line")}</strong>}
+                {!front.length && <select data-oh-border-section="" value={section?.id ?? ""} aria-label={label("Choose border")} disabled={!sections.length || locked}
                   onChange={event => {
                     const next = sections.find(item => item.id === event.target.value);
                     if (next) choose(next);
                   }}>
                   {!section && <option value="" disabled>{label("Choose border")}</option>}
                   {sections.map(item => <option key={item.id} value={item.id}>{borderName(item.country)}</option>)}
-                </select>
-                {action(() => interact(drawing === "pick" ? "" : "pick"), "Choose border", {
-                  "aria-pressed": drawing === "pick", disabled: !sections.length || locked, "data-oh-border-pick": "",
+                </select>}
+                {action(() => interact("pick"), "Choose border", {
+                  disabled: !sections.length || locked, "data-oh-border-pick": "",
                 })}
               </div>
               {section && <>
@@ -239,17 +285,24 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
                 </div>
                 <div className="oh-front-line oh-front-tally">
                   <span>{label("Divisions")} · <b>{total}</b></span>
-                  {arrow.length > 0 && <span>{label("Advancing")} · <b>{advancing}</b></span>}
+                  {advances.length > 0 && <span>{label("Advancing")} · <b>{advancing}</b></span>}
+                  {plan?.ok && (front.length > 0 || advances.length > 0) && <span data-oh-front-ready="" role="status">{label("Plan ready")}</span>}
                   {replacing && <span>{label("Replace their current orders")}</span>}
                 </div>
               </>}
             </>}
             {reason ? <small role="status">{label(reason)}</small> : section && !section.enemy
               ? <small>{label("An advance requires an active war.")}</small> : null}
+            {!drawing && advances.length > 1 && <div className="oh-front-line">
+              <strong>{plan?.section?.country ? borderName(plan.section.country) : label("Offensive")} · ↗ {advances.length}</strong>
+              {action(() => { setAdvances(items => items.slice(0, -1)); setProblem(""); }, "Undo", {
+                "data-oh-front-undo": "", disabled: locked,
+              })}
+            </div>}
             {drawing ? action(() => interact(""), "Cancel", { "data-oh-border-cancel": "" }) : section && <>
               <div className="oh-front-line">
                 {action(() => interact("draw"), "Draw advance", { "data-oh-border-draw": "", disabled: !section.enemy || locked })}
-                {arrow.length > 0 && action(() => { setArrow(empty); setProblem(""); }, "Clear arrow", {
+                {advances.length > 0 && action(() => { setAdvances(empty); setProblem(""); }, advances.length === 1 ? "Clear arrow" : "Clear arrows", {
                   "data-oh-border-clear": "", disabled: locked,
                 })}
                 {action(start, "Start movement", { "data-oh-border-start": "", disabled })}

@@ -139,7 +139,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
 test("Advance: an arrow dragged on the map, an arrow a formation drawn while it is dragged, and one order through the same door as any order", () => {
   // "there should be an advance order that draws arrows for each troop individually" (the owner, 2026-11-26).
   assert.match(rail, /label="Advance" title="Advance: [^"]+" on=\{tool === "advance"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onTool\("advance"\)\}><AdvanceArrowsIcon \/>/, "it needs formations picked out");
-  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 19\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
+  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 20\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
   const tools = read("../Map/ForcesTools.jsx");
   assert.match(tools, /const pushing = tool === "advance";/);
   assert.match(tools, /setWarRoom\(\{ advance: drawn \}\);/, "while it is dragged the room is told where");
@@ -326,12 +326,17 @@ test("Call up raises new formations, and is told apart from Formation in what it
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
   openForcesRoom();
+  assert.match(rail, /label="Front" title="Front line"/);
+  assert.match(rail, /new CustomEvent\("oh:draw-front"\)/);
+  setWarRoom({ frontAvailable: true });
+  assert.equal(getWarRoom().frontAvailable, true);
   takeTool("border");
   setWarRoom({ border: { mode: "draw" }, clockMount: {} });
   assert.equal(getWarRoom().tool, "border");
   assert.equal(getWarRoom().border.mode, "draw");
   closeWarRoom();
   assert.equal(getWarRoom().border, null);
+  assert.equal(getWarRoom().frontAvailable, false);
   assert.equal(getWarRoom().clockMount, null);
   assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup", "border"]);
   closeWarRoom();

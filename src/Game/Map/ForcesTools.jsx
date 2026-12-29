@@ -17,7 +17,8 @@
 //     own arrow (AdvanceLayers.jsx, from the room's `advance`), and once it is
 //     let go each goes along its own (runtime/forces/advance.js). A click
 //     names nothing;
-//   - with Border plan, tap a neighbour or drag an arrow across the line.
+//   - with Border plan, tap a neighbour or draw your own front, then drag
+//     one or more arrows from that line, following the bends of the march.
 //     This edits the preview only. The panel signs off on the orders;
 //   - with Take and Fall back, a click names the place; a drag moves the map
 //     and names nothing;
@@ -163,6 +164,7 @@ const ForcesTools = () => {
     const shaping = tool === "formation" || routing;
     // (Advance drags the arrow they are to push along.)
     const pushing = tool === "advance";
+    const planning = borderMode === "draw" || borderMode === "front";
     let held = null;
     let corners = [];
     const at = (event) => {
@@ -246,21 +248,21 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);
       held.moved += Math.abs(point[0] - held.last[0]) + Math.abs(point[1] - held.last[1]);
-      if (pushing || borderMode === "draw") {
+      if (pushing) {
         held.last = point;
         if (held.moved < CLICK_PX) return;
         const drawn = { from: held.from, to: placeAt(point) };
         setArrow(drawn);
-        if (pushing) setWarRoom({ advance: drawn });
+        setWarRoom({ advance: drawn });
         return;
       }
-      if (shaping) {
+      if (shaping || planning) {
         held.last = point;
         if (held.moved < CLICK_PX) return;
         const last = screenOf(held.way[held.way.length - 1]);
         if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
         held.way.push(placeAt(point));
-        setShape({ points: [...corners, ...held.way], pointer: null, corners: corners.length });
+        setShape({ points: [...corners, ...held.way], pointer: null, corners: corners.length, mode: borderMode });
         return;
       }
       if (placing) {
@@ -281,13 +283,13 @@ const ForcesTools = () => {
       setBox(null);
       const point = at(event);
       if (tool === "border") {
-        setArrow(null);
+        setShape(null);
         // A release off the map or on a panel must not set an objective
         // hidden under it. A tap and an arrow go to the preview, never to
         // the normal Advance handler.
         if (!sheet.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
         const [x0, y0] = screenOf(done.from);
-        const way = borderGesture(borderMode, done.moved, Math.hypot(point[0] - x0, point[1] - y0), done.from, placeAt(point));
+        const way = borderGesture(borderMode, done.moved, Math.hypot(point[0] - x0, point[1] - y0), done.from, placeAt(point), done.way);
         if (way.length) reportWarRoomWay("border", way, { mode: borderMode });
         return;
       }
@@ -353,6 +355,7 @@ const ForcesTools = () => {
       setBox(null);
       setArrow(null);
       setWarRoom({ advance: null });
+      if (planning) setShape(null);
       if (shaping) setShape(corners.length > 0 ? { points: corners, pointer: null, corners: corners.length } : null);
     };
     // The wheel, and a right-button press, are handed to the map under the sheet (mapGestures.js passToMap).
@@ -469,7 +472,7 @@ const ForcesTools = () => {
   );
   const borderPreview = border && (
     <BorderPlanLayer plan={border} own={own} screen={screen} centre={map.getCenter().lng}
-      drawing={borderMode === "draw" ? arrow : null} />
+      drawing={borderMode && shape?.mode === borderMode ? shape.points : null} />
   );
   if (!mine) return preview || borderPreview ? createPortal(<>{preview}{borderPreview}</>, container) : null;
   const town = callup && Array.isArray(callup.at) ? shownAt(callup.at) : null;
@@ -485,6 +488,7 @@ const ForcesTools = () => {
       ref={sheetRef}
       data-oh-no-motion=""
       data-oh-forces-sheet={tool}
+      data-oh-border-mode={borderMode || undefined}
       style={{ position: "absolute", inset: 0, zIndex: 4, cursor: "crosshair", touchAction: "none", userSelect: "none" }}
     >
       <svg width="100%" height="100%" style={{ display: "block", pointerEvents: "none" }} aria-hidden="true">

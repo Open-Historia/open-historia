@@ -33,7 +33,7 @@
 // which sends every change through runtime/forcesWrites.js.
 
 import React, { useEffect, useRef, useState } from "react";
-import { setWarRoom } from "../Map/warRoomStore.js";
+import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { ALARM, BONE, BONE_FAINT, BONE_SOFT, RED, RED_BRIGHT, STEEL, linkStyle, plateStyle, stencilStyle } from "./warRoomLook.js";
@@ -42,7 +42,9 @@ import { AircraftIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAI
 const KEY_SIZE = "3.05rem";
 // A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
 // every key is in sight on a laptop's screen, and none has to be found by scrolling a rail with no scroll bar.
-const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 19), ${KEY_SIZE})`;
+const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 20), ${KEY_SIZE})`;
+
+const FrontIcon = () => <Icon><path d="M3 16Q7 7 12 11T21 8M6 12 4 9M12 11l1-4M18 11l-2-3" /><circle cx="3" cy="16" r="1.5" /><circle cx="21" cy="8" r="1.5" /></Icon>;
 
 // Three arrows pushing forward, each from its own place and each as far: an advance, a formation an arrow.
 const AdvanceArrowsIcon = () => <Icon><path d="M5.5 20.5v-9M3 14l2.5-2.5L8 14" /><path d="M12 17V5M9.5 7.5L12 5l2.5 2.5" /><path d="M18.5 21v-9M16 14.5l2.5-2.5 2.5 2.5" /></Icon>;
@@ -93,8 +95,8 @@ const keyLook = (on, disabled) => ({
 });
 
 // `on` is given for a tool, which is in hand or not; an order is a key that is only pressed.
-const RailKey = ({ label, title, on, disabled = false, onClick, children }) => (
-  <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" style={keyLook(on === true, disabled)}>
+const RailKey = ({ label, title, on, disabled = false, onClick, children, front = false }) => (
+  <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" data-oh-front-tool={front ? "" : undefined} style={keyLook(on === true, disabled)}>
     {children}
     <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap" }}>{label}</span>
   </button>
@@ -144,6 +146,8 @@ const plateBeside = (isMobile) => ({
 const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, supplyKm2 = null, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
+  const frontAvailable = useWarRoom((state) => state.frontAvailable);
+  const drawingFront = useWarRoom((state) => state.tool === "border" && state.border?.mode === "front");
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
   const [tucked, setTucked] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
@@ -223,6 +227,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
           }}
         >{picked.length}</div>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
+        <RailKey front label="Front" title="Front line" on={drawingFront} disabled={locked || !frontAvailable} onClick={() => window.dispatchEvent(new CustomEvent("oh:draw-front"))}><FrontIcon /></RailKey>
         <RailKey label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
         <RailKey label="Advance" title="Advance: drag an arrow on the map, and each formation picked out pushes that way, as far, along its own arrow" on={tool === "advance"} disabled={locked || none} onClick={() => onTool("advance")}><AdvanceArrowsIcon /></RailKey>
         <RailKey label="Formation" title="Formation: draw a line or a ring on the map, and the formations picked out, or else those nearest it, form up in it" on={tool === "formation" || formed} disabled={locked} onClick={() => onTool("formation")}><FormationIcon /></RailKey>

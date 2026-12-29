@@ -3,12 +3,12 @@ import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransi
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { mutateWorldState, readGameData } from "../../runtime/gameState.js";
-import { borderSections, draftBorder, issueBorder } from "../../runtime/forces/borderPlan.js";
+import { borderSections, drawFront, draftBorder, issueBorder } from "../../runtime/forces/borderPlan.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 import { forcesOn } from "../AI/frontsGate.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 
-export { borderSections };
+export { borderSections, drawFront };
 
 // A review lives only as long as its preview. Do not copy the atlas, the
 // campaign or its clock into the map's public state or into the save.
@@ -21,11 +21,11 @@ const same = (left, right) => left === right || JSON.stringify(left) === JSON.st
 export const planBorder = input => {
   const plan = draftBorder(input);
   if (plan.ok) {
-    const { game, world, player, ground, section, picked, count, arrow } = input;
+    const { game, world, player, ground, section, picked, count, arrow, advances } = input;
     let actor;
     try { actor = actorStamp(game); } catch { return { ok: false, reason: "stale" }; }
     reviews.set(plan, {
-      actor, world, player, ground, country: section.country, era: section.era, picked, count, arrow,
+      actor, world, player, ground, country: section.country, era: section.era, points: section.manual ? section.points : null, picked, count, arrow, advances,
       campaign: getLibraryState()?.activeGameId, preview: display(plan),
     });
   }
@@ -46,14 +46,15 @@ export const confirmBorder = (draft, world, game) => {
   if (!review) throw new Error("stale");
   reviews.delete(draft);
   try { assertActorStamp(review.actor, game); } catch { throw new Error("stale"); }
-  const { player, world: before, ground, country, picked, count, arrow, preview } = review;
+  const { player, world: before, ground, country, points, picked, count, arrow, advances, preview } = review;
   if (!player || player !== game.country || game.humanCountries?.length || isSceneInProgress(world.activeInteractive) ||
       groundKeys.some(key => !same(before[key], world[key])) ||
       ["tree", "bases", "shares", "claims"].some(key => !same(before.forces?.[key], world.forces?.[key]))) {
     throw new Error("stale");
   }
-  const section = borderSections({ ground, player, world, era: review.era }).find(row => row.country === country);
-  const plan = draftBorder({ section, ground, player, world, picked, count, arrow });
+  const geometry = { ground, player, world, era: review.era };
+  const section = points ? drawFront({ ...geometry, points }) : borderSections(geometry).find(row => row.country === country);
+  const plan = draftBorder({ section, ground, player, world, picked, count, arrow, advances });
   if (!plan.ok || preview !== display(plan)) throw new Error("stale");
   return issueBorder({ plan, ground, world, game });
 };
