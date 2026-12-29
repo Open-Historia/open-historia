@@ -7,6 +7,8 @@ import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { modernDayFinanceView as view, advanceModernDayFinance } from "./modernDayFinance.js";
 import { advanceDailyEconomy } from "./dailyEconomy.js";
 import { addGameDays } from "./gameDates.js";
+import { intelligenceOf, serviceOutlook, ratedIntelligenceOf, signalClarity, detectionChance, operationSuccessChance } from "./spycraft.js";
+import { securityProvision, accrueSecurity } from "./securityFunding.js";
 import { policyFor, policyStamp, validPolicy, previewPolicy } from "./budgetPolicy.js";
 import { previewSanctions } from "./modernDayTrade.js";
 import { supplyDecision } from "./supplyDecisions.js";
@@ -97,4 +99,54 @@ test("a larger market has greater leverage and a more independent buyer loses fe
   assert.ok(control(2e13, 2e13, 0).after.pressure > large.after.pressure);
   assert.ok(view(large.world, owner).allocation.lostCustomsMinor > view(protectedBuyer.world, owner).allocation.lostCustomsMinor);
   assert.equal(view(control(2e13, 5e11, 100).world, owner).allocation.lostCustomsMinor, 0);
+});
+
+test("security funds the service on paid days only, equally across clocks, jumps and reloads", () => {
+  const opening = { ...seeded, intelligence: { [owner]: 60, Spain: 43 } };
+  const raised = { ...original, security: 160 };
+  const start = apply(opening, raised).world;
+  const forecast = serviceOutlook(start, owner, 160);
+  assert.equal(intelligenceOf(start, owner), 60);
+  assert.equal(forecast, 76);
+  const spend = (world, day, span) => advanceModernDayFinance({
+    world, game, fromDate: day, toDate: addGameDays(day, span),
+  });
+  const first = spend(start, day, 1);
+  assert.equal(securityProvision(first, owner), 102);
+  assert.equal(intelligenceOf(first, owner), 61);
+  const half = spend(start, day, 15);
+  assert.equal(securityProvision(half, owner), 130);
+  const paid = spend(start, day, 30);
+  let live = start;
+  for (let n = 0; n < 30; n++) {
+    live = nextDay(live, addGameDays(day, n));
+    if (n === 14) {
+      live = normalizeWorldState(JSON.parse(JSON.stringify(live)));
+      assert.equal(securityProvision(live, owner), 130);
+    }
+  }
+  for (const w of [paid, live]) {
+    const score = intelligenceOf(w, owner);
+    assert.equal(intelligenceOf(w, "PORTUGAL"), score);
+    assert.equal(score, forecast);
+    assert.equal(ratedIntelligenceOf(w, owner), 60);
+    assert.equal(intelligenceOf(w, "Spain"), 43);
+    assert.deepEqual(w.intelligence, opening.intelligence);
+    assert.ok(signalClarity(score, 43) > signalClarity(60, 43));
+    assert.ok(detectionChance(score, 43) > detectionChance(60, 43));
+    assert.ok(operationSuccessChance("recruit", score, 43) > operationSuccessChance("recruit", 60, 43));
+    const reset = previewPolicy(w, owner, original);
+    assert.equal(intelligenceOf(reset, owner), forecast);
+    const ordinary = spend(reset, addGameDays(day, 30), 30);
+    assert.equal(intelligenceOf(ordinary, owner), 60);
+    assert.ok(!ordinary.modernDayFinance.byPolity[owner].securityFunding);
+  }
+  const lower = spend(previewPolicy(paid, owner, { ...original, security: 50 }), addGameDays(day, 30), 90);
+  assert.equal(intelligenceOf(lower, owner), 42);
+  assert.equal(intelligenceOf({ ...lower, builtInMap: "author" }, owner), 60);
+  assert.equal(intelligenceOf({ ...lower, startingStatBaselines: {} }, owner), 60);
+  assert.equal(intelligenceOf({ ...lower, intelligence: { [owner]: 0 } }, owner), 0);
+  assert.equal(intelligenceOf({ ...paid, intelligence: { [owner]: 95 } }, owner), 100);
+  assert.equal(accrueSecurity([1, 150], Infinity, 4), undefined);
+  assert.equal(accrueSecurity(Array(30).fill("90"), -1, 6), undefined);
 });

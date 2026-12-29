@@ -12,6 +12,7 @@
 // world on the same round always resolves the same way and a test can pin
 // every branch.
 
+import { fundedService, securityProvision } from "./securityFunding.js";
 import { nameId } from "../../server/nameId.js";
 import { humanCountriesOf, orderOwner } from "./humanPolities.js";
 
@@ -38,11 +39,14 @@ const rawIntelligenceFor = (world, polity) => {
 
 // A polity's intelligence service, 0-100. Absent means "ordinary" rather than
 // "none": every country runs one, whether or not the AI has ever rated it.
+const serviceBase = (world, polity) => clampPct(rawIntelligenceFor(world, polity), DEFAULT_INTELLIGENCE);
 export const intelligenceOf = (world, polity) =>
-  clampPct(rawIntelligenceFor(world, polity), DEFAULT_INTELLIGENCE);
+  fundedService(serviceBase(world, polity), securityProvision(world, polity));
+export const serviceOutlook = (world, polity, allocation) => securityProvision(world, polity) === null
+  ? null : fundedService(serviceBase(world, polity), allocation);
 
 // Whether anything has ever put a number on this service. intelligenceOf()
-// answers "ordinary" for an unrated one — right for the maths, wrong for the
+// uses ordinary capacity for an unrated one — right for the maths, wrong for the
 // question "does this polity still need its first reading".
 export const ratedIntelligenceOf = (world, polity) =>
   normalizeIntelligenceRating(rawIntelligenceFor(world, polity));
@@ -496,6 +500,18 @@ const EXPELLED_BY_TARGET = [
 ];
 const pickWording = (key, wordings) => wordings[Math.floor(draw(`${key}:wording`) * wordings.length)];
 
+// Filing a mission in the campaign's shared event store must keep the
+// service's private findings private even when only one person is playing.
+// An unidentified death never names the country that sent the agent.
+export const spyEventForLedger = (event, notice, spy, people) => {
+  if (!event || !spy) return event;
+  const { owner, target } = spy;
+  const reader = notice?.kind === "suspected" || notice?.kind === "operation" ? owner : target;
+  if (notice?.kind === "exposed") return { ...event, concerns: [owner, target], playerRelated: people.includes(owner) || people.includes(target) };
+  if (notice?.kind === "lost" && !people.includes(target)) return { ...event, concerns: [target] };
+  return { ...event, audience: [reader], playerRelated: people.includes(reader) };
+};
+
 export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "", playerPolities = [], candidates = [], candidatesFor = null, operations = [] } = {}) => {
   const player = String(playerPolity ?? "").trim();
   const people = [...new Set([player, ...(Array.isArray(playerPolities) ? playerPolities : []).map((name) => String(name ?? "").trim())].filter(Boolean))];
@@ -514,8 +530,12 @@ export const resolveEspionage = (world, { round = 0, date = "", playerPolity = "
     .map((operation) => [operation.spyId, operation]));
   const carriedOut = [];
 
-  spies = spies.map((spy) => {
-    if (!isLive(spy)) return spy;
+  spies = spies.map((entry) => {
+    if (!isLive(entry)) return entry;
+    // In a solo save from before owner fields, the host's network abroad
+    // needs the same owner for planning, detection and its private receipt.
+    const spy = !shared && player && !entry.owner && !isPerson(entry.target)
+      ? { ...entry, owner: player } : entry;
     const targetIntel = intel(spy.target);
     const ownerIntel = intel(spy.owner);
 

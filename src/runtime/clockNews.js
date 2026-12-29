@@ -10,7 +10,7 @@ const names = values => [...new Set(values.filter(Boolean))].slice(0, 5).join(" 
 
 // Reporting is a read of the settled state. Never apply another impact or
 // turn a private project or diplomatic exchange into a public event.
-export function dayReports({ before, after, country, battles }, t = key => key, nameOf = key => key) {
+export function dayReports({ before, after, country, battles, withdrawals }, t = key => key, nameOf = key => key) {
   const reports = [];
   const report = (title, description, countries, details = {}) => {
     if (!description) return;
@@ -25,16 +25,24 @@ export function dayReports({ before, after, country, battles }, t = key => key, 
     if (!live && !wasLive) return;
     const sides = participants(live ? war : previous);
     const countries = sides.flat();
+    const details = { notable: true, warId: war?.id || previous.id, combatants: countries };
     const label = sides.map(side => side.map(nameOf).join(", ")).filter(Boolean).join(" / ");
     if (war?.status === previous?.status) {
       const prior = new Set(participants(previous).flat());
-      const added = countries.filter(n => !prior.has(n));
-      if (added.length) report("Joined the war", names(added.map(nameOf)) + " · " + label, countries, { notable: true });
+      for (const [index, side] of sides.entries()) {
+        const added = side.filter(n => !prior.has(n));
+        if (!added.length) continue;
+        const partners = side.filter(n => prior.has(n));
+        const lines = [names(added.map(nameOf))];
+        if (partners.length) lines.push(t("Allies") + " · " + names(partners.map(nameOf)));
+        lines.push(t("Opponents") + " · " + names(sides[1 - index].map(nameOf)));
+        report("Joined the war", lines.join("\n"), countries, details);
+      }
       return;
     }
     const title = !live ? "War ended" : war.status === "ceasefire" ? "Ceasefire" :
       previous?.status === "ceasefire" ? "Fighting resumed" : "War declared";
-    report(title, label, countries, { notable: true });
+    report(title, label, countries, details);
   };
   const old = new Map(rows(before.wars).map(w => [w.id, w]));
   for (const war of rows(after.wars)) {
@@ -55,7 +63,12 @@ export function dayReports({ before, after, country, battles }, t = key => key, 
     && rows(a.parties).includes(country)).map(a => a.title || a.name || names(a.parties))), [country], own);
   const pacts = new Map(rows(before.agreements).map(p => [p.id, p]));
   const announce = (pact, ended) => {
-    if (!publicRecord(pact) || rows(pact.parties).includes(country) || rows(pact.parties).length < 2) return;
+    if (!pact || rows(pact.parties).length < 2) return;
+    if (pact.parties.includes(country)) {
+      if (ended) report("Agreement ended", pact.title || pact.name || names(pact.parties.map(nameOf)), [country], own);
+      return;
+    }
+    if (!publicRecord(pact)) return;
     const parties = normalizeEventConcerns(pact.parties);
     const detail = names(parties.map(nameOf));
     report(ended ? "Agreement ended" : "Agreement signed", [detail, pact.title || pact.name].filter(Boolean).join(" · "),
@@ -64,7 +77,8 @@ export function dayReports({ before, after, country, battles }, t = key => key, 
   for (const pact of rows(after.agreements)) {
     const priorPact = pacts.get(pact.id);
     if (pact.status === "active" && !known.has(pact.id)) announce(pact, false);
-    else if (known.has(pact.id) && ["ended", "expired"].includes(pact.status) && publicRecord(pact)) announce(priorPact, true);
+    else if (known.has(pact.id) && ["ended", "expired", "broken"].includes(pact.status) &&
+      (publicRecord(pact) || rows(pact.parties).includes(country))) announce(priorPact, true);
   }
   const members = body => rows(body.members).filter(m => publicRecord(m) && m.status === "member").map(m => m.polity);
   for (const [id, body] of Object.entries(after.institutions?.byId ?? {})) {
@@ -73,7 +87,7 @@ export function dayReports({ before, after, country, battles }, t = key => key, 
         !publicRecord(body.charter ?? {}) || !publicRecord(priorBody.charter ?? {})) continue;
     const earlier = new Set(members(priorBody)), now = new Set(members(body));
     const joining = [...now].filter(p => !earlier.has(p));
-    const leaving = [...earlier].filter(p => !now.has(p) && !rows(body.members).some(m => m.polity === p && !publicRecord(m)));
+    const leaving = [...earlier].filter(p => !now.has(p) && !withdrawals?.get(id)?.has(p) && !rows(body.members).some(m => m.polity === p && !publicRecord(m)));
     for (const [label, changed] of [["New members", joining], ["Withdrawal", leaving]]) {
       if (changed.length) report(label, [body.name || body.shortName, names(changed.map(nameOf))].filter(Boolean).join(" · "),
         changed, { notable: true });
@@ -101,7 +115,7 @@ export const mayReadEvent = (event, country) => event?.audience == null ||
 // follows its distribution list, including in saves from earlier versions.
 export const personalNews = (event, country) => isOrderResult(event) ? Boolean(event.audience?.length)
   : Boolean(event?.playerRelated || event?.audience?.length
-  || event?.kind === "espionage" || event?.source === "espionage" || eventNamesPolity(event, country));
+  || event?.kind === "espionage" || (event?.source === "espionage" && !event.concerns?.length) || eventNamesPolity(event, country));
 
 // Apply the limit to each channel separately. A long stretch of fighting at
 // home must not push the latest dispatches from abroad out of their own feed.

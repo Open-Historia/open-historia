@@ -32,12 +32,11 @@ import { logForNextStep, startChatReveal } from "./chatReveal.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
 import {
-    COLLECTION_FOCI, MAX_ACTIVE_SPIES, OPERATION_INSTRUCTIONS_MAX, OPERATION_KINDS, activeSpies, cancelOperation, deploySpy, expelSpy,
-    foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, orderOperation,
-    recallSpy, redactExchange, setCoverStory, setSpyFocus, signalClarity, turnSpy,
+    COLLECTION_FOCI, MAX_ACTIVE_SPIES, OPERATION_INSTRUCTIONS_MAX, OPERATION_KINDS, activeSpies,
+    foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, redactExchange, signalClarity,
 } from "../../runtime/spycraft.js";
-import { isSeal, newSeal, openExchange, openPoliticalAssessment } from "../../runtime/spySeal.js";
-import { useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { isSeal, openExchange, openPoliticalAssessment } from "../../runtime/spySeal.js";
+import { isActiveFeatureEnabled, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { Actions } from "./actions";
 import { Social } from "./social.jsx";
 import { DOCK_BOTTOM_REM, DOCK_GAP_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, useDockGeometry } from "./hudDock.js";
@@ -60,10 +59,11 @@ import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { MAP_SETTING_KEYS, setMapSettingValue } from "../../runtime/mapSettings.js";
 import { setDiplomaticMapState } from "../../runtime/diplomaticMapSettings.js";
-import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
+import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
 import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
-import { spyOperationOps } from "../../runtime/projects.js";
+import { applyDeskIntelligence, commitIntelligenceOrder } from "./advisorIntelligenceCommit.js";
+import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import { chatTextDirection } from "../../runtime/i18n.js";
 import { translateNow, uiString } from "../../runtime/translator.js";
@@ -72,6 +72,9 @@ import { SubjectWarOrders } from "./SubjectWarOrders.jsx";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
 import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { securityProvision } from "../../runtime/securityFunding.js";
+import { OPERATION_LABELS, operationOutcomeText } from "../../runtime/spyOrderReports.js";
+import { useOperationsReport } from "./useOperationsReport.js";
 import { hasActorControl, playerChatsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
 import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
@@ -82,7 +85,7 @@ import { commitInstitutionalPlayerMessage } from "../../runtime/institutionalGov
 import { buildPlayerPoliticalKnowledgeView } from "../../runtime/politicalKnowledge.js";
 import { commitInstitutionLifecycleCommand, institutionLifecycleCasesForPolity, institutionLifecycleConversationState, institutionPortfolioForPolity } from "../../runtime/institutionLifecycle.js";
 import { buildLifecycleReplyRevealPlan, shouldPresentCommittedLifecycleTurn } from "./institutionLifecyclePresentation.js";
-import { inSharedGame, requestFromHost, sharedGamePeople, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
+import { inSharedGame, isSharedMultiplayerSession, requestFromHost, sharedGamePeople, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { afterSharedSay, followSharedThread, pendingSharedThread, sayRequestFor, sharedFollowStep } from "../../multiplayer/client/sharedThreads.js";
 import { ownReplyAsked } from "../../multiplayer/client/ownReplies.js";
 import { SAY_MAX_CHARS } from "../../multiplayer/game/messages.js";
@@ -1107,7 +1110,7 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
     const key = replyScope(campaign, game, chat.id);
     const current = () => !inSharedGame() && activeCampaignNow() === campaign
         && key === replyScope(campaign, getRuntimeSlice("game"), chat.id);
-    const write = mutate => mutatePlayerChatsState(rows => current() ? mutate(rows) : null, playerWriteOptions(game, campaign));
+    const write = mutate => mutatePlayerChatsState((rows, date) => current() ? mutate(rows, date) : null, playerWriteOptions(game, campaign));
     return soloReplies.run(key, line, async () => {
         if (!current()) return null;
         let saved = false;
@@ -1132,7 +1135,12 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
             const store = async (replies, reaction = "", decision = null) => {
                 if (!current()) return null;
                 if (!replies.length || replies.some(row => !row.text?.trim())) throw new Error("No one replied to this message.");
-                const append = latest => appendDiplomaticReply(latest, thread, asked, player, replies, reaction);
+                const append = (latest, date) => {
+                    // During a reveal, keep the player's visible date. In an
+                    // open calendar the answer belongs to its delivery day.
+                    const hidden = unseen?.size || unseenEventIdsFor(getRuntimeSlice("world"))?.size;
+                    return appendDiplomaticReply(latest, thread, asked, player, replies, reaction, hidden ? time : date);
+                };
                 const outcome = decision && countries.length === 1 ? await commitExchange({
                     game, campaign, target: country.name, ask: asked, answer: replies[0],
                     decision: decision.value, append, current,
@@ -1172,7 +1180,7 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
             }
             if (delivered.status !== "closed" && puppetMarkersFor(getRuntimeSlice("world"), player)[country.name]?.theyAre) {
                 void checkDemandReply({ chat: delivered, speaker: country.name, reply, answering: asked.text,
-                    messageId: leaderMessage.id, time }).then(events => {
+                    messageId: leaderMessage.id, time: delivered.messages.find(row => row.id === leaderMessage.id)?.time || time }).then(events => {
                     if (!events?.length || !current()) return;
                     return write(latest => {
                         const live = latest.find(row => row.id === chat.id && row.status !== "closed");
@@ -3771,13 +3779,6 @@ const FOCUS_LABELS = Object.freeze({
     politics: "Internal politics",
 });
 
-const OPERATION_LABELS = Object.freeze({
-    sabotage: "Sabotage",
-    recruit: "Recruit",
-    assassinate: "Assassinate",
-    operation: "Other operation",
-});
-
 const OPERATION_PLACEHOLDERS = Object.freeze({
     sabotage: "What to sabotage, e.g. the naval yards at Kiel",
     recruit: "Whom to recruit, e.g. a senior rocket engineer",
@@ -3788,24 +3789,13 @@ const OPERATION_PLACEHOLDERS = Object.freeze({
 const successLabel = (chance) => (chance >= 0.7 ? "Good" : chance >= 0.45 ? "Even" : chance >= 0.25 ? "Poor" : "Slim");
 const captureLabel = (chance) => (chance >= 0.45 ? "High" : chance >= 0.2 ? "Moderate" : "Low");
 
-const operationOutcomeText = (record) => {
-    if (record.outcome === "foiled") return "Failed: the agent reports it could not be done";
-    if (!record.caught) return record.outcome === "success" ? "Succeeded, and was never traced" : "Failed, and nobody noticed";
-    if (!record.identified) {
-        return record.outcome === "success"
-            ? "Succeeded, but the agent was caught and died in custody without giving you away"
-            : "Failed: the agent was caught and died in custody without giving you away";
-    }
-    return record.outcome === "success" ? "Succeeded, but the agent was caught and identified" : "Failed: the agent was caught and identified";
-};
-
 const operationTone = (record) => {
     if (record.outcome === "success" && !record.caught) return "#86efac";
     if (record.caught) return "#fca5a5";
     return "rgba(255,255,255,.55)";
 };
 
-const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle }) => {
+const NetworkOrders = ({ spy, reportDate, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle }) => {
     const kind = draft?.kind || "sabotage";
     const text = draft?.text || "";
     const assets = spy.assets?.length ?? 0;
@@ -3829,7 +3819,7 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                 <div style={{ display: "flex", alignItems: "center", gap: ".5rem", padding: ".42rem .5rem", borderRadius: 7, background: "rgba(245,158,11,.07)", border: "1px solid rgba(245,158,11,.22)" }}>
                     <div style={{ flex: 1, minWidth: 0, fontSize: ".62rem", lineHeight: 1.45, color: "rgba(255,255,255,.7)" }}>
                         <strong style={{ color: "#fde68a" }}>{OPERATION_LABELS[spy.mission.kind]}</strong>{" — "}<span data-no-translate>{spy.mission.instructions}</span>
-                        <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>
+                        {!reportDate && <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>}
                     </div>
                     <button data-oh-part="intel.cancelOrder" className="oh-tap-row" onClick={onCancel} style={spyBtn(false)}>Cancel order</button>
                 </div>
@@ -3860,8 +3850,22 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
     );
 };
 
-const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOpen = true }) => {
+// The built-in service has a local rating, or the ordinary native
+// capability until assessed. Opening a dossier is not an explicit request
+// to generate a full country sheet. Custom and shared worlds keep their rules.
+const readService = (country, reason) => {
+    const game = getRuntimeSlice("game");
+    const world = getRuntimeSlice("world");
+    const library = getLibraryState();
+    const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
+    if (!isSharedMultiplayerSession() && !game?.humanCountries?.length && tradeEnabled(world, { game, scenarioId })) return;
+    void ensureCountryAssessed(country, { reason });
+};
+
+const SpyView = ({ playerCountry, countries, loadingCountries, panelOpen = true }) => {
     const world                       = useRuntimeState("world");
+    const identity                    = useRuntimeState("game", selectGameIdentity);
+    const reportDate                  = useOperationsReport(identity, world);
     const filedIntercepts             = useRuntimeState("intercepts", normalizeIntercepts);
     const unseen                      = useUnseenEventIds();
     const intercepts                  = useMemo(() => withoutUnseenIntercepts(filedIntercepts, unseen), [filedIntercepts, unseen]);
@@ -3883,7 +3887,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const isMobile = useIsMobile();
 
     useEffect(() => { void refreshRuntimeState(["world", "intercepts"]); }, []);
-    useEffect(() => { void ensureCountryAssessed(playerCountry, { reason: "intelligence workspace" }); }, [playerCountry]);
+    useEffect(() => { readService(playerCountry, "intelligence workspace"); }, [playerCountry]);
 
     useEffect(() => {
         let live = true;
@@ -3903,6 +3907,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     }, [intercepts, world?.spySeal]);
 
     const myIntel = intelligenceOf(world, playerCountry);
+    const funded = securityProvision(world, playerCountry);
     const spies = activeSpies(world).filter((spy) => !spy.owner || spy.owner === playerCountry);
     const foreign = foreignSpies(world, playerCountry);
     const visibleForeign = foreign.filter((spy) => spy.status !== "active");
@@ -3939,38 +3944,39 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const answer = await requestFromHost("agent", { target: "", spy: "", story: "", ...fields });
         if (!answer.ok) throw new Error(answer.error || "The host did not take the order.");
     };
-    const commitSpies = async (next) => {
+    const giveOrder = async (request, selected) => {
+        if (inSharedGame()) return askHostForAgent(request);
         assertNoTurnRunning();
-        const fresh = await readWorldState({ force: true });
-        const committed = { ...fresh, spies: next, spySeal: isSeal(fresh?.spySeal) ? fresh.spySeal : newSeal() };
-        const ops = spyOperationOps(next, committed.projects, { date: gameDate, playerPolity: playerCountry, recoveryArchive: committed.projectRecoveryArchive });
-        const toWrite = ops.length
-            ? applyProjectOpsToWorld({ actor: "engine", date: gameDate, ops, playerCountry, world: committed }).world
-            : committed;
-        await writeWorldState(toWrite);
+        const options = playerWriteOptions(identity, activeCampaignNow());
+        const expelId = request.op === "expel" && !isSharedMultiplayerSession() ? request.spy : "";
+        await commitIntelligenceOrder(options, expelId, (latest, live) => {
+            assertNoTurnRunning();
+            if (inSharedGame() || campaignChanged(options.expectedGameId, activeCampaignNow()) ||
+                live.country !== playerCountry || !isActiveFeatureEnabled("espionage")) {
+                throw new Error("Intelligence order unavailable.");
+            }
+            return applyDeskIntelligence(latest, live, request, selected);
+        });
     };
 
     const handleExpel = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "expel", spy: spy.id });
-            else await commitSpies(expelSpy(world, spy.id, { date: gameDate }));
-            void ensureCountryAssessed(spy.owner, { reason: "foreign agent expelled" });
+            await giveOrder({ op: "expel", spy: spy.id }, spy);
+            readService(spy.owner, "foreign agent expelled");
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleTurn = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) });
-            else await commitSpies(turnSpy(world, spy.id, { date: gameDate, coverStory: storyDraft[spy.id] || "" }));
-            void ensureCountryAssessed(spy.owner, { reason: "foreign agent turned" });
+            await giveOrder({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) }, spy);
+            readService(spy.owner, "foreign agent turned");
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleStory = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) });
-            else await commitSpies(setCoverStory(world, spy.id, storyDraft[spy.id] ?? spy.coverStory));
+            await giveOrder({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) }, spy);
             setSavedFlash(spy.id);
             setTimeout(() => setSavedFlash((current) => (current === spy.id ? "" : current)), 1800);
         } catch (err) { setError(err?.message || String(err)); }
@@ -3979,25 +3985,22 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         setChoosing(false); setError("");
         const target = selected?.[0]?.name;
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "deploy", target: String(target || "") });
-            else await commitSpies(deploySpy(world, target, { date: gameDate, playerPolity: playerCountry }));
+            await giveOrder({ op: "deploy", target: String(target || "") });
             setSelectedCountry(target || "");
             setSection("countries");
-            void ensureCountryAssessed(target, { reason: "agent deployed" });
+            readService(target, "agent deployed");
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleRecall = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "recall", spy: spy.id });
-            else await commitSpies(recallSpy(world, spy.id));
+            await giveOrder({ op: "recall", spy: spy.id }, spy);
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleFocus = async (spy, focus) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "focus", spy: spy.id, target: focus });
-            else await commitSpies(setSpyFocus(world, spy.id, focus));
+            await giveOrder({ op: "focus", spy: spy.id, target: focus }, spy);
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleOrder = async (spy) => {
@@ -4006,16 +4009,14 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const kind = draft.kind || "sabotage";
         const instructions = String(draft.text || "").trim().slice(0, OPERATION_INSTRUCTIONS_MAX);
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: kind, story: instructions });
-            else await commitSpies(orderOperation(world, spy.id, { kind, instructions, date: gameDate }));
+            await giveOrder({ op: "mission", spy: spy.id, target: kind, story: instructions }, spy);
             setOrderDraft((current) => ({ ...current, [spy.id]: { kind, text: "" } }));
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleCancelOrder = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: "" });
-            else await commitSpies(cancelOperation(world, spy.id));
+            await giveOrder({ op: "mission", spy: spy.id, target: "" }, spy);
         } catch (err) { setError(err?.message || String(err)); }
     };
 
@@ -4109,7 +4110,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
             {section === "overview" && (
                 <div data-intelligence-section="overview" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".8rem 1rem", display: "flex", flexDirection: "column", gap: ".75rem" }}>
                     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".55rem" }}>
-                        <IntelligenceStatCard label="Service capability" value={intelligenceCapabilityLabel(myIntel)} hint="National intelligence capability" tone="neutral" />
+                        <IntelligenceStatCard label="Service capability" value={intelligenceCapabilityLabel(myIntel)}
+                            hint={funded === null ? "National intelligence capability" : <span data-no-translate data-oh-part="intel.funding" style={{ fontSize: ".69rem", color: "#b2def4", lineHeight: 1.4 }}>
+                                <bdi dir="ltr">{myIntel}/100</bdi><br />{uiString("Security")} · {uiString("Last 30 days")} <bdi dir="ltr">{Number(funded.toFixed(1))}%</bdi>
+                            </span>} tone="neutral" />
                         <IntelligenceStatCard label="Active networks" value={spies.length} hint={`${MAX_ACTIVE_SPIES - spies.length} field slots available`} tone="green" />
                         <IntelligenceStatCard label="Current reports" value={currentReportCount} hint="Latest political assessments retained" />
                         <IntelligenceStatCard label="Counterintel alerts" value={visibleForeign.length} hint="Detected or turned foreign agents" tone={visibleForeign.length ? "amber" : "neutral"} />
@@ -4192,6 +4196,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div><div style={{ fontSize: ".72rem", fontWeight: 750 }}>Field networks</div><div style={{ fontSize: ".58rem", color: "rgba(255,255,255,.35)" }}>Persistent HUMINT networks also appear as covert Projects.</div></div>
                         <div style={{ fontSize: ".7rem", fontWeight: 800 }}>{spies.length}/{MAX_ACTIVE_SPIES}</div>
                     </div>
+                    {reportDate && <div data-no-translate data-oh-part="intel.reportDate" style={{ fontSize: ".69rem", color: "#b2def4", paddingInline: ".22rem" }}>{reportDate}</div>}
                     {spies.length === 0 ? <div style={{ fontSize: ".68rem", color: "rgba(255,255,255,.34)", padding: ".25rem" }}>No networks are currently in the field.</div> : spies.map((spy) => (
                         <div key={spy.id} style={{ ...panel, padding: ".55rem .7rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
@@ -4201,6 +4206,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             </div>
                             <NetworkOrders
                                 spy={spy}
+                                reportDate={reportDate}
                                 myIntel={myIntel}
                                 targetIntel={intelligenceOf(world, spy.target)}
                                 draft={orderDraft[spy.id]}
@@ -4233,7 +4239,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             {record.instructions && <div data-no-translate style={{ marginTop: ".12rem", fontSize: ".6rem", color: "rgba(255,255,255,.45)" }}>{record.instructions}</div>}
                             <div style={{ marginTop: ".18rem", fontSize: ".6rem", color: operationTone(record) }}>{operationOutcomeText(record)}</div>
                         </div>
-                    )) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No operations have been carried out yet. Give a network an order and it acts during the next time skip.</div>}
+                    )) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.54)" }}>{reportDate ? uiString("No reports yet.") : "No operations have been carried out yet. Give a network an order and it acts during the next time skip."}</div>}
                     <div style={{ ...subhead, marginTop: ".15rem" }}>Counterintelligence cases</div>
                     {visibleForeign.length ? visibleForeign.map(renderCounterintelCase) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No detected foreign agents currently require action.</div>}
                     {caughtUnknown.map((spy) => (
@@ -4258,7 +4264,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
                     <div style={{ ...subhead, marginTop: ".2rem" }}>Intercepted traffic</div>
                     {Object.values(intercepts).some((entry) => (entry?.exchanges || []).some((exchange) => !isDocumentExchange(exchange))) ? Object.entries(intercepts).flatMap(([target, entry]) => (entry.exchanges || []).filter((exchange) => !isDocumentExchange(exchange)).map((exchange) => (
-                        <button data-oh-part="intel.intercept" key={`${target}-${exchange.id}`} className="oh-tap-row" onClick={() => { setOpen({ target, exchange }); void ensureCountryAssessed(target, { reason: "intercept read" }); }} style={{ ...panel, padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".55rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
+                        <button data-oh-part="intel.intercept" key={`${target}-${exchange.id}`} className="oh-tap-row" onClick={() => { setOpen({ target, exchange }); readService(target, "intercept read"); }} style={{ ...panel, padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".55rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                             <span aria-hidden="true" style={{ fontSize: ".9rem" }}>{isDocumentExchange(exchange) ? "📄" : "📡"}</span>
                             <span style={{ flex: 1, minWidth: 0 }}><strong style={{ display: "block", fontSize: ".69rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{target} ↔ {exchange.counterpart}</strong><span style={{ display: "block", marginTop: ".1rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{exchange.subject}{exchange.date ? ` · ${exchange.date}` : ""}</span></span>
                         </button>
@@ -5199,7 +5205,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                     </div>
                 </div>
                 {currentView === "spy" ? (
-                    <SpyView playerCountry={playerCountry} gameDate={gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
+                    <SpyView playerCountry={playerCountry} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
                 ) : currentView === "institutions" ? (
                     <InstitutionsWorkspace
                         panelOpen={isOpen}

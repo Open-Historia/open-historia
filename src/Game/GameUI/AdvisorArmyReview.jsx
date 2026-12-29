@@ -57,6 +57,9 @@ export const AdvisorArmyReview = ({ draft, receipt, onReview }) => {
                 {preview.names.length > 0 && <span>{preview.names.join(", ")}{preview.count > preview.names.length && " …"}</span>}
                 {preview.reserve != null && <span>{uiString("Available reserve")} · {preview.reserve} → {preview.reserve - preview.count}</span>}
                 {preview.existingOrders > 0 && <span>{uiString("Formations with orders")} · {preview.existingOrders}</span>}
+                {preview.takesCommand && <strong style={{ color: "#fcd88d" }}>
+                    {uiString("Confirming this order returns control of the army to you.")}
+                </strong>}
                 {preview.replacedOrders > 0 && <strong style={{ color: "#fcd88d" }}>
                     {uiString("Formations that will leave their current orders")} · {preview.replacedOrders}
                 </strong>}

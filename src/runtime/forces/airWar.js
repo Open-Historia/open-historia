@@ -102,6 +102,10 @@ export const fliesOver = (run, region) => {
 //   airfields   the designer's word on airfields (runtime/warSettings.js airfieldsOf)
 export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, airfields = [] } = {}) => {
   run.airfieldMarks = list(airfields);
+  run.airQualityOf = owner => {
+    const quality = typeof qualityOf === "function" ? Number(qualityOf(owner)) : 1;
+    return quality > 0 ? quality : 1;
+  };
   run.wings = [];
   run.wingById = new Map();
   run.airPaths = [];
@@ -111,13 +115,12 @@ export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, air
     if (!wing) continue;
     const fig = run.arms.of(wing.unitType) ?? run.arms.airRole(wing.kind, wing.owner);
     if (!fig || fig.base !== "air") continue;
-    const quality = typeof qualityOf === "function" ? Number(qualityOf(wing.owner)) : 1;
     const flying = {
       ...wing,
       key: nameKey(wing.owner),
       fig,
       unitType: wing.unitType || fig.id,
-      quality: quality > 0 ? quality : 1,
+      quality: run.airQualityOf(wing.owner),
       baseLng: wing.base[0],
       baseLat: wing.base[1],
       lng: wing.base[0],
@@ -168,7 +171,7 @@ export const launchWings = (run) => {
     const wing = wingRecord({ id: `w${run.next}`, owner: entry.owner, kind: figures.role || "fighter", unitType: figures.id, base: field, strength: FULL_STRENGTH });
     if (!wing) continue;
     run.next += 1;
-    const flying = { ...wing, key: nameKey(wing.owner), fig: figures, quality: 1, baseLng: field[0], baseLat: field[1], lng: field[0], lat: field[1], aloft: false, flew: false, gone: false };
+    const flying = { ...wing, key: nameKey(wing.owner), fig: figures, quality: run.airQualityOf(wing.owner), baseLng: field[0], baseLat: field[1], lng: field[0], lat: field[1], aloft: false, flew: false, gone: false };
     run.wings.push(flying);
     run.wingById.set(flying.id, flying);
     run.say({ k: "wing raised", id: flying.id, owner: flying.owner });

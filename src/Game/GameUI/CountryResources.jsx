@@ -10,6 +10,20 @@ import "./countryResources.css";
 const keys = Object.keys(sectors);
 const percent = n => Number(n.toFixed(2)) + "%";
 const points = n => (n > 0 ? "+" : "") + Number(n.toFixed(2)) + " " + t("percentage points");
+const services = { land: "Army", navy: "Navy", air: "Air force" };
+function ReadinessLoss({ market, before }) {
+    const losses = market.readinessLoss;
+    if (!Object.keys(services).some(k => losses[k] || before?.readinessLoss[k])) return null;
+    return <section className="oh-trade-readiness" data-oh-part="country.readinessLoss">
+        <strong>{t("Readiness lost to shortages")}</strong>
+        <div className="oh-trade-projection">
+            {Object.entries(services).map(([k, label]) => <React.Fragment key={k}>
+                <span>{t(label)}</span>
+                <b dir="ltr">{before && percent(100 * before.readinessLoss[k]) + " → "}{percent(100 * losses[k])}</b>
+            </React.Fragment>)}
+        </div>
+    </section>;
+}
 export function Sanctions({ actor, target, world, busy }) {
     const { enabled, game, issue, failed, pending } = useDecision(world, target);
     const [choice, setChoice] = useState("");
@@ -42,6 +56,7 @@ export function Sanctions({ actor, target, world, busy }) {
                 <span>{t("Growth impact")} · {t("Your country")}</span>
                 <b>{points(preview.own.effects.gdpGrowth - preview.priorOwn.effects.gdpGrowth)}</b>
             </div>}
+            {preview && <ReadinessLoss before={preview.before} market={preview.after} />}
             {failed && <div role="alert">{t("Try again")}</div>}
             <button type="button" data-oh-part="country.sanctionConfirm" disabled={!preview || busy || pending}
                 onClick={async () => { if (await issue("sanction", choice, preview.review)) setChoice(""); }}>
@@ -95,6 +110,7 @@ export function CountryResources({ world, country, currency }) {
                 {[["GDP growth","gdpGrowth"], ["Inflation","inflation"], ["Unemployment","unemployment"]].map(([label, k]) =>
                     <React.Fragment key={k}><span>{t(label)}</span><b>{points(market.effects[k])}</b></React.Fragment>)}
             </div>}
+            <ReadinessLoss market={market} />
             <small>{t("Trade agreements can replace part of the lost supply.")} {t("A score of 100 protects imports from sanctions.")}</small>
             {game.country === country && <QuickExpansion {...{ decision, market, world, country, currency }} />}
         </div>

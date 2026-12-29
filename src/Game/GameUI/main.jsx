@@ -1,5 +1,6 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { useWorldPressSession } from "./worldPress.js";
+import { useOpeningPower } from "./useOpeningPower.js";
 import { useCampaignClock, useCampaignClockSession } from "./campaignClock.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
@@ -533,7 +534,9 @@ const Main = ({
   // its letters, sheets and its turn to pay for a round. It used to be told it
   // played on the host's key, with nothing to set up.
   const sharedRole = useSyncExternalStore(subscribeSharedGameRole, sharedGameRole, sharedGameRole);
-  useCampaignClockSession(activeGame?.id, gameEntered && !hasNoGames && !mainMenuOpen && !showGameLoading && !sharedRole && !!liveGameDate);
+  const soloReady = gameEntered && !hasNoGames && !mainMenuOpen && !showGameLoading && !sharedRole && !!liveGameDate;
+  useOpeningPower(activeGame?.id, activeGame?.scenarioId || runtimeScenario?.id, soloReady);
+  useCampaignClockSession(activeGame?.id, soloReady);
   const sharedRules = useSyncExternalStore(subscribeSharedGameRole, sharedGameSettings, sharedGameSettings);
   // Who plays what, for the corner button's Players (GameMenuDropdown.jsx);
   // empty in single player, where the button opens the game menu at once.

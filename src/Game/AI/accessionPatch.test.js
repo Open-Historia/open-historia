@@ -107,3 +107,12 @@ test("a native handover respects occupations, retains old display names and sett
   assert.equal(settled.world.regionOwnershipOverrides.s2, "France");
   assert.equal(settled.world.regionSovereigntyOverrides.s2, "Portugal");
 });
+
+test("a decision card between the offer and the reply is preserved, and is never itself consent", () => {
+  const card = { ...reply, id: "msg-call-2016" };
+  const answered = fixture([question, card, reply]);
+  const change = apply(answered);
+  assert.equal(change.world.regionOwnershipOverrides.s1, "Portugal");
+  assert.ok(change.chats[0].messages.some(row => row.id === card.id));
+  assert.equal(apply(fixture([question, card]), { ...request, answerId: card.id }), null);
+});

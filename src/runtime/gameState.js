@@ -5653,7 +5653,9 @@ const mutatePlayerRecordsState = (key, mutator, options = {}) => {
     const owned = scoped ? actorRecords(raw,game,world,field) : raw;
     const visible = normalize(owned);
     if (scoped && visible.length!==owned.length) throw new Error("Player control: malformed stored "+key);
-    const next = await mutator(visible);
+    // A reply may have been in flight at midnight. Pass the date already
+    // read under this lock, without handing the writer any other seat's data.
+    const next = key === "chats" ? await mutator(visible, game.gameDate) : await mutator(visible);
     if (next == null) return null;
     if (!Array.isArray(next)) throw new Error("Player control: invalid "+key+" mutation");
     if (scoped && next.some(row=>row && row[field]!=null && typeof row[field]!=="string")) {

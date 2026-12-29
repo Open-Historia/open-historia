@@ -80,17 +80,13 @@ const appendMessages = (messages, incoming) => {
   for (const msg of asArray(incoming)) {
     const previous = out[out.length - 1];
     // Two outgoing letters can say the same thing. Their pending replies
-    // belong to the individual message ids. Replaying a write keeps one copy.
-    if (isChatReplyRequest(msg) && clean(msg.id)) {
+    // belong to the individual message ids, as do the buttons on peace
+    // offers and calls to arms. A retry keeps one copy, even after a reply.
+    if ((isChatReplyRequest(msg) || /^msg-(?:peace|call)-/.test(clean(msg?.id))) && clean(msg?.id)) {
       if (!out.some(line => clean(line?.id) === clean(msg.id))) out.push(msg);
       continue;
     }
-    // The first copy stays: the skip folds its own outreach first, so a peace
-    // offer's letter keeps the message id the offer is shown on.
-    // A later offer may use the same wording. Its new id carries new
-    // buttons, so keep it even if the earlier offer went unanswered.
-    const newOffer = clean(msg?.id).startsWith("msg-peace-") && msg.id !== previous?.id;
-    if (!newOffer && previous && clean(msg?.text) && sameLineKey(previous) === sameLineKey(msg)) continue;
+    if (previous && clean(msg?.text) && sameLineKey(previous) === sameLineKey(msg)) continue;
     out.push(msg);
   }
   return out;

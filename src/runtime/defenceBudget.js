@@ -4,6 +4,8 @@ import { formationRecord } from "./forces/state.js";
 import { standingSizeOf } from "./forces/muster.js";
 import { MILITARY_GDP_SHARE, forcesFunding, middleFundingPerHead } from "./militaryFunding.js";
 import { militaryLookup } from "./militaryStats.js";
+import { tradeMarkets } from "./modernDayTrade.js";
+import { LIVE_WAR_STATUSES } from "./warRecord.js";
 import { countriesAtWar } from "./warWeariness.js";
 import { FULL_STRENGTH, MEN_PER_FORMATION } from "./forces/constants.js";
 import { buildOwnerAliasMap, createOwnerResolver, ownerIdentityKey } from "./ownerNames.js";
@@ -83,7 +85,7 @@ export function defenceIndex(world) {
       if (arm === "land") row.personnel += strength * MEN_PER_FORMATION[3];
     }
   }
-  return { roster, war, keyOf, military, middle: middleFundingPerHead(world?.countryStats) };
+  return { roster, war, keyOf, military, middle: middleFundingPerHead(world?.countryStats), shortages: defenceShortages(world) };
 }
 
 // Maintenance, training and spare parts. A cut bites sooner than extra
@@ -91,6 +93,28 @@ export function defenceIndex(world) {
 export function defenceReadiness(funding) {
   const paid = factor(funding);
   return paid <= 1 ? .5 + paid * .5 : 1 + .2 * Math.sqrt(paid - 1);
+}
+
+export function defenceShortages(world) {
+  const losses = new Map();
+  if (world?.builtInMap !== "modern-day-world-2026-10-v1" || world.startingStatBaselines ||
+      world.customStatGrowthRules?.length || world.projectFundingMode === "nonmonetary" ||
+      (!world.modernDayTrade?.sanctions?.length && !list(world.wars).some(w => LIVE_WAR_STATUSES.has(w?.status)))) return losses;
+  for (const [name, market] of tradeMarkets(world)) {
+    if (!market.shortage || (!market.issuers.length && !market.enemies.length)) continue;
+    const loss = market.readinessLoss;
+    if (loss.land || loss.navy || loss.air) losses.set(name, loss);
+  }
+  return losses;
+}
+
+export function readinessByService(funding, loss) {
+  const financed = defenceReadiness(funding);
+  return {
+    land: financed * (1 - (loss?.land ?? 0)),
+    navy: financed * (1 - (loss?.navy ?? 0)),
+    air: financed * (1 - (loss?.air ?? 0)),
+  };
 }
 
 // All monetary fields are percentage points of annual GDP. The original
@@ -130,6 +154,11 @@ export function defenceBudget(world, country, funding = 100, index = defenceInde
   const operations = size ? funded * row.operations / size : 0;
   const war = atWar ? funded * .45 : 0;
   const total = funded + operations + war;
+  const loss = index.shortages?.get(country);
+  const services = readinessByService(funding, loss);
+  const readiness = !loss ? services.land : size
+    ? (services.land * row.land + services.navy * row.navy + services.air * row.air) / size
+    : (services.land + services.navy + services.air) / 3;
   return { baseline, reference, land, navy, air, operations, war, total, delta: total - baseline,
-    readiness: defenceReadiness(funding), atWar, personnel: Math.round(row.personnel) };
+    readiness, services, loss, atWar, personnel: Math.round(row.personnel) };
 }

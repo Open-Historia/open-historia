@@ -1,5 +1,6 @@
 /*! Open Historia — immediate declarations in continuous time. AGPL-3.0-or-later (see LICENSE). */
 import { applyWarUpdates } from "./nativeWarLedger.js";
+import { tradeAfterDiplomacy } from "./diplomacyReports.js";
 import { settleAlliances } from "./warAndPeace.js";
 import { normalizeEventEntry } from "../../runtime/gameState.js";
 import { humanCountriesOf, isSharedGame } from "../../runtime/humanPolities.js";
@@ -8,7 +9,7 @@ import { declarationFor } from "../../runtime/warDeclaration.js";
 
 // Write the shared ledger and its event together. A line of chat, a draft
 // and a queued action are never authority to start a war.
-export const declarationPatch = ({ game, world, events }, request, title, regions) => {
+export const declarationPatch = ({ game, world, events }, request, title, regions, { scenarioId, nameOf = key => key } = {}) => {
   if (game.country !== request.actor || !game.gameDate || isSharedGame(game)) return null;
   const current = declarationFor(world, game.country, request.target);
   if (!current || current.review !== request.review) return null;
@@ -18,7 +19,7 @@ export const declarationPatch = ({ game, world, events }, request, title, region
   const id = contentWarId({ sideA: actors, sideB: opponents, startedDate: date });
   const event = normalizeEventEntry({
     id: 'declaration-' + id + '-' + events.length, title, date, round, source: "clock",
-    description: attacker + " / " + defender, playerRelated: true, kind: "world",
+    description: nameOf(attacker) + " / " + nameOf(defender), playerRelated: true, kind: "world",
     combatants: [attacker, defender], warId: id,
   });
   if (!event || events.some(e => e.id === event.id)) return null;
@@ -30,5 +31,5 @@ export const declarationPatch = ({ game, world, events }, request, title, region
   const next = settleAlliances({
     world: result.world, baseWorld: world, isolated: true, date, round, players: humanCountriesOf(game), regions,
   });
-  return { world: next, events: [...events, { ...event, warId: result.appliedIds[0] }] };
+  return { world: tradeAfterDiplomacy(next, game, scenarioId), events: [...events, { ...event, warId: result.appliedIds[0] }] };
 };

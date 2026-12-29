@@ -36,11 +36,17 @@ test("country dossiers reconcile PWv2 political knowledge with current HUMINT ac
 });
 
 test("operations preserve current Beta spy mechanics rather than introducing a duplicate secrecy ledger", () => {
-  assert.match(source, /deploySpy\(world, target/);
-  assert.match(source, /recallSpy\(world, spy\.id\)/);
-  assert.match(source, /turnSpy\(world, spy\.id/);
-  assert.match(source, /setCoverStory\(world, spy\.id/);
-  assert.match(source, /spyOperationOps/);
+  const orders = fs.readFileSync(new URL("./advisorIntelligenceCommit.js", import.meta.url), "utf8");
+  const rules = fs.readFileSync(new URL("../../multiplayer/host/agents.js", import.meta.url), "utf8");
+  assert.match(source, /await commitIntelligenceOrder\(options, expelId,[\s\S]*?applyDeskIntelligence\(latest, live, request, selected\)/);
+  assert.match(orders, /mutateWorldState\(async world => apply\(world, await readGameData/);
+  assert.match(orders, /mutateCanonicalTurnState\(state => [\s\S]*?expulsionPatch\(state, world, expelId/);
+  assert.match(orders, /agentOrderFor\(world, world\.projects, game\.country, request,/);
+  for (const [op, native] of [["deploy", "deploySpy"], ["recall", "recallSpy"], ["turn", "turnSpy"], ["story", "setCoverStory"], ["mission", "orderOperation"]]) {
+    assert.ok(source.includes('await giveOrder({ op: "' + op + '"'), op);
+    assert.ok(rules.includes(native + "("), native);
+  }
+  assert.match(rules, /spyOperationOps\(/);
   assert.match(source, /Deploy a Network/);
   assert.match(source, /Counterintelligence cases/);
 });

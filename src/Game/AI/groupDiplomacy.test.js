@@ -208,7 +208,12 @@ test("QA21 personal correspondence has no treaty authority; real polities and gr
   const gameplay = read("./gameplay.js");
   for (const name of ["answerPeaceInChat","answerTreatyInChat"]) {
     const section = gameplay.slice(gameplay.indexOf("export const "+name+" ="));
-    assert.match(section.split("\nexport const ")[0],/await mutateWorldState\(\(world\) => \{\n {4}if \(!hasChatDiplomaticAuthority\(world, speaker\)/);
+    const body = section.split("\nexport const ")[0];
+    const writer = body.indexOf("await writeDiplomacy(");
+    const guard = body.indexOf("if (!hasChatDiplomaticAuthority(world, speaker) || !hasChatDiplomaticAuthority(world, ");
+    const settlement = body.indexOf(name === "answerPeaceInChat" ? "answer = answerPeaceProposal(world," : "const resolve = resolveTreatyParty(world)");
+    assert.ok(writer >= 0 && guard > writer && settlement > guard, name + " rechecks both parties before settlement inside the latest world write");
+    assert.match(body.slice(guard, settlement), /not a canonical diplomatic party[\s\S]*?return null;/);
   }
   assert.match(read("../GameUI/chat.jsx"),/const treatyCounterpart = [^\n]*hasChatDiplomaticAuthority\(world, peaceCounterpart.name\)/);
 });

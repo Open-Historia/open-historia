@@ -111,6 +111,18 @@ const sameMember = (left, right) => (Boolean(asText(left?.polityKey)) && fold(le
 export const isChatReplyRequest = (message) => message?.role === "user"
     && (message.replyRequest === "letter" || message.replyRequest === "proposal");
 
+// A decision card can arrive in an ordinary thread while an answer is
+// being written. It has a stable id of its own and never answers a letter.
+// Do not look past a real reply, a new question or a change to the roster.
+export const isDiplomaticCard = line => (line?.role === "leader" || line?.role === "system")
+    && /^msg-(?:peace|call)-.+/.test(String(line.id ?? ""));
+
+export const conversationLine = (messages, end = messages?.length) => {
+    let at = (end || 0) - 1;
+    while (at >= 0 && (messages[at]?.role === "error" || isDiplomaticCard(messages[at]))) at--;
+    return at >= 0 ? messages[at] : undefined;
+};
+
 export const normalizeChatEvent = (entry, index = 0) => {
     if (!entry || typeof entry !== "object") return null;
     const kind = fold(entry.kind ?? entry.type);

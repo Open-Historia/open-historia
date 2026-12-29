@@ -5,6 +5,10 @@ import { settleSupply } from "../../runtime/supplyDecisions.js";
 import { worldPress } from "./worldPress.js";
 import { internationalReport } from "./internationalNews.js";
 import { worldEdition } from "../../runtime/worldEditions.js";
+import { syncBoardsWithAgents } from "../../runtime/agentBoards.js";
+import { spymastersOf } from "../../runtime/spycraft.js";
+import { withPowerBaseline } from "../../runtime/modernDayPower.js";
+import { refreshPowerStatusForTurn } from "../../runtime/powerStatus.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { dayReports } from "../../runtime/clockNews.js";
 import { advanceDailyEconomy } from "../../runtime/dailyEconomy.js";
@@ -16,7 +20,7 @@ import { getPrimedScenarioRegionCatalog, JSON_URLS, loadCountryNames, loadRegion
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import {
   advanceStandingOrders, applyCountryStatPatchToWorld, confirmResolvedDeployments, mutateCanonicalTurnState,
-  normalizeEventEntry, readGameData, readWorldState, standingOrdersAskWater,
+  normalizeEventEntry, readGameData, readInterceptsState, readWorldState, standingOrdersAskWater,
 } from "../../runtime/gameState.js";
 import { incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
 import { withWarAsks } from "./advisorAutopilot.js";
@@ -29,7 +33,10 @@ import { regionHoldingsOf } from "./frontApply.js";
 import { turnWarAndPeace } from "./warAndPeace.js";
 import { isSimulationBusy } from "./simulationStatus.js";
 import { isSceneInProgress } from "./interactiveRewind.js";
-import { captureRollbackSnapshot, mergePolityCatalog, runProjectsEngine, waterTestFor } from "./gameplay.js";
+import {
+  captureRollbackSnapshot, deliverTurnLetters, mergePolityCatalog, resolveTurnEspionage, runProjectsEngine, waterTestFor,
+} from "./gameplay.js";
+import { clockInstitutions, clockIntelligence, commitClockDiplomacy, prepareClockLetters } from "./clockDiplomacy.js";
 import { applyClockActions } from "./clockActionApply.js";
 import { forecastClockDay, releaseClockForces } from "./continuousForces.js";
 import { clockReasons } from "../../runtime/continuousClock.js";
@@ -45,8 +52,8 @@ const loadRegions = () => readJson(JSON_URLS.regionsGeojson, { clone: false });
 loadRegions.file = () => prepareWorkerFetchableUrl(JSON_URLS.regionsGeojson);
 export const releaseDay = () => releaseClockForces();
 
-// No text generation or paid requests here. Orders in the action queue
-// belong to a normal time skip. Standing movement orders are native.
+// A day is speculative until its game, world, history, letters and orders
+// can be saved together. No remote generation runs inside this path.
 export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonths = 1 }) => {
   signal.throwIfAborted();
   const [game, baseWorld, colors] = await Promise.all([
@@ -58,6 +65,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   const plan = dayPlan(game, baseWorld);
   const { from: fromDate, to: toDate, round } = plan;
   const people = humanCountriesOf(game);
+  const tomorrow = { ...game, round, gameDate: toDate };
   const slot = worldCalendar({ campaignId, first: toDate, months: eventMonths, world: baseWorld });
   const forecast = await forecastClockDay({ world: baseWorld, game, campaignId, loadRegions, signal });
   signal.throwIfAborted();
@@ -74,16 +82,26 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     }));
   }
   const catalog = getPrimedScenarioRegionCatalog() ?? await loadRegionCatalog();
+  const institutions = clockInstitutions({ world, game: tomorrow, events, t: uiString, nameOf: translateNow });
+  world = institutions.world;
   const cash = createNativeAgreementCollector(baseWorld);
   const period = { days: 1, date: toDate, round, regions: catalog, onPayment: cash.onPayment };
   world = turnWarAndPeace({
     ...period, world, baseWorld, players: people, fronts: forecast.fronts,
-    held: await regionHoldingsOf(world, { ...game, gameDate: toDate, round }, campaignId),
+    held: await regionHoldingsOf(world, tomorrow, campaignId),
     deferredReparationIds: prepareNativeReparationClaims(baseWorld, fromDate).map(c => c.id),
   });
   world = turnAgreements({ world, ...period }).world;
   if (forecast.incursions?.length) {
     world = withIncursions(world, incursionsFromForces(forecast.incursions, { round }));
+  }
+  if (plan.day === PERIOD_DAYS && isActiveFeatureEnabled("espionage")) {
+    world = clockIntelligence({ world, baseGame: game, game: tomorrow, events, resolve: resolveTurnEspionage });
+    const intercepts = await readInterceptsState({ force: false }).catch(() => ({}));
+    signal.throwIfAborted();
+    world = syncBoardsWithAgents(world, {
+      spymasters: spymastersOf(game), host: game.country, date: toDate, round, intercepts,
+    }).world;
   }
   const projects = await runProjectsEngine({
     world, baseWorld, colors, fromDate, toDate, round, host: game.country, people,
@@ -101,7 +119,6 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   const library = getLibraryState();
   const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
   const trade = tradeEnabled(political.world, { game, scenarioId });
-  const tomorrow = { ...game, round, gameDate: toDate };
   const finished = trade ? settleSupply(political.world, toDate, tomorrow, uiString, translateNow)
     : { world: political.world, reports: [] };
   // The calendar only picks a date and a country in Modern Day. First
@@ -124,7 +141,11 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     world = dispatch.world;
     if (dispatch.receipt) events.push(normalizeEventEntry(dispatch.receipt, events.length));
   }
-  const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString, translateNow);
+  if (plan.day === PERIOD_DAYS) world = refreshPowerStatusForTurn(world, { date: toDate, round });
+  if (trade) world = withPowerBaseline(world, tomorrow, scenarioId);
+  const reports = dayReports({
+    before: baseWorld, after: world, country: game.country, battles: forecast.battles, withdrawals: institutions.withdrawals,
+  }, uiString, translateNow);
   for (const report of reports) {
     const id = "clock-" + round + "-" + plan.day + "-" + events.length;
     const entry = normalizeEventEntry({ ...report, id, date: toDate, round }, events.length);
@@ -134,8 +155,14 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   for (const story of [...finished.reports, ...financeNews(world, fromDate, toDate, tomorrow, uiString, translateNow)]) {
     events.push(normalizeEventEntry({ ...story, source: "clock" }, events.length));
   }
+  signal.throwIfAborted();
+  const mail = await prepareClockLetters({
+    world, baseGame: game, game: tomorrow, catalog, t: uiString, deliver: deliverTurnLetters,
+  });
+  signal.throwIfAborted();
+  world = mail.world;
   const changes = changesBetween(baseWorld, world);
-  return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks };
+  return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks, letters: mail.letters };
 };
 
 export const commitDay = async (day, current, orders) => {
@@ -167,6 +194,7 @@ export const commitDay = async (day, current, orders) => {
     if (orders) {
       results = applyClockActions(latest, outcome.patch, orders.take(latest), { catalog, t: uiString });
     }
+    commitClockDiplomacy(latest, outcome.patch, day.letters, isActiveFeatureEnabled("espionage"));
     return outcome.patch;
   }, { expectedGameId: campaignId, preserveApprovedEvents: true, strictDocuments: true });
   if (result.skipped) return { reason: outcome?.patch ? "" : outcome?.reason };

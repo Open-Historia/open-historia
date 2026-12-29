@@ -124,3 +124,28 @@ test("a second job on the same thread waits while the other country can answer i
     await Promise.all([one,two]);
     assert.deepEqual(seen,["first","other","second"]);
 });
+
+test("a call and a peace offer neither answer nor disappear behind an in-flight reply", () => {
+    const call = { ...reply, id:"msg-call-allies", text:"Please join us." };
+    const peace = { ...reply, id:"msg-peace-4-borduria", text:"We propose peace." };
+    for (const events of [undefined, eventsFromLegacyChat(thread)]) {
+        const saved = normalizeChatEntry({ ...thread, events, messages:[question, call, peace] });
+        assert.equal(unansweredLine(saved,player).id,question.id);
+        const result = normalizeChatEntry(appendDiplomaticReply([saved],thread,question,player,[reply],"👍","2016-01-02")[0]);
+        assert.equal(result.messages.at(-1).time,"2016-01-02");
+        assert.equal(result.messages[0].time,"2016-01-01");
+        assert.equal(reply.time,question.time);
+        assert.deepEqual(result.messages.map(row=>row.id),[question.id,call.id,peace.id,reply.id]);
+        assert.equal(result.messages[0].reactions.Borduria.emoji,"👍");
+        assert.ok(!result.messages[2].reactions?.Borduria);
+        assert.equal(unansweredLine(result,player),null);
+        assert.equal(appendDiplomaticReply([result],thread,question,player,[reply]),null);
+        const retry = normalizeChatEntry(clearReplyRequest([saved],thread,question,player)[0]);
+        assert.equal(unansweredLine(retry,player).replyRequest,undefined);
+        assert.deepEqual(retry.messages.map(row=>row.id),[question.id,call.id,peace.id]);
+    }
+    const answered = { ...thread, messages:[question,reply,peace,call] };
+    assert.equal(unansweredLine(answered,player),null);
+    const fresh = { ...thread, messages:[question,peace,{...question,id:"q2"},call] };
+    assert.equal(matchQuestion([fresh],thread,question,player),null);
+});

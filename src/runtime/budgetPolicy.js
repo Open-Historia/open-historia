@@ -1,6 +1,7 @@
 /*! Open Historia — Modern Day annual allocations. AGPL-3.0-or-later. */
 import { previewProjectLimit, projectLimit, validProjectLimit } from "./projectAllowance.js";
 import { bankFor, previewBank, validBank } from "./monetaryPolicy.js";
+import { SECURITY_MIN, SECURITY_MAX } from "./securityFunding.js";
 import { taxBase } from "./domesticMarket.js";
 import { defenceBudget } from "./defenceBudget.js";
 
@@ -17,7 +18,7 @@ export const policyLines = {
   welfare: ["Social protection", 50, 180, .28],
   works: ["Infrastructure", 25, 200, .12],
   science: ["Industry and science", 25, 200, .08],
-  security: ["Security", 50, 160, .08],
+  security: ["Security", SECURITY_MIN, SECURITY_MAX, .08],
   administration: ["Government", 60, 130, .13],
   defence: ["Military spending", 50, 200, 0],
   wages: ["Minimum wage", 75, 150, 0],

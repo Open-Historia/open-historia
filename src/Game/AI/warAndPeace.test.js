@@ -394,7 +394,11 @@ test("the world keeps all of it, every player is shown it, and the turn and a pe
   assert.ok(gameplay.indexOf("worldWithImpacts = turnWarAndPeace({") > gameplay.indexOf("const diplomaticMerge = applyDiplomaticUpdates({"), "after the agreements the story wrote");
   const answer = gameplay.slice(gameplay.indexOf("export const answerDiplomacy = "), gameplay.indexOf("// What a leader nobody plays decided of peace with the player"));
   assert.ok(answer.includes("if (isSimulationBusy()) throw new Error(\"A turn is being generated; wait for it to finish.\");"), "never while a turn is being written: the turn would overwrite it");
-  assert.ok(answer.includes("await mutateWorldState((world) => {"));
+  assert.ok(answer.includes("await writeDiplomacy({ campaign, game }"));
+  const writes = gameplay.slice(gameplay.indexOf("const writeDiplomacy = "), gameplay.indexOf("export const answerDiplomacy = "));
+  assert.ok(writes.includes("await mutateCanonicalTurnState(current => {") && writes.includes("return diplomacyPatch(current,"));
+  assert.ok(writes.includes("assertActorIdentity(expected, current.game)") && writes.includes("expectedGameId: campaign"));
+  assert.ok(writes.includes("await mutateWorldState(") && writes.includes("{ fence }"), "preserve shared host writes");
   assert.equal(answer.includes("callAI"), false, "no model is asked");
   // A country weary of its war keeps its armies up no better than one cut off.
   assert.ok(read("frontTurn.js").includes("if (weary > 0) short.set(fold(entry.country), shortagesTogether(short.get(fold(entry.country)) ?? 0, weary));"));

@@ -470,7 +470,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     capitalOf: typeof readers.capitalOf === "function" ? readers.capitalOf : null,
     access,
     seaOpen,
-    seaWorthOf: readers.defenceReadinessOf && seaWorthOf ? owner => seaWorthOf(owner) * readiness(owner) : seaWorthOf,
+    seaWorthOf: readers.defenceReadinessOf && seaWorthOf ? owner => seaWorthOf(owner) * readiness(owner, "navy") : seaWorthOf,
     seas,
     navies: navies === true,
     // The war in the air (forces/airWar.js): the wings are the forces' own (forces/wings.js); what each country's
@@ -478,7 +478,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     shipping: arms.shipping,
     airfields: airfieldsOf(world),
     airTransport: airTransport !== false,
-    airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1) * readiness(owner),
+    airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1) * readiness(owner, "air"),
     fortifications: world.fortifications,
     terrainAreas,
     // (Whether troops tire: the scenario's fatigue switch. run.js)
@@ -494,7 +494,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // (The seasons and weather, where the scenario has them: { seed, zones, freezing }. runtime/forces/conditions.js skyOn)
     weather,
     // (A country that keeps no army, land 0, has only what its author placed: they fight at the land arm's least.)
-    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1) * readiness(owner),
+    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1) * readiness(owner, "land"),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: arms.unitTypes,
@@ -731,12 +731,28 @@ const runTurnWhole = async ({ pause = null, pauseEvery = 10, onDay = null, check
 // A clock run lives in the worker. Keep the terrain, staffs and orders in
 // memory between mornings. Only the day's reports start over. In particular
 // `drawn` is part of the engine's reserve calculation and must stay cumulative.
-export const openForcesClock = (given) => {
+export const openForcesClock = (given, funding) => {
   const input = forcesInput(given);
   const run = createForcesRun(input);
   const drawn = new Map();
   return {
     release: () => run.release(),
+    supply(next) {
+      // The readers in this run close over this exact map. Reset countries
+      // leaving shortage as well as those whose cover has just run out.
+      const changed = new Set();
+      for (const key of funding.keys()) if (!next.has(key)) changed.add(key);
+      for (const [key, value] of next) {
+        const old = funding.get(key);
+        if (!old || old.land !== value.land || old.navy !== value.navy || old.air !== value.air) changed.add(key);
+      }
+      if (!changed.size) return;
+      for (const key of changed) {
+        if (next.has(key)) funding.set(key, next.get(key));
+        else funding.delete(key);
+      }
+      run.refreshReadiness(changed);
+    },
     step() {
       const day = run.day;
       if (day > 0) {

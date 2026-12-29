@@ -155,3 +155,10 @@
     .oh-budget-line { grid-template-columns: minmax(0, 1fr) auto; overflow-wrap: anywhere; }
     .oh-budget-line > span { display: flex; flex-wrap: wrap; max-width: 36vw; justify-content: flex-end; gap: .15rem; }
 }
+.oh-budget-readiness { border-top: 1px solid #2e4659; margin-top: .35rem; padding-top: .45rem; }
+.oh-budget-readiness small { display: block; color: #b7c8d8; line-height: 1.45; margin-bottom: .35rem; }
+.oh-budget-readiness .oh-budget-sum > span[dir] { flex: 0 0 auto; text-align: end; color: inherit; }
+.oh-budget-readiness .oh-budget-sum span[dir] > span { color: #ffd48b; font-size: .75rem; }
+
+.oh-budget-service { display: block; margin-top: .23rem; color: #b2def4; }
+.oh-budget-service bdi { font-weight: 700; white-space: nowrap; }

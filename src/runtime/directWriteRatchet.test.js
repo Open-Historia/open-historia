@@ -63,7 +63,7 @@ const ALLOWED = {
   // Unit commands now use the canonical mutation queue and paired atomic commits.
   // M3C removes both direct Advisor Actions and Projects whole-document writes.
   // Keep both forbidden; Project edits now use the canonical world write queue.
-  "Game/GameUI/chat.jsx": { "writeChatsState": 1, "writeWorldState": 1 },
+  "Game/GameUI/chat.jsx": { "writeChatsState": 1 },
   "Game/GameUI/actions.jsx": { "writeWorldState": 1 },
   // Projects now use mutateWorldState. No direct write is allowed (default 0).
   // alpha: starting a game as a group gives it its colour and flag, as a faction's does.

@@ -1,4 +1,5 @@
 /*! Open Historia — consent to voluntary accession in a bilateral exchange. AGPL-3.0-or-later. */
+import { conversationLine, isDiplomaticCard } from "./chatThreads.js";
 import { countrySearchAliases } from "./countrySearch.js";
 import { compareGameDates, isGameDate } from "./gameDates.js";
 import { isGroupName } from "./groups.js";
@@ -104,7 +105,8 @@ export const agreedAccession = ({ world, game, chat }, { chatId, askId, answerId
     && (!record.code || identity(world, toCountryName(record.code)) === who);
   const recipients = list(chat.countries).filter(row => !corresponds(row, host, row.name));
   if (recipients.length !== 1 || !corresponds(recipients[0], source, recipients[0].name)) return null;
-  const messages = list(chat.messages), ask = messages.at(-2), answer = messages.at(-1);
+  const messages = list(chat.messages), ask = conversationLine(messages, messages.length - 1), answer = messages.at(-1);
+  if (isDiplomaticCard(answer)) return null;
   if (ask?.id !== askId || answer?.id !== answerId || ask.role !== "user" || answer.role !== "leader" ||
       messages.filter(m => m.id === askId || m.id === answerId).length !== 2 ||
       !corresponds(ask, host, ask.speaker) || !corresponds(answer, source, answer.speaker)) return null;

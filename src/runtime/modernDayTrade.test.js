@@ -201,7 +201,9 @@ test("war closes every bilateral route immediately, including allies entering la
   assert.equal(truce.reports.length, 0);
   assert.equal(tradeMarkets(truce.world).get(target).enemies.length, 2);
   const peace = settle({ ...truce.world, wars: [{ ...other, status: "ended" }] }, 3);
-  assert.equal(peace.reports.length, 1);
+  assert.deepEqual(peace.reports.map(e => e.playerRelated), [true, false]);
+  assert.deepEqual(peace.reports[0].concerns, ["Japan", "United States"]);
+  assert.deepEqual(peace.reports[1].concerns, ["Japan", "Portugal"]);
   assert.equal(tradeMarkets(peace.world).get(target).shortage, 0);
   assert.equal(settle(peace.world, 4).reports.length, 0);
 });
@@ -262,4 +264,47 @@ test("consecutive editions rotate available leads across a reload but never bury
   const repeat = edition(edition(embargo).world);
   assert.match(repeat.event.title, /Sanctions restrict imports/);
   assert.equal(embargo.countryStats, repeat.world.countryStats);
+});
+
+test("domestic capacity follows fractional occupation before a regional flip, then returns on liberation", () => {
+  const before = { ...origin, regionOwnershipOverrides: { r1: "Japan", r2: "Japan" }, regionSovereigntyOverrides: {} };
+  const production = world => tradeMarkets(world).get("Japan").rows.food.capacity;
+  const opening = production(before);
+  assert.ok(opening > 0);
+  const split = { ...before, forces: { bases: { r2: "Japan" }, shares: { r2: { Japan: .4, China: .6 } } } };
+  const occupied = { ...before, regionOwnershipOverrides: { r1: "Japan", r2: "China" }, regionSovereigntyOverrides: { r2: "Japan" } };
+  assert.equal(production(split), opening * (1 - .75 * .3));
+  assert.equal(production({ ...occupied, forces: { ...split.forces, bases: { r2: "China" } } }), production(split));
+  assert.equal(production({ ...occupied, forces: split.forces }), production(occupied), "a stale split cannot override a whole transfer");
+  assert.equal(production(occupied), opening * (1 - .75 * .5));
+  assert.equal(production({ ...split, forces: {} }), opening);
+});
+
+test("a loss of wartime deliveries affects either side until peace, even at full independence", () => {
+  const countryStats = { ...origin.countryStats, Japan: { ...origin.countryStats.Japan, indices: { economicIndependence: 100 } } };
+  const opponent = { id: "ab", sideA: ["United States"], sideB: ["Japan"] };
+  const market = status => tradeMarkets({ ...origin, countryStats, wars: [{ ...opponent, status }] }).get("Japan");
+  const affected = market("active");
+  assert.ok(affected.readinessLoss.air > 0);
+  assert.deepEqual(market("ceasefire").readinessLoss, affected.readinessLoss);
+  assert.deepEqual(market("ended").readinessLoss, { land: 0, navy: 0, air: 0 });
+});
+
+test("foreign disruptions and reopened routes follow world alerts even on the same day as domestic changes", () => {
+  const wars = [[issuer, target], ["France", "Italy"]].map(([a,b], i) => ({
+    id: "test-" + i, status: "active", startedDate: date, sideA: [a], sideB: [b],
+  }));
+  const closed = settleSupply({ ...origin, wars }, date, game, text, text);
+  const open = settleSupply({ ...closed.world, wars: [] }, tomorrow, game, text, text);
+  for (const { reports } of [closed, open]) {
+    const [mine, abroad] = reports;
+    assert.equal(reports.length, 2);
+    assert.ok(mine.playerRelated && !abroad.playerRelated);
+    assert.ok(mine.concerns.includes(issuer) && !abroad.concerns.includes(issuer));
+    assert.deepEqual(abroad.concerns, ["France", "Italy"]);
+    assert.notEqual(mine.id, abroad.id);
+    assert.doesNotMatch(mine.description, /France|Italy/);
+    assert.doesNotMatch(abroad.description, /Japan|United States/);
+  }
+  assert.equal(settleSupply(open.world, tomorrow, game, text, text).reports.length, 0);
 });

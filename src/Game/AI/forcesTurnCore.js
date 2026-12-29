@@ -31,7 +31,7 @@
 // have the very same in each.
 
 import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
-import { defenceReadiness } from "../../runtime/defenceBudget.js";
+import { defenceShortages, readinessByService } from "../../runtime/defenceBudget.js";
 import { policyFor } from "../../runtime/budgetPolicy.js";
 import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
@@ -163,13 +163,15 @@ const capitalsOf = (world) => {
 // Only single-player Modern Day has a defence policy. Workers receive
 // the game and its human seats, not the page's multiplayer session state.
 // The policy affects enlisted forces, never how many units are raised.
-const fundedArms = (world, game, players) => {
+const fundedArms = (world, game, players, policyOnly = false) => {
   if (list(players).length > 1 || list(game?.humanCountries).length > 1 ||
       !isModernDayEconomy(world, { game, scenarioId: game?.scenarioId ?? "default" })) return [];
   const funding = [];
-  for (const owner of Object.keys(world.modernDayFinance?.policy ?? {})) {
-    const readiness = defenceReadiness(policyFor(world, owner).defence);
-    if (readiness !== 1) funding.push([fold(owner), readiness]);
+  const losses = policyOnly ? new Map() : defenceShortages(world);
+  const countries = new Set([...Object.keys(world.modernDayFinance?.policy ?? {}), ...losses.keys()]);
+  for (const owner of countries) {
+    const services = readinessByService(policyFor(world, owner).defence, losses.get(owner));
+    if (Object.values(services).some(value => value !== 1)) funding.push([fold(owner), services]);
   }
   return funding;
 };
@@ -189,7 +191,7 @@ const fundedArms = (world, game, players) => {
 export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true }) => {
   const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups }), capitalOf: capitalsOf(world) };
   const funding = new Map(fundedArms(world, game, players));
-  if (funding.size) readers.defenceReadinessOf = owner => funding.get(fold(owner)) ?? 1;
+  readers.defenceReadinessOf = (owner, service) => funding.get(fold(owner))?.[service] ?? 1;
   const settings = warSettingsOf(world);
   const military = settings.mechanics.military === true;
   const era = eraOf(clean(game?.gameDate), eraSettingOf(world));
@@ -197,6 +199,7 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
   return {
     atlas,
     readers,
+    funding,
     // (The unit types the war at sea and in the air is fought with: the scenario's own, with the figures an old save was
     // already fighting with where it has never said. runtime/unitTypeSets.js)
     unitTypes: armsOf(world, { era, date: clean(game?.gameDate) }).unitTypes,
@@ -424,15 +427,18 @@ export const releaseClockRun = state => {
 
 const clockPrint = (args, fields, result = null) => {
   const { world, game, front, players, campaignId, mapKey, groups, navies, air, airTransport, operations, espionage } = args;
-  // As in a 30-day skip, supply, funding and the manpower pool are set at
-  // the start of the period. Their daily accounting must not restart it.
+  // As in a 30-day skip, the manpower pool is set at the start of the
+  // period. Its daily accounting must not restart the campaign.
   const figures = Object.entries(world.countryStats ?? {}).map(([country, sheet]) =>
     [country, sheet?.capital, sheet?.military]);
   const expected = {
     ...world, countryStats: figures, warWeariness: null, warResources: null, blockades: null,
     // Daily interest and treasury updates do not cause a replan. A new
     // defence appropriation does, even if the player changed it on pause.
-    modernDayFinance: fundedArms(world, game, players),
+    modernDayFinance: fundedArms(world, game, players, true),
+    // Reprice shortages in the live run. Depleting the last day of a
+    // reserve must not interrupt a march or reset staff and battle history.
+    modernDayTrade: null,
     // A treaty's payment counter changes every day while the military
     // access it grants stays the same. A change to its terms still replans.
     agreements: list(world.agreements).map(({ carryDays: _days, ...terms }) => terms),
@@ -468,11 +474,12 @@ export const clockTurn = async (args, state) => {
   if (!resumed) {
     releaseClockRun(state);
     const watched = watchedWorld(world);
-    const { runArgs } = turnOf("rehearse", { ...args, world: watched.world, days: 30 });
-    state.clock = { atlas, fields: watched.read, run: openForcesClock(runArgs), age: 0 };
+    const { runArgs, setting } = turnOf("rehearse", { ...args, world: watched.world, days: 30 });
+    state.clock = { atlas, fields: watched.read, run: openForcesClock(runArgs, setting.funding), age: 0 };
   }
   const current = state.clock;
   try {
+    if (resumed) current.run.supply(new Map(fundedArms(world, game, args.players)));
     const result = await drawn(current.run.step(), atlas, world, date);
     // Drop a month's histories, and restart when groups change hands.
     // A release while rendering a pocket must stay released.

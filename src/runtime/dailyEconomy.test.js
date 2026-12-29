@@ -107,3 +107,16 @@ test("a running legacy scenario can start unassessed markets without resetting i
   assert.equal(after.countryStatsHistory[game.country][0].gdp, after.countryStats[game.country].economy.gdp);
   assert.equal(before.countryStats.France, undefined);
 });
+
+test("war suspends the extra bilateral shock of an old trade pact without suspending its other partners", () => {
+  const closed = { ...fixture, wars: [{ id: "ab", status: "active", sideA: ["A"], sideB: ["B"] }], warWeariness: [{ country: "A", value: 80 }] };
+  const partner = { type: "trade_economic", status: "active", parties: ["A", "B"] };
+  const growth = (country, pact, world = closed) => tick({ ...world, agreements: pact ? [pact] : [] }).countryStats[country].economy.gdpGrowth;
+  assert.equal(growth("B", partner), growth("B"));
+  assert.equal(growth("A", partner), growth("A"));
+  const joint = { ...partner, parties: ["A", "B", "C"] };
+  assert.ok(growth("C", joint) < growth("C"));
+  assert.equal(growth("C", { ...joint, secret: true }), growth("C"));
+  const peace = { ...closed, wars: [{ ...closed.wars[0], status: "ended" }] };
+  assert.ok(growth("B", partner, peace) < growth("B", null, peace));
+});

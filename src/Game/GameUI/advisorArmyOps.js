@@ -1,4 +1,5 @@
 /*! Proposals name things, never game IDs. No writes in this module. */
+import { manualBranches, takingCommand } from "../../runtime/commandTransfer.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { applyForcesOp, atWarWith } from "../../runtime/forces/ops.js";
@@ -82,6 +83,7 @@ export const armyReview = (world, game, raw, limits = {}) => {
     const preview = {
         draft, player, date: game.gameDate, round: game.round, actor: game.playerControl?.revision ?? 0,
         op, count: draft.count ?? chosen.length, armyName: army?.name, general: army?.general,
+        takesCommand: Boolean(takingCommand(game, manualBranches(op)).game),
         names: chosen.slice(0, 6).map(row => row.name || row.kind),
         affected: chosen.map(row => [row.id, row.name, row.kind, row.unitType, row.army, row.mode, row.order, row.strength]),
         existingOrders: chosen.filter(row => row.order).length,
@@ -102,3 +104,10 @@ export const applyReviewedArmy = (world, game, preview, limits) => {
     if (JSON.stringify(fresh.preview) !== JSON.stringify(preview)) throw new Error("The army has changed. Review it again.");
     return { ...world, forces: fresh.forces };
 };
+
+// An order confirmed here is a player's order just like one drawn in the
+// War Room. Commit its change of command and the order together.
+export const reviewedArmyPatch = (world, game, preview, limits) => ({
+    world: applyReviewedArmy(world, game, preview, limits),
+    ...takingCommand(game, manualBranches(preview.op)),
+});

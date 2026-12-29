@@ -49,7 +49,10 @@ export function DeclareWar({ world, actor, target, busy }) {
         // the actor inside the queue so new games with an empty event map work.
         if (!available() || isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size ||
             latest.game.playerControl?.revision !== game.playerControl?.revision) return null;
-        return declarationPatch(latest, { actor, target, review: review.key }, uiString("War declared"), regions);
+        const library = getLibraryState();
+        return declarationPatch(latest, { actor, target, review: review.key }, uiString("War declared"), regions, {
+          scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id, nameOf: translateNow,
+        });
       }, { expectedGameId: campaign, preserveApprovedEvents: true, strictDocuments: true });
       if (result.skipped || result.published === false) setFailed(true);
       else if (getLibraryState().activeGameId === campaign) campaignClock.pauseForWar();

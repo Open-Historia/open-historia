@@ -85,3 +85,16 @@ test("a discussion, counteroffer, conditional acceptance, stale reply or changed
   input.chats[0].countries.push({ name: "France" });
   assert.equal(apply(input), null);
 });
+
+test("diplomatic decision cards preserve a live exchange and cannot agree on behalf of a country", () => {
+  for (const id of ["msg-call-9", "msg-peace-1-spain"]) {
+    const input = fixture("Let's sign a trade agreement.", "Agreed.");
+    const messages = input.chats[0].messages;
+    messages.splice(1, 0, { ...messages[1], id });
+    assert.equal(apply(input).world.agreements[0].type, "trade_economic");
+    messages.pop();
+    assert.equal(apply(input, undefined, { answerId: id }), null);
+    messages.push({ ...messages[1], id: "ordinary" }, { ...messages[1], id: "answer" });
+    assert.equal(apply(input), null);
+  }
+});

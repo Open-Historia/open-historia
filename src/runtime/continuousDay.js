@@ -1,15 +1,23 @@
 /*! Open Historia — the calendar and write fence of continuous time. AGPL-3.0-or-later (see LICENSE). */
 import { addGameDays, diffGameDays } from "./gameDates.js";
 import { clockReasons } from "./continuousClock.js";
+import { warSideOf } from "./warRecord.js";
 
 export const PERIOD_DAYS = 30;
 const warIds = world => (world?.wars ?? []).filter(row => row.status === "active").map(row => row.id).sort();
-const offersTo = (world, country) => (world?.peaceOffers ?? []).filter(o => o.status === "open" && o.to === country).map(o => o.id);
+const addressedTo = (row, country) => String(row ?? "").trim().toLowerCase() === String(country ?? "").trim().toLowerCase();
+const ownWars = (world, country) => (world?.wars ?? []).filter(war =>
+  war.status === "active" && warSideOf(war, country)).map(war => war.id).sort();
+const callsTo = (world, country) => (world?.callsToArms ?? []).filter(row =>
+  row.status === "open" && addressedTo(row.ally, country) && row.messageId).map(row => row.id);
+const offersTo = (world, country) => (world?.peaceOffers ?? []).filter(o => o.status === "open" && addressedTo(o.to, country)).map(o => o.id);
 export const sameValue = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 export const clockInterruption = (before, after, country) => {
-  if (!sameValue(warIds(before), warIds(after))) return clockReasons.war;
+  if (!sameValue(warIds(before), warIds(after)) || (country && !sameValue(ownWars(before, country), ownWars(after, country)))) return clockReasons.war;
   const seen = new Set(offersTo(before, country));
   if (offersTo(after, country).some(id => !seen.has(id))) return clockReasons.peace;
+  const answered = new Set(callsTo(before, country));
+  if (callsTo(after, country).some(id => !answered.has(id))) return clockReasons.ally;
   return "";
 };
 
@@ -26,10 +34,22 @@ export const dayPlan = (game, world) => {
   return { from, to, first, round: game.round + Number(first), day: first ? 1 : elapsed + 1 };
 };
 
+// The same period boundary as the clock, including after reload or a
+// time skip. Do not promise a date at the end of the calendar.
+export const clockPeriodEnd = (game, world) => {
+  if (!game?.gameDate || !world) return "";
+  try {
+    const plan = dayPlan(game, world);
+    return addGameDays(plan.to, PERIOD_DAYS - plan.day);
+  } catch { return ""; }
+};
+
 const inputs = [
   "forces", "units", "unitTypes", "wars", "warResources", "warWeariness", "warSettings", "fortifications",
   "battlefields", "regionOwnershipOverrides", "regionSovereigntyOverrides", "regionClaimants",
   "pendingUnitOrders", "blockades", "projects", "nationalTreasury", "modernDayFinance", "modernDayTrade", "projectFinanceDebt", "projectFinance", "agreements", "reparations",
+  "spies", "spySeal", "seatSeals", "intelligence", "internationalReputation", "puppets", "chargedRefusals",
+  "peaceTreaties", "incursions", "groups", "groupAreas", "powerStatus", "politicalWorld", "storylines",
   "polityOverrides", "relations", "institutions", "politicalActors", "simulationHistory", "countryStats", "peaceOffers", "callsToArms",
 ];
 export const changesBetween = (base, next) => [...new Set([...Object.keys(base), ...Object.keys(next)])]

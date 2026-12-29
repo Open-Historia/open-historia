@@ -106,3 +106,17 @@ test("an older pending runtime GET cannot overwrite a freshly primed generation"
     assert.deepEqual(await readJson(url),newer);
   } finally {globalThis.fetch=original;}
 });
+
+test("the chat writer stamps a delayed reply with the live date, keeping other players' records intact",async()=>{
+  reset();
+  const stamp=options();
+  docs.game.gameDate="1914-01-04";
+  docs.game.round++;
+  const result=await mutatePlayerChatsState((rows,date)=>{
+    assert.equal(date,"1914-01-04");
+    return rows.map(row=>({...row,messages:[...row.messages,{role:"leader",speaker:B,id:"live",time:date,text:"Received."}]}));
+  },stamp);
+  assert.equal(result.length,1);
+  assert.equal(result[0].messages.at(-1).time,"1914-01-04");
+  assert.deepEqual(docs.chat.find(row=>row.id==="cb"),foreignChat);
+});

@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { uiString as t } from "../../runtime/translator.js";
 import { policyFor, policyLines, economyStamp, previewEconomySettings, receipts, civil } from "../../runtime/budgetPolicy.js";
+import { intelligenceOf, serviceOutlook } from "../../runtime/spycraft.js";
+import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { bankFor, estimatedRate, sameBank } from "../../runtime/monetaryPolicy.js";
 import { projectLimit, SURPLUS_LIMIT } from "../../runtime/projectAllowance.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -26,6 +28,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     const ref = useRef(null);
     const { game, failed, pending, issue } = decision;
     const running = useTurnRunning(true);
+    const intelligence = useActiveFeatures().espionage?.enabled !== false;
     const [page, select] = useState(initialPage);
     const [draftBank, setBank] = useState(null);
     const activeBank = useMemo(() => bankFor(world, country), [world, country]);
@@ -53,6 +56,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     const { allocation } = next;
     const { forces } = allocation;
     const militaryShare = rateLabel(Number(next.allocation.spending.defence) * 12 / preview.countryStats[country].economy.gdp);
+    const outlook = intelligence ? serviceOutlook(world, country, plan.security) : null;
     const adjust = k => {
         const [label, min, max] = policyLines[k];
         const area = receipts.includes(k) ? "income" : "spending";
@@ -70,7 +74,11 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 <button type="button" aria-label={t(label) + " +"} disabled={plan[k] >= max} onClick={() => update(plan[k] + 5)}>+</button>
                 <button className="oh-budget-percent" type="button" title={t("Reset to default")} onClick={() => update(100)}>{plan[k]}%</button>
             </div>
-            <small id={description}>{t(policyHelp[k])}</small>
+            <small id={description}>{t(policyHelp[k])}
+                {k === "security" && outlook !== null && <span className="oh-budget-service" data-oh-part="budget.service">
+                    {t("Service capability")} · {t("Next 30 days")} <bdi dir="ltr">{intelligenceOf(world, country)} → {outlook}/100</bdi>
+                </span>}
+            </small>
         </div>;
     };
     const line = (label, value, accent = false) => <div key={label} className="oh-budget-sum" data-accent={accent}>
@@ -115,6 +123,13 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                             {line("GDP", <b>{militaryShare}</b>)}
                             {line("Ground personnel", <b>{forces.personnel.toLocaleString()}</b>)}
                             {line("Readiness", <b>{rateLabel(forces.readiness * 100)}</b>)}
+                            {forces.loss && <div className="oh-budget-readiness" data-oh-part="budget.supply">
+                                <small>{t("Shortages reduce readiness. Local production, trade and reserves can cover missing imports.")}</small>
+                                {Object.entries(forces.services).map(([k, value]) => line(military[k],
+                                    <span dir="ltr"><b>{rateLabel(value * 100)}</b>
+                                        {forces.loss[k] > 0 && <span> (−{rateLabel(forces.loss[k] * 100)})</span>}
+                                    </span>))}
+                            </div>}
                         </details>
                         {civil.map(adjust)}
                         {Number(allocation.constructionMinor) > 0 &&

@@ -2,6 +2,8 @@
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { isModernDayEconomy } from "./modernDayEconomy.js";
 import { LIVE_WAR_STATUSES, warPolityName } from "./warRecord.js";
+import { nameKey } from "./forces/parties.js";
+import { occupationShares } from "./occupiedHome.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 
 export const sectors = { energy: "Energy", food: "Food", metals: "Metals", industry: "Industrial inputs" };
@@ -63,6 +65,37 @@ export function closedTradeRoutes(world) {
   return borders;
 }
 
+export const activeTradePact = pact => pact?.status === "active" && pact.type === "trade_economic"
+  && Array.isArray(pact.parties) && !pact.secret && !pact.private && !pact.confidential && pact.public !== false
+  && (!pact.visibility || pact.visibility === "public") && (!pact.audience || (Array.isArray(pact.audience) && !pact.audience.length));
+
+// Share of each service's consumables in four existing supply categories.
+// This is a game balance rule. Fuel matters more at sea and in the air.
+// Count only missed enemy shipments and embargoes, after substitution and
+// reserve draws. The war engine already accounts for naval blockades.
+const supplyMix = {
+  land: { energy: .30, food: .20, metals: .20, industry: .30 },
+  navy: { energy: .45, food: .05, metals: .25, industry: .25 },
+  air: { energy: .50, food: .05, metals: .10, industry: .35 },
+};
+
+export function readinessLoss(market) {
+  const missing = {};
+  for (const [sector, row] of Object.entries(market.rows)) {
+    const unfilled = row.gap > 0 ? clamp(row.shortage / row.gap) : 0;
+    missing[sector] = unfilled * (row.stopped + row.denied);
+  }
+  const loss = {};
+  for (const [arm, weights] of Object.entries(supplyMix)) {
+    let short = 0;
+    for (const [k, weight] of Object.entries(weights)) short += (missing[k] || 0) * weight;
+    // At most a quarter of field performance. Half-point bands prevent
+    // normal GDP drift from cancelling a continuous march every midnight.
+    loss[arm] = Math.round(clamp(short, 100) / 2) / 200;
+  }
+  return loss;
+}
+
 // Build the exposure graph once for a day or ranking, not once per sector.
 // A released territory resumes supplying its sovereign without creating a
 // second copy of the output for the occupier.
@@ -70,15 +103,9 @@ export function tradeMarkets(world, figures = resourceFigures) {
   const restrictions = sanctionsOf(world);
   const borders = closedTradeRoutes(world), partners = new Map(), incoming = new Map();
   const ports = new Map((world.blockades ?? []).map(b => [b.country, clamp(Number(b.pressure) || 0)]));
-  const owned = new Map(), lost = new Map();
-  for (const [region, holder] of Object.entries(world.regionOwnershipOverrides ?? {})) {
-    const owner = world.regionSovereigntyOverrides?.[region] || holder;
-    owned.set(owner, (owned.get(owner) ?? 0) + 1);
-    if (owner !== holder) lost.set(owner, (lost.get(owner) ?? 0) + 1);
-  }
+  const lost = occupationShares(world);
   for (const pact of world.agreements ?? []) {
-    if (pact.status !== "active" || pact.type !== "trade_economic" || !Array.isArray(pact.parties) ||
-        pact.secret || pact.private || pact.confidential || (pact.visibility && pact.visibility !== "public")) continue;
+    if (!activeTradePact(pact)) continue;
     for (const a of pact.parties) for (const b of pact.parties) {
       if (a !== b && active(world, b)) add(partners, a, b);
     }
@@ -90,7 +117,7 @@ export function tradeMarkets(world, figures = resourceFigures) {
     const assessment = sector === "energy" ? indices?.energyAutonomy : sector === "food" ? indices?.foodAutonomy : null;
     const base = Number.isFinite(assessment) ? clamp(assessment, 100) : figures[name]?.[sector] ?? 0;
     return (base + clamp(Number(world.modernDayTrade?.capacity?.[name]?.[sector]) || 0, 100)) *
-      (1 - .75 * (lost.get(name) || 0) / (owned.get(name) || 1));
+      (1 - .75 * (lost.get(nameKey(name)) || 0));
   };
   const result = new Map();
   for (const name of Object.keys(world.countryStats ?? {})) {
@@ -176,6 +203,7 @@ export function tradeMarkets(world, figures = resourceFigures) {
     }
   }
   for (const m of result.values()) {
+    m.readinessLoss = readinessLoss(m);
     m.effects = {
       gdpGrowth: -round((100 - m.competitiveness) * .26 + m.exportLoss) || 0,
       inflation: round(m.shortage * .11 + m.rows.energy.shortage * .1 + m.rows.food.shortage * .14),
@@ -234,7 +262,7 @@ export function previewSanctions(world, from, target, sector, date) {
   const current = tradeMarkets(world), forecast = tradeMarkets(draft);
   const after = forecast.get(target), before = current.get(target);
   const own = forecast.get(from), priorOwn = current.get(from);
-  const review = JSON.stringify([from, target, sector, prior, ...[before.pressure, after.pressure, after.competitiveness,
+  const review = JSON.stringify([from, target, sector, prior, before.readinessLoss, after.readinessLoss, ...[before.pressure, after.pressure, after.competitiveness,
     after.effects.gdpGrowth, own.effects.gdpGrowth].map(n => n.toFixed(2))]);
   return { before, after, own, priorOwn, review, world: priceTrade(draft, forecast) };
 }

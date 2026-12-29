@@ -1,5 +1,5 @@
 /*! Open Historia — solo correspondence, independent of the visible panel. AGPL-3.0-or-later. */
-import { isChatReplyRequest } from "../../runtime/chatThreads.js";
+import { conversationLine, isChatReplyRequest } from "../../runtime/chatThreads.js";
 import { promoteChatActivity } from "../../runtime/chatInboxOrder.js";
 
 const name = value => String(value ?? "").trim().toLowerCase();
@@ -11,10 +11,7 @@ export const unansweredLine = (chat, player) => {
     if (!chat?.id || chat.status === "closed" || chat.institutionId || chat.lifecycleInstitutionId
         || !chat.countries?.length || !player || (chat.player && name(chat.player) !== name(player))
         || String(chat.id).startsWith("advisor-desk-")) return null;
-    const messages = chat.messages ?? [];
-    let at = messages.length - 1;
-    while (messages[at]?.role === "error") at--;
-    const line = messages[at];
+    const line = conversationLine(chat.messages);
     return line?.role === "user" && line.id && line.text?.trim() && name(line.speaker) === name(player)
         ? line : null;
 };
@@ -46,22 +43,25 @@ export const clearReplyRequest = (current, chat, line, player) => {
 
 // Compare again *inside* the canonical write. Never replace another thread
 // with an old render, resurrect a deleted thread or add a second answer.
-export const appendDiplomaticReply = (current, chat, line, player, replies, reaction) => {
+export const appendDiplomaticReply = (current, chat, line, player, replies, reaction, date) => {
     const target = matchQuestion(current, chat, line, player);
     if (!target || !replies?.length || replies.some(row => !row.text?.trim() || !row.id
         || target.messages.some(message => message.id === row.id))) return null;
-    const messages = target.messages.slice(0, target.messages.findIndex(row => row.id === line.id) + 1);
+    const questionAt = target.messages.findIndex(row => row.id === line.id);
+    // Keep decision cards received in the meantime, including their ids.
+    const messages = target.messages.filter((row, i) => i <= questionAt || row.role !== "error");
     let list = current;
     if (reaction) {
         const { speaker, code, id } = replies[0];
-        const question = messages.at(-1);
-        messages[messages.length - 1] = { ...question, reactions: { ...question.reactions, [speaker]: { emoji: reaction, code } } };
+        const question = messages[questionAt];
+        messages[questionAt] = { ...question, reactions: { ...question.reactions, [speaker]: { emoji: reaction, code } } };
         if (target.events?.length) {
-            const event = { id: id + "-reaction", kind: "reaction", by: speaker, code, emoji: reaction, target: line.id, time: line.time };
+            const event = { id: id + "-reaction", kind: "reaction", by: speaker, code, emoji: reaction, target: line.id, time: date || line.time };
             list = current.map(row => row !== target ? row : { ...row, events: [...row.events, event] });
         }
     }
-    return promoteChatActivity(list, target.id, [...messages, ...replies]);
+    const delivered = date ? replies.map(row => ({ ...row, time: date })) : replies;
+    return promoteChatActivity(list, target.id, [...messages, ...delivered]);
 };
 
 // Subscribe by conversation, not component instance. Strict Mode, reopening

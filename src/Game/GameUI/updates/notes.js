@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-diplomatic-calendar",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Decisions between turns",
+      items: [
+        "Peace offers and calls to arms now pause the clock.",
+        "Joining or ending a war updates trade and the news immediately.",
+        "Intelligence missions and organization deadlines now follow the calendar.",
+        "Shortages affect military readiness. Security spending affects intelligence.",
+        "Army orders confirmed through the Advisor leave naval and air command unchanged.",
+        "Modern Day now rates each country’s power at the start.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-peace-borders",
     kind: "minor",
     date: "2026-12-29",

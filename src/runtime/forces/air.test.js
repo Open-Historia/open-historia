@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { AIR_INTERDICT, AIR_SUPPORT } from "./airWar.js";
+import { AIR_INTERDICT, AIR_SUPPORT, launchWings } from "./airWar.js";
 import { airlift, airliftMost, storyBomb, yearOf } from "./air.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forceOrderLine, readForceOrder } from "../forceOrders.js";
@@ -30,6 +30,34 @@ const types = normalizeUnitTypes([
 ]);
 const id = (name) => types.find((type) => type.name === name).id;
 const input = (more = {}) => ({ arms: false, unitTypes: types, ...more });
+
+test("changes of supply keep orders and positions, reach all three services, and apply to new wings", t => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const soldier = world.stand("Aland", 0, 0);
+  world.stand("Isla", 1, 10);
+  world.order({ owner: "Aland", kind: "take", units: [soldier.id], regions: [world.id(1, 1)] });
+  world.fleet("Aland", 0, 2, { unitType: id("Cruiser") });
+  world.wing("Aland", 0, 0, { unitType: id("Fighter") });
+  let factor = 1;
+  const run = world.begin(input({ qualityOf: () => factor, seaWorthOf: () => .9 * factor, airOf: () => .8 * factor }));
+  t.after(() => run.release());
+  const land = run.troops[0], ship = run.fleets[0];
+  const order = [land.orderId, land.lng, land.lat, land.strength, land.stock];
+  assert.ok(order[0]);
+  assert.deepEqual(carryOutStoryOrder(run, `raise~Aland~1~${world.id(1, 1)}~Bomber`), { done: true, laid: 1 });
+  for (const scale of [.8, .8, 1, .95, 1]) {
+    factor = scale;
+    run.refreshReadiness(new Set(["aland"]));
+    if (run.hangars.length) {
+      run.day = run.hangars[0].began + run.hangars[0].days;
+      launchWings(run);
+    }
+    assert.equal(run.wings.length, 2);
+    assert.deepEqual([land.quality, ship.quality, ...run.wings.map(wing => wing.quality)], [scale, .9 * scale, .8 * scale, .8 * scale]);
+    assert.deepEqual([land.orderId, land.lng, land.lat, land.strength, land.stock], order);
+    assert.equal(run.troops[1].quality, 1);
+  }
+});
 
 // Aland's two formations attack Borduria's two, with what flies over them.
 const attack = (days, wings = []) => {

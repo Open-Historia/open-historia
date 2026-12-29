@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { withOrder, withFormations, emptyForces, normalizeForces } from "../../runtime/forces/state.js";
 import { parseAdvisorReply } from "./advisorReply.js";
-import { armyReview, applyReviewedArmy } from "./advisorArmyOps.js";
+import { commanderLeads, withAutopilotOp } from "../AI/advisorAutopilot.js";
+import { armyReview, applyReviewedArmy, reviewedArmyPatch } from "./advisorArmyOps.js";
 import { completeAdvisorActionReply } from "./advisorActionCompleteness.js";
 import { ADVISOR_ARMY_DIRECTIVE } from "../AI/advisorArmyDirective.js";
 
@@ -63,6 +64,26 @@ test("preview is read-only and the confirmed group uses only eligible units", ()
     assert.deepEqual(done.forces.formations.filter(row => row.army).map(f => f.name), ["Red", "Blue"]);
     assert.throws(() => applyReviewedArmy(done, game, preview));
     assert.deepEqual(w, snapshot);
+});
+test("a confirmed army order takes back only land command and requires the same delegation as the preview", () => {
+    const led = withAutopilotOp(game, { war: true }, game.country);
+    const world = cmd(fixture(), organize);
+    const hold = { op: "hold", army };
+    for (const draft of [hold, { op: "mode", army, mode: "defend" }, { op: "release", army }]) {
+        const before = draft.op === "release" ? cmd(world, hold) : world;
+        const preview = armyReview(before, led, draft).preview;
+        assert.equal(preview.takesCommand, true);
+        assert.throws(() => reviewedArmyPatch(before, game, preview), /Review it again/);
+        const patch = reviewedArmyPatch(before, led, preview);
+        assert.deepEqual(commanderLeads(patch.game), { army: false, navy: true, air: true });
+        assert.deepEqual(commanderLeads(led), { army: true, navy: true, air: true });
+        assert.equal(patch.world.unrelated, "preserve");
+    }
+    for (const draft of [{ op: "general", army, general: "Smith" }, { op: "reinforce", army, count: 1 }]) {
+        const preview = armyReview(world, led, draft).preview;
+        assert.equal(preview.takesCommand, false);
+        assert.equal(reviewedArmyPatch(world, led, preview).game, undefined);
+    }
 });
 test("formation and army naming, reinforcement, general, mode, hold, release and disband use native operations", () => {
     let w = cmd(fixture(), organize);

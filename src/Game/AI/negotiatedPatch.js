@@ -2,6 +2,9 @@
 import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { mutateCanonicalTurnState, normalizeActionEntry } from "../../runtime/gameState.js";
 import { translateNow, uiString } from "../../runtime/translator.js";
+import { conversationLine, isDiplomaticCard } from "../../runtime/chatThreads.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { diplomacyPatch, tradeAfterDiplomacy } from "./diplomacyReports.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { isGroupName } from "../../runtime/groups.js";
 import { resolvePolityIdentity, resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
@@ -31,7 +34,8 @@ export function negotiatedPatch(state, request, catalog, t = uiString, display =
   if (!host || !guest || host === guest || (thread.player && live(world, thread.player) !== host)) return null;
   const others = (thread.countries ?? []).map(row => live(world, row.name || row.code)).filter(c => c !== host);
   if (others.length !== 1 || others[0] !== guest) return null;
-  const ask = thread.messages?.at(-2), answer = thread.messages?.at(-1);
+  const ask = conversationLine(thread.messages, thread.messages?.length - 1), answer = thread.messages?.at(-1);
+  if (isDiplomaticCard(answer)) return null;
   if (ask?.role !== "user" || answer?.role !== "leader" || ask.id !== askId || answer.id !== answerId ||
       live(world, ask.speaker) !== host || live(world, answer.speaker || answer.code) !== guest ||
       ask.replyRequest === "proposal" || ask.demand || answer.demand) return null;
@@ -41,8 +45,10 @@ export function negotiatedPatch(state, request, catalog, t = uiString, display =
   if (agreement.kind === "accession") {
     const accepted = agreement.inferred ? thread : { ...thread,
       messages: [...thread.messages.slice(0, -1), { ...answer, accession: "ready" }] };
-    return automaticAccession({ ...state, chats: chats.map(c => c === thread ? accepted : c) },
+    const union = automaticAccession({ ...state, chats: chats.map(c => c === thread ? accepted : c) },
       request, catalog, t("Political union"), label + " → " + display(host));
+    if (union) union.world = tradeAfterDiplomacy(union.world, game, request.scenarioId);
+    return union;
   }
   const id = "agreement-" + answerId;
   const title = t("Diplomatic agreement") + " · " + label;
@@ -57,7 +63,7 @@ export function negotiatedPatch(state, request, catalog, t = uiString, display =
     // military orders and third-party obligations cannot be added by prose.
     const signed = treatyAgreement({ title, type: agreement.kind, parties, terms },
       { id, date: game.gameDate, round: game.round });
-    return signed ? { world: { ...world, agreements: [signed, ...current] } } : null;
+    return signed ? diplomacyPatch(state, { ...world, agreements: [signed, ...current] }, request.scenarioId, t, display) : null;
   }
   // An ordinary undertaking uses the same editable queue as a hand-written
   // instruction. The counterpart can accept it but cannot rewrite its terms.
@@ -82,12 +88,14 @@ export async function commitExchange({ game, campaign, target, ask, answer, deci
     // A reply may outlast a continuous day. Recheck the actor and epoch
     // and append against the live, unanswered line, on the current date.
     assertActorStamp({ ...expected, round: state.game.round, gameDate: state.game.gameDate }, state.game);
-    const chats = append(state.chats);
+    const chats = append(state.chats, state.game.gameDate);
     const thread = chats?.find(c => c.messages?.at(-1)?.id === answer.id);
-    if (!thread || thread.messages.at(-2)?.id !== ask.id) return null;
+    if (!thread || conversationLine(thread.messages, thread.messages.length - 1)?.id !== ask.id) return null;
     const catalog = assets ? await (state.world.customRegions ? assets.loadScenarioRegionCatalog() : assets.loadRegionCatalog()) : null;
     if (!current()) return null;
-    const patch = negotiatedPatch({ ...state, chats }, { target, chatId: thread.id, askId: ask.id, answerId: answer.id, decision }, catalog);
+    const library = getLibraryState();
+    const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
+    const patch = negotiatedPatch({ ...state, chats }, { target, chatId: thread.id, askId: ask.id, answerId: answer.id, decision, scenarioId }, catalog);
     delivered = { chats, ...patch };
     return delivered;
   }, { expectedGameId: campaign, preserveApprovedEvents: true, strictDocuments: true });

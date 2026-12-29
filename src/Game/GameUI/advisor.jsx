@@ -13,13 +13,14 @@ import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from ".
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
 import AdvisorIntelligenceReview from "./AdvisorIntelligenceReview.jsx";
-import { applyReviewedIntelligence } from "./advisorIntelligenceCommit.js";
+import { applyReviewedIntelligence, commitIntelligenceOrder } from "./advisorIntelligenceCommit.js";
 import { activeWars, isActiveFeatureEnabled, useActiveFeatures, warsOf } from "../../runtime/gameFeatures.js";
 import { uiString } from "../../runtime/translator.js";
 import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
-import { applyProjectOpsToWorld, mutateGameData, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
+import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { applyProjectOpsToWorld, mutateCanonicalTurnState, mutateGameData, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
@@ -3115,7 +3116,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         sideEffectPendingRef.current += 1;
         setSideEffectsBusy(true);
         try {
-            const [{ armyReview, applyReviewedArmy }, { advisorCallupLimits }, game, world] = await Promise.all([
+            const [{ armyReview, reviewedArmyPatch }, { advisorCallupLimits }, game, world] = await Promise.all([
                 import("./advisorArmyOps.js"), import("../AI/advisorForces.js"),
                 readJson(JSON_URLS.game, { force: true }), readJson(JSON_URLS.world, { force: true }),
             ]);
@@ -3149,13 +3150,13 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             await record("pending");
             let submitted = false;
             try {
-                await mutateWorldState(async current => {
-                    const live = await readJson(JSON_URLS.game, { force: true });
+                await mutateCanonicalTurnState(({ world: current, game: live }) => {
+                    assertActorStamp(options.expectedActor, live);
                     check(current, live, token);
-                    const next = applyReviewedArmy(current, live, preview, limits(current, live));
+                    const next = reviewedArmyPatch(current, live, preview, limits(current, live));
                     submitted = true;
                     return next;
-                }, options);
+                }, { expectedGameId: options.expectedGameId, strictDocuments: true, preserveApprovedEvents: true });
             } catch (reason) {
                 if (!submitted && here()) await record(null);
                 throw reason;
@@ -3190,19 +3191,21 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         sideEffectPendingRef.current += 1;
         setSideEffectsBusy(true);
         try {
-            const game = await readJson(JSON_URLS.game, { force: true });
-            await mutateWorldState(world => {
+            let date;
+            const expelId = preview.order.type === "expel" ? preview.order.agentId : "";
+            await commitIntelligenceOrder(options, expelId, (world, game) => {
                 ready();
                 if (game?.humanCountries?.length || world.activeInteractive || unseenEvents.unseenFor(world).size) {
                     throw new Error("Intelligence order unavailable.");
                 }
+                date = game.gameDate;
                 return applyReviewedIntelligence(world, game, preview);
-            }, options);
+            });
             if (campaignChanged(options.expectedGameId, getLibraryState()?.activeGameId)) return;
             const next = updateMessages(rows => rows.map(row => row.id !== messageId ? row : {
-                ...row, intelligenceReceipts: { ...row.intelligenceReceipts, [index]: { country: preview.country, date: game.gameDate } },
+                ...row, intelligenceReceipts: { ...row.intelligenceReceipts, [index]: { country: preview.country, date } },
             }));
-            await saveMessages(next, CHIEF_ADVISOR_THREAD);
+            await saveAdvisorMessages(next, CHIEF_ADVISOR_THREAD, {}, options);
         } finally {
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);

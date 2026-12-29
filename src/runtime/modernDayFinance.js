@@ -1,4 +1,5 @@
 /*! Open Historia — Modern Day public finances, AGPL-3.0-or-later (see LICENSE). */
+import { accrueSecurity } from "./securityFunding.js";
 import { civil, monthlyAllocation, policyLines } from "./budgetPolicy.js";
 import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
 import { projectCashPlan } from "./projectEngine.js";
@@ -284,7 +285,9 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   const market = advanceMarket(last?.market, local, days, quarter?.economy);
   const decision = quarter && automatic && bank.rate !== quarter.automaticRate
     ? { date: to, from: bank.rate, to: quarter.automaticRate } : null;
+  const securityFunding = accrueSecurity(last?.securityFunding, budget.policy.security, days);
   const state = {
+    ...(securityFunding && { securityFunding }),
     market: market.market,
     ...((decision ?? last?.rateDecision) && { rateDecision: decision ?? last.rateDecision }),
     ...(quarter ? { effects: quarter.effects } : { accrued, ...(last?.effects && { effects: last.effects }) }),

@@ -2,7 +2,7 @@
 import { applyProjectOpsToWorld, normalizeChatEntry, normalizeEventEntry } from "../../runtime/gameState.js";
 import { PROJECT_BENEFIT_VERSION, acceptProjectPlanInWorld } from "../../runtime/projectEngine.js";
 import { nextChatActivityOrdinal, promoteChatActivity } from "../../runtime/chatInboxOrder.js";
-import { isChatReplyRequest } from "../../runtime/chatThreads.js";
+import { conversationLine, isChatReplyRequest } from "../../runtime/chatThreads.js";
 import { hasActorControl, playerChatsFor } from "../../runtime/playerControlActions.js";
 import { captureCountryStatsHistory } from "../../runtime/countryStats.js";
 import { isDissolvedPolity } from "../../runtime/ownerNames.js";
@@ -51,7 +51,7 @@ function deliver(row, { world, game, chats }, catalog, t) {
     if (own.includes(chat) && same(chat) && sent.speaker === host && sent.role === "user" && sent.text === text) return { chats };
     return { issue: "turn" };
   }
-  if (isChatReplyRequest(thread?.messages?.at(-1))) return { wait: true };
+  if (isChatReplyRequest(conversationLine(thread?.messages))) return { wait: true };
   const built = normalizeChatEntry({
     ...(scoped ? { player: host } : {}), countries,
     messages: [{ id, role: "user", speaker: host, text, time: game.gameDate, replyRequest: "letter",

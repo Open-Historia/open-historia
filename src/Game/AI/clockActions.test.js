@@ -231,3 +231,20 @@ test("a legacy decision defaults to private and an unrecognized classification i
   ] } }), allowed);
   assert.deepEqual([...answer.values()].map(answer => answer.visibility), ["public", "private"]);
 });
+
+test("a later decision card does not release the next queued letter to the same government", () => {
+  const b = letter("second");
+  const thread = { id: "thread", countries: [catalog[1]], title: "Trade", messages: [
+    { id: "first", speaker: "Portugal", role: "user", text: "Hello", replyRequest: "letter" },
+    { id: "msg-call-9", speaker: "Spain", role: "leader", text: "Please join us." },
+  ] };
+  const state = stateOf([b], normalizeChats([thread]));
+  const pending = nextDay(state);
+  assert.deepEqual(applyClockActions(state, pending, [item(b)], { catalog }), []);
+  assert.ok(!pending.chats);
+  thread.messages.push({ id: "response", role: "leader", speaker: "Spain", text: "Good evening." });
+  const ready = stateOf([b], normalizeChats([thread]));
+  const sent = nextDay(ready);
+  assert.equal(applyClockActions(ready, sent, [item(b)], { catalog }).length, 1);
+  assert.equal(sent.chats[0].messages.at(-1).id, "clock-letter-second");
+});

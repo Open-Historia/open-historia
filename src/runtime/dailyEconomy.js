@@ -4,7 +4,7 @@ import { captureCountryStatsHistory } from "./countryStats.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { diffGameDays } from "./gameDates.js";
 import { isModernDayEconomy, needsOpeningIndicators, rankingEconomy } from "./modernDayEconomy.js";
-import { priceTrade } from "./modernDayTrade.js";
+import { activeTradePact, closedTradeRoutes, priceTrade } from "./modernDayTrade.js";
 import { advanceModernDayFinance } from "./modernDayFinance.js";
 import { refreshFinanceDebtRatios } from "./projectFinanceWorld.js";
 import { occupationShares } from "./occupiedHome.js";
@@ -41,11 +41,14 @@ function economicConditions(world, baseWorld) {
     total += gdp;
     disruption += gdp * risk;
   }
+  // A treaty can outlive a war. The special commercial link stops for
+  // each hostile pair, leaving the ordinary worldwide exposure in place.
+  const closed = new Map([...closedTradeRoutes(world)].map(([key, others]) => [fold(key), new Set([...others].map(fold))]));
   for (const agreement of world.agreements ?? []) {
-    if (agreement.type !== "trade_economic" || agreement.status !== "active") continue;
+    if (!activeTradePact(agreement)) continue;
     const keys = (agreement.parties ?? []).map(fold).filter(key => local.has(key));
     for (const key of keys) {
-      for (const other of keys) if (key !== other) local.get(key).partners.add(other);
+      for (const other of keys) if (key !== other && !closed.get(key)?.has(other)) local.get(key).partners.add(other);
     }
   }
   return key => {

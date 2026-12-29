@@ -2,6 +2,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { createClockActions, emptyActionStatus } from "../../runtime/clockActions.js";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
+import { clockInterruption } from "../../runtime/continuousDay.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { holdMarch, setMarch, marchTime } from "../Map/clockMarch.js";
 import { getRuntimeSlice, subscribeRuntime } from "../../runtime/runtimeStore.js";
@@ -159,10 +160,23 @@ export const useCampaignClockSession = (id, ready) => {
     if (frontsOn() && onOldBattlefields(getRuntimeSlice("world"))) return;
     const stopOrders = startOrders(id);
     clock.open(id, today(), saved(id));
-    const ordersOf = world => JSON.stringify([world?.forces?.orders ?? [], world?.wars ?? []]);
-    const unsubscribe = subscribeRuntime("world", () => clock.replan(), {
-      select: ordersOf, seed: ordersOf(getRuntimeSlice("world")),
+    // A letter or change of belligerent can arrive between ticks. A
+    // prepared day must not hide that pause or run with the old sides.
+    // The clock handles its own midnight publication in commitDay.
+    const ordersOf = world => ({
+      orders: world?.forces?.orders, wars: world?.wars,
+      peaceOffers: world?.peaceOffers, callsToArms: world?.callsToArms,
     });
+    let previous = ordersOf(getRuntimeSlice("world"));
+    const unsubscribe = subscribeRuntime("world", next => {
+      const was = previous;
+      previous = next;
+      if (fine.running && !fine.committing) {
+        const reason = clockInterruption(was, next, getRuntimeSlice("game")?.country);
+        if (reason) clock.pause(reason);
+      }
+      clock.replan();
+    }, { select: ordersOf, seed: previous });
     const leave = () => clock.pause();
     window.addEventListener("pagehide", leave);
     return () => {

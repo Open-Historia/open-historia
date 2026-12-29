@@ -550,6 +550,21 @@ export const createForcesRun = (input = {}, from = null) => {
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
+  // Update from base figures, never yesterday's adjusted strength. Keep
+  // every destination, order, casualty and day of mobilisation in place.
+  run.refreshReadiness = changed => {
+    for (const troop of run.troops) {
+      if (changed.has(troop.key)) troop.quality = figuresFor(troop).quality;
+    }
+    for (const ship of run.fleets) {
+      if (!changed.has(ship.key)) continue;
+      const quality = Number(seaWorthOf(ship.owner));
+      ship.quality = quality > 0 ? quality : 1;
+    }
+    for (const wing of run.wings) {
+      if (changed.has(wing.key)) wing.quality = run.airQualityOf(wing.owner);
+    }
+  };
   // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
   // What each staff last did (staff.js), by its country's name as compared: { owner, looked, foes, struck, mobilised },
   // each date as the run's day it was (below its first day for one before the run; -Infinity where the date cannot be

@@ -121,8 +121,10 @@ export function settleSupply(world, date, game, t, nameOf) {
   const reports = [...completed.reports];
   const changed = (a, b) => Object.entries(a).flatMap(([from, others]) =>
     others.filter(to => from < to && !b[from]?.includes(to)).map(to => [from, to]));
-  for (const [closing, pairs] of [[true, changed(next, previous)], [false, changed(previous, next)]]) {
-    if (!pairs.length) continue;
+  // The same calendar day can affect unrelated wars. Only the player's
+  // own routes belong in their alerts. The rest follow world news settings.
+  const bulletin = (pairs, closing, personal) => {
+    if (!pairs.length) return;
     const concerns = [...new Set(pairs.flat())];
     const sides = new Map();
     for (const [a, b] of pairs) {
@@ -131,13 +133,17 @@ export function settleSupply(world, date, game, t, nameOf) {
     }
     const names = [...sides].map(([a, others]) => nameOf(a) + " ↔ " + others.map(n => nameOf(n)).join(", "));
     reports.push({
-      id: "supply-controls-" + date + (closing ? "-on" : "-off"),
+      id: "supply-controls-" + date + (closing ? "-on" : "-off") + (personal ? "" : "-world"),
       title: t(closing ? "Wartime trade disruption" : "Trade routes reopen"),
-      concerns, date, round: game.round, kind: "world", notable: true, playerRelated: concerns.includes(game.country),
+      concerns, date, round: game.round, kind: "world", notable: true, playerRelated: personal,
       description: names.join("\n") + "\n\n" + t(closing
         ? "War halts all deliveries between opposing sides. Other suppliers can still trade."
         : "Peace allows shipments in both directions again. Existing sanctions still apply."),
     });
+  };
+  for (const [closing, pairs] of [[true, changed(next, previous)], [false, changed(previous, next)]]) {
+    bulletin(pairs.filter(pair => pair.includes(game.country)), closing, true);
+    bulletin(pairs.filter(pair => !pair.includes(game.country)), closing, false);
   }
   if (reports.length === completed.reports.length) return completed;
   return { world: { ...current, modernDayTrade: { ...current.modernDayTrade, version: 1, reportedClosures: next } }, reports };
