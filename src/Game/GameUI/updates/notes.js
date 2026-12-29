@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-cheat-country-search",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Country search in Cheats",
+        items: [
+          "Type part of a country’s name in your language to filter the list.",
+          "Flags appear beside country names.",
+          "Use ↑ and ↓ to browse, Enter to select and Esc to close the list.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

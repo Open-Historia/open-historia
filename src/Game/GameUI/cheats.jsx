@@ -1,5 +1,7 @@
 /*! Open Historia — cheats panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import PolitySelect from "./CheatCountryPicker.jsx";
+import { cheatCountryChoices } from "./cheatCountrySearch.js";
 import { uiString } from "../../runtime/translator.js";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
@@ -9,6 +11,7 @@ import { CheatsWorkspace } from "./CheatsWorkspace.jsx";
 import { subscribeUnits, getInteractionMode, clearInteractionMode } from "../Map/unitsController.js";
 import {
     JSON_URLS,
+    getNationFlags,
     loadCountryNames,
     loadRegionCatalog,
     loadRollbackSnapshotIndex,
@@ -365,17 +368,6 @@ const loadPolities = async () => {
     return { polities, world };
 };
 
-const PolitySelect = ({ polities, value, onChange, placeholder = "Pick a country…" }) => (
-    <select data-oh-part="cheats.countryPick" value={value} onChange={(event) => onChange(event.target.value)} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
-    <option value="">{placeholder}</option>
-    {polities.map((polity) => (
-        <option key={polity.code} value={polity.code} style={{ background: "#18181b", color: "var(--oh-ui-text, #fff)" }}>
-        {polity.name}
-        </option>
-    ))}
-    </select>
-);
-
 const CheatsPanel = ({ open, onClose, onForceHost }) => {
     const [tool, setTool] = useState(null);
     const [category, setCategory] = useState("overview");
@@ -408,29 +400,37 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
         if (tool === "forces" && ["deploy", "admin-place"].includes(getInteractionMode().kind)) clearInteractionMode();
     }, [tool]);
 
-    const refresh = async () => {
+    const refreshNumber = useRef(0);
+    const refresh = useCallback(async () => {
+        const request = ++refreshNumber.current;
         try {
-            const [{ polities: nextPolities }, nextGame] = await Promise.all([
+            const [{ polities: nextPolities, world }, nextGame, flags] = await Promise.all([
                 loadPolities(),
                 readGameData({ force: false }),
+                getNationFlags().catch(() => ({})),
             ]);
-            setPolities(nextPolities);
+            if (request !== refreshNumber.current) return;
+            setPolities(cheatCountryChoices(nextPolities, world, flags));
             setGame(nextGame);
         } catch (error) {
-            setStatusLine({ text: `Failed to load game data: ${error.message}`, failed: true });
+            if (request === refreshNumber.current) setStatusLine({ text: `Failed to load game data: ${error.message}`, failed: true });
         }
-    };
+    }, []);
 
     useEffect(() => {
         if (open) {
             setStatusLine({ text: "", failed: false });
             void refresh();
-        } else {
-            setTool(null);
-            setClickMode(null);
-            clickHandlerRef.current = null;
+            window.addEventListener("oh:flags-updated", refresh);
+            return () => {
+                refreshNumber.current += 1;
+                window.removeEventListener("oh:flags-updated", refresh);
+            };
         }
-    }, [open]);
+        setTool(null);
+        setClickMode(null);
+        clickHandlerRef.current = null;
+    }, [open, refresh]);
 
     useEffect(() => {
         if (!clickMode) {
@@ -661,23 +661,33 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         [polities],
     );
     const nameOfRef = useRef(nameOf);
-    nameOfRef.current = nameOf;
+    useLayoutEffect(() => { nameOfRef.current = nameOf; }, [nameOf]);
 
-    useEffect(() => {
-        if (!target) {
+    // Reset on selection, before starting the read. A failed or interrupted
+    // switch must never leave the old values editable under the new key.
+    const selectCountry = code => {
+        if (code === target) return;
+        pageScroll.current = {};
+        setTarget(code);
+        setBaseline(null);
+        setLoading(Boolean(code));
+        if (!code) {
             setForm({});
             setCustomStatForm({});
             setCapabilityForm({});
             setPoliticsForm(politicalActorToEditorState(null));
             setPoliticsDebug(null);
             setDecisionContextText("");
-            setBaseline(null);
-            return undefined;
         }
-
-        let cancelled = false;
+    };
+    const reloadCountry = () => {
         setLoading(true);
+        setReloadKey(value => value + 1);
+    };
 
+    useEffect(() => {
+        if (!target) return undefined;
+        let cancelled = false;
         Promise.all([
             readWorldState({ force: true }),
             readGameData({ force: true }),
@@ -736,6 +746,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 // What the form loaded with, so a Save writes only what the
                 // player changed (countryEditorStats.js).
                 setBaseline({
+                    target,
                     sheet,
                     componentCount: Array.isArray(sheet?.territorialComponents) ? sheet.territorialComponents.length : 0,
                     statsDefinition,
@@ -886,7 +897,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     }, [politicsForm, baseline]);
 
     const save = () => runBusy(async () => {
-        if (!target) throw new Error("Pick a country first.");
+        if (!target || baseline?.target !== target) throw new Error("Pick a country first.");
 
         const world = await readWorldState({ force: true });
         const existing = world.polityOverrides?.[target] ?? {};
@@ -1030,7 +1041,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         }
 
         await refresh();
-        setReloadKey((value) => value + 1);
+        reloadCountry();
         return capabilityPatch
             ? `${nextName} live intelligence/military capabilities updated. Future simulation may change them naturally.`
             : hasCustomStatDefinition
@@ -1138,8 +1149,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 return;
                             }
 
-                            pageScroll.current = {};
-                            setTarget(match.code);
+                            selectCountry(match.code);
                             setStatus(`Selected ${match.name}.`);
                             endClickMode();
                         },
@@ -1154,22 +1164,18 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 Click any owned region. The editor resolves the region's current live owner, not the map's historical provenance.
             </div>
 
-            <details data-oh-part="cheats.fold" style={{ ...editorFieldStyle, marginTop: "0.6rem", padding: "0.5rem 0.6rem" }}>
-                <summary style={{ cursor: "pointer", fontSize: "0.7rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>
-                    Advanced · choose from country list
-                </summary>
-                <div style={{ marginTop: "0.5rem" }}>
-                    <PolitySelect
-                        polities={polities}
-                        value={target}
-                        onChange={(code) => {
-                            pageScroll.current = {};
-                            setTarget(code);
-                            setStatus("");
-                        }}
-                    />
-                </div>
-            </details>
+            <div style={{ marginTop: "0.65rem" }}>
+                <PolitySelect
+                    polities={polities}
+                    value={target}
+                    disabled={busy}
+                    placeholder="Search countries"
+                    onChange={(code) => {
+                        selectCountry(code);
+                        setStatus("");
+                    }}
+                />
+            </div>
 
             {loading && (
                 <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.75rem", marginTop: "0.75rem" }}>
@@ -1177,7 +1183,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 </div>
             )}
 
-            {target && !loading && (
+            {target && baseline?.target === target && !loading && (
                 <>
                     <div className="oh-cheats-country-tabs" role="group" aria-label="Country Editor">
                         {[["identity","Identity"],["politics","Politics"],["economy","Economy & Treasury"],["stats","Stats"],["military","Military"]].map(([id,label])=><button data-oh-part="cheats.button" type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
@@ -1713,7 +1719,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
-                            onClick={() => setReloadKey((value) => value + 1)}
+                            onClick={reloadCountry}
                             style={buttonStyle}
                         >
                             Reset
