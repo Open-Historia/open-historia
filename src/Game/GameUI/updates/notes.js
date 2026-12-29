@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-country-finance",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Country",
+      items: [
+        "The Country panel keeps economic edits and shows daily cash flow and debt costs.",
+        "Deficits use cash first, then add to debt. Interest can lead to default and restructuring.",
+        "Borrowing costs are reviewed each quarter.",
+        "Open a country on the map or in the Country panel to start a chat, propose a deal or negotiate peace. The Declare war button has moved from chat to the country details.",
+        "Language selection now shows flags and the game includes a Danish interface.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-monthly-command",
     kind: "minor",
     date: "2026-12-29",
@@ -87,7 +103,6 @@ const NEW_UPDATES = [
         "Naval and air coverage now shows strong areas in green and weak areas in red.",
         "Advances update each hour without replaying earlier days at midnight.",
         "Fixed offensive lines staying unavailable during active fighting.",
-        "You can now declare war directly in a private chat while continuous time is enabled.",
         "Modern Day starts with debt, budget balance, stability and reputation for every country.",
       ],
     }],

@@ -116,6 +116,24 @@ const ParliamentDetail = ({ chamber, legislature, onClose }) => {
   </dialog>,document.body);
 };
 
+// A small seating plan on the main page uses the very same public seats
+// and colours as the detailed chamber. One path per group bounds DOM cost.
+const ChamberPreview = ({ chamber }) => {
+  const paths = useMemo(() => {
+    const groups = new Map();
+    for (const dot of chamber.dots) {
+      const group = dot.partyIndex === null
+        ? chamber.groups.find(row => row.key === (dot.seatKind || "unspecified")) : chamber.groups[dot.partyIndex];
+      if (group) groups.set(group, (groups.get(group) || "") + "M" + dot.x + " " + dot.y + "h.01");
+    }
+    return [...groups];
+  }, [chamber]);
+  return <svg className="oh-chamber-preview" role="img" aria-label={uiString("Parliamentary seating diagram")} viewBox="0 0 320 166"
+    strokeLinecap="round" strokeWidth={Math.min(10, 112 / Math.sqrt(chamber.capacity))}>
+    {paths.map(([group, d]) => <path key={group.key} d={d} stroke={groupColor(group)}><title>{groupName(group)} · {group.seats}</title></path>)}
+  </svg>;
+};
+
 const LegislatureOverview = ({ profile }) => {
   const chamber = useMemo(()=>countryParliament(profile),[profile]);
   const [open,setOpen]=useState(false);
@@ -126,6 +144,7 @@ const LegislatureOverview = ({ profile }) => {
     <div className="oh-country-legislature-body">
       {chamber.valid ? <>
         <div className="oh-country-legislature-top">
+          {chamber.dots && <ChamberPreview chamber={chamber} />}
           <div><small>{chamber.electoral?"Governing coalition":"Legislative seats"}</small><div className="oh-country-legislature-value"><strong data-no-translate>{chamber.electoral?(chamber.coalitionSeats==null?"\u2014":(chamber.coalitionPartial?"\u2265 ":"")+chamber.coalitionSeats):chamber.capacity}</strong>{chamber.electoral&&<span data-no-translate>/ {chamber.capacity}</span>}</div></div>
           {chamber.electoral&&<div className="oh-country-legislature-threshold"><strong>{uiString("Majority: {{count}} seats",{count:chamber.majority})}</strong><small data-majority={chamber.majorityStatus}>{majorityLabel(chamber.majorityStatus)}</small></div>}
         </div>
@@ -543,8 +562,8 @@ export default function PoliticalOverview({ profile, economy, onOpenAdvisor, fal
   return (
     <div className="oh-country-politics-page" style={{ marginTop: "0.85rem" }}>
       <GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />
-      {economy && <DomesticEconomy economy={economy} onOpenAdvisor={onOpenAdvisor} />}
       <LegislatureOverview key={polityKey} profile={profile}/>
+      {economy && <DomesticEconomy economy={economy} onOpenAdvisor={onOpenAdvisor} />}
       <PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />
 
       {landscape?.entries.length > 0 && (

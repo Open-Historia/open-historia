@@ -90,7 +90,7 @@ const RTL_LANGUAGES = new Set(["ar", "he", "fa", "ur"]);
 // stats, the region names of a map that is not built in, community posts) is
 // translated live.
 export const SHIPPED_PACK_LANGUAGES = Object.freeze([
-  "ar", "bn", "de", "es", "fa", "fr", "hi", "id", "it", "ja", "ko", "nl",
+  "ar", "bn", "da", "de", "es", "fa", "fr", "hi", "id", "it", "ja", "ko", "nl",
   "pl", "pt", "ru", "sv", "th", "tr", "uk", "ur", "vi", "zh",
 ]);
 

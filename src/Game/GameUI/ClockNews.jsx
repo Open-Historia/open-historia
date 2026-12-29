@@ -81,7 +81,7 @@ export const ClockNews = memo(function ClockNews() {
         <path d="M5 6H2v10q0 2 2 2h12q2 0 2-2V2H5v14q0 2-1 2M8 6h7M8 10h7M8 14h5"/>
       </svg>
     </button>
-    {!open && latest !== seen && latest?.startsWith("calendar-") && reports[0].date === game?.gameDate &&
+    {!open && latest !== seen && (latest?.startsWith("calendar-") || latest?.startsWith("finance-")) && reports[0].date === game?.gameDate &&
       <NewsFlash key={latest} report={reports[0]} onOpen={toggle} />}
     {open && createPortal(
       <section ref={panel} tabIndex={-1} className="oh-clock oh-clock-news" style={position}

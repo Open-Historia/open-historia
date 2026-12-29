@@ -4,6 +4,7 @@ import { captureCountryStatsHistory } from "./countryStats.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { diffGameDays } from "./gameDates.js";
 import { isModernDayEconomy, needsOpeningIndicators, rankingEconomy } from "./modernDayEconomy.js";
+import { advanceModernDayFinance } from "./modernDayFinance.js";
 import { refreshFinanceDebtRatios } from "./projectFinanceWorld.js";
 import { countriesAtWar } from "./warWeariness.js";
 
@@ -110,7 +111,7 @@ function monthlyHistory(world, player, date, round) {
 // Called once inside the clock's unpublished day. Only accepted progress
 // carries updated rates. The existing per-sheet cursor, fractional carry,
 // territorial accounting and debt journal continue to own their totals.
-export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom, fromDate, toDate, round }) {
+export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom, fromDate, toDate, round, projectSpending }) {
   if (!isModernDayEconomy(world, { game, scenarioId, custom }) || game.gameDate !== fromDate
     || diffGameDays(fromDate, toDate) !== 1 || world.projectFundingMode === "nonmonetary"
     || world.customStatGrowthRules?.length || world.startingStatBaselines) return world;
@@ -132,6 +133,8 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   if (!advanced.length) return world;
   const stats = { ...world.countryStats };
   for (const key of advanced) stats[key] = countryStats[key];
-  const updated = refreshFinanceDebtRatios({ ...world, countryStats: stats });
+  const updated = refreshFinanceDebtRatios(advanceModernDayFinance({
+    world: { ...world, countryStats: stats }, before: source, fromDate, toDate, advanced, projectSpending,
+  }));
   return monthlyHistory(updated, game.country, toDate, round ?? game.round);
 }

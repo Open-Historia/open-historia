@@ -160,6 +160,10 @@ export function previewEconomy(world, key, context) {
   const opening = openingEconomySheet(projected, key, context);
   if (opening) return opening;
   const sheet = projected.countryStats?.[key];
-  if (!sheet || sheet === world.countryStats?.[key] || !sheet.economy?.gdp) return null;
+  // A changed aggregate, including a day-zero editor correction, remains
+  // authoritative. Falling through here used to request an assessment and
+  // surface an earlier device-cache copy of the country after reopening.
+  if (!sheet?.economy?.gdp || !sheet?.population?.total || sheet.customStats
+    || sheet.continuity?.progressionBlocked || sheet.territorialScope || Array.isArray(sheet.territorialComponents)) return null;
   return { sheet, simulated: true };
 }

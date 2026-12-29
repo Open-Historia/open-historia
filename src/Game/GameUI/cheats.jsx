@@ -83,6 +83,8 @@ import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFo
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { modernEditor, patchCash, patchRevenueBalance } from "./countryEditorStats.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import {
@@ -145,14 +147,16 @@ const capitalize = (text) => String(text ?? "").replace(/^./, (first) => first.t
 // border redrawn region by region — and joins the line that change is building.
 const noteGmChange = async (kind, summary, step = null) => {
     try {
-        const [world, game] = await Promise.all([readWorldState({ force: true }), readGameData({ force: true })]);
-        await writeWorldState(recordGmChange(world, {
-            kind,
-            summary,
-            round: Number(game?.round) || 0,
-            date: String(game?.gameDate || game?.startDate || ""),
-            ...(step || {}),
-        }));
+        await mutateWorldState(async world => {
+            const game = await readGameData({ force: true });
+            return recordGmChange(world, {
+                kind,
+                summary,
+                round: Number(game?.round) || 0,
+                date: String(game?.gameDate || game?.startDate || ""),
+                ...(step || {}),
+            });
+        });
     } catch (error) {
         console.warn("[cheats] the change was made, but the note for the next time skip was not:", error);
     }
@@ -716,6 +720,9 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 const perCapita = Number(sheet?.economy?.gdpPerCapita);
 
                 const treasuryCash = countryEditorTreasuryText(nationalTreasuryView(world, gameData, { target, shared: isSharedGame(gameData) }), gameData?.gameDate);
+                const library = getLibraryState();
+                const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
+                const modernDay = modernEditor(world, target, gameData, scenarioId, statsDefinition);
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
@@ -732,7 +739,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     inflation: sheet?.economy?.inflation ?? "",
                     unemployment: sheet?.economy?.unemployment ?? "",
                     publicDebt: sheet?.economy?.publicDebt ?? "",
-                    budgetBalance: sheet?.economy?.budgetBalance ?? "",
+                    budgetBalance: modernDay?.balancePercent != null ? Number(modernDay.balancePercent.toFixed(5)) : sheet?.economy?.budgetBalance ?? "",
+                    ...(modernDay?.cash != null ? { treasuryCash: modernDay.cash } : {}),
                     currency: sheet?.economy?.currency || "",
                     stability: sheet?.stability ?? "",
                     sovereignty: sheet?.indices?.sovereignty ?? "",
@@ -749,6 +757,9 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 // player changed (countryEditorStats.js).
                 setBaseline({
                     target,
+                    campaignId: library?.activeGameId,
+                    scenarioId,
+                    modernDay,
                     sheet,
                     componentCount: Array.isArray(sheet?.territorialComponents) ? sheet.territorialComponents.length : 0,
                     statsDefinition,
@@ -890,6 +901,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     };
 
     const hasComponentBaseline = baseline?.statsDefinition?.custom === false && Boolean(baseline?.componentCount);
+    const hasNationalBaseline = hasComponentBaseline || Boolean(baseline?.modernDay);
     const hasCustomStatDefinition = baseline?.statsDefinition?.custom === true;
     const customHasIntelligence = hasCustomStatDefinition && (baseline.statsDefinition.sections || []).some((section) =>
         (section.stats || []).some((stat) => stat.key === "intelligenceService" && !stat.nativeMetric));
@@ -898,16 +910,13 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         catch (error) { return { error: error?.message || "Invalid political landscape." }; }
     }, [politicsForm, baseline]);
 
-    const save = () => runBusy(async () => {
-        if (!target || baseline?.target !== target) throw new Error("Pick a country first.");
-
-        const world = await readWorldState({ force: true });
+    const editCountry = async world => {
         const existing = world.polityOverrides?.[target] ?? {};
         // Only what the player changed since the form loaded: a turn may have
         // moved the rest meanwhile, and writing the form back undid it.
         const changed = changedEditorFields(form, baseline?.form);
+        const liveGame = await readGameData({ force: true });
         if (changed.has("gdpB")) {
-            const liveGame = await readGameData({ force: true });
             if (normalizeEconomicDisplayCurrency(liveGame?.economicDisplayCurrency) !== baseline?.economicDisplayCurrency) {
                 throw new Error("GDP display currency changed while the Country Editor was open. Reload before editing GDP.");
             }
@@ -938,9 +947,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         // exposed by this surface are preserved by the bridge. Left alone when
         // the political form was not touched.
         const nextPoliticalActor = politicsChanged ? applyPoliticalEditorStateToWorld(world, target, politicsForm) : null;
-        setPoliticsDebug(politicalDebugSnapshotFromWorld(world, target));
-        setDecisionContextText(buildPoliticalDecisionContext(world, target, { maxChars: 12000 })?.text || "");
-
         // Before the patch, for the one-line note the next time skip is given.
         const previousName = String(existing.name || nameOf.get(target) || target).trim();
         const sheetBefore = world.countryStats?.[target] ?? null;
@@ -974,7 +980,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         const capabilityPatch = countryCapabilityPatchFromForm({
             world, country: target, form: capabilityForm, loaded: baseline?.capabilities,
         });
-        const patch = hasCustomStatDefinition ? customEdit.patch : hasComponentBaseline
+        const patch = hasCustomStatDefinition ? customEdit.patch : hasNationalBaseline
             ? countryStatPatchFromForm({
                 form: changed.has("gdpB") && String(form.gdpB ?? "").trim() !== ""
                     ? { ...form, gdpB: fromDisplayCurrency(Number(form.gdpB) * 1e9, baseline.economicDisplayCurrency) / 1e9 }
@@ -983,6 +989,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             })
             : null;
         if (patch) {
+            if (baseline.modernDay?.balancePercent != null) patchRevenueBalance(world, target, liveGame.gameDate, patch);
             nextSheet = applyCountryStatPatchToWorld(world, target, patch);
             const reputation = Number(nextSheet?.indices?.internationalReputation);
             if (Number.isFinite(reputation)) {
@@ -1000,7 +1007,23 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             };
         }
         if (capabilityPatch) applyCountryCapabilityPatchToWorld(world, target, capabilityPatch);
-        await writeWorldState(world);
+        const cashChanged = changed.has("treasuryCash") && baseline.modernDay?.cash != null;
+        if (cashChanged) patchCash(world, target, liveGame, baseline.scenarioId, baseline.statsDefinition, form.treasuryCash);
+        return { colorHex, customEdit, previousName, nextName, capabilityPatch, nextSheet, headlineBefore, nextPoliticalActor, patch, cashChanged };
+    };
+
+    const save = () => runBusy(async () => {
+        if (!target || baseline?.target !== target || baseline.campaignId !== getLibraryState()?.activeGameId)
+            throw new Error("Pick a country first.");
+        // Read inside the same queue that publishes a new day. A form may
+        // remain open for several days while only one field is edited.
+        let changes;
+        await mutateWorldState(async world => {
+            changes = await editCountry(world);
+            return world;
+        }, { expectedGameId: baseline.campaignId });
+        const { colorHex, customEdit, previousName, nextName, capabilityPatch, nextSheet, headlineBefore,
+            nextPoliticalActor, patch, cashChanged } = changes;
 
         const rgb = hexToRgb(colorHex);
         if (rgb) {
@@ -1032,8 +1055,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             nextPoliticalActor?.government?.form,
             nextPoliticalActor?.government?.ideology,
         ].map((value) => String(value || "").trim()).filter(Boolean).join(" · ");
-        const wroteStats = Boolean(patch || customEdit.intelligenceRating != null || capabilityPatch);
-        await noteGmChange(wroteStats || (!hasCustomStatDefinition && hasComponentBaseline) ? "stats" : "polity",
+        const wroteStats = Boolean(patch || cashChanged || customEdit.intelligenceRating != null || capabilityPatch);
+        await noteGmChange(wroteStats || (!hasCustomStatDefinition && hasNationalBaseline) ? "stats" : "polity",
             `Edited ${nextName} in the country editor${edits.length ? `: ${edits.join("; ")}` : ""}${politicalSummary ? `${edits.length ? "; " : ": "}Political World ${politicalSummary}` : ""}.`);
 
         if (typeof window !== "undefined") {
@@ -1050,7 +1073,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             ? wroteStats
                 ? `${nextName} scenario-defined Stats updated. Any hidden population/economy backend not explicitly edited remains unchanged.`
                 : `${nextName} identity or Political World updated; no scenario-defined Stats were changed.`
-            : hasComponentBaseline
+            : hasNationalBaseline
                 ? `${nextName} updated. These values are the current baseline; future simulation can change them naturally.`
                 : `${nextName} identity updated. Generate a Stats baseline before editing standard national statistics.`;
     });
@@ -1068,6 +1091,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         <div style={{ minWidth: 0 }}>
             <label style={{ ...labelStyle, marginTop: 0 }}>{label}</label>
             <input data-oh-part="cheats.field"
+                data-oh-stat-field={key}
                 {...props}
                 style={{ ...inputStyle, ...(props.style || {}) }}
                 value={form[key] ?? ""}
@@ -1516,9 +1540,13 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
 
                     </div>
                     {page==="economy" && !(baseline?.statsDefinition?.sections || []).some(section=>section.stats.some(stat=>stat.nativeMetric==="treasuryCash")) && <div style={{...editorFieldStyle,marginTop:"0.65rem"}}>
+                        {baseline?.modernDay?.cash != null
+                            ? pairedField(uiString("Treasury (USD, 2026)"), "treasuryCash", { type: "text", inputMode: "decimal" })
+                            : <>
                         <div style={editorSectionLabelStyle}>National Treasury (liquid cash)</div>
                         <div style={inputStyle}>{baseline?.treasuryCash ? "$"+baseline.treasuryCash : "\u2014"}</div>
                         <p style={{fontSize:"0.75rem",color:"var(--oh-ui-muted)"}}>Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.</p>
+                        </>}
                     </div>}
                     <div hidden={page!=="stats" && page!=="economy"} data-country-page="stats-economy">
                     {hasCustomStatDefinition ? (
@@ -1587,7 +1615,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             Stats definition unavailable: {baseline.statsError} Identity and Political World editing remain available;
                             national-stat edits are disabled until the scenario Stats definition can be loaded.
                         </div>
-                    ) : !hasComponentBaseline ? (
+                    ) : !hasNationalBaseline ? (
                         <div style={{
                             background: "rgba(245,158,11,0.08)",
                             border: "1px solid rgba(245,158,11,0.24)",
@@ -1606,7 +1634,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.45rem" }}>
                                     <div style={editorSectionLabelStyle}>National baseline</div>
                                     <span style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.6rem" }}>
-                                        {baseline.componentCount} territorial component{baseline.componentCount === 1 ? "" : "s"}
+                                        {hasComponentBaseline && <>{baseline.componentCount} territorial component{baseline.componentCount === 1 ? "" : "s"}</>}
                                     </span>
                                 </div>
                                 <div style={{ display: "grid", gap: "0.48rem", gridTemplateColumns: "1fr 1fr" }}>
@@ -1620,7 +1648,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     {pairedField("GDP growth (%)", "gdpGrowth", { type: "number", step: "0.1" })}
                                     {pairedField("Annual population change (%) · optional", "annualGrowthRate", { type: "number", min: "-20", max: "20", step: "0.01" })}
                                 </div>
-                                <div style={{
+                                {hasComponentBaseline && <div style={{
                                     background: "rgba(59,130,246,0.07)",
                                     border: "1px solid rgba(96,165,250,0.18)",
                                     borderRadius: 8,
@@ -1631,7 +1659,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     padding: "0.5rem 0.58rem",
                                 }}>
                                     These are whole-polity targets. Changing population proportionally rescales population across every current territorial component. Changing GDP proportionally rescales each component's GDP per capita, preserving existing regional and colonial differences. The displayed GDP/capita is derived from the edited totals, and future simulation can still move all of these values naturally.
-                                </div>
+                                </div>}
                             </div>
 
                             <div hidden={page!=="economy"} style={{ ...editorFieldStyle, marginTop: "0.65rem" }}>
@@ -1644,7 +1672,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     {pairedField("Inflation (%)", "inflation", { type: "number", min: "-1000", step: "0.1" })}
                                     {pairedField("Unemployment (%)", "unemployment", { type: "number", min: "0", max: "100", step: "0.1" })}
                                     {pairedField("Public debt (% GDP)", "publicDebt", { type: "number", min: "0", step: "0.1" })}
-                                    {pairedField("Budget balance (% GDP)", "budgetBalance", { type: "number", step: "0.1" })}
+                                    {pairedField(baseline?.modernDay?.balancePercent != null
+                                        ? uiString("Budget balance (% of revenue)") : "Budget balance (% GDP)", "budgetBalance", { type: "number", step: "any" })}
                                 </div>
                             </div>
 

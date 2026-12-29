@@ -21,7 +21,7 @@ Object.assign(codes, {
 const indicators = {
   gdp: "NY.GDP.MKTP.CD", gdpGrowth: "NY.GDP.MKTP.KD.ZG", inflation: "FP.CPI.TOTL.ZG",
   unemployment: "SL.UEM.TOTL.ZS", totalPopulation: "SP.POP.TOTL", annualPopulationGrowth: "SP.POP.GROW",
-  nationalStability: "GOV_WGI_PV.SC", trade: "NE.TRD.GNFS.ZS",
+  nationalStability: "GOV_WGI_PV.SC", revenue: "GC.REV.XGRT.GD.ZS", trade: "NE.TRD.GNFS.ZS",
 };
 const readings = {};
 for (const [key, indicator] of Object.entries(indicators)) {
@@ -37,7 +37,7 @@ for (const [key, indicator] of Object.entries(indicators)) {
 const book = await JSZip.loadAsync(readFileSync(join(dir, "Fiscal-space-data.xlsx")));
 const xml = file => book.file("xl/" + file + ".xml").async("string");
 const strings = [...(await xml("sharedStrings")).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => m[1].replace(/<[^>]+>/g, ""));
-const fiscalSeries = async (sheet, label) => {
+const fiscalSeries = async (sheet, label, min = 180) => {
   const contents = await xml("worksheets/sheet" + sheet);
   const values = new Map();
   for (const [, body] of contents.matchAll(/<row [^>]+>([\s\S]*?)<\/row>/g)) {
@@ -49,10 +49,11 @@ const fiscalSeries = async (sheet, label) => {
     if (row.H !== label || !/^[A-Z]{3}$/.test(row.A)) throw Error("Unexpected fiscal data in " + label + " " + JSON.stringify(row));
     if (Number.isFinite(row.AI)) values.set(row.A, row.AI);
   }
-  if (values.size < 180) throw Error("Incomplete fiscal series " + label);
+  if (values.size < min) throw Error("Incomplete fiscal series " + label);
   return values;
 };
 readings.publicDebt = await fiscalSeries(3, "General government gross debt, % of GDP");
+readings.primaryBalance = await fiscalSeries(4, "Primary balance, % of GDP", 140);
 readings.budgetBalance = await fiscalSeries(6, "Fiscal balance, % of GDP");
 
 // Game estimates in 2015 USD per person, only where WDI has no GDP.
@@ -86,6 +87,10 @@ for (const country of Object.keys(world.polityOverrides).sort()) {
   const stability = readings.nationalStability.get(code);
   if (stability !== undefined) native.nationalStability = Math.round(stability);
   const row = { regions: areas.filter(name => name === country).length, mapPopulation, native };
+  const revenue = readings.revenue.get(code);
+  if (revenue > 0) row.revenue = Number(revenue.toFixed(3));
+  const primary = readings.primaryBalance.get(code);
+  if (primary != null && native.budgetBalance != null) row.primaryBalance = Number(primary.toFixed(3));
   const trade = readings.trade.get(code);
   if (trade !== undefined) row.trade = Number(trade.toFixed(3));
   if (!readings.totalPopulation.has(code)) row.estimatedPopulation = true;
@@ -99,6 +104,12 @@ const perPerson = row => row.native.gdp / row.native.totalPopulation;
 const peers = [...countries.values()].filter(row => !row.estimated && !row.estimatedPopulation);
 for (const [country, row] of countries) {
   const distance = other => Math.abs(Math.log(perPerson(other) / perPerson(row)));
+  if (row.revenue == null) {
+    const values = peers.filter(r => r.revenue != null && !r.estimatedRevenue)
+      .sort((a, b) => distance(a) - distance(b)).slice(0, 12).map(r => r.revenue).sort((a, b) => a - b);
+    row.revenue = Number(((values[5] + values[6]) / 2).toFixed(1));
+    row.estimatedRevenue = true;
+  }
   for (const metric of ["publicDebt", "budgetBalance", "nationalStability", "annualPopulationGrowth", "gdpGrowth", "inflation", "unemployment"]) {
     if (row.native[metric] !== undefined) continue;
     const values = peers.filter(r => r.native[metric] != null && !r.estimates?.includes(metric))

@@ -5,6 +5,7 @@ import SEARCH_NAMES from "./generated/countrySearchNames.js";
 import { lookupLabel } from "./translator.js";
 
 const common = {
+  CIV: ["Elfenbenskysten"], TLS: ["Østtimor"], MKD: ["Nordmakedonien"], ABK: ["Abkhasien"],
   ARE: ["ОАЭ"], BLR: ["Белоруссия"], CHN: ["КНР", "Китайская Народная Республика", "中國", "中華人民共和國"],
   DEU: ["ФРГ"], GBR: ["Соединённое Королевство", "UK"], JPN: ["日本国"], KAZ: ["РК", "哈薩克斯坦"], KGZ: ["Кыргызстан"],
   MDA: ["Молдавия"], PRK: ["КНДР"], RUS: ["РФ"], TKM: ["Туркменистан"],
@@ -21,6 +22,9 @@ const codeByName = new Map(Object.entries(COUNTRY_NAMES).map(([code, name]) => [
 for (const [name, code] of Object.entries(OFFICIAL_NAMES)) codeByName.set(fold(name), code);
 for (const code of Object.keys(SEARCH_NAMES)) codeByName.set(fold(code), code);
 
+for (const [label, code] of Object.entries({ "ivory coast": "CIV", "east timor": "TLS", macedonia: "MKD", abkhazia: "ABK" })) {
+  if (!codeByName.has(label)) codeByName.set(label, code);
+}
 const index = new Map();
 const none = Object.freeze([]);
 export const countrySearchAliases = (name, code) => {

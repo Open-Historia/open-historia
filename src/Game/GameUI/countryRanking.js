@@ -29,6 +29,7 @@ import { landAmount, landIn, landShares } from "../../runtime/dividedRegions.js"
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
+import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 
 // What a figure is, for how it is written: a count of people or things, money,
 // money a head, a value out of a hundred, or a weight.
@@ -64,12 +65,14 @@ const finite = (value) => {
 //   definition   the scenario's sheet (runtime/statsSheet.js): { custom, sections }
 //   rows         its values flattened (flattenStatSheetRows), for a sheet of its own
 //   world        to leave out a figure nobody has (war weariness in a world at peace)
-export const rankingMetricsFor = ({ definition = null, rows = [], world = null } = {}) => {
+export const rankingMetricsFor = ({ definition = null, rows = [], world = null, revenueBudget = false } = {}) => {
   const weary = Array.isArray(world?.warWeariness) && world.warWeariness.length > 0;
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
   if (!definition?.custom) {
     const sheets = Object.values(record(world?.countryStats));
-    return standing.filter(metric => metric.kind !== "rate" || sheets.some(sheet => finite(sheet?.economy?.[metric.key]) !== null));
+    return standing.filter(metric => metric.kind !== "rate" || sheets.some(sheet => finite(sheet?.economy?.[metric.key]) !== null))
+      .map(metric => revenueBudget && metric.key === "budgetBalance"
+        ? { ...metric, label: "Budget balance (% of revenue)", revenueBudget: true } : metric);
   }
   const own = (Array.isArray(rows) ? rows : [])
     .filter((row) => clean(row?.key) && clean(row?.label) && row.nativeMetric !== "treasuryCash" && row.kind!=="composition")
@@ -137,8 +140,9 @@ export const rankingValue = (metric, world, key, context = {}) => {
     case "inflation":
     case "unemployment":
     case "publicDebt":
-    case "budgetBalance":
       return finite(sheet.economy?.[metric.key]);
+    case "budgetBalance":
+      return metric.revenueBudget ? finite(modernDayFinanceView(world, key)?.balancePercent) : finite(sheet.economy?.budgetBalance);
     case "stability":
       return finite(sheet.stability);
     case "regions":

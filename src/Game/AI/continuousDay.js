@@ -1,4 +1,5 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
+import { financeNews } from "../../runtime/financeNews.js";
 import { dayReports } from "../../runtime/clockNews.js";
 import { advanceDailyEconomy } from "../../runtime/dailyEconomy.js";
 import { createWorldCalendar, resolveWorldEvent } from "../../runtime/worldCalendar.js";
@@ -94,7 +95,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   const dispatch = resolveWorldEvent({ world: political.world, slot, date: toDate, round, t: uiString, nameOf: translateNow });
   world = advanceDailyEconomy({
     world: dispatch.world, baseWorld, game, scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id,
-    fromDate, toDate, round,
+    fromDate, toDate, round, projectSpending: projects.projectSpending,
   });
   const reports = dayReports({ before: baseWorld, after: world, country: game.country, battles: forecast.battles, date: toDate }, uiString);
   for (const report of reports) {
@@ -103,6 +104,9 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     if (entry) events.push(entry);
   }
   if (dispatch.event) events.push(normalizeEventEntry(dispatch.event, events.length));
+  for (const story of financeNews(world, fromDate, toDate, { country: game.country, round }, uiString, translateNow)) {
+    events.push(normalizeEventEntry({ ...story, source: "clock" }, events.length));
+  }
   const changes = changesBetween(baseWorld, world);
   return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks };
 };

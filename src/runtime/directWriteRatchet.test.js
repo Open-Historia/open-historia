@@ -57,7 +57,7 @@ const ALLOWED = {
   // The player's own panels. Phase 0 step 2 turns these into intents.
   // alpha: annexing by hand goes through annexByHand (one more world write).
   "Game/GameUI/cheats.jsx": {
-    "writeWorldState": 18, "writeGameData": 1, "writeEventsState": 1,
+    "writeWorldState": 16, "writeGameData": 1, "writeEventsState": 1,
     "writeJson(citiesGeojson)": 1, "writeJson(colors)": 2, "writeJson(regionsGeojson)": 1,
   },
   // Unit commands now use the canonical mutation queue and paired atomic commits.

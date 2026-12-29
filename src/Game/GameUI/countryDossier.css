@@ -8,6 +8,10 @@
   --dossier-text: var(--oh-ui-text, #eef3f7);
   --dossier-muted: var(--oh-ui-muted, #91a3b4);
   --dossier-accent: var(--oh-ui-accent, #8acde6);
+  --dossier-gain: #80dbb2;
+  --dossier-loss: #ffa59c;
+  --dossier-gold: #efc579;
+  container-type: inline-size;
   background: var(--oh-ui-bg, #151c27);
 }
 .oh-country-dossier *,
@@ -30,7 +34,7 @@
   position: relative;
   isolation: isolate;
   margin: 0 -1rem 0;
-  padding: 1.25rem 1.02rem 1.2rem;
+  padding: 1rem;
   background: var(--oh-ui-surface, #1b3248);
   border-bottom: 1px solid var(--oh-ui-line, rgba(128, 180, 213, .25));
   overflow: hidden;
@@ -41,18 +45,19 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: .25;
-  background: rgba(159, 208, 232, .16);
-  clip-path: polygon(78% 0, 100% 0, 100% 100%, 95% 100%);
+  opacity: .09;
+  background: var(--dossier-accent);
+  clip-path: polygon(76% 0, 100% 0, 100% 100%, 91% 100%);
 }
 .oh-country-hero::after {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  height: 3px;
+  height: 1px;
   pointer-events: none;
   background: var(--oh-ui-accent, #78bedc);
-  width: 42%;
+  width: 100%;
+  opacity: .32;
 }
 .oh-country-hero-flag {
   box-shadow: 0 8px 20px rgba(0,0,0,.3);
@@ -78,12 +83,24 @@
   backdrop-filter: blur(14px);
 }
 .oh-country-dossier-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  padding: .62rem .15rem !important;
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
   line-height: 1.2;
 }
+.oh-country-dossier-tabs button[aria-pressed=true] {
+  background: var(--oh-ui-active, #233748) !important;
+  color: var(--dossier-accent) !important;
+  border-bottom-color: var(--dossier-accent) !important;
+}
+.oh-country-dossier-tabs button span { min-width: 0; max-width: 100%; }
 .oh-country-dossier-tabs button:hover {
   background: rgba(115, 165, 198, .1) !important;
   color: #e7f3fa !important;
@@ -124,12 +141,22 @@
   background: var(--oh-ui-surface, #1b2b3b);
   border-top: 1px solid rgba(145, 195, 220, .28);
   border-bottom: 1px solid var(--dossier-line);
+  border-radius: .55rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .oh-country-diplomacy-metric {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: .15rem;
+  border-top: 2px solid var(--dossier-accent);
   min-width: 0;
   padding: .67rem .64rem .7rem;
   border-right: 1px solid var(--dossier-line);
 }
+.oh-country-diplomacy-metric:nth-child(2) { border-top-color: var(--dossier-gain); }
+.oh-country-diplomacy-metric:nth-child(3) { border-top-color: var(--dossier-loss); }
 .oh-country-diplomacy-metric:last-child { border-right: 0; }
 .oh-country-ledger-section { margin-top: 1.05rem; }
 .oh-country-ledger-section + .oh-country-ledger-section { margin-top: .95rem; }
@@ -378,8 +405,14 @@
   padding-top: .6rem;
 }
 .oh-country-ranking-picker {
-  padding-bottom: .95rem;
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  flex-wrap: wrap;
+  padding-bottom: .1rem;
 }
+.oh-country-ranking-picker .oh-country-ranking-label { margin: 0; }
+.oh-country-ranking-picker .oh-country-ranking-select { flex: 1 1 11rem; min-width: 0; }
 .oh-country-ranking-label {
   display: block;
   color: #a7c5d8;
@@ -465,6 +498,8 @@
   border-top: 1px solid rgba(143, 187, 212, .23);
 }
 .oh-country-ranking-row {
+  isolation: isolate;
+  position: relative;
   align-items: center;
   background: transparent;
   border: 0;
@@ -480,6 +515,17 @@
   text-align: left;
   transition: background-color .15s;
   width: 100%;
+}
+.oh-country-ranking-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  height: 100%;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  width: var(--oh-share,0);
+  background: var(--dossier-accent);
+  opacity: .09;
 }
 .oh-country-ranking-row:hover {
   background: rgba(119, 174, 208, .1);
@@ -753,10 +799,17 @@ html[data-oh-still-interface] .oh-country-dossier .oh-country-relation-row { tra
   padding-top:.7rem;
 }
 .oh-country-executive-bottom strong {font-size:.84rem;line-height:1.3;}
+.oh-country-executive-offices:empty {display:none;}
+.oh-country-executive-offices:empty + .oh-country-executive-bottom {border-top:0;padding:0;margin:0;}
+.oh-country-executive-bottom > :only-child {grid-column:1 / -1;}
 .oh-country-coalition-names {display:flex;flex-wrap:wrap;gap:.35rem .65rem;font-size:.73rem;font-weight:650;}
 .oh-country-coalition-names span {display:flex;gap:.3rem;align-items:center;}
 .oh-country-coalition-names i {width:.48rem;height:.48rem;border-radius:50%;flex:none;}
 .oh-country-legislature-top {display:flex;align-items:start;justify-content:space-between;gap:.5rem;}
+.oh-chamber-preview {display:block;width:36%;max-width:10rem;flex:none;}
+.oh-country-legislature-top:has(.oh-chamber-preview) {display:grid;grid-template-columns:37% minmax(0,1fr);align-items:center;}
+.oh-country-legislature-top .oh-chamber-preview {width:100%;grid-row:1 / 3;}
+.oh-country-legislature-top:has(.oh-chamber-preview) .oh-country-legislature-threshold {text-align:start;max-width:none;overflow-wrap:anywhere;}
 .oh-country-legislature-value {display:flex;align-items:baseline;gap:.4rem;color:var(--dossier-muted);}
 .oh-country-legislature-value strong {font-size:1.8rem;line-height:1.18;color:var(--dossier-text);font-variant-numeric:tabular-nums;}
 .oh-country-legislature-threshold {text-align:right;display:grid;gap:.25rem;max-width:52%;}
@@ -861,7 +914,9 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-country-update {
   display: flex;
   align-items: center;
-  gap: .6rem;
+  gap: .5rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--dossier-line);
   padding: .6rem 0;
   color: var(--dossier-muted);
   font-size: .73rem;
@@ -883,8 +938,12 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-country-markets dl {
   margin: .6rem 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  gap: .45rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 1px;
+  padding: 1px;
+  background: var(--dossier-line);
+  overflow: hidden;
+  border-radius: .5rem;
 }
 .oh-country-markets dl > div {
   padding: .65rem;
@@ -892,8 +951,6 @@ button.oh-country-parliament-row {cursor:pointer;}
   flex-direction: column;
   justify-content: space-between;
   background: var(--dossier-surface);
-  border: 1px solid var(--dossier-line);
-  border-radius: 10px;
   overflow-wrap: anywhere;
 }
 .oh-country-markets dt { font-size: .73rem; line-height: 1.35; color: var(--dossier-muted); }
@@ -906,3 +963,112 @@ button.oh-country-parliament-row {cursor:pointer;}
 }
 .oh-country-markets dd[data-tone=positive] { color: #77dcac; }
 .oh-country-markets dd[data-tone=negative] { color: #ff9a94; }
+
+/* A daily cash position and separate 30-day flows. The two bars share a
+   scale, with interest highlighted inside spending, never added twice. */
+.oh-accounts {
+  display: grid;
+  gap: .65rem;
+  margin-top: .75rem;
+  color: var(--dossier-text);
+  font-variant-numeric: tabular-nums;
+  font-size: .79rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.oh-accounts > * { min-width: 0; }
+.oh-accounts-reserve, .oh-accounts-book {
+  border-radius: .55rem;
+  border: 1px solid var(--dossier-line);
+  background: var(--dossier-surface);
+  padding: .8rem .9rem;
+}
+.oh-accounts-reserve {
+  display: grid;
+  grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);
+  align-items: end;
+  gap: .55rem .8rem;
+  border-inline-start: 3px solid var(--dossier-gold);
+  background: var(--oh-ui-active, #233748);
+}
+.oh-accounts-reserve > div { display: grid; gap: .16rem; }
+.oh-accounts-reserve > div:nth-child(2) { text-align: end; justify-items: end; }
+.oh-accounts-reserve span {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  font-size: .72rem;
+  color: var(--dossier-muted);
+}
+.oh-accounts-reserve svg { color: var(--dossier-gold); flex: none; }
+.oh-accounts-reserve b { font-size: clamp(1.05rem, 4.7cqw, 1.6rem); letter-spacing: -.025em; }
+.oh-accounts-reserve > div:nth-child(2) b { font-size: clamp(1rem, 3.75cqw, 1.25rem); }
+.oh-accounts-reserve .oh-accounts-loan {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-top: 1px solid var(--dossier-line);
+  padding-top: .45rem;
+}
+.oh-accounts-loan b { font-size: .82rem; color: var(--dossier-gold); }
+.oh-accounts-book > header,
+.oh-accounts-book dl > div, .oh-quarter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .3rem .6rem;
+}
+.oh-accounts-book header { border-bottom: 1px solid var(--dossier-line); padding-bottom: .5rem; }
+.oh-accounts-book header strong { font-size: .9rem; }
+.oh-accounts-book header span { font-size: .72rem; color: var(--dossier-muted); }
+.oh-flow, .oh-accounts-balance {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 24%) minmax(0,1fr) minmax(5rem, 26%);
+  align-items: center;
+  gap: .4rem;
+  margin-top: .6rem;
+}
+.oh-flow > :last-child, .oh-accounts-balance > b { text-align: end; }
+.oh-flow > div {
+  display: flex;
+  background: var(--dossier-line);
+  border-radius: 2px;
+  height: .55rem;
+  overflow: hidden;
+}
+.oh-flow i { background: var(--dossier-gain); }
+.oh-outflow i { background: var(--dossier-loss); }
+.oh-outflow i + i { background: var(--dossier-gold); }
+.oh-accounts-balance {
+  grid-template-columns: minmax(0,1fr) auto minmax(5rem, 26%);
+  border-top: 1px solid var(--dossier-line);
+  padding-top: .6rem;
+}
+.oh-accounts-book dl { margin: .55rem 0 0; display: grid; gap: .35rem; }
+.oh-accounts-book dt { color: var(--dossier-muted); }
+.oh-accounts-book dd { margin: 0; font-weight: 650; }
+.oh-accounts-book dl > div:nth-child(2) dd, .oh-accounts [data-risk=elevated] { color: var(--dossier-gold); }
+.oh-accounts [data-risk=low], .oh-accounts [data-tone=gain] { color: var(--dossier-gain); }
+.oh-accounts [data-risk=high], .oh-accounts [data-risk=default], .oh-accounts [data-tone=loss] { color: var(--dossier-loss); }
+.oh-quarter { font-size: .73rem; color: var(--dossier-muted); padding: .15rem .1rem; }
+.oh-quarter svg { flex: none; color: var(--dossier-accent); }
+.oh-quarter > span { flex: 1; }
+.oh-quarter strong { color: var(--dossier-accent); }
+@container (max-width: 24rem) {
+  .oh-country-ranking-picker { gap: .35rem; }
+  .oh-country-ranking-picker .oh-country-ranking-select { flex-basis: 100%; font-size: .82rem; padding-inline: .4rem; }
+  .oh-country-dossier-tabs { padding-inline: .2rem; }
+  .oh-country-dossier-tabs button { font-size: .69rem !important; }
+  .oh-accounts-book, .oh-accounts-reserve { padding: .68rem; }
+  .oh-accounts-balance { grid-template-columns: minmax(0,1fr) auto; }
+  .oh-accounts-balance > span { grid-column: 1 / -1; }
+  .oh-accounts-balance > b:nth-child(2) { text-align: start; }
+  .oh-accounts-book dd { margin-inline-start: auto; }
+  .oh-accounts-reserve { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .oh-chamber-preview { max-width: 8rem; }
+  .oh-country-economy-row span { width: auto; }
+  .oh-country-ranking-row { grid-template-columns: 1.6rem 1.6rem minmax(0,1fr) minmax(0,32%); }
+  .oh-country-ranking-value { overflow-wrap: anywhere; }
+}

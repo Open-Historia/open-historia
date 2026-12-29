@@ -62,7 +62,7 @@ const names = (count, prefix = "Duchy of Place") => Array.from({ length: count }
 
 test("the switch is offered only where the translation model is, once the player downloaded it", () => {
   assert.equal(aiTranslationOffered({ language: "de", modelChoice: "yes" }), true, "a pack and a model: the model's content");
-  assert.equal(aiTranslationOffered({ language: "da", modelChoice: "yes" }), true, "a model and no pack");
+  assert.equal(aiTranslationOffered({ language: "hu", modelChoice: "yes" }), true, "a model and no pack");
   assert.equal(aiTranslationOffered({ language: "pt-BR", modelChoice: "yes" }), true, "a language the Romance model serves");
   assert.equal(aiTranslationOffered({ language: "de", modelChoice: "no" }), false, "the model not downloaded: no switch");
   assert.equal(aiTranslationOffered({ language: "de", modelChoice: "" }), false, "not asked yet: no switch");

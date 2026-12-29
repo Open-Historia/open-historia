@@ -20,7 +20,7 @@ import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT } from "./advisorDoneLook.js";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
-import { DeclareWar } from "./DeclareWar.jsx";
+import { countryComposer } from "./countryActions.js";
 import { warBetween } from "../../runtime/peaceTerms.js";
 import { peaceWording } from "./peaceDraft.js";
 import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
@@ -1085,6 +1085,21 @@ const activeCampaignNow = () => String(getLibraryState()?.activeGameId ?? "").tr
 // The answer belongs to the stored question. Neither a component unmount nor
 // opening a different country's live history can move it to another thread.
 const soloReplies = createReplyQueue();
+
+// A declaration can be reviewed while the chat is closed. Keep its original
+// lock while that particular correspondent is replying in the background.
+export const useCountryReplyBusy = (target, game, world) => {
+    const chats = useRuntimeState("chat");
+    const campaign = activeCampaignNow();
+    const scopes = useMemo(() => !target || !game ? [] : playerChatsFor(chats, game, world)
+        .filter(row => row.status !== "closed" && !row.institutionId && !row.lifecycleInstitutionId
+            && row.countries?.length === 1 && row.countries[0]?.name?.toLowerCase() === target.toLowerCase())
+        .map(row => replyScope(campaign, game, row.id)), [target, game, world, chats, campaign]);
+    return useSyncExternalStore(soloReplies.subscribe, () => scopes.some(key => {
+        const job = soloReplies.get(key);
+        return job?.pending || job?.sending;
+    }), () => false);
+};
 const requestStoredReply = (chat, line, game, campaign, manual = false) => {
     if (!campaign || !line || !game?.country || game.humanCountries?.length || inSharedGame()) return;
     const player = game.country;
@@ -1386,7 +1401,7 @@ const selectCallsToArms = (world) => (Array.isArray(world?.callsToArms) ? world.
 const selectWars = (world) => (Array.isArray(world?.wars) ? world.wars : NO_PEACE_ROWS);
 const selectTreatyOffers = (world) => (Array.isArray(world?.treatyOffers) ? world.treatyOffers : NO_PEACE_ROWS);
 
-const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete, onBack, onSharedThreadOpened = null, onMessagesUpdate, onThreadUpdate, unread = false, onToggleRead, draft = "", draftFrom = "", onDraftApplied, onInstitutionNavigate, onLifecycleResult, onInstitutionBusinessOpened, embeddedInstitution = false, puppetMarkers = {}, availableCountries = [] }) => {    // Two-step delete, matching the list row. Disarms on blur so a half-pressed
+const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete, onBack, onSharedThreadOpened = null, onMessagesUpdate, onThreadUpdate, unread = false, onToggleRead, draft = "", draftFrom = "", onDraftApplied, countryAction, onCountryActionApplied, onInstitutionNavigate, onLifecycleResult, onInstitutionBusinessOpened, embeddedInstitution = false, puppetMarkers = {}, availableCountries = [] }) => {    // Two-step delete, matching the list row. Disarms on blur so a half-pressed
     // delete never sits waiting to catch a later click.
     const [confirmingDelete, setConfirmingDelete] = useState(false);
     useTouchDisarm(confirmingDelete, setConfirmingDelete);
@@ -1661,6 +1676,16 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     }, [treatyCounterpart, treatyOffersAll, playerCountry, chat?.id]);
     const agreementsInForce = useMemo(() => (treatyCounterpart ? dealsBetween(world, playerCountry, treatyCounterpart) : []), [treatyCounterpart, world, playerCountry]);
     const [proposalOpen, setProposalOpen] = useState(false);
+    useEffect(() => {
+        if (!countryAction) return;
+        const form = countryComposer(countryAction, {
+            player: playerCountry, counterpart: peaceCounterpart?.name, canProposePeace, canProposeTreaty, treatyCounterpart, peaceWar,
+        });
+        if (form === "peace") setPeaceFormOpen(true);
+        if (form === "treaty") setTreatyFormOpen(true);
+        if (form === "deal") setProposalOpen(true);
+        onCountryActionApplied?.();
+    }, [countryAction, playerCountry, peaceCounterpart, canProposePeace, canProposeTreaty, treatyCounterpart, peaceWar, onCountryActionApplied]);
     // The proposals the player sent from the box, by their words: the reply to one is asked as a proposal's.
     const proposalsRef = useRef(new Set());
     const [demandBusy, setDemandBusy] = useState(false);
@@ -3027,10 +3052,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {treatyCounterpart && !peaceWar && !theyAre && !unseen.size && !proposalOpen && (
-                    <DeclareWar key={chat.id} actor={playerCountry} target={treatyCounterpart}
-                        busy={isLoading || writingOwnReply} world={world} />
-                )}
                 {orders && <SubjectWarOrders current={orders} review={review} busy={orderBusy || isLoading || writingOwnReply}
                     error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}
                     onSend={review?.command && review.command === playerInput.trim() ? () => handlePlayerSubmit(true) : null} />}
@@ -4312,6 +4333,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // A letter the advisor drafted, waiting for the conversation it belongs to to
     // mount. Tied to a chat id so navigating to a DIFFERENT chat never inherits it.
     const [composerDraft, setComposerDraft]       = useState(null);
+    const [countryAction, setCountryAction] = useState(null);
     const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false);
     // The threads as the player has been shown them (runtime/unseenEvents.js): a
     // thread an unseen event opened, or a letter one delivered, arrives when the
@@ -4970,6 +4992,10 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
         const country = { name: String(request?.name || request?.country || "").trim(), code: request?.code || "" };
         if (!country.name) return;
+        const requested = request.countryAction;
+        if (requested && (requested.actor !== identity.country || requested.campaign !== campaignId
+            || requested.revision !== (identity.playerControl?.revision ?? 0))) return;
+        const openForm = id => setCountryAction(requested?.form ? { ...requested, chatId: id } : null);
         // The advisor knows a polity by name only; the flag and the nation colour
         // both key off the code, so fill it in from the loaded roster rather than
         // opening a chat wearing the fallback white flag.
@@ -4988,6 +5014,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             if (existing) {
                 setView("chats");
                 setActiveChat(existing);
+                openForm(existing.id);
                 if (draftText) setComposerDraft({ chatId: existing.id, text: draftText, fromDraft });
                 return prev;
             }
@@ -4998,6 +5025,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 const pending = pendingSharedThread([{ name: country.name, code }]);
                 setView("chats");
                 setActiveChat(pending);
+                openForm(pending.id);
                 if (draftText) setComposerDraft({ chatId: pending.id, text: draftText, fromDraft });
                 return prev;
             }
@@ -5006,6 +5034,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             persistChats(u, prev);
             setView("chats");
             setActiveChat(newChat);
+            openForm(newChat.id);
             if (draftText) setComposerDraft({ chatId: newChat.id, text: draftText, fromDraft });
             return u;
         });
@@ -5121,6 +5150,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 unread={unreadIds.has(String(activeChat.id))} onToggleRead={() => toggleActiveChatRead(activeChat)}
                 draft={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.text : ""}
                 draftFrom={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.fromDraft || "" : ""}
+                countryAction={sameChatId(countryAction?.chatId, activeChat.id) ? countryAction : null}
+                onCountryActionApplied={() => setCountryAction(null)}
                 onDraftApplied={() => setComposerDraft(null)}
                 availableCountries={availableCountries}
                 onInstitutionNavigate={(section) => { const institutionId = activeChat.institutionId || activeChat.lifecycleInstitutionId; if (institutionId) navigateInstitution(institutionId, section); }} onLifecycleResult={adoptInstitutionalResult} onInstitutionBusinessOpened={runInstitutionCouncilTurn} />

@@ -11,6 +11,7 @@ import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameB
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 import { campaignClock, useCampaignClock } from "./campaignClock.js";
+import { unseenEventIdsFor } from "./useUnseenEvents.js";
 
 const button = {
   color: "#f7b7ab", border: "1px solid #b66b5a88", background: "#94392524", borderRadius: 8,
@@ -27,7 +28,12 @@ export function DeclareWar({ world, actor, target, busy }) {
   const current = useMemo(() => enabled && declarationFor(world, actor, target), [enabled, world, actor, target]);
   if (!current || actor !== game?.country || isSharedGame(game) || isSharedMultiplayerSession()) return null;
   const campaign = getLibraryState().activeGameId;
-  const reviewing = review?.campaign === campaign && review?.key === current.review;
+  const revision = game.playerControl?.revision ?? 0;
+  const reviewing = review?.campaign === campaign && review?.revision === revision && review?.key === current.review;
+  const displayName = name => {
+    const label = world.polityOverrides?.[name]?.name || name;
+    return translateNow(label) || label;
+  };
   const confirm = async () => {
     if (!reviewing || lock.current || busy) return;
     lock.current = true;
@@ -41,7 +47,7 @@ export function DeclareWar({ world, actor, target, busy }) {
       const result = await mutateCanonicalTurnState(latest => {
         // This is an ordinary turn-state write, not a change of seat. Recheck
         // the actor inside the queue so new games with an empty event map work.
-        if (!available() || isSceneInProgress(latest.world.activeInteractive) ||
+        if (!available() || isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size ||
             latest.game.playerControl?.revision !== game.playerControl?.revision) return null;
         return declarationPatch(latest, { actor, target, review: review.key }, uiString("War declared"), regions);
       }, { expectedGameId: campaign, preserveApprovedEvents: true, strictDocuments: true });
@@ -56,12 +62,12 @@ export function DeclareWar({ world, actor, target, busy }) {
   };
   return <div data-no-translate="" style={{ fontSize: ".74rem", lineHeight: 1.45, paddingBlock: ".22rem" }}>
     {!reviewing ? <button type="button" className="oh-tap" style={button} disabled={busy || sending}
-      data-oh-part="diplomacy.declareWar" onClick={() => { setFailed(false); setReview({ campaign, key: current.review }); }}>
+      data-oh-part="diplomacy.declareWar" onClick={() => { setFailed(false); setReview({ campaign, revision, key: current.review }); }}>
       {uiString("Declare war")}
     </button> : <div style={{ borderLeft: "2px solid #c47968", paddingLeft: ".65rem" }}>
-      <strong>{uiString("Declare war on {{country}} now?", { country: translateNow(target) || target })}</strong>
+      <strong>{uiString("Declare war on {{country}} now?", { country: displayName(target) })}</strong>
       <div>{uiString("This starts the war immediately. Orders in the queue stay there.")}</div>
-      {!!current.allies.length && <div>{uiString("Bound to defend it:")} {current.allies.map(name => translateNow(name) || name).join(", ")}</div>}
+      {!!current.allies.length && <div>{uiString("Bound to defend it:")} {current.allies.map(displayName).join(", ")}</div>}
       <div style={{ display: "flex", gap: ".4rem", marginTop: ".35rem" }}>
         <button type="button" className="oh-tap" style={button} data-oh-part="diplomacy.confirmDeclaration"
           disabled={busy || sending} onClick={confirm}>{uiString("Declare war")}</button>

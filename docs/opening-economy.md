@@ -35,6 +35,8 @@ The 2016 observations come from World Bank datasets under [CC BY 4.0](https://cr
 | [Annual population growth](https://data.worldbank.org/indicator/SP.POP.GROW) | UN and national statistical offices | 193 |
 | General government gross debt as a share of GDP | Fiscal Space, ggdy | 187 |
 | Political stability | Worldwide Governance Indicators, GOV_WGI_PV.SC | 194 |
+| [Government revenue excluding grants as a share of GDP](https://data.worldbank.org/indicator/GC.REV.XGRT.GD.ZS) | IMF Government Finance Statistics | 143 |
+| Primary balance as a share of GDP | Fiscal Space, pby | 183 |
 | Fiscal balance as a share of GDP | Fiscal Space, fby | 189 |
 | [Trade as a share of GDP](https://data.worldbank.org/indicator/NE.TRD.GNFS.ZS) | National statistical offices, central banks, OECD and World Bank | 170 |
 
@@ -66,7 +68,26 @@ Nine populations come from the scenario or its assumptions, including 145,000 re
 
 A stock campaign supplies each country with a scenario cash balance. Any existing balance, including zero, takes precedence. Without one, a surplus starts at USD 100 in game currency (10,000 cents). A deficit or a balanced budget starts at zero. These are game defaults. The budget balance remains a percentage of GDP. The opening amount is neither a historical cash estimate nor a monthly revenue stream. The default table starts 41 countries at USD 100 and 161 at zero.
 
-Only the player's own balance is displayed in a private game. The starting balances do not enable automatic settlement, add monthly receipts or alter a saved journal. Nonmonetary games bypass this seeding.
+Only the player's own balance is displayed in a private game. The stock campaign updates its own scenario accounts after each accepted period. Reviewed accounts, accounts with authored rates, explicit settlement journals, custom scenarios and nonmonetary games retain their existing rules. An older campaign without an account gets the same default at its first eligible posting, without replaying earlier years.
+
+### Revenue, spending and public debt
+
+The displayed budget balance is signed net income divided by revenue. The underlying national sheet keeps the original balance as a percentage of GDP for compatibility with events, older saves and custom scenarios. The editor converts an explicit change from the displayed unit back to that input, accounting for the difference between projected and reference interest.
+
+The [World Development Indicators revenue series](https://data.worldbank.org/indicator/GC.REV.XGRT.GD.ZS) excludes grants. It provides a proxy for government receipts, with 143 observations and 59 estimates from the same 12-peer method. Coverage of government institutions can differ from the fiscal balance series. The 30-day amounts are game projections. They do not reconstruct historical national accounts.
+
+The [Fiscal Space primary balance](https://www.worldbank.org/content/dam/theworldbankgroupasset/document/2026/fiscal-space-database/FS-List-of-indicators.pdf) less the fiscal balance gives an estimate of net interest as a share of GDP. Where the difference and starting debt are positive (171 countries), the base annual rate is the ratio of these figures to debt, bounded between 0.5% and 15%. Elsewhere the game uses 3%. These rates model debt service. They are separate from quoted market yields.
+
+- The fiscal balance already includes interest. The simulation adds back the calibrated allowance for the opening debt, then deducts interest on outstanding sovereign principal. This prevents a second interest charge on day one. The allowance does not grow with new borrowing.
+- A day accrues 1/360 of the annual net amount. The game carries fractional cents and uses integer arithmetic for cash and principal. A surplus credits the Treasury. A shortfall uses available cash first and increases debt by the uncovered amount. Growth changes the debt-to-GDP ratio without rewriting the principal.
+- Project loans keep their own repayment schedules. Only ordinary project payments and actual loan service enter cash spending. Loan-funded expenses are excluded. The 30-day projection shows recurring costs, while the actual closing account reflects one-off charges too.
+- Pricing is reviewed in January, April, July and October. Each point of debt-to-GDP or inflation above its opening reference adds 0.045 or 0.12 percentage points respectively, up to a total annual rate of 20%. A direct budget, GDP or debt edit can prompt an earlier review. On a regular time skip the game accrues the elapsed days in blocks ending at quarter boundaries using the available period readings. The daily clock can respond sooner to changes within those blocks.
+
+### Default and recovery
+
+Interest at 20% of revenue raises the risk indicator, and at 40% the risk is high. A default occurs when interest reaches 55% of revenue and the country cannot cover its shortfall with cash. Hitting the simulation's debt limit of 1,000% of GDP also triggers restructuring. The game reduces unsecured principal by at least 35%, targeting interest of at most 25% of revenue at the current rate. Contracted project principal remains intact.
+
+A default reduces stability by 12 points, reputation by 15 and GDP growth by 4, and raises inflation by 6. The effects apply once. Recovery requires at least 90 days, no new insolvency and interest back at or below 35% of revenue. Stability and reputation then regain three points each. These thresholds and effects are game rules.
 
 ## Political groups
 
@@ -94,11 +115,11 @@ The checked-in table uses the WDI snapshot updated 16 December 2026, the WGI ser
 
 ```sh
 dir="$(mktemp -d)"
-for series in NY.GDP.MKTP.CD NY.GDP.MKTP.KD.ZG FP.CPI.TOTL.ZG SL.UEM.TOTL.ZS SP.POP.TOTL SP.POP.GROW GOV_WGI_PV.SC NE.TRD.GNFS.ZS
+for series in NY.GDP.MKTP.CD NY.GDP.MKTP.KD.ZG FP.CPI.TOTL.ZG SL.UEM.TOTL.ZS SP.POP.TOTL SP.POP.GROW GOV_WGI_PV.SC NE.TRD.GNFS.ZS GC.REV.XGRT.GD.ZS
 do
   curl --fail --location "https://api.worldbank.org/v2/country/all/indicator/${series}?date=2016&format=json&per_page=500" --output "${dir}/${series}.json"
 done
 curl --fail --location "https://thedocs.worldbank.org/en/doc/31a9f7ffd7c72b9fbed93f3fb79af70a-0050012026/original/Fiscal-space-data.xlsx" --output "${dir}/Fiscal-space-data.xlsx"
 node scripts/generate-opening-economy.mjs "$dir"
-node --test src/runtime/dailyEconomy.test.js src/runtime/modernDayEconomy.test.js src/Game/GameUI/countryRanking.test.js
+node --test src/runtime/modernDayFinance.test.js src/runtime/dailyEconomy.test.js src/runtime/modernDayEconomy.test.js src/Game/GameUI/countryRanking.test.js
 ```

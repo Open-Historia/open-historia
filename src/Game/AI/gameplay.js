@@ -39,7 +39,10 @@ import { GROUP_OP_KINDS, PLAYER_GROUP_JUMP_RULE, describeGroupsForPrompt, descri
 import { effectiveCityPopulation } from "../../runtime/cityPopulation.js";
 import { hostingSharedGame, humanCountriesOf, humanCountriesWith, orderOwner } from "../../runtime/humanPolities.js";
 import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings.js";
-import { uiString } from "../../runtime/translator.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
+import { financeNews } from "../../runtime/financeNews.js";
+import { advanceModernDayFinance } from "../../runtime/modernDayFinance.js";
+import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { withTurnSeaBattles } from "../../runtime/naval/record.js";
 import { withFrontFortifications } from "../../runtime/warGeography.js";
 import { zoneWeatherFor } from "../../runtime/zoneWeather.js";
@@ -9471,7 +9474,7 @@ export const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, to
       refused: released.refused.map((entry) => `${entry.owner} · ${entry.project}: ${entry.effect.type} ${entry.effect.stat ?? entry.effect.name ?? entry.effect.country ?? ""} (${entry.reason})`),
     }, { problem: true });
   }
-  return { world: nextWorld, colors: nextColors, renamedPolities };
+  return { world: nextWorld, colors: nextColors, renamedPolities, projectSpending: advanced.projectSpending };
 };
 
 const applySimulationResult = async ({
@@ -11194,6 +11197,31 @@ const applySimulationResult = async ({
     logDebugEvent("turn", "Political background failed; the political state and clock are unchanged.", error, { problem: true });
   }
 
+  // Ordinary skips close the same accounts as a day on the clock, after
+  // all changes to the period's countries and before their history sample.
+  const financeEventIds = [];
+  if (!inSharedGame() && !hostingSharedGame()) {
+    const library = getLibraryState();
+    const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
+    const fromDate = baseGame.gameDate, toDate = nextGame.gameDate;
+    if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
+      nextWorld = advanceModernDayFinance({
+        world: nextWorld, before: baseWorld, fromDate, toDate, projectSpending: projectsRun.projectSpending,
+      });
+      const reports = financeNews(nextWorld, fromDate, toDate, nextGame, uiString, translateNow);
+      for (const story of reports) {
+        const entry = normalizeEventEntry(story, freshEvents.length);
+        if (!entry || nextEvents.some(e => e.id === entry.id)) continue;
+        freshEvents.push(entry);
+        nextEvents.push(entry);
+        financeEventIds.push(entry.id);
+      }
+      if (financeEventIds.length) {
+        nextWorld = withLatestTurnEventIds(nextWorld, ids => [...ids, ...financeEventIds]);
+      }
+    }
+  }
+
   // Permanent compact Stats history: snapshots only the numeric sheets that
   // already exist, so it adds no AI work when tracking is off or not due.
   nextWorld = captureCountryStatsHistory(nextWorld, {
@@ -11334,7 +11362,7 @@ const applySimulationResult = async ({
     turn: result.mode === "jump" || result.mode === "auto"
       ? journalTurn({
         events: freshEvents,
-        excludeEventIds: [...espionageEventIds, ...lifecycleEventIds],
+        excludeEventIds: [...espionageEventIds, ...lifecycleEventIds, ...financeEventIds],
         warUpdates,
         relationUpdates,
         agreementUpdates,

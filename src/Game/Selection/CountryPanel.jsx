@@ -20,7 +20,7 @@ import { getStoredLanguage } from "../../runtime/i18n.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { onMemoryPressure } from "../../runtime/memoryPressure.js";
 import { puppetSummaryFor } from "../../runtime/puppets.js";
-import { requestDiplomaticChat } from "../GameUI/chat.jsx";
+import { CountryActions } from "../GameUI/CountryActions.jsx";
 import GameFlagPicker from "../GameUI/GameFlagPicker.jsx";
 import { getWorldStateSnapshot, useWorldState } from "../Map/useWorldState.js";
 import { resolvePolityFlag } from "../../runtime/polityFlags.js";
@@ -423,15 +423,6 @@ const CountryInfoPanel = () => {
         setCountry(null);
     };
 
-    const openDiplomacy = () => {
-        requestDiplomaticChat({
-            name: displayName || country.name,
-            code: country.code,
-            polityKey: polityKey || country.polityKey || "",
-        });
-        setCountry(null);
-    };
-
     return createPortal(
         <div data-oh-part="countryCard.window"
         style={{
@@ -474,6 +465,8 @@ const CountryInfoPanel = () => {
 
         {/* Body */}
         <div style={{ display: "flex", flex: 1, flexDirection: "column", gap: "0.4rem", minHeight: 0, overflowY: "auto", padding: "0 1.1rem 1rem", scrollbarWidth: "thin" }}>
+        {ready && <CountryActions key={polityKey} country={polityKey}
+            code={country.code} onNavigate={() => setCountry(null)} />}
         <div style={{ alignItems: "baseline", display: "flex", justifyContent: "space-between" }}>
         <div style={{ fontSize: "1rem", fontWeight: 800 }}>Related Events</div>
         <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.75rem" }}>
@@ -681,9 +674,6 @@ const CountryInfoPanel = () => {
         </button>
         <button data-oh-part="countryCard.openStats" type="button" className="oh-tap-row" onClick={openStats} style={{ ...footerButtonStyle, flex: "1 1 auto", whiteSpace: "nowrap" }}>
         Stats
-        </button>
-        <button type="button" className="oh-tap-row" onClick={openDiplomacy} style={{ ...footerButtonStyle, background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.28)", flex: "1 1 auto", whiteSpace: "nowrap" }}>
-        Open Diplomacy
         </button>
         </div>
         {worldState && (

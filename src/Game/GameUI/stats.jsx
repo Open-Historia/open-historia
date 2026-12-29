@@ -52,9 +52,12 @@ import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor, rankingValue, RANKING_METRICS, searchRanking } from "./countryRanking.js";
 import { useCampaignClock } from "./campaignClock.js";
 import { countryUpdate } from "./countryUpdate.js";
-import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
+import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { publicOpeningRoster } from "../../runtime/modernDayPolitics.js";
-import { previewEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
+import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
+import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
+import { CountryActions } from "./CountryActions.jsx";
+import { CountryAccounts, CountrySymbol } from "./CountryAccounts.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { uiString } from "../../runtime/translator.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
@@ -1687,8 +1690,12 @@ const CountryUpdate = () => {
 
 const overviewMetrics = ["stability", "reputation"];
 const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simulated, displayCurrency, player, shared }) => {
-    const metrics = RANKING_METRICS.filter(m => m.key === "population" || m.kind.startsWith("money") || m.kind === "rate" || overviewMetrics.includes(m.key));
-    const treasury = nationalTreasuryView(world, { country: player.code, gameDate: player.date }, { target: country, shared });
+    const unseen = useUnseenEventIds();
+    const accounts = useMemo(() => modernDayFinanceView(world, country, player.date), [world, country, player.date]);
+    const metrics = RANKING_METRICS.filter(m => m.key !== "budgetBalance" &&
+        (m.key === "population" || m.kind.startsWith("money") || m.kind === "rate" || overviewMetrics.includes(m.key)));
+    const own = !shared && !unseen.size && player.code === country;
+    const cash = own && accounts ? accounts.cashMinor : null;
     const row = (metric, value) => {
         if (value == null) return null;
         const approximate = (estimated && metric.kind.startsWith("money")) || (estimatedPopulation && metric.key === "population")
@@ -1704,20 +1711,19 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
         );
     };
     return (
-        <section data-oh-part="country.startingEconomy" className="oh-country-markets">
+        <section data-oh-part="country.startingEconomy" className="oh-country-economy">
+            <CountryAccounts view={accounts} cash={cash} currency={displayCurrency} date={player.date} />
+            {!accounts && own && world.nationalTreasury && <NationalTreasuryCard target={country} own shared={shared} />}
+            <div className="oh-country-markets">
+            <div className="oh-country-section-heading">{uiString("Economy and society")}</div>
             <dl>
                 {metrics.map(m => row(m, rankingValue(m, world, country)))}
                 {row({ key: "annualPopulationGrowth", label: "Annual population growth", kind: "rate" }, world.countryStats[country].population?.annualGrowthRate)}
-                {treasury.liquidCashMinor != null && (
-                    <div data-oh-opening-stat="treasuryCash">
-                        <dt>Treasury</dt>
-                        <dd data-no-translate>{formatTreasuryMinor(treasury.liquidCashMinor, displayCurrency)}</dd>
-                    </div>
-                )}
             </dl>
+            </div>
             <OpeningFigures displayCurrency={displayCurrency} estimated={estimated} money simulated={simulated}
                 estimatedPopulation={estimatedPopulation} reputation
-                estimatedIndicator={metrics.some(m => isEstimatedIndicator(country, m.key, rankingValue(m, world, country)))
+                estimatedIndicator={accounts?.estimatedRevenue || metrics.some(m => isEstimatedIndicator(country, m.key, rankingValue(m, world, country)))
                     || isEstimatedIndicator(country, "annualPopulationGrowth", world.countryStats[country].population?.annualGrowthRate)} />
         </section>
     );
@@ -1736,8 +1742,9 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
         [world, game, scenarioId, definition?.custom],
     );
     const metrics = useMemo(
-        () => rankingMetricsFor({ definition, rows: definition?.custom ? flattenStatSheetRows(definition) : [], world: rankingWorld }),
-        [definition, rankingWorld],
+        () => rankingMetricsFor({ definition, rows: definition?.custom ? flattenStatSheetRows(definition) : [], world: rankingWorld,
+            revenueBudget: isModernDayEconomy(rankingWorld, { game, scenarioId, custom: definition?.custom }) }),
+        [definition, rankingWorld, game, scenarioId],
     );
     const countries = useMemo(
         () => buildHistoricalTrackingCandidateRows({ world: world ?? {}, playerCountry: playerCode, currentCountry: targetCountry, index, stockNames: STOCK_COUNTRY_NAMES }).rows,
@@ -1806,6 +1813,7 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
                 <select data-oh-part="country.rankingBy"
                     id="oh-country-ranking-metric"
                     className="oh-country-ranking-select"
+                    title={uiString(metric.label)}
                     aria-label="Ranked by"
                     value={metric.key}
                     onChange={(event) => { setMetricKey(event.target.value); setShowAll(false); }}
@@ -1857,6 +1865,7 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
                     const open = row.key === targetCountry;
                     return (
                         <button data-oh-part="country.rankingRow"
+                            style={{ "--oh-share": (ranking.most > 0 && row.value > 0 ? Math.min(100, row.value / ranking.most * 100) : 0) + "%" }}
                             key={row.key}
                             type="button"
                             className="oh-country-ranking-row oh-tap-row"
@@ -2372,6 +2381,11 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                             [targetCountry]: directSheet,
                         },
                     };
+                    // The local ledger reads its indicators from the world
+                    // itself. A cash-only edit arrives on the world channel.
+                    if (startingSheet(worldSnapshotRef.current, targetCountry)
+                        || isModernDayEconomy(currentWorld, { scenarioId, game: { startDate: player.startDate }, custom: statSheetDefinition.custom }))
+                        setWorldSnapshot(worldSnapshotRef.current);
                 }
 
                 if (!cancelled) {
@@ -2385,8 +2399,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             // Legacy/Cheats event shape: no sheet in the event, so use the canonical
             // read-only view as a compatibility fallback.
             try {
+                const before = worldSnapshotRef.current;
                 const world = await readWorldStateView({ force: false });
-                if (cancelled) return;
+                if (cancelled || before !== worldSnapshotRef.current) return;
 
                 const persisted = world?.countryStats?.[targetCountry];
                 if (persisted && typeof persisted === "object") {
@@ -2412,7 +2427,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             cancelled = true;
             window.removeEventListener("oh:country-stats-updated", onCountryStatsUpdated);
         };
-    }, [active, targetCountry, player.gameKey, player.date, player.code]);
+    }, [active, targetCountry, player.gameKey, player.date, player.code, startingSheet, player.startDate, scenarioId, statSheetDefinition.custom]);
 
     useEffect(() => {
         if (!active || !targetCountry) return;
@@ -2466,7 +2481,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             });
         } else if (statsView === "ranking") {
             // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)
-            void loadSheet({ generate: false });
+            void loadSheet({ generate: false, previewOpening: true });
         } else {
             loadSheet({ generate: false, previewOpening: true }).then(result => {
                 if (result === "opening" || cancelled || (generatingRef.current?.code === targetCountry && generatingRef.current?.gameKey === player.gameKey)) return;
@@ -2710,7 +2725,12 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
         : targetCountry;
     const localEconomy = statSheetDefinitionReady && startingSheet(worldSnapshot, resolvedTargetKey);
     const initialEconomy = statsView === "economy" && localEconomy;
-    const headerSheet = sheet
+    // Older campaigns can already have a complete territorial assessment.
+    // Keep that full report, with the same live accounts as an opening sheet.
+    const detailedAccounts = !initialEconomy && statsView === "economy" && state.status === "ready" && sheet
+        && isModernDayEconomy(worldSnapshot, { scenarioId, game: { startDate: player.startDate }, custom: statSheetDefinition.custom })
+        ? modernDayFinanceView(worldSnapshot, resolvedTargetKey, player.date) : null;
+    const headerSheet = localEconomy?.sheet || sheet
         || worldSnapshot?.countryStats?.[resolvedTargetKey]
         || worldSnapshot?.countryStats?.[targetCountry]
         || null;
@@ -2864,6 +2884,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             )}
             </div>
 
+            <CountryActions key={targetCountry} country={targetCountry} />
             {/* The hard audit used to be Shift+click on ↻: out of reach on a
                 touch screen, and nothing said what either refresh costs. */}
             {!initialEconomy && refreshMenuStep && (
@@ -2928,25 +2949,25 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             aria-pressed={statsView === "politics"}
             onClick={() => setStatsView("politics")}
             style={statsSubtabStyle(statsView === "politics", touch)}
-            >🏛 Politics</button>
+            ><CountrySymbol name="politics" /><span>{uiString("Politics")}</span></button>
             <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "diplomacy"}
             onClick={() => setStatsView("diplomacy")}
             style={statsSubtabStyle(statsView === "diplomacy", touch)}
-            >🤝 Diplomacy</button>
+            ><CountrySymbol name="diplomacy" /><span>{uiString("Diplomacy")}</span></button>
             <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "economy"}
             onClick={() => setStatsView("economy")}
             style={statsSubtabStyle(statsView === "economy", touch)}
-            >{statSheetDefinition.custom ? "📊 National" : "📈 Economy"}</button>
+            ><CountrySymbol name="economy" /><span>{uiString(statSheetDefinition.custom ? "National" : "Economy")}</span></button>
             <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "ranking"}
             onClick={() => setStatsView("ranking")}
             style={statsSubtabStyle(statsView === "ranking", touch)}
-            >🏆 Ranking</button>
+            ><CountrySymbol name="ranking" /><span>{uiString("Ranking")}</span></button>
             </div>
 
             {active && localEconomy && !sharedGame && <CountryUpdate />}
@@ -3018,13 +3039,13 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 </div>
             )}
 
-            {statsView === "economy" && !statSheetDefinitionError && state.status === "loading" && (
+            {statsView === "economy" && !initialEconomy && !statSheetDefinitionError && state.status === "loading" && (
                 <p style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.82rem", marginTop: "1rem" }}>
                 {state.waiting || heldRequests.includes("sheet") ? "Waiting for the world to finish updating, then compiling national statistics…" : "Compiling national statistics…"}
                 </p>
             )}
 
-            {statsView === "economy" && state.status === "error" && (
+            {statsView === "economy" && !initialEconomy && state.status === "error" && (
                 <div style={{ backgroundColor: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.3)", borderRadius: "10px", fontSize: "0.8rem", marginTop: "1rem", padding: "0.7rem 0.8rem" }}>
                 {state.error}
                 <button data-oh-part="country.retry"
@@ -3063,14 +3084,15 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             {/* The figures the game's mods keep for this country (programs/ModFigures.jsx). */}
             {statsView === "economy" && worldSnapshot && <ModFigures country={targetCountry} world={worldSnapshot} />}
 
-            {initialEconomy && !statSheetDefinitionError && state.status !== "ready" && state.status !== "loading" && (
-                <StartingEconomy world={{ ...worldSnapshot, countryStats: { [resolvedTargetKey]: initialEconomy.sheet } }}
+            {initialEconomy && !statSheetDefinitionError && (
+                <StartingEconomy world={initialEconomy.sheet === worldSnapshot?.countryStats?.[resolvedTargetKey] ? worldSnapshot
+                    : { ...worldSnapshot, countryStats: { ...worldSnapshot.countryStats, [resolvedTargetKey]: initialEconomy.sheet } }}
                     country={resolvedTargetKey} estimated={initialEconomy.estimated}
                     simulated={initialEconomy.simulated} estimatedPopulation={initialEconomy.estimatedPopulation}
                     displayCurrency={displayCurrency} player={player} shared={sharedGame} />
             )}
 
-            {statsView === "economy" && !statSheetDefinitionError && sheet && state.status === "ready" && (
+            {statsView === "economy" && !initialEconomy && !statSheetDefinitionError && sheet && state.status === "ready" && (
                 <>
                 {statSheetDefinition.custom ? (
                     <>
@@ -3095,6 +3117,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                     </>
                 ) : (
                     <>
+                {detailedAccounts && <CountryAccounts view={detailedAccounts}
+                    cash={isPlayer && !sharedGame && !sourceReviewUnseen.size ? detailedAccounts.cashMinor : null}
+                    currency={displayCurrency} date={player.date} />}
                 {/* National stability */}
                 <div style={{ ...cardStyle, marginTop: "1rem" }}>
                 <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.45rem" }}>
@@ -3152,12 +3177,12 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 <EconomyCard label="Inflation" value={formatPercent(sheet.economy?.inflation)} tone="#34d399" />
                 <EconomyCard label="Unemployment" value={formatPercent(sheet.economy?.unemployment)} tone="#34d399" />
                 <EconomyCard label="Public debt" value={formatPercent(sheet.economy?.publicDebt)} sub="of GDP" tone="#34d399" />
-                <EconomyCard
+                {!detailedAccounts && <EconomyCard
                 label="Budget balance"
                 value={formatPercent(sheet.economy?.budgetBalance, { signed: true })}
                 sub={`${budgetNegative ? "Deficit" : "Surplus"} · of GDP`}
                 tone={budgetNegative ? "#f87171" : "#34d399"}
-                />
+                />}
                 </div>
                 {sheet.economy?.currency && (
                     <div style={{ color: "rgba(255,255,255,0.35)", fontSize: "0.66rem", marginTop: "0.45rem" }}>
