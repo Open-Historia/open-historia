@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-peace-borders",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Borders after peace",
+      items: [
+        "When both sides keep their ground, divided regions keep the agreed border.",
+        "Updating the regional records no longer announces another capture.",
+        "The economy no longer treats land kept by agreement as occupied.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-cabinet",
     kind: "major",
     date: "2026-12-29",

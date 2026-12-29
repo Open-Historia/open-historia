@@ -1,6 +1,6 @@
 /*! Open Historia — one day of military time, AGPL-3.0-or-later (see LICENSE). */
 import { addGameDays } from "../../runtime/gameDates.js";
-import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
+import { applyCountryStatPatchToWorld, applyEventImpactsToWorld, withPeaceBorders } from "../../runtime/gameState.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { logForcesWars } from "../../runtime/forces/warLog.js";
 import { withTurnSeaBattles } from "../../runtime/naval/record.js";
@@ -32,7 +32,7 @@ export const clockDayResult = ({ world, game, result, resumed = false }) => {
       list(one).some(name => fold(name) === fold(from)) && list(other).some(name => fold(name) === fold(to))))?.id ?? "";
   const { events } = forcesOnEvents([], result.flips, { players: humanCountriesOf(game), warOf,
     wars, captures: result.captures, incursions: result.incursions });
-  let next = withTurnForces(world, result);
+  let next = withTurnForces(withPeaceBorders(world, result.peaceBorders), result);
   if (result.flips.length) {
     // A battlefield changes control, preserving legal title. Use the same
     // territorial semantics as a jump, without ticking unrelated systems.

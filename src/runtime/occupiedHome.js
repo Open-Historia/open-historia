@@ -1,4 +1,5 @@
 /*! Open Historia — occupied home regions in Modern Day. AGPL-3.0-or-later. */
+import { heldByTreaty } from "./peaceBorders.js";
 import { landShares } from "./dividedRegions.js";
 import { nameKey, relationsOf } from "./forces/parties.js";
 
@@ -10,14 +11,17 @@ export function occupationShares(world, enemies = null) {
   const title = world.regionSovereigntyOverrides ?? {};
   const records = world.regionOwnershipOverrides ?? {};
   const parts = landShares(world, id => records[id]);
+  const agreed = !enemies && parts.size ? heldByTreaty(world) : null;
   const home = new Map(), lost = new Map();
   for (const [region, holder] of Object.entries(records)) {
     const owner = title[region] || holder;
     if (!owner || (enemies && !enemies.atWar(owner))) continue;
     const key = nameKey(owner);
     home.set(key, (home.get(key) ?? 0) + 1);
-    const foreign = name => enemies ? enemies.hostile(owner, name) : nameKey(name) !== key;
     const split = parts.get(region);
+    // When each side kept its ground, a lawful share is not lost output.
+    const foreign = name => enemies ? enemies.hostile(owner, name) : nameKey(name) !== key &&
+      !(split && !title[region] && agreed?.(owner, name));
     const occupied = split ? split.reduce((sum, p) => sum + (foreign(p.name) ? p.share : 0), 0)
       : Number(foreign(holder));
     if (occupied > 0) lost.set(key, (lost.get(key) ?? 0) + occupied);

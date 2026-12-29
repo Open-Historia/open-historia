@@ -56,6 +56,7 @@ import { formationLineName, formationPhrase } from "../../runtime/forces/formati
 import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
 import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
+import { separatePeaceBorders } from "../../runtime/peaceBorders.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
 import { openForcesClock, facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
@@ -389,7 +390,8 @@ export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toD
 
 // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
 // engine traced, and the regions it took whole).
-const drawn = async (result, atlas) => {
+const drawn = async (result, atlas, world, fromDate) => {
+  separatePeaceBorders(result, world, fromDate);
   if (result.forces?.filled?.length > 0) {
     try {
       const [{ drawPockets }, clipping] = await Promise.all([import("../Map/forcesFillShapes.js"), import("polygon-clipping")]);
@@ -471,11 +473,11 @@ export const clockTurn = async (args, state) => {
   }
   const current = state.clock;
   try {
-    const result = await drawn(current.run.step(), atlas);
+    const result = await drawn(current.run.step(), atlas, world, date);
     // Drop a month's histories, and restart when groups change hands.
     // A release while rendering a pocket must stay released.
     if (state.clock === current) {
-      if (++current.age >= 30 || result.flips.some(flip => flip.kind !== "control")) releaseClockRun(state);
+      if (++current.age >= 30 || result.peaceBorders?.length || result.flips.some(flip => flip.kind !== "control")) releaseClockRun(state);
       else {
         current.date = addGameDays(date, 1);
         current.print = clockPrint(args, current.fields, result);
@@ -650,7 +652,7 @@ export const forecastTurn = async ({ pool = null, data = null, key = "", pause =
       begin: theatres.map((entry) => entry.theatre),
     } : {}),
   };
-  await drawn(fought, atlas);
+  await drawn(fought, atlas, world, fromDate);
   if (!(fought.days > 0)) return null;
   const value = { fromDate, toDate: target, days: fought.days, era: setting.era, result: fought };
   // What the skip's prompt is told of it, written here, where the map is. What the players' own troops did in it is
@@ -714,7 +716,7 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
   // reading. What a core has once taken it gives back only by ending: each held the most its theatre ever needed.)
   kept = null;
   pool?.letGo();
-  await drawn(fought, atlas);
+  await drawn(fought, atlas, world, fromDate);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
   return { result: fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
@@ -729,7 +731,7 @@ export const rehearseTurn = async ({ pool = null, data = null, key = "", pause =
   const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, onDay, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
   // (A rehearsal keeps nothing: its cores are let go with it, unless a forecast's checkpoints on them wait for their turn.)
   if (!kept?.theatres) pool?.letGo();
-  await drawn(result, args.atlas);
+  await drawn(result, args.atlas, args.world, made.fromDate);
   return { fromDate: made.fromDate, days: result.days, result };
 };
 

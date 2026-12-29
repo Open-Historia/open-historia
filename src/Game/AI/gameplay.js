@@ -503,6 +503,7 @@ import {
   advanceStandingOrders,
   standingOrdersAskWater,
   applyEventImpactsToWorld,
+  withPeaceBorders,
   advanceProjectsInWorld,
   prepareProjectTurn,
   applyProjectOutcomesToWorld,
@@ -10061,7 +10062,7 @@ const applySimulationResult = async ({
       ...(["jump", "auto"].includes(result.mode) ? { statsToDate: nextGame.gameDate } : {}),
     },
     world: {
-      ...baseWorld,
+      ...withPeaceBorders(baseWorld, turnForces?.peaceBorders),
       // The battlefields as the front engine left them. Written before the
       // events are applied, so that a country or a group an event renames is
       // renamed on its battlefields with everything else.

@@ -6005,6 +6005,30 @@ const writeRegionSovereign = (world, regionId, sovereign) => {
   else world.regionSovereigntyOverrides[regionId] = name;
 };
 
+// The engine already pinned the exact boundary in its ground tree. Only
+// reconcile the administrative record. This moves no population, statistics
+// or units, and leaves unrelated claims in place.
+export const withPeaceBorders = (world, borders) => {
+  if (!borders?.length) return world;
+  const next = {
+    ...world,
+    regionOwnershipOverrides: { ...world.regionOwnershipOverrides },
+    regionSovereigntyOverrides: { ...world.regionSovereigntyOverrides },
+    regionClaimants: { ...world.regionClaimants },
+    settledRegionClaims: [...normalizeArray(world.settledRegionClaims)],
+  };
+  for (const { regionId, from, to } of borders) {
+    const owner = next.regionOwnershipOverrides[regionId];
+    if (!regionId || !from || !to || (owner && !samePolity(owner, from)) ||
+        next.regionSovereigntyOverrides[regionId] || next.groupAreas?.[regionId]) continue;
+    next.regionOwnershipOverrides[regionId] = to;
+    writeRegionSovereign(next, regionId, to);
+    writeRegionClaimants(next, regionId, normalizeArray(next.regionClaimants[regionId])
+      .filter(name => !samePolity(name, from) && !samePolity(name, to)));
+  }
+  return next;
+};
+
 const POLITY_LIFECYCLE_STORES = ["countryStats", "countryTags", "internationalReputation", "intelligence"];
 
 // WHAT A DISSOLVED POLITY LEAVES. "a polity isn't annexed or dismantled
