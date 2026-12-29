@@ -37,7 +37,7 @@ import { useSyncExternalStore } from "react";
 //              they wait as `formations` until they are confirmed
 //   callup     new formations raised from the country's men (its plate says how many): a click names the town of
 //              its own they are to form up nearest (`callup`). It names no formations and moves none
-export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "fallback", "formation", "callup"]);
+export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "fallback", "formation", "callup", "border"]);
 export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft", ...FORCES_TOOLS]);
 
 const CLOSED = Object.freeze({
@@ -46,6 +46,10 @@ const CLOSED = Object.freeze({
   battlefield: "",
   side: -1,
   tool: "pan",
+  // Unsent map instructions belong to this room only. The clock uses a
+  // portal so its existing turn guards and Space shortcut stay in charge.
+  border: null,
+  clockMount: null,
   // The player's troops picked out, by their places in the record's list.
   selected: Object.freeze([]),
   // The room is the forces engine's: no battlefield is shown, and what is picked out are formations of the
@@ -162,9 +166,9 @@ export const setWarRoom = (patch) => {
   emit();
 };
 
-export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
+export const openWarRoom = (battlefield, side) => setWarRoom({ open: true, forces: false, border: null, clockMount: null, picked: [], battlefield, side, tool: "pan", selected: [], highlight: -1, replan: "", pointed: "", fit: state.fit + 1 });
 // The room opened on the forces engine: the whole map is its ground, and nothing is fitted or picked for it.
-export const openForcesRoom = () => setWarRoom({ open: true, forces: true, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formations: [], advance: null, callup: null, feinting: false });
+export const openForcesRoom = () => setWarRoom({ open: true, forces: true, border: null, battlefield: "", side: -1, tool: "pan", selected: [], picked: [], highlight: -1, replan: "", pointed: "", pointedOrder: "", pointedArmy: "", formations: [], advance: null, callup: null, feinting: false });
 export const closeWarRoom = () => {
   if (state === CLOSED) return;
   state = CLOSED;

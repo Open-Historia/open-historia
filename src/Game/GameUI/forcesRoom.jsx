@@ -47,7 +47,7 @@
 // (runtime/forces/ops.js). Nothing moves when an order is given: the engine
 // puts orders to the formations when time next passes.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { forcesRehearse, maybeBeginForces, warRoomChart } from "../AI/gameplayLazy.js";
 import { scheduleFrontsPrethink, stopFrontsPrethink } from "../AI/frontPrethink.js";
 import { airOn, forcesAllowed, naviesOn, onOldBattlefields } from "../AI/frontsGate.js";
@@ -82,6 +82,8 @@ import { FormationWords } from "./forcesDeployedWords.jsx";
 import { ArmyPlate, CallUpPlate, StandDownPlate } from "./forcesPlates.jsx";
 import { FormationPlate } from "./forcesFormation.jsx";
 import { requestDiplomaticChat } from "./chat.jsx";
+import { BorderPlanner, borderName } from "./BorderPlanner.jsx";
+import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { ForcesCommand } from "./forcesCommand.jsx";
 import { ForcesGeneralPanel } from "./forcesGeneral.jsx";
 import { ForcesIntel } from "./forcesIntel.jsx";
@@ -285,7 +287,7 @@ const keepSentHome = (gameId, places) => {
   } catch { /* not kept: Send back calls the withdrawal off */ }
 };
 
-const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
+const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResizeEnd }) => {
   const isMobile = useIsMobile();
   useActiveFeatures();
   const turnRunning = useTurnRunning(open);
@@ -311,7 +313,8 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
 
   // The room is told open and shut to the map (warRoomStore.js): its layers and tools follow.
-  useEffect(() => {
+  // Initialise before a newly mounted Advisor draft publishes its map preview.
+  useLayoutEffect(() => {
     if (!open) {
       closeWarRoom();
       return undefined;
@@ -676,6 +679,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   }, [view]);
   // (And who holds the ground, the player and its towns, for the town a call-up is to form up nearest; and the forces,
   // for an advance's arrows.)
+  const borderRef = useRef(null);
   const groundRef = useRef(ground);
   const playerRef = useRef(player);
   const citiesRef = useRef(view?.cities ?? null);
@@ -689,6 +693,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   useEffect(() => {
     if (!open) return undefined;
     return onWarRoomWay(async (named, way, extra) => {
+      if (named === "border") return borderRef.current?.receive(way);
       const place = way?.[0];
       const regionAt = () => {
         const atlas = atlasRef.current;
@@ -943,6 +948,7 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
       if (event.key !== "Escape" || getWarRoom().tool !== "pan") return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (borderRef.current?.dismiss()) return;
       onClose();
     };
     window.addEventListener("keydown", onKey);
@@ -1403,6 +1409,22 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
           >✕</button>
         </div>
 
+        {open && begun && !onBattlefields && !guest && !isSharedMultiplayerSession() && !talkArmy && (
+          <BorderPlanner key={player} panelRef={borderRef} {...{ ground, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
+            picked={pickedOwn} orders={orders.standing}
+            request={borderRequest?.player === player && borderRequest?.round === game?.round ? borderRequest : null}
+            onOpen={() => {
+              setPlate("");
+              setAsking(null);
+              setNotice("");
+              dropFormations();
+              setWarRoom({ fleets: false, aircraft: false, callup: null, tool: "pan", feinting: false });
+              if (isMobile) setFolded(true);
+            }}
+            onFocus={goToPlaces}
+          />
+        )}
+
         {/* The general of one of the player's armies, spoken to: his panel takes the drawer while it is open. */}
         {!foldedNow && talkArmy && (
           <ForcesGeneralPanel key={talkArmy.id} army={talkArmy} world={world} game={game} locked={locked} turnRunning={turnRunning} onClose={() => setTalking("")} />
@@ -1602,13 +1624,13 @@ const ForcesRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
                     >
                       {advisors && <div style={{ color: ADVISOR_DONE_TEXT, fontSize: "0.66rem", fontWeight: 700, marginBottom: "0.15rem" }}>Your commander's order</div>}
                       <div style={{ fontSize: "0.8rem", fontWeight: 700 }}><OrderWords order={order} names={names} home={home} /></div>
-                      {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shapeAt} /></div>}
+                      {order.shape && <div data-oh-war-room-order-formation="" style={softText}><FormationWords kind={order.shape} place={order.shape === "border" ? borderName(order.shapeAt) : order.shapeAt} /></div>}
                       <div style={{ alignItems: "baseline", display: "flex", gap: "0.5rem" }}>
                         <span style={{ ...softText, flex: 1 }}>{order.count} formations · <OrderState state={order.state} /></span>
                         <button type="button" className="oh-tap" onClick={() => goToPlaces(orderPlaces(order))} style={{ ...linkStyle, flex: "0 0 auto" }}>Go to</button>
                         <button type="button" className="oh-tap" onClick={() => pickArmy(order.ids)} style={{ ...linkStyle, flex: "0 0 auto" }}>Pick</button>
                         {home && <button type="button" className="oh-tap" disabled={locked} onClick={() => sendBack(order)} data-oh-war-room-send-back="" style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Send back</button>}
-                        <button type="button" className="oh-tap" disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
+                        <button type="button" className="oh-tap" data-oh-border-stop={order.shape === "border" ? order.id : undefined} disabled={locked} onClick={() => act({ op: "cancel", order: order.id })} style={{ ...linkStyle, color: locked ? BONE_FAINT : linkStyle.color, flex: "0 0 auto" }}>Call off</button>
                       </div>
                       {/* What its formations last turned aside for on the way (runtime/forces/intent.js): a sentence of the
                           engine's tables (runtime/forces/orderWords.js), read in the player's language by its pattern. */}

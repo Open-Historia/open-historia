@@ -1,5 +1,7 @@
 /*! Open Historia — continuous campaign time controls, AGPL-3.0-or-later (see LICENSE). */
 import React, { useEffect } from "react";
+import { createPortal } from "react-dom";
+import { useWarRoom } from "../Map/warRoomStore.js";
 import { DAY_MS } from "../../runtime/continuousClock.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString } from "../../runtime/translator.js";
@@ -96,6 +98,7 @@ const Speeds = ({ speed }) => (
 export const ClockHud = ({ blocked }) => {
     const clock = useCampaignClock();
     const { available, running } = clock;
+    const mount = useWarRoom(state => state.clockMount);
     useEffect(() => {
         if (!running && (blocked || !available)) return undefined;
         const onSpace = event => {
@@ -111,7 +114,7 @@ export const ClockHud = ({ blocked }) => {
         return () => window.removeEventListener("keydown", onSpace);
     }, [available, blocked, running]);
 
-    return (
+    const controls = (
         <div className="oh-clock oh-clock-hud" data-oh-part="hud.clock" data-no-translate
             data-running={running} aria-label={uiString("Continuous time")} role="group">
             <ClockFace clock={clock} />
@@ -119,6 +122,7 @@ export const ClockHud = ({ blocked }) => {
             <Speeds speed={clock.speed} />
         </div>
     );
+    return mount ? createPortal(controls, mount) : controls;
 };
 
 export const ClockPanel = ({ blocked, date }) => {

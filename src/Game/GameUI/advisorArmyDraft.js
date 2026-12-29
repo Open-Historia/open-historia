@@ -11,6 +11,7 @@ const fields = {
     general: ["army", "general"],
     renameUnit: ["unit", "name"],
     mode: ["army", "mode"],
+    border: ["country", "count?"],
     hold: ["army"],
     release: ["army"],
     disperse: ["army"],

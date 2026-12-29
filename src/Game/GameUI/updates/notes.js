@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-border-plans",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Border plan",
+      items: [
+        "In single player, open Border plan in the War Room.",
+        "Select a neighbour to line up available divisions along the border.",
+        "Draw an arrow to preview the advance. Troops move only after confirmation.",
+        "Ask the Advisor to prepare a border plan, then review it in the War Room.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-continuous-time",
     kind: "major",
     date: "2026-12-29",

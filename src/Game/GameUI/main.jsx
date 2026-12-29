@@ -6,6 +6,7 @@ import { AchievementToast } from "./achievements/AchievementToast.jsx";
 import { OPEN_ACHIEVEMENTS_EVENT } from "../../runtime/achievements/events.js";
 import { SettingsButton, SettingsMenu } from "./settings";
 import { Presence } from "./presence.jsx";
+import { onBorderReview } from "./borderReview.js";
 import { LibraryTopBar, TOP_BAR_OFFSET, openLibraryTab, useMainMenuOpen } from "./libraryBar";
 import { ApiSetupPrompt } from "./apiSetupPrompt.jsx";
 import { GameLoadingScreen, LOADING_CEILING_MS, useGameLoading } from "./gameLoadingScreen.jsx";
@@ -855,6 +856,19 @@ const Main = ({
   const musicScene = musicSceneOf({ inMenu: mainMenuOpen || hasNoGames, loading: showGameLoading && !reopening, atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) });
   useEffect(() => { setMusicScene(musicScene); }, [musicScene]);
   const closeWarRoomPanel = useCallback(() => setIsWarRoomOpen(false), []);
+  const [borderRequest, setBorderRequest] = useState(null);
+  useEffect(() => onBorderReview(request => {
+    if (!forcesRoom || mainMenuOpen || request.campaign !== activeGame?.id || request.player !== playedCountry) return false;
+    setBorderRequest(request);
+    setShouldLoadWarRoom(true);
+    setIsAdvisorOpen(false);
+    setIsCountryOpen(false);
+    setIsWarRoomOpen(true);
+    return true;
+  }), [forcesRoom, mainMenuOpen, activeGame?.id, playedCountry]);
+  useEffect(() => {
+    if (!isWarRoomOpen || mainMenuOpen || borderRequest?.campaign !== activeGame?.id) setBorderRequest(null);
+  }, [isWarRoomOpen, mainMenuOpen, borderRequest, activeGame?.id]);
   const toggleWarRoom = () => {
     setShouldLoadWarRoom(true);
     setIsAdvisorOpen(false);
@@ -1078,6 +1092,7 @@ const Main = ({
         {shouldLoadWarRoom && forcesRoom && (
           <LazyForcesRoomPanel
             open={warRoomShown}
+            borderRequest={borderRequest}
             onClose={closeWarRoomPanel}
             width={advisorCssWidth}
             onResize={handleAdvisorResize}

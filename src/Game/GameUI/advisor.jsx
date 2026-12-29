@@ -1,4 +1,5 @@
 /*! Open Historia — portions (drawer close/slide + mobile layout) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { requestBorderReview } from "./borderReview.js";
 import React, { useState, useRef, useEffect, useSyncExternalStore } from "react";
 import { Chart, registerables } from "chart.js";
 import { sendMessage, sendAdvisorGroupMessage, startChat, loadHistory, checkAdvisorActionCompleteness } from "../AI/main.jsx";
@@ -3113,6 +3114,10 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             ]);
             const limits = (world, game) => draft.op === "callup" ? advisorCallupLimits({ world, game }) : {};
             check(world, game);
+            if (draft.op === "border") {
+                if (preview || !requestBorderReview(draft, game, options.expectedGameId)) unavailable();
+                return null;
+            }
             if (!preview) return armyReview(world, game, draft, limits(world, game)).preview;
             if (JSON.stringify(preview.draft) !== JSON.stringify(draft)) unavailable();
             const token = globalThis.crypto.randomUUID();

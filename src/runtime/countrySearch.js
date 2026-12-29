@@ -39,6 +39,10 @@ export const countrySearchAliases = (name, code) => {
 // Search across languages independently of the interface. Limit partial
 // matches for very short queries so every translated formal name does not
 // overwhelm existing single-letter searches.
+export const isExactCountryName = (query, name, code) => {
+  const needle = fold(query);
+  return !!needle && (fold(name) === needle || fold(code) === needle || countrySearchAliases(name, code).includes(needle));
+};
 export const matchesCountrySearch = (query, name, code) => {
   const needle = fold(query);
   if (!needle || fold(name).includes(needle) || fold(code).includes(needle)) return true;

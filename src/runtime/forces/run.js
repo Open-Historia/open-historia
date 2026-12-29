@@ -66,12 +66,12 @@ import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relat
 import { keepRunApart } from "./separation.js";
 import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
-import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
-import { assignTasks } from "./tasks.js";
+import { assignTasks, closeOrder } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
@@ -735,6 +735,18 @@ export const createForcesRun = (input = {}, from = null) => {
       for (const region of regions) entry.regions.add(region);
     };
     const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt, nameOf: run.regionName });
+    // A front can outlive its war, including across saves. Before the
+    // normal incursion check, stand down a planned advance if peace was
+    // signed or a neutral country now holds one of its destinations.
+    for (const order of live.values()) {
+      if (!isBorderAdvance(order)) continue;
+      const atWar = run.warRelations.hostile(order.owner, order.shapeAt);
+      const ground = reading(order.owner);
+      if (atWar && !incursionsOf(order, { ...ground, modes: ["conquer"] }).length &&
+          !incursionsWhere(Object.values(order.arrows).flat(), ground).length) continue;
+      closeOrder(run, order, "stopped", atWar ? ORDER_REASON_TEXTS.calledOff : ORDER_REASON_TEXTS.warOver);
+      live.delete(order.id);
+    }
     const pressingUnder = new Set();
     for (const troop of run.troops) {
       if (troop.gone || troop.out || !pressingModes([troop.mode])) continue;
@@ -1201,11 +1213,7 @@ export const createForcesRun = (input = {}, from = null) => {
       if (order.state !== "under-way" || order.troops.length === 0) continue;
       const stuck = order.troops.filter((troop) => !troop.gone && troop.stuck);
       if (stuck.length < order.troops.filter((troop) => !troop.gone).length || stuck.length === 0) continue;
-      order.state = "stopped";
-      order.reason = stuck[0].stuck;
-      order.closed = dateOf(run.day);
-      for (const troop of order.troops) troop.orderId = "";
-      run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
+      closeOrder(run, order, "stopped", stuck[0].stuck);
     }
   };
 

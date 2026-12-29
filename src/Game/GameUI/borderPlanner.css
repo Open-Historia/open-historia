@@ -1,0 +1,65 @@
+/*! Open Historia — War Room border controls. AGPL-3.0-or-later (see LICENSE). */
+.oh-front-panel {
+  flex: none;
+  padding: .6rem .9rem 0;
+  color: var(--oh-ui-text, #edf2f6);
+  font-size: .79rem;
+  max-height: 51dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.oh-front-panel[data-folded=true] { padding-block: .4rem; max-height: 42dvh; }
+.oh-front-clock:empty { display: none; }
+.oh-front-clock .oh-clock-hud { border: 0; padding-top: 0; }
+.oh-front-panel [data-oh-border-panel] {
+  display: grid;
+  gap: .5rem;
+  border: 1px solid var(--oh-grey-border, #444b52);
+  background: rgba(0,0,0,.2);
+  border-radius: .65rem;
+  padding: .52rem .64rem .65rem;
+}
+.oh-front-line, .oh-front-entry {
+  display: flex;
+  align-items: center;
+  gap: .46rem;
+  min-width: 0;
+}
+.oh-front-panel :is(button,input,select) {
+  min-width: 0;
+  min-height: 2rem;
+  padding: .34rem .5rem;
+  border-radius: .46rem;
+  background: rgba(255,255,255,.065);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--oh-grey-border, #484c54);
+  cursor: pointer;
+  line-height: 1.16;
+}
+.oh-front-panel select, .oh-front-line strong { flex: 1 1 0; }
+.oh-front-panel option { color: #f1f3f5; background: #24282e; }
+.oh-front-panel button { font-weight: 650; }
+.oh-front-panel button:enabled:hover, .oh-front-panel button[aria-pressed=true] {
+  background: rgba(255,255,255,.12);
+  border-color: var(--oh-ui-accent, #2bc1f3);
+}
+.oh-front-panel :disabled { opacity: .48; cursor: default; }
+.oh-front-panel .oh-front-entry { width: 100%; }
+.oh-front-entry span:last-child { margin-inline-start: auto; font-size: 1.15rem; }
+.oh-front-panel .oh-front-line > svg, .oh-front-entry > svg, .oh-front-tally b { color: var(--oh-ui-accent, #2bc1f3); }
+.oh-front-panel input { width: 4.4rem; cursor: text; text-align: center; }
+.oh-front-panel [data-oh-border-start] {
+  flex: 1 1 7rem; background: rgba(43,193,243,.14);
+  border-color: rgba(43,193,243,.52); color: #96e5ff;
+}
+.oh-front-panel [data-oh-border-close] { background: transparent; padding: 0; border: 0; font-size: 1.2rem; min-height: 1.5rem; width: 1.8rem; }
+.oh-front-panel small, .oh-front-tally { color: var(--oh-hud-muted, #c0c6ce); font-size: .76rem; line-height: 1.35; }
+.oh-front-tally { flex-wrap: wrap; justify-content: space-between; }
+.oh-front-panel small[role=alert] { color: #ffb4a8; }
+.oh-front-line :is(button,span,strong) { overflow-wrap: anywhere; }
+.oh-front-panel [data-oh-border-pick] { max-width: 48%; }
+@media (pointer:coarse) {
+  .oh-front-panel :is(button,input,select) { min-height: 2.45rem; }
+  .oh-front-panel [data-oh-border-close] { min-height: 2rem; width: 2rem; }
+}

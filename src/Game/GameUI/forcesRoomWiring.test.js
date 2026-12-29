@@ -325,7 +325,15 @@ test("Call up raises new formations, and is told apart from Formation in what it
 
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
-  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup"]);
+  openForcesRoom();
+  takeTool("border");
+  setWarRoom({ border: { mode: "draw" }, clockMount: {} });
+  assert.equal(getWarRoom().tool, "border");
+  assert.equal(getWarRoom().border.mode, "draw");
+  closeWarRoom();
+  assert.equal(getWarRoom().border, null);
+  assert.equal(getWarRoom().clockMount, null);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup", "border"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);

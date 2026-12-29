@@ -121,3 +121,26 @@ test("call-up is pending, bounded by the reserve, and cannot be silently reduced
     assert.throws(() => cmd(w, { ...draft, unitType: "Unknown" }, limits));
     assert.throws(() => applyReviewedArmy(result, game, armyReview(w, game, draft, limits).preview, limits));
 });
+
+test("a border suggestion opens a draft for this campaign, never an executable order", async t => {
+    const { requestBorderReview, onBorderReview } = await import("./borderReview.js");
+    const { isExactCountryName } = await import("../../runtime/countrySearch.js");
+    const proposal = { op: "border", country: "Испания", count: 4 };
+    assert.deepEqual(parseAdvisorReply(block([proposal])).armyDrafts, [proposal]);
+    for (const extra of [{ coords: [[1, 2]] }, { arrow: [] }, { count: -1 }, { units: ["f1"] }, { country: " " }]) {
+        assert.equal(parseAdvisorReply(block([{ ...proposal, ...extra }])).armyProblem, true);
+    }
+    const suggestions = [];
+    const release = onBorderReview(review => { suggestions.push(review); return true; });
+    t.after(release);
+    assert.equal(requestBorderReview(proposal, game, "one"), true);
+    assert.equal(isExactCountryName(suggestions[0].country, "Spain"), true);
+    assert.equal(isExactCountryName("西班牙", "Spain"), true);
+    assert.equal(isExactCountryName("Spa", "Spain"), false);
+    assert.deepEqual(suggestions[0], { country: "Испания", count: 4, round: 3, player: "Aland", campaign: "one" });
+    assert.equal(requestBorderReview(proposal, { ...game, humanCountries: ["Aland"] }, "one"), false);
+    assert.throws(() => armyReview(fixture(), game, proposal));
+    release();
+    assert.equal(requestBorderReview(proposal, game, "one"), false);
+    assert.equal(suggestions.length, 1);
+});

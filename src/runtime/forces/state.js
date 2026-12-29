@@ -182,6 +182,11 @@ export const modeFitsOrder = (mode, kind) => {
   if (kind === "attack") return mode === "attack" || mode === "conquer";
   return true;
 };
+// Only the War Room's border advance combines player-authored arrows
+// with a named border. Its marching stance lasts for that order.
+export const isBorderAdvance = order => order?.by === "player" && order.kind === "move"
+  && order.shape === "border" && Boolean(order.shapeAt && order.arrows);
+
 export const ORDER_KINDS = Object.freeze(["move", "take", "attack", "hold", "dig", "man", "withdraw"]);
 export const ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const ORDER_GIVERS = Object.freeze(["player", "staff", "story", "general"]);

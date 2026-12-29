@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { uiString } from "../../runtime/translator.js";
 
 const titles = {
-    organize: "Form an army", reinforce: "Add divisions", rename: "Rename army", general: "Assign general",
+    border: "Border plan", organize: "Form an army", reinforce: "Add divisions", rename: "Rename army", general: "Assign general",
     renameUnit: "Rename division", mode: "Change army mode", hold: "Hold position", release: "Cancel current orders",
     disperse: "Disband army group", callup: "Request call-up",
 };
@@ -32,7 +32,7 @@ export const AdvisorArmyReview = ({ draft, receipt, onReview }) => {
         }
     };
     const mode = draft.mode && uiString(modes[draft.mode]);
-    const subtitle = [draft.army || draft.unit, draft.name || mode].filter(Boolean).join(" → ");
+    const subtitle = [draft.country || draft.army || draft.unit, draft.name || mode].filter(Boolean).join(" → ");
     const kind = draft.kind && uiString(kinds[draft.kind]);
     return <section data-oh-part="advisor.armyReview" data-no-translate style={{
         display: "grid", gap: ".4rem", padding: ".72rem .8rem", marginTop: ".65rem",
@@ -65,7 +65,7 @@ export const AdvisorArmyReview = ({ draft, receipt, onReview }) => {
             <div style={{ display: "flex", flexWrap: "wrap", gap: ".45rem" }}>
                 <button type="button" disabled={busy} onClick={run} data-oh-part="advisor.armyApprove"
                     style={{ ...button, background: "#244a61", color: "#edf7ff", borderColor: "#749bb4" }}>
-                    {uiString(preview ? "Confirm order" : "Review formations")}
+                    {uiString(draft.op === "border" ? "Open the War Room" : preview ? "Confirm order" : "Review formations")}
                 </button>
                 {preview && <button type="button" disabled={busy} onClick={() => setPreview(null)} style={button}>{uiString("Back")}</button>}
             </div>

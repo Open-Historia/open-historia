@@ -66,7 +66,7 @@ import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
-import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, marches, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, sendsAway, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
+import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, sendsAway, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 import { ORDER_REASON_TEXTS, ORDER_REFUSAL_TEXTS } from "./orderWords.js";
 
 export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
@@ -293,7 +293,10 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   if (sent.op === "release") {
     if (picked.length === 0) return { error: "None of your formations was picked out." };
     const freed = new Set(picked);
-    const formations = all.formations.map((formation) => (freed.has(formation.id) && formation.order ? { ...formation, order: "" } : formation));
+    const advances = new Set(all.orders.filter(isBorderAdvance).map(order => order.id));
+    const formations = all.formations.map(formation => freed.has(formation.id) && formation.order
+      ? { ...formation, order: "", ...(advances.has(formation.order) ? { mode: "defend" } : {}) }
+      : formation);
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
       ? { ...order, state: "stopped", reason: ORDER_REASON_TEXTS.calledOff, closed: date }
@@ -304,7 +307,9 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
   if (sent.op === "cancel") {
     const order = all.orders.find((entry) => entry.id === sent.order && nameKey(entry.owner) === key);
     if (!order || order.state === "done" || order.state === "stopped") return { error: "That order is not standing." };
-    const formations = all.formations.map((formation) => (formation.order === order.id ? { ...formation, order: "" } : formation));
+    const formations = all.formations.map(formation => formation.order === order.id
+      ? { ...formation, order: "", ...(isBorderAdvance(order) ? { mode: "defend" } : {}) }
+      : formation);
     const orders = all.orders.map((entry) => (entry.id === order.id ? orderRecord({ ...entry, state: "stopped", reason: ORDER_REASON_TEXTS.calledOff, closed: date }) : entry));
     return { forces: normalizeForces({ ...all, formations, orders }) };
   }

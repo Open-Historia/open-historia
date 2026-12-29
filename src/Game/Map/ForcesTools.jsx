@@ -17,6 +17,8 @@
 //     own arrow (AdvanceLayers.jsx, from the room's `advance`), and once it is
 //     let go each goes along its own (runtime/forces/advance.js). A click
 //     names nothing;
+//   - with Border plan, tap a neighbour or drag an arrow across the line.
+//     This edits the preview only. The panel signs off on the orders;
 //   - with Take and Fall back, a click names the place; a drag moves the map
 //     and names nothing;
 //   - with the Formation tool, the shape troops are to stand in is drawn, as a
@@ -49,6 +51,8 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { motionReduced } from "../../runtime/motion.js";
+import BorderPlanLayer from "./BorderPlanLayer.jsx";
+import { borderGesture } from "./borderPlanInk.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
@@ -98,8 +102,10 @@ const ForcesTools = () => {
   const waiting = useWarRoom((state) => (state.open && state.forces ? state.formations : NONE));
   // The town a call-up is to form up nearest, while Call up is in hand.
   const callup = useWarRoom((state) => (state.open && state.forces && state.tool === "callup" ? state.callup : null));
+  const border = useWarRoom((state) => (state.open && state.forces ? state.border : null));
+  const borderMode = tool === "border" ? border?.mode : null;
   // Where places are on the screen as the map is now: drawn again as the map moves while anything is drawn on it.
-  const following = Boolean(shape) || waiting.length > 0 || Boolean(box) || Boolean(callup) || Boolean(arrow);
+  const following = Boolean(shape) || waiting.length > 0 || Boolean(box) || Boolean(callup) || Boolean(arrow) || Boolean(border);
   const screen = useMapScreen(map, following);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
@@ -130,15 +136,22 @@ const ForcesTools = () => {
     if (!mine) return undefined;
     const onKey = (event) => {
       if (event.key !== "Escape") return;
+      if (tool === "border") {
+        // The drawer also listens for Esc when no tool is in hand. This
+        // press cancels just the gesture, keeping the previous plan.
+        if (event.target?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }
       setBox(null);
       setShape(null);
       setArrow(null);
       setWarRoom({ advance: null });
       takeTool("pan");
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mine]);
+    window.addEventListener("keydown", onKey, tool === "border");
+    return () => window.removeEventListener("keydown", onKey, tool === "border");
+  }, [mine, tool]);
 
   // The pointer on the sheet. Its handlers are attached by hand, so that the wheel can be taken without being passive.
   useEffect(() => {
@@ -219,6 +232,7 @@ const ForcesTools = () => {
     };
     const down = (event) => {
       if (event.button !== undefined && event.button !== 0) return;
+      if (tool === "border" && (held || event.isPrimary === false)) return;
       event.preventDefault();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
@@ -232,12 +246,12 @@ const ForcesTools = () => {
       if (!held || event.pointerId !== held.id) return;
       const point = at(event);
       held.moved += Math.abs(point[0] - held.last[0]) + Math.abs(point[1] - held.last[1]);
-      if (pushing) {
+      if (pushing || borderMode === "draw") {
         held.last = point;
         if (held.moved < CLICK_PX) return;
         const drawn = { from: held.from, to: placeAt(point) };
         setArrow(drawn);
-        setWarRoom({ advance: drawn });
+        if (pushing) setWarRoom({ advance: drawn });
         return;
       }
       if (shaping) {
@@ -266,6 +280,17 @@ const ForcesTools = () => {
       held = null;
       setBox(null);
       const point = at(event);
+      if (tool === "border") {
+        setArrow(null);
+        // A release off the map or on a panel must not set an objective
+        // hidden under it. A tap and an arrow go to the preview, never to
+        // the normal Advance handler.
+        if (!sheet.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+        const [x0, y0] = screenOf(done.from);
+        const way = borderGesture(borderMode, done.moved, Math.hypot(point[0] - x0, point[1] - y0), done.from, placeAt(point));
+        if (way.length) reportWarRoomWay("border", way, { mode: borderMode });
+        return;
+      }
       if (pushing) {
         // Dragged far enough to be an arrow: they advance along it. A click names nothing.
         setArrow(null);
@@ -344,6 +369,7 @@ const ForcesTools = () => {
     sheet.addEventListener("pointermove", move);
     sheet.addEventListener("pointerup", up);
     sheet.addEventListener("pointercancel", cancel);
+    if (tool === "border") sheet.addEventListener("lostpointercapture", cancel);
     sheet.addEventListener("wheel", wheel, { passive: false });
     sheet.addEventListener("mousedown", button);
     sheet.addEventListener("mouseup", button);
@@ -355,6 +381,7 @@ const ForcesTools = () => {
       sheet.removeEventListener("pointermove", move);
       sheet.removeEventListener("pointerup", up);
       sheet.removeEventListener("pointercancel", cancel);
+      sheet.removeEventListener("lostpointercapture", cancel);
       sheet.removeEventListener("wheel", wheel);
       sheet.removeEventListener("mousedown", button);
       sheet.removeEventListener("mouseup", button);
@@ -365,7 +392,7 @@ const ForcesTools = () => {
       setArrow(null);
       setWarRoom({ advance: null });
     };
-  }, [mine, map, tool]);
+  }, [mine, map, tool, borderMode]);
 
   const container = map?.getContainer?.() ?? null;
   if (!container || !screen) return null;
@@ -440,7 +467,11 @@ const ForcesTools = () => {
       })}
     </svg>
   );
-  if (!mine) return preview ? createPortal(preview, container) : null;
+  const borderPreview = border && (
+    <BorderPlanLayer plan={border} own={own} screen={screen} centre={map.getCenter().lng}
+      drawing={borderMode === "draw" ? arrow : null} />
+  );
+  if (!mine) return preview || borderPreview ? createPortal(<>{preview}{borderPreview}</>, container) : null;
   const town = callup && Array.isArray(callup.at) ? shownAt(callup.at) : null;
   const head = drawing && tool === "move" ? headOf(drawing) : null;
   // The arrow an advance is being dragged along (each formation's own is drawn under it: AdvanceLayers.jsx).
@@ -449,6 +480,7 @@ const ForcesTools = () => {
   return createPortal(
     <>
     {preview}
+    {borderPreview}
     <div
       ref={sheetRef}
       data-oh-no-motion=""
