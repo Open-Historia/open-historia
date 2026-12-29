@@ -444,6 +444,7 @@ import {
   buildProjectsSummaryText,
   buildEventHistoryText,
   buildPromptContext,
+  readableEventHistory,
   buildWorldPromptSnapshot,
   filterToRenderedRegions,
   formatDateReadable,
@@ -5804,24 +5805,28 @@ const attachProjectOpsToEvents = (events, ops) => {
 // What one pass of the consolidator is shown: the material it folds, as text,
 // and the document directive (historyConsolidation.js). Shared by the pass that
 // is a request of its own and the one a time skip carries (prepareSkipHistoryFold).
-const historyConsolidationVariables = async (bundle, events, chats, actions = []) => ({
-  ...(await buildTemplateVariables(bundle, {
-    taskKey: "eventConsolidator",
-    // Resolved orders are consolidated alongside the events they caused. Capping
-    // the history that gets SENT each turn is not enough on its own: drop the old
-    // orders without recording what they did and the model loses the campaign's
-    // divergences from real history, then refills the gap from real history. A
-    // player hit exactly that — a 1920s Europe with no WW1 and a surviving Tsar
-    // started growing a Soviet Union that never existed.
-    actionsToConsolidate: buildActionHistoryText(actions, {
-      includeResolved: true,
-      limit: actions.length || 1,
-    }),
-    chatsToConsolidate: buildDetailedChatHistoryText(chats, { limit: chats.length || 1, messageLimit: 100 }),
-    eventsToConsolidate: buildEventHistoryText(events, { limit: events.length || 1, regionName: await promptRegionNamer(bundle.world) }),
-  })),
-  historyDocumentContext: buildHistoryDocumentDirective(bundle.world, { span: yearSpanOf(events) }),
-});
+const historyConsolidationVariables = async (bundle, selected, chats, orders = []) => {
+  // A shared campaign history must not republish a cabinet report as news.
+  const { events, actions } = readableEventHistory({ events: selected, actions: orders }, "", { publicHistory: true });
+  return {
+    ...(await buildTemplateVariables(bundle, {
+      taskKey: "eventConsolidator",
+      // Resolved orders are consolidated alongside the events they caused. Capping
+      // the history that gets SENT each turn is not enough on its own: drop the old
+      // orders without recording what they did and the model loses the campaign's
+      // divergences from real history, then refills the gap from real history. A
+      // player hit exactly that — a 1920s Europe with no WW1 and a surviving Tsar
+      // started growing a Soviet Union that never existed.
+      actionsToConsolidate: buildActionHistoryText(actions, {
+        includeResolved: true,
+        limit: actions.length || 1,
+      }),
+      chatsToConsolidate: buildDetailedChatHistoryText(chats, { limit: chats.length || 1, messageLimit: 100 }),
+      eventsToConsolidate: buildEventHistoryText(events, { limit: events.length || 1, regionName: await promptRegionNamer(bundle.world) }),
+    })),
+    historyDocumentContext: buildHistoryDocumentDirective(bundle.world, { span: yearSpanOf(events) }),
+  };
+};
 
 // What a pass in tiers needs besides its answer (runtime/historyTiers.js): the
 // years its material covers, and the year the campaign began (a document from
@@ -11223,7 +11228,7 @@ const applySimulationResult = async ({
         finished.reports.push(...stock.reports);
       }
       nextWorld = advanceModernDayFinance({
-        world: nextWorld, before: baseWorld, fromDate, toDate, projectSpending: projectsRun.projectSpending,
+        world: nextWorld, before: baseWorld, game: baseGame, fromDate, toDate, projectSpending: projectsRun.projectSpending,
       });
       const reports = [...(finished?.reports ?? []), ...financeNews(nextWorld, fromDate, toDate, nextGame, uiString, translateNow)];
       for (const story of reports) {
@@ -13983,6 +13988,9 @@ const projectMeansText = (world, owner, statDefinition = null) => {
   if (currency) lines.push(`Domestic currency: ${currency}; not the accounting unit for GDP or Project costs.`);
   if (means.mode === "nonmonetary") {
     lines.push("This scenario uses non-monetary Project funding; set monthlyCost to 0. Work consumes time and capacity, with no recorded cash payments.");
+  } else if (gdp > 0 && means.adjustable) {
+    const limit = means.unlimited ? "no aggregate ceiling" : readableFigure(means.budget) + " USD per 30 days";
+    lines.push(`Canonical GDP ${readableFigure(gdp)} USD a year. Ordinary projects have ${limit}. Current planned costs: ${readableFigure(means.committed)} USD/month. Single-project maximum: ${readableFigure(means.reference * COST_SHARE_OF_BUDGET_MOST)} USD/month. Domestic production and loan service are separate. Use constant 2026 USD accounting.`);
   } else if (gdp > 0) {
     lines.push(`Canonical GDP ${readableFigure(gdp)} USD a year. Project budget ${readableFigure(means.budget)} USD a month, of which its running projects take ${readableFigure(means.committed)} USD; one project may cost at most ${readableFigure(means.budget * COST_SHARE_OF_BUDGET_MOST)} USD a month. All these amounts use constant 2026 USD accounting, not domestic currency.`);
   } else {

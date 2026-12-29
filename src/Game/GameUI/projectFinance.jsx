@@ -464,7 +464,8 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
   },[review,stale]);
   const construction = review && !stale
     ? constructionForecast(productionSchedule(review.world, review.actor), review.game.gameDate) : 0n;
-  const monthlyCommitment = (means?.committed ?? 0) + Number(construction) / 100;
+  const scheduled = fundingProjection?.scheduled;
+  const monthlyCommitment = (scheduled ? scheduled.government + scheduled.financed : means?.committed ?? 0) + Number(construction) / 100;
   const runway=means?treasuryCashRunway(treasuryView,fundingProjection??means.committed):null;
 
   const totalDisplay = (select) => amountDisplay(facilities.reduce((sum, entry) => sum + BigInt(select(entry)), 0n).toString());
@@ -554,9 +555,9 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
               <span style={mutedStyle}>{uiString("Estimate at current rates and planned Project costs, before debt service and other transfers.")}</span>
             </div>}
             <div data-oh-part="finance.capacity" style={cardStyle}>
-              <span style={mutedStyle}>{uiString(construction > 0n ? "Allowance for other projects" : "Estimated monthly project spending capacity")}</span>
-              <strong data-no-translate>{means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
-              <span style={mutedStyle}>{uiString("An estimate, not additional cash in your Treasury.")}</span>
+              <span style={mutedStyle}>{uiString(means?.adjustable || construction > 0n ? "Allowance for other projects" : "Estimated monthly project spending capacity")}</span>
+              <strong data-no-translate>{means?.unlimited ? uiString("No limit") : means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
+              <span style={mutedStyle}>{uiString(means?.adjustable ? "Next 30 days" : "An estimate, not additional cash in your Treasury.")}</span>
               {monthlyCommitment > 0 && <span style={mutedStyle}>{uiString("Planned monthly project costs")} · <span data-no-translate>{formatEconomicDisplayValue(monthlyCommitment, displayCurrency)}</span></span>}
               {construction > 0n && <span style={mutedStyle}>{uiString("Domestic production")} · {uiString("Next 30 days")} · <span data-no-translate>{formatTreasuryMinor(construction.toString(), displayCurrency)}</span></span>}
             </div>

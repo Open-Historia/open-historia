@@ -35,10 +35,10 @@ function amend(world, country, queue, current) {
   } };
 }
 
-export function productionPlan(world, country, date, currentMarket) {
+export function productionPlan(world, country, date, currentMarket, host = country) {
   if (!isCanonicalGameDate(date)) return null;
   const current = currentMarket ?? tradeMarkets(world).get(country);
-  const book = current && modernDayFinanceView(world, country, date);
+  const book = current && modernDayFinanceView(world, country, date, undefined, host);
   if (!book?.canEditCash) return null;
   const last = world.modernDayFinance?.byPolity?.[country]?.date;
   const cashDate = world.nationalTreasury?.accounts?.find(a => a.owner === country)?.cashAsOfDate;

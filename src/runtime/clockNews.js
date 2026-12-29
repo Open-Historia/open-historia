@@ -51,7 +51,16 @@ export function dayReports({ before, after, country, battles }, t = key => key) 
 
 // The same structured country names as the timeline and the country card.
 // Neither translated prose nor a substring of a country name is evidence.
-export const personalNews = (event, country) => Boolean(event?.playerRelated || event?.audience?.length
+export const isOrderResult = event => event?.source === "clock" && typeof event.id === "string" &&
+  event.id.startsWith("clock-action-") && Boolean(event.impacts?.actionIds?.length);
+
+export const mayReadEvent = (event, country) => event?.audience == null ||
+  (Array.isArray(event.audience) && (!event.audience.length || (Boolean(country) && event.audience.includes(country))));
+
+// Public orders have a single card on the world wire. A private result
+// follows its distribution list, including in saves from earlier versions.
+export const personalNews = (event, country) => isOrderResult(event) ? Boolean(event.audience?.length)
+  : Boolean(event?.playerRelated || event?.audience?.length
   || event?.kind === "espionage" || event?.source === "espionage" || eventNamesPolity(event, country));
 
 // Apply the limit to each channel separately. A long stretch of fighting at
@@ -61,7 +70,7 @@ export function newsFeeds(events, date, country, unseen, limit = 50) {
   for (let i = (events?.length ?? 0) - 1; i >= 0 && (personal.length < limit || foreign.length < limit); i--) {
     const e = events[i];
     if (!e?.title || !e.id || seen.has(e.id) || unseen?.has(e.id) || !e.date || !date || compareGameDates(e.date, date) > 0) continue;
-    if (e.audience != null && (!Array.isArray(e.audience) || (e.audience.length && !e.audience.includes(country)))) continue;
+    if (!mayReadEvent(e, country)) continue;
     seen.add(e.id);
     if (all.length < limit) all.push(e);
     const channel = personalNews(e, country) ? personal : foreign;

@@ -36,6 +36,7 @@
 // import that reaches the map.
 
 import { addGameDays, diffGameDays, gameDateDayNumber, normalizeGameDate } from "./gameDates.js";
+import { dailyProjectLimit, projectLimit } from "./projectAllowance.js";
 import { treasuryFactor } from "./militaryFunding.js";
 import { militaryReadinessOf, readinessTargetIssue } from "./militaryStats.js";
 import { openProjectFinanceClock, projectFinanceSnapshot } from "./projectFinance.js";
@@ -1232,6 +1233,12 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       owners.set(key,{owner,daily:monthly===null?null:monthly/DAYS_PER_MONTH,capacity:capacityOf(sheet),indexes:[]});
     }
   }
+  // A Modern Day limit governs ordinary public project spending alone.
+  // Existing signed finance, debt service and per-plan ceilings stay separate.
+  for (const row of owners.values()) {
+    if (row.daily !== null) row.limit = projectLimit(world, row.owner);
+  }
+  const limits = new Map();
   const toMinor = amount => {
     const cents=Math.floor(amount*100);
     if(!Number.isSafeInteger(cents)||cents<0)throw new Error("Project Finance amount exceeds safe minor-unit accounting.");
@@ -1245,9 +1252,11 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     const loanMinor = Math.round(loan * 100);
     const cash = available(owner);
     if (cash !== null) paid = loan + cashLimitedPool(owner, Math.max(0, paid - loan));
-    bookProjectPayment(project, paid, cash, loanMinor);
+    const remaining = limits.get(owner);
+    if (remaining !== undefined) paid = loan + Math.min(Number(remaining) / 100, Math.max(0, paid - loan));
+    bookProjectPayment(project, paid, remaining ?? cash, loanMinor);
     const cap = dailyCeilingMinor(project.plan);
-    if (cash === null && !payments && cap === null) return paid;
+    if (cash === null && remaining === undefined && !payments && cap === null) return paid;
     const last = projectCumulativeMinor(project.spent);
     if (first === null || last === null || last < first
       || !Number.isSafeInteger(loanMinor) || loanMinor < 0 || loanMinor > last - first) {
@@ -1255,6 +1264,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
     }
     if (cap !== null && last - first > cap) throw new Error("Project payment exceeds authorized daily expenditure.");
     if (cash !== null) cashClock.spend(owner, last - first - loanMinor);
+    if (remaining !== undefined) limits.set(owner, remaining - BigInt(last - first - loanMinor));
     if (payments && last > first) payments.push({
       date, owner, projectId: project.id,
       paidMinor: last - first, loanFundedMinor: loanMinor,
@@ -1297,7 +1307,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
       }
       cashClock.settleReparations();
     }
-    for (const { owner, daily, capacity, indexes } of owners.values()) {
+    for (const { owner, daily, capacity, indexes, limit } of owners.values()) {
       const allowance = nonmonetary ? Infinity : daily === null ? 0 : daily;
       const financed=hasFinance(owner);
       // An owner whose economy is not assessed yet (no GDP on its sheet, or none
@@ -1321,6 +1331,12 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         if(cashClock?.hasBilateral)pool=cashLimitedPool(owner,Math.max(0,allowance-(serviced.get(owner)??0)));
         else pool=Math.max(0,pool-serviceOwner(owner,date,allowance,pool));
       }
+      if (limit === null) pool = Infinity;
+      else if (limit !== undefined) {
+        const cents = dailyProjectLimit(limit, date);
+        limits.set(owner, cents);
+        pool = Number(cents) / 100;
+      }
       const working = indexes.filter((index) => {
         const project = board[index];
         return isOpen(project) && asText(project.status) === "active";
@@ -1342,7 +1358,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
         const share = due <= 0 ? 1 : Math.min(1, pool / due);
         for (const index of tier) {
           shareOf.set(index, share);
-          if (available(owner) !== null) {
+          if (available(owner) !== null || limits.has(owner)) {
             const project = board[index], credit = creditOf.get(index) ?? 0;
             const paid = credit + (dailyCostOf(project) - credit) * share;
             booked.set(index, payAndAudit(project, paid, credit, owner, date));
@@ -1494,7 +1510,9 @@ export const expectedFinish = (project, { from = "", capacity = 1, share = 1 } =
 // planner's prompt.
 export const ownerMeans = (world, owner, projects = [], host = "") => {
   const sheet = sheetOf(world, owner);
-  const budget = monthlyProjectBudget(sheet);
+  const reference = monthlyProjectBudget(sheet);
+  const limit = reference === null ? undefined : projectLimit(world, owner);
+  const budget = limit === undefined ? reference : limit === null ? null : limit / 100;
   const committed = asArray(projects)
     .filter((project) => isRecord(project) && ticks(project) && sameName(projectOwnerOf(project, host), owner))
     .reduce((sum, project) => sum + dailyCostOf(project) * DAYS_PER_MONTH, 0);
@@ -1506,10 +1524,62 @@ export const ownerMeans = (world, owner, projects = [], host = "") => {
     // Not assessed: its projects work at their planned pace (tickProjects), so
     // all of it is covered, and `assessed` says why.
     covered: mode === "nonmonetary" || committed <= 0 || budget === null ? 1 : within(budget / committed, 0, 1),
-    assessed: mode === "nonmonetary" || budget !== null,
+    assessed: mode === "nonmonetary" || reference !== null,
+    ...(limit !== undefined && { adjustable: true, unlimited: limit === null, reference }),
     capacity: capacityOf(sheet),
   };
 };
+
+const emptyCashPlan = () => ({ day: 0n, month: 0n, financed: 0n, service: 0n, dailyService: 0n, lines: [], finishes: new Map() });
+
+// Preview only. The same funding clock that books the next day handles
+// caps, priority, completion, stalls and earmarked credit. Its board and
+// finance receipts are discarded. Domestic expansion runs separately.
+export function projectCashPlan(world, owner, fromDate, host) {
+  const board = (world.projects ?? []).filter(p => p?.plan && projectOwnerOf(p, host) === owner);
+  const receipts = world.projectFinance?.receipts ?? [];
+  const ownLoans = new Set(receipts.filter(r => r.type === "authorize" && r.borrower === owner).map(r => r.facilityId));
+  const result = emptyCashPlan();
+  if (!board.length && !ownLoans.size) return result;
+  const tomorrow = addGameDays(fromDate, 1);
+  const toDate = addGameDays(fromDate, 30);
+  if (!toDate) return null;
+  let tick;
+  try {
+    tick = tickProjects({ projects: board, world, fromDate, toDate, host,
+      // All existing adjustments already belong to an accepted turn.
+      round: Number.MAX_SAFE_INTEGER, auditPayments: true,
+      finance: ownLoans.size ? world.projectFinance : undefined, treasury: world.nationalTreasury });
+  } catch {
+    // An unreviewable or unsettled ledger must not turn into a forecast
+    // of zero cost. The next accepted turn owns the actual payment.
+    return null;
+  }
+  for (const project of tick.projects) {
+    if (!ticks(project) && !project.completedAt) continue;
+    result.finishes.set(project.id, project.completedAt || (project.status === "active" ? project.targetDate : "") || "");
+  }
+  const lines = new Map();
+  for (const payment of tick.payments) {
+    result.financed += BigInt(payment.loanFundedMinor);
+    const minor = BigInt(payment.paidMinor) - BigInt(payment.loanFundedMinor);
+    if (!minor) continue;
+    result.month += minor;
+    if (payment.date === tomorrow) {
+      result.day += minor;
+      lines.set(payment.projectId, (lines.get(payment.projectId) ?? 0n) + minor);
+    }
+  }
+  for (const row of tick.finance?.ledger?.receipts.slice(receipts.length) ?? []) {
+    if (row.type !== "service" || !ownLoans.has(row.facilityId)) continue;
+    const cost = BigInt(row.interestMinor) + BigInt(row.principalMinor);
+    result.service += cost;
+    if (row.date === tomorrow) result.dailyService += cost;
+  }
+  result.lines = board.flatMap(p => lines.has(p.id)
+    ? [{ id: p.id, name: p.name, minor: String(lines.get(p.id)) }] : []);
+  return result;
+}
 
 // Read-only next-30-day cost allocation at current planned funding levels.
 // The native finance clock is the only rule for which buckets can pay and
@@ -1566,7 +1636,9 @@ export const projectFundingProjection = (world, owner, projects = [], host = "",
       allocatedMinor:row.allocatedMinor.toString(),eligibleFrom:row.eligibleFrom});
   }
   const financed=Number(restricted)/100,government=Number(dailyGovernmentMinor.reduce((sum,cost)=>sum+BigInt(cost),0n))/100;
-  return {...means,financed,government,covered:government<=0?1:means.budget===null?0:within(means.budget/government,0,1),
+  const plan = means.adjustable ? projectCashPlan({ ...world, projects }, owner, date, host) : null;
+  const scheduled = plan && { government: Number(plan.month) / 100, financed: Number(plan.financed) / 100, finishes: plan.finishes };
+  return {...means,...(scheduled && { scheduled }),financed,government,covered:government<=0||means.unlimited?1:means.budget===null?0:within(means.budget/government,0,1),
     remainingAllocatedMinor:remaining.toString(),dailyGovernmentMinor,byProject};
 };
 

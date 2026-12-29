@@ -61,7 +61,7 @@ export function marketEdition({ world, market, country, date, round, t, nameOf, 
     add("High inflation", sentence("Prices are rising at an annual rate of {{share}}. Wages must keep pace to preserve purchasing power.", economy.inflation));
   if (economy.unemployment >= 9)
     add("Unemployment", sentence("Unemployment stands at {{share}}. A weak job market puts household spending at risk.", economy.unemployment));
-  const funds = modernDayFinanceView(world, country, date);
+  const funds = modernDayFinanceView(world, country, date, undefined, player ?? "");
   const seats = funds && parliament(world, country, t);
   if (funds && (seats || funds.debtServicePercent >= 8)) {
     const interest = funds.debtServicePercent;

@@ -55,10 +55,12 @@ export function governmentFinanceSummary(world,game,{target=game?.country,shared
   const means=ownerMeans(world,owner,world?.projects,owner);
   const projection=projectFundingProjection(world,owner,world?.projects,owner,game.gameDate);
   const construction = Number(constructionForecast(productionSchedule(world, owner), game.gameDate)) / 100;
+  const costs = projection?.scheduled ?? projection;
+  const committed = projection?.scheduled ? costs.government + costs.financed : means.committed;
   return {owner,treasury,ordinaryNetMinor:ordinaryFiscalNet(treasury.monthlyCashFlows),
     latestFiscal:modeledFiscalResult(treasury.receipts?.[0]),
-    projectCapacity:means.budget,projectCommitments:means.committed + construction,
-    governmentProjectCommitments:(projection?.government??means.committed) + construction,financedProjectCommitments:projection?.financed??0,
+    projectCapacity:means.budget,...(means.unlimited && { unlimitedProjectBudget: true }),projectCommitments:committed + construction,
+    governmentProjectCommitments:(costs?.government??means.committed) + construction,financedProjectCommitments:costs?.financed??0,
     ...(construction > 0 && { constructionCommitments: construction }),
     runway:treasuryCashRunway(treasury,projection??means.committed),
     facilities,financing:{outstandingMinor:total(facilities,f=>f.outstandingMinor),

@@ -1,6 +1,10 @@
 /*! Open Historia — Modern Day public finances, AGPL-3.0-or-later (see LICENSE). */
 import { allocateBudget, civil, monthlyAllocation, policyFor, policyLines } from "./budgetPolicy.js";
+import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
+import { projectCashPlan } from "./projectEngine.js";
 import { constructionCharge, constructionForecast, productionSchedule } from "./constructionBilling.js";
+import { accruePolicy, bankFor, bankOutlook, policySpread, reviewBank } from "./monetaryPolicy.js";
+import { humanCountriesOf } from "./humanPolities.js";
 import { defenceIndex } from "./defenceBudget.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { addGameDays, addGameMonths, compareGameDates, diffGameDays, formatGameDate, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
@@ -19,7 +23,7 @@ const signed = (a, b) => a < 0n ? -((-a + b / 2n) / b) : (a + b / 2n) / b;
 // arithmetic when a large economy owes more than 2^53 cents.
 const shareOfGdp = (gdp, percent) => signed(BigInt(gdp) * BigInt(Math.round(percent * 1e6)), 1000000n);
 const maxCash = 10n ** 30n - 1n;
-const accountId = "modern-day-2016:opening-cash:";
+export { managedPublicAccount };
 const supportedWorld = world => world?.builtInMap === "modern-day-world-2026-10-v1"
   && world.projectFundingMode !== "nonmonetary" && !world.nationalTreasury?.settlement
   && !world.startingStatBaselines && !world.customStatGrowthRules?.length;
@@ -30,10 +34,8 @@ const supportedSheet = sheet => sheet && !sheet.customStats && !sheet.continuity
 
 const openingAccount = (owner, sheet, date) => ({
   owner, cashAsOfDate: date, liquidCashMinor: sheet.economy.budgetBalance > 0 ? 10000 : 0,
-  source: { kind: "scenario", id: accountId + owner },
+  source: { kind: "scenario", id: openingAccountId + owner },
 });
-export const managedPublicAccount = account => account?.source?.kind === "scenario" && account.source.id?.startsWith(accountId)
-  && !account.monthlyCashFlows && !account.openingAssessment && !account.budgetComposition;
 const accountsOf = world => world.nationalTreasury ?? {
   version: NATIONAL_TREASURY_VERSION, accountingUnit: NATIONAL_TREASURY_UNIT, accounts: [],
 };
@@ -64,13 +66,16 @@ function principal(sheet, last, projectDebt) {
   return { residual: unchanged && last.otherMinor != null ? BigInt(last.otherMinor) : shareOfGdp(gdp, publicDebt), loans: 0n };
 }
 
-function review(sheet, opening, debt, date, last) {
+function review(sheet, opening, debt, date, last, spread) {
+  // Keep the risk component separate so a manual decision changes interest
+  // immediately without rebasing the historical allowance or stacking rates.
+  const priced = baseRateBps => ({ baseRateBps, rateBps: clamp(baseRateBps + spread, 50, 2000) });
   const { gdp, publicDebt, budgetBalance, inflation } = sheet.economy;
   // Rate changes from organic daily growth wait for the next quarter.
   // Direct edits to principal or budget take effect on the next reading.
   if (last && compareGameDates(last.nextReviewDate, date) > 0 && last.publicDebt === publicDebt
     && last.budgetBalance === budgetBalance && last.gdp === gdp && !last.reprice) {
-    return { reviewDate: last.reviewDate, nextReviewDate: last.nextReviewDate, rateBps: last.rateBps, includedDebt: last.includedDebt };
+    return { reviewDate: last.reviewDate, nextReviewDate: last.nextReviewDate, ...priced(last.baseRateBps ?? last.rateBps), includedDebt: last.includedDebt };
   }
   const debtRise = Math.max(0, Number(debt.residual + debt.loans) / gdp - opening.native.publicDebt);
   const inflationRise = Math.max(0, (inflation ?? 0) - opening.native.inflation);
@@ -79,7 +84,7 @@ function review(sheet, opening, debt, date, last) {
   const includedDebt = last?.publicDebt === publicDebt ? last.includedDebt
     : Math.min(opening.native.publicDebt, Number(debt.residual) / gdp);
   const rate = referenceRate(opening) + debtRise * 0.045 + 0.12 * inflationRise;
-  return { reviewDate: date, nextReviewDate: nextQuarter(date), includedDebt, rateBps: Math.round(clamp(rate, 0.5, 20) * 100) };
+  return { reviewDate: date, nextReviewDate: nextQuarter(date), includedDebt, ...priced(Math.round(clamp(rate, 0.5, 20) * 100)) };
 }
 
 function annualBudget(sheet, opening, debt, pricing, world, country, index) {
@@ -107,7 +112,7 @@ const accrue = (annual, days, carry = 0) => {
 
 const status = (burden, defaulted) => defaulted ? "default" : burden >= 40 ? "high" : burden >= 20 ? "elevated" : "low";
 
-export function modernDayFinanceView(world, country, gameDate = null, index = undefined) {
+export function modernDayFinanceView(world, country, gameDate = null, index = undefined, host = country) {
   const sheet = world?.countryStats?.[country];
   const opening = openingFigures[country];
   if (!supportedWorld(world) || !opening || !supportedSheet(sheet) || !Object.hasOwn(openingFigures, country)) return null;
@@ -117,7 +122,9 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const account = accountsOf(world).accounts.find(row => row.owner === country) ?? openingAccount(country, sheet, date);
   if (!managedPublicAccount(account)) return null;
   const debt = principal(sheet, last, world.projectFinanceDebt?.find(row => row.owner === country));
-  const pricing = review(sheet, opening, debt, date, last);
+  const bank = bankFor(world, country);
+  const spread = policySpread(country, bank);
+  const pricing = review(sheet, opening, debt, date, last, spread);
   const budget = annualBudget(sheet, opening, debt, pricing, world, country, index);
   const revenue = signed(budget.revenue, 12n);
   const ordinary = signed(budget.ordinary, 12n);
@@ -126,38 +133,52 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const schedule = productionSchedule(world, country);
   const construction = constructionForecast(schedule, date);
   const tomorrow = constructionForecast(schedule, date, 1);
-  const daily = accrue(budget.balance, 1, last?.carry).cents - tomorrow;
+  const projects = projectCashPlan(world, country, date, host);
+  if (!projects) return null;
+  const monthlyProjects = projects.month + projects.service;
+  const commitments = construction + monthlyProjects;
+  const operating = accrue(budget.balance, 1, last?.carry).cents;
+  const daily = operating - tomorrow - projects.day - projects.dailyService;
   const borrowing = positive(-daily - BigInt(account.liquidCashMinor));
   // An explicit balance edit reprices the debt immediately. Keep the
   // coefficients for the editor independent of rounded monthly amounts.
-  const quoted = last ? review(sheet, opening, debt, date, { ...last, reprice: true }) : pricing;
+  const quoted = last ? review(sheet, opening, debt, date, { ...last, reprice: true }, spread) : pricing;
   const policy = policyFor(world, country);
   const balanceBasis = {
     baseRevenue: opening.revenue,
     receipts: Number(budget.revenue) / Number(budget.originalRevenue),
     civilian: civil.reduce((sum, k) => sum + policyLines[k][3] * policy[k] / 100, 0),
-    construction: Number(12n * construction) / sheet.economy.gdp,
+    commitments: Number(12n * commitments) / sheet.economy.gdp,
     embedded: Number(budget.embedded) / sheet.economy.gdp,
     interest: Number(debt.residual) / sheet.economy.gdp * quoted.rateBps / 10000,
   };
   return {
     cashMinor: account.liquidCashMinor, canEditCash: true, debtMinor: serialize(debt.residual + debt.loans),
     sovereignMinor: serialize(debt.residual),
+    posting: last && (last.fromDate || last.projectMinor || last.constructionMinor) ? {
+      date: last.date, from: last.fromDate ?? null, projectMinor: last.projectMinor ?? 0,
+      constructionMinor: last.constructionMinor ?? 0, borrowedMinor: last.borrowedMinor,
+      balanceMinor: last.flowMinor, cashChangeMinor: serialize(BigInt(last.flowMinor) + BigInt(last.borrowedMinor)),
+    } : null,
     allocation: {
+      projectLimit: projectLimit(world, country),
+      operatingMinor: serialize(operating), projectMinor: serialize(projects.month), dailyProjectMinor: serialize(projects.day),
+      serviceMinor: serialize(projects.service), dailyServiceMinor: serialize(projects.dailyService), lines: projects.lines,
       income: monthlyAllocation(budget.income, revenue), spending: outlays,
       military: monthlyAllocation(budget.military, BigInt(outlays.defence)), forces: budget.forces,
       constructionMinor: serialize(construction), dailyConstructionMinor: serialize(tomorrow),
       lostCustomsMinor: serialize(signed(budget.lostCustoms, 12n)), recentProjectMinor: last?.projectMinor ?? 0,
     },
-    revenueMinor: serialize(revenue), ordinaryExpenditureMinor: serialize(ordinary + construction),
-    expenditureMinor: serialize(ordinary + construction + interest), interestMinor: serialize(interest),
-    balanceMinor: serialize(revenue - ordinary - construction - interest), dailyBalanceMinor: serialize(daily),
+    revenueMinor: serialize(revenue), ordinaryExpenditureMinor: serialize(ordinary + commitments),
+    expenditureMinor: serialize(ordinary + commitments + interest), interestMinor: serialize(interest),
+    balanceMinor: serialize(revenue - ordinary - commitments - interest), dailyBalanceMinor: serialize(daily),
     lastCashChangeMinor: last ? serialize(BigInt(last.flowMinor) + BigInt(last.borrowedMinor)) : null,
     lastBorrowingMinor: last?.borrowedMinor ?? null, lastBalanceMinor: last?.flowMinor ?? null,
     dailyCashChangeMinor: serialize(daily + borrowing), dailyBorrowingMinor: serialize(borrowing),
-    balancePercent: Number(budget.balance - 12n * construction) * 100 / Number(budget.revenue),
+    balancePercent: Number(budget.balance - 12n * commitments) * 100 / Number(budget.revenue),
     revenuePercentOfGDP: Number(budget.revenue) / sheet.economy.gdp,
     budgetBalance: sheet.economy.budgetBalance, balanceBasis,
+    bank: bankOutlook(country, bank, sheet.economy, date, pricing.nextReviewDate, budget.burden, last),
     debtServicePercent: budget.burden, annualRate: pricing.rateBps / 100,
     nextReviewDate: pricing.nextReviewDate, reviewDate: pricing.reviewDate, estimatedRevenue: Boolean(opening.estimatedRevenue),
     risk: status(budget.burden, last?.defaulted), defaulted: Boolean(last?.defaulted),
@@ -177,7 +198,7 @@ export function budgetBalanceFromRevenue(view, signedRevenuePercent) {
   const { baseRevenue, receipts, civilian, embedded, interest } = view.balanceBasis;
   const { baseline, delta } = view.allocation.forces;
   const remaining = receipts * (1 - signedRevenuePercent / 100);
-  const fixed = interest + (view.balanceBasis.construction ?? 0);
+  const fixed = interest + (view.balanceBasis.commitments ?? 0);
   const ordinary = remaining * baseRevenue - fixed;
   const floor = Math.max(0, delta);
   let primary;
@@ -233,7 +254,7 @@ export function movePublicFunds(world, country, date, cashChange, debtChange = 0
   const total = outstanding + debt.loans;
   if (outstanding < 0n || total > BigInt(gdp) * 1000n) return null;
   const publicDebt = Number(total) / gdp;
-  const pricing = review(sheet, openingFigures[country], debt, date, last);
+  const pricing = review(sheet, openingFigures[country], debt, date, last, policySpread(country, bankFor(world, country)));
   const next = { ...sheet, economy: { ...sheet.economy, publicDebt } };
   const entry = {
     carry: 0, flowMinor: 0, borrowedMinor: 0, reliefMinor: 0, defaulted: false,
@@ -286,9 +307,9 @@ function effects(sheet, crisis) {
   };
 }
 
-function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, last, openingSheet }) {
+function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, last, openingSheet, bank, automatic }) {
   const spending = projectCost + construction;
-  const pricing = review(openingSheet, opening, debt, from, last);
+  const pricing = review(openingSheet, opening, debt, from, last, policySpread(country, bank));
   const budget = annualBudget(openingSheet, opening, debt, pricing, world, country, index);
   const days = diffGameDays(from, to);
   const net = accrue(budget.balance, days, last?.carry);
@@ -322,8 +343,15 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   }
   const closingDebt = minimum(outstanding, ceiling);
   const publicDebt = Number(closingDebt + debt.loans) / changed.economy.gdp;
+  const accrued = accruePolicy(last?.accrued, bank.rate, days);
+  const quarter = to === pricing.nextReviewDate
+    ? reviewBank(changed.economy, bank, accrued, to, budget.burden, last?.effects) : null;
+  const decision = quarter && automatic && bank.rate !== quarter.automaticRate
+    ? { date: to, from: bank.rate, to: quarter.automaticRate } : null;
   const state = {
-    ...pricing, date: to, publicDebt, gdp: changed.economy.gdp, budgetBalance: changed.economy.budgetBalance,
+    ...((decision ?? last?.rateDecision) && { rateDecision: decision ?? last.rateDecision }),
+    ...(quarter ? { effects: quarter.effects } : { accrued, ...(last?.effects && { effects: last.effects }) }),
+    ...pricing, fromDate: from, date: to, publicDebt, gdp: changed.economy.gdp, budgetBalance: changed.economy.budgetBalance,
     defenceReference: budget.forces.reference,
     ...(projectCost ? { projectMinor: serialize(projectCost) } : {}),
     ...(construction ? { constructionMinor: serialize(construction) } : {}),
@@ -335,7 +363,8 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     reliefMinor: serialize(debt.residual + borrowed - closingDebt),
   };
   return {
-    sheet: { ...changed, economy: { ...changed.economy, publicDebt } },
+    sheet: { ...changed, economy: { ...(quarter?.economy ?? changed.economy), publicDebt } },
+    bank: decision ? { ...bank, rate: decision.to } : bank,
     account: { ...account, liquidCashMinor: serialize(cash), cashAsOfDate: to },
     state, residual: closingDebt,
   };
@@ -388,7 +417,7 @@ function wartimePeriods(index, before, world, from, to) {
 // A single stock Treasury writer runs after the project engine. It does
 // not participate in authored settlement, reviewed accounts, or custom
 // scenarios. The caller has already checked the scenario ID and start date.
-export function advanceModernDayFinance({ world, before, fromDate, toDate, projectSpending, advanced,
+export function advanceModernDayFinance({ world, before, game, fromDate, toDate, projectSpending, advanced,
   constructionSource = before ?? world }) {
   if (!supportedWorld(world) || !isCanonicalGameDate(fromDate) || !isCanonicalGameDate(toDate)
     || !(diffGameDays(fromDate, toDate) > 0)) return world;
@@ -396,6 +425,8 @@ export function advanceModernDayFinance({ world, before, fromDate, toDate, proje
   const accounts = new Map(treasury.accounts.map(row => [row.owner, row]));
   const projectDebt = new Map((world.projectFinanceDebt ?? []).map(row => [row.owner, row]));
   const byPolity = { ...world.modernDayFinance?.byPolity };
+  let banks = world.modernDayFinance?.banks;
+  const players = new Set(humanCountriesOf(game));
   const stats = { ...world.countryStats };
   const index = defenceIndex(world);
   const calendar = !advanced && diffGameDays(fromDate, toDate) > 1
@@ -422,6 +453,8 @@ export function advanceModernDayFinance({ world, before, fromDate, toDate, proje
     const prior = before?.countryStats?.[country];
     let openingSheet = advanced && supportedSheet(prior) ? prior : sheet;
     let debt = principal(openingSheet, last, project);
+    let bank = bankFor(world, country);
+    const automatic = bank.automatic || (players.size > 0 && !players.has(country));
     // On regular skips split only at rate reviews and changes of war
     // status. The continuous clock already has the day's active ledger.
     const key = index.keyOf(country);
@@ -446,7 +479,12 @@ export function advanceModernDayFinance({ world, before, fromDate, toDate, proje
       const construction = constructionCharge(schedule, from, to);
       const projectCost = to === toDate ? expenses.get(country) ?? 0n : 0n;
       const result = settle({ world, country, index: periodIndex, sheet, opening, debt, account,
-        from, to, projectCost, construction, last, openingSheet });
+        from, to, projectCost, construction, last, openingSheet, bank, automatic });
+      if (result.bank !== bank) {
+        bank = result.bank;
+        if (banks === world.modernDayFinance?.banks) banks = { ...banks };
+        banks[country] = bank;
+      }
       if (sheet.indices !== result.sheet.indices) {
         reputation[country] = result.sheet.indices.internationalReputation;
         reputationChanged = true;
@@ -467,7 +505,7 @@ export function advanceModernDayFinance({ world, before, fromDate, toDate, proje
   }
   if (!changed) return world;
   return {
-    ...world, countryStats: stats, modernDayFinance: { ...world.modernDayFinance, version: 1, byPolity },
+    ...world, countryStats: stats, modernDayFinance: { ...world.modernDayFinance, version: 1, byPolity, ...(banks && { banks }) },
     nationalTreasury: { ...treasury, accounts: [...accounts.values()] },
     ...(reputationChanged && { internationalReputation: reputation }),
     ...(projectDebt.size && { projectFinanceDebt: [...projectDebt.values()] }),

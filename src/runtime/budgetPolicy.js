@@ -1,4 +1,6 @@
 /*! Open Historia — Modern Day annual allocations. AGPL-3.0-or-later. */
+import { previewProjectLimit, projectLimit, validProjectLimit } from "./projectAllowance.js";
+import { bankFor, previewBank, validBank } from "./monetaryPolicy.js";
 import { defenceBudget } from "./defenceBudget.js";
 
 // A setting scales one part of the country's existing budget. A value of
@@ -133,4 +135,21 @@ export function monthlyAllocation(lines, total) {
 
 export function policyStamp(world, country, plan) {
   return JSON.stringify([country, policyFor(world, country), keys.map(k => plan?.[k])]);
+}
+
+// A single confirmation can change both taxes and the central bank.
+// A rate-only decision must never round or reapply the country's figures.
+export function previewEconomySettings(world, country, plan, bank, limit = projectLimit(world, country)) {
+  if (!validPolicy(plan) || !validBank(bank) || (limit !== undefined && !validProjectLimit(limit))) return null;
+  const before = policyFor(world, country);
+  const fiscal = keys.some(k => before[k] !== plan[k]) ? previewPolicy(world, country, plan) : world;
+  if (!fiscal) return null;
+  return previewProjectLimit(previewBank(fiscal, country, bank), country, limit);
+}
+
+export function economyStamp(world, country, date, plan, bank, book, limit = projectLimit(world, country)) {
+  const prior = bankFor(world, country);
+  return JSON.stringify([date, policyStamp(world, country, plan), prior.rate, prior.automatic, bank?.rate, bank?.automatic,
+    projectLimit(world, country), limit, book?.allocation?.projectMinor, book?.dailyBalanceMinor, book?.cashMinor,
+    book?.annualRate, book?.interestMinor, book?.balanceMinor, book?.bank?.average, book?.bank?.projection?.inflation]);
 }

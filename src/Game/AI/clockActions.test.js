@@ -3,9 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { actionContext, clockRoute } from "../../runtime/clockActions.js";
 import { clockPatch, dayPlan } from "../../runtime/continuousDay.js";
-import { newsAlerts, newsFeeds } from "../../runtime/clockNews.js";
+import { isOrderResult, mayReadEvent, newsAlerts, newsFeeds } from "../../runtime/clockNews.js";
 import { eventsFromLegacyChat, isChatReplyRequest } from "../../runtime/chatThreads.js";
-import { normalizeActionEntry, normalizeChats, normalizeWorldState } from "../../runtime/gameState.js";
+import { normalizeActionEntry, normalizeChats, normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
 import { applyClockActions } from "./clockActionApply.js";
 import { decisionInput, resolveClockOrders } from "./clockDecisions.js";
 
@@ -179,4 +179,55 @@ test("ordinary processing respects background allowance and excludes unrelated p
   assert.equal(await resolveClockOrders(rows, state, signal, forbidden, () => ({ allowed: false })), null);
   assert.equal(await resolveClockOrders([], state, signal, forbidden, allowed), null);
   assert.equal(await resolveClockOrders(rows, { ...state, game: { ...game, humanCountries: ["Spain"] } }, signal, forbidden, allowed), null);
+});
+
+test("the same day's public and private results have one card each and retain their audience after loading", () => {
+  const announced = order("schools"), internal = order("staff"), old = order("legacy");
+  const state = stateOf([announced, internal, old]);
+  const patch = nextDay(state);
+  applyClockActions(state, patch, [
+    item(announced, { visibility: "public", title: "Schools open" }),
+    item(internal, { visibility: "private", title: "Internal guidance" }),
+    item(old, { title: "Earlier report" }),
+  ]);
+  const events = normalizeEvents(patch.events);
+  const own = newsFeeds(events, patch.game.gameDate, game.country);
+  assert.equal(own.all.length, 3);
+  assert.ok(own.all.every(isOrderResult));
+  assert.deepEqual(own.world.map(e => e.title), ["Schools open"]);
+  assert.deepEqual(own.personal.map(e => e.title), ["Earlier report", "Internal guidance"]);
+  assert.equal(own.world[0].audience, undefined);
+  const foreign = newsFeeds(events, patch.game.gameDate, "Spain");
+  assert.deepEqual(foreign.all, own.world);
+  assert.deepEqual(events.filter(e => mayReadEvent(e, undefined)), own.world);
+  assert.equal(mayReadEvent({ audience: "Spain" }, "Spain"), false);
+  assert.deepEqual(newsFeeds(events, patch.game.gameDate, "Spain", new Set([events[0].id])).all, []);
+  const previous = newsAlerts(null, { personal: [], world: [] }, game.gameDate, true);
+  const next = newsAlerts(previous, own, patch.game.gameDate, true);
+  assert.equal(next.queue.length, 3);
+  assert.equal(newsAlerts(next, own, patch.game.gameDate, true).queue.length, 3);
+  assert.deepEqual(newsAlerts(next, foreign, patch.game.gameDate, true).queue, own.world);
+  assert.deepEqual(newsAlerts(previous, own, patch.game.gameDate, false).queue, own.personal);
+});
+
+test("restricted work, refusals and private diplomatic agreements cannot be published by a response", () => {
+  const rows = [order("road"), order("denied"), order("memo", { source: "diplomacy", participants: ["Spain"] })];
+  const state = stateOf(rows);
+  const patch = nextDay(state);
+  applyClockActions(state, patch, [
+    item(rows[0], { visibility: "public", outcome: "project", duration: 180 }),
+    item(rows[1], { visibility: "public", outcome: "refused" }),
+    item(rows[2], { visibility: "public" }),
+  ]);
+  assert.equal(patch.events.length, 3);
+  assert.ok(patch.events.every(e => e.audience?.[0] === game.country));
+  assert.deepEqual(newsFeeds(patch.events, patch.game.gameDate, "Spain").all, []);
+});
+
+test("a legacy decision defaults to private and an unrecognized classification is rejected", async () => {
+  const rows = [order("one"), order("two"), order("three")];
+  const answer = await resolveClockOrders(rows, stateOf(rows), signal, async () => ({ toolInput: { decisions: [
+    choice("A1", { visibility: "public" }), choice("A2"), choice("A3", { visibility: "everyone" }),
+  ] } }), allowed);
+  assert.deepEqual([...answer.values()].map(answer => answer.visibility), ["public", "private"]);
 });

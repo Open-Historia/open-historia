@@ -177,6 +177,11 @@ button.oh-clock-entry {
 .oh-clock-flash small { color: var(--clock-accent); font-variant-numeric: tabular-nums; }
 .oh-clock-flash span { opacity: .8; font-weight: 400; font-size: .77rem; }
 .oh-clock-news header { z-index: 1; }
+.oh-clock-news .oh-news-filter > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.oh-clock-news .oh-news-filter button { overflow-wrap: anywhere; }
+@media (max-width: 500px) {
+    .oh-clock-news .oh-news-filter > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .oh-clock-news .oh-news-filter { padding-top: .55rem; background: var(--oh-ui-overlay-card, rgba(255,255,255,.04)); }
 .oh-clock-news article[data-scope=personal] { border-inline-start: .22rem solid var(--clock-accent); }
 .oh-clock-flash[data-scope=world] {

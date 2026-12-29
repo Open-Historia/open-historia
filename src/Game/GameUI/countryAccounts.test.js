@@ -103,3 +103,13 @@ test("production costs and account rates follow the interface language on the sa
     code = "bad_locale";
     assert.equal(cashLabel(69900000000, "USD").text, "$699M");
 });
+
+test("signed daily project payments preserve zero and negative cents in every cash label", () => {
+    for (const cents of [0n, -1n, -1_000_000_000n, -18014398509481991n]) {
+        for (const currency of ["USD", "EUR", "RUB"]) {
+            const amount = cashLabel(cents, currency, true);
+            assert.notEqual(amount.exact, "—");
+            assert.deepEqual(amount, cashLabel(String(cents), currency, true));
+        }
+    }
+});

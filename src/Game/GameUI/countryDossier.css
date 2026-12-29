@@ -1009,15 +1009,13 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-accounts-reserve svg { color: var(--dossier-gold); flex: none; }
 .oh-accounts-reserve b { font-size: clamp(1.05rem, 4.7cqw, 1.6rem); letter-spacing: -.025em; }
 .oh-accounts-reserve > div:nth-child(2) b { font-size: clamp(1rem, 3.75cqw, 1.25rem); }
-.oh-accounts-reserve .oh-accounts-loan {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  border-top: 1px solid var(--dossier-line);
-  padding-top: .45rem;
-}
-.oh-accounts-loan b { font-size: .82rem; color: var(--dossier-gold); }
+.oh-account-flow p { margin: .5rem 0 0; color: var(--dossier-muted); font-size: .76rem; line-height: 1.45; }
+.oh-account-flow h4 { padding-top: .65rem; margin: .7rem 0 .45rem; border-top: 1px solid var(--dossier-line); font-size: .78rem; }
+.oh-account-flow details { width: 100%; padding: .5rem .65rem; background: var(--oh-ui-overlay-card, rgba(255,255,255,.04)); border-radius: .55rem; }
+.oh-account-flow details summary { cursor: pointer; color: var(--dossier-accent); font-weight: 650; }
+.oh-account-flow details dt { min-width: 0; flex: 1 1 7rem; overflow-wrap: anywhere; }
+.oh-account-flow dl > div:last-child { padding-top: .35rem; border-top: 1px solid var(--dossier-line); }
+.oh-account-flow details dl > div:last-child { padding-top: 0; border-top: 0; }
 .oh-accounts-book dl > div, .oh-quarter {
   display: flex;
   flex-wrap: wrap;

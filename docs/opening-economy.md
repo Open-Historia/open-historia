@@ -80,8 +80,31 @@ The [Fiscal Space primary balance](https://www.worldbank.org/content/dam/theworl
 
 - The fiscal balance already includes interest. The simulation adds back the calibrated allowance for the opening debt, then deducts interest on outstanding sovereign principal. This prevents a second interest charge on day one. The allowance does not grow with new borrowing.
 - A day accrues 1/360 of the annual net amount. The game carries fractional cents and uses integer arithmetic for cash and principal. A surplus credits the Treasury. A shortfall uses available cash first and increases debt by the uncovered amount. Growth changes the debt-to-GDP ratio without rewriting the principal.
-- Project loans keep their own repayment schedules. Only ordinary project payments and actual loan service enter cash spending. Loan-funded expenses are excluded. The 30-day projection shows recurring costs, while the actual closing account reflects one-off charges too.
+- Project loans keep their own repayment schedules. Only ordinary project payments and actual loan service enter cash spending. Loan-funded expenses are excluded. The 30-day projection includes scheduled project payments, loan service and construction. Expand **Daily balance** for the coming day and the last settlement, including actual borrowing and the change in cash.
 - Pricing is reviewed in January, April, July and October. Each point of debt-to-GDP or inflation above its opening reference adds 0.045 or 0.12 percentage points respectively, up to a total annual rate of 20%. A direct budget, GDP or debt edit can prompt an earlier review. On a regular time skip the game accrues the elapsed days in blocks ending at quarter boundaries using the available period readings. The daily clock can respond sooner to changes within those blocks.
+
+### Project spending
+
+In **Country → Economy → Economy settings**, open **Projects** beside **Central bank**. The project board links to the same settings. In Modern Day a treasury starts without an aggregate limit. Existing individual authorizations, funding levels and earmarked credit remain in force. A project can therefore use public funds even if its government must borrow. Removing a limit in a running campaign can increase the deficit.
+
+A limit in the campaign's display currency applies to the next 30 days of ordinary project payments. The game allocates whole cents over a repeating 30-day cycle. Unused portions expire each day. A change affects future payments without reversing earlier ones. Priority is given to projects with higher funding. Projects of the same priority share their allocation in proportion to cost. Setting the limit to zero halts regular treasury funding. Debt service, earmarked funds and domestic production construction have separate schedules.
+
+**Use the available surplus** suggests the lower of the projected 30-day surplus and 30 times tomorrow's surplus, before ordinary project costs and after construction and loan payments. The suggestion cannot go below zero. This is a fixed figure until the player changes it. Revenue and expenses can still change with events.
+
+### Central bank
+
+**Policy rate** offers manual control from −10% to 35% or a quarterly automatic decision. A one-point change adjusts the annual rate on sovereign debt by 0.33 points within the existing 0.5–20% range. The change affects upcoming interest immediately. Signed loans keep their agreed terms. Moving a slider never changes treasury cash by itself.
+
+Each quarterly review weighs the rates in force by the number of days at each rate. Tightening tends to reduce inflation and growth and raise unemployment. Easing has the opposite effect. Heavy debt service weakens the response of prices to tightening. The preview compares keeping current settings with accepting the proposed changes, assuming other conditions stay the same. Automatic decisions take inflation, output, employment and financing costs into account and can move the rate by at most two percentage points per quarter. Other governments make these decisions at the same reviews.
+
+#### Starting rates
+
+The Modern Day map uses annual percentages from December 2015, rounded to three decimal places. Sources were accessed on 29 December 2026.
+
+- [Bank for International Settlements, Central bank policy rates](https://data.bis.org/topics/CBPOL), monthly series WS_CBPOL, supplies 56 starting rates including the euro area rate for its participating countries. [BIS terms of use](https://data.bis.org/help/legal) apply to the underlying data. Any translations are unofficial. The BIS does not endorse the simulation.
+- [International Monetary Fund, Monetary and Financial Statistics, Interest Rates](https://data.imf.org/en/datasets/MFS_IR), monthly MFS166_RT_PT_A_PT, supplies 50 additional rates. The discount rate DISR_RT_PT_A_PT is a proxy for 37 more countries. The figures are distributed free of charge under the [IMF terms of use](https://www.imf.org/en/about/copyright-and-terms). Reuse of the underlying data is subject to those terms.
+- Ukraine uses the [National Bank of Ukraine, Monetary and Financial Statistics, May 2016, Table 1](https://bank.gov.ua/admin_uploads/article/MFS_052016_e.pdf?v=4#page=3).
+- For the remaining 58 countries the opening estimate is inflation plus one point, rounded to the nearest quarter point and bounded between −1% and 25%. A tilde marks proxies and estimates. Shared currency areas start at common rates where covered. The simulation treats each country's subsequent decisions independently.
 
 ### Default and recovery
 

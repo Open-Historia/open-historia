@@ -2,8 +2,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { matchesCountrySearch } from "../../runtime/countrySearch.js";
+import { SHOW_ORDER_RESULTS } from "./turnReveal.js";
 import { searchNewsArchive } from "./eventsWorkspace.js";
-import { newsReadingTime, newsAlerts, newsDisplay, newsFeeds, personalNews } from "../../runtime/clockNews.js";
+import { isOrderResult, newsReadingTime, newsAlerts, newsDisplay, newsFeeds, personalNews } from "../../runtime/clockNews.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { MAP_SETTING_KEYS, setMapSettingValue, useMapSettingDefaultOn, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
@@ -40,7 +41,7 @@ function Locations({ report, lookups, onFocus }) {
   </div>;
 }
 
-const sections = [["all", "All"], ["world", "World"], ["personal", "My country"]];
+const sections = [["all", "All"], ["world", "World"], ["personal", "My country"], ["results", "Action results"]];
 const displays = [["off", "Off"], ["headlines", "Headlines"], ["reports", "Full reports"], ["map", "Follow on map"]];
 
 function NewsFlash({ report, personal, full, follow, lookups, EventCard, duration, count, onOpen, dismiss, close }) {
@@ -62,7 +63,7 @@ function NewsFlash({ report, personal, full, follow, lookups, EventCard, duratio
     const timer = setTimeout(dismiss, interval);
     return () => clearTimeout(timer);
   }, [dismiss, interval, focused, hovered]);
-  const title = uiString(personal ? "My country" : "World news");
+  const title = uiString(personal ? (isOrderResult(report) ? "Only you" : "My country") : "World news");
   return createPortal(<div className={["oh-clock", full ? "oh-news-report" : "oh-clock-flash"].join(" ")}
     aria-live="polite" aria-label={title} role="region" data-oh-part="clock.newsFlash" data-scope={personal ? "personal" : "world"}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
@@ -98,7 +99,8 @@ function NewsArchive({ events, date, country, unseen, lookups, EventCard, select
   const [limit, setLimit] = useState(batch);
   const archive = useMemo(() => newsFeeds(events, date, country, unseen, Infinity), [events, date, country, unseen]);
   const reports = useMemo(() => {
-    const matches = searchNewsArchive(archive[section], query, matchesCountrySearch);
+    const source = section === "results" ? archive.all.filter(isOrderResult) : archive[section];
+    const matches = searchNewsArchive(source, query, matchesCountrySearch);
     const first = !query && selected && matches.find(e => e.id === selected);
     return first ? [first, ...matches.filter(e => e !== first)] : matches;
   }, [archive, section, query, selected]);
@@ -170,14 +172,19 @@ export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, un
       window.removeEventListener("resize", dismiss);
     };
   }, [open]);
-  const toggle = (id = null) => {
-    if (open) { place(null); return; }
+  const showArchive = useCallback((id = null) => {
     setSelected(id);
     if (flash) dismissFlash();
     const rect = trigger.current.getBoundingClientRect();
     place({ right: Math.max(8, Math.min(innerWidth - 8 - Math.min(524, innerWidth - 16), innerWidth - rect.right)),
       ...(rect.bottom < innerHeight / 2 ? { top: rect.bottom + 8 } : { bottom: innerHeight - rect.top + 8 }) });
-  };
+  }, [flash, dismissFlash]);
+  const toggle = id => open ? place(null) : showArchive(id);
+  useEffect(() => {
+    const results = () => { select("results"); showArchive(); };
+    window.addEventListener(SHOW_ORDER_RESULTS, results);
+    return () => window.removeEventListener(SHOW_ORDER_RESULTS, results);
+  }, [showArchive]);
   const focus = useCallback(bounds => {
     lookups.focusLink(bounds, cameraDisabled);
     place(null);
@@ -222,7 +229,7 @@ export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, un
           </div>
           {cameraDisabled && <small>{uiString("Automatic camera movement is off in Settings.")}</small>}
         </div>
-        <NewsArchive events={events} date={date} country={country} unseen={unseen} lookups={articleLookups}
+        <NewsArchive key={country} events={events} date={date} country={country} unseen={unseen} lookups={articleLookups}
           EventCard={EventCard} selected={selected} section={section} select={key => { setSelected(null); select(key); }} />
       </section>, document.body)}
   </>;

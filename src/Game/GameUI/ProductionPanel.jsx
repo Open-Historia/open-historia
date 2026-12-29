@@ -6,7 +6,7 @@ import { uiString as t } from "../../runtime/translator.js";
 import { RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "../../runtime/modernDayTrade.js";
 import { PROGRAM_SIZE, phaseProgress, productionPlan, quoteExpansion, quoteQueueChange,
     quoteRepayment, repaymentRoom } from "../../runtime/productionProgram.js";
-import { releaseStamp, stockQuote } from "../../runtime/strategicReserves.js";
+import { dailySurplus, releaseStamp, stockQuote, stockValue } from "../../runtime/strategicReserves.js";
 import { cashLabel, rateLabel } from "./countryAccounts.js";
 import { CountrySymbol } from "./CountryAccounts.jsx";
 import { useDecision } from "./useSupplyDecision.js";
@@ -17,7 +17,8 @@ import "./productionPanel.css";
 const keys = Object.keys(sectors);
 const percent = n => rateLabel(Number(n.toFixed(2)));
 const dateLabel = d => formatGameDateShort(d, getStoredLanguage());
-const duration = n => t("{{value}} days", { value: Number(n.toFixed(2)) });
+const duration = n => t("{{value}} days", { value: n.toLocaleString(getStoredLanguage(), { maximumFractionDigits: 2 }) });
+const toStorage = (row, amount) => Math.min(RESERVE_LIMIT - amount, dailySurplus(row));
 const money = (amount, currency) => {
     const { text, exact } = cashLabel(amount, currency);
     return <b dir="ltr" title={exact} aria-label={exact}>{text}</b>;
@@ -182,7 +183,11 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
     const offer = stockQuote(world, country, date, sector, days, market);
     return <div className="oh-production-review" data-oh-part="country.stockReview">
         <h4>{t("Strategic reserves")} · {t(sectors[sector])}</h4>
+        {figure("Domestic production", (row.estimated ? "~" : "") + percent(row.domestic))}
+        {figure("Daily output value", <>~{money(stockValue(world, country, sector, Math.round(row.domestic * RESERVE_DAY / 100)), currency)}</>)}
         {figure("Available", duration(amount / RESERVE_DAY))}
+        {figure("Reserve value", <>~{money(stockValue(world, country, sector, amount), currency)}</>)}
+        {row.need === 0 && figure("To storage per day", duration(toStorage(row, amount) / RESERVE_DAY))}
         {row.need > 0 && <>
             {figure("Shortfall", percent(row.gap))}
             {figure("From reserves", percent(row.covered))}
@@ -190,6 +195,7 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
             <small>{t("Supplies cannot be purchased during a shortage.")}</small>
         </>}
         {offer && <>
+            <h4>{t("Buy extra supplies")}</h4>
             <div className="oh-production-options">
                 {[7, 30].map(size => <button key={size} type="button" aria-pressed={days === size}
                     disabled={busy || (size === 30 && amount + 7 * RESERVE_DAY >= RESERVE_LIMIT && days !== size)}
@@ -229,8 +235,8 @@ export function CountryProduction({ world, country, currency, blocked }) {
     const options = plan && !stock && plan.available.length;
     return <section className="oh-supply oh-production" data-no-translate="" data-oh-part="country.production">
         <header className="oh-production-head">
-            <h3><CountrySymbol name="production" />{t("Domestic production")}</h3>
-            {plan && <div title={t("Treasury")}><CountrySymbol name="cash" />{money(plan.book.cashMinor, currency)}</div>}
+            <h3><CountrySymbol name="production" />{t(stock && plan ? "Strategic reserves" : "Domestic production")}</h3>
+            {plan && <div><CountrySymbol name="cash" />{t("Treasury")} {money(plan.book.cashMinor, currency)}</div>}
         </header>
         <div className="oh-supply-content">
             {plan && <div className="oh-production-options" role="group" aria-label={t("Production")}>
@@ -241,35 +247,48 @@ export function CountryProduction({ world, country, currency, blocked }) {
             {plan && !stock && !!plan.steps.length &&
                 <Queue {...{ world, country, date, currency, plan, busy, issue }} />}
             {stock && plan && <div className="oh-stock-intro">
+                <small>{t("Excess production enters storage at no cost, up to 30 days of demand.")}</small>
                 <label><input type="checkbox" checked={!reserves?.hold} data-stock-release=""
                     disabled={busy || !active} onChange={event => issue("release", event.target.checked, releaseStamp(world, country, date))} />
                     {t("Automatic release")}</label>
                 <small>{t("One reserve day covers a full day of demand. Only the shortfall is drawn.")}</small>
             </div>}
-            <div className="oh-supply-legend">
+            {!(stock && plan) && <div className="oh-supply-legend">
                 <span>{t("Domestic production")}</span><span>{t("Imports")}</span>
                 {active && <span data-stock="">{t("From reserves")}</span>}<span>{t("Shortfall")}</span>
-            </div>
+            </div>}
             <div className="oh-production-lines">
                 {keys.map(k => {
                     const row = market.rows[k];
                     const recommended = options && plan.recommended === k;
                     const amount = stockUnits(reserves, k);
+                    const stored = toStorage(row, amount);
                     return <button key={k} type="button" data-oh-production-sector={k}
                         aria-pressed={choice === k} disabled={!plan || pending} data-recommended={!!recommended}
                         onClick={() => setChoice(choice === k ? "" : k)}>
                         <SectorIcon sector={k} />
                         <strong>{t(sectors[k])}</strong>
                         {recommended ? <span className="oh-recommended">{t("Recommended")}</span> : <span />}
-                        <b dir="auto">{stock ? duration(amount / RESERVE_DAY) : (row.estimated ? "~" : "") + percent(row.domestic)}</b>
-                        <span className="oh-production-track" aria-hidden="true">
-                            <i style={{ width: Math.min(100, row.domestic) + "%" }} />
-                            <i style={{ width: row.delivered + "%" }} />
-                            <i style={{ width: row.covered + "%" }} />
-                        </span>
-                        <small>{stock && row.need && amount ? t("At current shortfall") + " · " + duration(amount / row.need)
-                            : t("Imports") + " · " + percent(row.delivered)}</small>
-                        <small className={row.shortage > .005 ? "oh-short" : ""}>{t("Shortfall")} · {percent(row.shortage)}</small>
+                        {stock && plan ? <>
+                            <b dir="auto">{duration(amount / RESERVE_DAY)}</b>
+                            <span className="oh-production-track oh-stock-bar" aria-hidden="true">
+                                <i style={{ width: amount / RESERVE_LIMIT * 100 + "%" }} />
+                            </span>
+                            <small>{t("Domestic production")} · {percent(row.domestic)}</small>
+                            <small className={row.draw ? "oh-short" : ""}>{amount === RESERVE_LIMIT && !row.draw
+                                ? t("Maximum") : row.draw > 0
+                                    ? t("From reserves") + " · −" + duration(row.draw / RESERVE_DAY)
+                                    : t("To storage per day") + " · " + (stored ? "+" : "") + duration(stored / RESERVE_DAY)}</small>
+                        </> : <>
+                            <b dir="auto">{(row.estimated ? "~" : "") + percent(row.domestic)}</b>
+                            <span className="oh-production-track" aria-hidden="true">
+                                <i style={{ width: Math.min(100, row.domestic) + "%" }} />
+                                <i style={{ width: row.delivered + "%" }} />
+                                <i style={{ width: row.covered + "%" }} />
+                            </span>
+                            <small>{t("Imports")} · {percent(row.delivered)}</small>
+                            <small className={row.shortage > .005 ? "oh-short" : ""}>{t("Shortfall")} · {percent(row.shortage)}</small>
+                        </>}
                     </button>;
                 })}
             </div>

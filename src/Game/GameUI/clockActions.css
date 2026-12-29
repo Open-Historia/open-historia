@@ -32,7 +32,7 @@
     overflow-wrap: anywhere;
 }
 .oh-order-stage:is([data-status="review"],[data-status="turn"],[data-status="failed"]) { color: var(--oh-ui-warning, #ffc586); }
-.oh-live-orders .oh-order-stage button, .oh-order-stage button.oh-tap {
+.oh-live-orders button.oh-tap, .oh-order-stage button.oh-tap {
     border: 1px solid currentColor;
     border-radius: .55rem;
     padding: .3rem .6rem;
@@ -41,10 +41,23 @@
     background: transparent;
     cursor: pointer;
 }
-.oh-live-orders summary { cursor: pointer; color: var(--oh-ui-accent, #92cef7); font-weight: 650; }
-.oh-live-orders article { border-top: 1px solid var(--oh-ui-line, rgba(255,255,255,.14)); margin-top: .5rem; padding-top: .5rem; }
-.oh-live-orders article strong { color: var(--oh-ui-text, white); }
-.oh-live-orders article div { white-space: pre-line; margin-top: .15rem; }
+.oh-live-orders [data-oh-part="actions.results"] {
+    justify-self: start;
+    min-height: 2rem;
+    max-width: 100%;
+    font-weight: 650;
+    text-align: start;
+}
+.oh-live-orders button.oh-tap:is(:hover, :focus-visible) {
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.08));
+}
+.oh-live-orders button.oh-tap:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+@media (pointer: coarse) {
+    .oh-live-orders [data-oh-part="actions.results"] { min-height: 44px; }
+}
 .oh-live-count {
     display: grid;
     place-items: center;

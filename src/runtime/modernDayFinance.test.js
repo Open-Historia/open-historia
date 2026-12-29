@@ -201,9 +201,14 @@ test("loan-financed project expenses do not debit the budget twice, actual servi
   assert.equal(BigInt(view(retired, owner, first).debtMinor), BigInt(before.debtMinor) - principal);
   const ticked = advanceProjectsInWorld({ baseWorld: funded, world: funded, fromDate: first, toDate: second, host: owner });
   const charges = ticked.projectSpending;
-  const net = view(ticked.world, owner).dailyBalanceMinor;
+  // The forecast must be taken on the opening board, before its loan
+  // ledger has been advanced through the very day being forecast.
+  const net = before.allocation.operatingMinor;
   const ordinary = charges.projectCosts.reduce((n, r) => n + r.ordinaryMinor, 0);
   const service = charges.debtService.reduce((n, r) => n + r.interestMinor + r.principalMinor, 0);
+  assert.equal(before.allocation.dailyProjectMinor, ordinary);
+  assert.equal(before.allocation.dailyServiceMinor, service);
+  assert.equal(before.dailyBalanceMinor, net - ordinary - service);
   const updated = post(ticked.world, first, second, charges);
   const saved = saveAndReload(updated);
   assert.equal(view(saved, owner).lastBalanceMinor, net - ordinary - service);

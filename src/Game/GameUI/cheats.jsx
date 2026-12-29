@@ -993,7 +993,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             })
             : null;
         if (patch) {
-            if (baseline.modernDay?.balancePercent != null) patchRevenueBalance(world, target, liveGame.gameDate, patch);
+            if (baseline.modernDay?.balancePercent != null) patchRevenueBalance(world, target, liveGame.gameDate, patch, liveGame.country);
             nextSheet = applyCountryStatPatchToWorld(world, target, patch);
             const reputation = Number(nextSheet?.indices?.internationalReputation);
             if (Number.isFinite(reputation)) {

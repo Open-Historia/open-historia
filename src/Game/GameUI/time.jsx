@@ -47,6 +47,8 @@ import { isAuthoredEvent } from "../../runtime/translationRules.js";
 import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
+import { isOrderResult, mayReadEvent } from "../../runtime/clockNews.js";
+import { uiString } from "../../runtime/translator.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
 import { getLibraryState, useLibraryState } from "../../runtime/library.js";
@@ -276,12 +278,12 @@ const buttonStyle = {
 
 const formatDate = (value, pattern = "MMM D, YYYY") => {
     if (!value) {
-        return "Undated";
+        return uiString("Undated");
     }
 
     // A game date in any year, BC spelled out ("1 March 218 BC"); dayjs only
     // for values that are not game dates (timestamps).
-    const readable = formatGameDateReadable(value, pattern);
+    const readable = pattern === "MMM D, YYYY" ? formatGameDateShort(value, getStoredLanguage()) : formatGameDateReadable(value, pattern);
     if (readable) return readable;
     const parsed = dayjs(value);
     return parsed.isValid() ? parsed.format(pattern) : String(value);
@@ -297,7 +299,7 @@ const jumpLandingLabel = (from, days) =>
 
 const formatRange = (fromDate, toDate) => {
     if (!fromDate && !toDate) {
-        return "No recorded range";
+        return uiString("No recorded range");
     }
 
     if (!fromDate) {
@@ -308,7 +310,7 @@ const formatRange = (fromDate, toDate) => {
         return formatDate(fromDate);
     }
 
-    return `${formatDate(fromDate)} -> ${formatDate(toDate)}`;
+    return `${formatDate(fromDate)} → ${formatDate(toDate)}`;
 };
 
 // A unit an operation names by id only, by the name the map has for it.
@@ -871,6 +873,11 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
         {mapChangeCount > 0 && (
             <MetricPill icon={<MapIcon />} tone="accent" active={showMapChanges} onClick={toggleMapChanges}>
             {mapChangeCount} map change{mapChangeCount === 1 ? "" : "s"}{showMapChanges ? " ▴" : " ▾"}
+            </MetricPill>
+        )}
+        {isOrderResult(event) && (
+            <MetricPill tone={event.audience?.length ? "default" : "accent"}>
+                <span data-oh-part="events.visibility" data-no-translate="">{uiString(event.audience?.length ? "Only you" : "Public event")}</span>
             </MetricPill>
         )}
         {event.source === "fallback" && (
@@ -2120,18 +2127,18 @@ const OlderEventsBrowser = ({ events, lookups, focusRequest, mode }) => {
     }, [focusedId, focusRequest?.seq, pageIndex]);
     return (
         <div data-oh-part="events.archive" style={{ display: "grid", gap: "0.65rem", minWidth: 0 }}>
-            <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.74rem", lineHeight: 1.5 }}>Earlier recorded events. Reading them does not change the world or restore an old turn.</div>
-            <input data-oh-part="events.archiveSearch" aria-label="Search earlier events" placeholder="Search events..." value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
-            <select data-oh-part="events.archiveKind" aria-label="Filter earlier events by category" value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
+            <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.74rem", lineHeight: 1.5 }} data-no-translate="">{uiString("Reading earlier events keeps your current turn and leaves the world unchanged.")}</div>
+            <input data-oh-part="events.archiveSearch" data-no-translate="" aria-label={uiString("Search events")} placeholder={uiString("Search events...")} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
+            <select data-oh-part="events.archiveKind" aria-label={uiString("All categories")} value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
                 <option value="">All categories</option>
                 {EVENT_TAG_ENUM.map(tag => <option key={tag} value={tag}>{tag}</option>)}
             </select>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
-                <button data-oh-part="events.archiveNewer" type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }}>Newer</button>
+                <button data-oh-part="events.archiveNewer" type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }} data-no-translate="">{uiString("Previous")}</button>
                 <span data-no-translate style={{ fontSize: "0.72rem" }}>{pageIndex + 1} / {pageCount}</span>
-                <button data-oh-part="events.archiveOlder" type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }}>Older</button>
+                <button data-oh-part="events.archiveOlder" type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }} data-no-translate="">{uiString("Next")}</button>
             </div>
-            {!pageEvents.length && <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>No earlier recorded events match.</div>}
+            {!pageEvents.length && <div style={{ fontSize: "0.76rem", opacity: 0.7 }} data-no-translate="">{uiString("No matching events.")}</div>}
             <div className="oh-events-reading-grid" data-indexed={mode === "expanded"}>
                 {mode === "expanded" && <EventsIndex events={pageEvents} listRef={listRef} />}
                 <div data-oh-part="events.archiveList" ref={listRef} className="oh-events-card-list">
@@ -2296,7 +2303,7 @@ const TimelineHistoryPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        subtitle={archiveMode ? "Earlier recorded events" : turnPicker && record ? (
+        subtitle={archiveMode ? uiString("Earlier events") : turnPicker && record ? (
             <TurnPicker
             index={turnPicker.index}
             count={turnPicker.count}
@@ -2316,7 +2323,7 @@ const TimelineHistoryPanel = ({
                     <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "expanded"} onClick={() => setReadingMode("expanded")}>Expanded</button>
                     <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "compact"} disabled={protectedReading} onClick={() => setReadingMode("compact")}>Compact</button>
                 </div>
-                {!live && (archiveEvents.length > 0 || archiveMode) && <button data-oh-part="events.archiveSwitch" type="button" className="oh-events-history-switch oh-tap-row" onClick={onToggleArchive}>{archiveMode ? "Back to recent turns" : "Browse earlier events"}</button>}
+                {!live && (archiveEvents.length > 0 || archiveMode) && <button data-oh-part="events.archiveSwitch" type="button" className="oh-events-history-switch oh-tap-row" data-no-translate="" onClick={onToggleArchive}>{uiString(archiveMode ? "Recent turns" : "Earlier events")}</button>}
             </div>
         }
         >
@@ -2429,7 +2436,7 @@ const TimelineHistoryPanel = ({
             live ? null : <EmptyPanelState text="No world events were recorded for this time skip." />
         ) : (
             <div data-oh-part="events.list" ref={listRef} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            {canSearch && <input data-oh-part="events.search" className="oh-events-search" aria-label="Search events" placeholder="Search events..." value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
+            {canSearch && <input data-oh-part="events.search" className="oh-events-search" data-no-translate="" aria-label={uiString("Search events")} placeholder={uiString("Search events...")} value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
             {categoryChips.length > 0 && (
                 <div data-oh-part="events.filters" className="oh-events-filters">
                 <button data-oh-part="events.filter" type="button" className="oh-tap-row" aria-pressed={!categoryFilter} onClick={() => setCategoryChoice({ recordId: record.id, tag: null })}>All events</button>
@@ -3537,7 +3544,11 @@ const DateWidget = ({
         [regionCatalog],
     );
 
-    const eventLookup = useMemo(() => buildEventLookup(events), [events]);
+    // The full ledger is still required for saves and rewinds. Only the
+    // reader's events belong in cards, search, source links and recaps.
+    const readerEvents = useMemo(() => (events || []).filter(event => mayReadEvent(event, gameData?.country)),
+        [events, gameData?.country]);
+    const eventLookup = useMemo(() => buildEventLookup(readerEvents), [readerEvents]);
     const lookups = useMemo(() => ({ polityLookup, regionLookup }), [polityLookup, regionLookup]);
 
     // Read-only page projection: completed scenes share the preceding Events page.
@@ -3562,7 +3573,7 @@ const DateWidget = ({
     const keptTurnCount = timelineHistory.length;
     const [archiveOpen, setArchiveOpen] = useState(false);
     const archiveMode = archiveOpen && !skipInFlight;
-    const archiveEvents = useMemo(() => olderLedgerEvents(events, worldState?.simulationHistory, unseenEventIds), [events, worldState?.simulationHistory, unseenEventIds]);
+    const archiveEvents = useMemo(() => olderLedgerEvents(readerEvents, worldState?.simulationHistory, unseenEventIds), [readerEvents, worldState?.simulationHistory, unseenEventIds]);
     const turnIndex = skipInFlight ? 0 : shownTurnIndex(turnChoice, latestTurnRecord?.id ?? null, keptTurnCount);
     const olderTurnRecord = useMemo(() => {
         if (turnIndex <= 0) return null;
@@ -3702,7 +3713,7 @@ const DateWidget = ({
         // The events THIS fallback turn produced are generic canned text (no
         // diagnostic value) — exclude them and show what actually led up to it.
         const recordEventIds = new Set(record.events.map((event) => event.id));
-        const priorEvents = events.filter((event) => !recordEventIds.has(event.id)).slice(-3);
+        const priorEvents = readerEvents.filter((event) => !recordEventIds.has(event.id)).slice(-3);
         const recentEvents = priorEvents.length
         ? priorEvents.map((event) => `- ${event.date || "undated"}: ${event.title}`)
         : "(none)";
@@ -3898,7 +3909,7 @@ const DateWidget = ({
     const worldStrikes = worldState?.strikes;
     const cardLookups = useMemo(() => ({
         ...lookups,
-        sourceEvent: (id) => id && !unseenEventIds.has(id) ? uniqueLedgerEvent(events, id) : null,
+        sourceEvent: (id) => id && !unseenEventIds.has(id) ? uniqueLedgerEvent(readerEvents, id) : null,
         openSourceEvent: (id) => showEventRef.current?.(id),
         unitName: unitNameById,
         eventFlag,
@@ -3920,7 +3931,7 @@ const DateWidget = ({
             clearTimeout(strikeReplayTimerRef.current);
             strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
-    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
+    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, readerEvents, unseenEventIds, eventFlag]);
 
     // What an event tells of flying is flown as the event is read: its
     // missiles, its bombing runs (Map/StrikeLayers.jsx). One the map has only

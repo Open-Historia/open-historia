@@ -9,6 +9,12 @@ const keys = Object.keys(sectors);
 // Game assumptions: the cost of a year's supply, expressed in GDP points.
 const annualCost = { energy: 4, food: 5, metals: 2, industry: 6 };
 
+// Only output left after meeting home demand can enter storage. Imports,
+// installed but idle factories and supplies already drawn never refill it.
+export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100) * RESERVE_DAY / 100) + 1e-8);
+export const stockValue = (world, country, key, amount) =>
+  Math.round(world.countryStats[country].economy.gdp * annualCost[key] * amount / (360 * RESERVE_DAY));
+
 export function stockQuote(world, country, date, key, days, market) {
   if (!Object.hasOwn(sectors, key) || ![7, 30].includes(days) || !isCanonicalGameDate(date)) return null;
   const row = (market ?? tradeMarkets(world).get(country))?.rows[key];
@@ -19,7 +25,7 @@ export function stockQuote(world, country, date, key, days, market) {
   const stored = stockUnits(account, key);
   const added = Math.min(days * RESERVE_DAY, RESERVE_LIMIT - stored);
   if (added <= 0 || row.need) return null;
-  const cost = Math.max(1, Math.round(world.countryStats[country].economy.gdp * annualCost[key] * added / (360 * RESERVE_DAY)));
+  const cost = Math.max(1, stockValue(world, country, key, added));
   const review = JSON.stringify([country, date, key, days, cost, stored, added, account?.revision ?? 0, book.cashMinor]);
   return { stored, added, cost, review, funded: BigInt(book.cashMinor) >= BigInt(cost) };
 }
@@ -97,16 +103,16 @@ function intervalWorld(world, closing, cursor) {
 // Jump between depletion dates, including a partial last day. Never run
 // one full world market for every day of a long time skip.
 export function settleReserves(world, opening, from, date, game, t, nameOf) {
-  const accounts = opening.modernDayTrade?.reserves;
   const reports = [];
-  if (!accounts || !(diffGameDays(from, date) > 0)) return { world, reports };
-  const owners = Object.keys(accounts).filter(country => {
-    const account = world.modernDayTrade?.reserves?.[country];
-    return account && !account.hold && isCanonicalGameDate(account.date) && compareGameDates(account.date, date) < 0
-      && keys.some(k => stockUnits(account, k) > 0) && (world.polityOverrides?.[country]?.status ?? "active") === "active";
+  if (!(diffGameDays(from, date) > 0)) return { world, reports };
+  const reserves = { ...world.modernDayTrade?.reserves };
+  const owners = Object.keys(opening.countryStats ?? {}).filter(country => {
+    const account = reserves[country];
+    return (!account || (isCanonicalGameDate(account.date) && compareGameDates(account.date, date) < 0))
+      && (world.polityOverrides?.[country]?.status ?? "active") === "active";
   });
   if (!owners.length) return { world, reports };
-  const reserves = { ...world.modernDayTrade.reserves };
+  let posted = false;
   let cursor = from, frame = opening, reprice = false;
   const jumping = diffGameDays(from, date) > 1;
   for (const end of checkpoints(opening, world, from, date)) {
@@ -117,7 +123,7 @@ export function settleReserves(world, opening, from, date, game, t, nameOf) {
       for (const country of owners) {
         const account = reserves[country];
         const rows = markets.get(country)?.rows;
-        if (!rows || compareGameDates(account.date, cursor) > 0) continue;
+        if (!rows || !account || compareGameDates(account.date, cursor) > 0) continue;
         for (const k of keys) {
           const draw = rows[k].draw;
           if (draw) days = Math.min(days, Math.floor(stockUnits(account, k) / draw));
@@ -127,17 +133,24 @@ export function settleReserves(world, opening, from, date, game, t, nameOf) {
       for (const country of owners) {
         const old = reserves[country];
         const rows = markets.get(country)?.rows;
-        if (!rows || compareGameDates(old.date, cursor) > 0) continue;
-        const units = { ...old.units };
+        if (!rows || (old && compareGameDates(old.date, cursor) > 0)) continue;
+        let units;
         const empty = [];
         for (const k of keys) {
           const draw = rows[k].draw;
-          if (!draw) continue;
-          units[k] -= draw * days;
-          if (units[k] < rows[k].need) reprice = true;
-          if (!units[k]) empty.push(t(sectors[k]));
+          const stored = stockUnits(old, k);
+          const change = draw ? -draw * days : Math.min(RESERVE_LIMIT - stored, dailySurplus(rows[k]) * days);
+          if (!change) continue;
+          units ??= { ...old?.units };
+          units[k] = stored + change;
+          if (draw && units[k] < rows[k].need) reprice = true;
+          if (draw && !units[k] && country === game.country) empty.push(t(sectors[k]));
         }
-        reserves[country] = { ...old, date: next, units };
+        // Also mark intervals with unchanged stocks. A replay of this skip
+        // must not draw or refill them a second time at an earlier checkpoint.
+        if (!units && (!old || old.hold)) continue;
+        reserves[country] = { ...old, date: next, units: units ?? old.units };
+        posted = true;
         if (empty.length) reports.push({ id: "reserves-empty-" + next + "-" + country, date: next, round: game.round,
           title: nameOf(country) + " · " + t("Reserves depleted"), description: empty.join(" · "),
           kind: "world", source: "clock", playerRelated: country === game.country, audience: [country], concerns: [country] });
@@ -145,6 +158,7 @@ export function settleReserves(world, opening, from, date, game, t, nameOf) {
       cursor = next;
     }
   }
-  const result = { ...world, modernDayTrade: { ...world.modernDayTrade, reserves } };
+  if (!posted) return { world, reports };
+  const result = { ...world, modernDayTrade: { ...world.modernDayTrade, version: 1, reserves } };
   return { world: reprice ? priceTrade(result) : result, reports };
 }

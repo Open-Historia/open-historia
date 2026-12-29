@@ -11,6 +11,9 @@ function accountLocale() {
 
 // Keep cents exact through conversion. Only the short label is rounded.
 export function cashLabel(value, currency, signed = false) {
+    // Costs are negated in integer cents. The display helpers accept
+    // canonical decimal strings even beyond the safe integer range.
+    if (typeof value === "bigint") value = String(value);
     const cents = economicDisplayMinorValue(value, currency);
     if (cents == null) return { text: "—", exact: "—" };
     const positive = cents > 0n;

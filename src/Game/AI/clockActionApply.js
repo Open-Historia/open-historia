@@ -110,7 +110,7 @@ function startProject({ game, world }, decision, eventId, t) {
   return { world: { ...world, projects: applied.world.projects }, receipt: t("Projects") + " · " + created.name };
 }
 
-// The native day commits the action, its actual effects, its dated private
+// The native day commits the action, its actual effects, its dated
 // report and any outgoing line as one write. Never settle unrelated orders:
 // settleOrders would otherwise mark them overdue, including missing chats.
 export function applyClockActions(latest, patch, items, { catalog, t = s => s } = {}) {
@@ -146,9 +146,13 @@ export function applyClockActions(latest, patch, items, { catalog, t = s => s } 
         const effect = outcome === "project" ? startProject({ game, world }, decision, id, t) :
           outcome === "implement" ? domesticEffect({ game, world }, decision, t) : { world, receipt: "" };
         if (!effect) { mark("turn"); continue; }
+        // Correspondence and restricted work stay inside the government.
+        // Old or incomplete classifications never widen their audience.
+        const publish = outcome === "implement" && decision.visibility === "public" &&
+          row.source !== "diplomacy" && !row.participants?.length && !row.invitees?.length;
         report = normalizeEventEntry({
           id, date: game.gameDate, kind: "player", source: "clock", playerRelated: true, notable: true,
-          audience: [game.country], concerns: [game.country], impacts: { actionIds: [row.id] },
+          ...(!publish && { audience: [game.country] }), concerns: [game.country], impacts: { actionIds: [row.id] },
           title: (outcome === "refused" ? t("Declined") + " · " : "") + title.trim(),
           description: [body.trim(), effect.receipt].filter(Boolean).join("\n\n"),
         });

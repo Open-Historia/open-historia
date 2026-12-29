@@ -110,7 +110,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     world: dispatch.world, baseWorld, game, scenarioId,
     fromDate, toDate, round, projectSpending: projects.projectSpending,
   });
-  if (trade && baseWorld.modernDayTrade?.reserves) {
+  if (trade) {
     const stock = settleReserves(world, baseWorld, fromDate, toDate, tomorrow, uiString, translateNow);
     world = stock.world;
     finished.reports.push(...stock.reports);

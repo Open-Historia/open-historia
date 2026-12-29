@@ -1,7 +1,7 @@
 /*! Open Historia — orders in continuous time. AGPL-3.0-or-later. */
 import React from "react";
 import { uiString } from "../../runtime/translator.js";
-import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { SHOW_ORDER_RESULTS } from "./turnReveal.js";
 import { campaignClock, useCampaignClock, useClockActions } from "./campaignClock.js";
 import "./clockActions.css";
 
@@ -33,28 +33,6 @@ export function OrderStage({ id }) {
     {status === "review" && <Release stage={status} id={id}>{uiString("Run order")}</Release>}
     {status === "failed" && <Release stage={status} id={id}>{uiString("Retry")}</Release>}
   </div>;
-}
-
-function ActionReports() {
-  const events = useRuntimeState("events");
-  const country = useRuntimeState("game", game => game?.country);
-  const recent = React.useMemo(() => {
-    const found = [];
-    for (let i = (events?.length ?? 0) - 1; i >= 0 && found.length < 6; i--) {
-      const row = events[i];
-      if (row?.source === "clock" && row.id?.startsWith("clock-action-") &&
-          row.audience?.includes(country) && row.impacts?.actionIds?.length) found.push(row);
-    }
-    return found;
-  }, [country, events]);
-  if (!recent.length) return null;
-  return <details data-oh-part="actions.results">
-    <summary>{uiString("Recent results")} · {recent.length}</summary>
-    {recent.map(row => <article key={row.id}>
-      <strong>{row.date} · {row.title}</strong>
-      <div>{row.description}</div>
-    </article>)}
-  </details>;
 }
 
 export function LiveOrderBadge() {
@@ -99,6 +77,9 @@ export const ClockActions = React.memo(function ClockActions({ compact = false, 
         <Release stage="failed">{uiString("Retry")}</Release>
       </>}
     </div>}
-    {!compact && <ActionReports />}
+    {!compact && <button type="button" className="oh-tap" data-oh-part="actions.results"
+      onClick={() => window.dispatchEvent(new Event(SHOW_ORDER_RESULTS))}>
+      {uiString("Events")} · {uiString("Action results")}
+    </button>}
   </section>;
 });

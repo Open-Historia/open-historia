@@ -1,6 +1,9 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
 import { isCanonicalGameDate } from "./gameDates.js";
-import { policyFor, policyLines, policyStamp, previewPolicy, validPolicy } from "./budgetPolicy.js";
+import { projectLimit, validProjectLimit } from "./projectAllowance.js";
+import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
+import { bankFor, sameBank, validBank } from "./monetaryPolicy.js";
+import { economyStamp, policyFor, policyLines, policyStamp, previewEconomySettings, validPolicy } from "./budgetPolicy.js";
 import { modernDayFinanceView } from "./modernDayFinance.js";
 import { closedTradeRoutes, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
 import { productionStory, supplyDescription } from "./supplyReports.js";
@@ -18,7 +21,7 @@ export function localInvestment(world, country, market, game, t, nameOf) {
   if (!game.country || game.country === country || !market || market.independence >= 85) return null;
   const key = Object.keys(sectors).sort((a, b) => market.rows[b].imports - market.rows[a].imports)[0];
   if (market.rows[key].imports < 10 || world.modernDayTrade?.projects?.[country]) return null;
-  const plan = productionPlan(world, country, game.gameDate, market);
+  const plan = productionPlan(world, country, game.gameDate, market, game.country);
   if (!plan || plan.book.balancePercent <= 0 || BigInt(plan.book.cashMinor) < 2n * BigInt(plan.cost)) return null;
   const draft = orderExpansion(world, country, key, plan);
   if (!draft) return null;
@@ -37,22 +40,41 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   const event = { id: "supply-order-" + date + "-" + events.length, date, round, source: "clock",
     playerRelated: true, kind: "world", concerns: [actor] };
   if (events.some(e => e.id === event.id)) return null;
-  if (request.type === "budget" && target === actor) {
-    if (!validPolicy(sector) || review !== policyStamp(world, actor, sector)) return null;
+  if ((request.type === "budget" || request.type === "economy") && target === actor) {
+    const combined = request.type === "economy";
+    const plan = combined ? sector?.budget : sector;
+    const prior = bankFor(world, actor);
+    const bank = combined ? sector?.bank : prior;
+    const oldLimit = projectLimit(world, actor);
+    const limit = combined ? sector?.limit : oldLimit;
+    if (!validPolicy(plan) || !validBank(bank) || (combined && (Object.keys(sector).length !== 3 ||
+        !Object.hasOwn(sector, "limit") || (oldLimit === undefined ? limit !== undefined : !validProjectLimit(limit))))) return null;
     const before = policyFor(world, actor);
-    const changed = Object.keys(before).filter(k => before[k] !== sector[k]);
-    if (!changed.length) return null;
+    const changed = Object.keys(before).filter(k => before[k] !== plan[k]);
+    if ((!changed.length && sameBank(prior, bank) && oldLimit === limit) || (world.polityOverrides?.[actor]?.status ?? "active") !== "active") return null;
     const book = modernDayFinanceView(world, actor, date);
-    if (!book?.canEditCash) return null;
-    const draft = previewPolicy(world, actor, sector);
-    if (!draft) return null;
+    if (!book?.canEditCash || review !== (combined ? economyStamp(world, actor, date, plan, bank, book, limit)
+      : policyStamp(world, actor, plan))) return null;
+    const draft = previewEconomySettings(world, actor, plan, bank, limit);
+    if (!draft || draft === world) return null;
     const ledger = draft.modernDayFinance;
     const base = book.allocation.forces.reference;
-    if (base) ledger.reference = { ...ledger.reference, [actor]: base };
+    if (base && changed.length) ledger.reference = { ...ledger.reference, [actor]: base };
     const after = modernDayFinanceView(draft, actor, date);
-    event.title = nameOf(actor) + " · " + t("Budget changes");
+    if (!after) return null;
+    event.title = nameOf(actor) + " · " + t(changed.length || oldLimit !== limit ? "Budget changes" : "Central bank");
+    const lines = changed.map(k => t(policyLines[k][0]) + " " + before[k] + "% → " + plan[k] + "%");
+    if (oldLimit !== limit) {
+      const amount = value => value === null ? t("No limit") : formatEconomicDisplayMinor(value, game.economicDisplayCurrency);
+      lines.push(t("Allowance for other projects") + " " + amount(oldLimit) + " → " + amount(limit));
+    }
+    if (prior.rate !== bank.rate) {
+      lines.push(t("Policy rate") + " " + prior.rate + "% → " + bank.rate + "%",
+        t("Annual interest rate") + " " + book.annualRate + "% → " + after.annualRate + "%");
+    }
+    if (prior.automatic !== bank.automatic) lines.push(t("Central bank") + " · " + t(bank.automatic ? "Automatic" : "Manual"));
     event.description = [t("Budget balance (% of revenue)") + " " + book.balancePercent.toFixed(2) + "% → " +
-      after.balancePercent.toFixed(2) + "%", ...changed.map(k => t(policyLines[k][0]) + " " + before[k] + "% → " + sector[k] + "%")].join("\n");
+      after.balancePercent.toFixed(2) + "%", ...lines].join("\n");
     event.audience = [actor];
     return { world: draft, event };
   }

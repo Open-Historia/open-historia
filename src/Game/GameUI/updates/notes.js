@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-central-bank",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Economy and events",
+      items: [
+        "Open Country → Economy → Policy rate to adjust the rate or let the bank manage it.",
+        "Check the cost of borrowing and the forecast for inflation, growth and unemployment before you confirm.",
+        "Open Projects next to Central bank to set a 30-day spending limit. There is no limit by default.",
+        "Expand the daily balance to see project payments, borrowing and the last treasury settlement.",
+        "Surplus domestic production now fills strategic reserves automatically.",
+        "Find action results in Events. Only you can read your private reports.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-industry",
     kind: "major",
     date: "2026-12-29",

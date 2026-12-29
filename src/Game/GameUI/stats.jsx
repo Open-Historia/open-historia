@@ -1703,7 +1703,7 @@ const societyMetrics = [
 
 const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simulated, displayCurrency, player, shared }) => {
     const unseen = useUnseenEventIds();
-    const accounts = useMemo(() => modernDayFinanceView(world, country, player.date), [world, country, player.date]);
+    const accounts = useMemo(() => modernDayFinanceView(world, country, player.date, undefined, player.code), [world, country, player.date, player.code]);
     const sheet = world.countryStats[country];
     const visible = !shared && !unseen.size;
     const own = visible && player.code === country;
@@ -1771,8 +1771,8 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
     );
     // (Until one is picked: the first figure a few countries have, so the tab does not open on an empty list.)
     const opening = useMemo(
-        () => openingMetric({ world: rankingWorld ?? {}, countries, metrics, catalog: getPrimedScenarioRegionCatalog() ?? [] }),
-        [rankingWorld, countries, metrics],
+        () => openingMetric({ world: rankingWorld ?? {}, countries, metrics, host: playerCode, catalog: getPrimedScenarioRegionCatalog() ?? [] }),
+        [rankingWorld, countries, metrics, playerCode],
     );
     const metric = metrics.find((entry) => entry.key === metricKey) ?? opening;
     // (One index of who is who for every row's flag: building it reads every region's owner.)
@@ -1781,8 +1781,8 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
     const economic = money || metric?.market || metric?.kind === "rate" || metric?.key === "population" || overviewMetrics.includes(metric?.key);
     const source = economic ? rankingWorld : world;
     const ranking = useMemo(
-        () => (metric ? buildRanking({ world: source ?? {}, countries, metric, catalog: getPrimedScenarioRegionCatalog() ?? [] }) : null),
-        [source, countries, metric],
+        () => (metric ? buildRanking({ world: source ?? {}, countries, metric, host: playerCode, catalog: getPrimedScenarioRegionCatalog() ?? [] }) : null),
+        [source, countries, metric, playerCode],
     );
     // Ranked by military power: the countries it has no figure for (nobody knows their people) or whose figures were
     // never rated are rated against the others, twenty to a request, as background AI (militaryRating.js): "if it is
@@ -2754,7 +2754,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
     // Keep that full report, with the same live accounts as an opening sheet.
     const detailedAccounts = !initialEconomy && statsView === "economy" && state.status === "ready" && sheet
         && isModernDayEconomy(worldSnapshot, { scenarioId, game: { startDate: player.startDate }, custom: statSheetDefinition.custom })
-        ? modernDayFinanceView(worldSnapshot, resolvedTargetKey, player.date) : null;
+        ? modernDayFinanceView(worldSnapshot, resolvedTargetKey, player.date, undefined, player.code) : null;
     const headerSheet = localEconomy?.sheet || sheet
         || worldSnapshot?.countryStats?.[resolvedTargetKey]
         || worldSnapshot?.countryStats?.[targetCountry]

@@ -35,7 +35,7 @@ export const modernEditor = (world, country, game, scenarioId, definition) => {
     if (definition?.custom !== false || !isModernDayEconomy(world, { game, scenarioId, custom: definition.custom }) ||
         !(sheet?.population?.total > 0) || !(sheet.economy?.gdp > 0) || sheet.customStats ||
         sheet.continuity?.progressionBlocked) return null;
-    const view = modernDayFinanceView(world, country, game.gameDate);
+    const view = modernDayFinanceView(world, country, game.gameDate, undefined, game.country);
     const ownCash = game.country === country && !isSharedGame(game) && view?.canEditCash;
     return {
         balancePercent: view?.balancePercent,
@@ -45,11 +45,11 @@ export const modernEditor = (world, country, game, scenarioId, definition) => {
 
 // Reproduce an explicit percentage in the displayed unit, leaving untouched
 // native values alone even when other fields were changed in the same form.
-export const patchRevenueBalance = (world, country, date, patch) => {
+export const patchRevenueBalance = (world, country, date, patch, host = country) => {
     if (patch?.economy?.budgetBalance == null) return;
     const sheet = world.countryStats[country];
     const adjusted = { ...sheet, economy: { ...sheet.economy, ...patch.economy, budgetBalance: sheet.economy.budgetBalance } };
-    const view = modernDayFinanceView({ ...world, countryStats: { [country]: adjusted } }, country, date);
+    const view = modernDayFinanceView({ ...world, countryStats: { [country]: adjusted } }, country, date, undefined, host);
     if (!view) throw new Error("The scenario Statistics definition changed while this editor was open. Reload before editing statistics.");
     patch.economy.budgetBalance = budgetBalanceFromRevenue(view, patch.economy.budgetBalance);
 };

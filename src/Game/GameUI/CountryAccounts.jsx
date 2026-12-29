@@ -30,6 +30,46 @@ const Cash = ({ value, currency, signed = false }) => {
     return <b title={exact} aria-label={exact} data-tone={signed ? tone(value) : undefined} dir="ltr">{text}</b>;
 };
 
+function CashForecast({ view, language, currency }) {
+    const { allocation: costs, posting: last } = view;
+    if (!costs) return null;
+    const row = (label, amount) => <div><dt>{t(label)}</dt>
+        <dd><Cash value={amount} currency={currency} signed /></dd></div>;
+    return <details data-oh-part="country.cashForecast" className="oh-accounts-book oh-account-flow">
+        <summary>
+            <strong>{t("Daily balance")}</strong>
+            <Cash value={view.dailyBalanceMinor} currency={currency} signed />
+            <span>{t("Borrowing per day")}</span>
+            <Cash value={view.dailyBorrowingMinor} currency={currency} />
+        </summary>
+        <dl>
+            {row("Before projects", costs.operatingMinor)}
+            {row("Other projects", -BigInt(costs.dailyProjectMinor))}
+            {costs.lines.length > 0 && <div><details data-oh-part="country.projectPayments">
+                <summary>{t("Daily payment")} · {costs.lines.length}</summary>
+                <dl>{costs.lines.map(({ id, name, minor }) => <div key={id}><dt dir="auto">{name}</dt>
+                    <dd><Cash value={-BigInt(minor)} currency={currency} signed /></dd></div>)}</dl>
+            </details></div>}
+            {Number(costs.dailyServiceMinor) > 0 && row("Project loan payments", -BigInt(costs.dailyServiceMinor))}
+            {row("Domestic production", -BigInt(costs.dailyConstructionMinor))}
+            {row("Daily change", view.dailyCashChangeMinor)}
+        </dl>
+        {(Number(view.dailyBorrowingMinor) > 0 || Number(last?.borrowedMinor) > 0) &&
+            <p>{t("A shortfall after available cash is covered by borrowing.")}</p>}
+        {last && <>
+            <h4 data-oh-part="country.lastSettlement">{t("Last settlement")} · {last.from &&
+                formatGameDateShort(last.from, language) + " → "}{formatGameDateShort(last.date, language)}</h4>
+            <dl>
+                {row("Projects and loan payments", -BigInt(last.projectMinor))}
+                {row("Domestic production", -BigInt(last.constructionMinor))}
+                {row("Balance", last.balanceMinor)}
+                {row("Borrowing", last.borrowedMinor)}
+                {row("Treasury change", last.cashChangeMinor)}
+            </dl>
+        </>}
+    </details>;
+}
+
 export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estimatedDebt, estimatedBudget, debtControl }) => {
     if (!view) return null;
     const [income, spending, interest] = spendingBars(view);
@@ -47,16 +87,8 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     <span>{t("Daily change")}</span>
                     <Cash value={view.dailyCashChangeMinor} currency={currency} signed />
                 </div>
-                {Number(view.dailyBorrowingMinor) > 0 && <>
-                <div className="oh-accounts-loan">
-                    <span>{t("Daily balance")}</span>
-                    <Cash value={view.dailyBalanceMinor} currency={currency} signed />
-                </div>
-                <div className="oh-accounts-loan">
-                    <span>{t("Borrowing per day")}</span>
-                    <Cash value={view.dailyBorrowingMinor} currency={currency} />
-                </div></>}
             </div>}
+            {cash != null && <CashForecast view={view} currency={currency} language={language} />}
             <details className="oh-accounts-book">
                 <summary data-oh-opening-stat="budgetBalance">
                     <strong>{t("Budget balance (% of revenue)")}</strong>
@@ -76,7 +108,12 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     <div aria-hidden="true"><i style={{ width: spending + "%" }} /><i style={{ width: interest + "%" }} /></div>
                     <Cash value={view.expenditureMinor} currency={currency} />
                 </div>
-                {Number(view.allocation?.constructionMinor) > 0 &&
+                {cash != null && view.allocation && <dl>
+                    <div><dt>{t("Other projects")}</dt><dd><Cash value={view.allocation.projectMinor} currency={currency} /></dd></div>
+                    {Number(view.allocation.serviceMinor) > 0 && <div><dt>{t("Project loan payments")}</dt>
+                        <dd><Cash value={view.allocation.serviceMinor} currency={currency} /></dd></div>}
+                </dl>}
+                {cash != null && Number(view.allocation?.constructionMinor) > 0 &&
                     <dl data-oh-part="country.constructionSpending">
                         <div><dt>{t("Domestic production")} · {t("Next 30 days")}</dt>
                             <dd><Cash value={view.allocation.constructionMinor} currency={currency} /></dd></div>
@@ -94,6 +131,8 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     <Cash value={view.debtMinor} currency={currency} />
                 </summary>
                 <dl>
+                    {view.bank && <div data-oh-part="country.policyRate"><dt>{t("Policy rate")}</dt>
+                        <dd dir="ltr">{view.bank.estimated && "~"}{rateLabel(view.bank.rate)}</dd></div>}
                     <div><dt>{t("Annual interest rate")}</dt><dd dir="ltr">{rateLabel(view.annualRate)}</dd></div>
                     <div><dt>{t("Debt interest")} · {t("Next 30 days")}</dt><dd><Cash value={view.interestMinor} currency={currency} /></dd></div>
                     <div><dt>{t("Interest (% of revenue)")}</dt><dd dir="ltr">{rateLabel(view.debtServicePercent)}</dd></div>

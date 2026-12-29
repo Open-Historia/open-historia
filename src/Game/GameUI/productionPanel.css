@@ -198,3 +198,7 @@
 .oh-production-active .oh-construction-link { margin-block: .25rem; }
 .oh-production-active > div { flex-wrap: wrap; }
 .oh-production-review small { margin: 0; }
+.oh-stock-intro { display: grid; gap: .45rem; }
+.oh-production-track.oh-stock-bar { background: var(--dossier-line); }
+.oh-production-track.oh-stock-bar i:first-child { background: var(--stock); }
+.oh-production-head div { flex-wrap: wrap; }

@@ -150,7 +150,7 @@ export const rankingValue = (metric, world, key, context = {}) => {
     case "publicDebt":
       return finite(sheet.economy?.[metric.key]);
     case "budgetBalance":
-      return metric.revenueBudget ? finite(modernDayFinanceView(world, key, null, context.defence)?.balancePercent) : finite(sheet.economy?.budgetBalance);
+      return metric.revenueBudget ? finite(modernDayFinanceView(world, key, null, context.defence, context.host)?.balancePercent) : finite(sheet.economy?.budgetBalance);
     case "stability":
       return finite(sheet.stability);
     case "regions":
@@ -190,8 +190,8 @@ export const rankingValue = (metric, world, key, context = {}) => {
 
 // The figure the tab opens on: the first a few countries have, so that a game
 // in which nobody has been assessed yet does not open on an empty list.
-export const openingMetric = ({ world = {}, countries = [], metrics = [], catalog = [] } = {}) => {
-  const ranked = (metric) => buildRanking({ world, countries, metric, catalog }).rows.length;
+export const openingMetric = ({ world = {}, countries = [], metrics = [], catalog = [], host = "" } = {}) => {
+  const ranked = (metric) => buildRanking({ world, countries, metric, catalog, host }).rows.length;
   return metrics.find((metric) => ranked(metric) >= 3) ?? metrics.find((metric) => ranked(metric) > 0) ?? metrics[0] ?? null;
 };
 
@@ -204,8 +204,9 @@ export const openingMetric = ({ world = {}, countries = [], metrics = [], catalo
 //   rows       [{ key, label, value, rank }] best first; countries level on the figure share a rank
 //   unranked   how many countries the game has no such figure for
 //   most       the largest figure, for a bar
-export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [] } = {}) => {
+export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [], host = "" } = {}) => {
   const context = {
+    host,
     markets: metric?.market ? tradeMarkets(world) : null,
     defence: metric?.revenueBudget ? defenceIndex(world) : undefined,
     regions: regionCountsOf(catalog, world),
