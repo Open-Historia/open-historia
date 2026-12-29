@@ -203,3 +203,16 @@ test("a clock day cannot overwrite the queue or log when a document could not be
   await advance();
   assert.equal(puts, 1);
 });
+
+test("a clock day accepts a fresh Modern Day event log and preserves scenario event records", async () => {
+  const event = { id: "scenario", date: "2016-01-01", title: "Opening", description: "Day one" };
+  for (const events of [{}, { events: [event] }, { scenario: event }]) {
+    reset();
+    store.set("events", JSON.stringify(events));
+    store.set("actions", "[]");
+    for (const key of ["game", "colors"]) store.set(key, "{}");
+    await mutateCanonicalTurnState(({ game }) => ({ game: { ...game, round: 2 } }), { strictDocuments: true });
+    assert.equal(puts, 1);
+    assert.deepEqual(JSON.parse(store.get("events")).map(row => row.id), Object.keys(events).length ? ["scenario"] : []);
+  }
+});

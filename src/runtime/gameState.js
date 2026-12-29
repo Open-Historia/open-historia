@@ -5450,6 +5450,13 @@ export const mutateCanonicalTurnState = (mutator, {
     const transitionBase={};
     const strictRead = async (url, expectsArray, key) => {
       const value = await readJson(url, { force: true });
+      // Modern Day starts with {}. Older scenarios may wrap the event
+      // list or key events by id. Keep the actor-transition format strict.
+      if (strictDocuments && !expectedActor && key === "events" &&
+          value && typeof value === "object" && !Array.isArray(value)) {
+        if (Array.isArray(value.events) || Object.values(value).every(row =>
+          row && typeof row === "object" && !Array.isArray(row))) return value;
+      }
       if (expectsArray ? !Array.isArray(value) : !value || typeof value !== "object" || Array.isArray(value)) {
         throw new Error(expectedActor ? "Invalid canonical document during actor transition." : "Invalid campaign document: " + key);
       }
