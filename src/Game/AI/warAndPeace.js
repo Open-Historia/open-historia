@@ -613,26 +613,10 @@ const withReparationsPaid = (world, days, deferredReparationIds = []) => {
   return next;
 };
 
-// What the end of a turn does.
-//   world       the world as the turn's ledgers leave it
-//   baseWorld   the world as the turn began
-//   days        how long the period was
-//   date, round the turn it now is
-//   players     the countries people play
-//   fronts      what the land and sea war came to (frontTurn.js runTurnFronts), or null
-//   held        how many regions each country holds now (regionHoldingsFromWorld, or the map's count)
-//   treaties    the peaces the skip says two countries nobody plays made:
-//               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
-//               checked before it is made
-//   onRefused   (treaty with its `reason`) => anything, for each one refused
-//   propaganda  the propaganda the skip says a government ran at home:
-//               [{ country, points, how }] (warWeariness.js readPropagandaLines)
-//   onPropaganda ({ country, before, after, how }) => anything, for each one that lowered a weariness
-export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [], onPayment, propaganda = [], onPropaganda = null } = {}) => {
-  const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
-  const turn = Math.max(0, Math.round(figure(round)));
-  let next = withReparationsPaid(world, days, deferredReparationIds);
-
+// A declaration between turns calls the same allies. No existing call
+// ages and no other treaty is settled while the calendar stands still.
+export const settleAlliances = ({ world, baseWorld, players, date, round: turn, regions, onPayment, isolated = false }) => {
+  let next = world;
   // ---- alliances come due ----
   const fought = new Set(list(baseWorld?.wars).filter(active).map((war) => clean(war.id)));
   const began = list(next.wars).filter((war) => active(war) && !fought.has(clean(war.id))).map((war) => clean(war.id));
@@ -643,7 +627,7 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     world: next,
     wars: next.wars,
     began,
-    calls: baseWorld?.callsToArms,
+    calls: isolated ? [] : baseWorld?.callsToArms,
     players,
     honours: (ally, defender) => honoursCall({ relation: relationOf(next, ally, defender), weariness: wearinessOf(before, ally) }),
     strengthOf,
@@ -677,8 +661,31 @@ export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "
     }).world;
   }
   for (const entry of broken) next = withTreatyBroken(next, entry, { date, round: turn, regions, onPayment });
-  next = { ...next, callsToArms: due.calls };
+  return { ...next, callsToArms: isolated ? [...list(baseWorld.callsToArms), ...due.calls] : due.calls };
+};
 
+// What the end of a turn does.
+//   world       the world as the turn's ledgers leave it
+//   baseWorld   the world as the turn began
+//   days        how long the period was
+//   date, round the turn it now is
+//   players     the countries people play
+//   fronts      what the land and sea war came to (frontTurn.js runTurnFronts), or null
+//   held        how many regions each country holds now (regionHoldingsFromWorld, or the map's count)
+//   treaties    the peaces the skip says two countries nobody plays made:
+//               [{ from, to, terms }] (peaceTerms.js readTreatyLines), each
+//               checked before it is made
+//   onRefused   (treaty with its `reason`) => anything, for each one refused
+//   propaganda  the propaganda the skip says a government ran at home:
+//               [{ country, points, how }] (warWeariness.js readPropagandaLines)
+//   onPropaganda ({ country, before, after, how }) => anything, for each one that lowered a weariness
+export const turnWarAndPeace = ({ world = {}, baseWorld = {}, days = 0, date = "", round = 0, players = [], fronts = null, held = null, treaties = [], onRefused = null, proposals = [], onProposed = null, regions = [], deferredReparationIds = [], onPayment, propaganda = [], onPropaganda = null } = {}) => {
+  const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
+  const turn = Math.max(0, Math.round(figure(round)));
+  let next = withReparationsPaid(world, days, deferredReparationIds);
+
+  next = settleAlliances({ world: next, baseWorld, players, date, round: turn, regions, onPayment });
+  const before = normalizeWarWeariness(baseWorld?.warWeariness);
   // ---- weariness ----
   // (A country that goes to war with none yet goes as weary as its own military figures say.)
   const weariness = withTurnWeariness(wearinessGoingIn(before, { wars: next.wars, startOf: startingWearinessOf(next) }), {

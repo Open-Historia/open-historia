@@ -18,8 +18,10 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
+import { useCampaignClock } from "../GameUI/campaignClock.js";
+import { clockCounters } from "./clockFront.js";
 import { useMotionReduced } from "../../runtime/motion.js";
-import { onMarchFrame, readFraction, readMarch, subscribeMarch } from "./clockMarch.js";
+import { onHourFrame, onMarchFrame, readFraction, readHourFrame, readMarch, subscribeMarch } from "./clockMarch.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { FRAMES_PER_SECOND_TOUCH, arrive, frameOf, isFresh, noteFrameCost, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
 
@@ -139,14 +141,15 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
   // Leave the normal skip replay entirely in charge while it is showing.
   const day = useSyncExternalStore(subscribeMarch, readMarch, readMarch);
   const reduce = useMotionReduced("troops");
-  const routes = !reduce && !held && drawing && day?.clock === forces?.clock ? day?.routes : null;
+  const { enabled } = useCampaignClock({ coarse: true });
+  const continuous = enabled && drawing && !held;
+  const counters = useMemo(() => continuous ? clockCounters(troops) : null, [continuous, troops]);
+  const routes = day?.clock === forces?.clock ? day?.routes : null;
   const live = useMemo(() => {
-    if (!routes) return null;
-    const split = splitMoving(troops, routes);
-    if (!split.moving.features.length) return null;
-    const frame = () => replayFrame(split.moving, routes, readFraction());
-    return { frame, still: split.still, moving: frame() };
-  }, [troops, routes]);
+    if (!routes?.size || !counters?.moving.features.length) return null;
+    const frame = () => replayFrame(counters.moving, routes, reduce ? readHourFrame()?.at ?? 0 : readFraction());
+    return { frame, still: counters.still, moving: frame() };
+  }, [counters, routes, reduce]);
   useEffect(() => {
     if (!live || !map?.getSource) return undefined;
     const draw = () => {
@@ -154,9 +157,9 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
       try { map.getSource(MOVING_TROOP_SOURCE)?.setData(live.frame()); }
       catch { /* The map is between styles. */ }
     };
-    const stop = onMarchFrame(draw);
+    const stop = reduce ? onHourFrame(draw) : onMarchFrame(draw);
     document.addEventListener("visibilitychange", draw);
     return () => { stop(); document.removeEventListener("visibilitychange", draw); };
-  }, [map, live]);
-  return live ?? shown;
+  }, [map, live, reduce]);
+  return live ?? counters ?? shown;
 };

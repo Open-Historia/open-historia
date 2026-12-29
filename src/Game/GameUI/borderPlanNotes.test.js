@@ -6,7 +6,7 @@ import { readGround } from "../../runtime/forces/report.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { ordersOf } from "./forcesRoomData.js";
 import { advanceFrom, borderAt, borderSections, confirmBorder, drawFront, planBorder, positionAtFront } from "./borderPlanOps.js";
-import { blankPlan, borderBook, issuedInk, issuedOrder, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
+import { blankPlan, borderBook, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 
 const player = "Aland", rival = "Borduria";
 const game = { country: player, gameDate: "2016-01-05", startDate: "2016-01-01", round: 2 };
@@ -226,4 +226,20 @@ test("undoing an offensive preview can recover the exact signed hold across room
   assert.equal(issuedOrder(saved, active), null);
   assert.equal(issuedOrder(saved.previous, active)?.id, order.id);
   assert.equal(issuedOrder(saved.previous, []), null);
+});
+
+test("the signed sketch remembers disjoint stretches and an already occupied station without duplicating waypoints", () => {
+  const units = ["a", "b", "c"];
+  const stations = { a: [1, 0], b: [1, 1], c: [1, 50] };
+  const section = { lines: [[stations.a, stations.b], [stations.c]] };
+  const order = { id: "o1", ids: units, passed: { b: 1 }, arrows: {
+    a: [[1, 0], [2, 0], [3, 0]], b: [[0, 1], [1, 1], [3, 1]], c: [[1, 50], [3, 50]],
+  } };
+  const issued = marchNotes({ units, stations, section }, order);
+  assert.deepEqual(issued, { breaks: [2], onLine: [0, 2] });
+  const ink = issuedInk({ ...blankPlan("", units), issued }, order, null);
+  assert.deepEqual(ink.stations, stations);
+  assert.deepEqual(ink.breaks, [2]);
+  assert.deepEqual(ink.passed, { b: 1 });
+  assert.deepEqual(ink.arrows, order.arrows);
 });

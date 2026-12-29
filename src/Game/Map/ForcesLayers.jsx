@@ -58,9 +58,11 @@ import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundFocus, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { onHourFrame, readHourFrame } from "./clockMarch.js";
+import { groundForHour, hourOrders, mapRecord, occupationHours } from "./clockFront.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
 import SeaAirMarks from "./SeaAirMarks.jsx";
-import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, visibleMapForces } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -161,7 +163,13 @@ const ForcesLayers = () => {
   const player = useActiveGameCountry();
   const world = useRuntimeState("world", selectWorld);
   const game = useRuntimeState("game", selectGame);
-  const forces = useRuntimeState("world", selectForces);
+  const allForces = useRuntimeState("world", selectForces);
+  const last = world?.simulationHistory?.[0];
+  const forces = useMemo(() => mapRecord(visibleMapForces(allForces, player, world?.unitTypes), last),
+    [allForces, player, world?.unitTypes, last]);
+  const frame = useSyncExternalStore(onHourFrame, readHourFrame, readHourFrame);
+  const hourly = frame && frame.day.clock === forces?.clock ? frame : null;
+  const deployed = useMemo(() => hourOrders(forces, hourly), [forces, hourly]);
   const formations = forces?.formations ?? NO_FORMATIONS;
   const view = useForcesView();
   const { polityOverrides, groups } = useWorldState();
@@ -253,6 +261,7 @@ const ForcesLayers = () => {
     () => takingKept({ days: begun ? days : null, tracks, formations, era, skip: handedOver, skipKey: handedKey, atlas: view?.atlas ?? null }),
     [begun, days, tracks, formations, era, handedOver, handedKey, view?.atlas],
   );
+  const changes = useMemo(() => occupationHours(hourly?.day, formations, era), [hourly?.day, formations, era]);
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
     if (!begun || !view?.atlas) {
@@ -264,9 +273,10 @@ const ForcesLayers = () => {
     // which runs before this one, and the render after reads that day. Its end was asked for first, drawn as the end
     // before the troops had moved, and held up the asking for its first day behind it.)
     if (groundDayOf(runKey) !== groundDay) return;
-    const shown = new Map([...groundNow].filter(([id]) => !handedOver(id) || runRegions.has(id)));
+    const morning = new Map([...groundNow].filter(([id]) => !handedOver(id) || runRegions.has(id)));
+    const shown = groundForHour(morning, changes, hourly?.hour, id => view.groupOf(id) || view.landOf(id));
     setForcesGroundJobs(groundJobs({ atlas: view.atlas, ground: shown, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay, { atlas: view.atlas }, runKey);
-  }, [begun, view, groundNow, handedOver, runRegions, groundDay, runKey]);
+  }, [begun, view, groundNow, handedOver, runRegions, groundDay, runKey, changes, hourly?.hour]);
   // The regions on the screen are worked out first.
   useEffect(() => {
     if (!map?.on || !begun) return undefined;
@@ -301,7 +311,7 @@ const ForcesLayers = () => {
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
   const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
-  const armyData = useMemo(() => (begun ? armyFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const armyData = useMemo(() => (begun ? armyFeatures(deployed, { colorOf: colors.counter, player }) : EMPTY), [begun, deployed, colors, player]);
   // The army mark the pointer is over, by its key: lit, as one the war room points at is.
   const [hoveredArmy, setHoveredArmy] = useState("");
   useEffect(() => {
@@ -316,8 +326,8 @@ const ForcesLayers = () => {
     };
   }, [map, begun]);
   const orderData = useMemo(
-    () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
-    [begun, roomOpen, forces, player, view],
+    () => (begun && roomOpen && view?.atlas ? orderFeatures(deployed, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
+    [begun, roomOpen, deployed, player, view],
   );
 
   // A scenario's own lighter fill ramp, while its relief tiles are shown (Nations.jsx draws its fills by the same).

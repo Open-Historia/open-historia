@@ -1,4 +1,5 @@
 /*! Open Historia — the War Room's border preview, AGPL-3.0-or-later (see LICENSE). */
+import { placeOnWay } from "./forcesMarchReplay.js";
 import { nearLng } from "./mapScreen.js";
 
 const point = p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
@@ -59,41 +60,86 @@ export const pathOf = (places, screen, centre) => {
   return path;
 };
 
+const same = (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1];
+
+// Only bends reached by this hour count. A future endpoint in a forecast
+// is never an instruction to skip a station or take a shortcut past a bend.
+const passedAt = (count, way, fraction) => {
+  for (const p of way ?? []) {
+    if (p.day > fraction) break;
+    if (p.passed > count) count = p.passed;
+  }
+  return count;
+};
+
+// Match a hand-drawn arrow to the ordered lane whose endpoint is closest
+// to its tip. Its remaining route follows actual bends, not a straight line
+// through the intervening terrain. Unissued arrows keep the original ink.
+const strokeOf = (stroke, routes) => {
+  const end = stroke.at(-1);
+  let nearest = Infinity, chosen;
+  for (const row of routes) {
+    const at = row.line.at(-1);
+    const d = (nearLng(at[0], end[0]) - end[0]) ** 2 + (at[1] - end[1]) ** 2;
+    if (d < nearest) {
+      nearest = d;
+      chosen = row;
+    }
+  }
+  return chosen?.advancing ? chosen.line : stroke;
+};
+
 // Positions and movements are drawn from the actual assignments. The unit
 // list supplied to this function is already restricted to the player's side.
-export const borderInk = (plan, own, screen, centre) => {
+export const borderInk = (plan, own, screen, centre, day = null, fraction = 0) => {
   const edge = (plan.section?.lines ?? []).map(line => pathOf(line, screen, centre)).join("");
   const pins = [];
   const routes = [];
+  const advancingAt = new Map();
+  const forecast = plan.issued && day?.clock === plan.clock ? day?.routes : null;
   let approaches = "";
   let advances = "";
   for (const formation of own) {
     const id = formation.id;
     const at = plan.stations?.[id];
-    if (!point(at)) continue;
-    const pin = screen(at);
-    if (!point(pin)) continue;
-    pins.push({ id, x: pin[0], y: pin[1] });
-    approaches += pathOf([[formation.lng, formation.lat], at], screen, centre);
+    if (!point(at) || (plan.issued && formation.order !== plan.issued)) continue;
+    const way = day?.orders && day.orders.get(id) !== plan.issued ? null : forecast?.get(id);
+    const here = placeOnWay(way, fraction) ?? [formation.lng, formation.lat];
     const route = plan.arrows?.[id];
-    // An arrow includes the march to the station. Only its legs past
-    // that point are the advance; keep the approach in the line colour.
+    const passed = passedAt(plan.passed?.[id] ?? 0, way, fraction);
+    const advancing = !!(plan.issued && route && (passed || same(at, route[0])));
+    const pin = screen(advancing ? here : at);
+    if (!point(pin)) continue;
+    pins.push({ id, x: pin[0], y: pin[1], ...(advancing ? { advancing: true } : {}) });
+    if (advancing) advancingAt.set(id, here);
+    else if (!same(here, at)) approaches += pathOf([here, at], screen, centre);
     if (route?.length > 1) {
-      const line = route[1]?.[0] === at[0] && route[1]?.[1] === at[1] ? route.slice(1) : [at, ...route.slice(1)];
-      const path = pathOf(line, screen, centre);
-      advances += path;
-      if (path && plan.objective?.length > 1) routes.push(line);
+      const line = advancing ? [here, ...route.slice(1 + passed)]
+        : same(route[1], at) ? route.slice(1) : [at, ...route.slice(1)];
+      advances += pathOf(line, screen, centre);
+      routes.push({ line, advancing });
     }
   }
+
+  // Draw only between neighbours in the original assignment. A reassigned,
+  // waiting or lost division makes a gap, as does a disconnected stretch.
+  let liveEdge = "";
+  if (advancingAt.size > 1) {
+    const breaks = new Set(plan.breaks);
+    const front = [];
+    for (const [i, id] of (plan.ids ?? []).entries()) {
+      if (breaks.has(i)) front.push(null);
+      front.push(advancingAt.get(id));
+    }
+    liveEdge = pathOf(front, screen, centre);
+  }
   const paths = plan.advances ?? (plan.arrow ? [plan.arrow] : []);
-  const arrows = paths.map(way => borderArrow(way, screen, centre)).filter(Boolean);
-  // Show the direction on a real march, never a shortcut between the
-  // centres of two curves that might run across impassable terrain.
-  if (!arrows.length && routes.length) {
-    const main = borderArrow(routes[Math.floor(routes.length / 2)], screen, centre);
+  const arrows = paths.map(way => borderArrow(advancingAt.size ? strokeOf(way, routes) : way, screen, centre)).filter(Boolean);
+  if (!paths.length && plan.objective?.length > 1 && routes.length) {
+    const main = borderArrow(routes[Math.floor(routes.length / 2)].line, screen, centre);
     if (main) arrows.push(main);
   }
-  return { edge, pins, approaches, advances, arrows };
+  return { edge, liveEdge, pins, approaches, advances, arrows };
 };
 
 // Each side of the shaft follows the stroke, with rounded bends between

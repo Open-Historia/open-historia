@@ -1,9 +1,8 @@
 /*! Open Historia — War Room border orders. AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { relationsOf } from "../../runtime/forces/parties.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { blankPlan, borderBook, issuedInk, issuedOrder, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
+import { blankPlan, borderBook, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 import { getWarRoom, setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { advanceFrom, borderAt, borderSections, drawFront, planBorder, positionAtFront, sendBorderPlan } from "./borderPlanOps.js";
 import { isExactCountryName } from "../../runtime/countrySearch.js";
@@ -20,7 +19,7 @@ export const borderName = code => {
 const explain = {
   busy: "A turn is running.",
   empty: "No free divisions can reach this border.",
-  neutral: "An advance requires an active war.",
+  neutral: "An advance requires an active war or ongoing fighting with that country.",
   arrow: "Drag an arrow across the border to preview the advance.",
   route: "Cannot advance",
   selected: "Check the selected divisions and try again.",
@@ -37,7 +36,7 @@ const FlagLine = () => (
 // The clock stays inside the same DateWidget. The room only changes where
 // its controls appear, including on the folded phone drawer.
 const clockSlot = clockMount => { setWarRoom({ clockMount }); };
-export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool, locked, act, setBusy,
+export const BorderPlanner = ({ panelRef, ground, relations, player, era, world, game, tool, locked, act, setBusy,
   foldedNow, isMobile, panelWidth, picked, pickedArmy = "", mine = empty, orders, request, onOpen, onFocus }) => {
   const [book] = useState(() => borderBook({ campaign: getLibraryState()?.activeGameId, player, game }));
   const [draft, setDraft] = useState(() => request
@@ -59,16 +58,15 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
   const editing = land && (open || pending) && !issued;
   const active = issuedOrder(draft, orders);
   const showing = land && (editing || !!active || picked.length > 0);
-  const wars = world?.wars;
   const attacking = advances.length > 0 || objective.length > 0;
   const selected = ids.length > 0;
   const valid = useMemo(() => validSelection(draft, mine), [draft, mine]);
   const changed = useMemo(() => !sameSelection(ids, picked), [ids, picked]);
-  const sections = useMemo(() => showing && ground ? borderSections({ ground, player, world: { wars }, era }) : empty,
-    [showing, ground, player, wars, era]);
+  const sections = useMemo(() => showing && ground ? borderSections({ ground, player, relations, era }) : empty,
+    [showing, ground, player, relations, era]);
   const matches = proposed ? sections.filter(item => isExactCountryName(proposed, borderName(item.country), item.country)) : empty;
   const line = useMemo(() => showing && ground && front.length
-    ? drawFront({ ground, player, world: { wars }, era, points: front }) : null, [showing, ground, player, wars, era, front]);
+    ? drawFront({ ground, player, relations, era, points: front }) : null, [showing, ground, player, relations, era, front]);
   const section = front.length ? line : sectionId ? sections.find(item => item.id === sectionId)
     : proposed && matches.length === 1 ? matches[0] : null;
   const plan = useMemo(() => {
@@ -130,15 +128,15 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
   useEffect(() => {
     const preview = { section, stations: plan?.stations, arrows: plan?.arrows, advances, objective, mode: drawing };
     const visible = land && (tool === "pan" || tool === "border");
-    const ink = active ? { ...issuedInk(draft, active, section), mode: drawing }
+    const ink = active ? { ...issuedInk(draft, active, section), clock: world?.forces?.clock ?? 0, mode: drawing }
       : editing && (section || drawing) ? preview : null;
     setWarRoom({ border: visible ? ink : null });
-  }, [editing, section, plan, advances, objective, drawing, active, draft, tool, land]);
+  }, [editing, section, plan, advances, objective, drawing, active, draft, tool, land, world?.forces?.clock]);
   const hasFront = !!section && (pending || !!active || !!proposed);
   const hostile = !!section?.enemy || sections.some(item => item.enemy);
   const directionHint = locked ? explain.busy : !ground ? explain.stale
     : (!hasFront || changed) && !picked.length ? "Select divisions or draw a front line first."
-    : hostile ? "" : relationsOf({ wars }).atWar(player) ? "No shared land border." : explain.neutral;
+    : hostile ? "" : relations?.fights(player) ? "No shared land border." : explain.neutral;
   const controls = useMemo(() => ({
     open: open && land, drawing, armyId, issued: !!active, pending, ids,
     total: active?.ids.length ?? total,
@@ -224,7 +222,7 @@ export const BorderPlanner = ({ panelRef, ground, player, era, world, game, tool
       const { id, kind, shape, shapeAt, issued: date } = order;
       waiting.current = orders;
       commit({ ...next, previous: undefined, ids: review.units,
-        issued: { id, kind, shape, shapeAt, issued: date, country: review.section.country } });
+        issued: { id, kind, shape, shapeAt, issued: date, country: review.section.country, ...marchNotes(review, order) } });
       setMode("");
       setOpen(false);
       if (getWarRoom().open && getWarRoom().forces) setWarRoom({ tool: "pan", picked: review.units });

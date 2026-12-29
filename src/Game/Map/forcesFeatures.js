@@ -21,6 +21,7 @@
 //
 // Pure, and runs in bare node.
 
+import { armsReader } from "../../runtime/forces/arms.js";
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { concernOf } from "./battleAlerts.js";
 import { nameKey } from "../../runtime/forces/parties.js";
@@ -42,6 +43,30 @@ export const MODE_COLOURS = Object.freeze({ station: "#d4d4d8", defend: "#2bc1f3
 // Formations stationed this near one another are one base.
 export const BASE_NEAR_KM = 40;
 const LIVE = new Set(["standing", "under-way"]);
+
+// Single-player maps receive the full world. Apply the same naval sight
+// rules as a shared view before calculating counters, port stacks and
+// carrier positions. No private mission or order belongs in a map feature.
+export function visibleMapForces(forces, player, types) {
+  if (!forces || !player) return forces;
+  const mine = owner => nameKey(owner) === nameKey(player);
+  const known = new Set(Object.entries(forces.sightings ?? {}).filter(([owner]) => mine(owner)).flatMap(([, ids]) => ids));
+  const figures = armsReader(types);
+  const fleets = list(forces.fleets).filter(ship => mine(ship.owner) || known.has(ship.id)
+    || (!ship.hidden && !figures.ship(ship).hidden));
+  const decks = new Set(fleets.map(ship => ship.id));
+  const wings = list(forces.wings).filter(wing => {
+    if (mine(wing.owner)) return true;
+    if (wing.deck && !decks.has(wing.deck)) return false;
+    const type = figures.of(wing.unitType) ?? figures.airRole(wing.kind, wing.owner);
+    return known.has(wing.id) || (!wing.hidden && !type?.hidden);
+  });
+  return {
+    ...forces, fleets, wings,
+    paths: list(forces.paths).filter(path => mine(path.o) || mine(path.v) || list(path.w).some(mine)),
+    mines: list(forces.mines).filter(field => mine(field.owner)),
+  };
+}
 
 // A counter a formation.
 //   colorOf   (owner) => the CSS colour its counter is drawn in
@@ -102,7 +127,7 @@ export const formationFeatures = (forces, { colorOf = () => "rgb(120, 120, 120)"
         ...(stack ? { stack: stack.ids.length, stacked: stack.ids.join(",") } : {}),
         glyph: FLEET_GLYPH[fleet.kind] ?? "B",
         // (What it is doing, for the ring a fleet of the player's wears: runtime/forces/fleets.js orders.)
-        task: fleet.order?.kind ?? "",
+        task: own && nameKey(fleet.owner) === own ? fleet.order?.kind ?? "" : "",
       },
     });
   }

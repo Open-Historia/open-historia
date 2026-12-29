@@ -20,6 +20,7 @@ import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT } from "./advisorDoneLook.js";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
+import { DeclareWar } from "./DeclareWar.jsx";
 import { warBetween } from "../../runtime/peaceTerms.js";
 import { peaceWording } from "./peaceDraft.js";
 import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
@@ -3025,6 +3026,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                             </button>
                         ))}
                     </div>
+                )}
+                {treatyCounterpart && !peaceWar && !theyAre && !unseen.size && !proposalOpen && (
+                    <DeclareWar key={chat.id} actor={playerCountry} target={treatyCounterpart}
+                        busy={isLoading || writingOwnReply} world={world} />
                 )}
                 {orders && <SubjectWarOrders current={orders} review={review} busy={orderBusy || isLoading || writingOwnReply}
                     error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}

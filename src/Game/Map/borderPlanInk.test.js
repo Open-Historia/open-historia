@@ -114,3 +114,63 @@ test("the offensive line shows the direction from a real station, omitting a uni
   assert.deepEqual(arrows, [borderArrow([[2, 1], [10, 2]], screen, 0)]);
   assert.deepEqual(borderInk(plan, own.slice(1), screen, 0).arrows, []);
 });
+
+test("an issued front stays put on approach and advances only after the station is passed", () => {
+  const section = { lines: [[[2, 0], [2, 3]]] };
+  const objective = [[10, 0], [10, 3]];
+  const plan = {
+    issued: "o1", clock: 4, ids: ["a", "b"], section, objective,
+    stations: { a: [2, 1], b: [2, 2] },
+    arrows: { a: [[0, 1], [2, 1], [6, 1], [10, 1]], b: [[0, 2], [2, 2], [6, 2], [10, 2]] },
+  };
+  const own = plan.ids.map((id, i) => ({ id, order: "o1", lng: 0, lat: i + 1 }));
+  const day = { clock: 4, routes: new Map(own.map(({ id, lat }) => [id, [
+    { day: 0, lng: 0, lat }, { day: 0.25, lng: 2, lat, passed: 1 },
+    { day: 0.75, lng: 6, lat, passed: 2 }, { day: 1, lng: 8, lat },
+  ]])) };
+  const before = JSON.stringify({ plan, own });
+  const first = borderInk(plan, own, screen, 0, day, 0.125);
+  assert.equal(first.edge, "M20,0L20,30");
+  assert.equal(first.liveEdge, "");
+  assert.equal(first.approaches, "M10,10L20,10M10,20L20,20");
+  assert.deepEqual(first.pins[0], { id: "a", x: 20, y: 10 });
+  const noon = borderInk(plan, own, screen, 0, day, 0.5);
+  assert.equal(noon.liveEdge, "M40,10L40,20");
+  assert.equal(noon.approaches, "");
+  assert.equal(noon.advances, "M40,10L60,10L100,10M40,20L60,20L100,20");
+  assert.deepEqual(noon.arrows, [borderArrow([[4, 2], [6, 2], [10, 2]], screen, 0)]);
+  assert.deepEqual(noon.pins[0], { id: "a", x: 40, y: 10, advancing: true });
+  const evening = borderInk(plan, own, screen, 0, day, 0.875);
+  assert.equal(evening.advances, "M70,10L100,10M70,20L100,20");
+  assert.equal(evening.liveEdge, "M70,10L70,20");
+  const replaced = { ...day, orders: new Map(own.map(row => [row.id, "old"])) };
+  assert.deepEqual(borderInk(plan, own, screen, 0, replaced, 0.875), borderInk(plan, own, screen, 0),
+    "a replacement must ignore yesterday's route even while the clock is on the same day");
+  const refreshed = { ...day, routes: new Map(own.map(({ id, lat }) => [id, [
+    { day: 0.75, lng: 6, lat, passed: 2 }, { day: 1, lng: 8, lat },
+  ]])) };
+  assert.deepEqual(borderInk(plan, own, screen, 0, refreshed, 0.875), evening);
+  const tomorrow = borderInk({ ...plan, passed: { a: 2, b: 2 }, clock: 5 }, own.map(row => ({ ...row, lng: 8 })), screen, 0, day, 0.5);
+  assert.equal(tomorrow.liveEdge, "M80,10L80,20", "a forecast for a previous day cannot pull the front back");
+  assert.equal(tomorrow.advances, "M80,10L100,10M80,20L100,20");
+  assert.equal(JSON.stringify({ plan, own }), before);
+});
+
+test("issued routes never connect separate stretches or missing formations, and never drift a defensive slot", () => {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const own = ids.map((id, lat) => ({ id, order: id === "d" ? "another" : "o1", lng: 2, lat }));
+  const plan = {
+    ids, issued: "o1", clock: 1, breaks: [2], advances: [[[0, 0], [10, 0]]],
+    stations: Object.fromEntries(own.map(({ id, lat }) => [id, [0, lat]])),
+    arrows: Object.fromEntries(own.slice(0, -1).map(({ id, lat }) => [id, [[0, lat], [10, lat]]])),
+  };
+  const day = { clock: 1, routes: new Map([["f", [{ day: 0, lng: 2, lat: 5 }, { day: 1, lng: 0, lat: 5 }]]]) };
+  const ink = borderInk(plan, own, screen, 0, day, 0.5);
+  assert.equal(ink.liveEdge, "M20,0L20,10");
+  assert.deepEqual(ink.arrows, [borderArrow([[2, 0], [10, 0]], screen, 0)]);
+  assert.deepEqual(ink.pins.at(-1), { id: "f", x: 0, y: 50 });
+  assert.equal(ink.approaches, "M10,50L0,50");
+  assert.ok(!ink.pins.some(pin => pin.id === "d"));
+  const preview = { ...plan, issued: null };
+  assert.deepEqual(borderInk(preview, own, screen, 0, day, 0.5), borderInk(preview, own, screen, 0));
+});

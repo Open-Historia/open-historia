@@ -1,9 +1,9 @@
 /*! Open Historia — branches of service in the war room. AGPL-3.0-or-later (see LICENSE). */
 import React, { useEffect, useMemo } from "react";
-import { uiString as t } from "../../runtime/translator.js";
+import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { concerns, concernOf } from "../Map/battleAlerts.js";
 import { setWarRoom } from "../Map/warRoomStore.js";
-import { coverage } from "./theaterData.js";
+import { bands, coverage } from "./theaterData.js";
 import "./theaterView.css";
 
 export const TheaterTabs = ({ domain, navies, aircraft, select, counts }) => (
@@ -37,18 +37,34 @@ export const TheaterView = ({ domain, zones, mine, names, onFocus, select }) => 
       })}
     </div>
   );
+  const places = zones.zones;
   return <section data-no-translate="" data-oh-coverage="" className="oh-coverage">
-    <strong>{t("Local balance")}</strong>
-    <p>{t(domain === "sea" ? "Estimated share of nearby naval strength against visible enemies."
-      : "Estimated air strength on mission against enemy aircraft within range.")}</p>
-    {!zones.length && <p>{t(domain === "sea" ? "Deploy a fleet at sea to see patrol coverage." : "Assign a mission to see air coverage.")}</p>}
-    {zones.map(zone => {
-      const where = names.at(...zone.at);
-      const label = where?.town || where?.region || zone.at.map(n => n.toFixed(2) + "°").join("  ");
-      return <button key={zone.at.join(",")} className="oh-tap" type="button" title={t("Go to")} onClick={() => onFocus(zone.shape)}>
-        <span>{label} · {zone.ids.length}</span>
-        <b style={{ color: zone.color }}>{zone.balance === null ? "—" : zone.balance + "%"}</b>
-      </button>;
-    })}
+    <div className="oh-coverage-title">
+      <strong>{t(domain === "sea" ? "Patrol coverage" : "Air coverage")}</strong>
+      {places.length > 0 && <small>{t("Local balance")}</small>}
+    </div>
+    <p>{t("Coverage depends on strength, distance and visible opposition.")}</p>
+    <div className="oh-coverage-legend">
+      {Object.entries(bands).map(([key, band]) => <span key={key}>
+        <i style={{ backgroundColor: band.color }} />{t(band.label)}
+      </span>)}
+      <span><i />{t("Outside range")}</span>
+    </div>
+    {!places.some(zone => zone.own) && <p>{t(domain === "sea" ? "Deploy a fleet at sea to see patrol coverage." : "Assign a mission to see air coverage.")}</p>}
+    <div className="oh-coverage-places">
+      {places.map(zone => {
+        const where = names.at(...zone.at);
+        const label = translateNow(where?.town || where?.region) || zone.at.map(n => n.toFixed(2) + "°").join("  ");
+        const band = bands[zone.band];
+        return <button key={zone.at.join(",")} className="oh-tap" type="button" title={t("Go to")} onClick={() => onFocus(zone.shape)}>
+          <span>{label}{zone.ids.length > 1 && " × " + zone.ids.length}
+            <small><span style={zone.own && zone.strength < 40 ? { color: bands.weak.text } : undefined}>
+              {t("Strength")} {zone.strength}%
+            </span> · {t("Radius")} {t("{{value}} km", { value: Math.round(zone.radius) })}</small>
+          </span>
+          <b style={{ color: band.text }}>{zone.balance}%<small>{t(band.label)}</small></b>
+        </button>;
+      })}
+    </div>
   </section>;
 };

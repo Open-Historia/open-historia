@@ -13,6 +13,7 @@
 // order through runtime/forcesWrites.js.
 
 import React, { useEffect, useState } from "react";
+import { translateNow, uiString } from "../../runtime/translator.js";
 import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
 import { BONE, BONE_SOFT, STEEL, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
@@ -128,7 +129,7 @@ export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable =
             {wing.deckable && carriers.length > 0 && (
               <div style={{ display: "flex", flex: "1 1 9rem", gap: "0.35rem" }}>
                 <select data-no-translate value={ship} disabled={off} onChange={(event) => setDeck(event.target.value)} aria-label="The carrier to go aboard" style={selectStyle}>
-                  {carriers.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                  {carriers.map((entry) => <option key={entry.id} value={entry.id}>{translateNow(entry.name)}</option>)}
                 </select>
                 <button type="button" className="oh-tap" disabled={off || !ship} onClick={() => onDeck(ship)} style={smallKey(false, off || !ship)}>Go aboard</button>
               </div>
@@ -151,7 +152,7 @@ export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable =
           <Heading style={{ marginTop: "0.2rem" }}>Factories</Heading>
           <div style={{ display: "flex", gap: "0.35rem" }}>
             <select data-no-translate value={building} disabled={locked} onChange={(event) => setType(event.target.value)} aria-label="The aircraft to build" style={selectStyle}>
-              {buildable.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+              {buildable.map((entry) => <option key={entry.id} value={entry.id}>{translateNow(entry.name)}</option>)}
             </select>
             <button type="button" className="oh-tap" data-oh-war-room-wing-build="" disabled={locked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked)}>Build</button>
           </div>
@@ -171,7 +172,7 @@ export const WingsList = ({ wings, picked, onPick }) => {
         <div key={wing.id} data-oh-war-room-wing={wing.id} style={{ ...trayStyle(wing.id === picked), display: "flex", gap: "0.55rem", marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{wing.name || wing.typeName}</div>
-            <div style={softText}>{Math.round(wing.strength)}% strength · {Math.round(wing.ready)}% ready · <MissionWord kind={missionOf(wing)} /></div>
+            <div style={softText}><span data-no-translate="">{uiString("Strength")} {Math.round(wing.strength)}% · {uiString("Readiness")} {Math.round(wing.ready)}%</span> · <MissionWord kind={missionOf(wing)} /></div>
           </div>
           <button type="button" className="oh-tap" onClick={() => onPick(wing.id)} title="Pick out this wing" style={{ ...linkStyle, alignSelf: "center", flex: "0 0 auto" }}>Pick</button>
         </div>

@@ -2,6 +2,7 @@
 import React, { useMemo } from "react";
 import { Layer, Source } from "react-map-gl/maplibre";
 import { useWarRoom } from "./warRoomStore.js";
+import { bands } from "../GameUI/theaterData.js";
 import { concerns } from "./battleAlerts.js";
 
 const font = ["Open Sans Bold", "Arial Unicode MS Bold"];
@@ -19,23 +20,28 @@ export const WarningLayer = ({ sourceId, suffix, beforeId }) => (
 );
 
 export const TheaterLayer = ({ beforeId }) => {
-  const zones = useWarRoom(s => s.coverage);
-  const data = useMemo(() => ({
+  const coverage = useWarRoom(s => s.coverage);
+  const data = useMemo(() => coverage && ({
     type: "FeatureCollection",
-    features: (zones ?? []).flatMap(({ shape, at, balance, color }) => [
-      { type: "Feature", geometry: { type: "Polygon", coordinates: [shape] }, properties: { color } },
-      { type: "Feature", geometry: { type: "Point", coordinates: at }, properties: { color, label: balance === null ? "—" : balance + "%" } },
-    ]),
-  }), [zones]);
-  if (!zones?.length) return null;
+    features: [
+      ...coverage.sectors.map(({ coordinates, band }) => ({
+        type: "Feature", geometry: { type: "Polygon", coordinates }, properties: { band, color: bands[band].color },
+      })),
+      ...coverage.zones.map(({ at, balance, band }) => ({
+        type: "Feature", geometry: { type: "Point", coordinates: at }, properties: { color: bands[band].text, label: balance + "%" },
+      })),
+    ],
+  }), [coverage]);
+  if (!data?.features.length) return null;
   return (
-    <Source type="geojson" id="forces-coverage" data={data}>
+    <Source type="geojson" id="forces-coverage" data={data} tolerance={0.15}>
       <Layer id="forces-coverage-fill" beforeId={beforeId} type="fill" filter={["==", "$type", "Polygon"]}
-        paint={{ "fill-color": ["get", "color"], "fill-opacity": .18 }} />
+        paint={{ "fill-color": ["get", "color"], "fill-opacity": ["match", ["get", "band"], "enemy", .53, "weak", .62, .68] }} />
       <Layer id="forces-coverage-outline" beforeId={beforeId} type="line" filter={["==", "$type", "Polygon"]}
-        paint={{ "line-color": ["get", "color"], "line-opacity": .9, "line-width": 1.65, "line-dasharray": [3, 2] }} />
+        layout={{ "line-join": "round" }}
+        paint={{ "line-color": ["get", "color"], "line-opacity": .95, "line-width": 1.65 }} />
       <Layer id="forces-coverage-balance" type="symbol" filter={["==", "$type", "Point"]}
-        layout={{ "text-field": ["get", "label"], "text-size": 13, "text-offset": [0, -2.05],
+        layout={{ "text-field": ["get", "label"], "text-size": 14, "text-offset": [0, -2.05],
           "text-font": font, "text-ignore-placement": true }}
         paint={{ "text-color": ["get", "color"], "text-halo-color": "#121820", "text-halo-width": 2 }} />
     </Source>

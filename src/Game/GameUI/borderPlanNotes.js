@@ -92,19 +92,51 @@ export const issuedOrder = (draft, orders) => {
   return order.ids.every(id => known.has(id)) ? order : null;
 };
 
+// Save only indices into the signed selection, never a second copy of an order.
+// An automatic border can change as the map changes. Its disconnected stretches must
+// stay separate, even after the original neighbour has lost that part of its border.
+const breaksOf = (ids, stations, section) => {
+  if (section?.manual) return [];
+  const group = new Map();
+  section?.lines?.forEach((line, i) => line.forEach(at => group.set(at.join(), i)));
+  const breaks = [];
+  let previous;
+  ids.forEach((id, i) => {
+    const next = group.get(stations[id]?.join());
+    if (i && (next === undefined || next !== previous)) breaks.push(i);
+    previous = next;
+  });
+  return breaks;
+};
+
+export const marchNotes = (review, order) => {
+  if (!order.arrows) return {};
+  const onLine = [];
+  review.units.forEach((id, i) => {
+    // When already stationed the engine removes the repeated first point.
+    if (order.arrows[id]?.[0]?.join() === review.stations[id]?.join()) onLine.push(i);
+  });
+  return { onLine, breaks: breaksOf(review.units, review.stations, review.section) };
+};
+
 export const issuedInk = (draft, order, section) => {
   const stations = {}, arrows = {};
   const remaining = new Set(order.ids);
-  for (const id of draft.ids) {
+  const onLine = new Set(Array.isArray(draft.issued?.onLine) ? draft.issued.onLine : []);
+  for (const [i, id] of draft.ids.entries()) {
     if (!remaining.has(id)) continue;
     const route = order.arrows?.[id];
     if (route?.length > 1) arrows[id] = route;
-    stations[id] = route?.[1] ?? order.slots?.[id];
+    const first = route?.length === 2 || onLine.has(i) ? 0 : 1;
+    stations[id] = route?.[first] ?? order.slots?.[id];
   }
   // An order stores just one path, while a shared border can have several
   // disjoint stretches. Never join separate stretches with a straight line.
   const lines = draft.front.length ? [draft.front] : section?.lines ??
     (order.path?.length ? [order.path] : []);
   const moving = Object.keys(arrows).length > 0;
-  return { section: { lines }, stations, arrows, advances: moving ? draft.advances : [], objective: moving ? draft.objective : [], mode: "" };
+  const breaks = draft.issued?.breaks;
+  return { section: { lines }, stations, arrows, advances: moving ? draft.advances : [], objective: moving ? draft.objective : [],
+    issued: order.id, passed: order.passed, ids: draft.ids,
+    breaks: !moving || draft.front.length ? [] : Array.isArray(breaks) ? breaks : breaksOf(draft.ids, stations, section), mode: "" };
 };

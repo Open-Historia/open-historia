@@ -3,7 +3,8 @@ import { ADVANCE_LEAST_KM, advanceDrawn, planAdvance } from "./advance.js";
 import { acrossLink } from "./atlas.js";
 import { kmBetween, localKmAround, offsetBy, pointBetween, wayKm } from "./globe.js";
 import { applyForcesOp } from "./ops.js";
-import { incursionsOf, incursionsWhere, nameKey, relationsOf } from "./parties.js";
+import { borderRelations } from "./activeFighting.js";
+import { incursionsOf, incursionsWhere, nameKey } from "./parties.js";
 import { borderLine } from "./staff.js";
 import { ARROW_POINTS_MOST, PATH_POINTS_MOST, marches, normalizeForces, pointOf } from "./state.js";
 
@@ -106,7 +107,7 @@ const inset = (reading, owner, point) => {
   return null;
 };
 
-export const drawFront = ({ ground, player, world, era = 2, points }) => {
+export const drawFront = ({ ground, player, world, era = 2, points, relations = borderRelations(world, ground) }) => {
   const owner = nameKey(player), path = gesture(points);
   if (!owner || !ground?.atlas || !path) return null;
   const { atlas } = ground;
@@ -126,16 +127,15 @@ export const drawFront = ({ ground, player, world, era = 2, points }) => {
   });
   if (!valid || wayKm(line, atlas.measure) < ADVANCE_LEAST_KM) return null;
   return { id: "manual", manual: true, points: path, country: "", era, lines: [line], component,
-    enemy: relationsOf({ wars: world?.wars }).atWar(player) };
+    enemy: relations.fights(player) };
 };
 
 // Use the staff's inset line on each shared land edge, not the centroids
 // of the two regions. Split stretches stay separate in the preview.
-export const borderSections = ({ ground, player, world, era = 2 }) => {
+export const borderSections = ({ ground, player, world, era = 2, relations = borderRelations(world, ground) }) => {
   const owner = nameKey(player);
   if (!owner || !ground?.atlas) return [];
   const { atlas, holders } = ground;
-  const relations = relationsOf({ wars: world?.wars });
   const component = components(ground, owner);
   const borders = new Map();
   for (const { index, links } of atlas.regions) {
@@ -274,15 +274,15 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
   const owner = nameKey(player);
   if (!owner || !section?.lines?.length || !ground?.atlas || !world?.forces) return refused("stale");
   const { atlas } = ground;
-  const relations = relationsOf({ wars: world.wars });
+  const relations = borderRelations(world, ground);
   if (!Array.isArray(objective) || (objective.length && (advances.length || arrow.length))) return refused("route");
   const strokes = objective.length ? [objective] : advances.length ? advances : arrow.length ? [arrow] : [];
   const sectors = [];
   let country = section.manual ? "" : section.country;
-  if (strokes.length && (!relations.atWar(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
+  if (strokes.length && (!relations.fights(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
   const allowed = point => {
     const who = held(ground, ...point);
-    return who === owner || who === nameKey(country);
+    return who === owner || who === nameKey(country) || (who && relations.feeds(player, who));
   };
   const foeAt = point => held(ground, ...point) === nameKey(country);
   for (const stroke of strokes) {
@@ -407,7 +407,7 @@ export const issueBorder = ({ plan, ground, world, game }) => {
     shapeAt: custom ? ground.nameOf(ground.atlas.regionAt(...line[Math.floor(line.length / 2)])) : plan.section.country,
     ...(move ? { arrows: plan.arrows } : { path: custom ? bends(line, PATH_POINTS_MOST, ground.atlas.measure) : line }),
   };
-  const relations = relationsOf({ wars: world.wars });
+  const relations = borderRelations(world, ground);
   const reading = {
     owner: player, relations, atlas: ground.atlas, holders: ground.holders,
     holderAt: (point, region) => ground.ground.holderAt(...point, region),
@@ -423,5 +423,12 @@ export const issueBorder = ({ plan, ground, world, game }) => {
   }
   const result = applyForcesOp(forces, op, context);
   if (result.order?.units?.length !== plan.units.length) throw new Error("stale");
+  // Replacing the initiating troops' existing order must not lose the
+  // incursion it was carrying out. A reply is never its own authority.
+  if (move && relations.incursion?.(player, plan.section.country)) {
+    const order = { ...result.order, against: [plan.section.country] };
+    const orders = result.forces.orders.map(entry => entry.id === order.id ? order : entry);
+    return { ...result, order, forces: normalizeForces({ ...result.forces, orders }) };
+  }
   return result;
 };

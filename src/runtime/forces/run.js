@@ -62,11 +62,12 @@ import { drawLines } from "./lines.js";
 import { fileForces, inSheetScope, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
-import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
+import { activeIncursions } from "./activeFighting.js";
+import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
 import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
-import { FORCES_VERSION, MODES, SEATED, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
@@ -678,62 +679,14 @@ export const createForcesRun = (input = {}, from = null) => {
   // incursionsOf), so that the ground it takes on the way does not end it. While it lasts, the incursion's two are
   // hostile on the ground. Once its formations are done with it (back home, in a peaceful mode, the order done or
   // stopped), they are at peace again, and what was taken stays taken.
-  const holderAt = (place, region) => run.ground.holderAt(place[0], place[1], region);
   run.markIncursions = () => {
     incursionPairs.clear();
     incursionsRead += 1;
     foesKept = null;
-    const live = new Map();
-    for (const order of run.orders) if (order.state === "standing" || order.state === "under-way") live.set(order.id, order);
-    const found = new Map();
-    const mark = (owner, name, regions) => {
-      // (One the ledger has since put at war with it needs no incursion: that is the war's.)
-      if (run.warRelations.hostile(owner, name)) return;
-      const key = `${nameKey(owner)}|${nameKey(name)}`;
-      const entry = found.get(key) ?? found.set(key, { owner, name, regions: new Set() }).get(key);
-      for (const region of regions) entry.regions.add(region);
-    };
-    const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt, nameOf: run.regionName });
-    // A front can outlive its war, including across saves. Before the
-    // normal incursion check, stand down a planned advance if peace was
-    // signed or a neutral country now holds one of its destinations.
-    for (const order of live.values()) {
-      if (!isBorderAdvance(order)) continue;
-      const atWar = run.warRelations.hostile(order.owner, order.shapeAt);
-      const ground = reading(order.owner);
-      if (atWar && !incursionsOf(order, { ...ground, modes: ["conquer"] }).length &&
-          !incursionsWhere(Object.values(order.arrows).flat(), ground).length) continue;
-      closeOrder(run, order, "stopped", atWar ? ORDER_REASON_TEXTS.calledOff : ORDER_REASON_TEXTS.warOver);
-      live.delete(order.id);
-    }
-    const pressingUnder = new Set();
-    for (const troop of run.troops) {
-      if (troop.gone || troop.out || !pressingModes([troop.mode])) continue;
-      const order = live.get(troop.orderId);
-      // A staff answers a war or an incursion. Its attack, pursuit or
-      // encirclement is not a fresh invasion, even across saves where
-      // the original incursion log is gone. Otherwise two counterattacks
-      // can keep each other alive long after peace. A mode deliberately
-      // changed on a holding order still counts.
-      if (order?.kind === "withdraw") continue;
-      if (order?.by === "staff" && (order.kind === "attack" || order.kind === "take" || order.kind === "move")) continue;
-      if (order) pressingUnder.add(order);
-      if (troop.region < 0) continue;
-      for (const entry of incursionsWhere([[troop.lng, troop.lat]], reading(troop.owner))) mark(troop.owner, entry.name, entry.regions);
-    }
-    for (const order of pressingUnder) {
-      if (!Array.isArray(order.against)) order.against = incursionsOf(order, { ...reading(order.owner), modes: order.troops.filter((troop) => !troop.gone).map((troop) => troop.mode) }).map((entry) => entry.name);
-      for (const name of order.against) {
-        // (The regions of its that the order names or sends them to, for what the incursion was about.)
-        const regions = [];
-        for (const id of order.regions) {
-          const region = atlas.indexOf.get(id);
-          if (region === undefined) continue;
-          if ([run.holders.holder(region), run.holders.land(region), run.holders.sovereign(region)].some((holder) => nameKey(holder) === nameKey(name))) regions.push(atlas.regions[region].name);
-        }
-        mark(order.owner, name, regions);
-      }
-    }
+    const found = activeIncursions(run, {
+      remember: true,
+      stop: (order, atWar) => closeOrder(run, order, "stopped", atWar ? ORDER_REASON_TEXTS.calledOff : ORDER_REASON_TEXTS.warOver),
+    });
     // A country an incursion is made on, whose troops go after those making it onto their own country's ground, is
     // defending itself: that is the first incursion's, and no second one (unless both began the same morning).
     for (const [key, { owner, name, regions }] of found) {

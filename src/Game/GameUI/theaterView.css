@@ -25,3 +25,20 @@
 .oh-coverage { padding: .5rem 0; font-size: .82rem; }
 .oh-coverage p { opacity: .8; font-size: .75rem; line-height: 1.4; margin: .4rem 0 .65rem; }
 .oh-coverage button { display: flex; width: 100%; text-align: start; gap: .7rem; margin-bottom: .32rem; justify-content: space-between; padding-inline: .55rem; }
+.oh-coverage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .8rem;
+  font-size: .72rem;
+  line-height: 1.35;
+  margin-bottom: .8rem;
+}
+.oh-coverage-legend span { display: inline-flex; gap: .38rem; align-items: center; }
+.oh-coverage-legend i { width: .68rem; height: .68rem; border-radius: .16rem; }
+.oh-coverage-legend span:last-child i { border: 1px dashed currentColor; box-sizing: border-box; opacity: .7; }
+.oh-coverage-places { max-height: min(17rem, 32vh); overflow-y: auto; }
+.oh-coverage-places button { align-items: center; padding-block: .52rem; }
+.oh-coverage-places small { display: block; opacity: .82; font-size: .68rem; font-weight: 500; margin-top: .18rem; }
+.oh-coverage-places b { font-size: .94rem; text-align: end; font-variant-numeric: tabular-nums; }
+.oh-coverage-title { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; }
+.oh-coverage-title small { text-align: end; opacity: .8; }

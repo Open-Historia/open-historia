@@ -51,7 +51,7 @@ import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { filterAndSortCountryRelations } from "./countryDiplomacyView.js";
 import { buildRanking, openingMetric, rankingMetricsFor, rankingValue, RANKING_METRICS, searchRanking } from "./countryRanking.js";
-import { openingEconomySheet, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
+import { previewEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { uiString } from "../../runtime/translator.js";
 import { MANPOWER_PERCENT, formatMilitaryPower, militaryProfile } from "../../runtime/militaryPower.js";
@@ -1657,30 +1657,35 @@ const formatRankingValue = (metric, value, displayCurrency) => {
     return formatCompactNumber(value);
 };
 
-const OpeningFigures = ({ displayCurrency, estimated, estimatedPopulation, money, mixed, simulated, fiscal }) => (
+const OpeningFigures = ({ displayCurrency, estimated, estimatedPopulation, money, mixed, simulated, estimatedIndicator, reputation }) => (
     <div data-oh-part="country.rankingOpening" style={{ fontSize: "0.76rem", lineHeight: 1.5, color: "#b7c8db", margin: "0.6rem 0" }}>
         {mixed && <span data-no-translate>• </span>}
         {simulated ? <span>Simulated economy</span> : <><span>Starting figures</span> <span data-no-translate>· 2016</span></>}
         {money && <span data-no-translate>{" · " + displayCurrency + " 2026"}</span>}
-        {fiscal && <div>Central government figures are used where available.</div>}
+        {estimatedIndicator && <div>~ marks a game estimate.</div>}
+        {reputation && <div>Reputation starts at 50 and changes through diplomacy.</div>}
         {estimatedPopulation && <div>~ marks an estimated population.</div>}
         {estimated && <div>~ marks an estimated GDP.</div>}
     </div>
 );
 
+const overviewMetrics = ["stability", "reputation"];
 const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simulated, displayCurrency, onAssess }) => (
     <section data-oh-part="country.startingEconomy" style={{ padding: "0.4rem 0.9rem 0.9rem", background: "rgba(255,255,255,0.04)", borderRadius: "10px" }}>
         <OpeningFigures displayCurrency={displayCurrency} estimated={estimated} money simulated={simulated}
-            estimatedPopulation={estimatedPopulation} fiscal={["publicDebt", "budgetBalance"].some(key => world.countryStats[country].economy[key] != null)} />
+            estimatedPopulation={estimatedPopulation} reputation
+            estimatedIndicator={RANKING_METRICS.some(m => ["stability", "publicDebt", "budgetBalance"].includes(m.key)
+                && isEstimatedIndicator(country, m.key, rankingValue(m, world, country)))} />
         <dl style={{ margin: "0.5rem 0 1rem" }}>
-            {RANKING_METRICS.filter(m => m.key === "population" || m.kind.startsWith("money") || m.kind === "rate").map(metric => {
+            {RANKING_METRICS.filter(m => m.key === "population" || m.kind.startsWith("money") || m.kind === "rate" || overviewMetrics.includes(m.key)).map(metric => {
                 const value = rankingValue(metric, world, country);
                 if (value === null) return null;
                 return (
-                    <div key={metric.key} style={{ display: "flex", justifyContent: "space-between", gap: "0.8rem", padding: "0.45rem 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                    <div key={metric.key} data-oh-opening-stat={metric.key} style={{ display: "flex", justifyContent: "space-between", gap: "0.8rem", padding: "0.45rem 0", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
                         <dt>{metric.label}</dt>
                         <dd data-no-translate style={{ margin: 0, fontVariantNumeric: "tabular-nums" }}>
-                            {((estimated && metric.kind.startsWith("money")) || (estimatedPopulation && metric.key === "population")) && "~"}{formatRankingValue(metric, value, displayCurrency)}
+                            {((estimated && metric.kind.startsWith("money")) || (estimatedPopulation && metric.key === "population")
+                              || isEstimatedIndicator(country, metric.key, value)) && "~"}{formatRankingValue(metric, value, displayCurrency)}
                         </dd>
                     </div>
                 );
@@ -1719,7 +1724,7 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
     // (One index of who is who for every row's flag: building it reads every region's owner.)
     const flagIdentityIndex = useMemo(() => (world ? buildPolityIdentityIndex(world) : null), [world]);
     const money = metric?.key === "gdp" || metric?.key === "gdpPerCapita";
-    const economic = money || metric?.kind === "rate" || metric?.key === "population";
+    const economic = money || metric?.kind === "rate" || metric?.key === "population" || overviewMetrics.includes(metric?.key);
     const source = economic ? rankingWorld : world;
     const ranking = useMemo(
         () => (metric ? buildRanking({ world: source ?? {}, countries, metric, catalog: getPrimedScenarioRegionCatalog() ?? [] }) : null),
@@ -1795,7 +1800,8 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
             {economic && (startingRows.length > 0 || simulated.size > 0) && (
                 <OpeningFigures displayCurrency={displayCurrency} estimated={money && estimated.size > 0} money={money} mixed={mixed}
                     simulated={!startingRows.length} estimatedPopulation={metric.key === "population" && estimatedPopulation.size > 0}
-                    fiscal={["publicDebt", "budgetBalance"].includes(metric.key)} />
+                    reputation={metric.key === "reputation"}
+                    estimatedIndicator={ranking.rows.some(row => isEstimatedIndicator(row.key, metric.key, row.value))} />
             )}
 
             <div className="oh-country-ranking-context">
@@ -1818,7 +1824,8 @@ const RankingSection = ({ world, definition, ready, index, playerCode, targetCou
                     const flagUrl = resolvePolityFlag({ polity: { name: row.label, code: row.key }, world: world || {}, flags: flags || {}, identityIndex: flagIdentityIndex }).imageUrl;
                     const mine = Boolean(myKey) && row.key === myKey;
                     const starting = economic && openingKeys.has(row.key) && isOpeningReading(row.key, metric.key, row.value);
-                    const approximate = (money && estimated.has(row.key)) || (metric.key === "population" && estimatedPopulation.has(row.key));
+                    const approximate = (money && estimated.has(row.key)) || (metric.key === "population" && estimatedPopulation.has(row.key))
+                        || ((openingKeys.has(row.key) || simulated.has(row.key)) && isEstimatedIndicator(row.key, metric.key, row.value));
                     const open = row.key === targetCountry;
                     return (
                         <button data-oh-part="country.rankingRow"
@@ -2119,9 +2126,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
     // `generate: false` shows a sheet that already exists and never asks the
     // model: the Politics and Diplomacy views, which leave generation to
     // background AI (see the effect below).
-    const startingSheet = useCallback((world, key) => openingEconomySheet(world, key, {
-        scenarioId, game: { startDate: player.startDate }, custom: statSheetDefinition.custom,
-    }), [scenarioId, player.startDate, statSheetDefinition.custom]);
+    const startingSheet = useCallback((world, key) => previewEconomy(world, key, {
+        scenarioId, game: { startDate: player.startDate, gameDate: player.date, round: player.round }, custom: statSheetDefinition.custom,
+    }), [scenarioId, player.startDate, player.date, player.round, statSheetDefinition.custom]);
 
     const loadSheet = useCallback(async ({ force = false, forceReassess = false, generate = true, previewOpening = false } = {}) => {
         const code = targetCountry;
@@ -3010,7 +3017,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             {statsView === "economy" && worldSnapshot && <ModFigures country={targetCountry} world={worldSnapshot} />}
 
             {initialEconomy && !statSheetDefinitionError && state.status !== "ready" && state.status !== "loading" && (
-                <StartingEconomy world={worldSnapshot} country={resolvedTargetKey} estimated={initialEconomy.estimated}
+                <StartingEconomy world={{ ...worldSnapshot, countryStats: { [resolvedTargetKey]: initialEconomy.sheet } }}
+                    country={resolvedTargetKey} estimated={initialEconomy.estimated}
                     simulated={initialEconomy.simulated} estimatedPopulation={initialEconomy.estimatedPopulation}
                     displayCurrency={displayCurrency} onAssess={() => void loadSheet()} />
             )}

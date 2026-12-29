@@ -39,7 +39,7 @@ const display = (plan, world) => {
   return JSON.stringify([plan.units, plan.slots, plan.arrows, plan.stations, plan.previous, plan.units.map(id => armies.get(id))]);
 };
 const groundKeys = ["regionOwnershipOverrides", "regionSovereigntyOverrides",
-  "groupAreas", "groups", "customRegions", "wars", "agreements"];
+  "groupAreas", "groups", "customRegions", "wars", "agreements", "peaceTreaties"];
 const same = (left, right) => left === right || JSON.stringify(left) === JSON.stringify(right);
 // The stored record omits a code equal to its key. A fresh world read
 // restores it. Keep explicit differences, including a changed owner alias.

@@ -101,6 +101,8 @@ export const MAP_LAYER_ORDER = [
   "warroom-shade-fill",
   // And, on the forces engine, the player's ground where its supply line is not laid in full (ForcesLayers.jsx).
   "forces-supply-fill",
+  "forces-coverage-fill",
+  "forces-coverage-outline",
 
   // Sovereign frontiers are presentation, but must remain above every
   // political fill and below every semantic object/label layer.
@@ -267,6 +269,7 @@ export const MAP_LAYER_ORDER = [
   "forces-troops-picked-moving",
   "forces-troops-kind-moving",
   "forces-troops-name-moving",
+  "forces-coverage-balance",
 
   // Transporters cross the map over the fronts they sail to (TransportLayers.jsx).
   "transports-way-casing",

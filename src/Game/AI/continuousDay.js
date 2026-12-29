@@ -37,7 +37,7 @@ export const releaseDay = () => releaseClockForces();
 
 // No text generation or paid requests here. Orders in the action queue
 // belong to a normal time skip. Standing movement orders are native.
-export const prepareDay = async ({ campaignId, date, signal }) => {
+export const prepareDay = async ({ campaignId, date, signal, onMarch }) => {
   signal.throwIfAborted();
   const [game, baseWorld, colors] = await Promise.all([
     readGameData(), readWorldState(), readJson(JSON_URLS.colors),
@@ -51,6 +51,8 @@ export const prepareDay = async ({ campaignId, date, signal }) => {
   const forecast = await forecastClockDay({ world: baseWorld, game, campaignId, loadRegions, signal });
   signal.throwIfAborted();
   if (forecast.toDate && forecast.toDate !== toDate) throw new Error("Unexpected day in forecast");
+  // Start the march as soon as the worker returns, while the civilian day settles.
+  onMarch?.({ campaignId, base, world: forecast.world });
   const events = forecast.events.map((event, index) => normalizeEventEntry({
     ...event, date: toDate, round, id: "clock-" + round + "-" + plan.day + "-" + index,
   }, index)).filter(Boolean);

@@ -63,13 +63,16 @@ import { advanceFor, advanceOrder, advanceReach, compassOf, roughKm } from "../.
 import { formationOrder, formationReach, formationWay, planFormations } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
 import { reserveLeft } from "../../runtime/forces/ops.js";
-import { incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "../../runtime/forces/parties.js";
+import { borderRelations } from "../../runtime/forces/activeFighting.js";
+import { incursionsOf, incursionsWhere, nameKey, pressingModes } from "../../runtime/forces/parties.js";
 import { alliesCalledFor } from "../../runtime/alliances.js";
 import { bodyReport, readGround, warStanding } from "../../runtime/forces/report.js";
 import { modeForOrder, modeOf, normalizeForces } from "../../runtime/forces/state.js";
 import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { formatGameDateReadable, formatGameDateShort } from "../../runtime/gameDates.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { translateNow } from "../../runtime/translator.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobileUi.js";
@@ -405,8 +408,14 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const claims = forces?.claims ?? null;
   const ground = useMemo(() => {
     if (!open || !view?.atlas) return null;
-    return readGround({ atlas: view.atlas, cities: view.cities, capitalOf: view.capitalOf, forces: { tree, bases: groundBases, shares: groundShares, claims }, controllerOf: view.landOf, sovereignOf: view.sovereignOf, groupOf: view.groupOf, isGroup: view.isGroup });
+    const ground = readGround({ atlas: view.atlas, cities: view.cities, capitalOf: view.capitalOf, forces: { tree, bases: groundBases, shares: groundShares, claims }, controllerOf: view.landOf, sovereignOf: view.sovereignOf, groupOf: view.groupOf, isGroup: view.isGroup });
+    return { ...ground, access: view.access, kinOf: view.kinOf };
   }, [open, view, tree, groundBases, groundShares, claims]);
+  // Check standing orders once for the planner, supply overlay and warnings.
+  // A proposed move must never be its own permission to enter neutral land.
+  const wars = world?.wars, peaceTreaties = world?.peaceTreaties;
+  const relations = useMemo(() => ground && borderRelations({ wars, forces, peaceTreaties }, ground),
+    [wars, forces, peaceTreaties, ground]);
   const pickedBody = useMemo(() => pickedOwn.map((id) => mineById.get(id)), [pickedOwn, mineById]);
   const report = useMemo(
     () => (ground && pickedBody.length > 0 ? bodyReport(ground, pickedBody, { forces, wars: world?.wars, era }) : null),
@@ -437,7 +446,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       atlas: ground.atlas,
       holders: ground.holders,
       ground: ground.ground,
-      relations: relationsOf({ wars: world?.wars, access: view.access, kinOf: view.kinOf }),
+      relations,
       lines: forces?.lines,
       cities: view.cities,
       capitalOf: view.capitalOf,
@@ -447,7 +456,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       fleets: forces?.fleets,
       unitTypes: armTypes,
     })
-    : null), [supplyOn, ground, view, player, world?.wars, forces?.lines, forces?.fleets, armTypes]);
+    : null), [supplyOn, ground, view, player, relations, forces?.lines, forces?.fleets, armTypes]);
   useEffect(() => {
     setWarRoom({ supplyShade: open ? supply?.shade ?? null : null });
   }, [open, supply]);
@@ -579,11 +588,11 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // orders that stand.
   const readingOf = useCallback(() => ({
     owner: player,
-    relations: relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf }),
+    relations,
     atlas: ground.atlas,
     holders: ground.holders,
     holderAt: (place, region) => ground.ground.holderAt(place[0], place[1], region),
-  }), [player, world, view, ground]);
+  }), [player, relations, ground]);
   const liveOrders = useMemo(() => new Map((forces?.orders ?? NO_ROWS).filter((order) => order.owner === player && (order.state === "standing" || order.state === "under-way")).map((order) => [order.id, order])), [forces, player]);
   // (An order that names its own formations, as a formation drawn does, is for those. `warned`: the player was told
   // of the incursion and said go, which sends them onto that ground.)
@@ -609,9 +618,6 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         setAsking({ orders, conquering, incursions: incursions.map((entry) => ({ ...entry, allies: alliesCalledFor(world, [player], [entry.name]).map((ally) => ally.ally) })) });
         return;
       }
-    }
-    if (!asked && !warned && ground && player) {
-      const relations = relationsOf({ wars: world?.wars, access: view?.access, kinOf: view?.kinOf });
       const barred = new Map();
       for (const { order } of given) {
         // (Every place the order names: the one place and each place on the way there, or each end of a line to form
@@ -650,7 +656,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       setRedrawing(0);
       if (getWarRoom().tool === "formation") takeTool("pan");
     }
-  }, [act, ground, player, world, view, mineById, liveOrders, readingOf]);
+  }, [act, ground, player, world, relations, mineById, liveOrders, readingOf]);
   const giveOrder = useCallback((order, options) => giveOrders([order], options), [giveOrders]);
   const giveOrderRef = useRef(giveOrder);
   useEffect(() => {
@@ -1367,8 +1373,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
           position: "fixed", top: `calc(0.6rem + ${SAFE_TOP})`, zIndex: 9996,
         }}>
           <div style={{ ...stencilStyle, color: BONE, fontSize: "0.74rem" }}>War Room</div>
-          {player && <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{player}</div>}
-          <div data-no-translate style={{ color: BONE_SOFT, flex: "0 0 auto", fontSize: "0.76rem" }}>{formatGameDateReadable(game?.gameDate) || game?.gameDate}</div>
+          {player && <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{translateNow(player)}</div>}
+          <div data-no-translate style={{ color: BONE_SOFT, flex: "0 0 auto", fontSize: "0.76rem" }}>{formatGameDateShort(game?.gameDate, getStoredLanguage()) || game?.gameDate}</div>
         </div>
       )}
 
@@ -1431,7 +1437,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         </div>
 
         {allowPlans && (
-          <BorderPlanner panelWidth={panelWidth} key={planKey} panelRef={borderRef} pickedArmy={pickedArmy?.id ?? ""} mine={mine} {...{ ground, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
+          <BorderPlanner panelWidth={panelWidth} key={planKey} panelRef={borderRef} pickedArmy={pickedArmy?.id ?? ""} mine={mine} {...{ ground, relations, player, era, world, game, tool, locked, act, busy, setBusy, isMobile, foldedNow }}
             picked={pickedOwn} orders={orders.standing}
             request={borderRequest?.player === player && borderRequest?.round === game?.round ? borderRequest : null}
             onOpen={() => {

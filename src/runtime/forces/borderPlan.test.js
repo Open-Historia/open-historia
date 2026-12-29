@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { borderSections, confirmBorder, planBorder } from "../../Game/GameUI/borderPlanOps.js";
 import { worldOf, war } from "./testKit.js";
 import { applyForcesOp } from "./ops.js";
+import { borderRelations } from "./activeFighting.js";
+import { incursionsOf } from "./parties.js";
 import { readGround } from "./report.js";
 import { formationRow } from "./state.js";
 
@@ -147,4 +149,116 @@ test("a short gesture or a wrong-way arrow does not fall back to a silent hold",
   assert.equal(planBorder({ ...args, arrow: [kit.place(0, 1)] }).reason, "arrow");
   assert.equal(planBorder({ ...args, arrow: east(kit).reverse() }).reason, "route");
   assert.equal(kit.forces.orders.length, 0);
+});
+
+test("ongoing fighting unlocks the correct front without a declaration, including replacement of the original order", () => {
+  const { kit, read } = start({ layout: ["NAABB", "NAABB"] });
+  const a = kit.stand(player, 0, 1);
+  kit.order({ owner: player, by: "general", kind: "take", units: [a.id], regions: [kit.id(0, 3)] });
+  const args = read();
+  assert.equal(args.section.enemy, true);
+  assert.equal(args.sections.find(section => section.country === legend.N).enemy, false);
+  const plan = planBorder({ ...args, picked: [a.id], arrow: [kit.place(0, 2), kit.place(0, 3)] });
+  assert.equal(plan.ok, true);
+  const issued = confirmBorder(plan, args.world, game);
+  assert.deepEqual(issued.order.against, [legend.B]);
+  assert.deepEqual(kit.wars, []);
+  kit.forces = JSON.parse(JSON.stringify(issued.forces));
+  assert.equal(read().section.enemy, true);
+  const result = kit.run(1);
+  assert.notEqual(result.order(issued.order.id).state, "stopped");
+  assert.ok(result.incursions.some(entry => entry.by === player && entry.on === legend.B));
+  assert.deepEqual(kit.wars, []);
+});
+
+test("a counterattack answers a live incursion and cannot sustain itself when the attacker withdraws", () => {
+  const { kit, read } = start();
+  const a = kit.stand(player, 0, 0);
+  const b = kit.stand(legend.B, 1, 3);
+  const attack = kit.order({ owner: legend.B, by: "player", kind: "take", units: [b.id], regions: [kit.id(1, 0)] });
+  const args = read();
+  assert.equal(args.section.enemy, true);
+  const objective = [kit.place(0, 2), kit.place(1, 2)];
+  const plan = planBorder({ ...args, picked: [a.id], objective });
+  assert.equal(plan.ok, true);
+  const issued = confirmBorder(plan, args.world, game);
+  assert.equal(issued.order.against, undefined);
+  kit.forces = issued.forces;
+  const responded = kit.run(1);
+  assert.notEqual(responded.order(issued.order.id).state, "stopped");
+  assert.ok(responded.incursions.some(entry => entry.by === legend.B && entry.on === player));
+  assert.ok(!responded.incursions.some(entry => entry.by === player));
+  const end = applyForcesOp(responded.forces, { op: "cancel", order: attack.id }, { player: legend.B });
+  // Cancelling leaves the invader on foreign ground, still in conquer mode.
+  kit.forces = end.forces;
+  assert.equal(read().section.enemy, true);
+  kit.forces = applyForcesOp(end.forces, { op: "mode", units: [b.id], mode: "defend" }, { player: legend.B }).forces;
+  assert.equal(read().section.enemy, false);
+  const stopped = kit.run(1);
+  assert.equal(stopped.order(issued.order.id).state, "stopped");
+  assert.equal(stopped.at(a.id).mode, "defend");
+  assert.deepEqual(stopped.incursions, []);
+});
+
+test("history, staff pursuit, allied transit and expired orders cannot start fighting", () => {
+  const { kit, read } = start();
+  const a = kit.stand(player, 0, 0);
+  const b = kit.stand(legend.B, 0, 3);
+  const order = kit.order({ owner: legend.B, by: "staff", kind: "attack", target: player, units: [b.id] });
+  const args = read();
+  const world = { ...args.world, incursions: [{ by: legend.B, on: player, how: "troops", date: game.gameDate }] };
+  assert.equal(borderSections({ ...args, world })[0].enemy, false);
+  assert.equal(planBorder({ ...args, world, picked: [a.id], arrow: east(kit) }).reason, "neutral");
+  kit.forces = applyForcesOp(kit.forces, { op: "cancel", order: order.id }, { player: legend.B }).forces;
+  assert.equal(read().section.enemy, false);
+  kit.stand(legend.B, 1, 0, { mode: "conquer" });
+  const crossed = read();
+  assert.equal(crossed.section.enemy, true);
+  const ground = { ...crossed.ground, access: (visitor, host) => visitor === legend.B && host === player };
+  assert.equal(borderSections({ ...crossed, ground })[0].enemy, false);
+});
+
+test("a settlement blocks old incursions and a changed threat invalidates a preview", () => {
+  const { kit, read } = start();
+  const a = kit.stand(player, 0, 0);
+  const b = kit.stand(legend.B, 1, 3);
+  const attack = kit.order({ owner: legend.B, by: "player", kind: "take", units: [b.id], regions: [kit.id(1, 0)] });
+  const args = read();
+  const plan = planBorder({ ...args, picked: [a.id], arrow: east(kit) });
+  assert.equal(plan.ok, true);
+  for (const patch of [
+    { wars: [war(player, legend.B, { status: "ceasefire" })] },
+    { wars: [war(player, legend.B, { status: "ended" })] },
+    { peaceTreaties: [{ sides: [[player], [legend.B]], date: game.gameDate }] },
+  ]) {
+    const world = { ...args.world, ...patch };
+    assert.equal(borderSections({ ...args, world })[0].enemy, false);
+    assert.equal(planBorder({ ...args, world, picked: [a.id], arrow: east(kit) }).reason, "neutral");
+  }
+  kit.forces = applyForcesOp(kit.forces, { op: "cancel", order: attack.id }, { player: legend.B }).forces;
+  assert.throws(() => confirmBorder(plan, read().world, game), /stale/);
+});
+
+test("only a confirmed opponent stops prompting for a new incursion, in either direction", () => {
+  const { kit, read } = start({ layout: ["NAABB"] });
+  const a = kit.stand(player, 0, 1);
+  const b = kit.stand(legend.B, 0, 4);
+  const { world, ground } = read();
+  const proposed = { kind: "take", regions: [kit.id(0, 3)] };
+  const neutral = { kind: "take", regions: [kit.id(0, 0)] };
+  const warnings = (state, order) => {
+    const relations = borderRelations(state, ground);
+    return incursionsOf(order, { ...ground, owner: player, relations, modes: ["conquer"] }).map(row => row.name);
+  };
+  assert.deepEqual(warnings(world, proposed), [legend.B]);
+  assert.deepEqual(warnings({ ...world, wars: [war(legend.B, player)] }, proposed), []);
+  const incoming = kit.order({ owner: legend.B, by: "player", kind: "attack", target: player, units: [b.id] });
+  assert.deepEqual(warnings(read().world, proposed), []);
+  assert.deepEqual(warnings(read().world, neutral), [legend.N]);
+  kit.forces = applyForcesOp(kit.forces, { op: "cancel", order: incoming.id }, { player: legend.B }).forces;
+  assert.deepEqual(warnings(read().world, proposed), [legend.B]);
+  kit.order({ owner: player, by: "player", units: [a.id], ...proposed });
+  assert.deepEqual(warnings(read().world, proposed), []);
+  assert.deepEqual(warnings(read().world, neutral), [legend.N]);
+  assert.deepEqual(kit.wars, []);
 });

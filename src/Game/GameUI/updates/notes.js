@@ -54,6 +54,23 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-hourly-front",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Front lines and coverage",
+      items: [
+        "Naval and air coverage now shows strong areas in green and weak areas in red.",
+        "Advances update each hour without replaying earlier days at midnight.",
+        "Fixed offensive lines staying unavailable during active fighting.",
+        "You can now declare war directly in a private chat while continuous time is enabled.",
+        "One day now takes 45 seconds at normal speed.",
+        "Modern Day starts with debt, budget balance, stability and reputation for every country.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-fronts-and-coverage",
     kind: "minor",
     date: "2026-12-29",
@@ -98,7 +115,6 @@ const NEW_UPDATES = [
         "Select armies or form new ones directly on the map.",
         "Draw an offensive line to spread advancing divisions along it.",
         "Each army keeps its front plan when you reopen the War Room.",
-        "At 4× speed, a full day now takes at least 30 seconds.",
       ],
     }],
   },

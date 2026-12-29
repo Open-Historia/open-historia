@@ -31,8 +31,8 @@ const fixture = (extra = {}) => {
   return { clock, wait, dates, prefs: () => prefs, sleep: ms => { time += ms; } };
 };
 
-test("a full day takes at least 120, 60, 40 or 30 seconds at the selected speed", async () => {
-  for (const [speed, seconds] of [[1, 120], [2, 60], [3, 40], [4, 30]]) {
+test("a day takes 45 seconds at normal speed and scales exactly at 2×, 3× and 4×", async () => {
+  for (const [speed, seconds] of [[1, 45], [2, 22.5], [3, 15], [4, 11.25]]) {
     const { clock, wait, dates } = fixture();
     clock.play();
     await wait(1000);
@@ -58,6 +58,18 @@ test("a full day takes at least 120, 60, 40 or 30 seconds at the selected speed"
     assert.equal(clock.snapshot().hour, 0);
     assert.equal(dates.length, 1);
   }
+});
+
+test("an existing 1× save resumes its current hour at the new 45-second pace", async () => {
+  const { clock, wait, dates } = fixture();
+  clock.open("first", today, { date: today, enabled: true, speed: 1, fraction: 0.25 });
+  assert.equal(clock.snapshot().hour, 6);
+  assert.equal(clock.snapshot().running, false);
+  clock.play();
+  await wait(33_749);
+  assert.deepEqual(dates, []);
+  await wait(1);
+  assert.deepEqual(dates, [tomorrow]);
 });
 
 test("speed changes and reloads keep the fraction, never advance time while closed", async () => {
@@ -87,21 +99,22 @@ test("background ticks run at 4× but a suspended timer cannot burst through day
   clock.setSpeed(4);
   clock.play();
   // A background timer may fire just once a second.
-  for (let second = 0; second < 15; second++) {
+  for (let second = 0; second < 5; second++) {
     sleep(1000);
     clock.tick();
     await flush();
   }
+  await wait(625);
   assert.equal(clock.snapshot().hour, 12);
   sleep(120_000);
   for (let i = 0; i < 50; i++) clock.tick();
   await flush();
   assert.deepEqual(dates, []);
-  assert.equal(clock.snapshot().hour, 13);
+  assert.equal(clock.snapshot().hour, 15);
   assert.equal(clock.snapshot().minute, 12);
-  await wait(13_500);
+  await wait(4_125);
   assert.deepEqual(dates, [tomorrow]);
-  await wait(29_999);
+  await wait(11_249);
   assert.deepEqual(dates, [tomorrow]);
   await wait(1);
   assert.deepEqual(dates, [tomorrow, "2024-03-01"]);
@@ -238,7 +251,7 @@ test("new orders discard the old march, retain the hour and can wait on pause", 
   clock.enable(today);
   clock.setSpeed(4);
   clock.play();
-  await wait(7500);
+  await wait(DAY_MS[4] / 4);
   clock.replan();
   await flush();
   assert.equal(signals[0].aborted, true);
@@ -248,6 +261,6 @@ test("new orders discard the old march, retain the hour and can wait on pause", 
   assert.equal(signals.length, 2);
   assert.equal(signals[1].aborted, true);
   clock.play();
-  await wait(22500);
+  await wait(DAY_MS[4] * 3 / 4);
   assert.deepEqual(dates, [addGameDays(today, 1)]);
 });

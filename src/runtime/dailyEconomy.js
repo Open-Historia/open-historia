@@ -3,7 +3,7 @@ import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { captureCountryStatsHistory } from "./countryStats.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
 import { diffGameDays } from "./gameDates.js";
-import { isModernDayEconomy, rankingEconomy } from "./modernDayEconomy.js";
+import { isModernDayEconomy, needsOpeningIndicators, rankingEconomy } from "./modernDayEconomy.js";
 import { refreshFinanceDebtRatios } from "./projectFinanceWorld.js";
 import { countriesAtWar } from "./warWeariness.js";
 
@@ -117,7 +117,8 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   // Older saves can have only military ratings for many countries. Start
   // otherwise missing markets at their first accepted day, never on load or
   // through retroactive growth. Only the original roster permits projection.
-  const source = Object.keys(openingFigures).some(key => !world.countryStats?.[key]?.economy?.gdp)
+  const source = Object.keys(openingFigures).some(key => !world.countryStats?.[key]?.economy?.gdp
+    || needsOpeningIndicators(world.countryStats?.[key]))
     ? rankingEconomy(world, { game, scenarioId, custom }).world : world;
   const conditions = economicConditions(source, baseWorld);
   const candidates = {};

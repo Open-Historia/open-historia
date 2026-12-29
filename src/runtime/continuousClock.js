@@ -2,7 +2,8 @@
 
 // The displayed minutes are a fraction of the day in progress. Only a
 // successful commit below crosses midnight. There is no offline catch-up.
-export const DAY_MS = Object.freeze([0, 120_000, 60_000, 40_000, 30_000]);
+const normalDayMs = 45_000;
+export const DAY_MS = Object.freeze([0, normalDayMs, normalDayMs / 2, normalDayMs / 3, normalDayMs / 4]);
 // Background ticks advance normally. Do not fast-forward a suspended
 // campaign when a laptop wakes up or an overloaded tab finally runs.
 const maxTickMs = 1500;
@@ -49,11 +50,11 @@ export const createCampaignClock = ({
     lastSaved = now();
     if (campaign) save(campaign, { enabled: state.enabled, speed: state.speed, fraction, date });
   };
-  const cancel = () => {
+  const cancel = (hold = false) => {
     generation++;
     pending?.control.abort();
     pending = null;
-    release();
+    release(hold);
   };
   const pause = (reason = "") => {
     set({ running: false, waiting: false, reason });
@@ -171,7 +172,7 @@ export const createCampaignClock = ({
     // The write fence in commit still checks every input at midnight.
     replan() {
       if (!pending || state.committing) return;
-      cancel();
+      cancel(true);
       if (state.running && check()) startDay();
     },
     tick, pause, abort, remember,

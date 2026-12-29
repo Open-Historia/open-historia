@@ -44,7 +44,9 @@
 // Nothing is written here. A place that has been named is reported
 // (warRoomStore.js reportWarRoomWay) and the panel does the rest.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { hourPositions } from "./clockFront.js";
+import { onHourFrame, readHourFrame } from "./clockMarch.js";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useMap } from "react-map-gl/maplibre";
 import { useActiveGameCountry } from "../../runtime/library.js";
@@ -81,7 +83,9 @@ const ForcesTools = () => {
   const open = useWarRoom((state) => state.open && state.forces);
   const tool = useWarRoom((state) => state.tool);
   const player = useActiveGameCountry();
-  const formations = useRuntimeState("world", selectFormations);
+  const recorded = useRuntimeState("world", selectFormations);
+  const hour = useSyncExternalStore(onHourFrame, readHourFrame, readHourFrame);
+  const formations = useMemo(() => open ? hourPositions(recorded, hour) : recorded, [open, recorded, hour]);
   // The formations the player may pick: its own.
   const own = useMemo(() => {
     const key = nameKey(player);

@@ -2,7 +2,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { setMarch, marchTime } from "../Map/clockMarch.js";
+import { holdMarch, setMarch, marchTime } from "../Map/clockMarch.js";
 import { getRuntimeSlice, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { frontsOn, onOldBattlefields } from "../AI/frontsGate.js";
@@ -44,7 +44,7 @@ const clock = createCampaignClock({
     fine = next;
     marchTime(next);
     if (fine.enabled !== coarse.enabled || fine.available !== coarse.available) coarse = next;
-    if (next.running && !timer) timer = setInterval(() => clock.tick(), 80);
+    if (next.running && !timer) timer = setInterval(() => clock.tick(), 75);
     if (!next.running && timer) { clearInterval(timer); timer = null; }
     if (!next.running && !next.committing) free();
     for (const listener of listeners) listener();
@@ -57,16 +57,20 @@ const clock = createCampaignClock({
   },
   async prepare(args) {
     service ??= await import("../AI/continuousDay.js");
-    const day = await service.prepareDay(args);
-    if (!args.signal.aborted && day?.plan) setMarch(day);
-    return day;
+    return service.prepareDay({ ...args, onMarch(day) {
+      if (!args.signal.aborted) setMarch(day);
+    } });
   },
   async commit(day, current) {
     const result = await service.commitDay(day, current);
     if (current()) setMarch(null);
     return result;
   },
-  release() { setMarch(null); service?.releaseDay(); },
+  release(keepPosition) {
+    if (keepPosition) holdMarch();
+    else setMarch(null);
+    service?.releaseDay();
+  },
   save(id, value) {
     try { localStorage.setItem(key(id), JSON.stringify(value)); } catch { /* session only */ }
   },
@@ -88,6 +92,8 @@ const play = () => {
   }).catch(() => { if (token === request) clock.pause(clockReasons.window); });
 };
 export const campaignClock = {
+  declarationAllowed: () => fine.enabled && !fine.committing,
+  pauseForWar: () => { clock.pause(clockReasons.war); clock.replan(); },
   enable: () => clock.enable(today()),
   disable: clock.disable,
   setSpeed: clock.setSpeed,
@@ -98,7 +104,7 @@ export const useCampaignClockSession = (id, ready) => {
     if (!id || !ready || isSharedMultiplayerSession()) return;
     if (frontsOn() && onOldBattlefields(getRuntimeSlice("world"))) return;
     clock.open(id, today(), saved(id));
-    const ordersOf = world => JSON.stringify(world?.forces?.orders ?? []);
+    const ordersOf = world => JSON.stringify([world?.forces?.orders ?? [], world?.wars ?? []]);
     const unsubscribe = subscribeRuntime("world", () => clock.replan(), {
       select: ordersOf, seed: ordersOf(getRuntimeSlice("world")),
     });

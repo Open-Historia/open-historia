@@ -30,16 +30,44 @@ const originalMap = (world, { allowBorderChanges = false } = {}) => {
   });
 };
 
+// A trust score is a campaign rule. Agreements use 50 as their neutral
+// starting point. Existing diplomatic changes and explicit zeros take precedence.
+const neutralReputation = 50;
+const recorded = values => Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) => value != null));
+const metricKey = key => key === "stability" ? "nationalStability" : key;
+export const isEstimatedIndicator = (key, metric, value) =>
+  Boolean(openingFigures[key]?.estimates?.includes(metricKey(metric))) && isOpeningReading(key, metric, value);
+
+export const needsOpeningIndicators = sheet => sheet?.stability == null
+  || sheet.indices?.internationalReputation == null || sheet.economy?.publicDebt == null
+  || sheet.economy?.budgetBalance == null;
+
+function withIndicators(world, key, sheet) {
+  if (!sheet || !needsOpeningIndicators(sheet) || sheet.customStats || sheet?.continuity?.progressionBlocked
+    || Array.isArray(sheet?.territorialComponents) || sheet?.territorialScope) return sheet;
+  const { nationalStability, publicDebt, budgetBalance } = openingFigures[key].native;
+  return {
+    ...sheet,
+    stability: sheet.stability ?? nationalStability,
+    indices: { ...sheet.indices, internationalReputation: sheet.indices?.internationalReputation
+      ?? world.internationalReputation?.[key] ?? neutralReputation },
+    economy: { ...sheet.economy, publicDebt: sheet.economy?.publicDebt ?? publicDebt,
+      budgetBalance: sheet.economy?.budgetBalance ?? budgetBalance },
+  };
+}
+
 // Called on a fresh scenario copy only. Authored baselines, existing sheets,
 // custom definitions and other scenarios keep the ordinary seeding path.
 export function seedOpeningEconomy(freshWorld, sourceWorld, definition, game, scenarioId) {
-  let source = sourceWorld;
+  const source = sourceWorld;
   if (isModernDayEconomy(source, { game, scenarioId }) && game.gameDate === start
     && !normalizeBaselineDefinition(definition).custom && !source.startingStatBaselines
     && !Object.keys(source.countryStats ?? {}).length && !Object.keys(freshWorld.countryStats ?? {}).length
     && originalMap(source)) {
     const startingStatBaselines = Object.fromEntries(names.map(name => [name, { native: openingFigures[name].native }]));
-    source = { ...source, startingStatBaselines };
+    const seeded = seedScenarioStatBaselines(freshWorld, { ...source, startingStatBaselines }, definition);
+    const countryStats = Object.fromEntries(names.map(key => [key, withIndicators(seeded, key, seeded.countryStats[key])]));
+    return { ...seeded, countryStats };
   }
   return seedScenarioStatBaselines(freshWorld, source, definition);
 }
@@ -63,7 +91,8 @@ export const isOpeningReading = (key, metric, value) => {
   if (!native || value == null) return false;
   if (metric === "population") return native.totalPopulation === value;
   if (metric === "gdpPerCapita") return Math.round(native.gdp / native.totalPopulation * 100) / 100 === value;
-  return native[metric] === value;
+  if (metric === "reputation") return value === neutralReputation;
+  return native[metricKey(metric)] === value;
 };
 
 // Read-only projection for older saves. Only accepting a new clock day
@@ -86,19 +115,26 @@ export function rankingEconomy(world, context) {
     const previous = stats[key];
     const { native, estimated: approximate } = openingFigures[key];
     const preview = openingEconomySheet(world, key, context);
+    if ((preview || legacy) && previous?.population?.total > 0 && previous.economy?.gdp > 0) {
+      const completed = withIndicators(world, key, previous);
+      if (completed !== previous) {
+        if (projected === stats) projected = { ...stats };
+        projected[key] = completed;
+      }
+    }
     if (!preview) {
       if (!legacy || Array.isArray(previous?.territorialComponents) || previous?.continuity?.progressionBlocked
         || previous?.customStats || previous?.territorialScope || previous?.economy?.gdp != null
         || previous?.economy?.gdpPerCapita != null) continue;
-      const { totalPopulation, annualPopulationGrowth, ...economy } = native;
+      const { totalPopulation, annualPopulationGrowth, nationalStability, ...economy } = native;
       if (projected === stats) projected = { ...stats };
-      projected[key] = withDerivedWholeGdpPerCapita({
-        ...previous,
+      projected[key] = withIndicators(world, key, withDerivedWholeGdpPerCapita({
+        stability: nationalStability, ...previous,
         population: { total: totalPopulation,
           ...(annualPopulationGrowth != null ? { annualGrowthRate: annualPopulationGrowth } : {}),
-          ...previous?.population },
-        economy: { ...economy, ...previous?.economy },
-      });
+          ...recorded(previous?.population) },
+        economy: { ...economy, ...recorded(previous?.economy) },
+      }));
     }
     if (preview?.simulated) simulated.add(key);
     else opening.add(key);
@@ -106,4 +142,18 @@ export function rankingEconomy(world, context) {
     if (approximate) estimated.add(key);
   }
   return { world: projected === stats ? world : { ...world, countryStats: projected }, opening, estimated, estimatedPopulation, simulated };
+}
+
+// The economy pane can also show the same read-only projection as the
+// ranking for a pre-upgrade save, without triggering a full assessment.
+export function previewEconomy(world, key, context) {
+  if (!isModernDayEconomy(world, context) || !Object.hasOwn(openingFigures, key)) return null;
+  const current = openingEconomySheet(world, key, context);
+  if (current && !needsOpeningIndicators(current.sheet)) return current;
+  const projected = rankingEconomy(world, context).world;
+  const opening = openingEconomySheet(projected, key, context);
+  if (opening) return opening;
+  const sheet = projected.countryStats?.[key];
+  if (!sheet || sheet === world.countryStats?.[key] || !sheet.economy?.gdp) return null;
+  return { sheet, simulated: true };
 }

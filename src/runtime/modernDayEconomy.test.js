@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { openingEconomySheet, isOpeningReading, rankingEconomy, seedOpeningEconomy } from "./modernDayEconomy.js";
+import { openingEconomySheet, isOpeningReading, isEstimatedIndicator, previewEconomy, rankingEconomy, seedOpeningEconomy } from "./modernDayEconomy.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { isCompleteCountryStatSheet, normalizeCountryStatSheet } from "./countryStats.js";
 import { defaultCustomStatSheetDefinition } from "./statIndexDefinitions.js";
@@ -41,8 +41,8 @@ test("Modern Day supplies offline economic readings for every playable polity wi
   assert.equal(projected.estimatedPopulation.has("North Korea"), false);
   assert.equal(world.countryStats["United States"].population.total, 324353340);
   assert.equal(world.countryStats["United States"].population.annualGrowthRate, 0.7856);
-  assert.equal(world.countryStats["United States"].economy.publicDebt, 98.117);
-  assert.equal(world.countryStats["United States"].economy.budgetBalance, -3.83);
+  assert.equal(world.countryStats["United States"].economy.publicDebt, 107.405);
+  assert.equal(world.countryStats["United States"].economy.budgetBalance, -4.356);
   assert.equal(projected.estimated.has("Taiwan"), true);
   assert.equal(projected.estimated.has("Portugal"), false);
   assert.equal(seed(world), world);
@@ -55,7 +55,7 @@ test("all ranked countries and sparse rate coverage are available without assess
   const metrics = rankingMetricsFor({ world });
   const readings = {
     gdp: [202, 46], gdpPerCapita: [202, 40], gdpGrowth: [189, 134], inflation: [182, 126],
-    unemployment: [179, 41], publicDebt: [51, undefined], budgetBalance: [139, 77],
+    unemployment: [179, 41], publicDebt: [202, 7], budgetBalance: [202, 80], stability: [202, 24], reputation: [202, 1],
   };
   for (const [key, [count, portugalRank]] of Object.entries(readings)) {
     const metric = metrics.find(m => m.key === key);
@@ -64,7 +64,10 @@ test("all ranked countries and sparse rate coverage are available without assess
     assert.equal(rows.length, count, key);
     assert.equal(rows.find(row => row.key === "Portugal")?.rank, portugalRank, key);
   }
-  assert.equal(world.countryStats.Portugal.economy.publicDebt, undefined);
+  assert.equal(world.countryStats.Portugal.economy.publicDebt, 131.18);
+  assert.equal(world.countryStats.Portugal.economy.budgetBalance, -1.943);
+  assert.equal(world.countryStats.Portugal.stability, 82);
+  assert.equal(world.countryStats.Portugal.indices.internationalReputation, 50);
 });
 
 test("other scenarios, changed dates, edited maps and custom sheets stay in control of their own data", () => {
@@ -143,4 +146,60 @@ test("a changed border alone cannot enable legacy projection on a modified or un
   }
   delete world.regionOwnershipOverrides["MNG.18_1"];
   assert.equal(rankingEconomy(world, { ...context, game: advanced }).world, world);
+});
+
+test("national indicators open in every country and distinguish public readings from estimates", () => {
+  const world = seed(read("world"));
+  const estimates = { publicDebt: 0, budgetBalance: 0, stability: 0 };
+  for (const key of Object.keys(world.polityOverrides)) {
+    const { sheet } = previewEconomy(world, key, context);
+    assert.equal(sheet.indices.internationalReputation, 50);
+    const normalized = normalizeCountryStatSheet(sheet);
+    assert.equal(normalized.indices.internationalReputation, 50);
+    for (const metric of Object.keys(estimates)) {
+      const value = metric === "stability" ? normalized.stability : normalized.economy[metric];
+      assert.ok(Number.isFinite(value), key + " " + metric);
+      assert.ok(isOpeningReading(key, metric, value));
+      if (isEstimatedIndicator(key, metric, value)) estimates[metric]++;
+    }
+  }
+  assert.deepEqual(estimates, { publicDebt: 15, budgetBalance: 13, stability: 8 });
+  assert.equal(world.countryStats.Taiwan.stability, 83);
+  assert.equal(isEstimatedIndicator("Taiwan", "stability", 83), false);
+  assert.equal(isEstimatedIndicator("Taiwan", "publicDebt", world.countryStats.Taiwan.economy.publicDebt), true);
+  assert.equal(isEstimatedIndicator("Taiwan", "publicDebt", 0), false);
+});
+
+test("old running sheets fill explicit nulls without overwriting zeroes, campaign changes or the diplomatic ledger", () => {
+  const world = seed(read("world"));
+  const later = { ...context, game: { ...game, round: 7, gameDate: "2016-04-04" } };
+  world.internationalReputation = { Spain: 33 };
+  for (const sheet of Object.values(world.countryStats)) {
+    sheet.continuity = { lastProgressedDate: later.game.gameDate };
+    sheet.economy.publicDebt = null;
+    sheet.economy.budgetBalance = null;
+    sheet.indices.internationalReputation = null;
+    sheet.stability = null;
+  }
+  const portugal = world.countryStats.Portugal;
+  portugal.stability = 0;
+  portugal.indices.internationalReputation = 0;
+  Object.assign(portugal.economy, { gdp: 1000000000, publicDebt: 0, budgetBalance: 0 });
+  const before = structuredClone(world);
+  const projection = rankingEconomy(world, later).world;
+  assert.equal(projection.countryStats.Portugal, portugal);
+  const spain = previewEconomy(world, "Spain", later).sheet;
+  assert.equal(spain.indices.internationalReputation, 33);
+  assert.ok(Number.isFinite(spain.economy.publicDebt));
+  assert.ok(Number.isFinite(spain.economy.budgetBalance));
+  assert.ok(Number.isFinite(spain.stability));
+  assert.deepEqual(projection.countryStats.Spain, spain);
+  const countries = buildHistoricalTrackingCandidateRows({ world, playerCountry: "Spain" }).rows;
+  for (const metric of rankingMetricsFor({ world: projection }).filter(m =>
+    ["publicDebt", "budgetBalance", "stability", "reputation"].includes(m.key))) {
+    const { rows } = buildRanking({ world: projection, countries, metric });
+    assert.equal(rows.length, 202);
+    assert.equal(rows.find(row => row.key === "Portugal").value, 0);
+  }
+  assert.deepEqual(world, before);
 });

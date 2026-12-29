@@ -12,7 +12,7 @@ const list = value => Array.isArray(value) ? value : [];
 
 // Peace can be signed between turns, when there is no running battle to
 // receive setWars. A treaty also remembers a side that left a coalition.
-const opponents = (run, before) => {
+export const peaceOpponents = (run, before) => {
   const pairs = new Map();
   const add = (a, b, date) => {
     if (!a || !b || a === b || run.warRelations.hostile(a, b)) return;
@@ -71,7 +71,7 @@ const concerned = (run, names, order, issued) => {
 // Clear only the old offensive orders. A later explicit incursion, other
 // wars, orders to hold the line and the route home all remain in force.
 export const standDownAfterWar = (run, before) => {
-  const pairs = opponents(run, before);
+  const pairs = peaceOpponents(run, before);
   if (!pairs.size) return;
   const empty = new Map();
   const ended = owner => pairs.get(nameKey(owner)) ?? empty;
