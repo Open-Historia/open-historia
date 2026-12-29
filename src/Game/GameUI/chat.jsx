@@ -14,7 +14,7 @@ import ReactDOM from "react-dom";
 import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
 import { SharedGameRefusal, writeTableReply, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
-import { AccessionPanel } from "./AccessionPanel.jsx";
+import { commitExchange } from "../AI/negotiatedPatch.js";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
 import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
@@ -1129,10 +1129,15 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
                 id: "msg-" + crypto.randomUUID(), role: "leader", speaker, code, text, time,
                 ...(summary ? { memorySummary: summary } : {}),
             });
-            const store = async (replies, reaction = "") => {
+            const store = async (replies, reaction = "", decision = null) => {
                 if (!current()) return null;
                 if (!replies.length || replies.some(row => !row.text?.trim())) throw new Error("No one replied to this message.");
-                const updated = await write(latest => appendDiplomaticReply(latest, thread, asked, player, replies, reaction));
+                const append = latest => appendDiplomaticReply(latest, thread, asked, player, replies, reaction);
+                const outcome = decision && countries.length === 1 ? await commitExchange({
+                    game, campaign, target: country.name, ask: asked, answer: replies[0],
+                    decision: decision.value, append, current,
+                }) : undefined;
+                const updated = outcome === undefined ? await write(append) : outcome;
                 if (!updated || !current()) return null;
                 const delivered = updated.find(row => row.id === thread.id);
                 if (!delivered?.messages?.some(row => row.id === replies[0].id)) throw new Error("The reply could not be saved.");
@@ -1148,16 +1153,15 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
                 const replies = lines.map(row => makeLine(row.speaker, countries.find(c => c.name === row.speaker)?.code || "", row.text));
                 return await store(replies) ? "" : null;
             }
-            const { reply, reaction, memorySummary, peace, treaty, accession } = await sendDiplomaticMessage(asked.text, country.name, countries, {
+            const { reply, reaction, memorySummary, peace, treaty, decision } = await sendDiplomaticMessage(asked.text, country.name, countries, {
                 chatId: thread.id, catchUp: asked.catchUp || "", proposal, messageTime: time, priorMessages: history,
-                accessionRequest: asked.id.startsWith("accession-request-"),
             });
             // A model can return just a peace or treaty decision. Keep the
             // existing decision path, with a durable anchor for the card.
             const visible = reply?.trim() || (peace || treaty ? uiString("Diplomacy") : "");
             const leaderMessage = makeLine(country.name, country.code || "", visible, memorySummary);
-            if (accession) leaderMessage.accession = accession;
-            const delivered = await store([leaderMessage], reaction);
+            const delivered = await store([leaderMessage], reaction,
+                proposal || peace || treaty || asked.demand ? null : { value: decision });
             if (!delivered || !current()) return null;
             const failed = error => logDebugEvent("diplomacy", "Could not apply a diplomatic reply.", error, { problem: true });
             if (peace) {
@@ -1166,7 +1170,7 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
             if (treaty) {
                 void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? asked.text : "" }).catch(failed);
             }
-            if (puppetMarkersFor(getRuntimeSlice("world"), player)[country.name]?.theyAre) {
+            if (delivered.status !== "closed" && puppetMarkersFor(getRuntimeSlice("world"), player)[country.name]?.theyAre) {
                 void checkDemandReply({ chat: delivered, speaker: country.name, reply, answering: asked.text,
                     messageId: leaderMessage.id, time }).then(events => {
                     if (!events?.length || !current()) return;
@@ -1593,6 +1597,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // A Council or accession table takes the group path even with one AI member
     // (submitPlayerText), where no demand is read, so none is offered there.
     const oneOnOne = !isGroup && !isInstitutional && !isLifecycleConversation;
+    // An accepted union retires the counterpart in the same write as its
+    // final reply. Leave the exchange visible until the player goes back.
+    const closedDirect = oneOnOne && chat.status === "closed";
     const theyAre = oneOnOne ? puppetMarkers[countries[0]?.name]?.theyAre ?? "" : "";
     // The composer offers "make this a demand" only to an Overlord writing to
     // its own Puppet; an Overlord's demands of the player arrive on their own.
@@ -1603,7 +1610,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // thread with the enemy the player's own terms, put from the composer.
     const peaceOffersAll = useRuntimeState("world", selectPeaceOffers);
     const warsAll = useRuntimeState("world", selectWars);
-    const peaceCounterpart = oneOnOne && !isAdvisorDesk ? counterparts[0] ?? null : null;
+    const peaceCounterpart = oneOnOne && !closedDirect && !isAdvisorDesk ? counterparts[0] ?? null : null;
     const peaceWar = peaceCounterpart ? warBetween(warsAll, playerCountry, peaceCounterpart.name) : null;
     // (In a shared game the enemy may be another player's country: they take or decline the terms themselves.)
     const sharedPeople = useSyncExternalStore(subscribeSharedGameRole, sharedGamePeople, sharedGamePeople);
@@ -1741,7 +1748,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
     const handleAddMembers = (newSelected) => {
         setShowAddMemberModal(false);
-        if (!newSelected?.length) return;
+        if (closedDirect || !newSelected?.length) return;
         if (inSharedGame()) {
             void askHostForThread({ op: "add", members: newSelected.map((country) => country.name).filter(Boolean) });
             return;
@@ -2508,7 +2515,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         const handlePlayerSubmit = async (asMessage = false) => {
             const text = playerInput.trim();
-            if (!text || isLoading || writingOwnReply) return;
+            if (closedDirect || !text || isLoading || writingOwnReply) return;
             if (ordering.current) return;
             const command = orders && asMessage !== true && readWarOrder(text, orderNames());
             if (command) {
@@ -2569,7 +2576,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // `fromDraft`: the id of the advisor's drafted letter the line was sent from.
         // `demand`: in a shared game, the demand the line makes or answers, which the host enters with it.
         const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null } = {}) => {
-            if (!text || isLoading || writingOwnReply) return;
+            if (closedDirect || !text || isLoading || writingOwnReply) return;
             // Speaking while the table is still talking cuts it off.
             cutIn();
             // In a shared game the host keeps every thread and answers for the AI
@@ -2859,7 +2866,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         {isLifecycleConversation ? (lifecycleNegotiationConcluded ? "Institution membership negotiation · concluded" : "Institution membership negotiation") : isGroup ? `${participantCount}-party diplomatic channel` : "Direct diplomatic channel"}
                     </div>
                 </div>
-                {!isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
+                {!closedDirect && !isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
                     <button data-oh-part="diplomacy.addCountry"
                         className="oh-tap"
                         onClick={() => setShowAddMemberModal(true)}
@@ -3004,7 +3011,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 <div data-advisor-desk="true" style={{ padding: ".62rem 1rem .76rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: "rgba(13,13,16,.46)", color: "rgba(255,255,255,.5)", fontSize: ".66rem", lineHeight: 1.45, flexShrink: 0 }}>
                     Your advisor brings you what your government learns in secret. Act on it with your orders.
                 </div>
-            ) : !isLoading ? (
+            ) : !closedDirect && !isLoading ? (
                 <div data-oh-part="diplomacy.composer" data-diplomacy-composer="modern" style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
                 {isInstitutionCouncil && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".6rem", marginBottom: ".38rem" }}>
                     <span style={{ fontSize: ".52rem", fontWeight: 850, letterSpacing: ".07em", color: "rgba(255,255,255,.4)", textTransform: "uppercase" }}>Council message</span>
@@ -3055,9 +3062,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {solo && peaceCounterpart && !unseen.size && <AccessionPanel key={chat.id} world={world} chat={chat} messages={messages}
-                    target={peaceCounterpart.name} busy={isLoading || writingOwnReply || orderBusy}
-                    ask={text => submitPlayerText(text, { id: newThreadId("accession-request") })} />}
                 {orders && <SubjectWarOrders current={orders} review={review} busy={orderBusy || isLoading || writingOwnReply}
                     error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}
                     onSend={review?.command && review.command === playerInput.trim() ? () => handlePlayerSubmit(true) : null} />}
@@ -3118,7 +3122,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             ) : null}
 
-            <Presence open={showAddMemberModal}>
+            <Presence open={!closedDirect && showAddMemberModal}>
                 <CountrySelectorModal
                     countries={availableCountries.filter((c) => !countries.some((existing) => (existing?.name || "").toLowerCase() === (c?.name || "").toLowerCase()))}
                     groups={groupsOnHere ? pickableGroupsOf(world, playerCountry).filter((group) => !countries.some((existing) => (existing?.name || "").toLowerCase() === group.name.toLowerCase())) : []}

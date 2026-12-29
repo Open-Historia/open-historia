@@ -79,3 +79,34 @@
 .oh-supply-content small { display: block; margin-block: .35rem; }
 .oh-supply { scroll-margin-block-start: 4.8rem; }
 .oh-supply summary { scroll-margin-block-start: 4.8rem; }
+
+.oh-country-dossier-tabs[data-production=true] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.oh-country-dossier-tabs[data-production=true] button { font-size: .68rem !important; }
+.oh-production h3 { margin: 0; padding: .8rem; font-size: .91rem; }
+.oh-production-lines { margin-block: .75rem; display: grid; gap: .42rem; }
+.oh-production .oh-production-lines button {
+  text-align: start;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: .3rem .6rem;
+  padding: .68rem;
+  color: var(--dossier-text);
+  border: 1px solid var(--dossier-line);
+  background: var(--oh-ui-surface, #182332);
+  opacity: 1;
+}
+.oh-production .oh-production-lines button:enabled { border-color: var(--dossier-accent); }
+.oh-production .oh-production-lines button[aria-pressed=true] {
+  background: var(--dossier-highlight, #265171);
+  box-shadow: inset 3px 0 var(--dossier-accent);
+}
+.oh-production-lines b, .oh-production-lines small:last-child { text-align: end; }
+.oh-production-lines b { color: var(--dossier-gain); }
+.oh-production-track { grid-column: 1 / -1; height: .33rem; background: var(--dossier-line); border-radius: 2px; overflow: hidden; }
+.oh-production-track i { display: block; height: 100%; background: var(--dossier-gain); }
+.oh-production-active, .oh-production .oh-supply-build { display: grid; gap: .44rem; margin-block: .8rem; }
+.oh-production-active strong, .oh-production .oh-supply-build strong { color: var(--dossier-accent); }
+@container (max-width: 430px) {
+  .oh-country-dossier-tabs[data-production=true] button { font-size: .59rem !important; }
+}

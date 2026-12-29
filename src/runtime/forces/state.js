@@ -155,7 +155,7 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, MARCH_KM, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
 import { roleOf } from "./arms.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
@@ -164,30 +164,11 @@ import { fleetRecord, fleetsOf } from "./fleets.js";
 import { FULL_READY, wingRecord, wingsOf } from "./wings.js";
 import { emptyTracks, tracksOf } from "./tracks.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
+import { MODES, modeOf, modeForOrder, isBorderAdvance, marches, sendsAway, markArmyCommand, supersedeCommand, inheritOrders } from "./armyCommand.js";
+export { MODES, modeOf, modeForOrder, modeFitsOrder, isBorderAdvance, marches, sendsAway } from "./armyCommand.js";
 import { strikesOf } from "./strikeOrders.js";
 
 export const FORCES_VERSION = 1;
-export const MODES = Object.freeze(["ease", "station", "defend", "attack", "conquer"]);
-export const modeOf = (formation) => (MODES.includes(formation?.mode) ? formation.mode : "ease");
-// The mode an order of a kind puts a formation in, from the one it is in.
-export const modeForOrder = (kind, mode) => {
-  if (kind === "withdraw" && (mode === "attack" || mode === "conquer")) return "defend";
-  if (kind === "take") return "conquer";
-  if (kind === "attack") return mode === "conquer" ? "conquer" : "attack";
-  if (kind === "hold" || kind === "dig" || kind === "man") return mode === "station" ? "station" : "defend";
-  return mode;
-};
-// Whether a formation in a mode can stay under an order of a kind (one whose mode is changed leaves an order it no longer fits).
-export const modeFitsOrder = (mode, kind) => {
-  if (kind === "take") return mode === "conquer";
-  if (kind === "attack") return mode === "attack" || mode === "conquer";
-  return true;
-};
-// Only the War Room's border advance combines player-authored arrows
-// with a named border. Its marching stance lasts for that order.
-export const isBorderAdvance = order => order?.by === "player" && order.kind === "move"
-  && order.shape === "border" && Boolean(order.shapeAt && order.arrows);
-
 export const isStaffOffensive = order => order?.by === "staff" && (order.kind === "attack" ||
   order.kind === "take" || (order.kind === "move" && order.shape === "encirclement"));
 // A formation may have received a different order earlier the same day.
@@ -520,6 +501,7 @@ export const orderRecord = (value) => {
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),
+    ...(Array.isArray(value.commands) ? { commands: [...new Set(value.commands.map(id => clean(id, 40)).filter(Boolean))].slice(0, ARMIES_MOST) } : {}),
   };
 };
 
@@ -1137,22 +1119,18 @@ const mint = (forces, letter) => {
   return id;
 };
 
-// Only newly raised formations go to the designated army. Leave an explicit assignment, the
-// place of muster, and existing orders alone, even when the army already has a front.
+// Only newly raised formations go to the designated army. Explicit assignments
+// and the place of muster always win.
 export const reinforcingArmies = (armies) => new Map(armies.filter((army) => army.reinforce).map((army) => [army.owner.toLowerCase(), army.id]));
 
 // The forces with a formation added: [forces, formation]. `forces` itself is left as it was.
-export const withFormation = (forces, given) => {
-  const next = { ...forces, formations: [...forces.formations] };
-  const formation = formationRecord({ ...given, id: mint(next, "f") });
-  if (!formation || next.formations.length >= FORMATIONS_MOST) return [forces, null];
-  if (!formation.army) formation.army = reinforcingArmies(next.armies).get(formation.owner.toLowerCase()) ?? "";
-  next.formations.push(formation);
-  return [READ.has(forces) ? read(next) : next, formation];
+export const withFormation = (forces, given, context) => {
+  const [next, added] = withFormations(forces, [given], context);
+  return added.length ? [next, added[0]] : [forces, null];
 };
 
 // The forces with an army made of some of a country's formations: [forces, army].
-export const withArmy = (forces, { owner, name = "", general = "", units = [] } = {}) => {
+export const withArmy = (forces, { owner, name = "", general = "", units = [] } = {}, context) => {
   const wanted = new Set(list(units));
   const mine = forces.formations.filter((formation) => wanted.has(formation.id) && formation.owner === clean(owner));
   if (mine.length === 0 || forces.armies.length >= ARMIES_MOST) return [forces, null];
@@ -1162,16 +1140,9 @@ export const withArmy = (forces, { owner, name = "", general = "", units = [] } 
   next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? { ...formation, army: army.id } : formation));
   const manned = new Set(next.formations.map((formation) => formation.army));
   next.armies = [...forces.armies.filter((other) => manned.has(other.id)), army];
+  inheritOrders(forces, next, taken, context);
   return [READ.has(forces) ? read(next) : next, army];
 };
-
-// What cannot move is given no order to: whether formations of a kind march at all (a garrison does not: MARCH_KM; a
-// troop type's speed is a share of its base kind's pace, so one based on a garrison does not either), and whether an
-// order sends those under it anywhere (all do but a hold or a dig given no place, which stand where they are). One
-// rule, wherever an order is given (withOrder, run.js give): a formation that does not march is left out of an order
-// that sends it anywhere, and an order left with none is not given.
-export const marches = (formation) => (MARCH_KM[formation?.kind] ?? MARCH_KM.infantry).some((km) => km > 0);
-export const sendsAway = (order) => !((order?.kind === "hold" || order?.kind === "dig") && !order.to && !order.path && !order.slots);
 
 // The forces with an order given: [forces, order]. The formations it names (those
 // of an army, where it names one) come under it and leave whatever order they
@@ -1187,6 +1158,7 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
   const next = { ...forces };
   const order = orderRecord({ ...given, id: mint(next, "o"), units: mine.map((formation) => formation.id), issued: given?.issued || date, state: "standing", reason: "", closed: "" });
   if (!order) return [forces, null];
+  markArmyCommand(order, forces.formations);
   const taken = new Set(order.units);
   // (Under it they are in the mode it calls for: to take is to conquer, to attack is to attack, to hold is to defend.)
   next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? formationRecord({ ...formation, order: order.id, mode: modeForOrder(order.kind, modeOf(formation)) }) : formation));
@@ -1194,7 +1166,7 @@ export const withOrder = (forces, given, { date = "" } = {}) => {
   next.orders = [
     ...forces.orders.map((other) => ((other.state === "standing" || other.state === "under-way") && !followed.has(other.id)
       ? { ...other, state: "stopped", reason: ORDER_REASON_TEXTS.superseded, closed: date }
-      : other)),
+      : supersedeCommand(other, order))),
     order,
   ];
   return [READ.has(forces) ? read(next) : next, order];
@@ -1227,7 +1199,7 @@ export const withWings = (forces, given) => {
 };
 
 // Many formations added at once (a new game's armies): [forces, formations].
-export const withFormations = (forces, given) => {
+export const withFormations = (forces, given, context) => {
   const next = { ...forces, formations: [...forces.formations] };
   const receiving = reinforcingArmies(next.armies);
   const added = [];
@@ -1238,6 +1210,10 @@ export const withFormations = (forces, given) => {
     if (!formation.army) formation.army = receiving.get(formation.owner.toLowerCase()) ?? "";
     next.formations.push(formation);
     added.push(formation);
+  }
+  if (added.some(f => f.army)) {
+    inheritOrders(forces, next, new Set(added.map(f => f.id)), context);
+    return [READ.has(forces) ? read(next) : next, next.formations.slice(forces.formations.length)];
   }
   return [READ.has(forces) ? read(next) : next, added];
 };

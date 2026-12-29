@@ -169,8 +169,8 @@ test("the tab is in the Stats pane, opens a country from a row, and asks no mode
   assert.ok(pane.includes("aria-pressed={statsView === \"ranking\"}"));
   assert.ok(pane.includes("{statsView === \"ranking\" && (\n                <RankingSection"));
   assert.ok(pane.includes("onPick={setTargetCountry}"));
-  // Going down the list assesses nobody: the tab loads what is there and generates nothing.
-  assert.match(pane, /else if \(statsView === "ranking"\) \{[^}]*loadSheet\(\{ generate: false, previewOpening: true \}\)/);
+  // Both ranking and production must open existing figures without starting an assessment.
+  assert.match(pane, /else if \(statsView === "ranking" \|\| statsView === "production"\) \{[^}]*loadSheet\(\{ generate: false, previewOpening: true \}\)/);
   const section = pane.slice(pane.indexOf("const RankingSection = "), pane.indexOf("const StatsPaneBody = "));
   for (const call of ["ensureCountryAssessed", "generateCountryStatSheet", "writeWorldState("]) assert.equal(section.includes(call), false, call);
   // Names and figures are not the translator's to touch; the wording is.

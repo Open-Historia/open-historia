@@ -84,3 +84,22 @@ test("The compact daily quote preserves the sign and exposes exact cents above t
     assert.equal(rateLabel(0, true), "0%");
     assert.equal(rateLabel(null, true), "—");
 });
+
+test("production costs and account rates follow the interface language on the same desktop", t => {
+    let code = "ru";
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    t.after(() => {
+        if (previous) Object.defineProperty(globalThis, "localStorage", previous);
+        else delete globalThis.localStorage;
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+        configurable: true, value: { getItem: key => key === "ui_language" ? code : null },
+    });
+    assert.match(cashLabel(69900000000, "USD").text, /млн/);
+    assert.equal(rateLabel(1.25), "1,25%");
+    code = "en";
+    assert.equal(cashLabel(69900000000, "USD").text, "$699M");
+    assert.equal(rateLabel(1.25), "1.25%");
+    code = "bad_locale";
+    assert.equal(cashLabel(69900000000, "USD").text, "$699M");
+});

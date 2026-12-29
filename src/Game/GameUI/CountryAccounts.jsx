@@ -10,6 +10,7 @@ const paths = {
     politics: "M3 9h18L12 3 3 9ZM5 12v5m5-5v5m4-5v5m5-5v5M3 20h18",
     diplomacy: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z",
     economy: "M4 20v-6h3v6ZM10.5 20V9h3v11ZM17 20V4h3v16Z",
+    production: "M3 20V4h3l1 9 6-4v4l7-4v11H3Zm4-4v1m4-1v1m4-1v1",
     ranking: "M9 20v-4h6v4ZM4 13h16M8 4h8v4a4 4 0 0 1-8 0ZM8 6H4v1a4 4 0 0 0 4 4m8-5h4v1a4 4 0 0 1-4 4M12 12v4",
     cash: "M3 7 17 3v4M3 7h17v13H3ZM20 11h-5a2.5 2.5 0 1 0 0 5h5ZM15 13.5h.2",
     review: "M4 5h16v16H4ZM4 10h16M8 3v4m8-4v4M8 15l3 3 5-5",

@@ -36,6 +36,7 @@ import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
 import { refusedOrdersKey } from "./overdueOrders.js";
 import { filedFateLabel } from "../../runtime/filedEvents.js";
+import { ownSupplyWork } from "./supplyProjects.js";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
@@ -1062,9 +1063,10 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const campaignId=getLibraryState()?.activeGameId;
     const writeOptions=()=>playerWriteOptions(game,campaignId);
     const country = game.country || "your nation";
+    const activeSupply = useRuntimeState("world", world => ownSupplyWork(world, game.country)?.active ?? null, game.country);
     const projectCount = React.useMemo(
-        () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length,
-        [boardProjects, game.country],
+        () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length + (activeSupply ? 1 : 0),
+        [boardProjects, game.country, activeSupply],
     );
     // Full display name for the header, never the code.
     const countryDisplayName = useCountryDisplayName(country);

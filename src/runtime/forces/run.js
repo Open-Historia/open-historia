@@ -67,6 +67,7 @@ import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
 import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
+import { armyCommand, enlistUnder, markArmyCommand, supersedeCommand } from "./armyCommand.js";
 import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
@@ -595,6 +596,7 @@ export const createForcesRun = (input = {}, from = null) => {
     const record = orderRecord({ ...given, owner: troops[0].owner, id: `o${mint ? mint("o", troops[0].owner) : run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
     if (!record) return null;
     if (!mint) run.next += 1;
+    markArmyCommand(record, run.troops);
     const left = new Set(troops.map((troop) => troop.orderId).filter(Boolean));
     for (const troop of troops) {
       troop.orderId = record.id;
@@ -607,7 +609,11 @@ export const createForcesRun = (input = {}, from = null) => {
     for (const other of run.orders) {
       if (!left.has(other.id) || (other.state !== "standing" && other.state !== "under-way")) continue;
       other.troops = other.troops.filter((troop) => troop.orderId === other.id);
-      if (other.troops.length > 0) continue;
+      if (other.troops.length > 0) {
+        const updated = supersedeCommand(other, record);
+        if (updated !== other) other.commands = updated.commands;
+        continue;
+      }
       other.state = "stopped";
       other.reason = ORDER_REASON_TEXTS.superseded;
       other.closed = dateOf(run.day);
@@ -649,7 +655,16 @@ export const createForcesRun = (input = {}, from = null) => {
     if (!record) return null;
     if (!mint) run.next += 1;
     if (!record.army) record.army = receiving.get(nameKey(record.owner)) ?? "";
-    const troop = enlist(record);
+    const army = record.army && !record.order && run.armies.find(a => a.id === record.army && nameKey(a.owner) === nameKey(record.owner));
+    const command = army && armyCommand({ orders: run.orders, formations: run.troops }, army);
+    const mode = command && enlistUnder(command.order, command.body, record, foe => foe
+      ? run.relations.hostile(record.owner, foe) : run.relations.fights(record.owner));
+    const troop = enlist(mode ? { ...record, order: command.order.id, mode } : record);
+    if (mode) {
+      troop.stand = command.order.stand;
+      command.order.troops.push(troop);
+      run.wake(troop.owner);
+    }
     byId.set(troop.id, troop);
     raisedToday.add(troop);
     return troop;

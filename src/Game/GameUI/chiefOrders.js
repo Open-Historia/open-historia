@@ -1,8 +1,9 @@
-/*! Open Historia — reviewing the chief of staff's joint orders. AGPL-3.0-or-later (see LICENSE). */
+/*! Open Historia — reviewing the chief of staff's joint orders. AGPL-3.0-or-later. */
 import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { mutateWorldState, readGameData } from "../../runtime/gameState.js";
+import { chiefTalk, withTalkLines } from "../../runtime/generalTalks.js";
 import { commandDesk, issueJointOrders, jointOrders } from "../../runtime/forces/chief.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 import { airOn, forcesOn, naviesOn } from "../AI/frontsGate.js";
@@ -11,36 +12,76 @@ import { isSimulationBusy } from "../AI/simulationStatus.js";
 const pending = new WeakMap();
 const stale = () => { throw new Error("stale"); };
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
-const fingerprint = rows => JSON.stringify(rows.map(({ branch, kind, ids, at, order, plan }) =>
-  [branch, kind, ids, at, order, plan?.previous, plan?.slots, plan?.arrows]));
+const fingerprint = rows => JSON.stringify(rows.map(({ key, branch, kind, ids, at, order, plan, previous }) =>
+  [key, branch, kind, ids, at, order, previous, plan?.previous, plan?.slots, plan?.arrows]));
 const groundKeys = ["regionOwnershipOverrides", "regionSovereigntyOverrides", "groupAreas",
   "groups", "customRegions", "wars", "agreements", "peaceTreaties", "warSettings", "unitTypes"];
+const scopes = { land: "picked", sea: "ships", air: "wings" };
 
-// Give the UI a disposable list of choices, never an op that can be edited
-// and sent back. One row can cover several missions of the same kind.
-export const reviewCommand = (input, request) => {
+// A single instruction can assign different forces to different fronts.
+// Do not merge two orders just because they have the same kind or let
+// an overlapping order silently undo another in the same submission.
+function compile(desk, requests) {
+  const rows = [], missing = [], seen = new Set();
+  for (const [i, request] of requests.entries()) {
+    const list = jointOrders(desk, request);
+    for (const [branch, scope] of Object.entries(scopes)) {
+      if (!request[branch] || request[branch] === "off") continue;
+      const assigned = new Set(list.filter(row => row.branch === branch).flatMap(row => row.ids));
+      if (!assigned.size || request[scope]?.some(id => !assigned.has(id))) {
+        missing.push({ branch, kind: request[branch], area: request.area });
+      }
+    }
+    for (const row of list) {
+      for (const id of row.ids) {
+        const unit = row.branch + ":" + id;
+        if (seen.has(unit)) throw new Error("overlap");
+        seen.add(unit);
+      }
+      const key = row.branch + "-" + row.kind + (i ? "-" + i : "");
+      rows.push({ ...row, key, area: request.area });
+    }
+  }
+  return { rows, missing };
+}
+
+// Save a private copy for confirmation. The UI gets the proposed effects,
+// never an editable operation or a handle to the player's forces.
+export const reviewChief = (input, directives) => {
   const { world, game } = input;
-  const rows = jointOrders(commandDesk(input), request);
+  if (!Array.isArray(directives) || !directives.length || directives.length > 32) stale();
+  const requests = structuredClone(directives);
+  const desk = commandDesk(input);
+  const { rows, missing } = compile(desk, requests);
   const groups = new Map();
   for (const row of rows) {
-    const key = row.branch + "-" + row.kind;
-    if (!groups.has(key)) groups.set(key, { key, branch: row.branch, kind: row.kind, count: 0, places: [] });
+    const { branch, kind, key, area } = row;
+    if (!groups.has(key)) groups.set(key, { key, branch, kind, area, count: 0, places: [], names: [] });
     const group = groups.get(key);
-    if (row.kind === "advance") {
+    if (kind === "advance") {
       const advancing = Object.keys(row.plan.arrows).length;
       group.count = advancing;
       group.held = row.ids.length - advancing;
       group.place = input.ground.nameOf(input.ground.atlas.regionAt(...row.at));
     } else group.count += row.ids.length;
-    group.places.push(...(row.plan ? Object.values(row.plan.slots) : [row.at]));
+    group.places.push(...(row.plan ? Object.values(row.plan.slots) : row.at ? [row.at] : []));
+    if (row.ids.length <= 3 && group.count <= 3) {
+      for (const id of row.ids) {
+        const name = desk[branch].find(unit => unit.id === id)?.name;
+        if (name) group.names.push(name);
+      }
+    }
+    if (group.count > 3) group.names = [];
   }
   const review = [...groups.values()];
   pending.set(review, {
     input: { ...input }, actor: actorStamp(game), campaign: getLibraryState()?.activeGameId,
-    request: { ...request, picked: request.picked?.slice() }, approved: fingerprint(rows), clock: world.forces.clock ?? 0,
+    requests, approved: fingerprint(rows), clock: world.forces.clock ?? 0,
   });
-  return review;
+  return { review, missing };
 };
+
+export const reviewCommand = (input, request) => reviewChief(input, [request]).review;
 
 export const confirmCommand = (review, approved, world, game) => {
   const saved = pending.get(review);
@@ -51,16 +92,15 @@ export const confirmCommand = (review, approved, world, game) => {
   if ((world.forces?.clock ?? 0) !== saved.clock || groundKeys.some(key => !same(before[key], world[key])) ||
       ["tree", "bases", "shares", "claims"].some(key => !same(before.forces[key], world.forces?.[key]))) stale();
   const desk = commandDesk({ ...saved.input, world, game });
-  const rows = jointOrders(desk, saved.request);
+  const { rows } = compile(desk, saved.requests);
   if (fingerprint(rows) !== saved.approved) stale();
   const wanted = new Set(approved);
-  const chosen = rows.filter(row => wanted.has(row.branch + "-" + row.kind));
-  if (!chosen.length || new Set(chosen.map(row => row.branch + "-" + row.kind)).size !== wanted.size) stale();
+  const chosen = rows.filter(row => wanted.has(row.key));
+  if (!chosen.length || new Set(chosen.map(row => row.key)).size !== wanted.size) stale();
   return issueJointOrders(desk, chosen);
 };
 
-export const sendCommand = async (review, approved) => {
-  const saved = pending.get(review);
+const write = async (saved, lines, update) => {
   const check = () => {
     if (isSimulationBusy()) throw new Error("busy");
     if (!saved?.campaign || saved.campaign !== getLibraryState()?.activeGameId || isSharedMultiplayerSession()
@@ -70,7 +110,15 @@ export const sendCommand = async (review, approved) => {
   await mutateWorldState(async world => {
     const game = await readGameData({ force: true });
     check();
-    if (!forcesOn(world)) stale();
-    return { ...world, forces: confirmCommand(review, approved, world, game) };
+    assertActorStamp(saved.actor, game);
+    if (!forcesOn(world) || game.humanCountries?.length || isSceneInProgress(world.activeInteractive)) stale();
+    const next = update ? { ...world, forces: update(world, game) } : world;
+    if (!lines?.length) return next;
+    return { ...next, generalTalks: withTalkLines(next.generalTalks, chiefTalk(game.country), lines) };
   }, { expectedActor: saved.actor, expectedGameId: saved.campaign });
 };
+
+export const sendCommand = (review, approved, lines) =>
+  write(pending.get(review), lines, (world, game) => confirmCommand(review, approved, world, game));
+
+export const rememberBrief = (input, campaign, lines) => write({ input, actor: actorStamp(input.game), campaign }, lines);

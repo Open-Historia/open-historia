@@ -184,7 +184,7 @@ export const ArmyDock = ({ hidden, planner, armies, loose, mine, mineById, troop
             <Tool icon="clear" title="Clear selection" data-oh-army-clear="" onClick={() => choose([])} disabled={locked} />
             {!isMobile && <Tool icon="locate" title="Show on map" onClick={() => onFocus(picked)} />}
           </>}
-          {army && <Tool icon="reinforce" title="New divisions join this army." caption={t("Auto-reinforce")}
+          {army && <Tool icon="reinforce" title="New divisions join this army and follow its current order." caption={t("Auto-reinforce")}
             data-oh-army-reinforce="" aria-pressed={!!army.reinforce} disabled={locked}
             onClick={() => act({ op: "reinforce", army: army.id, enabled: !army.reinforce })} />}
           {!narrow && <>

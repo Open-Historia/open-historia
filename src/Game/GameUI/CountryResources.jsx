@@ -98,15 +98,10 @@ export function Sanctions({ actor, target, world, busy }) {
     </div>;
 }
 
-export function CountryResources({ world, country, currency }) {
-    const { enabled, game, pending, failed, issue } = useDecision(world, country);
-    const [choice, setChoice] = useState("");
+export function CountryResources({ world, country }) {
+    const { enabled } = useDecision(world, country);
     const market = useMemo(() => enabled && tradeMarkets(world).get(country), [world, country, enabled]);
-    const busy = useTurnRunning(Boolean(choice));
     if (!market) return null;
-    const own = game.country === country;
-    const project = world.modernDayTrade?.projects?.[country];
-    const offer = choice && investment(world, country, choice, game.gameDate, market);
     const metrics = [["Economic independence", market.independence], ["Sanctions pressure", market.pressure],
         ["Competitiveness", market.competitiveness]];
     return <details className="oh-supply" data-oh-part="country.resources" data-no-translate="">
@@ -143,23 +138,62 @@ export function CountryResources({ world, country, currency }) {
                     <React.Fragment key={k}><span>{t(label)}</span><b>{points(market.effects[k])}</b></React.Fragment>)}
             </div>}
             <small>{t("Trade agreements can replace part of the lost supply.")} {t("A score of 100 protects imports from sanctions.")}</small>
-            {project && sectors[project.key] && <p>{t("Expand domestic production")} · {t(sectors[project.key])} · {formatGameDateShort(project.due, getStoredLanguage())}</p>}
-            {own && !project && keys.some(k => market.rows[k].imports > 0) && <div className="oh-supply-build">
-                <label>{t("Expand domestic production")}
-                    <select data-oh-part="country.expandSector" value={choice} disabled={pending} onChange={e => setChoice(e.target.value)}>
-                        <option value="">—</option>
-                        {keys.filter(k => market.rows[k].imports > 0).map(k => <option key={k} value={k}>{t(sectors[k])}</option>)}
-                    </select>
-                </label>
-                {offer && <>
-                    <small>{t("Costs 0.25% of GDP. Domestic production increases by 10 percentage points after 90 days.")}</small>
-                    <button type="button" data-oh-part="country.expandConfirm" disabled={busy || pending || !offer.funded}
-                        onClick={async () => { if (await issue("invest", choice, offer.cost)) setChoice(""); }}>
-                        {t(offer.funded ? "Confirm" : "Insufficient funds")} · {cashLabel(offer.cost, currency).text}
-                    </button>
-                </>}
-                {failed && <div role="alert">{t("Try again")}</div>}
-            </div>}
         </div>
     </details>;
+}
+
+// These are the same accounts as the Projects list. Opening this view never
+// funds, settles or creates a second copy of an existing expansion.
+export function CountryProduction({ world, country, currency, blocked }) {
+    const { enabled, game, pending, failed, issue } = useDecision(world, country);
+    const [choice, setChoice] = useState("");
+    const busy = useTurnRunning(Boolean(choice));
+    const market = useMemo(() => enabled && !blocked && tradeMarkets(world).get(country), [world, country, enabled, blocked]);
+    if (!market) return <p>{t("Production")} · —</p>;
+    const own = game.country === country;
+    const project = world.modernDayTrade?.projects?.[country];
+    const capacity = world.modernDayTrade?.capacity?.[country];
+    const offer = own && choice && investment(world, country, choice, game.gameDate, market);
+    const date = value => formatGameDateShort(value, getStoredLanguage());
+    return <section className="oh-supply oh-production" data-no-translate="" data-oh-part="country.production">
+        <h3>{t("Domestic production")}</h3>
+        <div className="oh-supply-content">
+            <small>{t("All figures are estimates of supply as a share of domestic demand.")}</small>
+            <div className="oh-production-lines">
+                {keys.map(k => {
+                    const row = market.rows[k];
+                    const allowed = own && !project && row.imports >= .01 && !(capacity?.[k] >= 100);
+                    return <button key={k} type="button" data-oh-production-sector={k}
+                        aria-pressed={!!offer && choice === k} disabled={!allowed || pending}
+                        onClick={() => setChoice(choice === k ? "" : k)}>
+                        <strong>{t(sectors[k])}</strong>
+                        <b dir="ltr">{row.estimated && "~"}{percent(row.domestic)}</b>
+                        <span className="oh-production-track" aria-hidden="true">
+                            <i style={{ width: Math.min(100, row.domestic) + "%" }} />
+                        </span>
+                        <small>{t("Imports")} · {percent(row.delivered)}</small>
+                        <small className={row.shortage > 0 ? "oh-short" : ""}>{t("Shortfall")} · {percent(row.shortage)}</small>
+                    </button>;
+                })}
+            </div>
+            {project && sectors[project.key] && <div className="oh-production-active">
+                <strong>{t("Projects")} · {t(sectors[project.key])}</strong>
+                <span>{t("Expected finish")} · {date(project.due)}</span>
+            </div>}
+            {own && !project && keys.some(k => market.rows[k].imports >= .01 && !(capacity?.[k] >= 100)) &&
+                <div className="oh-supply-build">
+                    <strong>{t("Expand domestic production")}{offer && " · " + t(sectors[choice])}</strong>
+                    <small>{t("Costs 0.25% of GDP. Domestic production increases by 10 percentage points after 90 days.")}</small>
+                    {offer && <>
+                        <span>{t("Expected finish")} · {date(offer.due)}</span>
+                        <button type="button" data-oh-part="country.expandConfirm" disabled={busy || pending || !offer.funded}
+                            onClick={async () => { if (await issue("invest", choice, offer.cost)) setChoice(""); }}>
+                            {t(offer.funded ? "Confirm" : "Insufficient funds")} · {cashLabel(offer.cost, currency).text}
+                        </button>
+                    </>}
+                    {failed && <div role="alert">{t("Try again")}</div>}
+                </div>}
+            <small>{t("Trade agreements can replace part of the lost supply.")} {t("A score of 100 protects imports from sanctions.")}</small>
+        </div>
+    </section>;
 }

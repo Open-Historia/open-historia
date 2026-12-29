@@ -6,6 +6,7 @@ import { nameKey } from "../../runtime/forces/parties.js";
 import { polityDisplayName } from "../../runtime/polityNames.js";
 import { lookupLabel, uiString } from "../../runtime/translator.js";
 import { reviewCommand, sendCommand } from "./chiefOrders.js";
+import { ChiefConversation } from "./ChiefConversation.jsx";
 import { ForcesCommand } from "./forcesCommand.jsx";
 import { ALARM, AMBER, BONE, BONE_SOFT, keyStyle, linkStyle, trayStyle } from "./warRoomLook.js";
 
@@ -16,15 +17,21 @@ const row = { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.
 const actions = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5rem" };
 const branches = { land: "Army", sea: "Fleets", air: "Air force" };
 const labels = {
+  stay: "Hold position", release: "Cancel order", hunt: "Hunt transports", bombard: "Bombard",
+  strike: "Strike", ships: "Strike shipping", supply: "Cut supply",
   auto: "Staff choice", off: "Off", hold: "Hold", dig: "Dig in", advance: "Advance",
   patrol: "Patrol", escort: "Escort", attack: "Seek battle", blockade: "Blockade", port: "Put into port",
   support: "Air support", interdict: "Interdict", scout: "Scout the area", grounded: "Keep aircraft grounded",
 };
-const word = (branch, kind) => text(branch === "air" && kind === "patrol" ? "Hold the sky" : labels[kind]);
+const word = (branch, kind) => text(branch === "air" && kind === "hunt" ? "Hunt submarines" :
+  branch === "air" && kind === "patrol" ? "Hold the sky" : labels[kind]);
+
+const describe = ({ branch, kind, count }) => text(branches[branch]) + " · " + word(branch, kind) + (count ? " × " + count : "");
 
 const JointDesk = ({ game, world, ground, view, navies, aircraft, picked = [], locked, onFocus, domain }) => {
   const era = view?.era ?? 2;
-  const input = useMemo(() => ({ game, world, ground, era, navies, aircraft }), [game, world, ground, era, navies, aircraft]);
+  const [replace, setReplace] = useState(false);
+  const input = useMemo(() => ({ game, world, ground, era, navies, aircraft, replace }), [game, world, ground, era, navies, aircraft, replace]);
   const desk = useMemo(() => commandDesk(input), [input]);
   const [area, setArea] = useState(() => desk.areas.find(item => item.enemy && item.lines)?.country ?? "");
   const [scope, setScope] = useState(picked.length ? "picked" : "all");
@@ -37,10 +44,11 @@ const JointDesk = ({ game, world, ground, view, navies, aircraft, picked = [], l
   const reviewedUnits = useRef("");
   const target = desk.areas.find(item => item.country === area);
   const war = target && desk.relations.enemiesOf(desk.player).includes(nameKey(area));
+  const end = [...(replace ? ["release"] : []), "off"];
   const options = {
-    land: ["auto", ...(target?.lines ? ["hold", ...(target.enemy ? ["advance"] : [])] : []), "dig", "off"],
-    sea: ["auto", "patrol", "escort", ...(target?.enemy ? ["attack"] : []), ...(war ? ["blockade"] : []), "port", "off"],
-    air: ["auto", "patrol", "scout", ...(target?.enemy && target.lines ? ["support", "interdict"] : []), "grounded", "off"],
+    land: ["auto", ...(target?.lines ? ["hold", ...(target.enemy ? ["advance"] : [])] : []), "stay", "dig", ...end],
+    sea: ["auto", "patrol", "escort", ...(target?.enemy ? ["attack", "hunt", "bombard"] : []), ...(war ? ["blockade"] : []), "port", ...end],
+    air: ["auto", "patrol", "scout", ...(target?.enemy ? ["support", "interdict", "strike", "supply", "ships", "hunt"] : []), "grounded", ...end],
   };
   const enabled = ["land", ...(navies ? ["sea"] : []), ...(aircraft ? ["air"] : [])];
   const soldiers = scope === "picked" ? picked : scope === "all" ? null : desk.land.filter(unit => unit.army === scope).map(unit => unit.id);
@@ -80,7 +88,15 @@ const JointDesk = ({ game, world, ground, view, navies, aircraft, picked = [], l
   const unavailable = locked || busy || !possible || (!!area && !target) || enabled.some(b => !options[b].includes(orders[b]));
   return (
     <div style={{ display: "grid", gap: "0.48rem", marginTop: "0.45rem", fontSize: "0.75rem" }}>
-      <div style={{ color: BONE_SOFT, lineHeight: 1.4 }}>{text("Only available units receive orders. Existing orders stay in place.")}</div>
+      <ChiefConversation {...{ input, desk, picked, locked: locked || busy, onFocus, describe, replace }}
+        setReplace={value => {
+          clear(); setReplace(value);
+          if (!value) setOrders(Object.fromEntries(Object.entries(orders).map(([k, v]) => [k, v === "release" ? "off" : v])));
+        }} />
+      <details>
+      <summary style={{ color: BONE_SOFT, cursor: "pointer", padding: ".35rem 0" }} data-oh-chief-manual="">{text("Manual")}</summary>
+      <div style={{ display: "grid", gap: ".45rem" }}>
+      {!replace && <div style={{ color: BONE_SOFT, lineHeight: 1.4 }}>{text("Only available units receive orders. Existing orders stay in place.")}</div>}
       <label style={row}>
         {text("Front")}
         <select data-no-translate="" style={selects} data-oh-command-area="" value={area} disabled={busy} onChange={event => {
@@ -135,6 +151,8 @@ const JointDesk = ({ game, world, ground, view, navies, aircraft, picked = [], l
         </div>
       </>}
       {notice && <div role="status" style={{ color: notice === "done" ? BONE : ALARM }}>{text(messages[notice])}</div>}
+      </div>
+      </details>
       {domain !== "land" && <ForcesCommand game={game} navies={navies} air={aircraft} />}
     </div>
   );
@@ -151,7 +169,7 @@ export const ChiefOfStaff = props => {
         data-oh-chief-of-staff="" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{text("Chief of staff")}</span><span aria-hidden="true">{open ? "−" : "+"}</span>
       </button>
-      {open && <JointDesk {...props} />}
+      {open && <JointDesk key={props.game.country + ":" + (props.game.playerControl?.revision ?? 0)} {...props} />}
     </div>
   );
 };

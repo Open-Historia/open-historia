@@ -1,6 +1,13 @@
 /*! Open Historia — display units for the Country accounts. AGPL-3.0-or-later. */
 import { economicDisplayMinorValue, economicCurrencySymbol, formatEconomicDisplayMinor } from "../../runtime/economicDisplayCurrency.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { DEFAULT_LANGUAGE, getStoredLanguage, LANGUAGES } from "../../runtime/i18n.js";
+
+// The game language can differ from the desktop locale.
+function accountLocale() {
+    const code = getStoredLanguage();
+    return LANGUAGES.some(language => language.code === code) ? code : DEFAULT_LANGUAGE;
+}
 
 // Keep cents exact through conversion. Only the short label is rounded.
 export function cashLabel(value, currency, signed = false) {
@@ -11,14 +18,14 @@ export function cashLabel(value, currency, signed = false) {
     const exact = sign + formatEconomicDisplayMinor(value, currency);
     const magnitude = cents < 0n ? -cents : cents;
     if (magnitude < 10000000n) return { text: exact, exact };
-    const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumSignificantDigits: 4 });
+    const compact = new Intl.NumberFormat(accountLocale(), { notation: "compact", maximumSignificantDigits: 4 });
     const text = (cents < 0n ? "−" : sign) + economicCurrencySymbol(currency) + compact.format((magnitude + 50n) / 100n);
     return { text, exact };
 }
 
 export function rateLabel(value, signed = false) {
     if (!Number.isFinite(value)) return "—";
-    return (signed && value > 0 ? "+" : "") + value.toLocaleString(undefined, { maximumFractionDigits: 3 }) + "%";
+    return (signed && value > 0 ? "+" : "") + value.toLocaleString(accountLocale(), { maximumFractionDigits: 3 }) + "%";
 }
 
 export function spendingBars(view) {

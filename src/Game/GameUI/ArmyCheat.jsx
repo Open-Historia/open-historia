@@ -267,7 +267,7 @@ function ArmyRosterEditor({ visible, owner, world, game, forces, rows, describe,
       <input type="checkbox" checked={draft.reinforce} style={checks} data-oh-part="cheats.armyReinforce"
         onChange={e => update({ reinforce: e.target.checked })} />
       <b>{t("Auto-reinforce")}</b>
-      <span style={muted}>{t("New divisions join this army.")}</span>
+      <span style={muted}>{t("New divisions join this army and follow its current order.")}</span>
     </label>
     <div style={muted}>{t("Check the divisions to include in this army. Uncheck members to detach them. Existing orders stay in effect.")}</div>
     <div style={grid}>

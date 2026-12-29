@@ -1,7 +1,7 @@
 /*! Proposals name things, never game IDs. No writes in this module. */
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
-import { applyForcesOp } from "../../runtime/forces/ops.js";
+import { applyForcesOp, atWarWith } from "../../runtime/forces/ops.js";
 import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import { parseArmyDraft } from "./advisorArmyDraft.js";
 
@@ -71,7 +71,7 @@ export const armyReview = (world, game, raw, limits = {}) => {
         default: reject();
     }
     const result = applyForcesOp(forces, op, { player, date: game.gameDate, fieldable: limits.fieldable,
-        men: limits.men, era: limits.era, unitTypes: world.unitTypes });
+        men: limits.men, era: limits.era, unitTypes: world.unitTypes, atWar: atWarWith(world.wars, player) });
     if (result.error || !result.forces || (op.op === "callup" && result.called !== draft.count)) reject();
     const ids = new Set(chosen.map(row => row.id));
     if (op.op === "army" && op.units?.length) {
@@ -86,6 +86,12 @@ export const armyReview = (world, game, raw, limits = {}) => {
         affected: chosen.map(row => [row.id, row.name, row.kind, row.unitType, row.army, row.mode, row.order, row.strength]),
         existingOrders: chosen.filter(row => row.order).length,
         replacedOrders: chosen.filter(row => row.order && row.order !== updated.get(row.id)?.order).length,
+        // Joining an army can now execute its command. A changed order or
+        // a ceasefire after review must invalidate the original proposal.
+        ...(draft.op === "reinforce" ? { inherited: chosen.map(row => {
+            const next = updated.get(row.id);
+            return [next.order, next.mode];
+        }) } : {}),
         ...(op.op === "callup" ? { reserve: limits.reserve, pending: forces.callups.filter(mine) } : {}),
     };
     return { preview, forces: result.forces };

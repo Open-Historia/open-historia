@@ -22,7 +22,7 @@ import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, 
 import { APP_HEIGHT, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
 
 import { getNationFlags } from "../../runtime/assets.js";
-import { economicDisplayUnitLabel, formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
+import { formatEconomicDisplayValue, getActiveEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import { resolveChosenPolityFlag, resolvePolityFlag } from "../../runtime/polityFlags.js";
@@ -68,9 +68,11 @@ import { ownProjectBenefitRecords, latestOwnProjectBenefitResult } from "./proje
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { DEFAULT_STAT_INDEX_ROWS } from "../../runtime/statIndexDefinitions.js";
 import { statPathsOf } from "../../runtime/statPaths.js";
-import { uiString } from "../../runtime/translator.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
 import { TAG_SEARCH_FROM, searchTags, stepTagFocus, tickedFirst } from "./projectTagMenu.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { ownSupplyWork, supplyProjectCards } from "./supplyProjects.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { formatGameDateReadable, formatGameDateShort } from "../../runtime/gameDates.js";
 import { nameInitials } from "../../../server/nameKey.js";
 import { planProject } from "../AI/gameplayLazy.js";
 import { inSharedGame, isSharedMultiplayerSession, requestFromHost, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
@@ -619,7 +621,7 @@ const Milestones = ({ plan }) => {
 
 // ---- one card --------------------------------------------------------------
 
-const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurrency, sharedSession, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
+const ProjectCard = memo(({ project, production, fundingProjection, fundingMode, displayCurrency, sharedSession, statDefinition, eventTitles, expanded, financeFocus, busy, error = "", playerCountry, playerLandless, ownerFlags, ownerNames, finish, planning, onToggleExpand, onAskAdvisor, onShowOnMap, onSetFunding, onSetSecrecy, onAbandon, onPlan }) => {
   const flags = deriveProjectFlags(project);
   const open = isProjectOpen(project);
   const mine = isPlayerProject(project, playerCountry);
@@ -657,6 +659,10 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
     : [];
   const progress = Math.floor(Number(project.progress) || 0);
   const finishLine = (() => {
+    if (production) {
+      const date = project.dueLabel;
+      return open ? uiString("Expected finish") + " · " + date : uiString("Completed {{date}}", { date });
+    }
     if (project.status === "complete") return project.completedAt ? uiString("Completed {{date}}", { date: readableDate(project.completedAt) }) : uiString("Completed");
     if (!open) return "";
     if (flags.planning) return uiString("Waiting for its plan");
@@ -667,11 +673,11 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
   })();
 
   return (
-    <article data-oh-part="projects.card" ref={cardRef} className="oh-project-card" style={cardStyle}>
+    <article data-oh-part="projects.card" data-production-project={production ? project.status : undefined} ref={cardRef} className="oh-project-card" style={cardStyle}>
       <div style={{ alignItems: "flex-start", display: "flex", flexWrap: "wrap", gap: "0.5rem", justifyContent: "space-between" }}>
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem", minWidth: 0, flex: "1 1 13rem" }}>
           <button data-oh-part="projects.title" type="button" className="oh-tap-row oh-project-title" aria-expanded={detailsOpen} onClick={toggleDetails}>
-            <span aria-hidden="true">{project.kind === "operation" ? "⚔" : "🔬"}</span>
+            <span aria-hidden="true">{production ? "🏭" : project.kind === "operation" ? "⚔" : "🔬"}</span>
             <span data-no-translate style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{project.name}</span>
             <TagMenuChevron open={detailsOpen} />
           </button>
@@ -702,7 +708,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
       {ownerKey && (
         <OwnerBadge
           mine={mine}
-          name={ownerLabel}
+          name={translateNow(ownerLabel)}
           flagUrl={resolveOwnerFlagUrl(ownerKey, ownerFlags, mine && playerLandless)}
         />
       )}
@@ -737,6 +743,15 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
+      {production && (
+        <div data-oh-part="projects.production" style={{ display: "grid", gap: ".3rem", marginTop: ".45rem", fontSize: ".72rem", color: "var(--oh-ui-muted, rgba(255,255,255,.7))" }}>
+          {project.paidMinor && <span>{uiString("Actually paid to date: {{amount}}", { amount: formatTreasuryMinor(project.paidMinor, displayCurrency) })}</span>}
+          {detailsOpen && <>
+            <span>{uiString("Start date")} · {formatGameDateShort(project.startedAt, getStoredLanguage())} · {uiString("90 days")}</span>
+            <span>{uiString("Domestic production")} +10 {uiString("percentage points")}</span>
+          </>}
+        </div>
+      )}
       {project.plan && fundingMode === "nonmonetary" && (
         <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.7rem", marginTop: "0.45rem" }}>
           {uiString("Time and effort only; no financial payments recorded")}
@@ -772,7 +787,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
         </div>
       )}
 
-      {detailsOpen && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.6rem" }}>
+      {detailsOpen && !production && <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.6rem" }}>
         <button data-oh-part="projects.askAdvisor"
           type="button"
           className="oh-tap-row"
@@ -801,7 +816,7 @@ const ProjectCard = memo(({ project, fundingProjection, fundingMode, displayCurr
       {detailsOpen && open && mine && project.plan && fundingMode !== "nonmonetary" && !sharedSession &&
         <ProjectBudgetEditor project={project} displayCurrency={displayCurrency} disabled={busy}
           chrome={{ ghostButtonStyle, accentButtonStyle, inputStyle, smallLabel }} Chevron={TagMenuChevron}/>}
-      {detailsOpen && open && mine && (
+      {detailsOpen && open && mine && !production && (
         <div style={{
           alignItems: "center",
           borderTop: "1px solid rgba(255,255,255,0.07)",
@@ -1524,6 +1539,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   const reviewOpen = Boolean(reviewTarget && planningSelection.open);
   const closeReview = useCallback(() => setPlanningSelection(prior => prior ? { ...prior, open: false } : null), []);
   const displayCurrency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
+  const currencyLabel = uiString("2026-{{currency}} equivalent", { currency: displayCurrency });
   const [eventTitles, setEventTitles] = useState(() => new Map());
   const [hasLoaded, setHasLoaded] = useState(false);
   const [customFlags, setCustomFlags] = useState(() => ({}));
@@ -1633,7 +1649,14 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   // services have learned of (isKnownToPlayer). The rest run unseen.
   const known = useMemo(() => projects.filter((project) => isKnownToPlayer(project, playerCountry)), [projects, playerCountry]);
   const latestBenefit = useMemo(() => latestOwnProjectBenefitResult(known, playerCountry), [known, playerCountry]);
-  const availableTags = useMemo(() => collectProjectTags(known), [known]);
+  // Supply projects have already been paid. Keep them out of the engine,
+  // archive, budget, financing and all project write paths.
+  const supply = useRuntimeState("world", world => ownSupplyWork(world, country), country);
+  const language = getStoredLanguage();
+  const production = useMemo(() => supplyProjectCards(supply, playerCountry, gameDate, uiString, language),
+    [supply, playerCountry, gameDate, language]);
+  const entries = useMemo(() => [...known, ...production], [known, production]);
+  const availableTags = useMemo(() => collectProjectTags(entries), [entries]);
   useEffect(() => {
     setActiveTags((current) => {
       const next = current.filter((tag) => availableTags.includes(tag));
@@ -1642,20 +1665,20 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
   }, [availableTags]);
 
   const visible = useMemo(() => {
-    const filtered = filterProjects(known, { owner: "all", playerCountry, query, tags: activeTags });
+    const filtered = filterProjects(entries, { owner: "all", playerCountry, query, tags: activeTags });
     const scoped = filtered.filter((project) => (showClosed ? isProjectClosed(project) : !isProjectClosed(project)));
     return sortProjects(scoped, sortKey);
-  }, [known, playerCountry, query, activeTags, showClosed, sortKey]);
+  }, [entries, playerCountry, query, activeTags, showClosed, sortKey]);
   const mine = useMemo(() => visible.filter((project) => isPlayerProject(project, playerCountry)), [visible, playerCountry]);
   const abroad = useMemo(() => visible.filter((project) => !isPlayerProject(project, playerCountry)), [visible, playerCountry]);
 
-  const closedCount = useMemo(() => known.filter(isProjectClosed).length, [known]);
+  const closedCount = useMemo(() => entries.filter(isProjectClosed).length, [entries]);
   // Only what the player knows of: the button never betrays a foreign power's closed covert work.
   const hasClosedBoardRecords = useMemo(() => known.some(isProjectClosed), [known]);
   const visibleArchive = useMemo(() => projectArchive.filter((entry) =>
     entry?.board === "world" && entry?.project && isKnownToPlayer(entry.project, playerCountry)),
   [projectArchive, playerCountry]);
-  const openCount = known.length - closedCount;
+  const openCount = entries.length - closedCount;
   useEffect(() => {
     if (closedCount === 0) setShowClosed(false);
   }, [closedCount]);
@@ -1908,6 +1931,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
       key={JSON.stringify([project.id,financeFocus?.id===project.id?financeFocus.serial:0])}
       financeFocus={financeFocus?.id===project.id?financeFocus.serial:0}
       project={project}
+      production={production.includes(project)}
       fundingMode={means.mode}
       sharedSession={sharedSession}
       fundingProjection={fundingProjection?.byProject.get(project.id)}
@@ -1968,13 +1992,13 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
                   <div className="oh-portfolio-value" data-no-translate>{treasuryView.status === "settled" || treasuryView.status === "opening" || treasuryView.status === "clock-mismatch" ? formatTreasuryMinor(treasuryView.liquidCashMinor, displayCurrency) : "—"}</div>
                   <div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>
                     {treasuryView.status === "settled" ? uiString("Settled cash") : treasuryView.status === "opening" ? uiString("Opening balance only") : treasuryView.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed")}
-                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · {economicDisplayUnitLabel(displayCurrency)}</span>}
+                    {treasuryView.asOfDate && <span data-no-translate> · {treasuryView.asOfDate} · {currencyLabel}</span>}
                   </div>
                 </div>
                 <div>
                   <span style={smallLabel}>{uiString("Planned monthly commitments")}</span>
                   <div className="oh-portfolio-value" data-no-translate>{formatMoney(means.committed, displayCurrency)}</div>
-                  <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{economicDisplayUnitLabel(displayCurrency)}</span>
+                  <span style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))"}}>{currencyLabel}</span>
                   {fundingProjection?.financed>0&&<div style={{fontSize:"0.7rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.6))",marginTop:".25rem"}}>{uiString("From financing")}: <strong data-no-translate>{formatMoney(fundingProjection.financed,displayCurrency)}</strong></div>}
                 </div>
               </div>
@@ -1999,7 +2023,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             </>
           )}
         </section>
-        {known.length > 0 && (
+        {entries.length > 0 && (
           <>
             <div style={{ position: "relative" }}>
               <span style={{ color: "rgba(255,255,255,0.35)", display: "flex", left: "0.55rem", position: "absolute", top: "50%", transform: "translateY(-50%)" }}>
@@ -2008,7 +2032,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
               <input data-oh-part="projects.search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search projects…"
+                placeholder={uiString("Search projects…")}
                 data-no-translate
                 style={{ ...inputStyle, padding: "0.4rem 0.5rem 0.4rem 1.7rem" }}
               />
@@ -2016,12 +2040,12 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "0.35rem", position: "relative" }}>
               <select data-oh-part="projects.showClosed" className="oh-tap-row" value={sortKey} onChange={(event) => setSortKey(event.target.value)} style={selectStyle} data-no-translate>
                 {PROJECT_SORTS.map((sort) => (
-                  <option key={sort.key} value={sort.key} style={{ backgroundColor: "var(--oh-ui-bg, #18181b)" }}>{sort.label}</option>
+                  <option key={sort.key} value={sort.key} style={{ backgroundColor: "var(--oh-ui-bg, #18181b)" }}>{uiString(sort.label)}</option>
                 ))}
               </select>
               {closedCount > 0 && (
                 <Chip active={showClosed} onClick={() => setShowClosed((value) => !value)}>
-                  {showClosed ? `← Running (${openCount})` : `Closed (${closedCount})`}
+                  {showClosed ? uiString("← Running ({{openCount}})", { openCount }) : uiString("Closed ({{closedCount}})", { closedCount })}
                 </Chip>
               )}
               {availableTags.length > 0 && (
@@ -2098,7 +2122,7 @@ const ProjectsBoard = ({ isOpen, onOpenAdvisor, mapRef, financeRequest }) => {
             Loading…
           </div>
         )}
-        {hasLoaded && known.length > 0 && visible.length === 0 && (
+        {hasLoaded && entries.length > 0 && visible.length === 0 && (
           <div style={{ border: "1px dashed rgba(255,255,255,0.14)", borderRadius: "10px", color: "rgba(255,255,255,0.4)", fontSize: "0.73rem", fontStyle: "italic", padding: "0.9rem", textAlign: "center" }}>
             {showClosed ? "No closed entries match those filters." : "Nothing matches those filters."}
           </div>

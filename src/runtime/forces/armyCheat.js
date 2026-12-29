@@ -1,4 +1,6 @@
 /*! Open Historia — single-player division and army editor. AGPL-3.0-or-later. */
+import { inheritOrders } from "./armyCommand.js";
+import { atWarWith } from "./ops.js";
 import { BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "./constants.js";
 import { MODES, formationRecord, formationRow, modeOf, normalizeForces, withArmy, withFormation } from "./state.js";
 import { fieldableTypes, troopTypesOf } from "./troopTypes.js";
@@ -87,13 +89,13 @@ export const reviewArmyChange = (world, game, { before, fields, op = "edit" } = 
 };
 
 // Re-run every check inside the marked world write. This is a direct scenario
-// edit, so no regular call-up, demobilization credit or orders are generated.
+// edit. A copy can join a standing army order, without a new call-up or credit.
 export const applyArmyChange = (world, game, request, confirmed = false) => {
   const { op, before, after, count } = reviewArmyChange(world, game, request);
   if (op !== "edit" && (confirmed !== true || count !== request.expectedCount)) fail(CHANGED);
   const forces = normalizeForces(world.forces);
   if (op === "copy") {
-    const [next, added] = withFormation(forces, after);
+    const [next, added] = withFormation(forces, after, { date: game.gameDate, atWar: atWarWith(world.wars, after.owner) });
     if (!added || forces.formations.some(row => row.id === added.id)) fail(CHANGED);
     return { ...world, forces: next };
   }
@@ -154,12 +156,13 @@ export function reviewArmyRoster(world, game, request = {}) {
     && reinforce === !!current.reinforce) fail("No changes yet.");
 
   // The same army IDs and formation rows are used by the War Room. An
-  // existing order keeps its original unit list even after a transfer.
+  // existing army command follows a transfer without disturbing personal orders.
+  const context = { date: game.gameDate, atWar: atWarWith(world.wars, owner) };
   let edited = forces;
   let target = army;
   if (!army) {
     if (!Number.isSafeInteger(forces.next + 1)) fail("The army limit has been reached.");
-    const [next, created] = withArmy(forces, { owner, name, general, units });
+    const [next, created] = withArmy(forces, { owner, name, general, units }, context);
     if (!created) fail("The army limit has been reached.");
     edited = next;
     target = created.id;
@@ -176,7 +179,9 @@ export function reviewArmyRoster(world, game, request = {}) {
     if (a.id === target) return { ...a, name, general, reinforce };
     return a.id === previous?.id ? { ...a, reinforce: false } : a;
   });
-  return { target: disband ? "" : target, joining, leaving, closing, previous, forces: { ...edited, armies, formations } };
+  const result = { ...edited, armies, formations };
+  if (army && joining) inheritOrders(forces, result, picked, context);
+  return { target: disband ? "" : target, joining, leaving, closing, previous, forces: result };
 }
 
 export function applyArmyRoster(world, game, request, confirmed = false) {

@@ -1,7 +1,7 @@
 /*! Open Historia — in-memory tests, no model or save required. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withFormations, emptyForces, normalizeForces } from "../../runtime/forces/state.js";
+import { withOrder, withFormations, emptyForces, normalizeForces } from "../../runtime/forces/state.js";
 import { parseAdvisorReply } from "./advisorReply.js";
 import { armyReview, applyReviewedArmy } from "./advisorArmyOps.js";
 import { completeAdvisorActionReply } from "./advisorActionCompleteness.js";
@@ -143,4 +143,22 @@ test("a border suggestion opens a draft for this campaign, never an executable o
     release();
     assert.equal(requestBorderReview(proposal, game, "one"), false);
     assert.equal(suggestions.length, 1);
+});
+
+test("reviewed reinforcements follow the approved army order unless it changes or fighting ends", () => {
+    const world = cmd(fixture(), organize);
+    const [forces, order] = withOrder(world.forces, {
+        owner: game.country, army: world.forces.armies[0].id, kind: "attack", target: "Borduria",
+    });
+    const war = { sideA: [game.country], sideB: ["Borduria"], status: "active" };
+    const active = { ...world, forces, wars: [war] };
+    const draft = { op: "reinforce", army, count: 1 };
+    const { preview } = armyReview(active, game, draft);
+    const incoming = w => w.forces.formations.find(row => row.name === "Green");
+    assert.equal(incoming(applyReviewedArmy(active, game, preview)).order, order.id);
+    assert.throws(() => applyReviewedArmy(cmd(active, { op: "hold", army }), game, preview));
+    const peace = { ...active, wars: [{ ...war, status: "ceasefire" }] };
+    assert.throws(() => applyReviewedArmy(peace, game, preview));
+    assert.equal(incoming(cmd(peace, draft)).order, "");
+    assert.equal(incoming(world).order, "");
 });

@@ -1,6 +1,6 @@
-/*! Open Historia — commit a reviewed accession in one turn-state write. AGPL-3.0-or-later. */
+/*! Open Historia — commit a newly agreed accession in one turn-state write. AGPL-3.0-or-later. */
 import { applyEventImpactsToWorld, normalizeEventEntry } from "../../runtime/gameState.js";
-import { accessionReview } from "../../runtime/accession.js";
+import { agreedAccession } from "../../runtime/accession.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { landShares } from "../../runtime/dividedRegions.js";
@@ -39,28 +39,26 @@ export const accessionLand = (world, catalog, pair) => {
   }
   if (!transfers.length || Object.entries({ ...controls, ...world.regionSovereigntyOverrides })
     .some(([id, owner]) => owner === source && !seen.has(id))) return null;
-  const signature = JSON.stringify(transfers.map(t => [t.regionId, controls[t.regionId], t.heldBy]));
-  return { transfers, signature };
+  return { transfers };
 };
 
-export const accessionPatch = ({ game, world, events, chats, colors }, request, catalog, title, description) => {
-  if (!game || isSharedGame(game) || game.country !== request.actor) return null;
-  const chat = chats.find(c => c.id === request.id);
-  const review = accessionReview({ world, game, chat, events, target: request.target });
-  if (!review || !["draft", "ratify"].includes(review.next) || request.stamp !== review.stamp ||
-      events.some(e => e.id === review.eventId)) return null;
-  const land = accessionLand(world, catalog, review);
-  if (!land || land.signature !== request.signature) return null;
-  const { host, source, next, eventId } = review;
-  const ratify = next === "ratify";
+export const automaticAccession = ({ game, world, events = [], chats, colors }, request, catalog, title, description) => {
+  if (!request || !game || !Array.isArray(chats) || isSharedGame(game)) return null;
+  const matches = chats.filter(c => c.id === request.chatId);
+  if (matches.length !== 1) return null;
+  const [chat] = matches;
+  const pair = agreedAccession({ world, game, chat }, request);
+  if (!pair || events.some(e => e.id === pair.eventId)) return null;
+  const land = accessionLand(world, catalog, pair);
+  if (!land) return null;
+  const { host, source, eventId } = pair;
   const event = normalizeEventEntry({
     id: eventId, source: "diplomacy", kind: "world", date: game.gameDate, round: game.round,
-    title, description, playerRelated: true, notable: ratify, importance: ratify ? "major" : "minor",
-    ...(ratify ? { impacts: { regionTransfers: land.transfers, polityChanges: [{ code: source, operation: "dissolve" }] } } : {}),
+    title, description, playerRelated: true, notable: true, importance: "major",
+    impacts: { regionTransfers: land.transfers, polityChanges: [{ code: source, operation: "dissolve" }] },
   });
   if (!event) return null;
   const log = [...events, event];
-  if (!ratify) return { events: log };
   const applied = applyEventImpactsToWorld({ world, colors, events: [event], round: game.round, regionCatalog: catalog, preservePolityKeys: true });
   const result = applied.world;
   if (result.polityOverrides?.[source]?.status !== "dissolved" ||

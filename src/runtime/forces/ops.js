@@ -59,6 +59,7 @@
 //
 // Pure, and runs in bare node.
 
+import { inheritOrders } from "./armyCommand.js";
 import { armsReader, roleOf } from "./arms.js";
 import { FULL_STRENGTH, MEN_PER_FORMATION } from "./constants.js";
 import { FLEET_ORDERS, fleetOrderOf, isWarship, liftOf } from "./fleets.js";
@@ -211,10 +212,11 @@ const joined = (forces, sent) => {
 };
 
 // Whether a country is at war with another, by the world's wars: what a fleet's blockade asks (applyForcesOp `atWar`).
-export const atWarWith = (wars, player) => (name) => list(wars).some((war) => {
-  if (clean(war?.status) === "ended") return false;
+export const atWarWith = (wars, player) => (name, fighting = false) => list(wars).some((war) => {
+  if (clean(war?.status) === "ended" || (fighting && war?.status !== "active")) return false;
   const one = list(war?.sideA).map(nameKey);
   const other = list(war?.sideB).map(nameKey);
+  if (fighting && !name) return one.includes(nameKey(player)) || other.includes(nameKey(player));
   return (one.includes(nameKey(player)) && other.includes(nameKey(name))) || (other.includes(nameKey(player)) && one.includes(nameKey(name)));
 });
 
@@ -330,10 +332,12 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
       const joining = new Set(picked);
       const formations = all.formations.map((formation) => (joining.has(formation.id) ? { ...formation, army: army.id } : formation));
       const armies = all.armies.map((entry) => (entry.id === army.id ? { ...entry, name: sent.name || entry.name, general: sent.general || entry.general } : entry));
-      return { forces: normalizeForces({ ...all, formations, armies }) };
+      const next = { ...all, formations, armies };
+      inheritOrders(all, next, joining, { date, atWar });
+      return { forces: normalizeForces(next) };
     }
     if (picked.length === 0) return { error: "None of your formations was picked out." };
-    const [next, army] = withArmy(all, { owner: spelled, name: sent.name, general: sent.general, units: picked });
+    const [next, army] = withArmy(all, { owner: spelled, name: sent.name, general: sent.general, units: picked }, { date, atWar });
     return army ? { forces: normalizeForces(next), army } : { error: "That army could not be made." };
   }
 

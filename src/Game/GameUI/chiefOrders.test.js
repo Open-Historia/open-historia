@@ -5,7 +5,8 @@ import { war, worldOf } from "../../runtime/forces/testKit.js";
 import { commandDesk, jointOrders } from "../../runtime/forces/chief.js";
 import { readGround } from "../../runtime/forces/report.js";
 import { setTypes } from "../../runtime/unitTypeSets.js";
-import { confirmCommand, reviewCommand } from "./chiefOrders.js";
+import { chiefTalk, readTalk, withTalkLines } from "../../runtime/generalTalks.js";
+import { confirmCommand, reviewChief, reviewCommand } from "./chiefOrders.js";
 import { generalStatus, isJointCommand } from "./generalStatus.js";
 
 const player = "Aland", foe = "Borduria";
@@ -124,4 +125,34 @@ test("the general reports joint readiness without naming or counting enemy asset
   assert.match(report.say, /Fleets 1 · Orders 0/);
   assert.match(report.say, /Wings 2 · Orders 1 · Readiness 75%/);
   assert.deepEqual(report.ops, []);
+});
+
+test("two directives to separate units can be reviewed and confirmed independently", () => {
+  const { a, b, read } = make();
+  const input = read();
+  const directives = [a, b].map(unit => ({ land: "dig", sea: "off", air: "off", picked: [unit.id] }));
+  const { review, missing } = reviewChief(input, directives);
+  assert.deepEqual(missing, []);
+  assert.equal(review.length, 2);
+  assert.notEqual(review[0].key, review[1].key);
+  directives[1].picked.push(a.id);
+  const next = confirmCommand(review, [review[1].key], input.world, game);
+  assert.deepEqual(next.orders[0].units, [b.id]);
+  assert.throws(() => reviewChief(input, directives), /overlap/);
+});
+
+test("an unavailable service cannot silently disappear from an instruction for all branches", () => {
+  const { read, ship } = make();
+  const { review, missing } = reviewChief({ ...read(), aircraft: false }, [{ ...auto, ships: [ship.id] }]);
+  assert.deepEqual(keys(review), ["land-hold", "sea-patrol"]);
+  assert.deepEqual(missing, [{ branch: "air", kind: "auto", area: foe }]);
+});
+
+test("staff correspondence survives disbanding the last army and stays with the right country", () => {
+  const key = chiefTalk(game.country);
+  const before = withTalkLines({}, key, [{ who: "commander", text: "Fleet to port" }]);
+  const after = withTalkLines(before, "a1", [{ who: "general", text: "Done" }], { armies: [] });
+  assert.equal(readTalk({ world: { generalTalks: after }, armyId: key })[0].text, "Fleet to port");
+  assert.deepEqual(readTalk({ world: { generalTalks: after }, armyId: chiefTalk(foe) }), []);
+  assert.equal(after.a1, undefined);
 });

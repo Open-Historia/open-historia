@@ -57,7 +57,8 @@ import { publicOpeningRoster } from "../../runtime/modernDayPolitics.js";
 import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { BudgetSettings } from "./BudgetSettings.jsx";
-import { CountryResources } from "./CountryResources.jsx";
+import { CountryProduction, CountryResources } from "./CountryResources.jsx";
+import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { CountryActions } from "./CountryActions.jsx";
 import { CountryAccounts, CountrySymbol } from "./CountryAccounts.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
@@ -2499,7 +2500,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 // Opening Stats must never initiate a private Treasury review.
                 await ensureIntelligenceRated(targetCountry, { reason: "stats pane" }).catch(() => {});
             });
-        } else if (statsView === "ranking") {
+        } else if (statsView === "ranking" || statsView === "production") {
             // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)
             void loadSheet({ generate: false, previewOpening: true });
         } else {
@@ -2744,6 +2745,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
         ? (polityIndex.canonicalKey(targetCountry) || targetCountry)
         : targetCountry;
     const localEconomy = statSheetDefinitionReady && startingSheet(worldSnapshot, resolvedTargetKey);
+    const productionEnabled = statSheetDefinitionReady && !!worldSnapshot && !sharedGame && tradeEnabled(worldSnapshot,
+        { scenarioId, game: { startDate: player.startDate }, custom: statSheetDefinition.custom });
     const initialEconomy = statsView === "economy" && localEconomy;
     // Older campaigns can already have a complete territorial assessment.
     // Keep that full report, with the same live accounts as an opening sheet.
@@ -2963,7 +2966,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 </div>
             )}
 
-            <div data-oh-part="country.tabs" className="oh-country-dossier-tabs" role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
+            <div data-oh-part="country.tabs" className="oh-country-dossier-tabs" data-production={productionEnabled} role="navigation" aria-label="Country" style={{ display: "flex", gap: 0, marginTop: 0 }}>
             <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "politics"}
@@ -2982,6 +2985,12 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             onClick={() => setStatsView("economy")}
             style={statsSubtabStyle(statsView === "economy", touch)}
             ><CountrySymbol name="economy" /><span>{uiString(statSheetDefinition.custom ? "National" : "Economy")}</span></button>
+            {productionEnabled && <button data-oh-part="country.tab" data-oh-production-tab=""
+            type="button"
+            aria-pressed={statsView === "production"}
+            onClick={() => setStatsView("production")}
+            style={statsSubtabStyle(statsView === "production", touch)}
+            ><CountrySymbol name="production" /><span>{uiString("Production")}</span></button>}
             <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "ranking"}
@@ -3080,6 +3089,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 <DiplomacySection key={targetCountry} world={worldSnapshot} identity={polityIndex} targetCountry={targetCountry} viewerPolity={player.code} onPick={setTargetCountry} />
             )}
 
+            {statsView === "production" && productionEnabled && <CountryProduction key={resolvedTargetKey}
+                world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} blocked={!!sourceReviewUnseen.size} />}
             {statsView === "ranking" && (
                 <RankingSection
                     ready={statSheetDefinitionReady}

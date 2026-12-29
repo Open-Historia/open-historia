@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-staff",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Chief of staff",
+      items: [
+        "Expand domestic production in Country → Production. Track funded expansions in Projects.",
+        "Give joint orders in your own words. New divisions follow their army’s last active order.",
+        "Agreements reached in private chats can now take effect or enter the action queue.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-resources",
     kind: "minor",
     date: "2026-12-29",
@@ -62,12 +76,10 @@ const NEW_UPDATES = [
       title: "Resources and trade",
       items: [
         "Manage taxes and spending. Review the impact on the treasury and military readiness before confirming.",
-        "Check domestic supply, imports and shortages in Country. Invest treasury funds to expand production.",
         "Impose or lift sanctions from a country’s card. Review their effect on both economies first.",
         "War halts all deliveries between opposing sides. Other suppliers can still trade.",
         "Read full reports from abroad as time passes. Search past events by country.",
         "Create and edit armies in Cheats. Reassign divisions without clearing their orders.",
-        "Ratify a union in chat. After full annexation, the armed forces now join the new country.",
         "Fixed false stall warnings and attacks continuing after peace.",
       ],
     }],

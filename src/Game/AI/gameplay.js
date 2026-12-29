@@ -639,6 +639,7 @@ import { restoredAlone } from "../../runtime/seatsLeftBehind.js";
 import { getLibraryState, readGameParkedTurn, removeGameParkedTurn, writeGameParkedTurn } from "../../runtime/library.js";
 import { getActivePlayerFocus, getActiveWorldDirection, idleDiplomacyChancePerMinute, isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { describeIntervention, journalTurn, truncateTurn } from "./intervene.js";
+import { commitExchange } from "./negotiatedPatch.js";
 import { applyChatActionBatch, describeChatActionFeedback, normalizeChatAction } from "./chatActions.js";
 import { partitionInstitutionChatActions } from "./institutionChatActions.js";
 import { parseInstitutionLifecycleResponsesJson, partitionInstitutionLifecycleChatActions } from "./institutionLifecycleChatActions.js";
@@ -9147,7 +9148,7 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text, proposal = 
     const priorMessages = withoutUnseenMessages(existing?.messages ?? [], unseenEvents.unseenFor(bundle.world));
 
     const gameDate = normalizeString(bundle.game?.gameDate);
-    const { reply, reaction, memorySummary, treaty } = await sendDiplomaticMessageOnceOff({
+    const { reply, reaction, memorySummary, treaty, decision, peace } = await sendDiplomaticMessageOnceOff({
       playerMessage: trimmedText,
       speakingAs: recipient.name,
       participantNames: [playerName, recipient.name],
@@ -9158,6 +9159,7 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text, proposal = 
     });
 
     const userMessage = {
+      id: mintDemandId("msg"),
       role: "user",
       speaker: playerName,
       text: trimmedText,
@@ -9185,17 +9187,22 @@ export const sendAdvisorDraftedMessage = async ({ countryName, text, proposal = 
     // Folded into the chats as they are NOW, not as they were before the leader
     // was asked: a note that arrived during the call stays.
     let finalChat = null;
-    await writeChats((latest) => {
+    const append = latest => {
       const nextChats = foldGeneratedChatsIntoStorage(latest, [built], {});
-      finalChat = nextChats.find((chat) => chatParticipantKey(chat.countries) === recipientKey) ?? null;
+      finalChat = nextChats.find(chat => chat.messages?.some(msg => msg.id === leaderMessage.id)) ?? null;
       return nextChats;
+    };
+    const merged = proposal || treaty || peace || bundle.game.humanCountries?.length ? undefined : await commitExchange({
+      game: bundle.game, campaign, target: recipient.name, ask: userMessage, answer: leaderMessage, decision, append,
     });
+    if (merged === undefined) await writeChats(append);
+    else finalChat = merged?.find(chat => chat.id === finalChat?.id) ?? null;
 
     // The advisor's send button is a one-on-one exchange like the panel's, so a
     // reply here can make, answer or settle a demand too (runtime/demandCheck.js).
     // checkDemandReply returns at once, without a request, anywhere but the
     // thread between the player and their own Overlord or Puppet.
-    const demandEvents = finalChat
+    const demandEvents = finalChat && finalChat.status !== "closed"
       ? await checkDemandReply({ chat: finalChat, speaker: recipient.name, reply, answering: trimmedText, messageId: leaderMessage.id, time: gameDate })
         .catch(() => [])
       : [];

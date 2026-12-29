@@ -6,6 +6,7 @@ import { closedTradeRoutes, previewSanctions, sectors, tradeEnabled, tradeMarket
 import { productionStory, supplyDescription } from "./supplyReports.js";
 import { isSharedGame } from "./humanPolities.js";
 
+export const SUPPLY_PROJECT_DAYS = 90;
 const decisionTitle = sector => sector === "none" ? "Sanctions lifted" : "Sanctions imposed";
 export const sectorName = key => key === "all" ? "All resources" : sectors[key];
 
@@ -17,7 +18,7 @@ export function investment(world, country, key, date, market) {
   const cost = Math.max(1, Math.round(world.countryStats[country].economy.gdp * .25)); // 0.25% GDP, in cents
   const capacity = world.modernDayTrade?.capacity?.[country]?.[key] || 0;
   if (capacity >= 100) return null;
-  return { cost, funded: BigInt(funds.cashMinor) >= BigInt(cost), due: addGameDays(date, 90), key };
+  return { cost, funded: BigInt(funds.cashMinor) >= BigInt(cost), due: addGameDays(date, SUPPLY_PROJECT_DAYS), key };
 }
 
 function begin(world, country, offer, date) {
@@ -25,7 +26,7 @@ function begin(world, country, offer, date) {
   const funds = modernDayFinanceView(world, country, date);
   writeModernDayCash(draft, country, (BigInt(funds.cashMinor) - BigInt(offer.cost)).toString(), date);
   const old = world.modernDayTrade;
-  draft.modernDayTrade = { ...old, version: 1, projects: { ...old?.projects, [country]: { key: offer.key, due: offer.due } } };
+  draft.modernDayTrade = { ...old, version: 1, projects: { ...old?.projects, [country]: { key: offer.key, due: offer.due, cost: offer.cost } } };
   return draft;
 }
 
@@ -35,19 +36,24 @@ export function finishSupplyProjects(world, date, game, t, nameOf) {
   const trade = world.modernDayTrade;
   const reports = [];
   if (!trade?.projects) return { world, reports };
-  const capacity = { ...trade.capacity }, projects = { ...trade.projects };
+  const capacity = { ...trade.capacity }, projects = { ...trade.projects }, completed = { ...trade.completed };
   for (const [country, project] of Object.entries(projects)) {
     if (!isCanonicalGameDate(project?.due) || !Object.hasOwn(sectors, project.key) || compareGameDates(project.due, date) > 0) continue;
     delete projects[country];
     if (!world.countryStats[country] || (world.polityOverrides?.[country]?.status ?? "active") !== "active") continue;
     const key = project.key;
     capacity[country] = { ...capacity[country], [key]: Math.min(100, (capacity[country]?.[key] || 0) + 10) };
+    // A receipt for Closed, never a fundable entry on the monthly board.
+    // Old campaigns recorded the deadline but not the amount already paid.
+    const history = Array.isArray(completed[country]) ? completed[country] : [];
+    const receipt = { key, due: project.due, ...(project.cost != null && { cost: project.cost }) };
+    completed[country] = [...history, receipt].slice(-40); // ten expansions per sector
     reports.push({ id: "supply-" + project.due + "-" + country, date: project.due, round: game.round, kind: "world", notable: true,
       title: nameOf(country) + " · " + t("Domestic production expanded"), concerns: [country], playerRelated: game.country === country,
       description: t(sectors[key]) + " +10 " + t("percentage points") });
   }
   if (Object.keys(projects).length === Object.keys(trade.projects).length) return { world, reports };
-  return { world: { ...world, modernDayTrade: { ...trade, capacity, projects } }, reports };
+  return { world: { ...world, modernDayTrade: { ...trade, capacity, projects, completed } }, reports };
 }
 
 // The suggested correspondent can actually fund an import substitution
