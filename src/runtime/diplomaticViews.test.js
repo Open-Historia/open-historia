@@ -216,3 +216,16 @@ test("the map store keeps the political world's public enums only", () => {
     { id: "eu", name: "European Union", shortName: "EU", kind: "political_union", status: "active", members: [{ polity: "France", status: "member" }] },
   ]);
 });
+
+test("Blocs opens on a full military membership before a larger civil organization", () => {
+  const members = ["Russia", "Kazakhstan", "Turkmenistan"].map(polity => ({ polity, status: "member" }));
+  const organizations = [
+    { id: "un", kind: "international_organization", members },
+    { id: "csto", kind: "security_alliance", members: [...members.slice(0, 2), { polity: "Turkmenistan", status: "observer" }] },
+    { id: "pact", kind: "defense_pact", members: members.slice(0, 1) },
+  ];
+  assert.equal(defaultInstitutionId(organizations, "Russia"), "csto");
+  assert.equal(defaultInstitutionId(organizations, "Turkmenistan"), "un");
+  organizations[1].status = "dissolved";
+  assert.equal(defaultInstitutionId(organizations, "Russia"), "pact");
+});

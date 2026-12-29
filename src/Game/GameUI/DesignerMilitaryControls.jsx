@@ -1,4 +1,5 @@
 /*! Small controls shared by the designer's warfare and unit-type workspaces. */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React,{useState} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {PoliticsFlag} from "./DesignerPoliticsPrimitives.jsx";
@@ -29,7 +30,7 @@ export function CountryPicker({label,value,onChange,countries,flags,disabled,exc
  const [open,setOpen]=useState(false),[query,setQuery]=useState("");
  const selected=countries.find(c=>c.code===value);
  const exact=query.replace(/\s+/g," ").trim(),lower=exact.toLowerCase(),excluded=new Set(exclude.map(name=>String(name).toLowerCase()));
- const matches=countries.filter(c=>!excluded.has(c.code.toLowerCase())&&[c.name,c.code].some(s=>String(s).toLowerCase().includes(lower)));
+ const matches=countries.filter(c=>!excluded.has(c.code.toLowerCase())&&matchesCountrySearch(lower,c.name,c.code));
  const custom=allowCustom&&exact&&!excluded.has(lower)&&!countries.some(c=>[c.name,c.code].some(s=>String(s).toLowerCase()===lower));
  const choose=code=>{onChange(code);setOpen(false);setQuery("");};
  return <div className="oh-war-country-picker">

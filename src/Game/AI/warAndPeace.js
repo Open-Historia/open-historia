@@ -51,6 +51,8 @@ import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
+  PEACE_TERRITORIES,
+  samePeaceTerms,
   clampTerms,
   describeTerms,
   normalizePeaceOffers,
@@ -76,6 +78,8 @@ import { economyRate, withTurnResources } from "../../runtime/warResources.js";
 import { withTurnAttrition } from "../../runtime/attrition.js";
 import { middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
+import { subjectWars } from "../../runtime/puppetWar.js";
+import { warSideOf } from "../../runtime/warRecord.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
 import { applyAgreementEffectList } from "./agreementEngine.js";
 import { normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
@@ -129,6 +133,7 @@ export const regionHoldingsFromWorld = (world) => {
 // { lost, taken }, the share of its own regions the other side holds and the
 // share of the other side's it holds. From the regions held by one country
 // and lawfully another's (world.regionSovereigntyOverrides lists exactly those).
+// Pass { counts: true } to read region counts instead, including partial control.
 //   held   regionHoldingsFromWorld, or the turn's count
 export const groundReader = (world, held = null) => {
   const holdings = held instanceof Map ? held : regionHoldingsFromWorld(world);
@@ -151,6 +156,14 @@ export const groundReader = (world, held = null) => {
       if (holder && holder !== lawful && Number(share) > 0) occupied.push([lawful, holder, Number(share)]);
     }
   }
+  // The denominator is all of a country's lawful territory. Conquests and
+  // occupations in other wars must not change its size in this war.
+  const lawfulHoldings = new Map(holdings);
+  for (const [sovereign, holder, amount] of occupied) {
+    lawfulHoldings.set(sovereign, (lawfulHoldings.get(sovereign) ?? 0) + amount);
+    lawfulHoldings.set(holder, (lawfulHoldings.get(holder) ?? 0) - amount);
+  }
+  const own = (name) => Math.max(1, lawfulHoldings.get(name) ?? 0);
   const cache = new Map();
   const read = (warId) => {
     if (cache.has(warId)) return cache.get(warId);
@@ -166,19 +179,19 @@ export const groundReader = (world, held = null) => {
       lost.set(sovereign, (lost.get(sovereign) ?? 0) + amount);
       taken.set(holder, (taken.get(holder) ?? 0) + amount);
     }
-    // A country's own regions: those it holds, less what it holds of others', and what others hold of its own.
-    const own = (name) => Math.max(1, (holdings.get(name) ?? 0) - (taken.get(name) ?? 0) + (lost.get(name) ?? 0));
     const sideOwn = sides.map((members) => [...members].reduce((sum, name) => sum + own(name), 0));
     const table = { sideOf, lost, taken, own, sideOwn };
     cache.set(warId, table);
     return table;
   };
-  return (warId, name) => {
+  return (warId, name, { counts = false } = {}) => {
     const table = read(clean(warId));
     const key = fold(name);
     const side = table.sideOf(key);
     if (side < 0) return { lost: 0, taken: 0 };
-    return { lost: (table.lost.get(key) ?? 0) / table.own(key), taken: (table.taken.get(key) ?? 0) / Math.max(1, table.sideOwn[1 - side]) };
+    const lost = table.lost.get(key) ?? 0;
+    const taken = table.taken.get(key) ?? 0;
+    return counts ? { lost, taken } : { lost: lost / table.own(key), taken: taken / Math.max(1, table.sideOwn[1 - side]) };
   };
 };
 
@@ -875,7 +888,7 @@ export const offerPeace = (world, { from = "", to = "", terms = null, players = 
 // Returns { world, offer, to, reason }: `reason` says why nothing happened ("" when the terms were put): "played"
 // for terms put to the AI on a side a person leads, "crossed" for a peace nobody could leave the war by
 // (leavingByPeace: another person fights on against each of the two).
-export const proposePeace = (world, { warId = "", from = "", to: named = "", terms = null, players = [], date = "", round = 0, chatId = "", messageId = "" } = {}) => {
+export const proposePeace = (world, { warId = "", from = "", to: named = "", answering = null, terms = null, players = [], date = "", round = 0, chatId = "", messageId = "" } = {}) => {
   const war = list(world?.wars).find((entry) => clean(entry?.id) === clean(warId));
   if (!war || !settleable(war)) return { world, offer: null, to: "", reason: "no-war" };
   const sides = sidesOf(war);
@@ -883,7 +896,11 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
   if (mine < 0) return { world, offer: null, to: "", reason: "not-in-war" };
   const played = new Set(list(players).map(fold));
   const person = clean(named) ? sides[1 - mine].find((member) => fold(member) === fold(named) && played.has(fold(member))) : null;
-  const to = person ?? sides[1 - mine][0];
+  // An unsolicited proposal goes to the coalition leader. A counter goes
+  // back to the actual signatory, including a non-leading coalition member.
+  const signer = answering && sides[1 - mine].find(member => fold(member) === fold(answering.from));
+  if (answering && !signer) return { world, offer: null, to: "", reason: "not-open" };
+  const to = person ?? signer ?? sides[1 - mine][0];
   if (!to || (!person && played.has(fold(to)))) return { world, offer: null, to: to ?? "", reason: "played" };
   const leaving = leavingByPeace(war, { from, to, players });
   if (leaving && leaving.length === 0) return { world, offer: null, to, reason: person ? "crossed" : "played" };
@@ -902,8 +919,19 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ter
     chatId,
     messageId,
   }]);
-  return { world: { ...world, peaceOffers: withOffer(world?.peaceOffers, offer) }, offer, to, reason: "" };
+  if (answering && samePeaceTerms(offer.terms, answering.terms)) {
+    return { world, offer: null, to, reason: "unchanged" };
+  }
+  const offered = { ...world, peaceOffers: withOffer(world?.peaceOffers, offer) };
+  return { world: answering ? markCountered(offered, answering.id, offer.id) : offered, offer, to, reason: "" };
 };
+
+// Link the old card to its replacement only after the new offer exists.
+// Keep the original status for older saves and history readers.
+const markCountered = (world, original, replacement) => ({
+  ...world,
+  peaceOffers: world.peaceOffers.map(entry => entry.id === original ? { ...entry, counteredBy: replacement } : entry),
+});
 
 // What a leader nobody plays says of peace in a chat with a person: it answers
 // the terms that person put to it (accept, decline, counter), or it offers
@@ -932,11 +960,13 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
     return { world: { ...world, peaceOffers: marked(world.peaceOffers, "declined") }, outcome: "declined", reason: "" };
   }
   if (word === "counter" || word === "offer") {
+    if (!verdict?.terms) return { world, outcome: "", reason: "nothing put" };
+    if (open && samePeaceTerms(open.terms, verdict.terms)) return { world, outcome: "", reason: "unchanged" };
     // A counter turns down what was put and offers other terms; an offer is made fresh.
     const base = put ? { ...world, peaceOffers: marked(world.peaceOffers, "declined") } : world;
     const made = offerPeace(base, { from, to, terms: verdict?.terms, players, date, round, source: put ? "counter" : "chat", chatId, messageId });
-    if (!made.offer) return put ? { world: base, outcome: "declined", reason: made.reason } : { world, outcome: "", reason: made.reason };
-    return { world: made.world, outcome: "offered", reason: "" };
+    if (!made.offer) return { world, outcome: "", reason: made.reason };
+    return { world: put ? markCountered(made.world, put.id, made.offer.id) : made.world, outcome: "offered", reason: "" };
   }
   return { world, outcome: "", reason: "unread" };
 };
@@ -966,7 +996,8 @@ export const answerCallToArms = (world, callId, honour, { date = "", round = 0, 
 };
 
 // One thing a person does about a war between turns, whoever's screen it came from.
-//   op        "accept" | "decline" (an offer of peace, by its id), "honour" | "refuse"
+//   op        "direct" (order a subject to join a reviewed war),
+//             "accept" | "decline" (an offer of peace, by its id), "honour" | "refuse"
 //             (a call to arms, by its id), "propose" (terms of their own, for a war by
 //             its id, which wait for the other side to answer: proposePeace)
 //   ref       the offer's, call's or war's id
@@ -980,13 +1011,45 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
   const who = fold(country);
   const nothing = (error) => ({ world, error, accepted: false, to: "" });
   if (!who) return nothing("nobody");
-  if (op === "accept" || op === "decline") {
+  if (op === "direct") {
+    const authority = subjectWars(world, country, to, players);
+    if (!authority) return nothing("not-yours");
+    const war = authority.choices.find((choice) => choice.id === ref);
+    if (!war || war.review !== terms?.review) return nothing("not-open");
+    const turn = Math.max(1, Math.round(figure(round)));
+    const subject = authority.target;
+    const joined = applyWarUpdates({
+      world,
+      updates: [{ id: ref, op: war.side === "A" ? "join-a" : "join-b", actors: [subject], opponents: [], eventIds: [], baselineDate: clean(date) }],
+      events: [], stopDate: clean(date), round: turn, limit: Infinity,
+    });
+    const result = joined.wars.find((row) => row.id === ref);
+    if (!joined.appliedIds.includes(ref) || warSideOf(result, subject) !== war.side) return nothing("not-open");
+    const next = { ...world, wars: joined.wars };
+    // A prior invitation cannot subsequently pull this country to the other side.
+    if (Array.isArray(world.callsToArms)) {
+      next.callsToArms = world.callsToArms.map((call) =>
+        call.status === "open" && call.warId === ref && fold(call.ally) === fold(subject)
+          ? { ...call, status: warSideOf(result, call.defender) === war.side ? "honoured" : "lapsed", answeredRound: turn }
+          : call);
+    }
+    return { world: next, error: "", accepted: true, to: subject };
+  }
+  if (op === "accept" || op === "decline" || op === "counter") {
     const offer = normalizePeaceOffers(world?.peaceOffers).find((entry) => entry.id === clean(ref, 80));
     if (!offer || offer.status !== "open") return nothing("not-open");
     if (fold(offer.to) !== who) return nothing("not-yours");
     // Terms a person put are taken only while that person plays their country
     // (multiplayer/host/foundings.js withSeatLetGo lapses a let-go player's).
-    if (op === "accept" && offer.source === "player" && !list(players).some((name) => fold(name) === fold(offer.from))) return nothing("maker-gone");
+    if (op !== "decline" && offer.source === "player" && !list(players).some((name) => fold(name) === fold(offer.from))) return nothing("maker-gone");
+    if (op === "counter") {
+      // The reference is the exact incoming offer. Never replace a newer
+      // proposal that arrived while this player was editing an older one.
+      if ((to && fold(to) !== fold(offer.from)) || !PEACE_TERRITORIES.includes(terms?.territory)) return nothing("not-open");
+      if (!samePeaceTerms(terms, clampTerms(terms, { from: country, to: offer.from }))) return nothing("invalid-terms");
+      const put = proposePeace(world, { warId: offer.warId, from: country, to: offer.from, answering: offer, terms, players, date, round, chatId, messageId });
+      return { world: put.world, error: put.reason, accepted: false, to: put.to, offerId: put.offer?.id ?? "" };
+    }
     const next = op === "accept" ? acceptPeaceOffer(world, offer.id, { date, round, players, regions }) : declinePeaceOffer(world, offer.id, { round });
     return next === world ? nothing("not-open") : { world: next, error: "", accepted: op === "accept", to: offer.from };
   }

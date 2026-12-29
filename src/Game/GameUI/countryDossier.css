@@ -711,13 +711,29 @@ html[data-oh-still-interface] .oh-country-dossier .oh-country-relation-row { tra
   color:var(--dossier-muted);
   font-size:.72rem;
 }
-.oh-country-executive-body,.oh-country-legislature-body {
+.oh-country-domestic-economy,.oh-country-executive-body,.oh-country-legislature-body {
   padding:.8rem;
   border:1px solid var(--dossier-line);
   border-radius:8px;
   background:var(--dossier-surface);
   min-width:0;
 }
+.oh-country-domestic-economy {overflow-wrap:anywhere;}
+.oh-country-domestic-economy .oh-country-politics-section-head {margin-bottom:.2rem;}
+.oh-country-economy-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,25%) auto;
+  align-items:center;
+  gap:.35rem;
+  font-variant-numeric:tabular-nums;
+  font-size:.8rem;
+  padding:.42rem 0;
+}
+.oh-country-economy-row + .oh-country-economy-row {border-top:1px solid var(--dossier-line);}
+.oh-country-economy-row small {display:block;color:#e6c67b;font-size:.7rem;line-height:1.35;margin-top:.14rem;}
+.oh-country-economy-row strong,.oh-country-economy-row span {text-align:end;}
+.oh-country-economy-row span {width:5.25rem;color:var(--dossier-muted);font-size:.74rem;}
+.oh-country-domestic-economy .oh-country-politics-button {margin-top:.4rem;width:100%;}
 .oh-country-executive-offices,.oh-country-executive-bottom {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));

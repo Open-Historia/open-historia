@@ -106,6 +106,11 @@ const sameMember = (left, right) => (Boolean(asText(left?.polityKey)) && fold(le
 // Events
 // ---------------------------------------------------------------------------
 
+// A reply is requested by an explicit stamp on the outgoing player line.
+// Never infer one from its wording, the author credit or a legacy thread.
+export const isChatReplyRequest = (message) => message?.role === "user"
+    && (message.replyRequest === "letter" || message.replyRequest === "proposal");
+
 export const normalizeChatEvent = (entry, index = 0) => {
     if (!entry || typeof entry !== "object") return null;
     const kind = fold(entry.kind ?? entry.type);
@@ -147,6 +152,7 @@ export const normalizeChatEvent = (entry, index = 0) => {
             ...(asText(entry.catchUp) ? { catchUp: asText(entry.catchUp), ...(asText(entry.catchUpLabel) ? { catchUpLabel: asText(entry.catchUpLabel) } : {}) } : {}),
             // The advisor's drafted letter a player's line was sent from (GameUI/advisorDrafts.js).
             ...(asText(entry.fromDraft) ? { fromDraft: asText(entry.fromDraft) } : {}),
+            ...(isChatReplyRequest(entry) ? { replyRequest: entry.replyRequest } : {}),
             // The player's line their advisor wrote (AI/advisorCarryOut.js).
             ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
             // In a shared game, the country whose player's own device wrote this
@@ -301,6 +307,7 @@ export const eventsFromLegacyChat = (chat) => {
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
             byAdvisor: message?.byAdvisor === true,
             writtenBy: asText(message?.writtenBy),
         });
@@ -374,6 +381,7 @@ export const projectChatThread = (events) => {
                 ...(event.eventId ? { eventId: event.eventId } : {}),
                 ...(event.catchUp ? { catchUp: event.catchUp, ...(event.catchUpLabel ? { catchUpLabel: event.catchUpLabel } : {}) } : {}),
                 ...(event.fromDraft ? { fromDraft: event.fromDraft } : {}),
+                ...(isChatReplyRequest(event) ? { replyRequest: event.replyRequest } : {}),
                 ...(event.byAdvisor ? { byAdvisor: true } : {}),
                 ...(event.writtenBy ? { writtenBy: event.writtenBy } : {}),
             };
@@ -649,6 +657,7 @@ export const withUnloggedMessages = (events, messages, { threadId = "" } = {}) =
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
             byAdvisor: message?.byAdvisor === true,
             writtenBy: asText(message?.writtenBy),
         });

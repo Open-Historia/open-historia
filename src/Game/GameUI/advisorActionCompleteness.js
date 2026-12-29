@@ -13,7 +13,8 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
   // or ask another model to reinterpret the original operation.
   // Invalid public-statement paperwork has its own review/diagnostic route.
   // Do not turn a rejected speech into a missing Action or spend a repair call.
-  if (!canPropose || current.actionsProposal !== null || current.actionBlockProblems.length > 0 || current.publicProblems.length > 0) {
+  if (!canPropose || current.actionsProposal !== null || current.actionBlockProblems.length > 0 || current.publicProblems.length > 0
+      || current.armyDrafts?.length || current.armyProblem || current.intelligenceDrafts?.length || current.intelligenceProblems?.length) {
     return { reply: source, status: "skipped", problem: "" };
   }
   // Receipts are derived from accepted native parsing, not the advisor's claims.
@@ -48,7 +49,7 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
   const proposed = parseAdvisorReply(response);
   if (!Array.isArray(proposed.actionsProposal) || proposed.actionsProposal.length === 0
       || proposed.actionBlockProblems.length || proposed.text
-      || proposed.projectsProposal || proposed.deployments?.length || proposed.institutionDrafts?.length
+      || proposed.armyDrafts?.length || proposed.armyProblem || proposed.projectsProposal || proposed.deployments?.length || proposed.institutionDrafts?.length || proposed.intelligenceDrafts?.length || proposed.intelligenceProblems?.length
       || proposed.messageDrafts?.length || proposed.publicDrafts?.length || proposed.chartConfig
       // There is no canonical planned-order reference in the bounded check.
       // It may only recover a CREATE draft, never guess an edit/remove target.

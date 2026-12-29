@@ -9,6 +9,7 @@
 import COUNTRY_NAMES from "./generated/countryNames.js";
 import { JSON_URLS, readJson } from "./assets.js";
 import { mutateFlagsState } from "./gameState.js";
+import { modernFlagKey } from "./modernDayFlags.js";
 import { flagImageUrlFromGid } from "./countryFlags.js";
 import { buildPolityIdentityIndex, resolvePolityIdentity, resolveStockCountryCode } from "./polityIdentity.js";
 import { inSharedGame, requestFromHost } from "../multiplayer/client/sharedGameBridge.js";
@@ -73,7 +74,7 @@ const stockCodesFor = (polity) => {
   const input = typeof polity === "string" ? { name: polity } : (polity || {});
   const codes = new Set();
   for (const candidate of [input.code, input.name]) {
-    const code = resolveStockCountryCode(candidate);
+    const code = modernFlagKey(candidate) || resolveStockCountryCode(candidate);
     if (code) codes.add(code);
   }
   return [...codes];
@@ -98,7 +99,7 @@ const stockFlagForRecord = (record) => {
 
   const codes = new Set();
   for (const candidate of candidates) {
-    const code = resolveStockCountryCode(candidate);
+    const code = modernFlagKey(candidate) || resolveStockCountryCode(candidate);
     if (code) codes.add(code);
   }
 

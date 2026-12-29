@@ -35,9 +35,9 @@ const BOARD_ENTRY_NOT_STORYLINE =
 // engine (projectEngine.js normalizeProjectEffect).
 // Which figures is the model's to choose, all of them; the engine holds only
 // each change's size, by the kind of figure (runtime/statPaths.js).
-export const PROJECT_EFFECTS_RULE =
+const projectEffectsRule = targets =>
   "Effects are numbers on the game's own systems, and the engine caps the size of each. New assessed plans may set benefitVersion:2 for size-priced completion stats (at most 15% GDP, 10 annual growth points, 40 scale points, 5% population once). These are ceilings, not targets. Larger benefits cost more; monthly limits stay unchanged. "
-  + `stat (the owner's figure unless country names another; ANY figure of the sheet, by its path: ${PROJECT_STAT_PATH_GRAMMAR}, as its figures are listed; `
+  + `stat (the owner's figure unless country names another; ${targets}; `
   + "change in points on a 0-100 scale, in per cent for economy.gdp and population.total, in percentage points for the economy's rates (GDP growth is annual); "
   + "Readiness requires an assessed native baseline: whole completion points, paid fractional monthly yields carried natively. Do not duplicate a settled readiness benefit in an event delta. customStats effects are additive in the exact independently authored metric's units, held to a share of the value for a large figure. Never target a native-bound display card as customStats; use its canonical path once); "
   + "relation (country, change in points); structure (name, kind, lng, lat); unitType (name, base, attack/toughness/speed against an ordinary unit's 1); "
@@ -45,6 +45,9 @@ export const PROJECT_EFFECTS_RULE =
   + "a sustainability programme may move energy autonomy, the economy, stability and reputation alike; a research programme technology and the economy; "
   + "a campaign of influence a relation and reputation; a naval base a structure and the sea arm. A programme that runs on (ongoing) "
   + "may have yields too: a small stat or relation change every month it is paid for.";
+
+export const PROJECT_EFFECTS_RULE = projectEffectsRule(`ANY figure of the sheet, by its path: ${PROJECT_STAT_PATH_GRAMMAR}, as its figures are listed`);
+export const ADVISOR_PROJECT_EFFECTS_RULE = projectEffectsRule("use only the assessed paths and directions in the current request, even if the examples below mention other figures");
 
 // How the board is kept, which no turn changes: a time skip states it once,
 // among its standing rules in the cached opening (gameplay.js

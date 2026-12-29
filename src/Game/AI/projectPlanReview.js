@@ -38,7 +38,7 @@ export const reviewProjectPlanCandidate = (candidate, { world, owner, statDefini
   // Budget authority comes from the caller, never the generated candidate.
   const { monthlyCeilingMinor: _untrustedCeiling, budgetRevision: _untrustedRevision, ...proposal } = candidate;
   if (monthlyCeilingMinor !== undefined && Number(candidate.monthlyCost) > monthlyCeilingMinor / 100) {
-    throw new Error("Proposed Project cost exceeds the authorized monthly ceiling. Revise the scope, cost or duration.");
+    throw new Error(`Proposed Project cost exceeds the authorized monthly ceiling. Proposed USD ${candidate.monthlyCost} per 30 days, maximum USD ${(monthlyCeilingMinor / 100).toFixed(2)} (${monthlyCeilingMinor} cents). Reduce the monthly cost, scale back the work or extend the duration.`);
   }
   const plan = acceptProjectPlanInWorld({ ...proposal, benefitVersion: PROJECT_BENEFIT_VERSION,
     ...(monthlyCeilingMinor !== undefined ? { monthlyCeilingMinor } : {}),

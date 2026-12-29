@@ -95,7 +95,7 @@ import { normalizeInteractiveOffer } from "./interactiveOffer.js";
 import { normalizeInteractiveTranscript, assertInteractiveTranscriptsRetained } from "./interactiveTranscript.js";
 import { normalizePublicStatement, assertPublicStatementsRetained, normalizeCancelledPublicDrafts } from "./publicCommunications.js";
 import { normalizeSpies, normalizeSpyOp, normalizeIntelligenceRating } from "./spycraft.js";
-import { eventsFromLegacyChat, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
+import { eventsFromLegacyChat, isChatReplyRequest, normalizeChatEvents, projectChatThread, withUnloggedMessages } from "./chatThreads.js";
 import { latestTurnEventIds, unseenEvents, withoutUnseenChats, withoutUnseenEvents, withoutUnseenReports } from "./unseenEvents.js";
 import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./countryStats.js";
 import { appendStatAssessmentReceipt, datedStatEffectContext } from "./statAssessmentReceipts.js";
@@ -878,6 +878,7 @@ const normalizeChatMessage = (message, index = 0) => {
     ...(eventId ? { eventId } : {}),
     ...(catchUp ? { catchUp, ...(catchUpLabel ? { catchUpLabel } : {}) } : {}),
     ...(fromDraft ? { fromDraft } : {}),
+    ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
     // The player's line their advisor wrote for them (AI/advisorAutopilot.js,
     // AI/advisorCarryOut.js): shown in the advisor's colour.
     ...(message.byAdvisor === true ? { byAdvisor: true } : {}),

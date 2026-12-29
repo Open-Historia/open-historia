@@ -8,7 +8,7 @@ import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP } from "../../runtime/mobi
 
 const COUNTRY_PANEL_WIDTH = "min(20rem, calc(100vw - 1rem))";
 
-const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, requestedTarget = "", onConsumeTarget }) => {
+const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, requestedTarget = "", onConsumeTarget, onOpenAdvisor }) => {
   const [isResizing, setIsResizing] = useState(false);
   const [handleHover, setHandleHover] = useState(false);
   const isMobile = useIsMobile();
@@ -99,7 +99,7 @@ const CountryPanel = ({ open, onClose, width, onResize, onResizeEnd, mapRef, req
       </div>
 
       <div style={{ display: "flex", flex: 1, flexDirection: "column", minHeight: 0 }}>
-        <StatsPane active={open} mapRef={mapRef} requestedTarget={requestedTarget} onConsumeTarget={onConsumeTarget} />
+        <StatsPane active={open} mapRef={mapRef} requestedTarget={requestedTarget} onConsumeTarget={onConsumeTarget} onOpenAdvisor={onOpenAdvisor} />
       </div>
     </div>
   );

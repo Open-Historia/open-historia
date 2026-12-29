@@ -12,6 +12,7 @@
 // standard flags" uses (resolveStockCountryCode). A suggestion only; nothing
 // is renamed or assigned.
 
+import { matchesCountrySearch } from "../runtime/countrySearch.js";
 import COUNTRY_NAMES from "../runtime/generated/countryNames.js";
 import { listBuiltInFlags } from "../runtime/countryFlags.js";
 import { resolveStockCountryCode } from "../runtime/polityIdentity.js";
@@ -33,8 +34,7 @@ export const filterBuiltInFlags = (choices, query) => {
   return choices.filter(
     (flag) =>
       flag.code === resolved ||
-      flag.name.toLowerCase().includes(q) ||
-      flag.code.toLowerCase().includes(q) ||
+      matchesCountrySearch(q, flag.name, flag.code) ||
       flag.alpha2.includes(q),
   );
 };

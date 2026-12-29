@@ -65,7 +65,10 @@ test("while a turn runs, placing, disbanding and moving a unit write nothing", a
 test("with no turn running, a unit is placed and its deploy order queued", async () => {
   await reset();
   const saved = await deployUnit({ type: "air", strength: 100, name: "2nd Army", lng: 3, lat: 48 });
-  assert.deepEqual(saved, { ok: true });
+  assert.equal(saved.ok, true);
+  assert.ok(saved.unitId && saved.orderId);
+  const queued = JSON.parse(store.get("actions")).find(row => row.id === saved.orderId);
+  assert.equal(queued.unitRevert.unitId, saved.unitId);
   assert.ok(writes.includes("world"));
   assert.ok(writes.includes("actions"));
   assert.equal(JSON.parse(store.get("world")).units.some((unit) => unit.name === "2nd Army"), true);

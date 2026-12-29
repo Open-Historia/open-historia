@@ -25,6 +25,7 @@ export const RELATION_COLORS = Object.freeze({
   ceasefire: "#c86a5a",
   alliance: "#1d4f91",
   guarantee: "#5a74a6",
+  cooperation: "#16758f",
   nonAggression: "#3f7f7a",
   peace: "#8aa3c4",
   access: "#6d8a5c",

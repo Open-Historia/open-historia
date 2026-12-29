@@ -18,6 +18,14 @@ import { parseAdvisorReply } from "../GameUI/advisorReply.js";
 import { redactHistoricalAdvisorActionBlocks } from "./advisorActionHistory.js";
 import { advisorDeedsOfAnswer, withAdvisorAutopilot, withAdvisorAutopilotKind } from "./advisorAutopilot.js";
 import { advisorCanMakeStatements, advisorPublicStatementDoor, makeAdvisorPublicStatementDoor } from "./advisorPublicStatement.js";
+import { chatParticipantKey, foldGeneratedChatsIntoStorage, isLifecycleNegotiationChat } from "./chatFold.js";
+import { assertCampaignUnchanged } from "../../runtime/campaignGuard.js";
+import { nextChatActivityOrdinal, promoteChatActivity } from "../../runtime/chatInboxOrder.js";
+import { eventsFromLegacyChat } from "../../runtime/chatThreads.js";
+import { normalizeChatEntry, normalizeChats, normalizeGameData } from "../../runtime/gameState.js";
+import { diffGameDays } from "../../runtime/gameDates.js";
+import { TURN_RUNNING_NOTE } from "./simulationStatus.js";
+import { hasActorControl, playerChatsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 
 const advisorSource = readFileSync(new URL("../GameUI/advisor.jsx", import.meta.url), "utf8");
 const mainSource = readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
@@ -185,12 +193,13 @@ test("each deed reaches its own door, in order; one refused costs only itself", 
 test("the panel sends each kind through the door the player would have used", () => {
   const doors = advisorSource.slice(advisorSource.indexOf("const carryOutDoors = {"), advisorSource.indexOf("const carryOutReply = async"));
   assert.ok(doors.length > 100);
-  // A letter as the advisor's, with no reply asked for.
-  assert.match(doors, /letter: \(\{ to, text, own \}\) => postAdvisorLetter\(\{ countryNames: to, text, byAdvisor: own !== true \}\)/);
+  // Ordinary letters ask for a reply. Peace has its own procedure.
+  assert.match(doors, /letter: \(\{ to, text, own, guard, recovery \}\) => postAdvisorLetter\(\{ countryNames: to, text, byAdvisor: own !== true, guard, recovery \}\)/);
   // Peace: the war between the two, the game's terms form read, a letter, and
   // the chat's own peace door.
   assert.match(doors, /warBetween\(/);
   assert.match(doors, /readTermsLine\(terms, \{ from: player, to: to\[0\] \}\)/);
+  assert.match(doors, /const letter = await postAdvisorLetter\(\{\s*countryNames: to,\s*requestReply: false,/);
   assert.match(doors, /sendPeaceAnswer\("propose", war\.id, settled, \{ chatId: letter\.chatId, messageId: letter\.messageId \}\)/);
   // A statement only through the public statements feature's own door, and
   // never as a Rostra post.
@@ -202,10 +211,193 @@ test("the panel sends each kind through the door the player would have used", ()
   const reply = advisorSource.slice(advisorSource.indexOf("const carryOutReply = async"), advisorSource.indexOf("const askAdvisor = async"));
   assert.match(reply, /const carryOutReply = async \(\{ threadId, replyId, proposals, deeds, round, leftCampaign, byAdvisor = true \}\)/);
   assert.match(reply, /await approveAdvisorAction\(\{[\s\S]*?byAdvisor,/);
-  assert.match(reply, /carryOutAdvisorDeeds\(deeds, carryOutDoors, \{ threadId, replyId \}\)/);
+  assert.match(reply, /carryOutAdvisorDeeds\(deeds, guardedDoors, \{ threadId, replyId \}\)/);
   // The orders join the proposals after the actions block's own, marked.
   assert.match(advisorSource, /const reviewedOps = actionsProposal === null && !handed\.orders\.length \? null : \[\.\.\.proposedOps, \.\.\.handed\.orders\];/);
   assert.match(advisorSource, />= proposedOps\.length \? \{ \.\.\.proposal, byAdvisor: true \} : proposal/);
+});
+
+// Exercise the real gameplay entry point with an in-memory chat store. The
+// rest of gameplay.js imports the browser and the model transports.
+const letterStore = ({ chats = [], shared = false, switched = false, changeCampaign = false } = {}) => {
+  const game = { country: "France", round: 2, gameDate: "2016-03-01",
+    ...(switched ? { playerControl: { version: 1, revision: 1, formerCountries: ["Italy"] } } : {}) };
+  const world = { polityOverrides: { France: { name: "France" }, Italy: { name: "Italy" } } };
+  const state = { chats: normalizeChats(chats), events: [], campaign: "current", fresh: { ...game }, busy: false };
+  let serial = 0;
+  let tail = Promise.resolve();
+  const write = async (fn, options) => {
+    if (shared) assert.equal(options, undefined);
+    else assert.deepEqual(options, playerWriteOptions(game, "current"));
+    const mine = playerChatsFor(state.chats, game, world);
+    const next = await fn(mine);
+    if (!next) return null;
+    state.chats = [...normalizeChats(next), ...state.chats.filter(row => !mine.includes(row))];
+    return state.chats;
+  };
+  const enqueue = (...args) => {
+    const pending = tail.then(() => write(...args));
+    tail = pending.catch(() => {});
+    return pending;
+  };
+  const scope = {
+    assertCampaignUnchanged, playerWriteOptions, hasActorControl, chatParticipantKey, normalizeChatEntry,
+    isLifecycleNegotiationChat, foldGeneratedChatsIntoStorage, nextChatActivityOrdinal, promoteChatActivity,
+    activeCampaignId: () => state.campaign, isSimulationBusy: () => state.busy,
+    JSON_URLS: { game: "game" }, normalizeGameData, diffGameDays, TURN_RUNNING_NOTE,
+    readJson: async (url, opts) => {
+      assert.equal(url, "game");
+      assert.equal(opts.force, true);
+      state.onRead?.();
+      return state.fresh;
+    },
+    inSharedGame: () => false, hostingSharedGame: () => shared,
+    normalizeArray: value => value, normalizeString: value => String(value ?? "").trim(),
+    mintDemandId: prefix => prefix + ++serial, regionKey: name => name.toLowerCase(),
+    readGameStateBundle: async () => ({ game, world, chats: [] }),
+    resolveInvitees: async ([name]) => {
+      if (changeCampaign) state.campaign = "other";
+      return [{ name }];
+    },
+    mutatePlayerChatsState: shared ? assert.fail : enqueue, mutateChatsState: shared ? enqueue : assert.fail,
+    window: { dispatchEvent: event => {
+      assert.equal(event.type, "oh:diplomacy-chats-updated");
+      assert.equal(state.chats[0].id, event.detail.chatId);
+      state.events.push(event.detail);
+    } },
+  };
+  const body = gameplaySource.slice(gameplaySource.indexOf("export const postAdvisorLetter = async"));
+  const source = body.slice("export ".length, body.indexOf("\n};") + 3);
+  state.send = new Function(...Object.keys(scope), source + "\nreturn postAdvisorLetter;")(...Object.values(scope));
+  return state;
+};
+
+test("advisor letters keep message identity in the ordinary chat, including a logged group after an actor switch", async () => {
+  const group = { countries: [{ name: "Germany" }, { name: "Belgium" }], player: "France", messages: [] };
+  const current = { ...group, id: "ordinary", title: "Talks" };
+  const store = letterStore({ switched: true, chats: [
+    { ...group, id: "other-player", player: "Italy" },
+    { ...group, id: "council", institutionId: "union" },
+    { ...group, id: "hearing", lifecycleInstitutionId: "union", lifecycleCaseIds: ["join"] },
+    { ...group, id: "closed", status: "closed" },
+    { ...current, events: eventsFromLegacyChat(current) },
+  ] });
+  const letter = { countryNames: ["Belgium", "France", "Germany", "Germany"], text: "Can we meet?" };
+  const first = await store.send(letter);
+  const second = await store.send({ ...letter, byAdvisor: false });
+  assert.deepEqual(first, { chatId: "ordinary", messageId: "msg1", to: ["Belgium", "Germany"] });
+  assert.equal(second.chatId, first.chatId);
+  assert.notEqual(first.messageId, second.messageId);
+  const saved = store.chats[0];
+  assert.deepEqual(saved.messages.map(row => [row.id, row.role, row.replyRequest, !!row.byAdvisor]), [
+    ["msg1", "user", "letter", true], ["msg2", "user", "letter", false],
+  ]);
+  assert.equal(saved.events.filter(event => event.replyRequest === "letter").length, 2);
+  assert.equal(saved.title, "Talks");
+  assert.ok(store.chats.slice(1).every(chat => !chat.messages.length));
+  assert.equal(store.events.length, 2);
+});
+
+test("private letters ask once, peace and shared messages never ask, and a campaign switch cancels the write", async () => {
+  const letter = { countryNames: ["Germany"], text: "Talks?" };
+  const solo = letterStore({ switched: true });
+  const posted = await solo.send(letter);
+  assert.equal(solo.chats[0].player, "France");
+  assert.equal(solo.chats[0].messages[0].replyRequest, "letter");
+  const peace = await solo.send({ ...letter, requestReply: false });
+  assert.equal(peace.chatId, posted.chatId);
+  assert.equal(solo.chats[0].messages.at(-1).id, peace.messageId);
+  assert.equal(solo.chats[0].messages.at(-1).replyRequest, undefined);
+  const shared = letterStore({ shared: true });
+  await shared.send(letter);
+  assert.equal(shared.chats[0].messages[0].replyRequest, undefined);
+  const changed = letterStore({ changeCampaign: true });
+  await assert.rejects(changed.send(letter), { campaignSwitched: true });
+  assert.deepEqual([changed.chats, changed.events], [[], []]);
+});
+
+test("a letter checks delegated authority at prepare and again inside the canonical write", async () => {
+  const store = letterStore();
+  const seen = [];
+  const letter = { countryNames: ["Germany"], text: "Talks?", guard: ({ game }) => {
+    seen.push(game.round);
+    if (game.round !== 2) throw new Error("Old round");
+  } };
+  store.fresh.round++;
+  await assert.rejects(store.send(letter), /Old round/);
+  assert.deepEqual(seen, [2, 3]);
+  assert.deepEqual([store.chats, store.events], [[], []]);
+  store.fresh.round = 2;
+  store.onRead = () => { store.busy = true; };
+  await assert.rejects(store.send(letter), { message: TURN_RUNNING_NOTE });
+  assert.equal(store.chats.length, 0);
+  store.onRead = null;
+  store.busy = false;
+  await store.send(letter);
+  assert.deepEqual(seen.slice(-2), [2, 2]);
+  assert.equal(store.events.length, 1);
+});
+
+test("simultaneous recovery of one refused letter writes and wakes the reply worker only once", async () => {
+  const recovery = { replyId: "advisor-reply-abc", index: 0, since: "2016-03-01" };
+  const letter = { countryNames: ["Germany", "Belgium"], text: "Talks?", recovery };
+  const store = letterStore({ switched: true });
+  const [one, two] = await Promise.all([store.send(letter), store.send(letter)]);
+  assert.deepEqual(one, two);
+  assert.equal(store.events.length, 1);
+  assert.equal(store.chats[0].messages.length, 1);
+  assert.equal(store.chats[0].messages[0].replyRequest, "letter");
+  assert.equal(store.chats[0].messages[0].byAdvisor, true);
+  const restarted = letterStore({ switched: true, chats: store.chats });
+  assert.deepEqual(await restarted.send(letter), one);
+  assert.equal(restarted.events.length, 0);
+  await assert.rejects(restarted.send({ ...letter, text: "Changed task" }));
+  await assert.rejects(restarted.send({ ...letter, countryNames: ["Germany"] }));
+  const normal = await restarted.send({ ...letter, recovery: null });
+  assert.notEqual(normal.messageId, one.messageId);
+  assert.equal(restarted.chats[0].messages.length, 2);
+});
+
+test("a manual recovery reconciles only the same sender, exact words, audience and date, including old undated entries", async () => {
+  const recovery = { replyId: "advisor-reply-abc", index: 3, since: "2016-03-01" };
+  const letter = { countryNames: ["Germany", "Belgium"], text: "Talks?", recovery };
+  const line = { id: "original", role: "user", speaker: "France", text: letter.text, time: recovery.since };
+  const chat = { id: "old", countries: [{ name: "Belgium" }, { name: "Germany" }], status: "closed", player: "France" };
+  for (const time of [line.time, "2016-03-02", ""]) {
+    const store = letterStore({ switched: true, chats: [{ ...chat, messages: [{ ...line, time }] }] });
+    assert.deepEqual(await store.send(letter), { chatId: chat.id, messageId: line.id, to: letter.countryNames });
+    assert.equal(store.events.length, 0);
+    assert.equal(store.chats[0].status, "closed");
+  }
+  const others = [
+    { player: "Italy" }, { countries: [{ name: "Germany" }] }, { institutionId: "union" },
+    { lifecycleInstitutionId: "union", lifecycleCaseIds: ["join"] },
+    ...[{ time: "2016-02-29" }, { speaker: "Italy" }, { role: "leader" }, { text: "Talks." }]
+      .map(change => ({ messages: [{ ...line, ...change }] })),
+  ].map((change, i) => ({ ...chat, messages: [line], ...change, id: "other-" + i }));
+  const store = letterStore({ switched: true, chats: others });
+  const sent = await store.send(letter);
+  assert.notEqual(sent.messageId, line.id);
+  assert.equal(store.events.length, 1);
+});
+
+test("a recovery cannot follow a campaign or actor switch, run in a shared game, or retry a peace offer", async () => {
+  const recovery = { replyId: "advisor-reply-abc", index: 1 };
+  const letter = { countryNames: ["Germany"], text: "Talks?", recovery };
+  const store = letterStore();
+  await assert.rejects(letterStore({ shared: true }).send(letter));
+  await assert.rejects(letterStore({ shared: true }).send({ ...letter, recovery: null, guard: () => {} }));
+  await assert.rejects(store.send({ ...letter, requestReply: false }));
+  await assert.rejects(store.send({ ...letter, recovery: { ...recovery, replyId: "bad/id" } }));
+  await assert.rejects(store.send({ ...letter, recovery: { ...recovery, index: -1 } }));
+  store.fresh.country = "Italy";
+  await assert.rejects(store.send(letter));
+  store.fresh.country = "France";
+  store.fresh.playerControl = { version: 1, revision: 2, formerCountries: ["Italy"] };
+  await assert.rejects(store.send(letter));
+  store.onRead = () => { store.campaign = "other"; };
+  await assert.rejects(store.send(letter), { campaignSwitched: true });
+  assert.deepEqual([store.chats, store.events], [[], []]);
 });
 
 // The statement door is the public statement card's own Publish: the reply's

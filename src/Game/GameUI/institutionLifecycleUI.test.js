@@ -90,7 +90,10 @@ test("Request response is an explicit lifecycle-decision request rather than a g
 test("group lifecycle loading shows a neutral table-level indicator instead of blaming the first country", () => {
   const source = read("./chat.jsx");
   assert.match(source, /data-lifecycle-group-thinking="true"/);
-  assert.match(source, /lifecycleGroupThinking = isLifecycleConversation && isLoading && !speakingCountry && !stagedLifecycleSpeaker && countries\.length > 1/);
+  // Ordinary one-on-one replies now belong to their own thread. They cannot
+  // select the speaker of a Council or a lifecycle hearing in another panel.
+  assert.match(source, /const typingSpeaker = stagedLifecycleSpeaker \?\? \(!lifecycleGroupThinking && !ordinaryGroupThinking/);
+  assert.match(source, /lifecycleGroupThinking = isLifecycleConversation && isLoading && !stagedLifecycleSpeaker && countries\.length > 1/);
   assert.match(source, /Considering membership/);
   assert.match(source, /!lifecycleGroupThinking && !ordinaryGroupThinking \? countries\[0\] : null/);
   assert.match(source, /data-diplomacy-group-thinking="true"/);

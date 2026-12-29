@@ -12,8 +12,10 @@
 import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
 import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
+import { extractArmyDraft } from "./advisorArmyDraft.js";
+import { buildIntelligenceDrafts } from "./advisorIntelligenceDrafts.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
-import { fenceBareActionLists, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
+import { fenceBareActionLists, isBareAdvisorActionList, stripAdvisorActionHistoryAnnotations } from "../AI/advisorActionHistory.js";
 import { extractAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRecommendation.js";
 import { CARRY_OUT_FENCE } from "../AI/advisorCarryOut.js";
 import { ADVISOR_ASK_FENCE } from "../AI/advisorAutopilot.js";
@@ -105,6 +107,24 @@ const extractActionBlocks = (rawText, { streaming }) => {
   return { rest, json: found ? operations : null, problems };
 };
 
+// A provider sometimes attaches the opener to the preceding sentence. Its
+// standalone order list has already been extracted by fenceBareActionLists,
+// leaving just two backtick lines in the bubble. Hide only that exact remnant
+// of a recognized list. Never feed an inline marker back to any command parser.
+const hideAttachedActionFences = (rest, source, streaming) => {
+  if (!rest.includes("```actions")) return rest;
+  const attached = /^((?![ \t]*>)[^\r\n]*[^\s`])(```actions[ \t]*\r?\n)(?=[ \t]*\[)([\s\S]*?)(^[ \t]{0,3}```[ \t]*(?=\r?$)|(?![\s\S]))/gm;
+  for (const [whole, prose, marker, body, closing] of source.matchAll(attached)) {
+    if (closing) {
+      if (!isBareAdvisorActionList(body)) continue;
+    } else if (!streaming || !/^\s*\[\s*(?:$|\{\s*(?:$|"))/.test(body) || body.includes("```")) continue;
+    // Streaming does not extract bare lists. Keep an unfinished array out of
+    // the bubble while waiting for the full, strictly validated reply.
+    rest = rest.replace(streaming ? whole : prose + marker + closing, () => prose);
+  }
+  return rest;
+};
+
 // `allowedUnitTypes` is the scenario's world.allowedUnitTypes: a deployment of
 // any other type gets no button.
 // `streaming`: the reply is still arriving, so an open fence is hidden rather
@@ -136,7 +156,26 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
     publicProblems.push("The advisor omitted the public audience. Select it before authorizing publication.");
   }
   const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterPublic, "institutiondraft", { streaming });
-  const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterInstitutionDrafts, "deploy", { streaming });
+  // A cut-off order must never expose raw JSON or turn into a button.
+  const { rest: afterArmy, ...army } = extractArmyDraft(afterInstitutionDrafts, streaming);
+  let afterIntel = afterArmy;
+  const intelligenceProblems = [];
+  const intelEntries = [];
+  while (true) {
+    const block = extractFencedJson(afterIntel, "inteldraft", { streaming });
+    if (block.rest === afterIntel) break;
+    afterIntel = block.rest;
+    intelligenceProblems.push(...blockProblems(block.json, block.reason));
+    if (Array.isArray(block.json)) intelEntries.push(...block.json);
+    else if (!block.reason && !streaming) intelligenceProblems.push("Invalid Intelligence order.");
+  }
+  const incomplete = /(?:^|\r?\n)[ \t]{0,3}```inteldraft[ \t]*(?:\r?\n[\s\S]*|$)/;
+  if (incomplete.test(afterIntel)) {
+    afterIntel = afterIntel.replace(incomplete, "");
+    if (!streaming) intelligenceProblems.push("Incomplete Intelligence order.");
+  }
+  const intelligenceDrafts = streaming ? [] : buildIntelligenceDrafts(intelEntries, intelligenceProblems);
+  const { rest: afterDeploy, json: deployRaw, reason: deployReason } = extractFencedJson(afterIntel, "deploy", { streaming });
   const { rest: afterProjects, json: projectsRaw, truncated: projectsTruncated } = extractProjectBlocks(afterDeploy, { salvageTruncated: true, streaming });
   // What the reply carries out for the player (AI/advisorCarryOut.js): read
   // here so it never shows as raw JSON; done once, when the reply arrives
@@ -155,25 +194,32 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   if (!canPlaceDeployments && validDeployments.length) {
     deployProblems.push("This conversation is advisory only, so no placement button was drawn. Authorize placement through your chief advisor or the Forces panel.");
   }
-  const deployments = canPlaceDeployments ? validDeployments : [];
+  // An army card always needs an explicit confirmation. If the model also
+  // tries to queue or execute the same work, reject the mixed reply.
+  const mixedArmy = Boolean((army.armyDrafts || army.armyProblem)
+    && (actionsRaw?.length || carryOutRaw || projectsRaw?.length || budget.found || validDeployments.length));
+  const deployments = canPlaceDeployments && !streaming && !mixedArmy ? validDeployments : [];
 
   return {
-    text: stripAdvisorActionHistoryAnnotations(rest.trim()),
+    text: stripAdvisorActionHistoryAnnotations(hideAttachedActionFences(rest, rawText, streaming).trim()),
     chartConfig: chart.config,
     chartProblem: chart.problem,
-    actionsProposal: Array.isArray(actionsRaw) ? actionsRaw : null,
+    actionsProposal: !mixedArmy && Array.isArray(actionsRaw) ? actionsRaw : null,
     actionBlockProblems,
     messageDrafts,
     publicDrafts: publicDrafts.length && !streaming ? publicDrafts : null,
     publicProblems,
     institutionDrafts: institutionDrafts.length ? institutionDrafts : null,
+    ...(mixedArmy ? { armyProblem: true } : army),
+    ...(intelligenceDrafts.length ? { intelligenceDrafts } : {}),
+    ...(intelligenceProblems.length ? { intelligenceProblems } : {}),
     deployments: deployments.length ? deployments : null,
-    projectsProposal: Array.isArray(projectsRaw) ? projectsRaw : null,
+    projectsProposal: !mixedArmy && Array.isArray(projectsRaw) ? projectsRaw : null,
     projectsTruncated,
-    ...(budget.found ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
+    ...(budget.found && !mixedArmy ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
     // The block as written (any JSON value: readCarryOutBlock judges it), or
     // null with none; and why a block that was there could not be read.
-    carryOut: carryOutRaw ?? null,
+    carryOut: mixedArmy ? null : carryOutRaw ?? null,
     // The questions block as written, or null with none.
     ask: askRaw ?? null,
     carryOutProblems: carryOutReason ? [`The carry-out block was ${carryOutReason}, so nothing in it was done.`] : [],

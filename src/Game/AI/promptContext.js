@@ -2637,6 +2637,9 @@ export const buildPromptContext = async (bundle, {
   targetDate = "",
   taskKey = "",
 } = {}) => {
+  // Identify a player's advisor before actor scoping sets chatVisibleTo. A
+  // custom leader or simulation template may ask for the same placeholder.
+  const ownAdvisor = conversation && taskKey === "advisor" && !respondingPolityName && !chatVisibleTo && !chat;
   bundle = scopedActionBundle(bundle);
   if (conversation && hasActorControl(bundle.game) && !chatVisibleTo) chatVisibleTo = bundle.game.country;
   // Phase 9.5B: the save still remembers everything, but each task should only pay
@@ -3062,7 +3065,12 @@ export const buildPromptContext = async (bundle, {
   // so it is built only when a task actually renders it.
   if (wants("forcePosture")) {
     result.forcePosture = await (async () => {
+      if (conversation && !ownAdvisor) return "";
       const world = normalizeWorldState(bundle.world);
+      if (ownAdvisor) {
+        const { describeAdvisorForces } = await import("./advisorForces.js");
+        return describeAdvisorForces({ world, game: bundle.game });
+      }
       const owners = [
         normalizeString(bundle.game?.country),
         ...normalizeArray(world.units).map((unit) => normalizeString(unit.ownerCode)),

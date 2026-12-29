@@ -18,6 +18,7 @@
 //
 // No React here, so node can test it. The tab is in stats.jsx.
 
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
@@ -33,8 +34,13 @@ import { wearinessOf } from "../../runtime/warWeariness.js";
 // money a head, a value out of a hundred, or a weight.
 export const RANKING_METRICS = Object.freeze([
   { key: "population", label: "Population", kind: "number", sheet: true },
-  { key: "gdp", label: "Economy", kind: "money", sheet: true },
-  { key: "gdpPerCapita", label: "Wealth per person", kind: "money each", sheet: true },
+  { key: "gdp", label: "GDP", kind: "money", sheet: true },
+  { key: "gdpPerCapita", label: "GDP per capita", kind: "money each", sheet: true },
+  { key: "gdpGrowth", label: "GDP growth", kind: "rate", sheet: true },
+  { key: "inflation", label: "Inflation", kind: "rate", sheet: true },
+  { key: "unemployment", label: "Unemployment", kind: "rate", sheet: true },
+  { key: "publicDebt", label: "Public debt (% of GDP)", kind: "rate", sheet: true },
+  { key: "budgetBalance", label: "Budget balance (% of GDP)", kind: "rate", sheet: true },
   { key: "military", label: "Military power", kind: "weight", sheet: false },
   { key: "regions", label: "Land held", kind: "count", sheet: false },
   { key: "stability", label: "Stability", kind: "index", sheet: true },
@@ -49,7 +55,7 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const lower = (value) => clean(value).toLowerCase();
 const record = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
 const finite = (value) => {
-  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
   const read = Number(value);
   return Number.isFinite(read) ? read : null;
 };
@@ -61,7 +67,10 @@ const finite = (value) => {
 export const rankingMetricsFor = ({ definition = null, rows = [], world = null } = {}) => {
   const weary = Array.isArray(world?.warWeariness) && world.warWeariness.length > 0;
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
-  if (!definition?.custom) return standing;
+  if (!definition?.custom) {
+    const sheets = Object.values(record(world?.countryStats));
+    return standing.filter(metric => metric.kind !== "rate" || sheets.some(sheet => finite(sheet?.economy?.[metric.key]) !== null));
+  }
   const own = (Array.isArray(rows) ? rows : [])
     .filter((row) => clean(row?.key) && clean(row?.label) && row.nativeMetric !== "treasuryCash" && row.kind!=="composition")
     .map((row) => ({ key: `${CUSTOM_PREFIX}${row.key}`, label: clean(row.label), kind: row.kind === "index" || row.kind === "percentage" ? "index" : "number", sheet: true, stat: row }));
@@ -124,6 +133,12 @@ export const rankingValue = (metric, world, key, context = {}) => {
       const each = finite(sheet.economy?.gdpPerCapita);
       return each !== null && each > 0 ? each : null;
     }
+    case "gdpGrowth":
+    case "inflation":
+    case "unemployment":
+    case "publicDebt":
+    case "budgetBalance":
+      return finite(sheet.economy?.[metric.key]);
     case "stability":
       return finite(sheet.stability);
     case "regions":
@@ -201,4 +216,18 @@ export const buildRanking = ({ world = {}, countries = [], metric = null, catalo
     return { ...row, rank };
   });
   return { rows, unranked, total: rows.length + unranked, most: rows.length > 0 ? Math.max(...rows.map((row) => Math.abs(row.value))) : 0 };
+};
+
+// Filter after ranking, so finding one country never promotes it to first
+// place. A country without this reading can still be found and opened.
+export const searchRanking = (ranking, countries, query, world) => {
+  const ranked = new Set(ranking.rows.map(row => row.key));
+  const matches = row => {
+    const aliases = world?.polityOverrides?.[row.key]?.aliases;
+    return matchesCountrySearch(query, row.label, row.key)
+      || (Array.isArray(aliases) && aliases.some(alias => matchesCountrySearch(query, alias, row.key)));
+  };
+  const extra = countries.filter(row => !ranked.has(row.key) && matches(row))
+    .map(row => ({ ...row, rank: null, value: null }));
+  return [...ranking.rows.filter(matches), ...extra];
 };

@@ -179,10 +179,10 @@ export const termsOffered = ({ offerer = "", receiver = "", standing = 0, wearin
   });
 };
 
-// How good terms are for one country, from -1 to 1: what it keeps or gives up
+// How good terms are for one country, before clipping: what it keeps or gives up
 // of the ground as the war stands for it, and what it is paid or pays.
 //   standing   standingOf for that country
-export const termsWorth = (terms, country, standing = 0) => {
+const termsValue = (terms, country, standing = 0) => {
   const read = normalizeTerms(terms);
   const ground = read.territory === TERRITORY_AS_HELD ? within(figure(standing), -1, 1) : 0;
   const payment = read.reparations;
@@ -193,22 +193,24 @@ export const termsWorth = (terms, country, standing = 0) => {
   const annexed = !read.annexed ? 0 : mine(read.annexed.country) ? -ANNEXED_WORTH : ANNEXED_WORTH;
   const puppet = !read.puppet ? 0 : mine(read.puppet.subject) ? -PUPPET_WORTH : PUPPET_WORTH;
   const ceded = list(read.cessions).reduce((sum, entry) => sum + (mine(entry.to) ? CESSION_WORTH : -CESSION_WORTH), 0);
-  return within(ground + 0.5 * money + annexed + puppet + within(ceded, -CESSIONS_WORTH_MOST, CESSIONS_WORTH_MOST), -1, 1);
+  return ground + 0.5 * money + annexed + puppet + within(ceded, -CESSIONS_WORTH_MOST, CESSIONS_WORTH_MOST);
 };
 
-// Whether a country nobody plays takes the terms put to it: it does when they
-// are no worse for it than what it expects of fighting on. A fresh country
-// expects to better its standing (PEACE_HOPE), so it will not sign away ground
-// it has lost, nor stop at what it has taken unless it is paid to; a
-// half-weary one expects the war to end as it stands; a spent one expects
-// worse, and takes worse.
-//   standing    standingOf for the country answering
-//   weariness   its own, 0 to 100
-export const wouldAccept = ({ terms, country = "", standing = 0, weariness = 0 } = {}) => {
-  const worth = termsWorth(terms, country, standing);
+export const termsWorth = (terms, country, standing = 0) => within(termsValue(terms, country, standing), -1, 1);
+
+// Advice for the negotiating government. In a peace as held, today's ground
+// appears on BOTH sides of the comparison. A serious setback must also reduce
+// the hope of recovering ground, especially when supplies are running low.
+// Pressure can erase optimism, never add a second penalty to exhaustion.
+// Compare the full terms before clipping: losing the last region must
+// not make paying reparations or giving up independence cost nothing.
+export const wouldAccept = ({ terms, country = "", standing = 0, weariness = 0, shortage = 0 } = {}) => {
+  const position = within(figure(standing), -1, 1);
   const weary = within(figure(weariness), 0, 100) / 100;
-  const hopes = within(figure(standing), -1, 1) + PEACE_HOPE * (1 - 2 * weary);
-  return worth >= hopes - 1e-9;
+  const outlook = 1 - 2 * weary;
+  const pressure = Math.max(0, -position) * (1 + within(figure(shortage), 0, 1));
+  const hopes = position + PEACE_HOPE * (outlook - Math.min(Math.max(0, outlook), pressure));
+  return termsValue(terms, country, position) >= hopes - 1e-9;
 };
 
 // Names in a list: "A", "A and B", "A, B and C".
@@ -249,7 +251,7 @@ export const termsInWords = (terms, words = ENGLISH_TERMS_WORDS) => {
     ? say(payment.years === 1
       ? "{{payer}} pays {{receiver}} reparations of {{round}}% of its economy a year for {{years}} year"
       : "{{payer}} pays {{receiver}} reparations of {{round}}% of its economy a year for {{years}} years", {
-      payer: payment.payer, receiver: payment.receiver, round: round(payment.share * 100, 1), years: payment.years,
+      payer: payment.payer, receiver: payment.receiver, round: round(payment.share * 100, 2), years: payment.years,
     })
     : word("nobody pays reparations"));
   if (read.conditions) parts.push(say("and: {{conditions}}", { conditions: read.conditions.join("; ") }));
@@ -286,6 +288,7 @@ export const normalizePeaceOffer = (raw) => {
     round: Math.max(0, Math.round(figure(raw.round))),
     status,
     ...(status !== "open" && answered > 0 ? { answeredRound: answered } : {}),
+    ...(status !== "open" && clean(raw.counteredBy, 80) ? { counteredBy: clean(raw.counteredBy, 80) } : {}),
     ...(OFFER_SOURCES.includes(raw.source) ? { source: raw.source } : {}),
     ...(chatId ? { chatId } : {}),
     ...(messageId ? { messageId } : {}),
@@ -348,6 +351,20 @@ export const clampTerms = (raw, { from = "", to = "" } = {}) => {
   const receiver = otherOf(payer);
   if (!payer || !receiver) return { ...kept, reparations: null };
   return { ...kept, reparations: { payer, receiver, share: round(within(payment.share, 0, REPARATIONS_SHARE_CAP), 4), years: Math.min(REPARATIONS_YEARS_CAP, payment.years) } };
+};
+
+// A counter changes the settlement. Moving two conditions around or retyping
+// the same cessions in a different order does not change it.
+export const samePeaceTerms = (a, b) => {
+  const key = terms => {
+    const read = normalizeTerms(terms);
+    return JSON.stringify({
+      ...read,
+      cessions: list(read.cessions).map(entry => JSON.stringify([fold(entry.region), fold(entry.to)])).sort(),
+      conditions: list(read.conditions).slice().sort(),
+    });
+  };
+  return key(a) === key(b);
 };
 
 // ---- terms as an AI writes them ---------------------------------------------------------------
@@ -428,7 +445,13 @@ export const readPeaceVerdict = (text, { from = "", to = "" } = {}) => {
   const verdict = PEACE_VERDICTS.find((word) => word === fold(head));
   if (!verdict) return null;
   if (verdict === "accept" || verdict === "decline") return { verdict };
-  return { verdict, terms: readTermsLine(line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, ""), { from, to }) };
+  const written = line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, "");
+  // Never turn a truncated proposal or a payment alone into a demand
+  // for the prewar borders. Require the territory the record calls for.
+  const borders = written.split(/[;|]/).map(part => fold(part).replace(/^ground\s*~\s*/, ""))
+    .filter(part => PEACE_TERRITORIES.includes(part));
+  if (new Set(borders).size !== 1) return null;
+  return { verdict, terms: readTermsLine(written, { from, to }) };
 };
 
 // The open offers as a turn ends: those whose war is over, whose two parties

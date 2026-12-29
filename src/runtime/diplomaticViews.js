@@ -65,6 +65,7 @@ export const RELATION_CATEGORY_LABELS = Object.freeze({
   ceasefire: "Ceasefire",
   alliance: "Alliance",
   guarantee: "Guarantee",
+  cooperation: "Military cooperation",
   nonAggression: "Non-aggression",
   peace: "Peace settlement",
   access: "Military access",
@@ -166,7 +167,7 @@ export const HATCH_LABELS = Object.freeze({
   suspended: "Suspended",
 });
 // What wins when a pair has several ties (the legend's hover, never a paragraph).
-export const PRECEDENCE_TOOLTIP = "The strongest tie is shown: war, ceasefire, alliance, guarantee, non-aggression, peace, access, friendship, trade, then relations.";
+export const PRECEDENCE_TOOLTIP = "The strongest tie is shown: war, ceasefire, alliance, guarantee, military cooperation, non-aggression, peace, access, friendship, trade, then relations.";
 
 // The ground a hatch-only legend entry's swatch shows its lines on: no country
 // is filled with it, the marking is what the entry means.
@@ -203,13 +204,16 @@ export const standingInstitutionsOf = (institutions) => asArray(institutions)
 
 export const institutionLabelOf = (institution) => clean(institution?.shortName || institution?.name || institution?.id);
 
-// The institution the Blocs view opens on: the largest the player is a member of, or none.
+// Open Blocs on a military alliance first, then a defence pact, then the largest membership.
 export const defaultInstitutionId = (institutions, playerCountry) => {
   const player = diplomaticKeyOf(playerCountry);
   if (!player) return "";
-  const own = standingInstitutionsOf(institutions).find((institution) => institution.members
+  const own = standingInstitutionsOf(institutions).filter((institution) => institution.members
     .some((member) => diplomaticKeyOf(member.polity) === player && lower(member.status || "member") === "member"));
-  return own ? clean(own.id) : "";
+  const selected = own.find((entry) => entry.kind === "security_alliance" && entry.status !== "suspended")
+    ?? own.find((entry) => entry.kind === "defense_pact" && entry.status !== "suspended")
+    ?? own[0];
+  return clean(selected?.id);
 };
 
 // The wars on the map: active ones first, then ceasefires, the largest first.

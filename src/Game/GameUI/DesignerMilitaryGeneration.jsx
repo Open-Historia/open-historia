@@ -1,4 +1,5 @@
 /*! Military assessment studio; the native assessor is shared with the engine. */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React,{useEffect,useRef,useState} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {saveTextToDisk} from "../../runtime/saveFile.js";
@@ -112,7 +113,7 @@ export default function DesignerMilitaryGeneration({details,definition=emptyDefi
  };
  const filtered=rows.filter(row=>{
   const r=reviewMap.get(militaryEntryId(row));
-  return (!search||row.name.toLowerCase().includes(search.toLowerCase()))&&(filter==="all"||filter==="missing"&&(militaryGenerationNeedsRating(input,row)||!row.population)||filter==="conflicts"&&row.populationConflict||filter==="proposals"&&r?.proposal||filter==="incomplete"&&r?.attempted&&!r.complete);
+  return (!search||matchesCountrySearch(search,row.name,row.code))&&(filter==="all"||filter==="missing"&&(militaryGenerationNeedsRating(input,row)||!row.population)||filter==="conflicts"&&row.populationConflict||filter==="proposals"&&r?.proposal||filter==="incomplete"&&r?.attempted&&!r.complete);
  }).sort((a,b)=>a.name.localeCompare(b.name));
  const pageSize=20,last=Math.max(0,Math.ceil(filtered.length/pageSize)-1),index=Math.min(page,last);
  return <div className="oh-military-config oh-mg-studio">

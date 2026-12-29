@@ -20,6 +20,7 @@ import {
 } from "../../../server/hubProvenance.js";
 import { scenarioMusicField } from "../../../server/scenarioMusic.js";
 import { nameId } from "../../../server/nameId.js";
+import { blankScenarioWorld } from "../../../server/blankScenarioWorld.js";
 import { needsMigration as needsOwnerMigration } from "../../../server/ownerMigration.js";
 import { scenarioLanguagesField } from "../../../server/scenarioLanguages.js";
 import {
@@ -352,7 +353,7 @@ export const buildFreshGameSeedFromScenario = ({ baseGame, scenarioGame }) => {
 };
 
 export const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
-  const nextWorld = { ...cloneJson(baseWorld ?? {}) };
+  const nextWorld = cloneJson(blankScenarioWorld(baseWorld));
   // A fallback map may be reused; another scenario's opening cash may not.
   if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
   if (!Object.hasOwn(scenarioWorld ?? {}, "startingStatBaselines")) delete nextWorld.startingStatBaselines;

@@ -13,6 +13,7 @@
 import NAME_TO_ALPHA2 from "./generated/nameToAlpha2.js";
 import BUNDLED_FLAG_CODES from "./generated/bundledFlagCodes.js";
 import { drawableFlag } from "./flagDoor.js";
+import { modernFlagKey, modernFlagPicture } from "./modernDayFlags.js";
 
 // ISO 3166-1 alpha-3 -> alpha-2.
 const ISO3_TO_ISO2 = {
@@ -169,9 +170,12 @@ export const bundledFlagUrl = (url, { raster = false } = {}) => {
     return isOwnFlagFile(text) ? text : drawableFlag(text);
 };
 
-// flagcdn.com SVG flag URL for a GID_0 code, or null if unknown.
+// A portable flag value for a country code or scenario name, or null if unknown.
 export const flagImageUrlFromGid = (gid0) => {
-    const alpha2 = gidToAlpha2(gid0);
+    const key = modernFlagKey(gid0);
+    const picture = key && modernFlagPicture(key);
+    if (picture) return picture;
+    const alpha2 = gidToAlpha2(key || gid0);
     return alpha2 ? `https://flagcdn.com/${alpha2}.svg` : null;
 };
 
@@ -189,7 +193,9 @@ export const listBuiltInFlags = () =>
 
 // Regional-indicator flag emoji (e.g. "us" -> 🇺🇸) for a GID_0 code, or null.
 export const flagEmojiFromGid = (gid0) => {
-    const alpha2 = gidToAlpha2(gid0);
+    const key = modernFlagKey(gid0);
+    if (key && modernFlagPicture(key)) return null;
+    const alpha2 = gidToAlpha2(key || gid0);
     if (!alpha2) return null;
     return alpha2
         .toUpperCase()

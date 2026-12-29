@@ -12,6 +12,7 @@
 //   they are replaced by small fixed ones.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { treasuryIntakeReviewFor } from "../../../server/treasuryIntakeReview.js";
 
@@ -546,6 +547,21 @@ test("creating, importing and deleting never load every record to read the ids",
   assert.deepEqual(getAllLog.filter((name) => name === "games" || name === "scenarios"), []);
 });
 
+test("the Workshop borrows the map without the built-in treaties unless the author explicitly clones it", async () => {
+  await reset();
+  const worlds = db.get("scenarios");
+  const original = worlds.get("default").json.world;
+  original.institutions = { byId: { union: { id: "union" } } };
+  original.agreements = [{ id: "treaty" }];
+  const blank = ok(await scenarios("POST", "", { name: "Fresh" })).scenario.id;
+  const clone = ok(await scenarios("POST", "", { name: "Copy", seedScenarioId: "default" })).scenario.id;
+  assert.equal(worlds.get(blank).json.world.builtInMap, original.builtInMap);
+  for (const key of ["institutions", "agreements"]) {
+    assert.equal(worlds.get(blank).json.world[key], undefined);
+    assert.deepEqual(worlds.get(clone).json.world[key], original[key]);
+  }
+});
+
 test("a revision of the built-in scenario reaches its games one at a time", async () => {
   await reset();
   const id = await newGame("On the built-in");
@@ -578,6 +594,19 @@ test("the built-in scenario is seeded with one stamp, and one seeded with two is
   await store.ensureSeeded();
   assert.deepEqual([...db.get("scenarios").keys()], ["default"], "no edited copy is made of a built-in nobody edited");
   assert.deepEqual(db.get("games").get(id).flags, { Testland: "seed.png" });
+  assert.equal(db.get("scenarios").get("default").json.world.builtInRevision, 2);
+});
+
+test("a revision keeps the player's custom diplomacy even when the scenario timestamps did not change", async () => {
+  await reset();
+  const id = await newGame("On my diplomacy");
+  const stored = db.get("scenarios").get("default");
+  const agreements = [{ id: "original" }];
+  stored.json.world = { ...stored.json.world, builtInRevision: 1, agreements };
+  await store.ensureSeeded();
+  const fork = db.get("games").get(id).meta.scenarioId;
+  assert.notEqual(fork, "default");
+  assert.deepEqual(db.get("scenarios").get(fork).json.world.agreements, agreements);
   assert.equal(db.get("scenarios").get("default").json.world.builtInRevision, 2);
 });
 
@@ -2332,4 +2361,21 @@ test("N023 web authored political scenario rows and applied outcome receipts sur
   assert.equal(resetResult.status,200,await resetResult.clone().text());
   assert.equal(getPoliticalProfile(normalizeWorldState(ok(await runtime("GET","world"))),country).parties[0].seats,60);
   assert.deepEqual(ok(await runtime("GET","game")).scriptedEventState,{});
+});
+
+test("the web store starts Modern Day with offline economics, without reseeding copies", async () => {
+  await reset();
+  const source = db.get("scenarios").get("default").json;
+  for (const asset of ["game", "world"]) {
+    source[asset] = JSON.parse(readFileSync(new URL("../../../server/seed/default/" + asset + ".json", import.meta.url), "utf8"));
+  }
+  const id = await newGame("Modern Day", { gamePatch: { country: "Portugal" } });
+  const stats = db.get("games").get(id).json.world.countryStats;
+  assert.equal(Object.keys(stats).length, 202);
+  assert.equal(stats.Portugal.economy.gdpGrowth, 1.59);
+  assert.equal(source.world.countryStats, undefined);
+  stats.Portugal.economy.gdpGrowth = 0;
+  delete stats.Spain;
+  const copy = await newGame("Copy", { seedGameId: id });
+  assert.deepEqual(db.get("games").get(copy).json.world.countryStats, stats);
 });

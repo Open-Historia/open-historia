@@ -85,6 +85,255 @@ const NEW_UPDATES = [
     ],
   },
   {
+    id: "2026-12-peace-counteroffers",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Negotiating peace",
+        items: [
+          "Reply to a peace offer with terms of your own.",
+          "Compare both sets of terms before you send yours.",
+          "A counteroffer keeps talks open without ending the war.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-cheat-country-search",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Country search in Cheats",
+        items: [
+          "Type part of a country’s name in your language to filter the list.",
+          "Flags appear beside country names.",
+          "Use ↑ and ↓ to browse, Enter to select and Esc to close the list.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-peace-initiative",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Peace offers in diplomatic chat",
+        items: [
+          "A country losing a war can now approach you first with its own peace terms.",
+          "You decide whether to accept or decline.",
+          "Pending offers won’t be sent again.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-peace-pressure",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Peace talks under pressure",
+        items: [
+          "After major territorial losses, governments are more willing to negotiate peace along current borders.",
+          "They can suggest milder terms instead of rejecting an offer.",
+          "Opening talks does not trigger an automatic surrender.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-country-flags",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Flags for every Modern Day country",
+        items: [
+          "Restored six missing flags, including Transnistria's.",
+          "Northern Cyprus now shows the correct flag in new and saved games.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-subject-orders",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Orders to join a war",
+      items: [
+        "Bring a puppet state or protectorate into your war from its private chat.",
+        "Type “Join the war” in chat. If there are several wars, name the opponent or choose from the list.",
+        "Client states and other players still decide for themselves.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-opening-economy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "The world economy at a glance",
+      items: [
+        "Modern Day starts with GDP and GDP per capita for all 202 countries.",
+        "Search the rankings or jump to your country to compare growth, inflation and unemployment.",
+        "You can read starting figures offline and request the rest when you need them.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-domestic-economy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Economy and society",
+      items: [
+        "In single player, open Politics to see GDP growth, inflation and unemployment for your country.",
+        "Compare figures with the previous reading and see which ones put pressure on society.",
+        "Ask advisor prepares a question with the figures. You can edit it before sending.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-delivery",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Advisor orders and letters",
+      items: [
+        "The Advisor waits for a busy turn before applying decisions.",
+        "When the turn changes, review the orders and unsent letters before confirming them.",
+        "The report now separates completed and unfinished tasks.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-army-tools",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Army orders and the division editor",
+      items: [
+        "The Advisor now sees your War Room totals, current orders and available reserve.",
+        "Check which divisions an order affects before confirming it in the Advisor chat.",
+        "Air placement cards show the request status and let you withdraw pending requests.",
+        "In single player, open Cheats to edit divisions. Saving a cheat disables achievements for that game.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-diplomatic-replies",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Replies to diplomatic letters",
+      items: [
+        "When the Advisor sends an ordinary letter, it now asks the recipient for a reply.",
+        "In single player, you can close the chat or switch to another country while you wait.",
+        "For an older unanswered letter, choose Request reply without sending the letter again.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-repeats",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Reviewing repeated actions",
+      items: [
+        "The Advisor checks the queue and recent turns before suggesting new actions.",
+        "Repeated actions show whether they were already queued or processed.",
+        "Choose Ask for new options to prepare a follow-up you can edit before sending.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-diplomacy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Your Advisor and the Intelligence desk",
+      items: [
+        "Ask your chief Advisor about members, invitations and votes in an organization.",
+        "Review a membership request or a reply to an invitation before confirming it.",
+        "In single player, review Intelligence orders in the Advisor chat and confirm each one separately.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-modern-alliances",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Alliances on the world map",
+      items: [
+        "Modern Day starts with military alliances, defence agreements and international organizations.",
+        "Open an organization and choose Show on the map to see its members.",
+        "The map now shows military cooperation separately from alliances.",
+        "Ask your chief Advisor to draft a new organization and review the invitations before sending them.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-country-search",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Multilingual country search",
+      items: [
+        "Search for a country in another language without changing your interface language.",
+        "Try the first few letters in diplomacy, intelligence or the country picker.",
+        "The same names also work on the map and in Rostra.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-project-stats",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Project benefits in Advisor drafts",
+      items: [
+        "The Advisor now sees your country’s current figures when drafting a project.",
+        "The Advisor can see which scores have already reached their maximum.",
+        "When revising a plan, the Advisor gets the same figures for both one-time and monthly benefits.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-project-budget-check",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Project budgets in Advisor drafts",
+      items: [
+        "The Advisor can see how much your country can spend on one project each month.",
+        "If a draft exceeds its spending limit, the Advisor gets both amounts when revising the plan.",
+        "Project estimates and budget checks now round the national limit down to the same cent.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

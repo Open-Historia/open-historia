@@ -345,7 +345,7 @@ export const excerptAroundError = (body, message, radius = 140) => {
 // with extractFencedJson): the openers a fused closing fence may run into. One
 // list, so a new channel gets the same recovery (advisorBlocks.test.js checks
 // advisorReply.js reads none outside it).
-export const ADVISOR_FENCE_LANGS = Object.freeze(["chart", "actions", "senddraft", "institutiondraft", "deploy", "projects", "publicstatement", "projectbudget"]);
+export const ADVISOR_FENCE_LANGS = Object.freeze(["chart", "actions", "senddraft", "institutiondraft", "inteldraft", "armydraft", "deploy", "projects", "publicstatement", "projectbudget"]);
 
 export const extractFencedJson = (text, lang, { salvageTruncated = false, streaming = false } = {}) => {
   // Markdown fences are block constructs, not arbitrary backtick runs in
@@ -561,6 +561,7 @@ export const describeReplyProblems = (message) => {
     ["actionsProblems", "actions"],
     ["draftProblems", "senddraft"],
     ["institutionDraftProblems", "institutiondraft"],
+    ["intelligenceProblems", "inteldraft"],
     ["deployProblems", "deploy"],
   ]) {
     for (const line of Array.isArray(message[field]) ? message[field] : []) {
@@ -684,6 +685,21 @@ export const planAdvisorActionEdits = (current, proposal, normalize, { repeatOf 
 // Every type deployUnit can place: an air wing (armies and fleets are the forces engine's, raised in the war room). The
 // scenario may allow none (world.allowedUnitTypes, the Forces panel's list).
 export const DEPLOYABLE_UNIT_TYPES = Object.freeze(["air"]);
+const DEPLOYMENT_FIELDS = new Set(["type", "name", "composition", "strength", "lng", "lat"]);
+
+// Old messages only kept an index, so they prove submission but cannot
+// identify a unit. Never guess which unit to withdraw by name or location.
+export const advisorDeploymentStatus = ({ receipt, placed, units, actions }) => {
+  if (receipt?.withdrawn) return "withdrawn";
+  if (!receipt?.unitId) return placed || receipt ? "submitted" : "draft";
+  if (!Array.isArray(units) || !Array.isArray(actions)) return "submitted";
+  const unit = units.find(entry => entry?.id === receipt.unitId);
+  if (!unit) return "inactive";
+  if (unit.status !== "pending") return "active";
+  const order = actions.find(entry => entry?.id === receipt.orderId);
+  return order?.status === "planned" && order.unitRevert?.remove === true
+    && order.unitRevert.unitId === receipt.unitId ? "pending" : "submitted";
+};
 
 // The ```deploy entries that become "Place" buttons, each with `index`: its
 // place among the well-formed entries, which is what a message's
@@ -699,7 +715,8 @@ export const filterAdvisorDeployments = (raw, allowedTypes = null, problems = []
   const allowed = Array.isArray(allowedTypes) && allowedTypes.length
     ? allowedTypes.map((type) => String(type ?? "").trim().toLowerCase()).filter(Boolean)
     : null;
-  const wellFormed = [];
+  const valid = [];
+  let legacyIndex = 0;
   raw.forEach((entry, position) => {
     const label = String(entry?.name ?? "").trim() ? `"${String(entry.name).trim()}"` : `entry ${position + 1}`;
     if (!entry || typeof entry !== "object") {
@@ -716,14 +733,24 @@ export const filterAdvisorDeployments = (raw, allowedTypes = null, problems = []
     } else if (!Number.isFinite(lng) || !Number.isFinite(lat) || (lng === 0 && lat === 0)) {
       problems.push(`${label} had no real lng/lat, so no button was drawn for it`);
     } else {
-      wellFormed.push(entry);
+      // An older version counted any finite coordinate, even strings and
+      // null. Reserve its index so an old receipt stays on the original wing.
+      const index = legacyIndex++;
+      const strength = entry.strength === undefined ? 100 : entry.strength;
+      if (typeof entry.type !== "string" || typeof entry.name !== "string" || entry.name.trim().length > 80
+        || (entry.composition !== undefined && (typeof entry.composition !== "string" || entry.composition.trim().length > 200))
+        || Object.keys(entry).some(field => !DEPLOYMENT_FIELDS.has(field))) {
+        problems.push(`${label} is not a valid new air wing, so no button was drawn for it`);
+      } else if (!Number.isFinite(entry.lng) || !Number.isFinite(entry.lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) {
+        problems.push(`${label} had no real lng/lat, so no button was drawn for it`);
+      } else if (!Number.isFinite(strength) || strength < 1 || strength > 100) {
+        problems.push(`${label} had no strength between 1 and 100, so no button was drawn for it`);
+      } else if (allowed && !allowed.includes(type)) {
+        problems.push(`${label} is ${type}, which this scenario does not allow (only ${allowed.join(", ")}), so no button was drawn for it`);
+      } else {
+        valid.push({ index, type, name: entry.name.trim(), composition: entry.composition?.trim() || "", strength, lng, lat });
+      }
     }
   });
-  return wellFormed
-    .map((entry, index) => ({ ...entry, index }))
-    .filter((entry) => {
-      if (!allowed || allowed.includes(String(entry.type).trim().toLowerCase())) return true;
-      problems.push(`"${String(entry.name).trim()}" is ${String(entry.type).trim().toLowerCase()}, which this scenario does not allow (only ${allowed.join(", ")}), so no button was drawn for it`);
-      return false;
-    });
+  return valid;
 };

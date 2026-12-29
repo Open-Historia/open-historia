@@ -6,8 +6,10 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatu
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
+import { blankScenarioWorld, hasEarlierScenarioDiplomacy } from "./blankScenarioWorld.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
-import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
+import { seedOpeningEconomy } from "./modernDayEconomy.js";
+import {assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
@@ -1246,9 +1248,7 @@ const buildFreshGameSeedFromScenario = ({ baseGame, scenarioGame }) => {
 };
 
 const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
-  const nextWorld = {
-    ...cloneJson(baseWorld ?? {}),
-  };
+  const nextWorld = cloneJson(blankScenarioWorld(baseWorld));
   // The default scenario is only a map/structure fallback. Its cash cannot
   // become another scenario's authored opening when that source has no ledger.
   if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
@@ -1607,7 +1607,8 @@ const refreshBuiltInContent = (stamp) => {
     (gameId) => readGameMeta(gameId).scenarioId === DEFAULT_SCENARIO_ID,
   );
   const meta = readScenarioMeta(DEFAULT_SCENARIO_ID);
-  if (meta.updatedAt !== meta.createdAt) {
+  const priorWorld = readJsonFile(getScenarioJsonPath(DEFAULT_SCENARIO_ID, "world"), null);
+  if (meta.updatedAt !== meta.createdAt || hasEarlierScenarioDiplomacy(priorWorld)) {
     const regionsPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
     const forkId = forkBuiltInScenarioForExistingGames(gamesOnBuiltIn, fs.existsSync(regionsPath) ? regionsPath : null, { edited: true });
     console.warn(`[built-in scenario] kept the player's edited Modern Day as "${forkId}" for ${gamesOnBuiltIn.length} campaign(s)`);
@@ -2371,6 +2372,11 @@ const createScenario = ({
   } else {
     // Seed from the built-in scenario's files: its world and game state...
     for (const [assetKey] of Object.entries(JSON_ASSET_FILES)) {
+      if (assetKey === "world") {
+        const baseWorld = readJsonFile(getScenarioJsonPath(DEFAULT_SCENARIO_ID, assetKey), JSON_ASSET_DEFAULTS.world);
+        writeJsonFile(getScenarioJsonPath(scenarioId, assetKey), blankScenarioWorld(baseWorld));
+        continue;
+      }
       copyJsonFile(
         getScenarioJsonPath(DEFAULT_SCENARIO_ID, assetKey),
                    getScenarioJsonPath(scenarioId, assetKey),
@@ -2524,17 +2530,18 @@ const createGame = ({
   // fiscal settlement or start an activated ledger on a different date.
   if (!cloning) {
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
-    const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
+    const freshGame = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game);
+    const freshDate = freshGame?.gameDate;
     assertFreshScenarioTreasurySeed(freshWorld, freshDate);
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
-    const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
+    const sourceWorld = readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world);
+    const openingWorld = seedOpeningEconomy(freshWorld, sourceWorld, statsDefinition, freshGame, nextScenarioId);
     const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
     // The scenario's claim alone is not consent to run a cash-settling game.
     // Check the new-game request against its CURRENT authored source.
     assertTreasuryIntakeReview(
-      readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world),
-      nextScenarioId, freshDate, treasuryReview,
+      sourceWorld, nextScenarioId, freshDate, treasuryReview,
     );
   }
 
