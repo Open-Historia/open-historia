@@ -154,6 +154,8 @@ const TREATY_REFUSALS = Object.freeze({
 });
 // Why a seat's answer about war and peace did nothing (warAndPeace.js playerDiplomacy), in its words.
 const PEACE_REFUSALS = Object.freeze({
+  unchanged: "Change at least one term to send a counteroffer.",
+  "invalid-terms": "That could not be done.",
   "not-yours": "This is not yours to answer.",
   "maker-gone": "The player who made this offer does not play that country now.",
   played: "That side is led by another player: make peace with them in a chat.",

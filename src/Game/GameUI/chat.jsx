@@ -17,7 +17,8 @@ import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
 import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT } from "./advisorDoneLook.js";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
-import { describeTerms, warBetween } from "../../runtime/peaceTerms.js";
+import { warBetween } from "../../runtime/peaceTerms.js";
+import { peaceWording } from "./peaceDraft.js";
 import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
 import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
@@ -1475,8 +1476,18 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         };
     }, [callsAll, presentedMessages, playerCountry, peaceCounterpart]);
     const myOpenTerms = threadOffers.some((offer) => offer.status === "open" && String(offer.from).trim().toLowerCase() === String(playerCountry ?? "").trim().toLowerCase());
-    const canProposePeace = Boolean(peaceWar) && !myOpenTerms;
     const [peaceFormOpen, setPeaceFormOpen] = useState(false);
+    const [counterId, setCounterId] = useState("");
+    const incomingPeace = threadOffers.filter(offer => offer.status === "open" && String(offer.to).trim().toLowerCase() === String(playerCountry).trim().toLowerCase());
+    // A reply arrives first and its card can follow in a later world write.
+    // Include the card in the scroll target, even with no new line of chat.
+    const latestPeaceId = incomingPeace.at(-1)?.id ?? "";
+    const countering = incomingPeace.find(offer => offer.id === counterId);
+    const canProposePeace = Boolean(peaceWar) && !myOpenTerms && !incomingPeace.length;
+    const closePeaceForm = () => {
+        setCounterId("");
+        setPeaceFormOpen(false);
+    };
     // TREATIES, in the one-on-one chat between two players of a shared game (treaties.jsx): the treaties between them
     // at the foot of the thread, and Treaty in the composer while they are not at war and none waits.
     const treatyOffersAll = useRuntimeState("world", selectTreatyOffers);
@@ -1687,7 +1698,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             const scroller = messagesScrollRef.current;
             if (!scroller) return;
             scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
-        }, [presentedMessageCount, isLoading, typingNext]);
+        }, [presentedMessageCount, isLoading, typingNext, latestPeaceId]);
         // The same when this device starts writing a reply in a shared game, or
         // stops with something to say about it (ownTableReplies.js): the bubble
         // is under the last line.
@@ -2319,13 +2330,21 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // so the leader's prompt has them, then said in the thread, which asks
         // for the leader's reply as any message does. Resolves "" once they are
         // put, else why not.
-        const proposePeaceHere = async (terms) => {
-            if (!peaceWar || isLoading) return "no-war";
+        const proposePeaceHere = async (terms, replyTo) => {
+            if (isLoading || writingOwnReply) return "That could not be done.";
+            if (replyTo && replyTo.id !== countering?.id) return "not-open";
+            if (!replyTo && !canProposePeace) return "no-war";
             const messageId = newThreadId("msg");
-            const put = await sendPeaceAnswer("propose", peaceWar.id, terms, { chatId: chat.id, messageId, to: peaceCounterpart?.name });
+            const put = await sendPeaceAnswer(replyTo ? "counter" : "propose", replyTo?.id ?? peaceWar.id, terms, {
+                chatId: chat.id, messageId, to: replyTo?.from ?? peaceCounterpart?.name,
+            });
             if (!put.ok) return put.error || "That could not be done.";
-            setPeaceFormOpen(false);
-            await submitPlayerText(uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
+            closePeaceForm();
+            const wording = peaceWording(terms, uiString).join("; ");
+            const text = replyTo
+                ? uiString("We propose different terms: {{terms}}.", { terms: wording })
+                : uiString("We propose peace on these terms: {{terms}}.", { terms: wording });
+            await submitPlayerText(text, { id: messageId });
             return "";
         };
 
@@ -2554,7 +2573,14 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             drawnIds: visibleEntries.map(({ msg }) => String(msg?.id ?? "")),
             waitingIds: presentedMessages.filter((msg) => unseen.has(String(msg?.eventId ?? ""))).map((msg) => String(msg?.id ?? "")),
         });
-        const renderPeaceCard = (offer) => <PeaceOfferCard key={offer.id} offer={offer} viewer={playerCountry} />;
+        const renderPeaceCard = (offer) => (
+            <PeaceOfferCard key={offer.id} offer={offer} viewer={playerCountry}
+                waiting={isLoading || writingOwnReply} editing={offer.id === countering?.id}
+                onCounter={!isAdvisorDesk && !isLifecycleConversation && !isInstitutional ? (entry) => {
+                    setPeaceFormOpen(false);
+                    setCounterId(entry.id);
+                } : null} />
+        );
         const renderDemandCard = (demand) => (
             <DemandCard
                 key={demand.id}
@@ -2835,7 +2861,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {canProposePeace && peaceFormOpen && <PeaceTermsForm viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
+                {(countering || (canProposePeace && peaceFormOpen)) && (
+                    <PeaceTermsForm key={countering?.id ?? chat.id} viewer={playerCountry} enemy={countering?.from ?? peaceCounterpart?.name}
+                        replyTo={countering} person={peaceWithPerson} busy={isLoading || writingOwnReply} onSend={proposePeaceHere} onCancel={closePeaceForm} />
+                )}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}
                 {treatyCounterpart && proposalOpen && <ProposalBox counterpart={treatyCounterpart} busy={isLoading} onSend={sendProposal} onCancel={() => setProposalOpen(false)} />}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>

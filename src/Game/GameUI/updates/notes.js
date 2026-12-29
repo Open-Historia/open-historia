@@ -54,6 +54,22 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-peace-counteroffers",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Negotiating peace",
+        items: [
+          "Reply to a peace offer with terms of your own.",
+          "Compare both sets of terms before you send yours.",
+          "A counteroffer keeps talks open without ending the war.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

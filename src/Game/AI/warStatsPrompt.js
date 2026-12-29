@@ -26,11 +26,12 @@
 //
 // Pure, and loads in plain Node.
 
+import { isStockRegionId } from "../../runtime/renderedRegions.js";
 import { describeBonds, normalizeCallsToArms } from "../../runtime/alliances.js";
 import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { isOpenBattlefield, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
-import { TERMS_FORM, TERRITORY_AS_HELD, TERRITORY_RESTORED, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, standingOf, warBetween, wouldAccept } from "../../runtime/peaceTerms.js";
+import { TERMS_FORM, TERRITORY_AS_HELD, TERRITORY_RESTORED, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, samePeaceTerms, standingOf, warBetween, wouldAccept } from "../../runtime/peaceTerms.js";
 import { RESOURCES_SHORT_FROM, resourcesOf } from "../../runtime/warResources.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
 import { groundReader } from "./warAndPeace.js";
@@ -218,6 +219,57 @@ export const PEACE_TALK_HEADING = "[Peace]";
 export const PEACE_LINE = "PEACE";
 export const PEACE_ANSWERS_FIELD = "peaceAnswers";
 
+// Keep only the recent bargaining between these two parties in this war.
+// A rejected political condition need not end talks over the border or money.
+// Examples guide a response but never become a treaty or an offer on their own.
+const previousBids = (world, war, speaker, player) => normalizePeaceOffers(world?.peaceOffers).filter(entry =>
+    entry.warId === war.id && entry.status !== "open" && entry.status !== "accepted"
+    && ((fold(entry.from) === fold(player) && fold(entry.to) === fold(speaker))
+      || (fold(entry.to) === fold(player) && fold(entry.from) === fold(speaker)))).slice(-3);
+
+const bargaining = (world, war, speaker, player, open, prior) => {
+  const weary = wearinessOf(world?.warWeariness, speaker);
+  const supplies = resourcesOf(world?.warResources, speaker);
+  const complete = world?.customRegions === true && (world.builtInMap || Object.keys(world.regionOwnershipOverrides ?? {}).some(id => !isStockRegionId(id)));
+  const ground = complete ? groundReader(world)(war.id, speaker) : null;
+  const standing = ground ? standingOf(ground) : 0;
+  const strained = standing < -0.15 || (standing < 0 && (weary >= 60 || supplies < RESOURCES_SHORT_FROM));
+  if (!open && !prior.length && !strained) return [];
+  const lines = [];
+  if (prior.length) {
+    lines.push("Earlier terms in this war, oldest first (no longer open):");
+    for (const entry of prior) {
+      const status = entry.counteredBy ? "countered" : entry.status;
+      lines.push(`- ${entry.from}, round ${entry.round} (${status}): ${describeTerms(entry.terms).slice(0, 260)}.`);
+    }
+  }
+  lines.push(`Reassess the latest terms against today's front, weariness ${Math.round(weary)}/100 and supplies ${Math.round(supplies)}/100. Address what changed. Keep common ground and identify the sticking point. Do not repeat a rejected package or a demand for full withdrawal without a current reason.`);
+  if (strained) {
+    lines.push(`The enemy controls ${Math.round(ground.lost * 100)}% of home regions by count. You hold ${Math.round(ground.taken * 100)}% of the opposing side's. If a return to the old borders was refused, offer a different territorial or financial compromise grounded in control today.`);
+    lines.push("If a demand for annexation or subordination is unacceptable, try to protect independence by trading a different concession. Prefer a concrete, revised offer over a bare refusal when a deal is viable.");
+    const simple = { territory: TERRITORY_AS_HELD };
+    const seen = [...prior, ...(open ? [open] : [])];
+    const options = [simple, ...[0.005, 0.01, 0.015, 0.02].map(share => ({
+      ...simple, reparations: { payer: speaker, receiver: player, share, years: 5 },
+    }))];
+    const possible = options.filter(terms =>
+      !seen.some(entry => samePeaceTerms(entry.terms, terms))
+      && wouldAccept({ terms, country: speaker, standing, weariness: weary }));
+    const alternatives = possible.slice(0, possible[0]?.reparations ? 1 : 2);
+    for (const alternative of alternatives) {
+      const payment = alternative.reparations;
+      const record = payment ? `as held; pay~${speaker}~${payment.share * 100}~${payment.years}` : "as held";
+      lines.push(`One feasible alternative, if it fits: ${describeTerms(alternative)}. Its terms record is "${record}".`);
+    }
+  }
+  if (open && fold(open.from) === fold(player)) {
+    lines.push("If you propose a compromise, return counter with the entire revised package, including every retained term. Decline alone offers nothing. Accept only the exact pending terms.");
+  } else if (open) {
+    lines.push("You can revise your own terms with offer. You cannot accept your own proposal or decide for the player.");
+  }
+  return lines;
+};
+
 // What a leader nobody plays, at war with a person, is told of peace between
 // them in a chat: the terms the person put to it, or the offer it made, or
 // that it may offer peace itself; and how to say what it decides, which the
@@ -231,6 +283,7 @@ export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form 
   const war = warBetween(world?.wars, speaker, player);
   if (!war || !clean(speaker) || !clean(player)) return "";
   const open = openOfferBetween(world?.peaceOffers, speaker, player);
+  const prior = previousBids(world, war, speaker, player);
   const lines = [];
   if (open && fold(open.from) === fold(player)) {
     const ground = groundReader(world)(war.id, speaker);
@@ -241,6 +294,7 @@ export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form 
   } else {
     lines.push(`${speaker} is at war with ${player}. It may offer ${player} peace in this answer if it wants to, on terms of its own; nothing obliges it to.`);
   }
+  lines.push(...bargaining(world, war, speaker, player, open, prior));
   if (form === "field") {
     lines.push(`Say what a government decides of peace with ${player} in ${PEACE_ANSWERS_FIELD}, a line each: country | accept, decline, counter <terms> or offer <terms>, the decision one of those four words written so whatever language you write in, and the terms ${TERMS_FORM}. Write no line for a government that decides nothing of peace now. What it says and its line must agree: the game makes the peace, or puts its offer before ${player}, from the line alone.`);
   } else {

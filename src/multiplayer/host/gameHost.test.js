@@ -1116,6 +1116,32 @@ test("the war room's fortified lines and fleets are the seat's own, a line held 
   assert.match(s.ack(s.guest, id(14)).error, /Nothing was asked/);
 });
 
+test("a shared peace counteroffer replaces only the addressed terms and needs the other player's consent", async t => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => setHostingSharedGame(false));
+  const s = setup();
+  s.store.docs.world.wars = [{ id: "war-1", title: "Test", status: "active", sideA: [RUSSIA], sideB: [LATVIA], startedDate: "2014-03-01" }];
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "peace", id: id(2), op: "propose", ref: "war-1", terms: { territory: "restored" }, to: LATVIA });
+  const [original] = s.store.docs.world.peaceOffers;
+  const reply = { t: "peace", op: "counter", ref: original.id, terms: { territory: "as held" }, to: RUSSIA };
+  await s.request(s.hostPlayer, { ...reply, id: id(3) });
+  assert.equal(s.ack(s.hostPlayer, id(3)).ok, true);
+  const revised = s.store.docs.world.peaceOffers.find(offer => offer.status === "open");
+  assert.equal(revised.from, LATVIA);
+  assert.equal(revised.to, RUSSIA);
+  await s.request(s.hostPlayer, { ...reply, id: id(4) });
+  assert.equal(s.ack(s.hostPlayer, id(4)).ok, false);
+  assert.equal(s.store.docs.world.wars[0].status, "active");
+  await s.request(s.guest, { t: "peace", id: id(5), op: "accept", ref: revised.id, terms: {} });
+  assert.equal(s.ack(s.guest, id(5)).ok, true);
+  assert.equal(s.store.docs.world.wars[0].status, "ended");
+});
+
 test("a player puts terms of peace to another player by name, and that player's own answer makes the peace", async (t) => {
   // "Peace between people: offers between players, each country making its own peace" (the owner, 2026-11-15).
   // The host answered every such proposal "That side is led by another player", and nothing else could be done.

@@ -249,7 +249,7 @@ export const termsInWords = (terms, words = ENGLISH_TERMS_WORDS) => {
     ? say(payment.years === 1
       ? "{{payer}} pays {{receiver}} reparations of {{round}}% of its economy a year for {{years}} year"
       : "{{payer}} pays {{receiver}} reparations of {{round}}% of its economy a year for {{years}} years", {
-      payer: payment.payer, receiver: payment.receiver, round: round(payment.share * 100, 1), years: payment.years,
+      payer: payment.payer, receiver: payment.receiver, round: round(payment.share * 100, 2), years: payment.years,
     })
     : word("nobody pays reparations"));
   if (read.conditions) parts.push(say("and: {{conditions}}", { conditions: read.conditions.join("; ") }));
@@ -286,6 +286,7 @@ export const normalizePeaceOffer = (raw) => {
     round: Math.max(0, Math.round(figure(raw.round))),
     status,
     ...(status !== "open" && answered > 0 ? { answeredRound: answered } : {}),
+    ...(status !== "open" && clean(raw.counteredBy, 80) ? { counteredBy: clean(raw.counteredBy, 80) } : {}),
     ...(OFFER_SOURCES.includes(raw.source) ? { source: raw.source } : {}),
     ...(chatId ? { chatId } : {}),
     ...(messageId ? { messageId } : {}),
@@ -348,6 +349,20 @@ export const clampTerms = (raw, { from = "", to = "" } = {}) => {
   const receiver = otherOf(payer);
   if (!payer || !receiver) return { ...kept, reparations: null };
   return { ...kept, reparations: { payer, receiver, share: round(within(payment.share, 0, REPARATIONS_SHARE_CAP), 4), years: Math.min(REPARATIONS_YEARS_CAP, payment.years) } };
+};
+
+// A counter changes the settlement. Moving two conditions around or retyping
+// the same cessions in a different order does not change it.
+export const samePeaceTerms = (a, b) => {
+  const key = terms => {
+    const read = normalizeTerms(terms);
+    return JSON.stringify({
+      ...read,
+      cessions: list(read.cessions).map(entry => JSON.stringify([fold(entry.region), fold(entry.to)])).sort(),
+      conditions: list(read.conditions).slice().sort(),
+    });
+  };
+  return key(a) === key(b);
 };
 
 // ---- terms as an AI writes them ---------------------------------------------------------------
@@ -428,7 +443,13 @@ export const readPeaceVerdict = (text, { from = "", to = "" } = {}) => {
   const verdict = PEACE_VERDICTS.find((word) => word === fold(head));
   if (!verdict) return null;
   if (verdict === "accept" || verdict === "decline") return { verdict };
-  return { verdict, terms: readTermsLine(line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, ""), { from, to }) };
+  const written = line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, "");
+  // Never turn a truncated proposal or a payment alone into a demand
+  // for the prewar borders. Require the territory the record calls for.
+  const borders = written.split(/[;|]/).map(part => fold(part).replace(/^ground\s*~\s*/, ""))
+    .filter(part => PEACE_TERRITORIES.includes(part));
+  if (new Set(borders).size !== 1) return null;
+  return { verdict, terms: readTermsLine(written, { from, to }) };
 };
 
 // The open offers as a turn ends: those whose war is over, whose two parties
