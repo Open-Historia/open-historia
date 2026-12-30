@@ -12,6 +12,7 @@ import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { bookProjectFinance, financeReviewStamp, financeSourceText } from "./projectFinanceWorld.js";
 import { normalizeProjectPlan } from "./projectEngine.js";
 import { addGameDays } from "./gameDates.js";
+import { previewBank } from "./monetaryPolicy.js";
 import { changesBetween, clockPatch, dayPlan } from "./continuousDay.js";
 
 const read = key => JSON.parse(readFileSync(new URL("../../server/seed/default/" + key + ".json", import.meta.url), "utf8"));
@@ -72,6 +73,36 @@ test("a deficit consumes cash first, borrows only the shortfall and charges new 
   assert.ok(view(outstanding, owner).balanceMinor < prior.balanceMinor);
   assert.equal(post(next), next);
   assert.deepEqual(view(saveAndReload(next), owner), closing);
+});
+
+test("a skip books interest on new borrowing from the next day and preserves the quarter's labour and bank outlook", () => {
+  for (const publicDebt of [0, 115, 180]) {
+    const start = previewBank(local(), owner, { rate: 1, automatic: true });
+    Object.assign(start.countryStats[owner].economy, { publicDebt, budgetBalance: -5.23 });
+    const daily = -BigInt(view(start, owner).dailyBalanceMinor);
+    assert.ok(daily > 0n);
+    writeModernDayCash(start, owner, Number(3n * daily + 7n), first);
+    const outlook = view(start, owner, first);
+    const until = outlook.nextReviewDate;
+    const skip = post(start, first, until);
+    let clock = start;
+    for (let from = first; from < until; from = addGameDays(from, 1)) {
+      clock = post(clock, from);
+      if (from === "2016-02-28") clock = saveAndReload(clock);
+    }
+    const a = view(skip, owner, until), b = view(clock, owner, until);
+    assert.ok(b.debtMinor > outlook.debtMinor);
+    assert.equal(a.debtMinor, b.debtMinor);
+    assert.equal(a.cashMinor, b.cashMinor);
+    assert.equal(a.interestMinor, b.interestMinor);
+    assert.equal(skip.modernDayFinance.byPolity[owner].carry, clock.modernDayFinance.byPolity[owner].carry);
+    assert.deepEqual(skip.countryStats, clock.countryStats);
+    assert.deepEqual(a.market.current, b.market.current);
+    assert.deepEqual(outlook.market.projection, b.market.current);
+    assert.deepEqual(outlook.workforce.projection, b.workforce.current);
+    assert.equal(outlook.bank.automaticRate, b.bank.rate);
+    assert.equal(outlook.bank.projection.inflation, clock.countryStats[owner].economy.inflation);
+  }
 });
 
 test("signed daily surplus enters the spendable account, including exact balances above the safe Number range", () => {

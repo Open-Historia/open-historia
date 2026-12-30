@@ -182,7 +182,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 {line("Spending", cash(next.expenditureMinor, currency))}
                 <div className="oh-budget-net" data-positive={balance}>
                     <span>{t("Budget balance (% of revenue)")}</span>
-                    <div>{cash(next.balanceMinor, currency, true)}<span dir="ltr">{rateLabel(next.balancePercent, true)}</span></div>
+                    <div>{cash(next.balanceMinor, currency, true)}<span dir="ltr">{rateLabel(next.forecastBalancePercent ?? next.balancePercent, true)}</span></div>
                 </div>
                 {line("Treasury", cash(currentView.cashMinor, currency))}
                 {Number(allocation.overdueInMinor) > 0 && line("Reparation arrears receivable", cash(allocation.overdueInMinor, currency))}

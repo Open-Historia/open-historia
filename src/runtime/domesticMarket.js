@@ -71,7 +71,15 @@ function addDays(market, conditions, days) {
   const next = { days:days + (valid ? prior.days : 0) };
   const hiring = accumulateHiring(conditions.pool, valid && prior, days);
   if (hiring) next.hiring = hiring;
-  for (const k of marketKeys) next[k] = (valid ? prior[k] : 0) + days * Math.round(bound(values[k],-40,40) * 1000);
+  const points = value => Math.round(bound(value,-40,40) * 1000);
+  for (const k of marketKeys) next[k] = (valid ? prior[k] : 0) + days * points(values[k]);
+  // Only investment responds to the interest burden. Preserve the same
+  // per-day rounding as the clock when borrowing lifts it above 15%.
+  const burdens = conditions.burdens;
+  if (burdens?.at(-1) > 15) {
+    next.investment = valid ? prior.investment : 0;
+    for (const burden of burdens) next.investment += points(targets({ ...conditions, burden }).investment);
+  }
   return next;
 }
 

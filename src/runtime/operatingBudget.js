@@ -1,4 +1,5 @@
 /*! Open Historia — operating balance before discretionary projects. AGPL-3.0-or-later. */
+import { dailyRepayment } from "./debtRepayment.js";
 import { openingName } from "./modernDayNames.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { peaceCalendar } from "./peacePayments.js";
@@ -74,11 +75,14 @@ function review(sheet, opening, debt, date, last, spread) {
   return { reviewDate: date, nextReviewDate: nextQuarter(date), includedDebt, ...priced(Math.round(clamp(rate, 0.5, 20) * 100)) };
 }
 
+const coupon = (principal, rateBps) => signed(principal * BigInt(rateBps), 10000n);
+const interestShare = (interest, revenue) => Number(interest) * 100 / Number(revenue);
+
 function annualBudget(sheet, opening, debt, pricing, world, country, index, market) {
   const { gdp, budgetBalance } = sheet.economy;
   const referencePrincipal = shareOfGdp(gdp, pricing.includedDebt);
   const embedded = signed(referencePrincipal * BigInt(Math.round(referenceRate(opening) * 100)), 10000n);
-  const interest = signed(debt.residual * BigInt(pricing.rateBps), 10000n);
+  const interest = coupon(debt.residual, pricing.rateBps);
   const primary = shareOfGdp(gdp, budgetBalance) + embedded;
   const base = shareOfGdp(gdp, opening.revenue);
   // A deliberately extreme surplus in the editor must never create
@@ -86,7 +90,7 @@ function annualBudget(sheet, opening, debt, pricing, world, country, index, mark
   const originalRevenue = primary > base ? primary : base || 1n;
   const allocation = allocateBudget({ world, country, index, gdp, originalRevenue, originalSpending: originalRevenue - primary, market });
   const balance = allocation.revenue - allocation.ordinary - interest;
-  const burden = Number(interest) * 100 / Number(allocation.revenue);
+  const burden = interestShare(interest, allocation.revenue);
   return { ...allocation, interest, balance, burden, originalRevenue, embedded };
 }
 
@@ -97,7 +101,40 @@ const accrue = (annual, days, carry = 0) => {
   return { cents: numerator / 360n, carry: Number(numerator % 360n) };
 };
 
-export { accrue, annualBudget, clamp, nextQuarter, positive, principal, review, signed, supportedSheet, supportedWorld };
+// The rate stays fixed until review, the principal does not. A deficit
+// exhausts cash first. Interest starts on the day AFTER the new loan.
+// Only this small ledger needs a daily entry, not all taxes, forces, trade
+// and production. The forecast can also supply dated bills and repayments.
+function accrueOperatingBalance(budget, days, carry, debt, rateBps, cash, plan) {
+  const ordinary = accrue(budget.balance, days, carry);
+  if (days <= 1 || days > 92 || (!plan && ordinary.cents >= -cash)) return ordinary;
+  const beforeInterest = budget.balance + budget.interest;
+  let cents = 0n, coupons = 0n, credit = plan?.credit;
+  const burdens = [];
+  for (let day = 0; day < days; day++) {
+    const interest = coupon(debt, rateBps);
+    coupons += interest;
+    burdens.push(interestShare(interest, budget.revenue));
+    const flow = accrue(beforeInterest - interest, 1, carry);
+    cents += flow.cents;
+    carry = flow.carry;
+    const available = flow.cents - (plan?.bills?.[day] ?? 0n);
+    if (plan?.repayment.enabled) {
+      const payment = dailyRepayment(plan.repayment, debt, available, credit);
+      debt -= payment.paid;
+      cash -= payment.paid;
+      credit = payment.carry;
+    }
+    cash += available;
+    if (cash < 0n) {
+      debt -= cash;
+      cash = 0n;
+    }
+  }
+  return { cents, carry, burdens, interest: signed(coupons, 360n) };
+}
+
+export { accrue, accrueOperatingBalance, annualBudget, clamp, nextQuarter, positive, principal, review, signed, supportedSheet, supportedWorld };
 
 // A day of projects can use its operating surplus only once. Use the same
 // income, interest, upkeep, construction schedule and fractional cents as

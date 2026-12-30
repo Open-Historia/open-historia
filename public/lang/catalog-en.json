@@ -11127,6 +11127,7 @@
  "New leader or government",
  "New letters do not move the list while you are reading older correspondence. Return to latest when you choose.",
  "New levies arrive over time along the mobilisation curve.",
+ "New loans start costing interest the next day, even during time skips.",
  "New map feature: {{label}}",
  "New market credit is unavailable while loan payments are overdue.",
  "New members",

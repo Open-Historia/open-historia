@@ -1618,6 +1618,8 @@ export function projectCashPlan(world, owner, fromDate, host) {
     const minor = BigInt(payment.paidMinor) - BigInt(payment.loanFundedMinor);
     if (!minor) continue;
     result.month += minor;
+    result.costByDate ??= new Map();
+    result.costByDate.set(payment.date, (result.costByDate.get(payment.date) ?? 0n) + minor);
     if (payment.date === tomorrow) {
       result.day += minor;
       lines.set(payment.projectId, (lines.get(payment.projectId) ?? 0n) + minor);

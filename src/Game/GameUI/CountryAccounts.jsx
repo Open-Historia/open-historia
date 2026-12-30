@@ -258,6 +258,7 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
     if (!view) return null;
     const [income, spending, interest] = spendingBars(view);
     const days = daysToReview(date, view);
+    const monthlyBalance = view.forecastBalancePercent ?? view.balancePercent;
     const language = getStoredLanguage();
     const debtBook = (shortcuts, picker) => (
         <details className="oh-accounts-book oh-public-debt">
@@ -297,8 +298,8 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
             <details className="oh-accounts-book">
                 <summary data-oh-opening-stat="budgetBalance">
                     <strong>{t("Budget balance (% of revenue)")}</strong>
-                    <b data-tone={tone(view.balancePercent)} dir="ltr">
-                        {(view.estimatedRevenue || estimatedBudget) && "~"}{rateLabel(view.balancePercent, true)}
+                    <b data-tone={tone(monthlyBalance)} dir="ltr">
+                        {(view.estimatedRevenue || estimatedBudget) && "~"}{rateLabel(monthlyBalance, true)}
                     </b>
                     <span>{t("Next 30 days")}</span>
                     <Cash value={view.balanceMinor} currency={currency} signed />

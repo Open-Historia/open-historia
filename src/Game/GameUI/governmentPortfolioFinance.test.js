@@ -42,7 +42,7 @@ test("Government Finances uses canonical history and navigates to the actual rec
  const scope=adviser.slice(minister,adviser.indexOf("const directives = [",minister));
  assert.match(scope,/advisorRecipientType\(recipient\) !== ADVISOR_RECIPIENT_TYPES.MINISTER/);
  assert.match(scope,/unseen: hiddenFinanceEvents/);
- assert.match(adviser,/governmentFinanceAdvisorContext\(worldData,gameData,\{shared:isSharedMultiplayerSession\(\),unseen:Boolean\(hiddenFinanceEvents\?\.size\)\}\)/);
+ assert.match(adviser,/governmentFinanceAdvisorContext\(worldData,gameData,\{shared:isSharedMultiplayerSession\(\),unseen:Boolean\(hiddenFinanceEvents\?\.size\),compactAmounts:true\}\)/);
 });
 
 test("History renders rows with or without a facility link",()=>{

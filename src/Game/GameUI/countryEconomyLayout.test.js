@@ -43,7 +43,9 @@ test("a single disclosure shows the amount, unit and ratio for each fiscal readi
     assert.equal(html.match(/Budget balance/g).length, 1);
     assert.equal(html.match(/Public debt/g).length, 1);
     const budget = summaries[0][2], debt = summaries[1][2];
-    assert.ok(budget.includes("Budget balance (% of revenue)") && budget.includes(accounts.rateLabel(view.balancePercent, true)));
+    const ratio = Number(view.balanceMinor) * 100 / Number(view.revenueMinor);
+    assert.ok(ratio < view.balancePercent, "a month of borrowing costs more than today's coupon");
+    assert.ok(budget.includes("Budget balance (% of revenue)") && budget.includes(accounts.rateLabel(ratio, true)));
     assert.ok(budget.includes(accounts.cashLabel(view.balanceMinor, undefined, true).exact));
     assert.ok(debt.includes("Public debt"));
     assert.ok(!debt.includes(accounts.rateLabel(83.25)) && html.includes(accounts.rateLabel(83.25)));

@@ -3766,7 +3766,7 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // contradicted the panel the player was looking at. A country with no
         // sheet yet is told to estimate, and to say so.
         describeOurFigures(worldData, gameData?.country || "", { statistics: officialStats }),
-        governmentFinanceAdvisorContext(worldData,gameData,{shared:isSharedMultiplayerSession(),unseen:Boolean(hiddenFinanceEvents?.size)}),
+        governmentFinanceAdvisorContext(worldData,gameData,{shared:isSharedMultiplayerSession(),unseen:Boolean(hiddenFinanceEvents?.size),compactAmounts:true}),
         ADVISOR_MILITARY_STRENGTH_DIRECTIVE,
         // The country's wars and their fronts, as its general staff knows them
         // (advisorWars.js): "the advisor should know everything thats going on

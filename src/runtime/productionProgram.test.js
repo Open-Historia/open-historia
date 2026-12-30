@@ -53,9 +53,17 @@ test("construction locks 0.25% GDP and daily charges enter the treasury without 
   assert.equal(offer.dailyMinor, Math.floor(offer.cost / 90));
   assert.equal(b.cashMinor, a.cashMinor);
   assert.equal(b.debtMinor, a.debtMinor);
-  assert.equal(b.interestMinor, a.interestMinor);
+  // No principal or coupon is charged on approval. The forecast does
+  // include interest once the next thirty instalments require borrowing.
+  assert.equal(b.debtServicePercent, a.debtServicePercent);
+  assert.equal(b.annualRate, a.annualRate);
   assert.equal(b.allocation.constructionMinor, Math.floor(offer.cost / 3));
-  assert.equal(b.balanceMinor, a.balanceMinor - b.allocation.constructionMinor);
+  const extraInterest = b.interestMinor - a.interestMinor;
+  assert.ok(extraInterest > 0);
+  assert.equal(b.balanceMinor, a.balanceMinor - b.allocation.constructionMinor - extraInterest);
+  assert.equal(b.forecastBalancePercent, b.balanceMinor * 100 / b.revenueMinor);
+  const closed = book(jump(reloaded, 30));
+  assert.ok(Math.abs(closed.debtMinor - b.debtMinor + b.cashMinor + b.balanceMinor) <= 2);
   assert.equal(b.dailyBalanceMinor, a.dailyBalanceMinor - offer.dailyMinor);
   assert.equal(b.dailyBorrowingMinor, -b.dailyBalanceMinor - b.cashMinor);
   const firstDay = jump(reloaded, 1);

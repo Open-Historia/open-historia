@@ -15,7 +15,7 @@ import { humanCountriesOf } from "./humanPolities.js";
 import { defenceIndex } from "./defenceBudget.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { addGameDays, addGameMonths, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { accrue, annualBudget, clamp, nextQuarter, paymentCalendar, positive, principal, review, signed, supportedSheet, supportedWorld } from "./operatingBudget.js";
+import { accrue, accrueOperatingBalance, annualBudget, clamp, nextQuarter, paymentCalendar, positive, principal, review, signed, supportedSheet, supportedWorld } from "./operatingBudget.js";
 import { NATIONAL_TREASURY_UNIT, NATIONAL_TREASURY_VERSION, normalizeNationalTreasury } from "./nationalTreasury.js";
 
 // Rates are annual. Like national Treasury receipts, a fiscal month is 30
@@ -69,7 +69,6 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const budget = annualBudget(sheet, opening, debt, pricing, world, country, index);
   const taxRevenue = signed(budget.revenue, 12n);
   const ordinary = signed(budget.ordinary, 12n);
-  const interest = signed(budget.interest, 12n);
   const outlays = monthlyAllocation(budget.spending, ordinary);
   const schedule = productionSchedule(world, country);
   const construction = constructionForecast(schedule, date);
@@ -79,11 +78,14 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const monthlyProjects = projects.month + projects.service;
   const peace = paymentCalendar(world, date, index, { focus: country });
   let first = emptyPayment();
+  const instalments = [];
   if (peace) {
     for (let day = 1; day <= 30; day++) {
       const due = addGameDays(date, day);
       const payments = peace.step(due, new Map([[country, projects.serviceByDate?.get(due) ?? 0n]]));
-      if (day === 1) first = payments.get(country) ?? first;
+      const row = payments.get(country);
+      if (day === 1 && row) first = row;
+      if (row) instalments[day - 1] = row.paid - row.received;
     }
   }
   const treaty = peace?.totals.get(country) ?? emptyPayment();
@@ -97,14 +99,41 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const borrowing = positive(-daily - BigInt(account.liquidCashMinor));
   const repayment = repaymentPolicy(world, country);
   const automatic = dailyRepayment(repayment, debt.residual, daily, last?.repaymentCarry).paid;
+  // The monthly spending figure includes tomorrow's bill only once.
+  // Use its real due date when projecting interest. A construction loan
+  // is never charged before cash has actually run out.
+  let plan;
+  if (commitments || treaty.received || (repayment.enabled && debt.residual > 0n)) {
+    const bills = [];
+    let prior = date;
+    for (let day = 0; day < 30; day++) {
+      const due = addGameDays(prior, 1);
+      if (!due) return null;
+      bills.push(constructionCharge(schedule, prior, due) + (projects.costByDate?.get(due) ?? 0n)
+        + (projects.serviceByDate?.get(due) ?? 0n) + (instalments[day] ?? 0n));
+      prior = due;
+    }
+    plan = { bills, repayment, credit: last?.repaymentCarry };
+  }
+  const cash = BigInt(account.liquidCashMinor);
+  const projection = accrueOperatingBalance(budget, 30, last?.carry, debt.residual, pricing.rateBps, cash, plan);
+  const interest = projection.interest ?? signed(budget.interest, 12n);
+  const projectedBalance = revenue - ordinary - commitments - interest;
   const lastChange = last && serialize(BigInt(last.flowMinor) + BigInt(last.borrowedMinor) - BigInt(last.repaidMinor ?? 0));
   // An explicit balance edit reprices the debt immediately. Keep the
   // coefficients for the editor independent of rounded monthly amounts.
   const quoted = last ? review(sheet, opening, debt, date, { ...last, reprice: true }, spread) : pricing;
   const policy = budget.policy;
-  const outlook = bankOutlook(openingName(world, country), bank, sheet.economy, date, pricing.nextReviewDate, budget.burden, last);
+  const days = diffGameDays(date, pricing.nextReviewDate);
   const local = localConditions(world, country, sheet, budget, bank, last?.defaulted);
-  const forecast = advanceMarket(last?.market, local, diffGameDays(date, pricing.nextReviewDate), outlook.projection);
+  // Use known commitments and the operating ledger for interest up
+  // to the next review, without changing today's recorded principal.
+  if (!last?.defaulted && !last?.distressDate && (plan || budget.balance < 0n)) {
+    local.burdens = accrueOperatingBalance(budget, days, last?.carry, debt.residual, pricing.rateBps, cash, plan).burdens;
+  }
+  const outlook = bankOutlook(openingName(world, country), bank, sheet.economy, date, pricing.nextReviewDate,
+    local.burdens?.at(-1) ?? budget.burden, last);
+  const forecast = advanceMarket(last?.market, local, days, outlook.projection);
   const later = annualBudget(sheet, opening, debt, pricing, world, country, index, forecast.market);
   const balanceBasis = {
     baseRevenue: opening.revenue,
@@ -139,7 +168,8 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
     },
     revenueMinor: serialize(revenue), ordinaryExpenditureMinor: serialize(ordinary + commitments),
     expenditureMinor: serialize(ordinary + commitments + interest), interestMinor: serialize(interest),
-    balanceMinor: serialize(revenue - ordinary - commitments - interest), dailyBalanceMinor: serialize(daily),
+    balanceMinor: serialize(projectedBalance), dailyBalanceMinor: serialize(daily),
+    forecastBalancePercent: Number(projectedBalance) * 100 / Math.max(1, Number(revenue)),
     lastCashChangeMinor: lastChange ?? null,
     lastBorrowingMinor: last?.borrowedMinor ?? null, lastBalanceMinor: last?.flowMinor ?? null,
     dailyCashChangeMinor: serialize(daily + borrowing - automatic), dailyBorrowingMinor: serialize(borrowing),
@@ -370,11 +400,12 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   const pricing = review(openingSheet, opening, debt, from, last, policySpread(openingName(world, country), bank));
   const budget = annualBudget(openingSheet, opening, debt, pricing, world, country, index, last?.market);
   const days = diffGameDays(from, to);
-  const net = accrue(budget.balance, days, last?.carry);
   const openingCash = BigInt(account.liquidCashMinor);
+  const policy = repaymentPolicy(world, country);
+  const net = accrueOperatingBalance(budget, days, last?.carry, debt.residual, pricing.rateBps, openingCash);
   const available = openingCash + net.cents - spending;
   const borrowed = positive(-available);
-  const repayment = dailyRepayment(repaymentPolicy(world, country), debt.residual, net.cents - spending, last?.repaymentCarry);
+  const repayment = dailyRepayment(policy, debt.residual, net.cents - spending, last?.repaymentCarry);
   const cash = positive(available) - repayment.paid;
   if (cash > maxCash) throw new Error("Treasury: cash exceeds the supported account range.");
   let outstanding = debt.residual + borrowed - repayment.paid;
@@ -391,6 +422,9 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     // country that can reach a threshold must post day by day. A late
     // receipt cannot erase a missed payment earlier in the interval.
     const shortfall = positive(projectCost + construction + (payment?.paid ?? 0n) + positive(-net.cents) - openingCash);
+    // Receipts cannot finance work retroactively. A dated payment
+    // can bring forward or defer a loan, so replay those accounts only.
+    if (shortfall && (payment || projectCost || construction || policy.enabled)) return null;
     const upper = debt.residual + shortfall;
     if (defaulted || last?.distressDate || upper > ceiling ||
         (shortfall && signed(upper * BigInt(pricing.rateBps), 10000n) * 100n >= 55n * budget.revenue)) return null;
@@ -417,8 +451,9 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   const publicDebt = Number(closingDebt + debt.loans) / changed.economy.gdp;
   const accrued = accruePolicy(last?.accrued, bank.rate, days);
   const quarter = to === pricing.nextReviewDate
-    ? reviewBank(changed.economy, bank, accrued, to, budget.burden, last?.effects) : null;
+    ? reviewBank(changed.economy, bank, accrued, to, net.burdens?.at(-1) ?? budget.burden, last?.effects) : null;
   const local = localConditions(world, country, openingSheet, budget, bank, last?.defaulted);
+  local.burdens = net.burdens;
   const market = advanceMarket(last?.market, local, days, quarter?.economy);
   const decision = quarter && automatic && bank.rate !== quarter.automaticRate
     ? { date: to, from: bank.rate, to: quarter.automaticRate } : null;

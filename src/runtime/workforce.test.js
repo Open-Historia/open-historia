@@ -199,6 +199,19 @@ test("the advisor distinguishes posted cash from forecasts, shows the active hir
   assert.equal(payload.lastPosting.changeInCash,money(book.posting.cashChangeMinor));
   assert.equal(payload.forecastNextDay.borrowing,money(book.dailyBorrowingMinor));
   assert.equal(payload.forecastNextDay.changeInCash,money(book.dailyCashChangeMinor));
+  assert.equal(payload.forecastNextDay.date,"2016-01-03");
+  const tomorrow = post(world,current.gameDate,payload.forecastNextDay.date);
+  assert.equal(payload.forecastNextDay.closingCash,money(view(tomorrow,payload.forecastNextDay.date).cashMinor));
+  assert.equal(payload.displayed.balancePercentOfRevenue,Number(book.forecastBalancePercent.toFixed(3)));
+  const concise = currency => JSON.parse(governmentFinanceAdvisorContext(world,{ ...current,
+    economicDisplayCurrency:currency },{ compactAmounts:true }).split("\n").at(-1));
+  assert.match(concise("EUR").displayed.publicDebt,/ billion EUR$/);
+  const usd = concise("USD");
+  assert.match(usd.displayed.publicDebt,/ billion USD$/);
+  assert.match(usd.displayed.balancePer30Days,/^-\d+([.]\d+)? (million|billion) USD$/);
+  assert.equal(usd.forecastNextDay.closingCash,"$0.00");
+  assert.equal(usd.forecastNextDay.changeInCash,"$0.00");
+  assert.equal(usd.displayed.balancePercentOfRevenue,payload.displayed.balancePercentOfRevenue);
   assert.equal(payload.workforce.industry,book.workforce.current.industry);
   assert.equal(payload.workforce.hiring,"Industry");
   assert.ok(!text.includes("France"));

@@ -66,6 +66,7 @@ const NEW_UPDATES = [
         { heading: "Workforce", icon: "people", items: [
           "See civilian jobs, unemployment and army service in Economy.",
           "Compare food, industry and tax forecasts before workers change sectors.",
+          "New loans start costing interest the next day, even during time skips.",
         ] },
         { heading: "Nuclear arsenal", icon: "map", items: [
           "Choose air, land or sea and select a region on the map.",
