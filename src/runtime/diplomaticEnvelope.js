@@ -4,6 +4,8 @@
 // stored message as `memorySummary`, so a reopened thread, the advisor's
 // one-off sends and the world director all read the same continuity.
 // Pure parsing and native name matching, also usable under node.
+import { isExactCountryName } from "./countrySearch.js";
+import { conditionalAcceptance } from "./peaceReservations.js";
 import { nameKey } from "../../server/nameKey.js";
 
 const clean = (value) => String(value ?? "").trim();
@@ -17,7 +19,23 @@ const speakerNameKeys = (names) => new Set((Array.isArray(names) ? names : [])
   .flatMap(name => { const value = clean(name); return value ? [nameKey(value), nameKey(value.split(/\s+/)[0])] : []; }).filter(Boolean));
 
 const transcriptDate = /^\[(?:\d{4,}-\d{2}-\d{2}|\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d+(?: BC)?)\]\s*/i;
-const stripReplyNotation = (raw, { speakingAs = "", playerCountry = "", speakerNames = [], playerNames = [] } = {}, { validate = false } = {}) => {
+// A translated copy of today's transcript header sometimes precedes
+// the response. Only remove it when both the date and the *following*
+// speaker label match this turn. An arbitrary bracketed date is prose.
+function currentDateHeader(text, date, locale) {
+  const match = locale && text.match(/^\[([^\]\r\n]{1,60})\]\s*(?=\[[^\]\r\n]+\]:)/u);
+  if (!match || !/^\d{4}-\d\d-\d\d$/u.test(date)) return "";
+  try {
+    const parts = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" })
+      .formatToParts(new Date(date + "T00:00:00Z"));
+    const same = rows => rows.map(p => p.value).join("").replace(/\s+/gu, " ").trim() === match[1];
+    if (same(parts) || (parts.at(-1)?.type === "literal" && same(parts.slice(0, -1)))) return match[0];
+  } catch { /* An unknown locale can't establish a match. */ }
+  return "";
+}
+
+const stripReplyNotation = (raw, { speakingAs = "", playerCountry = "", speakerNames = [], playerNames = [],
+  gameDate, chatLanguage } = {}, { validate = false } = {}) => {
   let text = clean(raw);
   if (!speakingAs) return text;
   const speaker = nameKey(speakingAs), player = nameKey(playerCountry);
@@ -25,11 +43,14 @@ const stripReplyNotation = (raw, { speakingAs = "", playerCountry = "", speakerN
   const wrongSpeaker = () => { throw new Error("Diplomatic speaker mismatch: the reply addressed or identified the wrong side. Retry the message."); };
   // Only the exact leading notation, never content embedded in a quotation.
   text = text.replace(transcriptDate, "");
-  const header = text.match(/^\[([^\]\r\n]+)\]:\s*/);
+  const date = currentDateHeader(text, gameDate, chatLanguage);
+  const header = text.slice(date.length).match(/^\[([^\]\r\n]+)\]:\s*/);
   if (header) {
     const key = nameKey(header[1]);
-    if (validate && player && player !== speaker && key === player) wrongSpeaker();
-    if (key === speaker) text = text.slice(header[0].length).trim();
+    const mine = key === speaker || isExactCountryName(header[1], speakingAs);
+    const theirs = player && player !== speaker && (key === player || isExactCountryName(header[1], playerCountry));
+    if (validate && theirs && (key === player || !mine)) wrongSpeaker();
+    if (mine && (!theirs || key === speaker)) text = text.slice(date.length + header[0].length).trim();
   }
   // An explicit model style-label is not part of the leader's utterance.
   const style = text.match(/^([^\r\n:]{1,120})-style reply\s*[-–—:]\s*/i);
@@ -70,7 +91,7 @@ const closingBrace = (text, from) => {
 // prompt asks for one compact line; it is hidden metadata and must never leak
 // into the chat bubble.
 //
-// A leader at war with the player may also end with a hidden PEACE line
+// A leader at war with the player may also include a hidden PEACE line
 // (AI/warStatsPrompt.js describePeaceTalk): what it decides of peace, read by
 // runtime/peaceTerms.js readPeaceVerdict. It is taken out wherever it stands,
 // and returned as `peace` ("" for none).
@@ -86,11 +107,13 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
   let peace = "";
   let treaty = "";
 
-  const peaceMatch = text.match(/^[ \t]*PEACE[ \t]*:[ \t]*(.+)$/im);
-  if (peaceMatch) {
-    peace = peaceMatch[1].trim();
-    text = `${text.slice(0, peaceMatch.index)}${text.slice(peaceMatch.index + peaceMatch[0].length)}`.replace(/\n{3,}/g, "\n\n").trim();
-  }
+  const answers = [];
+  text = text.replace(/^[ \t]*PEACE[ \t]*:[ \t]*([^\r\n]*)/gim, (_, line) => {
+    answers.push(line.trim());
+    return "";
+  });
+  if (answers.length) text = text.replace(/\n{3,}/g, "\n\n").trim();
+  if (answers.length === 1) peace = answers[0];
 
   // (Its JSON may run over several lines or inside a ```json fence: scan from the
   // bottom up and prefer a TREATY: header whose payload starts a JSON object so
@@ -150,6 +173,12 @@ export const parseDiplomaticEnvelope = (raw, identity = {}) => {
   // peace offer it settles (chat.jsx answerPeaceInChat). Refusing it lost the
   // verdict and asked the player to spend a second request on a Retry.
   text = stripReplyNotation(text, identity, { validate: true });
+  // A contradictory decision must not turn into a binding precedent
+  // through the next letter's private summary either.
+  if (answers.length > 1 || conditionalAcceptance(peace, text)) {
+    peace = "";
+    memorySummary = "";
+  }
   if (!text && !peace && !treaty) throw new Error("Diplomatic AI response contained no visible diplomatic reply.");
 
   return { reply: text, reaction, memorySummary, peace, treaty };
@@ -204,9 +233,14 @@ export const diplomaticMemoryContextEntry = (summary, throughTime = "", formatDa
 // The per-turn instruction: the voice, the memory contract, the optional
 // reaction. The memory value must preserve modal force and attribution
 // exactly, because the simulator later acts on who committed to what.
-export const buildDiplomaticTurnInstruction = ({ speakingAs, playerCountry = "", priorMemory = "" } = {}) => {
+export const buildDiplomaticTurnInstruction = ({ speakingAs, playerCountry = "", priorMemory = "", atWar = false } = {}) => {
   const voice = clean(speakingAs) || "the leader";
-  const memory = clean(priorMemory) || "No durable memory has been established yet.";
+  // A dated copy is already at the start of the exchange. Repeating an
+  // ultimatum here, after the player's latest message, can make it look
+  // like the government's next instruction even after its position reverses.
+  const memory = atWar && clean(priorMemory)
+    ? "Read the dated note before the transcript. Keep actual commitments. Reassess old demands in light of today's front."
+    : clean(priorMemory) || "No durable memory has been established yet.";
   return `[It is now ${voice}'s turn to respond to the above. Respond only as the leader of ${voice},${playerCountry ? ` addressing ${playerCountry}, not speaking on its behalf,` : ""} naturally. Output only your message body: no transcript date, speaker label, style label, or out-of-character commentary.
 
 After the visible diplomatic reply, ALWAYS append a hidden rolling continuity line in this exact format:

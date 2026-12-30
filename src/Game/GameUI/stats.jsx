@@ -58,6 +58,7 @@ import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningRead
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { BudgetSettings } from "./BudgetSettings.jsx";
 import { CountryResources } from "./CountryResources.jsx";
+import { IndustrySummary } from "./IndustrySummary.jsx";
 import { CountryProduction } from "./ProductionPanel.jsx";
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { CountryActions } from "./CountryActions.jsx";
@@ -1739,6 +1740,7 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
                 <BudgetSettings key={"policy-" + country} world={world} country={country} currency={displayCurrency}
                     unseen={unseen.size > 0} paused={!accounts} />}
             <dl className="oh-country-markets">{markets.map(row)}</dl>
+            {visible && <IndustrySummary world={world} country={country} currency={displayCurrency} />}
             {visible && <CountryResources key={country} world={world} country={country} currency={displayCurrency} />}
             <div className="oh-country-section-heading">{uiString("Population and society")}</div>
             <dl className="oh-country-markets">{societyMetrics.map(row)}</dl>
@@ -3093,7 +3095,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 <DiplomacySection key={targetCountry} world={worldSnapshot} identity={polityIndex} targetCountry={targetCountry} viewerPolity={player.code} onPick={setTargetCountry} />
             )}
 
-            {statsView === "production" && productionEnabled && <CountryProduction key={resolvedTargetKey}
+            {statsView === "production" && productionEnabled && <CountryProduction key={resolvedTargetKey} mapRef={mapRef}
                 world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} blocked={!!sourceReviewUnseen.size} />}
             {statsView === "ranking" && (
                 <RankingSection
@@ -3211,6 +3213,8 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 ))}
                 </div>
                 </div>
+                {detailedAccounts && productionEnabled && !sharedGame && !sourceReviewUnseen.size &&
+                    <IndustrySummary world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
                 {detailedAccounts && !sharedGame && !sourceReviewUnseen.size && <CountryResources key={resolvedTargetKey}
                     world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
                 {/* National stability */}

@@ -69,6 +69,7 @@ import {
   withOffer,
   withTurnPeaceOffers,
 } from "../../runtime/peaceTerms.js";
+import { conditionalAcceptance, conflictsWithTerms } from "../../runtime/peaceReservations.js";
 import { startingWearinessOf } from "../../runtime/militaryStats.js";
 import { withTurnTreatyOffers } from "../../runtime/treatyOffers.js";
 import { landWeightsOf } from "../../runtime/militaryPower.js";
@@ -950,11 +951,15 @@ const markCountered = (world, original, replacement) => ({
 //   players     the countries people play
 //   chatId, messageId   the thread and the leader's message
 // Returns { world, outcome, reason }: outcome "peace" | "declined" | "offered" | "", `reason` when nothing was done.
-export const answerPeaceProposal = (world, { from = "", to = "", verdict = null, players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
+export const answerPeaceProposal = (world, { from = "", to = "", verdict = null, reply = "", players = [], date = "", round = 0, chatId = "", messageId = "", regions = [] } = {}) => {
   const word = clean(verdict?.verdict).toLowerCase();
   const turn = Math.max(1, Math.round(figure(round)));
   const open = openOfferBetween(world?.peaceOffers, from, to);
   const put = open && fold(open.from) === fold(to) && fold(open.to) === fold(from) ? open : null;
+  const packageTerms = word === "accept" ? put?.terms : verdict?.terms;
+  if (conditionalAcceptance(word, reply) || conflictsWithTerms(packageTerms, from, reply)) {
+    return { world, outcome: "", reason: "conflicting terms" };
+  }
   const marked = (offers, status) => normalizePeaceOffers(list(offers).map((entry) => (entry?.id === put.id ? { ...entry, status, answeredRound: turn } : entry)));
   if (word === "accept") {
     if (!put) return { world, outcome: "", reason: "nothing put" };
@@ -968,6 +973,12 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
   }
   if (word === "counter" || word === "offer") {
     if (!verdict?.terms) return { world, outcome: "", reason: "nothing put" };
+    // Only offer regions this settlement can identify on the campaign map.
+    // In particular a country name written in the region field cannot
+    // silently become a promise to transfer that entire country.
+    if (verdict.terms.cessions?.length && termsImpacts(world, verdict.terms, { from, to, regions }).missed.length) {
+      return { world, outcome: "", reason: "unknown cession" };
+    }
     if (open && samePeaceTerms(open.terms, verdict.terms)) return { world, outcome: "", reason: "unchanged" };
     // A counter turns down what was put and offers other terms; an offer is made fresh.
     const base = put ? { ...world, peaceOffers: marked(world.peaceOffers, "declined") } : world;

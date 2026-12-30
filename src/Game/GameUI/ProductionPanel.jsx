@@ -225,13 +225,13 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
     </div>;
 }
 
-export function CountryProduction({ world, country, currency, blocked }) {
+export function CountryProduction({ world, country, currency, blocked, mapRef }) {
     const { enabled, game, pending, failed, issue } = useDecision(world, country);
     const [choice, setChoice] = useState("");
     const [mode, setMode] = useState(2);
     const stock = mode === 1;
     const map = useForcesView();
-    const access = useMemo(() => factoryAccess(world, country, map), [world, country, map]);
+    const access = useMemo(() => ({ ...factoryAccess(world, country, map), game }), [world, country, map, game]);
     const review = useRef(null);
     const running = useTurnRunning();
     const busy = running || pending;
@@ -264,7 +264,7 @@ export function CountryProduction({ world, country, currency, blocked }) {
             </div>}
             {failed && <div role="alert">{t("Try again")}</div>}
             {factories ? <FactoryPanel {...{ world, country, currency, date, access, busy, issue, market }}
-                own={!!plan} {...plants} /> : <>
+                own={!!plan} mapRef={mapRef} atlas={map?.atlas} {...plants} /> : <>
             {plan && !stock && !!plan.steps.length &&
                 <Queue {...{ world, country, date, currency, plan, busy, issue }} />}
             {stock && plan && <div className="oh-stock-intro">

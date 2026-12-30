@@ -9,6 +9,7 @@ import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { filterToRenderedRegions } from "../../runtime/renderedRegions.js";
 import { normalizePeaceOffers, PEACE_TERRITORIES, STANDING_EVEN, termsInWords, warBetween } from "../../runtime/peaceTerms.js";
 import { resourceShortage, resourcesOf } from "../../runtime/warResources.js";
+import { peaceOutlook } from "../../runtime/peaceOutlook.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
 
 const clean = value => String(value ?? "").trim();
@@ -75,7 +76,7 @@ const controlOf = (world, catalog, forecast) => {
   };
 };
 
-export const peaceCandidate = ({ world, players, round, catalog, forecast, earlier = [] }) => {
+export const peaceCandidate = ({ world, players, round, catalog, forecast, date, earlier = [] }) => {
   const humans = new Set(list(players).map(fold).filter(Boolean));
   if (!humans.size) return null;
   let control;
@@ -104,8 +105,11 @@ export const peaceCandidate = ({ world, players, round, catalog, forecast, earli
     // high exhaustion or a shortage even a smaller net defeat merits talks.
     const deficit = lost - gain;
     if (deficit < STANDING_EVEN || (deficit < 0.25 && weariness < 60 && !resourceShortage(supplies))) continue;
-    const priority = deficit * (1 + weariness / 100 + resourceShortage(supplies));
-    candidates.push({ from, to, lost, gain, weariness, supplies, priority });
+    const view = peaceOutlook(world, war, from, { lost, taken: gain }, date);
+    if (view.respite < -.12 && view.momentum > .2 && weariness < 60 && !view.shortage) continue;
+    const urgency = Math.max(-.25, Math.min(.25, view.respite - .13 * deficit - .0024 * weariness));
+    const priority = deficit * (1 + weariness / 100 + resourceShortage(supplies) + urgency);
+    candidates.push({ from, to, lost, gain, weariness, supplies, priority, urgency, peril: view.peril });
   }
   return candidates.sort((a, b) => b.priority - a.priority)[0] ?? null;
 };
@@ -126,6 +130,7 @@ export const peaceDirective = candidate => {
   const { from, to, lost, gain, weariness, supplies } = candidate;
   return [
     `Peace initiative — decide for ${from} now. Its side has lost control of ${Math.round(lost * 100)}% of its home regions and holds ${Math.round(gain * 100)}% of the opposing side's. ${from}: weariness ${Math.round(weariness)}/100, supplies ${Math.round(supplies)}/100.`,
+    ...(candidate.peril >= .75 ? ["Your government could lose what remains. Offer a specific concession that preserves it. Consider political compromise if that secures the return of territory."] : []),
     `Approach ${to} first on realistic terms unless there is a concrete reason to keep fighting. Choose peaceBid: "letter" to send your own terms in one diplomaticOutreach letter (speaker ${from}, countries ["${from}"], to ${to}, title, openingMessage and peaceOffer with territory "as held" or "restored" and any other terms); "as held" or "restored" to send that direct proposal without further conditions; "fight on" to send none. No duplicate contact. Never assume acceptance, end the war or speak for ${to}.`,
   ].join("\n");
 };

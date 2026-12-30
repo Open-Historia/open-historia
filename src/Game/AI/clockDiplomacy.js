@@ -18,10 +18,11 @@ const same = (left, right) => key(left) === key(right);
 // A government may open talks, never accept on the player's behalf. Draw
 // the letter and the actual offer from the same assessment of the map.
 export function clockOutreach({ world, game, catalog, t }) {
-  const candidate = peaceCandidate({ world, catalog, round: game.round, players: humanCountriesOf(game) });
+  const candidate = peaceCandidate({ world, catalog, date: game.gameDate, round: game.round, players: humanCountriesOf(game) });
   if (!candidate) return [];
   const { from, to, lost, gain, weariness } = candidate;
-  const bid = termsOffered({ offerer: from, receiver: to, standing: standingOf({ lost, taken: gain }), weariness });
+  const bid = termsOffered({ offerer: from, receiver: to, standing: standingOf({ lost, taken: gain }), weariness,
+    urgency: candidate.urgency });
   const payment = bid.reparations;
   return [{
     countries: [from], speaker: from, to, title: t("Peace offered"),

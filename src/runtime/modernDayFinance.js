@@ -8,6 +8,7 @@ import { civil, monthlyAllocation, policyLines } from "./budgetPolicy.js";
 import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
 import { projectCashPlan } from "./projectEngine.js";
 import { expectedCosts } from "./industryForecast.js";
+import { postProduction, productionCalendar } from "./industryProduct.js";
 import { productionBill } from "./industry.js";
 import { constructionCharge, constructionForecast, productionSchedule } from "./constructionBilling.js";
 import { labourPool, employment } from "./workforce.js";
@@ -402,7 +403,7 @@ function effects(sheet, crisis) {
   };
 }
 
-function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment }) {
+function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment, plantPlan }) {
   const spending = projectCost + construction + production + (payment ? payment.paid - payment.received : 0n);
   const pricing = review(openingSheet, opening, debt, from, last, policySpread(openingName(world, country), bank));
   const budget = annualBudget(openingSheet, opening, debt, pricing, world, country, index, last?.market);
@@ -453,15 +454,17 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     recoveryDate = to;
     changed = effects(sheet, false);
   }
-  const closingDebt = minimum(outstanding, ceiling);
-  const excess = positive(outstanding - closingDebt);
-  const publicDebt = Number(closingDebt + debt.loans) / changed.economy.gdp;
   const accrued = accruePolicy(last?.accrued, bank.rate, days);
   const quarter = to === pricing.nextReviewDate
     ? reviewBank(changed.economy, bank, accrued, to, net.burdens?.at(-1) ?? budget.burden, last?.effects) : null;
   const local = localConditions(world, country, openingSheet, budget, bank, last?.defaulted);
   local.burdens = net.burdens;
   const market = advanceMarket(last?.market, local, days, quarter?.economy);
+  const posted = postProduction(plantPlan, world, country, changed, last, market.market, to);
+  changed = posted.sheet;
+  const closingDebt = minimum(outstanding, debtCeiling(changed.economy.gdp, debt.loans));
+  const excess = positive(outstanding - closingDebt);
+  const publicDebt = Number(closingDebt + debt.loans) / changed.economy.gdp;
   const decision = quarter && automatic && bank.rate !== quarter.automaticRate
     ? { date: to, from: bank.rate, to: quarter.automaticRate } : null;
   const securityFunding = accrueSecurity(last?.securityFunding, budget.policy.security, days);
@@ -470,6 +473,12 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     ...(payment && { paidMinor: serialize(payment.paid), receivedMinor: serialize(payment.received),
       arrearsMinor: serialize(payment.arrears) }),
     market: market.market,
+    ...(posted.manufacturing != null && { manufacturing: posted.manufacturing }),
+    // Supply contracts are sized at the start of the fiscal quarter.
+    // Rebuilding a mill changes GDP at once, not the cargoes already
+    // booked this quarter. Direct GDP edits still establish a new base.
+    ...(plantPlan && { tradeGdp: quarter ? posted.tradeGdp ?? changed.economy.gdp :
+      last?.gdp === openingSheet.economy.gdp && last?.tradeGdp ? last.tradeGdp : openingSheet.economy.gdp }),
     ...((decision ?? last?.rateDecision) && { rateDecision: decision ?? last.rateDecision }),
     ...(quarter ? { effects: quarter.effects } : { accrued, ...(last?.effects && { effects: last.effects }) }),
     ...pricing, fromDate: from, date: to, publicDebt, gdp: changed.economy.gdp, budgetBalance: changed.economy.budgetBalance,
@@ -492,7 +501,8 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   return {
     sheet: { ...changed, ...(Number.isFinite(market.stability) && {
       stability: clamp(changed.stability + market.stability - openingSheet.stability, 0, 100),
-    }), economy: { ...(market.economy ?? changed.economy), publicDebt } },
+    }), economy: { ...changed.economy, ...market.economy, gdp: changed.economy.gdp,
+      ...(changed.economy.gdpPerCapita != null && { gdpPerCapita: changed.economy.gdpPerCapita }), publicDebt } },
     bank: decision ? { ...bank, rate: decision.to } : bank,
     account: { ...account, liquidCashMinor: serialize(cash), cashAsOfDate: to },
     state, residual: outstanding,
@@ -591,7 +601,8 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
   // The cash calendar is shared by the entire skip. Finish the same
   // quarter for every country before repricing inputs, imports and customs
   // for the next one. Otherwise trade can depend on roster iteration order.
-  const context = { before, advanced, constructionSource, index, calendar, restrictions,
+  const plants = productionCalendar(world, constructionSource, game, fromDate, toDate);
+  const context = { before, advanced, constructionSource, index, calendar, restrictions, plants,
     accounts, projectDebt, players, flows };
   let start = fromDate, settled = world;
   while (compareGameDates(start,toDate) < 0) {
@@ -635,6 +646,7 @@ function settleAccounts(world, fromDate, toDate, context) {
     if (compareGameDates(account.cashAsOfDate, from) > 0) from = account.cashAsOfDate;
     // Delivery has already moved finished orders to history in the
     // closing world. Use the opening schedule, including its final day.
+    const plantPlan = context.plants?.(country, sheet);
     const schedule = productionSchedule(constructionSource, country).filter(row => row.billing === "daily");
     const project = projectDebt.get(country);
     // On the continuous clock the opening sheet includes the accepted
@@ -676,11 +688,12 @@ function settleAccounts(world, fromDate, toDate, context) {
         if (compareGameDates(row.due, from) > 0 && compareGameDates(row.due, to) < 0) to = row.due;
       }
       if (daily || last?.distressDate || last?.defaulted) to = addGameDays(from, 1);
+      else if (plantPlan && !advanced) to = plantPlan.boundary(from, to, addGameDays(from, 1), world, last);
       const construction = constructionCharge(schedule, from, to);
       const production = productionBill(world.modernDayTrade, country, from, to);
       const { cost: projectCost = 0n, payment } = flows.period(country, from, to);
       const result = settle({ world: embargo ? restricted : world, country, index: periodIndex, sheet, opening, debt, account,
-        from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment });
+        from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment, plantPlan });
       if (!result) {
         daily = true;
         continue;

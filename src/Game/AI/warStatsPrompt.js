@@ -33,9 +33,11 @@ import { filterToRenderedRegions, isStockRegionId } from "../../runtime/rendered
 import { statsSeedOwner } from "../../runtime/nativeStatsTerritoryIdentity.js";
 import { isOpenBattlefield, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
-import { TERMS_FORM, TERRITORY_AS_HELD, TERRITORY_RESTORED, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, previousSettlement, samePeaceTerms, standingOf, warBetween, wouldAccept } from "../../runtime/peaceTerms.js";
-import { RESOURCES_SHORT_FROM, resourceShortage, resourcesOf } from "../../runtime/warResources.js";
+import { TERMS_FORM, TERRITORY_AS_HELD, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, previousSettlement, standingOf, warBetween } from "../../runtime/peaceTerms.js";
+import { RESOURCES_SHORT_FROM, resourcesOf } from "../../runtime/warResources.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
+import { peaceAlternatives, peaceReply } from "./peaceReply.js";
+import { peaceField, peaceOutlook } from "../../runtime/peaceOutlook.js";
 import { groundReader, regionHoldingsFromWorld } from "./warAndPeace.js";
 
 export const WAR_STATS_HEADING = "[War Situation]";
@@ -114,31 +116,19 @@ export const peaceContext = (world, { held = null, catalog = getPrimedScenarioRe
 };
 
 // The totals are for a whole coalition, and only for this war.
-const fieldBalance = (world, war, mine) => {
-  const record = world?.forcesWarLog?.[war.id];
-  if (!Array.isArray(record?.lost)) return "";
-  const parts = [`Land casualties this war, including prisoners and missing: its side ${record.lost[mine]}, opposing side ${record.lost[1 - mine]}`];
-  const last = list(record.strength).at(-1);
-  if (last) {
-    // All formations at home and in the field. This is neither local odds
-    // on a front nor a statement about uncommitted reserves.
-    const strength = i => last[1 + i] * last[3 + i] / 100;
-    const a = strength(mine), b = strength(1 - mine);
+const fieldBalance = ({ losses, power }) => {
+  const parts = [];
+  if (losses) parts.push(`Land casualties this war, including prisoners and missing: its side ${losses[0]}, opposing side ${losses[1]}`);
+  if (power) {
+    const [a, b] = power;
     if (b > 0 && a < b / 2) parts.push("its side is heavily outnumbered on land overall");
     else if (a > 0 && b < a / 2) parts.push("its side has much greater land strength overall");
   }
-  return parts.join(". ") + ".";
+  return parts.length ? parts.join(". ") + "." : "";
 };
 
-const peacePosition = (world, war, country, context) => {
-  if (!context.complete) return null;
-  const ground = context.read(war.id, country);
-  const standing = standingOf(ground);
-  const weariness = wearinessOf(world?.warWeariness, country);
-  const shortage = resourceShortage(resourcesOf(world?.warResources, country));
-  const suits = (terms) => wouldAccept({ terms, country, standing, weariness, shortage });
-  return { lost: ground.lost, ground, suits, restored: suits({ territory: TERRITORY_RESTORED }), asHeld: suits({ territory: TERRITORY_AS_HELD }) };
-};
+const peacePosition = (world, war, country, context, date) => context.complete
+  ? peaceOutlook(world, war, country, context.read(war.id, country), date) : null;
 
 const pressureLine = (position, separator) => {
   if (!position || position.lost <= 0) return "";
@@ -156,7 +146,7 @@ const reckoning = ({ restored, asHeld }) => {
 
 // One country's wars, in lines; [] for a country at peace.
 //   held      how many regions each country holds (warAndPeace.js regionHoldingsFromWorld, or the map's count), or null
-export const describeWarStats = (world, country, { held = null, context = null, concise = false } = {}) => {
+export const describeWarStats = (world, country, { held = null, context = null, concise = false, date } = {}) => {
   const name = clean(country);
   const wars = warsOf(world, name);
   if (!name || wars.length === 0) return [];
@@ -180,7 +170,8 @@ export const describeWarStats = (world, country, { held = null, context = null, 
       `weariness ${weary}${wearinessWord(weary) ? ` (${wearinessWord(weary)})` : ""}${enemy ? `, ${enemy}'s ${enemyWeary}${wearinessWord(enemyWeary) ? ` (${wearinessWord(enemyWeary)})` : ""}` : ""}`,
     ];
     lines.push(`- ${title}: ${parts.join("; ")}.`);
-    const cost = fieldBalance(world, war, mine);
+    const position = peacePosition(world, war, name, ground, date);
+    const cost = fieldBalance(position ?? peaceField(world, war, name, date));
     if (cost) lines.push("  - " + cost);
     const own = fields.filter((field) => (field.warId && field.warId === clean(war.id)) || field.sides.some((members) => list(members).some((member) => fold(member) === fold(name))) && field.sides.some((members) => list(members).some((member) => fold(member) === fold(enemy))));
     for (const field of own.slice(0, FIELDS_TOLD_MOST)) {
@@ -188,8 +179,15 @@ export const describeWarStats = (world, country, { held = null, context = null, 
       if (line) lines.push(`  - ${line}.`);
     }
     if (enemy) {
-      const position = peacePosition(world, war, name, ground);
-      if (position) lines.push(`  - ${pressureLine(position, ";")}${reckoning(position)}.`);
+      if (position) {
+        lines.push(`  - ${pressureLine(position, ";")}${reckoning(position)}.`);
+        const pending = normalizePeaceOffers(world?.peaceOffers).find(offer => offer.warId === war.id &&
+          offer.status === "open" && offer.source === "player" && fold(offer.to) === fold(name));
+        if (pending) {
+          const value = position.suits(pending.terms) ? "favours acceptance" : "favours seeking better terms";
+          lines.push(`  - For the exact offer from ${pending.from}, the cost of continuing ${value}. Weigh any written conditions too.`);
+        }
+      }
     }
   }
   if (wars.length > limit) lines.push(`- and ${wars.length - limit} more wars.`);
@@ -218,7 +216,7 @@ export const describeWarStats = (world, country, { held = null, context = null, 
 //   countries   whose wars to tell, in order
 //   held        as describeWarStats
 //   max         the most characters
-export const buildWarStatsBlock = ({ world = {}, countries = [], held = null, max = WAR_STATS_MAX, heading = WAR_STATS_HEADING } = {}) => {
+export const buildWarStatsBlock = ({ world = {}, countries = [], held = null, max = WAR_STATS_MAX, heading = WAR_STATS_HEADING, date } = {}) => {
   const seen = new Set();
   const told = [];
   let length = heading.length + WAR_STATS_RULE.length + 2;
@@ -231,13 +229,13 @@ export const buildWarStatsBlock = ({ world = {}, countries = [], held = null, ma
     seen.add(key);
     if (!isAtWar(world, country)) continue;
     context ??= peaceContext(world, { held });
-    const lines = describeWarStats(world, country, { context });
+    const lines = describeWarStats(world, country, { context, date });
     if (lines.length === 0) continue;
     const text = lines.join("\n");
     if (length + text.length + 1 > max) {
       // Long battlefield reports used to drop even the speaker's own war.
       if (!compact) {
-        const brief = describeWarStats(world, country, { context, concise: true }).join("\n");
+        const brief = describeWarStats(world, country, { context, concise: true, date }).join("\n");
         if (length + brief.length + 1 <= max) compact = brief;
       }
       left += 1;
@@ -255,7 +253,7 @@ export const buildWarStatsBlock = ({ world = {}, countries = [], held = null, ma
 // ---- peace in a chat ------------------------------------------------------------------------
 
 export const PEACE_TALK_HEADING = "[Peace]";
-// The hidden line a one-on-one leader's reply ends with (runtime/diplomaticEnvelope.js),
+// The hidden line a one-on-one leader's reply starts with (runtime/diplomaticEnvelope.js),
 // and the field a group chat's answer carries (gameplaySchemas.js CHAT_ACTIONS_SCHEMA).
 export const PEACE_LINE = "PEACE";
 export const PEACE_ANSWERS_FIELD = "peaceAnswers";
@@ -268,7 +266,54 @@ const previousBids = (world, war, speaker, player) => normalizePeaceOffers(world
     && ((fold(entry.from) === fold(player) && fold(entry.to) === fold(speaker))
       || (fold(entry.to) === fold(player) && fold(entry.from) === fold(speaker)))).slice(-3);
 
-const bargaining = (world, war, speaker, player, open, prior, position) => {
+// Put the government's immediate decision in the uncapped bilateral
+// brief as well. In a long coalition war the general report can be full
+// before it reaches this particular opponent.
+export function negotiatingInterests(position, speaker, player, incoming) {
+  const { power, momentum, peril, respite, ground } = position;
+  const lines = [];
+  if (power) {
+    const tide = momentum >= .2 ? "your side has recently gained ground or strength"
+      : momentum <= -.2 ? "your side has recently lost ground or strength" : "no clear recent swing";
+    lines.push(`Latest war report${position.asOf ? " (" + position.asOf + ")" : ""}. Effective land formations across the coalitions, yours ${shown(power[0])}, theirs ${shown(power[1])}. These are overall strengths, not local reserves. Over the past month, ${tide}.`);
+  }
+  if (position.readiness?.some(r => r < .95)) {
+    const [ours, theirs] = position.readiness.map(r => Math.round(100 * r));
+    lines.push(`Fatigue, supply and encirclement leave your side at ${ours}% of its current land strength and the other at ${theirs}%. The balance already accounts for this. Compare how much each could recover during a pause.`);
+  }
+  if (position.industryLost >= .1) {
+    lines.push(`Occupation has cut off ${Math.round(position.industryLost * 100)}% of domestic industrial capacity by annual output. Weigh what a workable settlement would restore.`);
+  }
+  if (position.crisis) lines.push(position.crisis === 1 ? "Your government is in default." : "Your budget is already under severe debt stress.");
+  if (peril >= .75) {
+    lines.push("Your government's survival is in danger. Do not rely on an unrecorded rescue. Preserving a government, people and territory under another power may now be preferable to losing all three. Distinguish that from outright annexation.");
+  } else if (position.balance > .25 && momentum > .15) {
+    lines.push("Your side is gaining and has the stronger field army. Price the opportunity you surrender by stopping.");
+  }
+  if (incoming && position.suits(incoming)) {
+    const dependence = fold(incoming.puppet?.subject) === fold(speaker);
+    if (dependence && peril >= .75 && !incoming.annexed) {
+      lines.push("The balance now favours accepting this subordinate status. Accept the submitted package unless you can identify a specific better attainable outcome or a blocking clause. Pride or a pre-war refusal alone is no reason to reject it.");
+    } else if (position.margin(incoming) >= .15) {
+      lines.push("This settlement has a clear advantage. Favour accepting it now unless a separate condition materially changes the calculation.");
+    } else lines.push("This settlement is viable. Weigh any outstanding guarantees against the cost of delay.");
+  } else if (incoming && (position.asHeld || position.restored)) {
+    lines.push("Identify the costly clause and exchange it for a feasible concession. Keep everything else already agreed. Give a complete counterproposal if willing.");
+  }
+  // A ceasefire is a different decision from the package above, including
+  // where the player is still sounding out the other government in prose.
+  const pause = respite <= -.08
+    ? "A bare time-out helps your opponent more. Refuse a temporary ceasefire unless it buys a concrete advantage such as relief, enforceable guarantees or an immediate concession."
+    : respite >= .12 ? "A temporary ceasefire could give you valuable relief. Consider a defined, verifiable pause even if final terms are unresolved."
+      : "Evaluate a temporary ceasefire separately. Weigh relief and reciprocal gains against giving the opponent time to recover.";
+  lines.push(`If discussing a pause: ${pause} A pause is never a final peace or a transfer of territory.`);
+  if (ground.lost || ground.taken || power) {
+    lines.push(`Negotiate for ${speaker}'s current interests. Prefer this report to earlier positions or unsupported claims by ${player}. Give a concrete reason in character, without quoting the calculations or volunteering military intelligence. Do not turn unrelated correspondence into a peace proposal.`);
+  }
+  return lines;
+}
+
+const bargaining = (world, speaker, player, open, prior, position, choices) => {
   const weary = wearinessOf(world?.warWeariness, speaker);
   const supplies = resourcesOf(world?.warResources, speaker);
   const ground = position?.ground;
@@ -285,21 +330,10 @@ const bargaining = (world, war, speaker, player, open, prior, position) => {
     }
   }
   lines.push(`Reassess the latest terms against today's front, weariness ${Math.round(weary)}/100 and supplies ${Math.round(supplies)}/100. Address what changed. Keep common ground and identify the sticking point. Do not repeat a rejected package or a demand for full withdrawal without a current reason.`);
-  if (strained) {
-    lines.push(`The enemy controls ${Math.round(ground.lost * 100)}% of home regions by count. You hold ${Math.round(ground.taken * 100)}% of the opposing side's. If a return to the old borders was refused, offer a different territorial or financial compromise grounded in control today.`);
+  if (strained && !(open && fold(open.from) === fold(player) && position.suits(open.terms))) {
+    lines.push(`The enemy controls ${Math.round(ground.lost * 100)}% of home regions by count. That is land lost by ${speaker}. You hold ${Math.round(ground.taken * 100)}% of the opposing side's. If a return to the old borders was refused, offer a different territorial or financial compromise grounded in control today.`);
     lines.push("If a demand for annexation or subordination is unacceptable, try to protect independence by trading a different concession. Prefer a concrete, revised offer over a bare refusal when a deal is viable.");
-    const simple = { territory: TERRITORY_AS_HELD };
-    const seen = [...prior, ...(open ? [open] : [])];
-    const options = [simple, ...[0.005, 0.01, 0.015, 0.02].map(share => ({
-      ...simple, reparations: { payer: speaker, receiver: player, share, years: 5 },
-    }))];
-    const possible = options.filter(terms =>
-      !seen.some(entry => samePeaceTerms(entry.terms, terms))
-      && position.suits(terms));
-    const alternatives = possible.slice(0, possible[0]?.reparations ? 1 : 2);
-    for (const alternative of alternatives) {
-      const payment = alternative.reparations;
-      const record = payment ? `as held; pay~${speaker}~${payment.share * 100}~${payment.years}` : "as held";
+    for (const { terms: alternative, record } of choices) {
       lines.push(`One feasible alternative, if it fits: ${describeTerms(alternative)}. Its terms record is "${record}".`);
     }
   }
@@ -320,12 +354,14 @@ const bargaining = (world, war, speaker, player, open, prior, position) => {
 //   player    the person's
 //   form      "line": a one-on-one reply's hidden PEACE line; "field": a group
 //             chat's peaceAnswers field
-export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line", held = null } = {}) => {
-  const war = warBetween(world?.wars, speaker, player);
-  if (!war || !clean(speaker) || !clean(player)) return "";
-  const open = openOfferBetween(world?.peaceOffers, speaker, player);
+export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line", held = null, date } = {}) => {
+  const pending = openOfferBetween(world?.peaceOffers, speaker, player);
+  const war = (pending && warBetween(list(world.wars).filter(w => w?.id === pending.warId), speaker, player))
+    || warBetween(world?.wars, speaker, player);
+  if (!war || !clean(speaker) || !clean(player)) return { brief: "", turn: "", formal: false };
+  const open = pending?.warId === war.id ? pending : null;
   const prior = previousBids(world, war, speaker, player);
-  const position = peacePosition(world, war, speaker, peaceContext(world, { held }));
+  const position = peacePosition(world, war, speaker, peaceContext(world, { held }), date);
   const lines = [];
   const previous = previousSettlement(world, war, speaker, player);
   if (previous) {
@@ -349,14 +385,25 @@ export const describePeaceTalk = ({ world = {}, speaker = "", player = "", form 
   } else {
     lines.push(`${speaker} is at war with ${player}. It may offer ${player} peace in this answer if it wants to, on terms of its own; nothing obliges it to.`);
   }
-  lines.push(...bargaining(world, war, speaker, player, open, prior, position));
+  const incoming = open && fold(open.from) === fold(player) ? open.terms : null;
+  if (position) {
+    lines.push(...negotiatingInterests(position, speaker, player, incoming));
+  }
+  const choices = peaceAlternatives(position, open, prior, speaker, player);
+  lines.push(...bargaining(world, speaker, player, open, prior, position, choices));
   if (open || prior.length || previous) {
     lines.push("Distinguish a written proposal from conversation. Compare the territory and payments actually offered with the cost of continuing. Assess political clauses and guarantees separately. Credit genuine concessions. If aid is vague, ask for a figure and duration. If one condition blocks a deal, say which and offer a concrete exchange if acceptable. Never describe a separate alliance, payment or territorial transfer as completed merely because it was discussed.");
   }
   if (form === "field") {
     lines.push(`Say what a government decides of peace with ${player} in ${PEACE_ANSWERS_FIELD}, a line each: country | accept, decline, counter <terms> or offer <terms>, the decision one of those four words written so whatever language you write in, and the terms ${TERMS_FORM}. Write no line for a government that decides nothing of peace now. What it says and its line must agree: the game makes the peace, or puts its offer before ${player}, from the line alone.`);
   } else {
-    lines.push(`When ${speaker} decides something of peace in this reply, end the reply with one more hidden line: ${PEACE_LINE}:accept, ${PEACE_LINE}:decline, ${PEACE_LINE}:counter <terms> or ${PEACE_LINE}:offer <terms>, the word after the colon one of those four written so whatever language the reply is in, and the terms ${TERMS_FORM}. Leave the line out when it decides nothing of peace. What the reply says and the line must agree: the game makes the peace, or puts the offer before ${player}, from the line alone.`);
+    lines.push(`When ${speaker} decides something of peace in this reply, begin the reply with one hidden line: ${PEACE_LINE}:accept, ${PEACE_LINE}:decline, ${PEACE_LINE}:counter <terms> or ${PEACE_LINE}:offer <terms>, the word after the colon one of those four written so whatever language the reply is in, and the terms ${TERMS_FORM}. Leave the line out when it decides nothing of peace. What the reply says and the line must agree: the game makes the peace, or puts the offer before ${player}, from the line alone.`);
   }
-  return [PEACE_TALK_HEADING, ...lines].join("\n");
+  return {
+    brief: [PEACE_TALK_HEADING, ...lines].join("\n"),
+    turn: form === "field" ? "" : peaceReply({ player, speaker, position, incoming, choices, pending: open }),
+    formal: Boolean(incoming), incoming,
+  };
 };
+
+export const describePeaceTalk = options => preparePeaceTalk(options).brief;

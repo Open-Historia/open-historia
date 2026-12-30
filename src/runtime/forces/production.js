@@ -1,4 +1,5 @@
 /*! Open Historia — the morning's deliveries to the armed forces. AGPL-3.0-or-later. */
+import { refreshFactoryControl } from "./factoryControl.js";
 import { reportedStrength } from "./state.js";
 import { nameKey } from "./parties.js";
 import { FULL_STRENGTH } from "./constants.js";
@@ -21,12 +22,13 @@ export function openFactories(sites, day = 0) {
   return result;
 }
 
-export function productionResult(sites) {
+export function productionResult(sites, through) {
   if (!sites) return {};
   const rows = [];
-  for (const { changed, owner, state, bills, deliveries, port, air } of sites.values()) {
+  for (const { changed, owner, state, bills, deliveries, productionDates, port, air } of sites.values()) {
     // A caller may retain this day's result, then continue the same run.
     if (changed) rows.push({ owner, port, air, state: { ...state, builds: state.builds.map(line => ({ ...line })) },
+      ...(productionDates?.length && { productionDates: productionDates.slice(), productionThrough: through }),
       bills: bills?.map(bill => ({ ...bill })), deliveries: deliveries?.map(entry => ({ ...entry })) });
   }
   return rows.length ? { production: rows } : {};
@@ -64,6 +66,7 @@ export function deliverStores(run) {
   }
   // Read today's controllers once for all active countries, even if a
   // country builds only equipment today. A landlocked army has no yards.
+  refreshFactoryControl(run, active);
   let coastal;
   for (const { site, demand, ships, wings } of active.values()) {
     if (!ships.length && !wings.length && !site.state.builds.length && !demand.divisions) {

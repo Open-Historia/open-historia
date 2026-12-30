@@ -112,6 +112,23 @@ Household demand, workforce, logistics, technology, private investment and tax c
 
 To rebuild the employment data, save each series from `https://api.worldbank.org/v2/country/all/indicator/ID?date=2016&format=json&per_page=500` as `ID.json`, substituting `SL.TLF.TOTL.IN`, `SL.AGR.EMPL.ZS`, `SL.IND.EMPL.ZS` and `SL.SRV.EMPL.ZS`. Run `node scripts/generate-opening-workforce.mjs "$dir"` after generating the economic table. The game reads the bundled data offline.
 
+### Manufacturing and regional construction
+
+In a single-player Modern Day game, open **Country → Production → Industrial map**. Pick a civilian factory, a military factory or a dockyard. Choose a region on the map or search by name, then review the location, price, materials, expected output and completion date. The **Manufacturing** breakdown in Economy separates the output already in GDP from changes awaiting the next daily settlement.
+
+- The 3,662 opening regions share the national stocks of 202 countries. The number of factories and their locations are scenario estimates. Larger towns, seats of government and ports attract more industry. Further allocations favour less crowded regions. The campaign's sea routes determine which regions can host dockyards.
+- All three types compete for the same building slots. A paused order keeps its slot. A disputed site stops charging and making progress until the builder regains full control. If a treaty gives the region to a different country, the old order stays on the former owner's list without blocking new construction. Returning work still needs room.
+- A country loses the output and services of the part of a district it no longer controls. An occupying power can operate 35% of the capacity it holds. A recognised transfer brings that share into full use. Reclaiming a site restores access to the existing buildings, including completed improvements. Each level is counted once.
+- Older saves place existing national totals on the opening map and give pending orders a suitable site where possible. Starting capacity is fixed at the scenario's opening scale. A change to GDP alone cannot create a factory.
+
+The [World Bank's manufacturing value added series](https://data.worldbank.org/indicator/NV.IND.MANF.ZS) for 2016 provides the opening share of GDP in 179 countries. For the other 23, the game estimates half the industrial employment share, bounded between 2% and 20%. The interface marks those estimates with ≈. These shares are rounded to the nearest 0.01 percentage point. They measure value added, which differs from the gross inputs used to model supply chains.
+
+The opening manufacturing total is already part of GDP. A civilian, military or dockyard level has a relative weight of 35, 3 or 3 respectively. An opening level represents a district. At standard productivity, one additional civilian factory adds up to $180 million a year, or less if the opening output per level was lower. Military factories and dockyards apply the same relative weights. Employment, productivity and shortages affect the annual output in use.
+
+Each settlement scales current GDP by the ratio of the new and previous output indices. Each index adds the fixed opening value of other sectors to operating manufacturing output. This preserves economic growth, project benefits and manual changes between settlements. A standing occupation affects GDP once. Changes to GDP per person and the debt ratio follow, while cash and debt principal still come from the budget. A factory raises annual output when it opens. The treasury receives tax revenue over time.
+
+To regenerate the opening shares and sites, save [the 2016 indicator response](https://api.worldbank.org/v2/country/all/indicator/NV.IND.MANF.ZS?date=2016&format=json&per_page=500) as `NV.IND.MANF.ZS.json` in the input directory used for resources. Run `node scripts/generate-opening-industry.mjs "$dir"` with the opening economy, workforce and default map available. The [World Bank data terms](https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets) apply.
+
 ### Project spending
 
 In **Country → Economy → Economy settings**, open **Projects** beside **Central bank**. The project board links to the same settings. In Modern Day a treasury starts without an aggregate limit. Existing individual authorizations, funding levels and earmarked credit remain in force. A project can therefore use public funds even if its government must borrow. Removing a limit in a running campaign can increase the deficit.
@@ -124,7 +141,7 @@ A limit in the campaign's display currency applies to the next 30 days of ordina
 
 ### Budgets after peace
 
-A country that starts with national totals keeps those totals after a peace settlement if the original map, the signed treaty and the change in legal ownership agree. All parties in a transfer must retain territory and have their original national accounts. A military occupation alone never transfers GDP or population. The game has no regional breakdown of these totals, so it leaves the recorded values in place. Detailed regional accounts, custom scenarios and unresolved claims still use their own assessment rules.
+A country with opening national totals can continue its budget after peace if the original map, the treaty and the change in legal ownership agree. All parties in a transfer must retain territory and have their original national accounts. Operating factories affect GDP as described above. The number of regions changing hands never determines a transfer of population or the value of other sectors. Detailed regional accounts, custom scenarios and unresolved claims still use their own assessment rules.
 
 In older games the same check can resume a national budget when both sides last settled on the date of the peace treaty and kept the territory they held. No missed months are billed retroactively. A later change of ownership, an incomplete map or a conflicting claim can prevent automatic recovery.
 

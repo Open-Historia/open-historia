@@ -1173,7 +1173,7 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
             if (!delivered || !current()) return null;
             const failed = error => logDebugEvent("diplomacy", "Could not apply a diplomatic reply.", error, { problem: true });
             if (peace) {
-                void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id, expected: peaceSession }).catch(failed);
+                void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id, expected: peaceSession, reply }).catch(failed);
             }
             if (treaty) {
                 void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? asked.text : "" }).catch(failed);

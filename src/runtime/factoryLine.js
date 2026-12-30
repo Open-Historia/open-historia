@@ -1,4 +1,5 @@
 /*! Open Historia — factory time, materials and finished stores. AGPL-3.0-or-later. */
+import { factoryArea, plantWeights, readLocations, recordPlant } from "./factoryAtlas.js";
 import { compareGameDates } from "./gameDates.js";
 import { dailySurplus, RESERVE_DAY, RESERVE_LIMIT, suppliedOutput } from "./modernDayTrade.js";
 
@@ -42,11 +43,14 @@ export function plantState(value) {
     for (const row of value.builds.slice(0, maximumBuilds)) {
       if (!Object.hasOwn(factories, row?.kind)) continue;
       builds.push({ kind: row.kind, work: integer(row.work, plantWork(row.kind) - 1),
+        ...(typeof row.region === "string" && factoryArea(row.region) && { region: row.region }),
         ...(row.paused === true && { paused: true }) });
     }
   }
+  const plants = { civil: count("civil"), military: count("military"), docks: count("docks") };
+  const locations = readLocations(value?.locations, plants);
   return {
-    civil: count("civil"), military: count("military"), docks: count("docks"), builds,
+    ...plants, ...(locations && { locations }), builds,
     gear: quantity(value?.gear), vehicles: quantity(value?.vehicles),
     spareGear: integer(value?.spareGear, 100000), spareVehicles: integer(value?.spareVehicles, 100000),
     airShare: productionShares.includes(value?.airShare) ? value.airShare : 50,
@@ -94,7 +98,7 @@ export function materialBalance(key, flow, stored, hold, used = 0) {
 }
 
 export const unused = () => ({ energy: 0, industry: 0, metals: 0 });
-const service = (site, key) => site.base[key] + site.state[key];
+const service = (site, key) => Math.max(0, Math.round((site.base[key] + site.state[key] + (site.access?.[key] ?? 0)) * 10000) / 10000);
 export const capacityOf = site => ({
   civil: service(site, "civil"), military: service(site, "military"), docks: site.port ? service(site, "docks") : 0,
 });
@@ -147,13 +151,14 @@ export function factoryDay(site, demand, wings = [], ships = []) {
   const needed = productionTargets(state, demand);
   const add = (key, work, row = null) => { if (work > 0) actions.push({ key, work, row }); };
   const make = key => (row, steps) => add(key, steps, row);
-  const civ = state.builds.filter(row => row.kind !== "docks" || site.port);
-  assign(civ, capacity.civil * speed, 5 * speed, row => plantWork(row.kind), make("civil"));
-  if (site.port) assign(ships, capacity.docks * speed, 3 * speed, unitWork, make("sea"));
+  const civ = state.builds.filter(row => (row.kind !== "docks" || site.port) &&
+    (!site.access || (row.region && !site.access.closed.includes(row.region))));
+  assign(civ, Math.floor(capacity.civil * speed), 5 * speed, row => plantWork(row.kind), make("civil"));
+  if (site.port) assign(ships, Math.floor(capacity.docks * speed), 3 * speed, unitWork, make("sea"));
 
   // Aircraft and ground forces share a finite pool. Idle shares are lent
   // to the other line unless the player explicitly set that line to zero.
-  const military = capacity.military * speed;
+  const military = Math.floor(capacity.military * speed);
   const requested = needed.gear + needed.vehicles;
   const air = state.airShare > 0 && site.air
     ? Math.max(Math.floor(military * state.airShare / 100), military - requested) : 0;
@@ -206,6 +211,11 @@ export function factoryDay(site, demand, wings = [], ships = []) {
     state.builds = state.builds.filter(row => {
       if (row.work < plantWork(row.kind)) return true;
       state[row.kind]++;
+      if (row.region) {
+        recordPlant(state, row.region, row.kind);
+        (next.builtAt ??= [])[next.completed.length] = row.region;
+        next.opened = (next.opened ?? 0) + factoryArea(row.region).unit * plantWeights[row.kind];
+      }
       next.completed.push(row.kind);
       return false;
     });

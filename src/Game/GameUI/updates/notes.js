@@ -54,6 +54,27 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-industry-map",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "industrialRegions",
+      title: "Industry on the map",
+      lead: "Open Production to choose where to build factories and dockyards.",
+      sections: [
+        { heading: "Economy", icon: "map", items: [
+          "Each region has limited space. Dockyards need a coast.",
+          "Occupation shifts part of a region’s output to the occupier and affects GDP.",
+        ] },
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Governments weigh your terms against their losses, supplies and the latest fighting.",
+          "A country may make concessions to survive or refuse a pause while it has the advantage.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-factories",
     kind: "major",
     date: "2026-12-30",

@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { pickIndustrialRegion, readIndustrialMap, showIndustrialMap } from "./industrialMap.js";
 import * as typesModule from "../../runtime/regionTypes.js";
 
 const source = readFileSync(new URL("./Nations.jsx", import.meta.url), "utf8");
@@ -31,6 +32,7 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
   const deps = {
+    pickIndustrialRegion,
     useCallback: (fn) => fn,
     map: {
       getLayer: (name) => layers.has(name),
@@ -116,4 +118,19 @@ test("N033: explicitly armed deployment and structure placement do not use terri
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], action);
   }
+});
+
+test("construction selects the land under a marker without opening another tool or placing an order", async () => {
+  const selected = [];
+  const close = showIndustrialMap({ select: id => selected.push(id) });
+  try {
+    assert.deepEqual(selection(await runClick({ region: hit("land-2"), unit: fleet, feature: marker })), []);
+    assert.deepEqual(selection(await runClick({ region: hit("land-2"), authored: false })), []);
+    assert.deepEqual(selection(await runClick()), []);
+    assert.deepEqual(selected, ["land-2", "land-2", ""]);
+  } finally {
+    close();
+  }
+  assert.equal(readIndustrialMap(), null);
+  assert.equal(selection(await runClick({ region: hit("land-2") }))[0][0], "region");
 });

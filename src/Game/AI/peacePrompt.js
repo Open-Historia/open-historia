@@ -110,7 +110,7 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
   section("Reparation obligations (the game settles them; describe consequences without booking the same payments again as cash, debt or fiscal Actions):", owed.map((entry) => `${describeReparation(entry)}.`));
   section("Bound to defend:", bonds.map((line) => `${line}.`));
   const situationRoom = Math.min(WAR_STATS_MAX, Math.max(0, room() - 1));
-  const situation = situationRoom > 0 ? buildWarStatsBlock({ world, countries: situationCountries, max: situationRoom }) : "";
+  const situation = situationRoom > 0 ? buildWarStatsBlock({ world, countries: situationCountries, max: situationRoom, date: game.gameDate }) : "";
   // Reserve for the war block before lower-priority weariness summaries.
   warReserve = situation && situation.length <= situationRoom ? situation.length + 1 : 0;
   // (Countries at war have theirs in the situation below; the rest are told here.)

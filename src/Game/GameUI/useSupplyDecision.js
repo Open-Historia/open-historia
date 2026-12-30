@@ -1,5 +1,6 @@
 /*! Open Historia — reviewed supply decisions. AGPL-3.0-or-later. */
 import { useRef, useState } from "react";
+import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { factoryAccess } from "./factoryAccess.js";
 import { supplyDecision } from "../../runtime/supplyDecisions.js";
@@ -38,7 +39,7 @@ export function useDecision(world, target) {
                     isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size) return null;
                 const change = supplyDecision(latest, { type, actor: game.country, target, sector, review,
                     revision: game.playerControl?.revision ?? 0 }, scenario(), t, key => supplyCountryName(latest.world, key),
-                type === "industry" ? factoryAccess(latest.world, game.country) : null);
+                type === "industry" ? factoryAccess(latest.world, game.country) : null, getPrimedScenarioRegionCatalog());
                 if (!change) return null;
                 const event = normalizeEventEntry(change.event, latest.events.length);
                 return event ? { world: change.world, events: [...latest.events, event] } : null;

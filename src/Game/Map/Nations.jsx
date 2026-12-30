@@ -1,5 +1,7 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { IndustryLayers } from "./IndustryLayers.jsx";
+import { pickIndustrialRegion } from "./industrialMap.js";
 import { useWarRoom } from "./warRoomStore.js";
 import { markPolitiesReady } from "../../runtime/mapReadiness.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
@@ -1022,6 +1024,8 @@ const WorldMap = ({ isGlobe = false }) => {
         lngLat: event.lngLat,
       };
     };
+
+    if (pickIndustrialRegion(resolveRegionHit)) return;
 
     // A city or built structure under the cursor. Query only the point glyphs,
     // not city text: a giant label bounding box should not steal a province click.
@@ -3621,6 +3625,10 @@ const WorldMap = ({ isGlobe = false }) => {
       )}
 
       <GroupAreaLayers data={groupAreaData} visible={Boolean(customActive && worldKnown && groupsOn)} hasMapLayer={hasMapLayer} colorOf={diplomaticGroupColors} />
+
+      <IndustryLayers local={customFlag} stock={shouldMountStockRegions} filter={unrepairedRegionFilter}
+        repair={customFlag && activeRegionRenderRepair.data.features.length > 0}
+        beforeId={hasMapLayer("polity-boundaries-shadow") ? "polity-boundaries-shadow" : undefined} />
 
       <Source id="polity-boundaries-source" type="geojson" data={EMPTY_FEATURE_COLLECTION} tolerance={0.25}>
         <Layer

@@ -108,6 +108,10 @@ export const MAP_LAYER_ORDER = [
 
   // Sovereign frontiers are presentation, but must remain above every
   // political fill and below every semantic object/label layer.
+  "industry-fill",
+  "industry-repair-fill",
+  "industry-outline",
+  "industry-repair-outline",
   "polity-boundaries-shadow",
   "polity-boundaries",
   // The same border where troops have pushed it, inside a region and round one (ForcesLayers.jsx): the map's

@@ -1455,7 +1455,7 @@ export const createForcesRun = (input = {}, from = null) => {
       losses,
       // Of those losses, what the weather took: [{ owner, strength, men }] (conditions.js weatherLossOf).
       attrition: [...run.attrition.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]) })),
-      ...productionResult(run.factories),
+      ...productionResult(run.factories, run.dateOf(run.day)),
       drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)

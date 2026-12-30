@@ -121,7 +121,7 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
     const markets = tradeMarkets({ ...frame,
       ...(financial && { modernDayFinance: financial.modernDayFinance }),
       modernDayTrade: { ...frame.modernDayTrade, reserves },
-    });
+    }, undefined, cursor === from ? frame : financial ?? frame);
     let days = diffGameDays(cursor, until);
     for (const country of owners) {
       const account = reserves[country];

@@ -13,6 +13,7 @@ import { nextQuarter } from "./operatingBudget.js";
 import { settleSupplyPeriod } from "./strategicReserves.js";
 import { intervalWorld } from "./supplyCalendar.js";
 import { inputMarkets, tradeMarkets } from "./modernDayTrade.js";
+import { factoryRegions } from "./factoryRegions.js";
 import { factoryDay, openShift, plantWork, productionTargets, unitWork, workDone } from "./factoryLine.js";
 import { copySite, callupNeeds, demandFor, emptyDemand, industrialCampaign, pendingForces, planMarkets, postedIndustry, productionSite, recordOutput, startWork } from "./industry.js";
 
@@ -30,6 +31,16 @@ export function industryInputs(world, game, players, air, navies, period = null)
   for (const [owner, market] of tradeMarkets(opening)) {
     const site = productionSite(opening, owner, market, { air, port: navies, account: accounts.get(owner) });
     if (site) sites.push(site);
+  }
+  // A theatre may lack the founder of a plant it now operates. Share a
+  // single sparse register, never a copy of the map per country.
+  const book = sites.length && factoryRegions(opening);
+  if (book) {
+    const locations = [...book.states].flatMap(([owner, state]) => state.locations ? [[nameKey(owner), state.locations]] : []);
+    if (locations.length || Object.keys(book.settled).length) {
+      const territory = { locations, settled: book.settled };
+      for (const site of sites) site.territory = territory;
+    }
   }
   if (sites.length && until && diffGameDays(from, until) > 1) {
     const calendar = marketPlan(sites, opening, from, until, closing, game);

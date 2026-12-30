@@ -1,6 +1,6 @@
 /*! Open Historia — Modern Day industry, common to the treasury, map and factories. AGPL-3.0-or-later. */
-import { openingFigures } from "../../server/modernDayEconomyData.js";
-import { openingWorkforce } from "../../server/modernDayWorkforceData.js";
+import { localIndustry } from "./factoryRegions.js";
+import { startingPlants } from "./factoryAtlas.js";
 import { outputFactor } from "./workforce.js";
 import { openingName } from "./modernDayNames.js";
 import { managedPublicAccount, supportedSheet, supportedWorld } from "./projectAllowance.js";
@@ -8,31 +8,12 @@ import { checkpoints, intervalWorld } from "./supplyCalendar.js";
 import { dailySurplus, inputMarkets, stockUnits, tradeEnabled } from "./modernDayTrade.js";
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { nameKey } from "./forces/parties.js";
-import { equipmentFor, materials, plantState, queueWork, SHIFT, unitWork } from "./factoryLine.js";
+import { equipmentFor, materials, queueWork, SHIFT, unitWork } from "./factoryLine.js";
 import { mixTypesOf, troopTypeOf } from "./forces/troopTypes.js";
 import { makeupOf } from "./forces/muster.js";
 
 const list = value => Array.isArray(value) ? value : [];
-const scales = new Map();
-
-// Estimated starting capacity, not real factory counts. GDP and industrial
-// employment determine the opening scale. Further sites must be built,
-// and a change of government or this quarter's GDP cannot mint new ones.
-export function startingPlants(name) {
-  if (scales.has(name)) return scales.get(name);
-  if (!Object.hasOwn(openingFigures, name) || !Object.hasOwn(openingWorkforce, name)) return null;
-  const jobs = openingWorkforce[name];
-  const output = openingFigures[name].native.gdp / 1e9;
-  const industry = jobs.people * jobs.industry / 1e5;
-  const economy = .7 * Math.pow(output, .60) + .3 * Math.pow(industry / 9000, .56);
-  const civil = Math.max(1, Math.round(.40 * economy));
-  const military = Math.max(1, Math.round(.22 * economy));
-  const docks = Math.max(0, Math.round(.085 * economy));
-  const base = Object.freeze({ civil, military, docks, scale: civil + military + docks,
-    utilisation: Math.min(1, Math.max(.08, economy / 4)) });
-  scales.set(name, base);
-  return base;
-}
+export { startingPlants };
 
 export function productionSite(world, owner, market, { air = true, port = true, account } = {}) {
   const base = startingPlants(openingName(world, owner));
@@ -44,7 +25,7 @@ export function productionSite(world, owner, market, { air = true, port = true, 
   const supplies = {};
   const frame = marketConditions(world, owner, market, base);
   for (const k of materials) supplies[k] = { ...frame.rows[k], stored: stockUnits(reserve, k) };
-  return { owner, state: plantState(trade?.industry?.[owner]), base, speed: frame.speed, supplies,
+  return { owner, ...localIndustry(world, owner), base, speed: frame.speed, supplies,
     hold: Boolean(reserve?.hold), port, air };
 }
 
@@ -130,7 +111,8 @@ export function startWork(row, date) {
 // Preserve the dates of actual production during a skip without saving a
 // new copy of every order every day. Repeated days share one statement.
 export function recordOutput(site, date, receipt) {
-  const { cost, used, work, completed } = receipt;
+  const { cost, used, work, completed, opened } = receipt;
+  if (opened && site.access) recordProduct(site, date, site.product + opened);
   site.changed = true;
   if (!cost) return;
   const bills = site.bills ??= [];
@@ -139,7 +121,21 @@ export function recordOutput(site, date, receipt) {
       materials.every(k => previous.used[k] === used[k]) &&
       ["civil", "gear", "vehicles", "air", "sea"].every(k => previous.work[k] === work[k]) &&
       addGameDays(previous.end, 1) === date) previous.end = date;
-  else bills.push({ date, end: date, cost, used, work, ...(completed.length && { completed }) });
+  else bills.push({ date, end: date, cost, used, work, ...(completed.length && { completed }),
+    ...(receipt.builtAt && { builtAt: receipt.builtAt }) });
+}
+
+// A shift opens a plant at close. The next morning may change its
+// operator again on the very same date. Keep only the final reading.
+export function recordProduct(site, date, amount) {
+  const value = Math.max(0, Math.round(amount));
+  const prior = Math.round(site.product);
+  site.product = amount;
+  if (prior === value) return;
+  site.changed = true;
+  const changes = site.productionDates ??= [[addGameDays(date, -1), prior]];
+  if (changes.at(-1)?.[0] === date) changes.pop();
+  changes.push([date, value]);
 }
 
 // A completed hull may wait for a port. Record the date it enters
@@ -156,9 +152,9 @@ export function deliveredUnit(site, date, service, type) {
 export function postedIndustry(world, results) {
   if (!results?.length) return world;
   const industry = { ...world.modernDayTrade?.industry };
-  for (const { owner, state, bills, deliveries, port, air } of results) {
+  for (const { owner, state, bills, deliveries, productionDates, productionThrough, port, air } of results) {
     if (!Object.hasOwn(world.countryStats ?? {}, owner)) continue;
-    industry[owner] = { ...state, port, ...(air === false && { air: false }), ...(bills?.length && { bills }), ...(deliveries?.length && { deliveries }) };
+    industry[owner] = { ...state, port, ...(productionDates?.length && { productionDates, productionThrough: productionThrough ?? productionDates.at(-1)[0] }), ...(air === false && { air: false }), ...(bills?.length && { bills }), ...(deliveries?.length && { deliveries }) };
   }
   return { ...world, modernDayTrade: { ...world.modernDayTrade, version: 1, industry } };
 }

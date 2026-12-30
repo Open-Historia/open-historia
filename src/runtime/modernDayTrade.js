@@ -141,8 +141,8 @@ export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100) *
 // Build the exposure graph once for a day or ranking, not once per sector.
 // A released territory resumes supplying its sovereign without creating a
 // second copy of the output for the occupier.
-export function tradeMarkets(world, figures = resourceFigures) {
-  return marketsWithRoutes(world, figures, closedTradeRoutes(world));
+export function tradeMarkets(world, figures = resourceFigures, priced = world) {
+  return marketsWithRoutes(world, figures, closedTradeRoutes(world), null, priced);
 }
 
 // Industrial previews need inbound resources for the requested buyers
@@ -151,7 +151,7 @@ export function inputMarkets(world, buyers) {
   return marketsWithRoutes(world, resourceFigures, closedTradeRoutes(world), buyers);
 }
 
-function marketsWithRoutes(world, figures, borders, buyers = null) {
+function marketsWithRoutes(world, figures, borders, buyers = null, priced = world) {
   // A country awaiting assessment keeps its orders, but supplies no
   // estimates until both governments have a usable balance sheet.
   const restrictions = sanctionsOf(world).filter(r => tradingCountry(world, r.from) && tradingCountry(world, r.target));
@@ -165,7 +165,14 @@ function marketsWithRoutes(world, figures, borders, buyers = null) {
     }
   }
   for (const row of restrictions) add(incoming, row.target, row);
-  const gdp = name => world.countryStats?.[name]?.economy?.gdp || 0;
+  const gdp = name => {
+    const value = priced.countryStats?.[name]?.economy?.gdp || 0;
+    const fiscal = world.modernDayFinance?.byPolity?.[name];
+    // Use market size when this quarter's contracts were signed. A manual
+    // change of GDP immediately supersedes the last market valuation.
+    return fiscal?.gdp === value && Number.isSafeInteger(fiscal.tradeGdp) && fiscal.tradeGdp > 0
+      ? fiscal.tradeGdp : value;
+  };
   const production = (name, sector) => {
     const indices = world.countryStats[name]?.indices;
     const assessment = sector === "energy" ? indices?.energyAutonomy : sector === "food" ? indices?.foodAutonomy : null;
@@ -314,7 +321,12 @@ export function priceTrade(world, markets = tradeMarkets(world)) {
     // Customs are collected on deliveries. Releasing a strategic reserve
     // cushions production, but does not restore the missing import revenue.
     if (market.undelivered > 0 || applied.gdpGrowth) applied.customsLoss = round(clamp(market.undelivered / 80, .9));
-    if ((last[name]?.customsLoss ?? 0) !== (applied.customsLoss ?? 0)) changed = true;
+    // Record only the idle fraction of domestic plant. The missing
+    // imports themselves are already reflected in trade and customs.
+    const mill = market.rows?.industry;
+    if (mill?.capacity > 0 && mill.idle > 0) applied.industrialLoss = Math.round(10000 * clamp(mill.idle / mill.capacity)) / 10000;
+    if ((last[name]?.industrialLoss ?? 0) !== (applied.industrialLoss ?? 0) ||
+        (last[name]?.customsLoss ?? 0) !== (applied.customsLoss ?? 0)) changed = true;
     if (Object.keys(applied).length) effects[name] = applied;
   }
   // Rates on a paused sheet already include these deltas. Keep the receipt

@@ -1,0 +1,213 @@
+/* Open Historia — regional output and the construction overlay. */
+.oh-industry-summary, .oh-industry-location, .oh-site-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .48rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.oh-industry-summary {
+  margin-block: .72rem;
+  padding: .68rem;
+  border: 1px solid var(--dossier-line);
+  border-radius: .65rem;
+  color: var(--dossier-text);
+  background: var(--dossier-surface);
+  font-size: .82rem;
+}
+.oh-plants .oh-industry-summary { margin: 0; }
+.oh-industry-summary button, .oh-industry-location button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .42rem;
+  min-height: 2.2rem;
+}
+.oh-plants .oh-industry-summary button { color: var(--dossier-accent); }
+.oh-industry-summary summary {
+  cursor: pointer;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+}
+.oh-industry-summary summary::-webkit-details-marker { display: none; }
+.oh-industry-summary summary::before { content: "▸"; color: var(--dossier-accent); }
+.oh-industry-summary details[open] summary::before { content: "▾"; }
+.oh-industry-summary summary span:last-child { margin-inline-start: auto; }
+.oh-industrial-share, .oh-site-slots {
+  height: .36rem;
+  background: var(--dossier-ink);
+  overflow: hidden;
+  border-radius: .3rem;
+  display: flex;
+}
+.oh-industrial-share { margin-block: .6rem; }
+.oh-industrial-share i, .oh-site-slots i:first-child { background: var(--dossier-accent); }
+.oh-site-slots i:nth-child(2) { background: var(--dossier-gold); }
+.oh-site-slots i:last-child { background: var(--dossier-gain); }
+.oh-industry-summary details div:not(.oh-industrial-share), .oh-site-stat, .oh-industry-location label {
+  display: flex;
+  gap: .6rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: .79rem;
+  color: var(--dossier-muted);
+}
+.oh-industry-summary details div:not(.oh-industrial-share) { padding-block: .18rem; }
+.oh-industry-summary details div b, .oh-site-stat b { color: var(--dossier-text); }
+.oh-industry-summary details [data-tone="gain"] b, .oh-site-stat[data-annual-gain] b { color: var(--dossier-gain); }
+.oh-industry-summary details [data-tone="loss"] b, .oh-industry-location [role="status"] { color: var(--dossier-loss); }
+.oh-industry-summary small { display: block; margin-top: .42rem; font-size: .74rem; color: var(--dossier-muted); line-height: 1.4; }
+.oh-site-stat b, .oh-industry-summary b { white-space: nowrap; }
+.oh-industry-location select { flex: 1 1 9rem; min-width: 0; max-width: 100%; }
+.oh-industry-location { padding-block: .5rem; border-block: 1px solid var(--dossier-line); }
+
+body:has(.oh-industry-map) .oh-country-dossier { visibility: hidden; pointer-events: none; }
+body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
+.oh-industry-map {
+  --dossier-ink: var(--oh-ui-bg, #111924);
+  --dossier-surface: var(--oh-ui-surface, #182332);
+  --dossier-accent: var(--oh-ui-accent, #8acde6);
+  --dossier-text: var(--oh-ui-text, #eef3f7);
+  --dossier-muted: var(--oh-ui-muted, #a2b5c6);
+  --dossier-line: var(--oh-ui-line, rgba(156, 188, 211, .21));
+  --dossier-gain: #80dbb2;
+  --dossier-gold: #efc579;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10063;
+  font: .84rem/1.26 system-ui, sans-serif;
+  color: var(--dossier-text);
+}
+.oh-industry-map [data-status="open"] { --zone: #58ceac; }
+.oh-industry-map [data-status="closed"] { --zone: #fb8e80; }
+.oh-industry-map [data-status="full"] { --zone: #c99962; }
+.oh-industry-map [data-status="inland"] { --zone: #97a8be; }
+.oh-industrial-badges { position: absolute; inset: 0; overflow: hidden; }
+.oh-industrial-badges button {
+  pointer-events: auto;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 2.95rem;
+  font: 700 .74rem/1.22 system-ui, sans-serif;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border-radius: .42rem;
+  padding: .23rem .34rem;
+  border: 1px solid var(--zone);
+  color: var(--zone);
+  background: #12222e;
+  box-shadow: 0 2px 6px #10182278;
+  cursor: pointer;
+}
+.oh-industrial-badges button[aria-pressed="true"], .oh-industrial-badges button:hover {
+  border-color: #ffdf97;
+  background: #efc579;
+  color: #172534;
+}
+.oh-site-panel {
+  pointer-events: auto;
+  position: absolute;
+  left: max(4.5rem, env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(19.75rem, 38vw);
+  max-height: calc(100dvh - 2.5rem);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-radius: .95rem;
+  border: 1px solid var(--dossier-line);
+  padding: .85rem;
+  gap: .68rem;
+  background: var(--dossier-surface);
+  box-shadow: 0 6px 26px #0e162775;
+  outline: 0;
+}
+.oh-site-panel header, .oh-site-key, .oh-site-counts, .oh-site-counts span, .oh-site-types button {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.oh-site-panel header { font-size: .96rem; color: var(--dossier-accent); }
+.oh-site-panel button, .oh-site-panel input {
+  font: inherit;
+  color: inherit;
+  background: var(--dossier-ink);
+  border-radius: .45rem;
+  border: 1px solid var(--dossier-line);
+  min-height: 2.18rem;
+  cursor: pointer;
+  padding: .36rem .45rem;
+}
+.oh-site-panel header button { margin-inline-start: auto; min-width: 2rem; font-size: 1.2rem; line-height: 1; background: transparent; }
+.oh-site-panel button:disabled { opacity: .46; cursor: default; }
+.oh-site-panel button:not(:disabled):hover, .oh-site-types button[aria-pressed="true"] { border-color: var(--dossier-accent); color: var(--dossier-accent); }
+.oh-site-panel [data-site-choose] { color: var(--dossier-ink); background: var(--dossier-gain); font-weight: 750; min-height: 2.55rem; }
+.oh-site-panel [data-site-choose]:not(:disabled):hover { color: #111924; background: #9ceac4; }
+.oh-site-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .32rem; }
+.oh-site-types button { flex-direction: column; font-size: .75rem; line-height: 1.2; justify-content: center; padding-block: .55rem; }
+.oh-site-types button[aria-pressed="true"] { background: #244257; }
+.oh-site-search { position: relative; }
+.oh-site-search input { width: 100%; box-sizing: border-box; cursor: text; }
+.oh-site-search input::placeholder { color: var(--dossier-muted); }
+.oh-site-results {
+  position: absolute;
+  inset: 100% 0 auto;
+  max-height: min(11rem, 31vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  color: var(--dossier-text);
+  padding: .38rem;
+  border: 1px solid var(--dossier-line);
+  border-radius: .55rem;
+  background: var(--dossier-ink);
+  z-index: 1;
+}
+.oh-site-results button { display: flex; width: 100%; align-items: center; gap: .3rem; text-align: start; border-color: transparent; }
+.oh-site-results button b { margin-inline-start: auto; white-space: nowrap; }
+.oh-site-results button::before, .oh-site-key span::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: .56rem;
+  height: .56rem;
+  margin-inline-end: .22rem;
+  border-radius: .15rem;
+  background: var(--zone);
+}
+.oh-site-key { flex-wrap: wrap; color: var(--dossier-muted); font-size: .72rem; gap: .28rem .7rem; }
+.oh-site-details { display: grid; gap: .45rem; border-top: 1px solid var(--dossier-line); padding-top: .65rem; }
+.oh-site-details h3 { font-weight: 660; margin: 0; font-size: 1.05rem; color: var(--dossier-gold); }
+.oh-site-counts { justify-content: space-between; font-weight: bold; color: var(--dossier-text); }
+.oh-site-counts svg { color: var(--dossier-muted); }
+.oh-site-panel small { color: var(--dossier-gold); font-size: .75rem; }
+@media (max-width: 680px) {
+  .oh-site-panel {
+    width: auto;
+    max-height: 48dvh;
+    left: max(.45rem, env(safe-area-inset-left));
+    right: max(.45rem, env(safe-area-inset-right));
+    top: auto;
+    bottom: max(.55rem, env(safe-area-inset-bottom));
+    transform: none;
+    padding: .55rem .68rem;
+    gap: .36rem;
+  }
+  .oh-site-panel header { font-size: .86rem; }
+  .oh-site-panel header button { min-height: 1.78rem; }
+  .oh-site-types button { padding: .33rem .24rem; gap: .25rem; font-size: .73rem; }
+  .oh-site-types button svg { width: 17px; height: 17px; }
+  .oh-site-details { gap: .3rem; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: .32rem; }
+  .oh-site-details h3 { font-size: .94rem; align-self: center; }
+  .oh-site-details > :nth-child(n+3) { grid-column: 1/-1; }
+  .oh-site-counts { font-size: .78rem; }
+  .oh-site-counts span { gap: .16rem; }
+  .oh-site-counts svg { width: 17px; height: 17px; }
+  .oh-site-panel [data-site-choose] { min-height: 2.25rem; }
+  .oh-site-stat { font-size: .75rem; }
+}

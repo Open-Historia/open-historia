@@ -1,5 +1,7 @@
 /*! Open Historia — reviewed production orders in Modern Day. AGPL-3.0-or-later. */
-import { factories, maximumBuilds, plantState, plantWork, priceOf, productionShares, unitWork } from "./factoryLine.js";
+import { resolveRegionName } from "./regionNameFixes.js";
+import { factoryRegions, buildLocation, localIndustry } from "./factoryRegions.js";
+import { capacityOf, factories, maximumBuilds, plantState, plantWork, priceOf, productionShares, unitWork } from "./factoryLine.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { industryDesk } from "./industryForecast.js";
 import { applyForcesOp } from "./forces/ops.js";
@@ -27,10 +29,10 @@ export function factoryTypes(world, owner, date) {
 // Include the actual quote, inventory, progress and current port access.
 // An old click cannot cancel its successor, spend a second time or
 // silently approve a different type, price, number of units or government.
-function stamp(desk, order, cost, name) {
+function stamp(desk, order, cost, name, location) {
   const { site, date, wings, ships, demand } = desk;
   return JSON.stringify([site.owner, date, order, cost, name, site.state, site.air, site.port,
-    site.speed, site.supplies, site.hold, demand, wings, ships]);
+    site.speed, site.supplies, site.hold, demand, wings, ships, site.access, location]);
 }
 
 export function productionOrder(world, country, date, order, access, desk = null) {
@@ -40,18 +42,23 @@ export function productionOrder(world, country, date, order, access, desk = null
   const { site } = current;
   const state = plantState(site.state);
   const { op, group, kind, count, at } = order;
-  let forces = world.forces, title, name, cost = 0, index = -1;
+  let forces = world.forces, title, name, location, cost = 0, index = -1;
   if (op === "build") {
     if (typeof kind !== "string" || !Object.hasOwn(factories, kind) || !validCount(count) || count + state.builds.length > maximumBuilds ||
         (kind === "docks" && !site.port) || state[kind] + state.builds.filter(row => row.kind === kind).length + count > 10000) return null;
+    const book = factoryRegions(world);
+    if (book) {
+      location = buildLocation(book, country, kind, count, order.region);
+      if (!location) return null;
+    } else if (order.region !== undefined) return null;
     index = state.builds.length;
-    for (let n = 0; n < count; n++) state.builds.push({ kind, work: 0 });
+    for (let n = 0; n < count; n++) state.builds.push({ kind, work: 0, ...(location && { region: location.id }) });
     title = serviceTitles.civil;
     name = factoryTitle[kind];
     cost = priceOf("civil", count * plantWork(kind));
   } else if (op === "order") {
     if (typeof group !== "string" || typeof kind !== "string" || !Object.hasOwn(contracts, group) || !validCount(count) || !forces ||
-        !(group === "sea" ? site.port && site.base.docks + state.docks > 0 : site.air)) return null;
+        !(group === "sea" ? site.port && capacityOf(site).docks > 0 : site.air)) return null;
     const types = factoryTypes(world, country, date);
     const type = types[group].find(row => row.id === kind);
     if (!type) return null;
@@ -106,10 +113,21 @@ export function productionOrder(world, country, date, order, access, desk = null
   const record = { ...trade?.industry?.[country], ...state, port: site.port, air: site.air };
   const draft = { ...world, ...(forces && { forces }),
     modernDayTrade: { ...trade, version: 1, industry: { ...trade?.industry, [country]: record } } };
-  return { world: draft, review: stamp(current, order, cost, name), title, name, index, cost };
+  return { world: draft, review: stamp(current, order, cost, name, location), location, title, name, index, cost };
 }
 
-export function industryDecision(world, country, date, { sector, review }, access, t, nameOf) {
+// Resolve the same map name when the player signs and when the project
+// opens, including any rename in the meantime. Never show an internal id.
+function locationLabel(world, id, catalog, nameOf) {
+  if (!id) return "";
+  const raw = resolveRegionName(id, catalog?.find?.(region => region.id === id)?.name, world.regionRenames);
+  return raw ? " · " + (nameOf(raw) || raw) : "";
+}
+
+export function industryDecision(world, country, date, { sector, review }, access, t, nameOf, catalog) {
+  // Recheck the map once on confirmation, even when a turn applied a
+  // transfer to the working copy in place since the preview.
+  factoryRegions(world, true);
   const draft = productionOrder(world, country, date, sector, access);
   if (!draft || draft.review !== review) return null;
   const description = sector.op === "settings"
@@ -117,12 +135,13 @@ export function industryDecision(world, country, date, { sector, review }, acces
       t("Field equipment") + " " + sector.spareGear + " · " + t("Military vehicles") + " " + sector.spareVehicles
     : (sector.group && sector.group !== "civil" ? nameOf(draft.name) : t(draft.name)) +
       (sector.count ? " × " + sector.count : "");
-  return { world: draft.world, title: t(draft.title), description };
+  const id = draft.location?.id ?? (sector.group === "civil" && localIndustry(world, country).state.builds[sector.at]?.region);
+  return { world: draft.world, title: t(draft.title), description: description + locationLabel(world, id, catalog, nameOf) };
 }
 
 // One private summary per accounting period, including ships or aircraft
 // held back on their final paid day. No daily progress spam.
-export function factoryReport(world, game, from, date, t, nameOf) {
+export function factoryReport(world, game, from, date, t, nameOf, catalog) {
   const country = game.country;
   const book = world.modernDayTrade?.industry?.[country];
   const last = world.modernDayFinance?.byPolity?.[country]?.date;
@@ -134,8 +153,9 @@ export function factoryReport(world, game, from, date, t, nameOf) {
   const add = (name, count) => counts.set(name, (counts.get(name) || 0) + count);
   for (const bill of book.bills ?? []) {
     if (!present(bill)) continue;
-    for (const kind of bill.completed ?? []) {
-      if (Object.hasOwn(factoryTitle, kind)) add(t(factoryTitle[kind]), 1);
+    for (const [i, kind] of (bill.completed ?? []).entries()) {
+      if (!Object.hasOwn(factoryTitle, kind)) continue;
+      add(t(factoryTitle[kind]) + locationLabel(world, bill.builtAt?.[i], catalog, nameOf), 1);
     }
   }
   if (book.deliveries?.length) {

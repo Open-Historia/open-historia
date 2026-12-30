@@ -3,7 +3,7 @@ import React, { useMemo } from "react";
 import { industryDesk, forecastProduction, forecastLimit, productionDemand } from "../../runtime/industryForecast.js";
 import { factoryTypes, productionOrder } from "../../runtime/industryOrders.js";
 import { industrialCampaign } from "../../runtime/industry.js";
-import { lots, stores, priceOf, productionTargets, unitWork } from "../../runtime/factoryLine.js";
+import { capacityOf, lots, stores, priceOf, productionTargets, unitWork } from "../../runtime/factoryLine.js";
 import { addGameDays, formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { translateNow, uiString as t } from "../../runtime/translator.js";
@@ -17,7 +17,7 @@ const timeOf = (date, n, receipt, days) => n ? formatGameDateShort(addGameDays(d
 function quote(world, game, view, group, kind, count) {
     if (!world || !game?.country || !industrialCampaign(world, game) || !count) return null;
     const { country, gameDate: date } = game;
-    const access = factoryAccess(world, country, view);
+    const access = { ...factoryAccess(world, country, view), game };
     if (!access.enabled) return null;
     const desk = industryDesk(world, country, date, access);
     if (!desk) return null;
@@ -43,7 +43,7 @@ function quote(world, game, view, group, kind, count) {
         name: types.find(type => type.id === row.unitType)?.name || row.kind || row.unitType,
         paused: row.paused, percent: Math.floor(row.work * 1000 / unitWork(row)) / 10,
     }));
-    if (group === "sea" && (!access.port || !site.base.docks && !site.state.docks)) return {
+    if (group === "sea" && (!access.port || !capacityOf(site).docks)) return {
         queue, label: t(access.waiting ? "Loading…" : !access.port ? "No available port" : "Build a dockyard to order ships."), blocked: true,
     };
     const plan = productionOrder(world, country, date, { op: "order", group, kind, count }, access, desk);

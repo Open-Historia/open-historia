@@ -361,6 +361,7 @@ import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError 
 import { initiativeOutreach, peaceCandidate, peaceDirective, peaceLetterAllowed, withPeaceBid } from "./peaceInitiative.js";
 import { PEACE_TERRITORIES, peaceSession, readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { readPropagandaLines } from "../../runtime/warWeariness.js";
+import { peaceReplyNames } from "../../runtime/peaceReplyNames.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
@@ -11304,7 +11305,7 @@ const applySimulationResult = async ({
     if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
       const period = governmentPeriod(baseWorld, renamedPolities, projectsRun);
       const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
-        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow, fromDate) : null;
+        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow, fromDate, getPrimedScenarioRegionCatalog()) : null;
       const daily = { world: finished?.world ?? nextWorld, ...period, game: nextGame, fromDate, toDate };
       if (finished) {
         const settled = settleSupplyPeriod(daily, uiString, translateNow);
@@ -17704,7 +17705,7 @@ export const runChatActionBatch = async ({
     : describeTableTreaties({ governments: treatyActors, people: [player, ...otherPeople, ...aiParticipants.filter(name => !treatyActors.includes(name))] });
   const peaceTalks = stored.institutionId || stored.lifecycleInstitutionId || formalBusinessRequested || wordsOnly
     ? []
-    : aiParticipants.map((speaker) => describePeaceTalk({ world: bundle.world, speaker, player, form: "field" })).filter(Boolean);
+    : aiParticipants.map((speaker) => describePeaceTalk({ world: bundle.world, speaker, player, form: "field", date: bundle.game?.gameDate })).filter(Boolean);
   const variables = {
     // A conversation writes no regionTransfers: its world summary gives region
     // counts by power and names only for the player (promptContext.js
@@ -17770,7 +17771,7 @@ export const runChatActionBatch = async ({
       // Each AI participant at war knows its own war (warStatsPrompt.js), and one
       // at war with the player what is on the table between them, and how to say
       // what it decides of peace (the peaceAnswers field, read below).
-      buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400 }),
+      buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400, date: bundle.game?.gameDate }),
       nuclearContext(bundle.world, [player, ...aiParticipants]),
       ...peaceTalks,
       documentKnowledge ? `[PRIVATE GOVERNMENT DOCUMENTS - COMPARTMENTALIZED]\n${documentKnowledge}` : "",
@@ -17843,12 +17844,14 @@ export const runChatActionBatch = async ({
   // told it may (peaceTalks), never for anyone else. Its offer is shown on its
   // own last message of this turn.
   if (peaceTalks.length) {
-    for (const raw of normalizeString(payload?.[PEACE_ANSWERS_FIELD]).split(/\s*\n\s*/).filter(Boolean)) {
+    const answers = normalizeString(payload?.[PEACE_ANSWERS_FIELD]).split(/\s*\n\s*/).filter(Boolean);
+    for (const raw of answers) {
       const [who, ...said] = raw.replace(/^[-*]\s*/, "").split("|");
       const speaker = aiParticipants.find((name) => regionKey(name) === regionKey(who));
       if (!speaker || !said.length || !warsOf(bundle.world, speaker).length) continue;
       const lastSaid = [...outcome.events].reverse().find((event) => event.kind === "message" && regionKey(event.by) === regionKey(speaker));
-      await answerPeaceInChat({ speaker, line: said.join("|"), player, expected: peaceSession(bundle.world, speaker, player), chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), fence });
+      if (answers.filter(row => regionKey(row.replace(/^[-*]\s*/, "").split("|")[0]) === regionKey(speaker)).length !== 1) continue;
+      await answerPeaceInChat({ speaker, line: said.join("|"), player, expected: peaceSession(bundle.world, speaker, player), chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), reply: lastSaid?.text, fence });
     }
   }
   // The treaties the governments at the table agreed among themselves (treatyTalk.js), made with their
@@ -18335,13 +18338,13 @@ export const answerDiplomacy = async ({ campaignId = "", op = "", ref = "", term
 //   chatId, messageId   the thread and the leader's message, where its offer is shown
 // Resolves { outcome, reason } (warAndPeace.js answerPeaceProposal).
 // `fence`: the entry of a shared game's host queue it is written in (runChatActionBatch's `write({ fence })`).
-export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", expected = "", chatId = "", messageId = "", fence = null } = {}) => {
+export const answerPeaceInChat = async ({ speaker = "", line = "", reply = "", player = "", expected = "", chatId = "", messageId = "", fence = null } = {}) => {
   const campaign = activeCampaignId();
   const game = await readGameData();
   const person = normalizeString(player) || normalizeString(game?.country);
-  const verdict = readPeaceVerdict(line, { from: speaker, to: person });
+  const verdict = readPeaceVerdict(peaceReplyNames(line, speaker, person), { from: speaker, to: person });
   if (!verdict) return { outcome: "", reason: "unread" };
-  const regions = verdict.verdict === "accept" ? await peaceRegionCatalog() : [];
+  const regions = verdict.verdict === "accept" || verdict.terms?.cessions?.length ? await peaceRegionCatalog() : [];
   let answer = { outcome: "", reason: "" };
   await writeDiplomacy({ campaign, game, fence, automatic: true }, (world, live) => {
     if (!hasChatDiplomaticAuthority(world, speaker) || !hasChatDiplomaticAuthority(world, person)) {
@@ -18355,7 +18358,7 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
     answer = answerPeaceProposal(world, {
       from: normalizeString(speaker),
       to: person,
-      verdict,
+      verdict, reply,
       players: humanCountriesOf(live),
       date: normalizeString(live.gameDate || live.startDate),
       round: live.round,
@@ -19532,6 +19535,7 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             world: ledgerWorld,
             players: humanCountriesOf(bundle.game),
             round: Number(bundle.game.round) + 1,
+            date: bundle.game.gameDate,
             catalog: await peaceRegionCatalog(),
             forecast: segmentForces?.result,
             earlier: state.segmentPayloads,
@@ -24144,6 +24148,7 @@ export const maybeSendIdleDiplomacy = async () => {
     const idleWarStats = buildWarStatsBlock({
       world: scopedBundle.world,
       countries: [idleActor],
+      date: scopedBundle.game?.gameDate,
       max: 2000,
     });
     // Ground the last turn saw taken in peace by the player's troops, or from the player (incursionsPrompt.js): the

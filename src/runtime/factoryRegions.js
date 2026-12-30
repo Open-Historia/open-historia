@@ -1,0 +1,182 @@
+/*! Open Historia — factories follow the same land as the armies and treaties. AGPL-3.0-or-later. */
+import { allFactoryAreas, availableSlots, emptyPlants, factoryArea, factoryAreaCount, factoryAreas,
+  plantCount, plantKinds, plantProduct, startingPlants } from "./factoryAtlas.js";
+import { plantState } from "./factoryLine.js";
+import { openingName } from "./modernDayNames.js";
+import { supportedWorld } from "./projectAllowance.js";
+import { nameKey } from "./forces/parties.js";
+import { landShares } from "./dividedRegions.js";
+import { heldByTreaty } from "./peaceBorders.js";
+
+// Occupation removes the local plant from the former operator. The
+// occupier can use only a part until title passes. This lost capacity
+// is never also paid to the home country.
+export const occupationRate = .35;
+export const openArea = (row, country, kind, count = 1) => Boolean(row && row.secure &&
+  nameKey(row.title) === nameKey(country) && (kind !== "docks" || row.coast) && availableSlots(row) >= count);
+
+function preferred(rows, country, kind, count) {
+  let best;
+  for (const row of rows) {
+    if (!openArea(row, country, kind, count)) continue;
+    if (!best || row.grade > best.grade || (row.grade === best.grade && availableSlots(row) > availableSlots(best))) best = row;
+  }
+  return best;
+}
+
+export function buildLocation(book, country, kind, count, region) {
+  if (region !== undefined) {
+    const row = book?.areas.get(region);
+    return openArea(row, country, kind, count) ? row : null;
+  }
+  return preferred(book?.nations.get(nameKey(country))?.areas || [], country, kind, count) ?? null;
+}
+
+function add(row, changes, share = 1) {
+  for (const kind of plantKinds) row[kind] += changes[kind] * share;
+}
+
+// A campaign from before map construction has only cumulative national
+// counts. Place each receipt once, using the original map. Paid factories
+// survive even if their home region has since been taken or is now full.
+function improvements(areas, owner, home, state) {
+  const rest = { ...state };
+  for (const [id, issued] of Object.entries(state.locations ?? {})) {
+    add(areas.get(id), issued);
+    add(rest, issued, -1);
+  }
+  for (const kind of plantKinds) {
+    if (!(rest[kind] > 0)) continue;
+    let sites = factoryAreas(home).map(row => areas.get(row.id)).filter(row => kind !== "docks" || row.coast);
+    if (!sites.length) sites = [...areas.values()].filter(row => row.title === owner && (kind !== "docks" || row.coast));
+    if (!sites.length) continue;
+    sites.sort((a, b) => b.grade - a.grade);
+    const locations = state.locations ??= {};
+    for (let i = 0; i < rest[kind]; i++) {
+      const row = sites.find(site => availableSlots(site)) ?? sites[i % sites.length];
+      (locations[row.id] ??= emptyPlants())[kind]++;
+      row[kind]++;
+    }
+  }
+}
+
+function regions(world) {
+  const records = world?.regionOwnershipOverrides;
+  if (!supportedWorld(world) || !records || Object.keys(records).length !== factoryAreaCount ||
+      Object.keys(world.customRegions ?? {}).length) return null;
+  const areas = new Map(), nations = new Map(), states = new Map();
+  const holder = id => world.groupAreas?.[id] || records[id];
+  const parts = landShares(world, holder);
+  const agreed = parts.size ? heldByTreaty(world) : null;
+  const settled = {};
+  const nation = name => {
+    const key = nameKey(name);
+    if (!nations.has(key)) nations.set(key, { ...emptyPlants(), areas: [], product: 0, occupied: 0, lost: 0 });
+    return nations.get(key);
+  };
+  for (const area of allFactoryAreas()) {
+    const id = area.id;
+    if (!Object.hasOwn(records, id)) return null;
+    const owner = holder(id);
+    const title = world.regionSovereigntyOverrides?.[id] || records[id];
+    const split = parts.get(id);
+    const secure = !!title && nameKey(owner) === nameKey(title) && (!split ||
+      split.every(p => nameKey(p.name) === nameKey(title)));
+    areas.set(id, { ...area, title, owner, secure, reserved: 0 });
+  }
+
+  for (const [owner, raw] of Object.entries(world.modernDayTrade?.industry ?? {})) {
+    const state = plantState(raw);
+    states.set(owner, state);
+    improvements(areas, owner, openingName(world, owner), state);
+  }
+  for (const row of areas.values()) {
+    const { id, title, owner } = row;
+    const split = parts.get(id);
+    const domestic = nameKey(title);
+    const seen = new Set([domestic]);
+    const gdp = plantProduct(row);
+    nation(title).areas.push(row);
+    for (const { name, share } of split || [{ name: owner, share: 1 }]) {
+      const key = nameKey(name);
+      const operator = nation(name);
+      if (!seen.has(key)) {
+        operator.areas.push(row);
+        seen.add(key);
+      }
+      const legal = key === domestic || (split && !world.regionSovereigntyOverrides?.[id] && agreed?.(title, name));
+      if (legal && key !== domestic) (settled[id] ??= []).push(key);
+      const access = share * (legal ? 1 : occupationRate);
+      if (split) (row.parts ??= new Map()).set(key, access);
+      add(operator, row, access);
+      operator.product += gdp * access;
+      if (!legal) {
+        operator.occupied += gdp * access;
+        nation(title).lost += gdp * share;
+      }
+    }
+  }
+
+  // A paused job keeps its slot. A displaced builder cannot block a new
+  // sovereign's sites after a treaty. Its paid work remains on its own list.
+  for (const [owner, state] of states) {
+    for (const order of state.builds) {
+      const row = areas.get(order.region);
+      if (row && nameKey(row.title) === nameKey(owner)) row.reserved++;
+    }
+  }
+  for (const [owner, state] of states) {
+    for (const order of state.builds) {
+      if (order.region) continue;
+      const row = preferred(nation(owner).areas, owner, order.kind, 1);
+      if (row) {
+        order.region = row.id;
+        row.reserved++;
+      }
+    }
+  }
+  return { areas, nations, states, settled };
+}
+
+// Share the allocation across all national budgets, queues and military
+// desks. A turn can apply successive patches to a single working copy.
+// A replacement ledger, title or front must invalidate the old reading.
+const books = new WeakMap();
+export function factoryRegions(world, refresh = false) {
+  if (!world?.regionOwnershipOverrides || !supportedWorld(world)) return null;
+  const previous = books.get(world);
+  const fields = [world.modernDayTrade?.industry, world.regionOwnershipOverrides, world.regionSovereigntyOverrides,
+    world.forces?.shares, world.forces?.bases, world.wars, world.peaceTreaties, world.groupAreas, world.customRegions,
+    world.nationalTreasury?.accounts, world.polityOverrides, world.countryStats];
+  if (!refresh && previous && fields.every((field, i) => previous.fields[i] === field)) return previous.book;
+  const book = regions(world);
+  books.set(world, { book, fields });
+  return book;
+}
+
+export function controlAdjustment(base, state, total, closed, full) {
+  const delta = { closed, ...(full?.length && { full }) };
+  for (const kind of plantKinds) delta[kind] = total[kind] - base[kind] - state[kind];
+  return delta;
+}
+
+export function localIndustry(world, country) {
+  const book = factoryRegions(world);
+  if (!book) return { state: plantState(world.modernDayTrade?.industry?.[country]) };
+  const total = book.nations.get(nameKey(country)) ?? emptyPlants();
+  const state = plantState(book.states.get(country));
+  const full = [];
+  const closed = state.builds.filter(({ region, kind }) => {
+    const row = book.areas.get(region);
+    if (!row || nameKey(row.title) !== nameKey(country) || (kind === "docks" && !row.coast)) return true;
+    // A prior owner may have commissioned other work before a region
+    // came back. A change of controller cannot create building sites.
+    if (plantCount(row) + row.reserved > row.slots) {
+      if (!full.includes(region)) full.push(region);
+      return true;
+    }
+    return !row.secure;
+  }).map(row => row.region);
+  return { state, product: total.product || 0,
+    access: controlAdjustment(startingPlants(openingName(world, country)), state, total, closed, full) };
+}
