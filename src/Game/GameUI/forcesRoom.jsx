@@ -1126,16 +1126,19 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
   const domain = !open || !begun ? "land" : navies && fleetsOut ? "sea" : aircraft && aircraftOut ? "air" : "land";
   const opponents = useMemo(() => enemies.filter(enemy => relations?.hostile(player, enemy)), [enemies, relations, player]);
-  const [airReview, setAirReview] = useState(null);
-  const showingAir = airReview !== null && aircraft && begun && open && !guest;
+  const [reserveMap, setReserveMap] = useState(null);
+  const showingReserves = reserveMap !== null && open && !guest && !onBattlefields && !!forces;
   useEffect(() => {
-    if (!showingAir && tool === "flightRegion") takeTool("pan");
-  }, [showingAir, tool]);
-  const zones = useCoverage({ domain: showingAir ? "air" : domain, regional: showingAir, region: showingAir ? airReview : "",
+    if (!showingReserves && tool === "flightRegion") takeTool("pan");
+  }, [showingReserves, tool]);
+  const reserveDomain = reserveMap?.service === "air" && aircraft ? "air"
+    : reserveMap?.service === "sea" && navies ? "sea" : "regions";
+  const zones = useCoverage({ domain: showingReserves ? reserveDomain : domain, regional: showingReserves,
+    region: showingReserves ? reserveMap.region : "", posting: showingReserves ? reserveMap.posting : null,
     forces, player, enemies: opponents, types: armTypes, view, battles: world?.seaBattles, gameDate: game?.gameDate });
-  const strategic = useMemo(() => showingAir && zones?.zones ? airDesk({ forces, player, enemies: opponents,
-    types: armTypes, view, zones: zones.zones, chart: zones.chart, ground }) : null,
-    [showingAir, forces, player, opponents, armTypes, view, zones?.zones, zones?.chart, ground]);
+  const strategic = useMemo(() => showingReserves && zones?.zones ? airDesk({ forces, player, enemies: opponents,
+    types: armTypes, view, zones: zones.zones, chart: zones.chart, ground, navies, air: aircraft }) : null,
+    [showingReserves, forces, player, opponents, armTypes, view, zones?.zones, zones?.chart, ground, navies, aircraft]);
   const switchBranch = branch => {
     if (branch === domain) return;
     setPlate("");
@@ -1153,10 +1156,10 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
     if (isMobile) setFolded(true);
   };
   // The camera sent to some places (Map/ForcesTools.jsx fits them into what the drawer and the rail leave of the map).
-  const goToPlaces = (places) => {
+  const goToPlaces = (places, posting = "") => {
     const bounds = boundsOf(places);
     if (!bounds) return;
-    setWarRoom({ goTo: { bounds, n: (getWarRoom().goTo?.n ?? 0) + 1 } });
+    setWarRoom({ goTo: { bounds, posting, n: (getWarRoom().goTo?.n ?? 0) + 1 } });
     if (isMobile) setFolded(true);
   };
   const placesOf = (ids) => ids.map((id) => mineById.get(id)).filter(Boolean).map((formation) => [formation.lng, formation.lat]);
@@ -1525,7 +1528,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
             command={{ ground, view, navies, aircraft, onFocus: goToPlaces }} onClose={() => setTalking("")} />
         )}
         {/* Keep the regional overlay and the unsubmitted selection while a phone shows the map. */}
-        {(!foldedNow || showingAir) && !talkArmy && (
+        {(!foldedNow || showingReserves) && !talkArmy && (
           <div key={domain} hidden={foldedNow} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
             {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
@@ -1559,11 +1562,11 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
             )}
 
             {!guest && <NuclearPolicy world={world} game={game} air={strategic}
-              aircraft={begun && !onBattlefields && aircraft && !zones?.unavailable} onMap={setAirReview}
+              available={!!forces && !onBattlefields && !zones?.unavailable} onMap={setReserveMap}
               onSelect={pickFlightRegion} picking={tool === "flightRegion"} onFocus={goToPlaces} />}
             {begun && (
               <>
-                {!showingAir && <TheaterView {...{ domain, zones, mine }} onFocus={goToPlaces} select={pickArmy} />}
+                {!showingReserves && <TheaterView {...{ domain, zones, mine }} onFocus={goToPlaces} select={pickArmy} />}
                 <ForcesCommand game={game} navies={navies} air={aircraft} fighting={!!relations?.fights(player)}
                   divisions={domain === "land" ? mine : null} orders={liveOrders} select={pickArmy} />
                 {domain === "sea" ? (

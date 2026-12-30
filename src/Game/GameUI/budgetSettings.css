@@ -37,7 +37,7 @@
 .oh-budget-wrap > section { min-width: 0; }
 .oh-budget-window nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .35rem; margin-bottom: .35rem; }
 .oh-budget-window nav button { grid-column: span 2; font-size: .82rem; overflow-wrap: anywhere; }
-.oh-budget-window nav button:nth-child(n+4) { grid-column: span 3; }
+.oh-budget-window nav:has(button:nth-child(5):last-child) button:nth-child(n+4) { grid-column: span 3; }
 .oh-budget-window nav button:nth-child(4):last-child { grid-column: span 6; }
 .oh-budget-window button[aria-pressed=true], .oh-budget-window footer button:last-child {
     color: #dcf4ff; background: #235272; border-color: #68aacd;
@@ -124,12 +124,12 @@
 .oh-limit-choices button[aria-pressed=true] { border-color: #9cddff; color: #fff; background: #245270; }
 .oh-project-limit .oh-bank-title > span { font-size: .95rem; font-weight: 650; color: #ddecf8; }
 .oh-military-breakdown { margin: .3rem 0 .65rem; background: #142433; border: 1px solid #2e4659; border-radius: .6rem; padding: .62rem .8rem; }
-.oh-military-breakdown summary { cursor: pointer; color: #a4dffa; font-weight: 650; font-size: .83rem; }
+.oh-military-breakdown summary, .oh-job-resources summary { cursor: pointer; color: #a4dffa; font-weight: 650; font-size: .83rem; }
 .oh-military-breakdown .oh-budget-sum { margin: 0; }
 @media (max-width: 500px) {
     .oh-budget-window nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .oh-budget-window nav button, .oh-budget-window nav button:nth-child(n+4) { grid-column: span 1; }
-    .oh-budget-window nav button:nth-child(3):has(~ [data-budget-page="4"]) { grid-column: span 2; }
+    .oh-budget-window nav button, .oh-budget-window nav:has(button:nth-child(5):last-child) button:nth-child(n+4) { grid-column: span 1; }
+    .oh-budget-window nav button:nth-child(3):has(~ button:nth-child(5):last-child) { grid-column: span 2; }
     .oh-budget-window nav button:nth-child(4):last-child { grid-column: span 1; }
     .oh-bank-dial { padding: .7rem; }
     .oh-budget-sum { flex-wrap: wrap; column-gap: .45rem; row-gap: .16rem; }
@@ -164,3 +164,59 @@
 
 .oh-budget-service { display: block; margin-top: .23rem; color: #b2def4; }
 .oh-budget-service bdi { font-weight: 700; white-space: nowrap; }
+
+.oh-workforce-mix {
+    display: flex; width: 100%; gap: 1px; min-height: .55rem;
+    background: #263648; overflow: hidden; border-radius: .2rem; margin-top: .75rem;
+}
+.oh-workforce-book .oh-workforce-mix { width: auto; margin: .55rem .85rem 0; }
+.oh-workforce-book small { display: block; padding: 0 .85rem; color: var(--dossier-muted); }
+.oh-workforce-book > summary::before { grid-row: span 1; }
+.oh-job-key[data-job=farm], .oh-workforce-mix [data-job=farm] { background: #83c39f; }
+.oh-job-key[data-job=industry], .oh-workforce-mix [data-job=industry] { background: #e6bb75; }
+.oh-job-key[data-job=services], .oh-workforce-mix [data-job=services] { background: #76b8df; }
+.oh-job-key {
+    display: inline-block; height: .55rem; width: .55rem; margin-inline-end: .36rem;
+    border-radius: 2px; vertical-align: .035rem;
+}
+.oh-job-choices, .oh-job-counts {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; margin-block: .6rem;
+}
+.oh-job-choices button { min-width: 0; overflow-wrap: anywhere; }
+.oh-job-counts > div {
+    padding: .62rem; border: 1px solid #30475c; border-radius: 7px; background: #172a3a;
+    display: flex; flex-direction: column; justify-content: space-between; gap: .3rem;
+}
+.oh-job-counts > div:last-child:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; align-items: center; flex-wrap: wrap; }
+.oh-job-counts span { font-size: .79rem; color: #b7cfdf; overflow-wrap: anywhere; }
+.oh-job-counts b { font-size: .92rem; font-variant-numeric: tabular-nums; }
+.oh-workforce table { font-size: .78rem; }
+.oh-workforce th:first-child { width: 31%; }
+.oh-workforce td { white-space: normal; font-variant-numeric: tabular-nums; }
+.oh-workforce p { line-height: 1.4; }
+.oh-job-resources { margin-top: .55rem; }
+.oh-job-resources summary { padding-block: .4rem; overflow-wrap: anywhere; }
+@media (max-width: 490px) {
+    .oh-workforce table { font-size: .71rem; }
+    .oh-workforce th:first-child { width: 30%; }
+    .oh-workforce td { padding-inline: .08rem; }
+    .oh-job-counts > div { padding: .44rem; }
+    .oh-job-counts b { font-size: .8rem; }
+}
+
+/* At narrow widths put the row name above its three figures. Leave space
+   for complete translated words and keep each number with its unit. */
+.oh-workforce, .oh-budget-window aside { container-type: inline-size; }
+@container (max-width: 24rem) {
+    .oh-workforce table, .oh-workforce thead, .oh-workforce tbody,
+    .oh-bank-forecast, .oh-bank-forecast thead, .oh-bank-forecast tbody { display: block; }
+    .oh-workforce tr, .oh-bank-forecast tr {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end;
+    }
+    .oh-workforce thead th:first-child, .oh-bank-forecast thead th:first-child { display: none; }
+    .oh-workforce tbody th:first-child, .oh-bank-forecast tbody th:first-child {
+        width: auto; grid-column: 1 / -1; padding-bottom: .14rem; border: 0;
+    }
+    .oh-workforce td, .oh-bank-forecast td { padding-top: .12rem; white-space: normal; overflow-wrap: anywhere; }
+    .oh-workforce thead th, .oh-bank-forecast thead th { padding-top: .2rem; }
+}

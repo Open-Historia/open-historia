@@ -33,7 +33,7 @@ export function openingName(world, country) {
   return name && previous(world, country, name) ? name : country;
 }
 
-const fiscalKeys = ["byPolity", "banks", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
+const fiscalKeys = ["byPolity", "banks", "hiring", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
 const tradeKeys = ["projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
 const rows = (items, fields, from, to) => {
   if (!Array.isArray(items)) return items;

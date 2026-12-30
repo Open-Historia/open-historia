@@ -6,7 +6,10 @@ import { isSharedGame } from "../../runtime/humanPolities.js";
 import { getActiveEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { cashLabel } from "./countryAccounts.js";
 import { assignedFlight, flightStatus } from "../../runtime/nuclearFlight.js";
-import { arsenalBills, arsenalLabels, arsenalTypes, availableReserve, inventory } from "../../runtime/nuclearArsenal.js";
+import { reserveEnabled, reserveLocation, unitPosition } from "../../runtime/reservePosts.js";
+import { handBack, homeReserve, movingRule, noFleet, noPost, postingRule, PostingLine, ReservePosting, reserveName,
+  ServiceChoice, unitLabel } from "./ReservePosting.jsx";
+import { arsenalBills, arsenalLabels, arsenalTypes, availableReserve, inventory, postOf, readyMark, travelling } from "../../runtime/nuclearArsenal.js";
 import { bands } from "./theaterData.js";
 import { crisisDays, deterrentOf, nuclearDecision, nuclearOpponents, reliefIncident, RESERVE_MARKS,
   restraintAgreements, restraintBetween, restraintDays, restraintPartners } from "../../runtime/nuclearPolicy.js";
@@ -23,7 +26,7 @@ import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
 import "./nuclearPolicy.css";
 
 const actions = {
-  standDown: "Take off duty", restore: "Return to duty", dispatch: "Send wing", recall: "Recall",
+  move: "Transfer reserve", standDown: "Take off duty", restore: "Return to duty", dispatch: "Send wing", recall: "Recall",
   withdraw: "Withdraw pledge", pledge: "Pledge no first use", disarm: "Disarm permanently",
   reduce: "Reduce the reserve by one", use: "Use nuclear weapons", accord: policyLabels.accord, relief: policyLabels.relief };
 const measures = { reserve: "Reserve", reputation: "International reputation", stability: "Stability", weariness: "War weariness",
@@ -51,10 +54,18 @@ export function PublicDeterrence({ world, country }) {
 }
 
 function Consequences({ preview, world }) {
-  const place = preview.flight?.nameOfArea;
+  const place = preview.regional?.nameOfArea || preview.flight?.nameOfArea;
   return <div className="oh-doctrine-review" data-oh-part="command.consequences">
-    <strong>{t(actions[preview.action])}{preview.target && <> · <bdi>{place ? translateNow(place) : countryLabel(world, preview.target)}</bdi></>}</strong>
-    {preview.service && <div>{t(arsenalLabels[preview.service])}</div>}
+    <strong>{t(actions[preview.action])}{preview.target && <> · <bdi>{place ? translateNow(place) || place : countryLabel(world, preview.target)}</bdi></>}</strong>
+    {preview.service && <div className="oh-service-line">
+      <b>{t(arsenalLabels[preview.service])}{preview.mark && <> · {t("Reserve")} {number(preview.mark)}</>}</b>
+      {preview.regional && <bdi>{countryLabel(world, preview.target)}</bdi>}
+    </div>}
+    {preview.regional?.name && <div><bdi>{preview.regional.name}</bdi></div>}
+    {preview.move && <div className="oh-doctrine-effects">
+      <bdi>{preview.move.post ? reserveName(preview.service, { id: preview.move.post, name: preview.move.name }) : t(homeReserve)}</bdi>
+      <div>{t(movingRule)}</div><div>{t(handBack)}</div>
+    </div>}
     {preview.action === "standDown" && <div>{t("Off-duty reserves cost half as much and cannot respond.")}</div>}
     {preview.flight && <div className="oh-doctrine-effects">
       <bdi>{preview.flight.name || preview.flight.id}</bdi>
@@ -135,54 +146,65 @@ const flightMessages = {
   expired: "The flight report has expired.",
   failed: "The wing did not fly. No reserve was spent.",
 };
-const wingName = wing => wing?.name || wing?.id;
-function FlightPlan({ world, actor, today, opponents, member, remaining, aircraft, air, assigned, status, button,
-  selection, setSelection, onFocus, onSelect, picking, running, disabled }) {
+function RegionPlan({ world, actor, today, opponents, member, remaining, available, air, assigned, status, button,
+  service, mark, selection, setSelection, onFocus, onSelect, picking, pause, disabled }) {
+  const aviation = service === "air", naval = service === "sea";
+  const placement = postOf(member, service, mark);
+  const post = placement?.post;
   const order = assigned?.mission;
   const regionId = order?.clearance.region || selection.region;
   const region = air?.region(regionId);
   const target = order?.against || selection.target;
   const warId = order?.clearance.warId || selection.warId;
   const opponent = opponents.find(row => row.war.id === warId && row.country === target);
-  const zone = region && air?.zones.find(row => row.key === region.area && !row.water);
+  const zone = aviation && region && air?.zones.find(row => row.key === region.area && !row.water);
   const band = zone && bands[zone.band];
   const held = region?.held && region.country === target && opponent;
-  const available = !zone || !held || !air ? [] : air.wings.filter(wing =>
+  const wings = !zone || !held || !air ? [] : air.wings.filter(wing => (!post || wing.id === post) &&
     (wing.mission?.state !== "standing" || wing.mission.kind === "grounded") && air.canFly(wing, region.at));
-  const wing = assigned ?? available.find(row => row.id === selection.wing) ?? available[0];
+  const wing = assigned ?? wings.find(row => row.id === selection.wing) ?? wings[0];
+  const ships = naval && air ? air.ships.filter(ship => !post || ship.id === post) : [];
+  const fleet = ships.find(item => item.id === selection.fleet) ?? ships[0];
   const pact = target && restraintBetween(world, actor, target);
   const otherCrisis = target && crisisDays(world, target, today);
   const used = opponent && world.nuclearPolicy.incidents.some(row => row.warId === opponent.war.id);
   const choose = () => {
     if (picking) return onSelect(null);
     if (!air || disabled) return;
-    if (running) campaignClock.pauseForDiplomacy();
+    pause();
     onSelect(id => {
       const area = air.region(id);
       const war = area && opponents.find(row => row.country === area.country)?.war;
       setSelection({ region: id, target: area?.country, warId: war?.id, invalid: !area });
     });
   };
-  const detail = !aircraft ? "Air force unavailable."
+  const detail = !available ? "Not available"
     : !air ? "Loading…"
+    : !reserveEnabled(air, service) ? naval ? "Navy unavailable." : "Air force unavailable."
+    : !availableReserve(member, service) ? "Off duty"
+    : travelling(placement, today) ? movingRule
+    : post && !reserveLocation(air, service, post) ? noPost
     : selection.invalid && !assigned ? "There is no land there."
     : !opponents.length ? "Only available during an active war."
     : !regionId ? ""
     : !region || !held ? "Choose a region held by a wartime opponent."
-    : !availableReserve(member, "air") ? "No active air-based reserve."
     : pact ? restraintTerms
     : used ? "This war has already seen nuclear use."
     : remaining || otherCrisis ? "Nuclear crisis"
-    : !zone ? "Not available"
-    : zone.band !== "strong" ? "Strong air control is required in this area."
-    : !wing || !air.canFly(wing, region.at) ? "No available bomber or strike wing can fly this mission."
+    : naval && !fleet ? noFleet
+    : aviation && !zone ? "Not available"
+    : aviation && zone.band !== "strong" ? "Strong air control is required in this area."
+    : aviation && (!wing || !air.canFly(wing, region.at)) ? "No available bomber or strike wing can fly this mission."
     : member.pledged ? "No first use pledged"
     : "";
   const title = region && (translateNow(region.name) || region.name || countryLabel(world, region.country));
-  const send = !detail && !picking && held && wing && zone && (!assigned || status === "ready") &&
-    button(assigned ? "use" : "dispatch", { ...opponent, wingId: wing.id, region: regionId, area: zone.key, label: title });
+  const send = !detail && !picking && held && (!assigned || status === "ready") &&
+    button(aviation && !assigned ? "dispatch" : "use", { ...opponent, service, mark,
+      wingId: aviation ? wing.id : undefined, fleetId: fleet?.id, region: regionId, area: zone?.key, label: title });
   return <div className="oh-flight-plan" data-oh-part="command.flight">
-    {!assigned && aircraft && <button type="button" className="oh-tap oh-region-choice" data-oh-doctrine="region"
+    {placement && (post || travelling(placement, today)) && <PostingLine
+      {...{ desk: air, forces: world.forces, member, service, mark, today, onFocus }} />}
+    {!assigned && available && <button type="button" className="oh-tap oh-region-choice" data-oh-doctrine="region"
       disabled={!picking && (disabled || !air)} aria-pressed={picking} onClick={choose}>
       {picking ? t("Cancel") : t("Select region")}
     </button>}
@@ -190,26 +212,31 @@ function FlightPlan({ world, actor, today, opponents, member, remaining, aircraf
     {!picking && region && <button type="button" className="oh-tap oh-flight-area" data-oh-doctrine="focus"
       onClick={() => onFocus(region.outlines().flat())} title={t("Show on map")}>
       <span><bdi>{title}</bdi>
-        <small><bdi>{countryLabel(world, region.holder || region.country)}</bdi> · {t("Show on map")}</small>
-      </span>
+        <small>{countryLabel(world, region.country)} · {t("Show on map")}</small></span>
       {band && <span style={{ color: band.text }}><bdi dir="ltr">{number(zone.balance)}%</bdi>
         <small>{t("Air control")} · {t(band.label)}</small></span>}
     </button>}
     {assigned && <>
-      <div className="oh-service-line"><span>{t("Wing")}</span><bdi>{wingName(assigned)}</bdi></div>
+      <div className="oh-service-line"><span>{t("Wing")}</span><bdi>{unitLabel(assigned)}</bdi></div>
       <div role="status">{t(flightMessages[status])}</div>
     </>}
     {!picking && !assigned && wing && <label>{t("Wing")}
       <select className="oh-tap" data-oh-doctrine="wing" value={wing.id} disabled={disabled}
         onChange={event => setSelection({ ...selection, wing: event.target.value })}>
-        {available.map(item => <option value={item.id} key={item.id}>{wingName(item)} · {t("Readiness")} {number(item.ready)}%</option>)}
+        {wings.map(item => <option value={item.id} key={item.id}>{unitLabel(item)} · {t("Readiness")} {number(item.ready)}%</option>)}
+      </select>
+    </label>}
+    {!picking && fleet && <label>{t("Fleet")}
+      <select className="oh-tap" data-oh-doctrine="fleet" value={fleet.id} disabled={disabled}
+        onChange={event => setSelection({ ...selection, fleet: event.target.value })}>
+        {ships.map(item => <option key={item.id} value={item.id}>{unitLabel(item)}</option>)}
       </select>
     </label>}
     {!picking && detail && <div className="oh-doctrine-warning" role="status">{t(detail)} {detail === restraintTerms
       ? t("{{value}} days", { value: number(restraintDays(pact)) })
       : detail === "Nuclear crisis" ? t("{{value}} days", { value: number(Math.max(remaining, otherCrisis)) }) : ""}</div>}
-    {!detail && !assigned && !picking && <div>{t("A flight takes one day. You must confirm any use separately.")}</div>}
-    {assigned && status === "ready" && !detail && !send && <div>{t(reset)}</div>}
+    {!detail && aviation && !assigned && !picking && <div>{t("A flight takes one day. You must confirm any use separately.")}</div>}
+    {!picking && held && (!assigned || status === "ready") && !detail && !send && <div>{t(reset)}</div>}
     {!picking && <div className="oh-doctrine-actions">
       {assigned && button("recall", { wingId: assigned.id })}
       {detail === "No first use pledged" && button("withdraw")}
@@ -218,15 +245,15 @@ function FlightPlan({ world, actor, today, opponents, member, remaining, aircraf
   </div>;
 }
 
-function PolicyPanel({ world, game, member, opponents, aircraft, air, onMap, onFocus, onSelect, picking }) {
+function PolicyPanel({ world, game, member, opponents, available, air, onMap, onFocus, onSelect, picking }) {
   const assigned = useMemo(() => assignedFlight(world, game.country), [world, game.country]);
   const status = flightStatus(assigned, game);
   const [tab, setTab] = useState("");
   const [selection, setSelection] = useState({});
   const [selectedService, setService] = useState("");
   const stock = inventory(member);
-  const service = stock.stock[selectedService] ? selectedService : arsenalTypes.find(type => stock.stock[type]);
-  const inactive = stock.inactive.includes(service);
+  const [selectedMark, setMark] = useState(0);
+  const [draft, setDraft] = useState(null);
   const [picked, setPicked] = useState(null);
   const [partner, setPartner] = useState("");
   const [open, setOpen] = useState(false);
@@ -248,12 +275,29 @@ function PolicyPanel({ world, game, member, opponents, aircraft, air, onMap, onF
   const selected = partners.includes(partner) ? partner : partners[0];
   const agreements = open ? restraintAgreements(world, actor) : [];
   const section = !member?.reserve ? "agreements" : tab === "flight" || (!tab && assigned) ? "flight"
-    : tab === "agreements" && (partners.length || agreements.length) ? "agreements" : "inventory";
-  const region = assigned?.mission.clearance.region || selection.region || "";
+    : tab === "posts" ? "posts" : tab === "agreements" && (partners.length || agreements.length) ? "agreements" : "inventory";
+  const posting = section === "posts", planning = section === "flight";
+  const flight = planning && assigned?.mission.clearance;
+  const service = flight ? "air" : stock.stock[selectedService] ? selectedService :
+    arsenalTypes.find(type => readyMark(member, type, today)) || arsenalTypes.find(type => stock.stock[type]);
+  const mark = flight ? flight.mark ?? 1 : selectedMark && selectedMark <= stock.stock[service] ? selectedMark :
+    readyMark(member, service, today) || 1;
+  const inactive = stock.inactive.includes(service);
+  const chooseMark = value => { setMark(value); setDraft(null); setMessage(""); };
+  const select = type => { setService(type); chooseMark(0); };
+  const row = posting && postOf(member, service, mark);
+  const site = reserveLocation(air, service, row?.post);
+  const pin = site && (service === "land" ? site.at : unitPosition(world.forces, site, service));
+  const [x, y] = pin || [];
+  const label = site && reserveName(service, site);
+  const region = posting ? service === "land" ? draft?.id || row?.post || "" : ""
+    : assigned?.mission.clearance.region || selection.region || "";
   useEffect(() => {
-    onMap(open && section === "flight" ? region : null);
+    onMap(open && (posting || planning) ? { service, region,
+      posting: label && x != null && y != null ? { at: [x,y], label } : null } : null);
     return () => onMap(null);
-  }, [open, section, region, onMap]);
+  }, [open, planning, posting, service, region, x, y, label, onMap]);
+  const pause = () => { if (running) campaignClock.pauseForDiplomacy(); };
   const incident = remaining ? reliefIncident(world, actor, today) : null;
   const upkeep = useMemo(() => open && member?.reserve ? deterrenceCost(world, actor, today) : null,
     [open, member, world, actor, today]);
@@ -275,27 +319,36 @@ function PolicyPanel({ world, game, member, opponents, aircraft, air, onMap, onF
     lock.current = true;
     setPending(true);
     try {
-      const { nuclearPatch } = await import("../AI/nuclearDecision.js");
+      const { confirmPersonalUse, nuclearPatch } = await import("../AI/nuclearDecision.js");
+      const permission = acknowledged ? confirmPersonalUse(picked) : null;
       const result = await mutateCanonicalTurnState(async latest => {
         if (id !== getLibraryState()?.activeGameId || isSharedMultiplayerSession() || isSimulationBusy() ||
             isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size) return null;
         let setting = null;
-        if (["dispatch", "use"].includes(picked.action)) {
+        if (["move", "dispatch", "use"].includes(picked.action)) {
           const { forcesSettingNow } = await import("../AI/gameplayLazy.js");
-          const { airOn, forcesOn } = await import("../AI/frontsGate.js");
-          if (!forcesOn(latest.world) || !airOn()) return null;
+          const { airOn, forcesOn, naviesOn } = await import("../AI/frontsGate.js");
+          const enabled = () => forcesOn(latest.world) && (picked.service === "air" ? airOn()
+            : picked.service === "sea" ? naviesOn() : picked.service === "land");
+          if (!enabled()) return null;
           setting = await forcesSettingNow(latest);
-          if (!setting?.air || !forcesOn(latest.world) || !airOn() || isSimulationBusy() ||
+          if (!setting || !enabled() || isSimulationBusy() ||
               id !== getLibraryState()?.activeGameId || isSharedMultiplayerSession()) return null;
         }
-        return nuclearPatch(latest, picked, scenario(), t, name => countryLabel(latest.world, name), setting);
+        return nuclearPatch(latest, picked, scenario(), t, name => countryLabel(latest.world, name), setting, permission);
       }, { expectedGameId: id, preserveApprovedEvents: true, strictDocuments: true });
       if (result.skipped || result.published === false) setMessage(reset);
       else if (getLibraryState()?.activeGameId === id) {
         campaignClock.pauseForDiplomacy();
         if (picked.action === "use" || picked.action === "pledge") setTab("inventory");
         if (["recall", "use", "pledge"].includes(picked.action)) setSelection({});
-        setMessage(["use", "accord", "relief", "reduce", "standDown", "restore", "dispatch", "recall"].includes(picked.action)
+        if (picked.action === "move") {
+          setService(picked.service);
+          setMark(picked.mark);
+          setDraft(null);
+        }
+        if (["use", "reduce"].includes(picked.action)) setMark(0);
+        setMessage(["move", "use", "accord", "relief", "reduce", "standDown", "restore", "dispatch", "recall"].includes(picked.action)
           ? policyLabels[picked.exchange ? "exchange" : picked.action] : "");
       }
     } catch {
@@ -309,11 +362,13 @@ function PolicyPanel({ world, game, member, opponents, aircraft, air, onMap, onF
 
   const button = (action, other) => {
     const target = other?.country, warId = other?.war?.id ?? other?.warId;
-    const args = { action, target, warId, wingId: other?.wingId, area: other?.area, region: other?.region, service: other?.service };
+    const args = { action, target, warId, wingId: other?.wingId, area: other?.area, region: other?.region, service: other?.service,
+      mark: other?.mark, post: other?.post, fleetId: other?.fleetId };
     if (!nuclearDecision(world, game, args, air) || (action === "relief" && !nuclearReview(world, game, scenarioId, args))) return null;
-    return <button key={warId ? JSON.stringify([warId, target]) : action} type="button" className="oh-tap"
+    return <button key={JSON.stringify([action, warId, target, other?.post])} type="button" className="oh-tap"
       data-oh-doctrine={action} data-oh-other={target} disabled={disabled} onClick={() => propose(nuclearReview(world, game, scenarioId, args, air))}>
-      {t(action === "accord" ? "Review" : actions[action])}{target && action !== "accord" && <> · <bdi>{other.label || countryLabel(world, target)}</bdi></>}
+      {t(action === "accord" ? "Review" : action === "use" ? "Review consequences" : actions[action])}
+      {(target && action !== "accord" || action === "move") && <> · <bdi>{other.label || countryLabel(world, target)}</bdi></>}
     </button>;
   };
   return <details data-no-translate="" className="oh-doctrine" data-oh-part="command.deterrence"
@@ -342,20 +397,20 @@ function PolicyPanel({ world, game, member, opponents, aircraft, air, onMap, onF
       </div>}
       {message && <div role="status">{t(message)}</div>}
       {!picked && <>
-        {incident && <div className="oh-doctrine-actions">{button("relief", incident)}</div>}
+        {incident && <div className="oh-doctrine-actions">{button("relief", { warId: incident.warId })}</div>}
         {member?.reserve > 0 && <div className="oh-arsenal-tabs" role="group" aria-label={t("Nuclear arsenal")}>
-          {["inventory", "flight", ...(partners.length || agreements.length ? ["agreements"] : [])].map(view =>
+          {["inventory", "posts", "flight", ...(partners.length || agreements.length ? ["agreements"] : [])].map(view =>
             <button type="button" className="oh-tap" key={view} data-oh-doctrine={view} aria-pressed={section === view}
-              onClick={() => { setTab(view); setMessage(""); }}>
-              {t(view === "inventory" ? "Arsenal" : view === "flight" ? "Nuclear strike" : "Agreements")}
+              disabled={picking} onClick={() => { setTab(view); setMessage(""); }}>
+              {t(view === "inventory" ? "Arsenal" : view === "posts" ? "Postings" : view === "flight" ? "Nuclear strike" : "Agreements")}
             </button>)}
         </div>}
         {section === "inventory" && <>
-          <Inventory {...{ member, selected: service, select: setService, upkeep }} />
-          <div>{t("Air reserves support flights. All active reserves count towards deterrence.")}</div>
+          <Inventory {...{ member, selected: service, select, upkeep }} />
+          <div>{t(postingRule)}</div>
           {member.pledged && <div className="oh-doctrine-actions">
             {button(inactive ? "restore" : "standDown", { service })}
-            {button("reduce", { service })}
+            {button("reduce", { service, mark })}
           </div>}
           {member.pledged && member.changed === today && <div>{t("You can review your pledge again tomorrow.")}</div>}
           <div className="oh-doctrine-actions oh-arsenal-pledge">
@@ -363,9 +418,13 @@ function PolicyPanel({ world, game, member, opponents, aircraft, air, onMap, onF
             {button("disarm")}
           </div>
         </>}
-        {section === "flight" && <>
-          <FlightPlan {...{ world, actor, today, opponents, member, remaining, aircraft, air, assigned, status, button,
-            selection, setSelection, onFocus, onSelect, picking, running, disabled }} />
+        {(posting || planning) && <ServiceChoice {...{ member, service, select, mark, today }} choose={chooseMark}
+          locked={!!flight || picking || pending} />}
+        {posting && <ReservePosting {...{ game, service, member, mark, onSelect, onFocus, button, draft,
+          setDraft, disabled, picking, available, assigned, pause }} forces={world.forces} desk={air} />}
+        {planning && <>
+          <RegionPlan {...{ world, actor, today, opponents, member, remaining, available, air, assigned, status, button,
+            service, mark, selection, setSelection, onFocus, onSelect, picking, pause, disabled }} />
           {member.pledged && member.changed === today && <div>{t("You can review your pledge again tomorrow.")}</div>}
           {!member.pledged && !picking && <div className="oh-doctrine-actions">{button("pledge")}</div>}
           <div>{t("Each use costs one reserve mark. Only one nuclear incident is possible per war.")}</div>
@@ -417,5 +476,5 @@ export function NuclearPolicy({ world, game, ...map }) {
   if (!member && !crisisDays(world, game.country, game.gameDate) &&
       !restraintAgreements(world, game.country).length && !restraintPartners(world, game.country, game.gameDate).length &&
       !opponents.some(option => deterrentOf(world, option.country))) return null;
-  return <PolicyPanel key={game.country} {...{ world, game, member, opponents }} {...map} />;
+  return <PolicyPanel key={JSON.stringify([getLibraryState()?.activeGameId, game.country])} {...{ world, game, member, opponents }} {...map} />;
 }

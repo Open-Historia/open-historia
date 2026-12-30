@@ -5,7 +5,7 @@ import { chiefTalk, readTalk, TALK_LINES_KEPT, TALK_TEXT_MOST } from "../../runt
 import { getLibraryState } from "../../runtime/library.js";
 import { lookupLabel, uiString as t } from "../../runtime/translator.js";
 import { polityDisplayName } from "../../runtime/polityNames.js";
-import { rememberBrief, reviewChief, sendCommand } from "./chiefOrders.js";
+import { askForBrief, pendingBrief, rememberBrief, reviewChief, sendCommand, staffChannel as identity } from "./chiefOrders.js";
 import { isGeneralStatus } from "./generalStatus.js";
 import { ALARM, AMBER, BONE, BONE_SOFT, keyStyle, linkStyle } from "./warRoomLook.js";
 
@@ -14,7 +14,6 @@ const stack = { display: "grid", minWidth: 0, gap: ".45rem" };
 const name = code => lookupLabel(polityDisplayName(code)) || polityDisplayName(code);
 const annotate = (row, describe) => [describe(row), row.area && name(row.area), row.place,
   ...row.names, row.held ? t("Hold") + " × " + row.held : ""].filter(Boolean).join(" · ");
-const identity = (campaign, game) => JSON.stringify([campaign, game.country, game.playerControl?.revision ?? 0]);
 const notice = { stale: "The front has changed. Check the plan again.", busy: "A turn is running.",
   overlap: "Specify the units and a single front for each task." };
 
@@ -23,13 +22,31 @@ export function ChiefConversation({ input, desk, picked, locked, onFocus, descri
   const campaign = getLibraryState()?.activeGameId;
   const [lines, setLines] = useState(() => readTalk({ world, armyId: chiefTalk(game.country) }));
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [waiting, setBusy] = useState(false);
+  const channel = identity(campaign, game);
+  const [resuming, setResuming] = useState(() => pendingBrief(channel));
+  const busy = waiting || !!resuming;
   const [review, setReview] = useState(null);
   const [selected, setSelected] = useState([]);
   const [error, setError] = useState("");
   const transcript = useRef(null), pending = useRef(null), latest = useRef(null);
   useEffect(() => { latest.current = { campaign, input, picked, locked }; });
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!resuming) return;
+    let active = true;
+    const here = () => active && getLibraryState()?.activeGameId === campaign;
+    resuming.task.then(({ log }) => {
+      if (!here()) return;
+      if (log) setLines(log);
+      else setDraft(resuming.text); // A plan needs a fresh review after reopening.
+    }, problem => {
+      if (!here()) return;
+      setDraft(resuming.text);
+      setError(notice[problem.message] ? t(notice[problem.message]) : String(problem.message || problem));
+    }).finally(() => { if (active) setResuming(null); });
+    return () => { active = false; };
+  }, [resuming, campaign]);
   useEffect(() => {
     const log = transcript.current;
     if (log) log.scrollTop = log.scrollHeight;
@@ -53,10 +70,21 @@ export function ChiefConversation({ input, desk, picked, locked, onFocus, descri
     try {
       const summary = mode === "summary" || isGeneralStatus(text, t);
       const confirming = mode === "confirm";
-      const result = confirming ? review.result : await askChief({
-        text: summary ? "/status" : text, desk, picked, signal,
+      const inquire = mode === "review" && !summary;
+      const ask = () => askChief({
+        text: summary ? "/status" : text, desk, picked, signal: inquire ? undefined : signal,
         talk: lines.map(line => ({ who: line.who === "commander" ? "commander" : "chief", text: line.text })),
       });
+      const received = inquire ? await askForBrief(input, campaign, text, ask) : null;
+      if (received?.answer) {
+        if (!signal.aborted && getLibraryState()?.activeGameId === campaign) {
+          setLines(old => [...old, ...received.answer].slice(-TALK_LINES_KEPT));
+          setDraft("");
+          clear();
+        }
+        return;
+      }
+      const result = confirming ? review.result : received?.result ?? await ask();
       const current = fresh();
       const date = current.input.game.gameDate;
       const mine = { who: "commander", text: summary ? t("Summary") : text, date };

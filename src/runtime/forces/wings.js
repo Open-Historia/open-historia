@@ -71,6 +71,7 @@ export const wingMissionOf = (value) => {
     Number.isSafeInteger(mark.revision) && mark.revision >= 0 ? {
       actor: clean(mark.actor), warId: clean(mark.warId, 240), started: clean(mark.started, 40),
       area: clean(mark.area, 512), region: clean(mark.region, 180), revision: mark.revision,
+      ...(Number.isSafeInteger(mark.mark) && mark.mark > 0 && { mark: mark.mark }),
     } : null;
   return {
     kind: value.kind,

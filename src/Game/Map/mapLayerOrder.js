@@ -125,6 +125,7 @@ export const MAP_LAYER_ORDER = [
   // A selected administrative region can also share an entire national frontier.
   "forces-selection-shadow",
   "forces-selection-outline",
+  "forces-reserve-post",
   // The diplomatic map over the sovereign borders: the fronts where
   // belligerents meet, the focus country's border, an institution's outline.
   "diplomatic-fronts-casing",

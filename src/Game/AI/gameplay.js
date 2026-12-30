@@ -41,13 +41,13 @@ import { effectiveCityPopulation } from "../../runtime/cityPopulation.js";
 import { hostingSharedGame, humanCountriesOf, humanCountriesWith, isSharedGame, orderOwner } from "../../runtime/humanPolities.js";
 import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings.js";
 import { translateNow, uiString } from "../../runtime/translator.js";
-import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { exposureUpdate } from "./agentExpulsion.js";
 import { borderLetters, declarationLetters } from "./countryLetters.js";
 import { diplomacyPatch } from "./diplomacyReports.js";
 import { clockSpyReports, translatedSpyReport } from "../../runtime/spyOrderReports.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
-import { settleReserves } from "../../runtime/strategicReserves.js";
+import { settleSupplyPeriod } from "../../runtime/strategicReserves.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { governmentPeriod } from "../../runtime/modernDayNames.js";
 import { advanceModernDayFinance } from "../../runtime/modernDayFinance.js";
@@ -363,6 +363,7 @@ import { readPropagandaLines } from "../../runtime/warWeariness.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
+import { postServiceReserves } from "./reserveCommand.js";
 import { nuclearContext } from "../../runtime/nuclearPolicy.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders, unconfirmedUse } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName, ownerIdentityKey } from "../../runtime/ownerNames.js";
@@ -11302,14 +11303,12 @@ const applySimulationResult = async ({
       const period = governmentPeriod(baseWorld, renamedPolities, projectsRun);
       const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
         ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow) : null;
+      const daily = { world: finished?.world ?? nextWorld, ...period, game: nextGame, fromDate, toDate };
       if (finished) {
-        const stock = settleReserves(finished.world, period.before, fromDate, toDate, nextGame, uiString, translateNow);
-        nextWorld = priceTrade(stock.world);
-        finished.reports.push(...stock.reports);
-      }
-      nextWorld = advanceModernDayFinance({
-        world: nextWorld, ...period, game: nextGame, fromDate, toDate,
-      });
+        const settled = settleSupplyPeriod(daily, uiString, translateNow);
+        nextWorld = settled.world;
+        finished.reports.push(...settled.reports);
+      } else nextWorld = advanceModernDayFinance(daily);
       const reports = [...(finished?.reports ?? []), ...financeNews(nextWorld, fromDate, toDate, nextGame, uiString, translateNow)];
       for (const story of reports) {
         const entry = normalizeEventEntry(story, freshEvents.length);
@@ -11504,6 +11503,11 @@ const applySimulationResult = async ({
   // The large things the war's commander proposed for a country whose player decides them (runtime/forces/advised.js):
   // put to that player as questions, with the turn. No request: they came of the engine's own run.
   const nextGameAsked = withWarAsks(nextGameKept, turnForces?.asks, { asked: normalizeString(nextGame?.gameDate), round: nextGame?.round });
+
+  if (!inSharedGame() && !hostingSharedGame()) {
+    nextWorld = postServiceReserves(nextWorld, nextGameAsked, baseGame.gameDate,
+      getPrimedScenarioRegionCatalog() ?? statsRegionCatalog ?? peaceAndAgreementRegions);
+  }
 
   // Publish the complete canonical turn as ONE generation. Desktop persists the
   // six domains behind a recovery journal; web mode updates its single game

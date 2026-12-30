@@ -10,6 +10,7 @@ import { priceTrade, sanctionsOf, tradeMarkets } from "../../runtime/modernDayTr
 import { withRelationShift } from "./agreementEngine.js";
 import { withReputation } from "./warAndPeace.js";
 import { clearFlight, dispatchFlight, flightPicture } from "./flightOrder.js";
+import { takingCommand } from "../../runtime/commandTransfer.js";
 import { arsenalLabels } from "../../runtime/nuclearArsenal.js";
 import { countryLetter } from "./countryLetters.js";
 import { foldGeneratedChatsIntoStorage } from "./chatFold.js";
@@ -73,16 +74,35 @@ function applyDecision(before, game, choice) {
   return world;
 }
 
+// The last click grants one local, non-serialisable permission for this
+// exact review. It expires on the first attempt, even if the world changed.
+// Nothing in a chat, a saved order or the staff's transfer ledger can carry it.
+const approvals = new WeakMap();
+export function confirmPersonalUse(choice) {
+  if (choice?.action !== "use" || !choice.review) return null;
+  const permission = {};
+  approvals.set(permission, choice.review);
+  return permission;
+}
+
 // A decision, its event, the answer in the bilateral conversation and
 // its ledger entries are published together. There is no path here from
 // the commander, an adviser reply, an outgoing letter or an event draft.
-export function nuclearPatch(state, request, scenarioId, t, nameOf, setting = null) {
+export function nuclearPatch(state, request, scenarioId, t, nameOf, setting = null, permission = null) {
+  const approved = approvals.get(permission);
+  approvals.delete(permission);
+  if (request?.action === "use" && (!approved || approved !== request.review)) return null;
   const { game, world: before, events = [], chats = [] } = state;
   if (!request || request.actor !== game.country) return null;
-  const air = ["dispatch", "use"].includes(request.action) ? flightPicture(before, game, setting) : null;
+  const air = ["move", "dispatch", "use"].includes(request.action)
+    ? flightPicture(before, game, setting, request.service || "air") : null;
   const choice = nuclearReview(before, game, scenarioId, request, air);
   if (!choice || choice.review !== request.review) return null;
   const { actor, target, action, date, exchange, warId } = choice;
+  if (action === "move") return {
+    world: { ...before, nuclearPolicy: recordNuclearDecision(before.nuclearPolicy, choice) },
+    ...takingCommand(game, [choice.service]),
+  };
   if (action === "dispatch") return dispatchFlight(before, game, choice, setting);
   if (action === "recall") return { world: clearFlight(before, actor) };
   const title = t(policyLabels[exchange ? "exchange" : action]);
@@ -96,7 +116,7 @@ export function nuclearPatch(state, request, scenarioId, t, nameOf, setting = nu
   // the reserves on duty and the reviewed order remain in the War Room.
   const recovery = choice.effects.filter(row => row.reconstruction).map(row =>
     nameOf(row.country) + " · " + t("Damaged industrial capacity") + " " + row.reconstruction.join("% → ") + "%");
-  const place = choice.flight?.nameOfArea;
+  const place = choice.regional?.nameOfArea || choice.flight?.nameOfArea;
   const event = normalizeEventEntry({
     id: "nuclear-policy-" + date + "-" + events.length, title: title + " · " + nameOf(actor),
     date, round: game.round, source: "clock", playerRelated: true, notable: true, kind: "world",

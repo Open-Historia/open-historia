@@ -49,7 +49,7 @@ export const commandDesk = ({ world, game, ground, era = 2, navies = false, airc
   const arms = armsReader(unitTypes);
   const drops = forces.drops.some(own);
   const air = aircraft ? forces.wings.filter(wing => {
-    if (!own(wing) || wing.rebase || wing.board || (live(wing.mission) && (!replacing || wing.mission.landing))) return false;
+    if (!own(wing) || wing.rebase || wing.board || wing.mission?.clearance || (live(wing.mission) && (!replacing || wing.mission.landing))) return false;
     if (drops && (arms.of(wing.unitType) ?? arms.airRole(wing.kind, player))?.lift > 0) return false;
     return true;
   }) : [];
@@ -64,7 +64,8 @@ export const commandDesk = ({ world, game, ground, era = 2, navies = false, airc
     for (const border of borders) abroad.delete(nameKey(border.country));
   }
   const areas = [...borders, ...[...abroad.values()].map(country => ({ country, enemy: true }))];
-  return { player, world, game, ground, relations, areas, land, sea, air, fleets, era, unitTypes,
+  const roster = { land: forces.formations.filter(own), sea: navies ? fleets : [], air: aircraft ? forces.wings.filter(own) : [] };
+  return { player, world, game, ground, relations, areas, land, sea, air, fleets, era, unitTypes, roster, aircraft,
     arms, active, replace: replacing, navies, armies: forces.armies.filter(own), sailing: forces.formations.filter(t => own(t) && t.state === "at-sea") };
 };
 

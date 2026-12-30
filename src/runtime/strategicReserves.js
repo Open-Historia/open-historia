@@ -1,6 +1,6 @@
 /*! Open Historia — strategic supplies in Modern Day. AGPL-3.0-or-later (see LICENSE). */
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { movePublicFunds, modernDayFinanceView } from "./modernDayFinance.js";
+import { advanceModernDayFinance, movePublicFunds, modernDayFinanceView } from "./modernDayFinance.js";
 import { emergencyControl, expireCrisisControls, priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
 import { finishSupplyProjects, productionSchedule } from "./productionProgram.js";
 import { LIVE_WAR_STATUSES } from "./warRecord.js";
@@ -101,67 +101,96 @@ function intervalWorld(world, closing, cursor) {
   return { ...expireCrisisControls(elapsed.world, cursor).world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
 }
 
-// The day's opening supplies have already cushioned its prices. Debit
-// only missing deliveries, then reprice the next day when cover runs out.
-// Jump between depletion dates, including a partial last day. Never run
-// one full world market for every day of a long time skip.
-export function settleReserves(world, opening, from, date, game, t, nameOf) {
+// One calendar for continuous days and skips. The opening market cushions
+// the whole interval. Stop before a partial last day so the missing inputs
+// change downstream production, jobs and prices on their actual dates.
+function stockCalendar(world, opening, from, date, game, t, nameOf) {
   const reports = [];
-  if (!(diffGameDays(from, date) > 0)) return { world, reports };
   const reserves = { ...world.modernDayTrade?.reserves };
   const owners = Object.keys(opening.countryStats ?? {}).filter(country => {
     const account = reserves[country];
     return (!account || (isCanonicalGameDate(account.date) && compareGameDates(account.date, date) < 0))
       && (world.polityOverrides?.[country]?.status ?? "active") === "active";
   });
-  if (!owners.length) return { world, reports };
-  let posted = false;
-  let cursor = from, frame = opening, reprice = false;
+  const dates = checkpoints(opening, world, from, date);
   const jumping = diffGameDays(from, date) > 1;
-  for (const end of checkpoints(opening, world, from, date)) {
-    if (jumping) frame = intervalWorld(frame, world, cursor);
-    while (compareGameDates(cursor, end) < 0) {
-      let days = diffGameDays(cursor, end);
-      const markets = tradeMarkets({ ...frame, modernDayTrade: { ...frame.modernDayTrade, reserves } });
-      for (const country of owners) {
-        const account = reserves[country];
-        const rows = markets.get(country)?.rows;
-        if (!rows || !account || compareGameDates(account.date, cursor) > 0) continue;
-        for (const k of keys) {
-          const draw = rows[k].draw;
-          if (draw) days = Math.min(days, Math.floor(stockUnits(account, k) / draw));
-        }
-      }
-      const next = addGameDays(cursor, days);
-      for (const country of owners) {
-        const old = reserves[country];
-        const rows = markets.get(country)?.rows;
-        if (!rows || (old && compareGameDates(old.date, cursor) > 0)) continue;
-        let units;
-        const empty = [];
-        for (const k of keys) {
-          const draw = rows[k].draw;
-          const stored = stockUnits(old, k);
-          const change = draw ? -draw * days : Math.min(RESERVE_LIMIT - stored, dailySurplus(rows[k]) * days);
-          if (!change) continue;
-          units ??= { ...old?.units };
-          units[k] = stored + change;
-          if (draw && units[k] < rows[k].need) reprice = true;
-          if (draw && !units[k] && country === game.country) empty.push(t(sectors[k]));
-        }
-        // Also mark intervals with unchanged stocks. A replay of this skip
-        // must not draw or refill them a second time at an earlier checkpoint.
-        if (!units && (!old || old.hold)) continue;
-        reserves[country] = { ...old, date: next, units: units ?? old.units };
-        posted = true;
-        if (empty.length) reports.push({ id: "reserves-empty-" + next + "-" + country, date: next, round: game.round,
-          title: nameOf(country) + " · " + t("Reserves depleted"), description: empty.join(" · "),
-          kind: "world", source: "clock", playerRelated: country === game.country, audience: [country], concerns: [country] });
-      }
-      cursor = next;
+  let cursor = from, frame = opening, reprice = false, posted = false, checkpoint = 0;
+  const advance = (limit, financial) => {
+    if (jumping && (cursor === from || cursor === dates[checkpoint])) {
+      frame = intervalWorld(frame, world, cursor);
+      if (cursor === dates[checkpoint]) checkpoint++;
     }
+    const until = compareGameDates(limit, dates[checkpoint]) < 0 ? limit : dates[checkpoint];
+    const markets = tradeMarkets({ ...frame,
+      ...(financial && { modernDayFinance: financial.modernDayFinance }),
+      modernDayTrade: { ...frame.modernDayTrade, reserves },
+    });
+    let days = diffGameDays(cursor, until);
+    for (const country of owners) {
+      const account = reserves[country];
+      const rows = markets.get(country)?.rows;
+      if (!rows || !account || compareGameDates(account.date, cursor) > 0) continue;
+      for (const k of keys) {
+        const draw = rows[k].draw;
+        if (draw) days = Math.min(days, Math.floor(stockUnits(account, k) / draw));
+      }
+    }
+    const next = addGameDays(cursor, days);
+    for (const country of owners) {
+      const old = reserves[country];
+      const rows = markets.get(country)?.rows;
+      if (!rows || (old && compareGameDates(old.date, cursor) > 0)) continue;
+      let units;
+      const empty = [];
+      for (const k of keys) {
+        const draw = rows[k].draw;
+        const stored = stockUnits(old, k);
+        const change = draw ? -draw * days : Math.min(RESERVE_LIMIT - stored, dailySurplus(rows[k]) * days);
+        if (!change) continue;
+        units ??= { ...old?.units };
+        units[k] = stored + change;
+        if (draw && units[k] < rows[k].need) reprice = true;
+        if (draw && !units[k] && country === game.country) empty.push(t(sectors[k]));
+      }
+      // Also mark intervals with unchanged stocks. A replay of this skip
+      // must not draw or refill them a second time at an earlier checkpoint.
+      if (!units && (!old || old.hold)) continue;
+      reserves[country] = { ...old, date: next, units: units ?? old.units };
+      posted = true;
+      if (empty.length) reports.push({ id: "reserves-empty-" + next + "-" + country, date: next, round: game.round,
+        title: nameOf(country) + " · " + t("Reserves depleted"), description: empty.join(" · "),
+        kind: "world", source: "clock", playerRelated: country === game.country, audience: [country], concerns: [country] });
+    }
+    cursor = next;
+    return markets;
+  };
+
+  function supplyInterval(financial, start, limit) {
+    if (start !== cursor) throw new Error("Supply calendar out of sync.");
+    const markets = advance(limit, financial);
+    // A closing ledger may no longer list every original trading country.
+    for (const country of markets.keys()) if (!financial.countryStats?.[country]) markets.delete(country);
+    return { priced: priceTrade(financial, markets), end: cursor };
   }
-  if (!posted) return { world, reports };
-  const result = { ...world, modernDayTrade: { ...world.modernDayTrade, version: 1, reserves } };
-  return { world: reprice ? priceTrade(result) : result, reports };
+
+  function close(financial) {
+    while (owners.length && compareGameDates(cursor, date) < 0) advance(date);
+    const settled = financial ?? world;
+    const updated = posted ? { ...settled, modernDayTrade: { ...settled.modernDayTrade, version: 1, reserves } } : settled;
+    return { world: financial || reprice ? priceTrade(updated) : updated, reports };
+  }
+  return { supplyInterval, close };
+}
+
+export function settleReserves(world, opening, from, date, game, t, nameOf) {
+  if (!(diffGameDays(from, date) > 0)) return { world, reports: [] };
+  return stockCalendar(world, opening, from, date, game, t, nameOf).close();
+}
+
+export function settleSupplyPeriod(period, t, nameOf) {
+  const { world, before, game, fromDate, toDate } = period;
+  if (!(diffGameDays(fromDate, toDate) > 0)) return { world, reports: [] };
+  const calendar = stockCalendar(world, before ?? world, fromDate, toDate, game, t, nameOf);
+  const accounted = advanceModernDayFinance({ ...period, supplyInterval: calendar.supplyInterval });
+  return calendar.close(accounted);
 }

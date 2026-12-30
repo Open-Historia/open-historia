@@ -8,8 +8,10 @@ import { isSharedGame } from "./humanPolities.js";
 import { cleanWarId, namesFightWar, warPolityName, warSideOf } from "./warRecord.js";
 
 import { arsenalFor, arsenalTypes, availableReserve, inventory, MAX_RESERVE, openingPowers, openingSize,
-  RESERVE_MARKS, responseService, updateReserve } from "./nuclearArsenal.js";
-import { reviewFlight } from "./nuclearFlight.js";
+  postOf, postReserve, readyMark, RESERVE_MARKS, responseService, travelling, updateReserve } from "./nuclearArsenal.js";
+import { assignedFlight, reviewFlight } from "./nuclearFlight.js";
+import { commanderLeads } from "../Game/AI/advisorAutopilot.js";
+import { reserveBranch, reviewPosting, reviewRegionalUse } from "./reservePosts.js";
 
 export { RESERVE_MARKS, MAX_RESERVE };
 
@@ -44,7 +46,9 @@ export function normalizeNuclearPolicy(policy) {
     const exchange = item.exchange === true && members.has(to);
     const assisted = [to, ...(exchange ? [from] : [])].filter(name => rows(item.assisted).includes(name));
     const region = typeof item.region === "string" && item.region.length <= 180 ? item.region.trim() : "";
-    incidents.push({ from, to, warId, date: item.date, exchange, ...(region && { region }), ...(assisted.length && { assisted }) });
+    const service = arsenalTypes.includes(item.service) ? item.service : "";
+    incidents.push({ from, to, warId, date: item.date, exchange, ...(region && { region }), ...(service && { service }),
+      ...(assisted.length && { assisted }) });
   }
   return { members: [...members.values()], incidents };
 }
@@ -173,15 +177,22 @@ export function restraintPartners(world, actor, date) {
 // canonical turn write. A war renewal, ceasefire, new ally, treaty,
 // transfer of control or change of doctrine invalidates the old review.
 export function nuclearDecision(world, game, request = {}, air = null) {
-  const { action, target = "", warId = "", service = "" } = request;
+  const { action, target = "", warId = "" } = request;
+  const operation = action === "use" || action === "dispatch";
+  const service = request.service || (operation ? "air" : "");
+  const mark = operation || action === "move" || action === "reduce" ? request.mark ?? 1 : 0;
   const actor = game?.country, date = game?.gameDate;
   if (!actor || !day(date) || isSharedGame(game) || game?.humanCountries?.length || world?.activeInteractive ||
       !world?.nuclearPolicy || !active(world, actor)) return null;
   const own = deterrentOf(world, actor);
-  let war = null, response = null, flight = null;
+  let war = null, response = null, flight = null, regional = null, move = null;
   const adjustment = ["reduce", "standDown", "restore"].includes(action);
-  if (!adjustment && service) return null;
-  if (action === "relief") {
+  if (action !== "move" && !adjustment && !operation && service) return null;
+  if (action === "move") {
+    if (!own?.reserve || target || warId || (service === "air" && assignedFlight(world, actor))) return null;
+    move = reviewPosting(own, request, air, date);
+    if (!move) return null;
+  } else if (action === "relief") {
     const incident = reliefIncident(world, actor, date);
     if (!incident || target || warId !== incident.warId) return null;
     response = incident;
@@ -192,14 +203,23 @@ export function nuclearDecision(world, game, request = {}, air = null) {
   } else if (action === "recall") {
     flight = reviewFlight(world, game, request, air);
     if (!flight) return null;
-  } else if (action === "use" || action === "dispatch") {
-    if (!availableReserve(own, "air") || own.pledged || crisisDays(world, actor, date) || crisisDays(world, target, date) ||
+  } else if (operation) {
+    if (!Number.isInteger(mark) || mark < 1 || mark > availableReserve(own, service) ||
+        travelling(postOf(own, service, mark), date) || own.pledged || crisisDays(world, actor, date) || crisisDays(world, target, date) ||
         restraintBetween(world, actor, target) || world.nuclearPolicy.incidents.some(row => row.warId === warId)) return null;
     const entry = nuclearOpponents(world, actor).find(row => row.war.id === warId && row.country === target);
     if (!entry || target === actor) return null;
     war = entry.war;
-    flight = reviewFlight(world, game, request, air, war);
-    if (!flight) return null;
+    if (service === "air") {
+      const bound = postOf(own, service, mark)?.post;
+      if (bound && bound !== request.wingId) return null;
+      flight = reviewFlight(world, game, request, air, war);
+      if (!flight) return null;
+    } else {
+      if (action !== "use" || assignedFlight(world, actor)) return null;
+      regional = reviewRegionalUse(own, { ...request, mark }, air);
+      if (!regional) return null;
+    }
     response = deterrentOf(world, target);
   } else {
     if (!own?.reserve || warId || target || (!adjustment && !["pledge", "withdraw", "disarm"].includes(action))) return null;
@@ -207,17 +227,24 @@ export function nuclearDecision(world, game, request = {}, air = null) {
     if (adjustment) {
       const inventoryOf = inventory(own);
       if (!own.pledged || own.changed === date || !arsenalTypes.includes(service) || !inventoryOf.stock[service]) return null;
-      if (action === "reduce" && own.reserve <= 1) return null;
+      if (action === "reduce" && (own.reserve <= 1 || !Number.isInteger(mark) || mark < 1 ||
+          mark > inventoryOf.stock[service] || travelling(postOf(own, service, mark), date))) return null;
       if (action !== "reduce" && (action === "restore") !== inventoryOf.inactive.includes(service)) return null;
     }
     if (action === "pledge" && own.pledged) return null;
   }
-  const answer = action === "use" ? responseService(response) : "";
+  const answer = action === "use" ? responseService(response, date) : "";
+  const replyMark = answer ? readyMark(response, answer, date) : 0;
   const exchange = !!answer;
-  const review = JSON.stringify([action, actor, target, game.playerControl?.revision ?? 0, date, game.round,
+  // A handover can happen while a review is open without changing the
+  // date or roster. Only a change to this particular service matters.
+  const led = operation || move ? commanderLeads(game)[reserveBranch[service]] : null;
+  const review = JSON.stringify([action, actor, target, game.playerControl?.revision ?? 0, date, game.round, led,
     own, response, war && [war.id, war.startedDate, war.sideA, war.sideB],
-    world.nuclearPolicy.incidents.length, service, flight]);
-  return { actor, target, action, date, warId, exchange, answer, service,
+    world.nuclearPolicy.incidents.length, service, mark, flight, regional, move]);
+  return { actor, target, action, date, warId, exchange, answer, replyMark, service, ...(mark && { mark }),
+    ...(move && { move, post: move.post }),
+    ...(regional && { regional, region: regional.region, fleetId: regional.fleetId }),
     ...(flight && { flight, wingId: flight.id, area: flight.area, region: flight.region }), review };
 }
 
@@ -229,16 +256,19 @@ export function recordNuclearDecision(policy, decision) {
   const members = policy.members.map(row => {
     if (action === "use") {
       if (row.country !== actor && !(exchange && row.country === target)) return row;
-      return { ...updateReserve(row, row.country === actor ? "air" : decision.answer, "remove"), pledged: true, changed: date };
+      const remaining = row.country === actor ? updateReserve(row, decision.service, "remove", decision.mark)
+        : updateReserve(row, decision.answer, "remove", decision.replyMark);
+      return { ...remaining, pledged: true, changed: date };
     }
     if (row.country !== actor) return row;
+    if (action === "move") return postReserve(row, decision.move);
     if (action === "disarm") return { ...row, reserve: 0, pledged: true, renounced: true, changed: date,
       arsenal: arsenalFor("", row.capacity ?? RESERVE_MARKS, 0, inventory(row)) };
-    if (decision.service) return { ...updateReserve(row, decision.service, action === "reduce" ? "remove" : action), changed: date };
+    if (decision.service) return { ...updateReserve(row, decision.service, action === "reduce" ? "remove" : action, decision.mark), changed: date };
     return { ...row, pledged: action === "pledge", changed: date };
   });
   const incidents = action === "use" ? [...policy.incidents,
-    { from: actor, to: target, warId, date, exchange, region: decision.region }] : policy.incidents;
+    { from: actor, to: target, warId, date, exchange, region: decision.region, service: decision.service }] : policy.incidents;
   return { members, incidents };
 }
 

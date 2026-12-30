@@ -1,14 +1,15 @@
 /*! Open Historia — reviewing the chief of staff's joint orders. AGPL-3.0-or-later. */
-import { actorStamp, assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { actorStamp, assertActorIdentity, assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
+import { compareGameDates } from "../../runtime/gameDates.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { mutateCanonicalTurnState } from "../../runtime/gameState.js";
 import { takingCommand } from "../../runtime/commandTransfer.js";
-import { chiefTalk, withTalkLines } from "../../runtime/generalTalks.js";
+import { chiefTalk, readTalk, withTalkLines } from "../../runtime/generalTalks.js";
 import { commandDesk, issueJointOrders, jointOrders } from "../../runtime/forces/chief.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 import { airOn, forcesOn, naviesOn } from "../AI/frontsGate.js";
-import { isSimulationBusy } from "../AI/simulationStatus.js";
+import { endSimulation, enterSimulation, isSimulationBusy } from "../AI/simulationStatus.js";
 
 const pending = new WeakMap();
 const stale = () => { throw new Error("stale"); };
@@ -103,20 +104,28 @@ export const confirmCommand = (review, approved, world, game) => {
 
 const write = async (saved, lines, update, arms = []) => {
   const check = () => {
-    if (isSimulationBusy()) throw new Error("busy");
+    if (!saved?.report && isSimulationBusy()) throw new Error("busy");
     if (!saved?.campaign || saved.campaign !== getLibraryState()?.activeGameId || isSharedMultiplayerSession()
       || saved.input.navies !== naviesOn() || saved.input.aircraft !== airOn()) stale();
   };
   check();
-  await mutateCanonicalTurnState(({ game, world }) => {
+  const result = await mutateCanonicalTurnState(({ game, world }) => {
     check();
-    assertActorStamp(saved.actor, game);
+    if (saved.report) {
+      // The reply describes when it was requested. A new day is fine, an
+      // earlier save or a different person in charge is not.
+      let actor;
+      try { actor = assertActorIdentity(saved.actor, game); } catch { stale(); }
+      if (actor.round < saved.actor.round || compareGameDates(actor.gameDate, saved.actor.gameDate) < 0) stale();
+    } else assertActorStamp(saved.actor, game);
     if (!forcesOn(world) || game.humanCountries?.length || isSceneInProgress(world.activeInteractive)) stale();
     const next = update ? { ...world, forces: update(world, game) } : world;
     return { world: !lines?.length ? next : { ...next,
       generalTalks: withTalkLines(next.generalTalks, chiefTalk(game.country), lines) },
       ...takingCommand(game, arms) };
-  }, { expectedGameId: saved.campaign, strictDocuments: true });
+  }, { expectedGameId: saved.campaign, strictDocuments: true, preserveApprovedEvents: true });
+  if (!result || result.skipped || result.published === false) stale();
+  return result.world;
 };
 
 export const sendCommand = (review, approved, lines) =>
@@ -124,3 +133,34 @@ export const sendCommand = (review, approved, lines) =>
     review.filter(row => approved.includes(row.key)).map(row => row.branch));
 
 export const rememberBrief = (input, campaign, lines) => write({ input, actor: actorStamp(input.game), campaign }, lines);
+
+const reading = new Map();
+export const staffChannel = (campaign, game) => JSON.stringify([campaign, game.country, game.playerControl?.revision ?? 0]);
+export const pendingBrief = key => reading.get(key);
+
+// The Send button can only ask for advice or a preview. Leave the channel
+// alive across panel changes. A proposal is never issued from this path.
+export function askForBrief(input, campaign, text, ask) {
+  const { game, navies, aircraft } = input;
+  const key = staffChannel(campaign, game);
+  if (reading.has(key)) throw new Error("busy");
+  const actor = actorStamp(game);
+  const saved = { input: { navies, aircraft }, actor, campaign, report: true };
+  const deliver = async () => {
+    const result = await ask();
+    if (result.requests.length) return { result };
+    if (!result.reply?.trim()) stale();
+    const date = actor.gameDate;
+    const answer = [{ who: "commander", text, date }, { who: "general", text: result.reply, date }];
+    // Only the short write waits for a turn. Never hold the simulation
+    // while waiting on a reply.
+    await enterSimulation();
+    try {
+      const world = await write(saved, answer);
+      return { result, answer, log: readTalk({ world, armyId: chiefTalk(actor.country) }) };
+    } finally { endSimulation(); }
+  };
+  const task = deliver().finally(() => reading.delete(key));
+  reading.set(key, { task, text });
+  return task;
+}

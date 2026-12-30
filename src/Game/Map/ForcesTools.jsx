@@ -140,13 +140,15 @@ const ForcesTools = () => {
         const edge = (panel?.getBoundingClientRect().right ?? 0) - size.left;
         left = Math.max(left, Math.min(edge, size.width - right - 360));
       }
-      const dock = coverage?.selection && document.querySelector("[data-oh-army-dock]");
+      const dock = (coverage?.selection || goTo.posting) && document.querySelector("[data-oh-army-dock]");
       const bottom = dock && size ? Math.max(80, Math.min(size.height * .4, size.bottom - dock.getBoundingClientRect().top + 20)) : 80;
       const [west, south, east, north] = goTo.bounds;
       map.fitBounds([[west, south], [east, north]], {
         padding: { top: 80, bottom, left: left + 40, right: right + 40 },
         duration: motionReduced("camera") ? 0 : 900,
-        maxZoom: 7.5,
+        // At division scale a lone fleet can fill the screen with a
+        // single colour. Keep a stretch of coast and nearby zones in view.
+        maxZoom: goTo.posting === "sea" ? (size?.width < 700 ? 4 : 4.7) : goTo.posting === "air" ? 5.5 : 7.5,
       });
     } catch (error) {
       console.warn("the war room could not move the camera:", error);

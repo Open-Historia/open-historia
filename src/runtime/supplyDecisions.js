@@ -4,6 +4,7 @@ import { isCanonicalGameDate } from "./gameDates.js";
 import { projectLimit, SURPLUS_LIMIT, validProjectLimit } from "./projectAllowance.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { bankFor, sameBank, validBank } from "./monetaryPolicy.js";
+import { hiringFor, hiringOptions, validHiring } from "./workforce.js";
 import { economyStamp, policyFor, policyLines, policyStamp, previewEconomySettings, validPolicy } from "./budgetPolicy.js";
 import { modernDayFinanceView } from "./modernDayFinance.js";
 import { closedTradeRoutes, expireCrisisControls, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
@@ -58,23 +59,29 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     const bank = combined ? sector?.bank : prior;
     const oldLimit = projectLimit(world, actor);
     const limit = combined ? sector?.limit : oldLimit;
-    if (!validPolicy(plan) || !validBank(bank) || (combined && (Object.keys(sector).length !== 3 ||
+    const priorHiring = hiringFor(world, actor);
+    const jobs = combined && Object.hasOwn(sector ?? {}, "hiring");
+    const hiring = jobs ? sector.hiring : priorHiring;
+    if (!validPolicy(plan) || !validBank(bank) || !validHiring(hiring) || (combined && (Object.keys(sector).length !== (jobs ? 4 : 3) ||
         !Object.hasOwn(sector, "limit") || (oldLimit === undefined ? limit !== undefined : !validProjectLimit(limit))))) return null;
     const before = policyFor(world, actor);
     const changed = Object.keys(before).filter(k => before[k] !== plan[k]);
-    if ((!changed.length && sameBank(prior, bank) && oldLimit === limit) || (world.polityOverrides?.[actor]?.status ?? "active") !== "active") return null;
+    if ((!changed.length && sameBank(prior, bank) && oldLimit === limit && priorHiring === hiring) || (world.polityOverrides?.[actor]?.status ?? "active") !== "active") return null;
     const book = modernDayFinanceView(world, actor, date);
-    if (!book?.canEditCash || review !== (combined ? economyStamp(world, actor, date, plan, bank, book, limit)
+    if (!book?.canEditCash || (hiring !== priorHiring && !book.workforce)
+      || review !== (combined ? economyStamp(world, actor, date, plan, bank, book, limit, hiring)
       : policyStamp(world, actor, plan))) return null;
-    const draft = previewEconomySettings(world, actor, plan, bank, limit);
+    const draft = previewEconomySettings(world, actor, plan, bank, limit, hiring);
     if (!draft || draft === world) return null;
     const ledger = draft.modernDayFinance;
     const base = book.allocation.forces.reference;
     if (base && changed.length) ledger.reference = { ...ledger.reference, [actor]: base };
     const after = modernDayFinanceView(draft, actor, date);
     if (!after) return null;
-    event.title = nameOf(actor) + " · " + t(changed.length || oldLimit !== limit ? "Budget changes" : "Central bank");
+    event.title = nameOf(actor) + " · " + t(changed.length || oldLimit !== limit ? "Budget changes"
+      : hiring !== priorHiring ? "Hiring priority" : "Central bank");
     const lines = changed.map(k => t(policyLines[k][0]) + " " + before[k] + "% → " + plan[k] + "%");
+    if (hiring !== priorHiring) lines.push(t("Hiring priority") + " · " + t(hiringOptions[priorHiring]) + " → " + t(hiringOptions[hiring]));
     if (oldLimit !== limit) {
       const amount = value => value === null ? t("No limit") : value === SURPLUS_LIMIT ? t("Use the available surplus")
         : formatEconomicDisplayMinor(value, game.economicDisplayCurrency);
@@ -85,8 +92,10 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
         t("Annual interest rate") + " " + book.annualRate + "% → " + after.annualRate + "%");
     }
     if (prior.automatic !== bank.automatic) lines.push(t("Central bank") + " · " + t(bank.automatic ? "Automatic" : "Manual"));
-    event.description = [t("Budget balance (% of revenue)") + " " + book.balancePercent.toFixed(2) + "% → " +
-      after.balancePercent.toFixed(2) + "%", ...lines].join("\n");
+    if (hiring === priorHiring || book.balancePercent !== after.balancePercent) {
+      lines.unshift(t("Budget balance (% of revenue)") + " " + book.balancePercent.toFixed(2) + "% → " + after.balancePercent.toFixed(2) + "%");
+    }
+    event.description = lines.join("\n");
     event.audience = [actor];
     // Show the jobs funded for tomorrow immediately, even while paused.
     // The clock still owns all money and progress. A blocked site, a

@@ -54,7 +54,7 @@ function Locations({ report, lookups, onFocus }) {
 const sections = [["all", "All"], ["world", "World"], ["personal", "My country"], ["results", "Action results"]];
 const displays = [["off", "Off"], ["headlines", "Headlines"], ["reports", "Full reports"], ["map", "Follow on map"]];
 
-function NewsFlash({ report, personal, full, follow, lookups, EventCard, duration, count, onOpen, dismiss, close }) {
+function NewsFlash({ report, personal, full, dock, follow, lookups, EventCard, duration, count, onOpen, dismiss, close }) {
   // Consider the camera only at the instant a new headline arrives. A
   // settings change or closing the war room must not replay an old flight.
   const [arrival] = useState(() => follow && !personal ? lookups.followNews : null);
@@ -74,11 +74,11 @@ function NewsFlash({ report, personal, full, follow, lookups, EventCard, duratio
     return () => clearTimeout(timer);
   }, [dismiss, interval, focused, hovered]);
   const title = uiString(personal ? (isOrderResult(report) ? "Only you" : "My country") : "World news");
-  return createPortal(<div className={["oh-clock", full ? "oh-news-report" : "oh-clock-flash"].join(" ")}
+  return createPortal(<div className={["oh-clock", dock ? "oh-news-strip" : full ? "oh-news-report" : "oh-clock-flash"].join(" ")}
     aria-live="polite" aria-label={title} role="region" data-oh-part="clock.newsFlash" data-scope={personal ? "personal" : "world"}
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>
-    {full ? <>
+    {full && !dock ? <>
       <header data-no-translate=""><b>{title}</b>
         <button type="button" aria-label={uiString("Close")} onClick={close}>×</button>
       </header>
@@ -94,13 +94,13 @@ function NewsFlash({ report, personal, full, follow, lookups, EventCard, duratio
         <button type="button" className="oh-news-summary" onClick={onOpen}>
           <small>{title} · {report.date}</small>
           <strong dir="auto">{report.title}</strong>
-          {report.description && <span dir="auto">{report.description}</span>}
+          {!dock && report.description && <span dir="auto">{report.description}</span>}
         </button>
-        {!personal && <Locations report={report} lookups={lookups} onFocus={lookups.focusLink} />}
+        {!dock && !personal && <Locations report={report} lookups={lookups} onFocus={lookups.focusLink} />}
       </div>
       <button type="button" aria-label={uiString("Close")} data-no-translate="" onClick={dismiss}>×</button>
     </>}
-  </div>, document.body);
+  </div>, dock || document.body);
 }
 
 const batch = 10;
@@ -126,7 +126,7 @@ function NewsArchive({ events, date, country, unseen, lookups, EventCard, select
         onChange={event => { search(event.target.value); setLimit(batch); }} />
     </div>
     {reports.length === 0 && <p data-no-translate="">{uiString(query.trim() ? "No matching events." : "No reports yet.")}</p>}
-    {reports.slice(0, limit).map(e => <article key={e.id} data-scope={personalNews(e, country) ? "personal" : "world"}>
+    {reports.slice(0, limit).map(e => <article key={e.id} aria-current={e.id === selected || undefined} data-scope={personalNews(e, country) ? "personal" : "world"}>
       <EventCard event={e} lookups={lookups} />
     </article>)}
     {limit < reports.length && <button type="button" data-oh-part="clock.newsMore" data-no-translate=""
@@ -134,7 +134,7 @@ function NewsArchive({ events, date, country, unseen, lookups, EventCard, select
   </>;
 }
 
-export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, unseen, cameraDisabled, allowFollow }) {
+export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, unseen, cameraDisabled, allowFollow, dock }) {
   const events = useRuntimeState("events");
   const game = useRuntimeState("game");
   const country = game?.country;
@@ -175,7 +175,14 @@ export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, un
     document.addEventListener("pointerdown", away, true);
     document.addEventListener("keydown", escape, true);
     window.addEventListener("resize", dismiss);
-    panel.current?.focus();
+    panel.current?.focus({ preventScroll: true });
+    const target = panel.current?.querySelector("article[aria-current=true]");
+    if (target) {
+      // Only scroll the archive. The map and the War Room keep their view.
+      const header = panel.current.querySelector("header");
+      panel.current.scrollTop += target.getBoundingClientRect().top -
+        panel.current.getBoundingClientRect().top - (header?.offsetHeight ?? 0);
+    }
     return () => {
       document.removeEventListener("pointerdown", away, true);
       document.removeEventListener("keydown", escape, true);
@@ -186,8 +193,12 @@ export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, un
     setSelected(id);
     if (flash) dismissFlash();
     const rect = trigger.current.getBoundingClientRect();
+    const below = innerHeight - rect.bottom >= rect.top;
+    const space = (below ? innerHeight - rect.bottom : rect.top) - 16;
     place({ right: Math.max(8, Math.min(innerWidth - 8 - Math.min(524, innerWidth - 16), innerWidth - rect.right)),
-      ...(rect.bottom < innerHeight / 2 ? { top: rect.bottom + 8 } : { bottom: innerHeight - rect.top + 8 }) });
+      ...(space < 190 ? { top:8, maxHeight:"calc(100dvh - 16px)" } :
+        { [below ? "top" : "bottom"]:(below ? rect.bottom : innerHeight - rect.top) + 8,
+          maxHeight:"min(72dvh, 48rem, " + space + "px)" }) });
   }, [flash, dismissFlash]);
   const toggle = id => open ? place(null) : showArchive(id);
   useEffect(() => {
@@ -218,7 +229,7 @@ export const ClockNews = memo(function ClockNews({ EventCard, dayMs, lookups, un
         <path d="M5 6H2v10q0 2 2 2h12q2 0 2-2V2H5v14q0 2-1 2M8 6h7M8 10h7M8 14h5"/>
       </svg>
     </button>
-    {!open && flash && (local || display !== "off") && <NewsFlash key={flash.id} report={flash} personal={local}
+    {!open && flash && (local || display !== "off") && <NewsFlash key={flash.id} dock={dock} report={flash} personal={local}
       lookups={articleLookups} EventCard={EventCard} follow={allowFollow && display === "map"} full={full}
       duration={full ? newsReadingTime(flash, dayMs, alerts.queue.length) : 6500} count={alerts.queue.length}
       dismiss={dismissFlash} close={() => setAlerts(value => ({ ...value, queue: value.queue.filter(e => personalNews(e, country)) }))}

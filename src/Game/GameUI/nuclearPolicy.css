@@ -93,3 +93,21 @@
 .oh-doctrine .oh-region-choice { border-color: #eab562aa; color: #ffda92; background: #eab56219; }
 .oh-doctrine .oh-region-choice[aria-pressed="true"] { border-color: #ffffff55; color: inherit; background: transparent; }
 .oh-flight-area > span { min-width: 0; }
+
+.oh-post-choice { display: grid; gap: .38rem; min-width: 0; }
+.oh-post-choice small { display: block; opacity: .8; }
+.oh-post-choice .oh-arsenal-tabs button { font-size: .73rem; font-weight: 600; }
+.oh-post-choice .oh-arsenal-tabs button bdi { font-weight: 850; }
+.oh-reserve-unit { display: flex; align-items: center; gap: .28rem; flex-wrap: wrap; }
+.oh-reserve-unit > span { margin-inline-end: auto; }
+.oh-reserve-unit button { min-width: 2rem; font-variant-numeric: tabular-nums; }
+.oh-reserve-unit button[aria-pressed="true"] { border-color: #86cec8; color: #b6ede9; background: #54cbc123; }
+.oh-reserve-unit button[data-moving="true"] { border-style: dashed; color: #f0c894; }
+.oh-doctrine [data-oh-part="command.post"] .oh-service-line { flex-wrap: wrap; column-gap: .5rem; }
+.oh-doctrine [data-oh-part="command.post"] .oh-service-line + .oh-service-line { margin-top: .35rem; }
+.oh-doctrine [data-oh-doctrine="locate"] { padding: .2rem .48rem; margin-inline-start: auto; }
+.oh-doctrine .oh-flight-area > span:only-child { grid-column: 1 / -1; text-align: start; }
+.oh-doctrine-body > .oh-arsenal-tabs { container-type: inline-size; }
+@container (max-width: 23rem) {
+  .oh-doctrine-body > .oh-arsenal-tabs > button { flex-basis: calc(50% - .25rem); }
+}

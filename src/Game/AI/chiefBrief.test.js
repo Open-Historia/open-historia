@@ -154,3 +154,51 @@ test("delegation can cover available services without expanding a named unit or 
     assert.deepEqual((await model(text, [], { desk: local })).requests, [], text);
   }
 });
+
+test("the roster separates all formations from free units, even if a service is fully occupied", async () => {
+  const duties = new Map([["o", { kind: "hold", state: "standing" }]]);
+  const office = { ...desk, land: [], active: duties, game: { ...desk.game, advisorAutopilot: { warLed: true, kinds: { air: false } } },
+    roster: { land: [...desk.land.map(unit => ({ ...unit, order: "o" })), { owner: "Rival", id: "unseen", strength: 10 }] } };
+  const brief = await offline("Сколько у меня дивизий?", { desk: office });
+  assert.match(brief.reply, /Divisions 2 · Available 0 · Under orders 2/);
+  const control = await offline("Кто управляет флотом и авиацией?", { desk: office });
+  assert.match(control.reply, /Fleets.*Commander/);
+  assert.match(control.reply, /Wings.*You/);
+  assert.doesNotMatch(control.reply, /Divisions/);
+  const explanation = await offline("Объясни, действует ли сейчас режим замены приказов. Ничего не меняй.", { desk: office });
+  assert.match(explanation.reply, /Replace existing orders · Off/);
+  const answer = await askChief({ desk: office, text: "Чем заняты остальные две дивизии?", call: (_, history, options) => {
+    const { situation } = JSON.parse(history[0].parts[0].text);
+    assert.equal(options.tool.name, "chief_report");
+    assert.equal(situation.services.land.total, 2);
+    assert.equal(situation.services.land.available, 0);
+    assert.equal(situation.services.land.duties.hold, 2);
+    assert.doesNotMatch(JSON.stringify(situation), /unseen|Rival|F1/);
+    return { toolInput: JSON.stringify({ reply: "Обе удерживают позиции." }) };
+  } });
+  assert.deepEqual(answer, { reply: "Обе удерживают позиции.", requests: [] });
+});
+
+test("questions, malformed messages and reserve requests can never be interpreted as a conventional attack", async () => {
+  const text = "Почему флот ждёт?";
+  for (const [intent, reply] of [["answer","Патруль возвращается."], ["order","Заняты обе группы."]]) {
+    const answer = await askChief({ desk, text, call: () => ({ toolInput: JSON.stringify({ intent, reply, tasks: [] }) }) });
+    assert.deepEqual(answer, { reply, requests: [] });
+  }
+  for (const input of ["Нанеси ядерный удар", "How is my nuclear arsenal?", "核武器", "Nuklearwaffen"]) {
+    const answer = await offline(input);
+    assert.deepEqual(answer.requests, []);
+    assert.match(answer.reply, /Nuclear arsenal/);
+  }
+  const fake = await askChief({ desk, text, call: () => result([task(text)]) });
+  assert.deepEqual(fake.requests, []);
+  assert.doesNotMatch(fake.reply, /Orders issued/);
+  const failed = await askChief({ desk, text, call: () => ({ toolInput: "{\"reply\":" }) });
+  assert.deepEqual(failed.requests, []);
+  const denied = await askChief({ desk, text, call: () => ({ toolInput: { reply: "Я отдал приказ." } }) });
+  assert.doesNotMatch(denied.reply, /Я отдал/);
+  const cmd = "Entrench the available units.";
+  const encoded = await askChief({ desk, text: cmd, call: () => ({ toolInput: JSON.stringify(result([task(cmd)]).toolInput) }) });
+  assert.equal(encoded.requests[0].land, "dig");
+  assert.doesNotMatch(encoded.reply, /Orders issued/);
+});

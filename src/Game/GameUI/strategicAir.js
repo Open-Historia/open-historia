@@ -2,6 +2,7 @@
 import { READY_LEAST, inRange } from "../../runtime/forces/airWar.js";
 import { armsReader } from "../../runtime/forces/arms.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { reserveUnits } from "../../runtime/reservePosts.js";
 import { pointOf } from "../../runtime/forces/state.js";
 import { warPolityName } from "../../runtime/warRecord.js";
 
@@ -18,7 +19,7 @@ export function warOpponents(wars, player) {
   return [...found].sort();
 }
 
-export function airDesk({ forces, player, enemies, types, view, zones, chart, ground }) {
+export function airDesk({ forces, player, enemies, types, view, zones, chart, ground, navies = false, air = true }) {
   if (!zones || !view?.atlas || !forces || !chart || !ground) return null;
   const region = id => {
     const item = id && chart.region(id);
@@ -28,7 +29,8 @@ export function airDesk({ forces, player, enemies, types, view, zones, chart, gr
     return { ...item, name: item.name || ground.nameOf(item.index), held, holder };
   };
   const figures = armsReader(types);
-  const wings = forces.wings.filter(wing => wing.owner === player && ["bomber", "strike"].includes(wing.kind));
+  const wings = air ? reserveUnits(forces, player, "air") : [];
+  const ships = navies ? reserveUnits(forces, player, "sea") : [];
   const canFly = (wing, at) => {
     if (!wing || !pointOf(at) || wing.ready < READY_LEAST || wing.rebase || wing.board || !(wing.strength >= 1)) return false;
     const fig = figures.of(wing.unitType) ?? figures.airRole(wing.kind, wing.owner);
@@ -37,5 +39,5 @@ export function airDesk({ forces, player, enemies, types, view, zones, chart, gr
     const base = wing.deck ? ship && [ship.lng, ship.lat] : wing.base;
     return !!base && inRange(view, { fig, baseLng: base[0], baseLat: base[1] }, pointOf(at));
   };
-  return { actor: player, enemies, wings, canFly, zones, region };
+  return { actor: player, enemies, wings, ships, navies, air, canFly, zones, region };
 }

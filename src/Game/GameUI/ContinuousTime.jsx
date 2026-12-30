@@ -114,7 +114,7 @@ export const ClockHud = ({ EventCard, blocked, news, unseen, cameraDisabled, pan
             <RunButton clock={clock} blocked={blocked} compact />
             <Speeds speed={clock.speed} />
             <ClockNews key={newsKey} EventCard={EventCard} dayMs={DAY_MS[clock.speed]} lookups={news} unseen={unseen} cameraDisabled={cameraDisabled}
-                allowFollow={running && !blocked && !panelOpen && !mount} />
+                dock={mount} allowFollow={running && !blocked && !panelOpen && !mount} />
         </div>
     );
     return mount ? createPortal(controls, mount) : controls;

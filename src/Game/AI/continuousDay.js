@@ -24,6 +24,7 @@ import {
   normalizeEventEntry, readGameData, readInterceptsState, readWorldState, standingOrdersAskWater,
 } from "../../runtime/gameState.js";
 import { incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
+import { postServiceReserves } from "./reserveCommand.js";
 import { withWarAsks } from "./advisorAutopilot.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advancePoliticalBackgroundSimulation } from "../../runtime/politicalBackground.js";
@@ -174,7 +175,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   signal.throwIfAborted();
   world = mail.world;
   const changes = changesBetween(saved, world);
-  return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks, letters: mail.letters };
+  return { campaignId, plan, base, world, regions: catalog, colors: projects.colors, events, changes, asks: forecast.asks, letters: mail.letters };
 };
 
 export const commitDay = async (day, current, orders) => {
@@ -207,6 +208,7 @@ export const commitDay = async (day, current, orders) => {
       results = applyClockActions(latest, outcome.patch, orders.take(latest), { catalog, t: uiString });
     }
     commitClockDiplomacy(latest, outcome.patch, day.letters, isActiveFeatureEnabled("espionage"));
+    outcome.patch.world = postServiceReserves(outcome.patch.world, outcome.patch.game, plan.from, day.regions);
     return outcome.patch;
   }, { expectedGameId: campaignId, preserveApprovedEvents: true, strictDocuments: true });
   if (result.skipped) return { reason: outcome?.patch ? "" : outcome?.reason };

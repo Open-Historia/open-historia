@@ -31,7 +31,7 @@ export function reviewFlight(world, game, request, air, war) {
     if (!assigned || assigned.id !== wingId || target || warId || area || region) return null;
     return { id: assigned.id, area: "", order: assigned.mission };
   }
-  if (!air || !war || !area || !wingId || !target || !warId ||
+  if (!air || air.air === false || request.fleetId || request.post || !war || !area || !wingId || !target || !warId ||
       air.actor !== actor || !air.enemies.includes(target)) return null;
   const picked = air.region(region);
   if (!picked?.held || picked.country !== target || picked.area !== area) return null;
@@ -40,13 +40,15 @@ export function reviewFlight(world, game, request, air, war) {
   const to = pointOf(picked.at);
   const wing = air.wings.find(item => item.id === wingId);
   if (!to || !wing || wing.owner !== actor || !air.canFly(wing, to)) return null;
-  const clearance = { actor, warId, started: war.startedDate || "", area, region, revision: game.playerControl?.revision ?? 0 };
+  const mark = request.mark ?? 1;
+  const clearance = { actor, warId, started: war.startedDate || "", area, region, revision: game.playerControl?.revision ?? 0,
+    ...(mark > 1 && { mark }) };
   if (action === "dispatch") {
     if (assigned || (wing.mission?.state === "standing" && wing.mission.kind !== "grounded")) return null;
   } else {
     if (action !== "use" || assigned?.id !== wing.id || flightStatus(assigned, game) !== "ready") return null;
     const mission = assigned.mission;
-    if (mission.against !== target || !mission.to?.every((n, i) => n === to[i]) ||
+    if ((mission.clearance.mark ?? 1) !== mark || mission.against !== target || !mission.to?.every((n, i) => n === to[i]) ||
         Object.entries(clearance).some(([key, value]) => mission.clearance[key] !== value)) return null;
   }
   return { id: wing.id, name: wing.name, kind: wing.kind, type: wing.unitType, strength: wing.strength, ready: wing.ready,

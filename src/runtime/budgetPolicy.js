@@ -2,6 +2,7 @@
 import { previewProjectLimit, projectLimit, validProjectLimit } from "./projectAllowance.js";
 import { bankFor, previewBank, validBank } from "./monetaryPolicy.js";
 import { SECURITY_MIN, SECURITY_MAX } from "./securityFunding.js";
+import { hiringFor, previewHiring, validHiring } from "./workforce.js";
 import { taxBase } from "./domesticMarket.js";
 import { defenceBudget } from "./defenceBudget.js";
 
@@ -149,18 +150,20 @@ export function policyStamp(world, country, plan) {
 
 // A single confirmation can change both taxes and the central bank.
 // A rate-only decision must never round or reapply the country's figures.
-export function previewEconomySettings(world, country, plan, bank, limit = projectLimit(world, country)) {
-  if (!validPolicy(plan) || !validBank(bank) || (limit !== undefined && !validProjectLimit(limit))) return null;
+export function previewEconomySettings(world, country, plan, bank, limit = projectLimit(world, country), hiring = hiringFor(world, country)) {
+  if (!validPolicy(plan) || !validBank(bank) || !validHiring(hiring) || (limit !== undefined && !validProjectLimit(limit))) return null;
   const before = policyFor(world, country);
   const fiscal = keys.some(k => before[k] !== plan[k]) ? previewPolicy(world, country, plan) : world;
   if (!fiscal) return null;
-  return previewProjectLimit(previewBank(fiscal, country, bank), country, limit);
+  const draft = previewProjectLimit(previewBank(fiscal, country, bank), country, limit);
+  return draft && previewHiring(draft, country, hiring);
 }
 
-export function economyStamp(world, country, date, plan, bank, book, limit = projectLimit(world, country)) {
+export function economyStamp(world, country, date, plan, bank, book, limit = projectLimit(world, country), hiring = hiringFor(world, country)) {
   const prior = bankFor(world, country);
   return JSON.stringify([date, policyStamp(world, country, plan), prior.rate, prior.automatic, bank?.rate, bank?.automatic,
     projectLimit(world, country), limit, book?.allocation?.projectMinor, book?.dailyBalanceMinor, book?.cashMinor,
     book?.annualRate, book?.interestMinor, book?.balanceMinor, book?.bank?.average, book?.bank?.projection?.inflation,
-    book?.repayment?.enabled, book?.repayment?.percent]);
+    book?.repayment?.enabled, book?.repayment?.percent, hiringFor(world, country), hiring,
+    book?.workforce?.current, book?.workforce?.projection]);
 }

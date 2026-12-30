@@ -18,7 +18,7 @@ export const emergencyMeasures = "Emergency sanctions for 90 days";
 
 export const policyLabels = {
   standDown: "Reserve stood down", restore: "Reserve reactivated",
-  dispatch: "Flight ordered", recall: "Flight cancelled",
+  move: "Reserve transfer ordered", dispatch: "Flight ordered", recall: "Flight cancelled",
   withdraw: "No first-use pledge withdrawn", pledge: "No first use pledged",
   reduce: "Arsenal reduced", accord: "Mutual nuclear restraint", relief: "Emergency civilian aid",
   disarm: "Nuclear disarmament", use: "Nuclear weapons used", exchange: "Nuclear exchange",
@@ -82,7 +82,7 @@ export function nuclearReview(world, game, scenarioId, choice, air = null) {
   const decision = nuclearDecision(world, game, choice, air);
   if (!decision) return null;
   const { actor, target, action, exchange } = decision;
-  if (action === "dispatch" || action === "recall") return { ...decision, effects: [], controls: [], relations: [],
+  if (["move", "dispatch", "recall"].includes(action)) return { ...decision, effects: [], controls: [], relations: [],
     review: JSON.stringify([scenarioId, decision.review]) };
   const trade = tradeEnabled(world, { game, scenarioId });
   const controls = trade && action === "use" ? restrictions(world, actor, target, decision.date) : [];

@@ -2,6 +2,7 @@
 import { arsenalCost } from "./nuclearArsenal.js";
 import { deterrentOf, RESERVE_MARKS } from "./nuclearPolicy.js";
 import { countryWeight } from "./countryWeight.js";
+import { lossReader, serviceRollOf } from "./forces/service.js";
 import { formationRecord } from "./forces/state.js";
 import { standingSizeOf } from "./forces/muster.js";
 import { MILITARY_GDP_SHARE, forcesFunding, middleFundingPerHead } from "./militaryFunding.js";
@@ -87,7 +88,7 @@ export function defenceIndex(world) {
       if (arm === "land") row.personnel += strength * MEN_PER_FORMATION[3];
     }
   }
-  return { roster, war, keyOf, military, middle: middleFundingPerHead(world?.countryStats), shortages: defenceShortages(world) };
+  return { roster, war, keyOf, military, unavailable: lossReader(serviceRollOf(world)), middle: middleFundingPerHead(world?.countryStats), shortages: defenceShortages(world) };
 }
 
 // Maintenance, training and spare parts. A cut bites sooner than extra
@@ -170,5 +171,5 @@ export function defenceBudget(world, country, funding = 100, index = defenceInde
     ? (services.land * row.land + services.navy * row.navy + services.air * row.air) / size
     : (services.land + services.navy + services.air) / 3;
   return { baseline, reference, land, navy, air, nuclear, operations, war, total, delta: total - baseline,
-    readiness, services, loss, atWar, personnel: Math.round(row.personnel) };
+    readiness, services, loss, atWar, personnel: Math.round(row.personnel), unavailable: index.unavailable?.(country) ?? 0 };
 }

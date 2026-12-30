@@ -30,7 +30,7 @@ const areaLabels = zone => {
   return { label: shortLabel + " · " + label, shortLabel };
 };
 
-export const useCoverage = ({ domain, regional = false, region = "", forces, player, enemies, types, view, battles, gameDate }) => {
+export const useCoverage = ({ domain, regional = false, region = "", posting = null, forces, player, enemies, types, view, battles, gameDate }) => {
   const [charts, setCharts] = useState(null);
   const [countries, showCountries] = useState(false);
   useEffect(() => {
@@ -43,8 +43,13 @@ export const useCoverage = ({ domain, regional = false, region = "", forces, pla
   const zones = useMemo(() => {
     if (domain === "land" || !forces || !view?.atlas || !charts?.operationalMap) return null;
     const chart = charts.operationalMap(view, domain === "air" && countries && !regional);
-    const data = coverage({ domain, forces, player, types, enemies, measure: view.atlas.measure, chart, battles, gameDate });
-    return { ...data, chart, zones: data.zones.map(zone => ({ ...zone, ...areaLabels(zone) })) };
+    const data = domain === "regions" ? { domain, regional: true, zones: [], sectors: [] }
+      : coverage({ domain, forces, player, types, enemies, measure: view.atlas.measure, chart, battles, gameDate });
+    // Preserve region boundaries for land and fleet orders without
+    // drawing an air balance on a branch which does not use it.
+    const borders = regional && domain !== "air" ? [player, ...enemies].flatMap(country =>
+      chart.facing(country, "air").flatMap(area => area.polygons.flat())) : null;
+    return { ...data, chart, borders, zones: data.zones.map(zone => ({ ...zone, ...areaLabels(zone) })) };
   }, [domain, forces, player, types, view, charts, countries, regional, battles, enemies, gameDate]);
   useEffect(() => {
     // The full campaign chart is needed by the picker only. The coverage
@@ -52,9 +57,9 @@ export const useCoverage = ({ domain, regional = false, region = "", forces, pla
     const { chart, ...layers } = zones ?? {};
     const picked = region && chart?.region(region);
     const selection = picked ? { selection: picked.outlines(), label: translateNow(picked.name), at: picked.at } : {};
-    setWarRoom({ coverage: zones ? { ...layers, ...selection, ...(regional && { chart }) } : null });
+    setWarRoom({ coverage: zones ? { ...layers, ...selection, ...(regional && { chart, posting }) } : null });
     return () => setWarRoom({ coverage: null });
-  }, [zones, region, regional]);
+  }, [zones, region, regional, posting]);
   if (domain === "land") return null;
   return { ...zones, countries, showCountries, loading: !zones, unavailable: charts?.unavailable };
 };

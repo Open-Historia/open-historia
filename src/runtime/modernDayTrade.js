@@ -1,4 +1,5 @@
 /*! Open Historia — trade and domestic supply in Modern Day. AGPL-3.0-or-later. */
+import { outputFactor } from "./workforce.js";
 import { openingName } from "./modernDayNames.js";
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { isModernDayEconomy } from "./modernDayEconomy.js";
@@ -150,7 +151,7 @@ function marketsWithRoutes(world, figures, borders) {
     const assessment = sector === "energy" ? indices?.energyAutonomy : sector === "food" ? indices?.foodAutonomy : null;
     const base = Number.isFinite(assessment) ? clamp(assessment, 100) : figures[openingName(world, name)]?.[sector] ?? 0;
     return (base + clamp(Number(world.modernDayTrade?.capacity?.[name]?.[sector]) || 0, 100)) *
-      (1 - .75 * (lost.get(nameKey(name)) || 0));
+      outputFactor(world.modernDayFinance?.byPolity?.[name]?.market, sector) * (1 - .75 * (lost.get(nameKey(name)) || 0));
   };
   const exportable = (name, sector) => Math.max(0, production(name, sector) -
     (sector === "industry" ? rebuilding(world.modernDayTrade, name) : 0));

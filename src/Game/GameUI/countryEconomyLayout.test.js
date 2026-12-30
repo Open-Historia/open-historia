@@ -19,15 +19,20 @@ const imports = {
     "../../runtime/i18n.js": { getStoredLanguage: () => "en" },
     "../../runtime/translator.js": { uiString: key => key },
 };
-const component = { exports: {} };
-const { code } = transformSync(read("./CountryAccounts.jsx"), { loader: "jsx", format: "cjs" });
-new Function("require", "module", "exports", code)(id => imports[id] || require(id), component, component.exports);
+function loadPanel(file) {
+    const component = { exports: {} };
+    const { code } = transformSync(read(file), { loader: "jsx", format: "cjs" });
+    new Function("require", "module", "exports", code)(id => imports[id] || require(id), component, component.exports);
+    return component.exports;
+}
+imports["./Workforce.jsx"] = loadPanel("./Workforce.jsx");
+const { CountryAccounts } = loadPanel("./CountryAccounts.jsx");
 const date = "2016-01-01";
 const render = (publicDebt, budgetBalance, props = {}) => {
     const economy = { gdp: 280e9, inflation: 1, publicDebt, budgetBalance };
     const world = { builtInMap: "modern-day-world-2026-10-v1", countryStats: { Portugal: { economy } } };
     const view = modernDayFinanceView(world, "Portugal", date);
-    const html = renderToStaticMarkup(createElement(component.exports.CountryAccounts, { view, publicDebt, date, ...props }));
+    const html = renderToStaticMarkup(createElement(CountryAccounts, { view, publicDebt, date, ...props }));
     return { html, view };
 };
 

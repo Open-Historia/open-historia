@@ -2,10 +2,11 @@
 import React, { useMemo, useRef, useState } from "react";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { commandDesk } from "../../runtime/forces/chief.js";
+import { getLibraryState } from "../../runtime/library.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { polityDisplayName } from "../../runtime/polityNames.js";
 import { lookupLabel, uiString } from "../../runtime/translator.js";
-import { reviewCommand, sendCommand } from "./chiefOrders.js";
+import { reviewCommand, sendCommand, staffChannel } from "./chiefOrders.js";
 import { ChiefConversation } from "./ChiefConversation.jsx";
 import { ForcesCommand } from "./forcesCommand.jsx";
 import { ALARM, AMBER, BONE, BONE_SOFT, keyStyle, linkStyle, trayStyle } from "./warRoomLook.js";
@@ -169,7 +170,7 @@ export const ChiefOfStaff = props => {
         data-oh-chief-of-staff="" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>{text("Chief of staff")}</span><span aria-hidden="true">{open ? "−" : "+"}</span>
       </button>
-      {open && <JointDesk key={props.game.country + ":" + (props.game.playerControl?.revision ?? 0)} {...props} />}
+      {open && <JointDesk key={staffChannel(getLibraryState()?.activeGameId, props.game)} {...props} />}
     </div>
   );
 };

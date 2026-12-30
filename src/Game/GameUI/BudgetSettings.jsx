@@ -2,6 +2,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { uiString as t } from "../../runtime/translator.js";
+import { budgetOutlook } from "../../runtime/budgetOutlook.js";
+import { Workforce } from "./Workforce.jsx";
+import { hiringFor, hiringOptions } from "../../runtime/workforce.js";
 import { policyFor, policyLines, economyStamp, previewEconomySettings, receipts, civil } from "../../runtime/budgetPolicy.js";
 import { intelligenceOf, serviceOutlook } from "../../runtime/spycraft.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
@@ -19,7 +22,7 @@ import { useTurnRunning } from "./useTurnRunning.js";
 import { useDecision } from "./useSupplyDecision.js";
 import "./budgetSettings.css";
 
-const categories = ["Revenue", "Spending", "Domestic market", "Central bank", "Projects"];
+const categories = ["Revenue", "Spending", "Domestic market", "Central bank", "Projects", "Workforce"];
 const military = { land: "Army", navy: "Navy", air: "Air force", operations: "Operations", war: "Wartime costs", nuclear: "Nuclear deterrence" };
 const cash = (value, currency, signed = false) => {
     const label = cashLabel(value, currency, signed);
@@ -36,6 +39,10 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     const activeBank = useMemo(() => bankFor(world, country), [world, country]);
     const bank = draftBank ?? activeBank;
     const bankChanged = !sameBank(activeBank, bank);
+    const [focus, setFocus] = useState(null);
+    const activeHiring = hiringFor(world, country);
+    const hiring = focus ?? activeHiring;
+    const hiringChanged = hiring !== activeHiring;
     const [edit, setEdit] = useState(null);
     const activeLimit = projectLimit(world, country);
     const invalid = edit?.value === undefined && edit !== null;
@@ -43,7 +50,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     const limitChanged = activeLimit !== limit;
     const [plan, setPlan] = useState(() => policyFor(world, country));
     const current = policyFor(world, country);
-    const modified = bankChanged || limitChanged || Object.keys(current).some(k => plan[k] !== current[k]);
+    const modified = hiringChanged || bankChanged || limitChanged || Object.keys(current).some(k => plan[k] !== current[k]);
     useEffect(() => {
         const panel = ref.current;
         if (!panel) return;
@@ -51,9 +58,16 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
         return () => panel.close();
     }, []);
     const date = game.gameDate;
-    const currentView = useMemo(() => modernDayFinanceView(world, country, date), [world, country, date]);
-    const preview = useMemo(() => previewEconomySettings(world, country, plan, bank, limit), [world, country, plan, bank, limit]);
-    const next = useMemo(() => modernDayFinanceView(preview, country, date), [preview, country, date]);
+    const forecasting = page === 2 || page === 3 || page === 5;
+    const ledger = useMemo(() => modernDayFinanceView(world, country, date), [world, country, date]);
+    const currentView = useMemo(() => forecasting ? budgetOutlook(world, country, date, ledger) : ledger,
+        [forecasting, world, country, date, ledger]);
+    const preview = useMemo(() => previewEconomySettings(world, country, plan, bank, limit, hiring), [world, country, plan, bank, limit, hiring]);
+    const next = useMemo(() => {
+        if (!modified) return currentView;
+        const book = modernDayFinanceView(preview, country, date);
+        return forecasting ? budgetOutlook(preview, country, date, book) : book;
+    }, [preview, country, date, modified, forecasting, currentView]);
     if (!next || !currentView) return null;
     const { allocation } = next;
     const { forces } = allocation;
@@ -92,24 +106,26 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     const balance = Number(next.balanceMinor) >= 0;
     const now = world.countryStats[country], later = preview.countryStats[country];
     const apply = async () => {
-        if (await issue("economy", { budget: plan, bank, limit }, economyStamp(world, country, date, plan, bank, currentView, limit))) close();
+        if (await issue("economy", { budget: plan, bank, limit, hiring },
+            economyStamp(world, country, date, plan, bank, ledger, limit, hiring))) close();
     };
     return createPortal(<dialog data-no-translate="" data-oh-part="budget.window"
         aria-label={t("Economy settings")} ref={ref} className="oh-budget-window"
         onCancel={e => { e.preventDefault(); if (!pending) close(); }}
         onKeyDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
-        <header><div><h2>{t("Economy settings")}</h2><p>{page === 3 || page === 2
+        <header><div><h2>{t("Economy settings")}</h2><p>{page === 3 || page === 2 || page === 5
             ? t("Next quarterly review") + " · " + reviewDate(next.nextReviewDate)
             : page === 4 ? t("Next 30 days")
             : t("100% keeps the base level of each item. Amounts are estimates for the next 30 days.")}</p></div>
             <button type="button" aria-label={t("Close")} disabled={pending} onClick={close}>×</button></header>
         <div className="oh-budget-wrap">
             <section>
-                <nav aria-label={t("Budget composition")}>{categories.map((name, i) => (i !== 4 || activeLimit !== undefined) && <button key={i} type="button"
+                <nav aria-label={t("Budget composition")}>{[0, 1, 2, 5, 3, 4].map(i =>
+                    (i !== 5 || next.workforce) && (i !== 4 || activeLimit !== undefined) && <button key={i} type="button"
                     data-budget-page={i} aria-pressed={i === page} onClick={event => {
                         event.currentTarget.closest(".oh-budget-wrap").scrollTop = 0;
                         select(i);
-                    }}>{t(name)}</button>)}</nav>
+                    }}>{t(categories[i])}</button>)}</nav>
                 <div className="oh-budget-sheet" key={page}>
                     {page === 0 && <>
                         {receipts.map(adjust)}
@@ -151,6 +167,8 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                         <DomesticMarket current={currentView} next={next} compare={compare}
                             cash={(value, signed) => cash(value, currency, signed)} />
                     </>}
+                    {page === 5 && next.workforce && <Workforce current={currentView} next={next} update={setFocus}
+                        compare={compare} pending={pending} cash={(value, signed) => cash(value, currency, signed)} />}
                     {page === 3 && <CentralBank current={currentView} next={next} economy={later.economy}
                         update={setBank} compare={compare} cash={amount => cash(amount, currency)} pending={pending} />}
                     {page === 4 && <ProjectAllowance current={currentView} next={next} edit={edit} update={setEdit}
@@ -176,7 +194,8 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 {line("Interest (% of revenue)", <b>{rateLabel(next.debtServicePercent)}</b>)}
                 {page !== 3 && bankChanged && compare("Policy rate", activeBank.rate, bank.rate, rateLabel)}
                 {page !== 4 && limitChanged && line("Allowance for other projects", limit === null ? t("No limit") : limit === SURPLUS_LIMIT ? t("Automatic") : cash(limit, currency))}
-                {page === 2 ? <>
+                {page !== 5 && hiringChanged && line("Hiring priority", t(hiringOptions[hiring]))}
+                {page === 2 || page === 5 ? <>
                     <BankForecast current={currentView} next={next} economy={now.economy} />
                     {compare("Stability", now.stability, next.market.stability, n => n ?? "—")}
                 </> : page === 3 ? <BankForecast current={currentView} next={next} economy={now.economy} /> : page === 4 ? <>
@@ -198,8 +217,8 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
             </aside>
         </div>
         <footer>
-            <button type="button" data-oh-part="budget.reset" disabled={pending || (page === 3 && !bankChanged) || (page === 4 && !edit)}
-                onClick={() => page === 3 ? setBank(null) : page === 4 ? setEdit(null) : setPlan(policyFor({}, country))}>
+            <button type="button" data-oh-part="budget.reset" disabled={pending || (page === 3 && !bankChanged) || (page === 4 && !edit) || (page === 5 && !hiringChanged)}
+                onClick={() => page === 3 ? setBank(null) : page === 4 ? setEdit(null) : page === 5 ? setFocus(null) : setPlan(policyFor({}, country))}>
                 {t(page >= 3 ? "Revert" : "Reset to default")}
             </button>
             {invalid && page !== 4 && <button type="button" onClick={() => select(4)}>{t("Projects")} !</button>}

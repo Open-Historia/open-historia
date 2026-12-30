@@ -30,6 +30,10 @@ function mapFeatures(coverage) {
     features.push(feature("MultiPolygon", polygons, { band, color, pulse }));
     features.push(feature("MultiLineString", outline || polygons.flat(), { color, band }));
   }
+  if (coverage.borders?.length) features.push(feature("MultiLineString", coverage.borders, { administrative: true }));
+  if (coverage.posting?.at) features.push(feature("Point", coverage.posting.at, {
+    color: "#91e1dd", label: coverage.posting.label, posting: true, place: true,
+  }));
   if (coverage.selection?.length) {
     features.push(feature("MultiLineString", coverage.selection, { color: "#ffe199", selected: true }));
     if (coverage.at && coverage.label) features.push(feature("Point", coverage.at, {
@@ -76,7 +80,7 @@ export const TheaterLayer = ({ beforeId }) => {
         paint={{ "fill-color": ["get", "color"], "fill-antialias": false, "fill-opacity": 0,
           "fill-opacity-transition": { duration: 1000, delay: 0 } }} />
       {coverage.chart && <Layer id="forces-region-edges" beforeId={beforeId} type="line"
-        filter={["==", "$type", "Polygon"]} layout={{ "line-join": "round" }}
+        filter={["any", ["==", ["geometry-type"], "Polygon"], ["has", "administrative"]]} layout={{ "line-join": "round" }}
         paint={{ "line-color": "#1c3038", "line-opacity": .55,
           "line-width": ["interpolate", ["linear"], ["zoom"], 2, .4, 6, 1.15] }} />}
       {coverage.chart && <Layer id="forces-selection-shadow" beforeId={beforeId} type="line"
@@ -86,9 +90,11 @@ export const TheaterLayer = ({ beforeId }) => {
         filter={["==", ["get", "selected"], true]} layout={{ "line-join": "round" }}
         paint={{ "line-color": ["get", "color"], "line-width": 3.8 }} />}
       <Layer id="forces-coverage-outline" beforeId={beforeId} type="line"
-        filter={["all", ["==", "$type", "LineString"], ["!has", "selected"]]}
+        filter={["all", ["==", "$type", "LineString"], ["!has", "selected"], ["!has", "administrative"]]}
         layout={{ "line-join": "round" }}
         paint={{ "line-color": ["get", "color"], "line-opacity": .95, "line-width": 1.65 }} />
+      {coverage.chart && <Layer id="forces-reserve-post" beforeId={beforeId} type="circle" filter={["has", "posting"]}
+        paint={{ "circle-color": "#1e4c4a", "circle-radius": 7, "circle-stroke-color": "#91e1dd", "circle-stroke-width": 3 }} />}
       <Layer id="forces-coverage-balance" type="symbol" filter={["==", "$type", "Point"]}
         layout={{ "text-field": ["get", "label"], "symbol-sort-key": ["case", ["has", "place"], 0, 1], "text-size": ["interpolate", ["linear"], ["zoom"], 2, 11, 6, 15],
           "text-variable-anchor": ["top", "bottom", "left", "right"],

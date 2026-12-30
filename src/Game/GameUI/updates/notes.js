@@ -54,6 +54,33 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-workforce",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "workforce",
+      title: "Workforce and strategic reserves",
+      lead: "Set hiring priorities and decide who moves your reserves.",
+      sections: [
+        { heading: "Workforce", icon: "people", items: [
+          "See civilian jobs, unemployment and army service in Economy.",
+          "Compare food, industry and tax forecasts before workers change sectors.",
+        ] },
+        { heading: "Nuclear arsenal", icon: "map", items: [
+          "Choose air, land or sea and select a region on the map.",
+          "The commander can move reserves. Each strike needs your approval.",
+        ] },
+        { heading: "Reports", icon: "book", items: [
+          "The staff counts units already under orders.",
+          "Read staff replies when you return to the War Room.",
+          "Open a news story from the headline under the clock.",
+          "The advisor distinguishes cash movements from forecasts.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-crisis-diplomacy",
     kind: "major",
     date: "2026-12-30",

@@ -269,3 +269,35 @@ button.oh-clock-entry {
 @media (pointer: coarse) {
     .oh-news-report button, .oh-clock-news button { min-height: 2.75rem; min-width: 2.75rem; }
 }
+
+/* During command the full story opens from the clock. Keep the target,
+   map tools and the army ribbon clear, including on the folded phone map. */
+.oh-front-clock .oh-news-strip {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    margin-top: .4rem;
+    min-width: 0;
+    border-inline-start: .2rem solid var(--clock-accent);
+    background-color: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+    border-radius: .45rem;
+}
+.oh-news-strip[data-scope=world] { --clock-accent: #e7bd77; }
+.oh-news-strip > div { flex: 1; min-width: 0; }
+.oh-news-strip button { border-color: transparent; background: transparent; }
+.oh-news-strip .oh-news-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .12rem;
+    width: 100%;
+    padding: .3rem .48rem;
+    text-align: start;
+}
+.oh-news-strip .oh-news-summary small { color: var(--clock-accent); }
+.oh-news-strip .oh-news-summary :is(small, strong) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.oh-news-strip > button { flex: none; width: 2.5rem; min-height: 2.5rem; }

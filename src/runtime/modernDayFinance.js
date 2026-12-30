@@ -1,5 +1,5 @@
 /*! Open Historia — Modern Day public finances, AGPL-3.0-or-later (see LICENSE). */
-import { emergencyControl, withTradeRates } from "./modernDayTrade.js";
+import { emergencyControl, priceTrade, withTradeRates } from "./modernDayTrade.js";
 import { openingName } from "./modernDayNames.js";
 import { dailyRepayment, repaymentPolicy } from "./debtRepayment.js";
 import { emptyPayment, peaceObligations } from "./peacePayments.js";
@@ -8,6 +8,7 @@ import { civil, monthlyAllocation, policyLines } from "./budgetPolicy.js";
 import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
 import { projectCashPlan } from "./projectEngine.js";
 import { constructionCharge, constructionForecast, productionSchedule } from "./constructionBilling.js";
+import { labourPool, employment } from "./workforce.js";
 import { advanceMarket, marketLevels, worksCapacity } from "./domesticMarket.js";
 import { accruePolicy, bankFor, bankOutlook, openingRate, policySpread, reviewBank } from "./monetaryPolicy.js";
 import { humanCountriesOf } from "./humanPolities.js";
@@ -33,7 +34,7 @@ const accountsOf = world => world.nationalTreasury ?? {
   version: NATIONAL_TREASURY_VERSION, accountingUnit: NATIONAL_TREASURY_UNIT, accounts: [],
 };
 function localConditions(world, country, sheet, budget, bank, defaulted) {
-  return { sheet, policy: budget.policy, forces: budget.forces, burden: budget.burden, defaulted,
+  return { sheet, pool: labourPool(world, country, sheet, budget.forces), policy: budget.policy, forces: budget.forces, burden: budget.burden, defaulted,
     rateChange: bank.rate - openingRate(openingName(world, country)), trade: world.modernDayTrade?.effects?.[country] };
 }
 
@@ -147,6 +148,10 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
     revenuePercentOfGDP: Number(budget.revenue + 12n * treaty.received) / sheet.economy.gdp,
     budgetBalance: sheet.economy.budgetBalance, balanceBasis,
     bank: { ...outlook, projection: forecast.economy },
+    ...(local.pool && { workforce: {
+      current: employment(local.pool, sheet.economy, last?.market),
+      projection: employment(local.pool, forecast.economy, forecast.market),
+    } }),
     market: {
       current: marketLevels(last?.market), projection: forecast.market.levels, stability: forecast.stability,
       capacity: worksCapacity(last?.market), nextCapacity: worksCapacity(forecast.market),
@@ -499,16 +504,15 @@ function wartimePeriods(index, before, world, from, to) {
 // not participate in authored settlement, reviewed accounts, or custom
 // scenarios. The caller has already checked the scenario ID and start date.
 export function advanceModernDayFinance({ world, before, game, fromDate, toDate, projectSpending, dailyProjects, advanced,
-  constructionSource = before ?? world }) {
+  constructionSource = before ?? world, supplyInterval }) {
   if (!supportedWorld(world) || !isCanonicalGameDate(fromDate) || !isCanonicalGameDate(toDate)
     || !(diffGameDays(fromDate, toDate) > 0)) return world;
   const treasury = accountsOf(world);
   const accounts = new Map(treasury.accounts.map(row => [row.owner, row]));
   const projectDebt = new Map((world.projectFinanceDebt ?? []).map(row => [row.owner, row]));
-  const byPolity = { ...world.modernDayFinance?.byPolity };
-  let banks = world.modernDayFinance?.banks;
+  const byPolity = world.modernDayFinance?.byPolity ?? {};
   const players = new Set(humanCountriesOf(game));
-  const stats = { ...world.countryStats };
+  const stats = world.countryStats ?? {};
   const index = defenceIndex(world);
   const calendar = !advanced && diffGameDays(fromDate, toDate) > 1
     ? wartimePeriods(index, before, world, fromDate, toDate) : null;
@@ -516,7 +520,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
   // through the last affected day even when it lands after sanctions expire.
   // Continuous days already post from their opening market, before repricing.
   const restrictions = new Map();
-  if (!advanced && Array.isArray(before?.modernDayTrade?.sanctions)) {
+  if (!advanced && !supplyInterval && Array.isArray(before?.modernDayTrade?.sanctions)) {
     for (const row of before.modernDayTrade.sanctions) {
       if (emergencyControl(row) && compareGameDates(row.until, fromDate) > 0 &&
           compareGameDates(row.until, toDate) <= 0 && before.modernDayTrade.effects?.[row.target]) {
@@ -524,9 +528,6 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
       }
     }
   }
-  const restricted = restrictions.size ? { ...world, modernDayTrade: {
-    ...world.modernDayTrade, effects: before.modernDayTrade.effects,
-  } } : null;
   const expenses = projectCharges(projectSpending, fromDate, toDate);
   const peace = paymentCalendar(before ?? world, fromDate, index, {
     eligible: name => (!advanced || advanced.includes(name)) && supportedSheet(stats[name]) &&
@@ -543,6 +544,39 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
       flows.add(date, peace.step(date, service.get(date)));
     }
   }
+  // The cash calendar is shared by the entire skip. Finish the same
+  // quarter for every country before repricing inputs, imports and customs
+  // for the next one. Otherwise trade can depend on roster iteration order.
+  const context = { before, advanced, constructionSource, index, calendar, restrictions,
+    accounts, projectDebt, players, flows };
+  let start = fromDate, settled = world;
+  while (compareGameDates(start,toDate) < 0) {
+    const quarter = advanced ? toDate : nextQuarter(start);
+    if (!quarter || compareGameDates(quarter, start) <= 0) throw new Error("Invalid fiscal quarter.");
+    const limit = compareGameDates(quarter,toDate) < 0 ? quarter : toDate;
+    // The opening prices last until the first exhausted stock, completion
+    // or change of trade access. Keep the same debt and payment calendar.
+    const interval = supplyInterval?.(settled, start, limit);
+    const end = interval?.end ?? limit;
+    if (compareGameDates(end,start) <= 0 || compareGameDates(end,limit) > 0) throw new Error("Invalid supply interval.");
+    settled = settleAccounts(interval?.priced ?? settled, start, end, context);
+    if (end === toDate) break;
+    if (!interval && (settled.modernDayTrade || settled.wars?.length || settled.blockades?.length)) settled = priceTrade(settled);
+    start = end;
+  }
+  return peace && settled !== world ? peace.close(settled) : settled;
+}
+
+function settleAccounts(world, fromDate, toDate, context) {
+  const { before, advanced, constructionSource, index, calendar, restrictions,
+    accounts, projectDebt, players, flows } = context;
+  const treasury = accountsOf(world);
+  const byPolity = { ...world.modernDayFinance?.byPolity };
+  let banks = world.modernDayFinance?.banks;
+  const stats = { ...world.countryStats };
+  const restricted = restrictions.size ? { ...world, modernDayTrade: {
+    ...world.modernDayTrade, effects: before.modernDayTrade.effects,
+  } } : null;
   const reputation = { ...world.internationalReputation };
   let changed = false, reputationChanged = false;
   for (const country of advanced ?? Object.keys(stats)) {
@@ -615,7 +649,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
         reputation[country] = result.sheet.indices.internationalReputation;
         reputationChanged = true;
       }
-      sheet = temporaryRates && to === expiry
+      sheet = temporaryRates && (to === expiry || to === toDate)
         ? withTradeRates(result.sheet, temporaryRates, closingRates).sheet : result.sheet;
       openingSheet = sheet;
       account = result.account;
@@ -632,11 +666,10 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
     changed = true;
   }
   if (!changed) return world;
-  const settled = {
+  return {
     ...world, countryStats: stats, modernDayFinance: { ...world.modernDayFinance, version: 1, byPolity, ...(banks && { banks }) },
     nationalTreasury: { ...treasury, accounts: [...accounts.values()] },
     ...(reputationChanged && { internationalReputation: reputation }),
     ...(projectDebt.size && { projectFinanceDebt: [...projectDebt.values()] }),
   };
-  return peace ? peace.close(settled) : settled;
 }

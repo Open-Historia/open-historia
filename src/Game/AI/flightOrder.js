@@ -11,8 +11,8 @@ import { airDesk, warOpponents } from "../GameUI/strategicAir.js";
 
 // Recompute with the current campaign and the ordinary region scale.
 // A country-wide overview cannot substitute for an individual zone.
-export function flightPicture(world, game, setting) {
-  if (!setting?.air || !setting.atlas || !setting.readers || !world.forces) return null;
+export function flightPicture(world, game, setting, service = "air") {
+  if ((service === "air" && !setting?.air) || (service === "sea" && !setting?.navies) || !setting?.atlas || !setting.readers || !world.forces) return null;
   const { atlas, readers, cities, access, unitTypes: types } = setting;
   const player = game.country;
   const forces = normalizeForces(world.forces);
@@ -22,9 +22,9 @@ export function flightPicture(world, game, setting) {
   const relations = borderRelations(world, { ...ground, access, kinOf: readers.groupOwnerOf });
   const enemies = warOpponents(world.wars, player).filter(name => relations.hostile(player, name));
   const chart = operationalMap(view);
-  const { zones } = coverage({ domain: "air", forces, player, types, enemies, measure: atlas.measure, chart,
-    battles: world.seaBattles, gameDate: game.gameDate });
-  return airDesk({ forces, player, enemies, types, view, zones, chart, ground });
+  const { zones } = service === "air" ? coverage({ domain: "air", forces, player, types, enemies, measure: atlas.measure, chart,
+    battles: world.seaBattles, gameDate: game.gameDate }) : { zones: [] };
+  return airDesk({ forces, player, enemies, types, view, zones, chart, ground, navies: setting.navies, air: !!setting.air });
 }
 
 export function dispatchFlight(world, game, choice, setting) {

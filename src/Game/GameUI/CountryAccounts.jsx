@@ -8,6 +8,7 @@ import { useDecision } from "./useSupplyDecision.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
+import { WorkforceSummary } from "./Workforce.jsx";
 import { cashLabel, daysToReview, rateLabel, spendingBars } from "./countryAccounts.js";
 
 // i18n-ignore: vector paths for the Country tabs and ledger.
@@ -326,6 +327,7 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     </dl>}
             </details>
             {debtControl ? <DebtRepayment {...debtControl} view={view} currency={currency}>{debtBook}</DebtRepayment> : debtBook()}
+            <WorkforceSummary jobs={view.workforce?.current} own={cash != null} />
             {(cash != null || view.defaulted) && <DebtDeadline view={view} />}
             {days != null && <div className="oh-quarter" data-oh-part="country.quarterlyReview">
                 <CountrySymbol name="review" />

@@ -16,7 +16,7 @@ import { buildAtlas } from "../../runtime/forces/atlas.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { wingsEvening } from "../../runtime/forces/airWar.js";
 import { flightPicture } from "./flightOrder.js";
-import { nuclearPatch } from "./nuclearDecision.js";
+import { confirmPersonalUse, nuclearPatch } from "./nuclearDecision.js";
 import { nuclearReview } from "../../runtime/nuclearReview.js";
 import { changeNuclearNames, crisisDays, deterrentOf, nuclearContext, nuclearOpponents,
   reliefIncident, restraintBetween, restraintDays, restraintPartners, withNuclearPolicy } from "../../runtime/nuclearPolicy.js";
@@ -62,7 +62,7 @@ function plan(world, action, target = "", warId = target ? war.id : "", play = g
   return nuclearReview(world, play, scenario, { action, target, warId, wingId: "one", area, region: air ? target : "", service }, air);
 }
 const commit = (world, request, play = game) =>
-  nuclearPatch({ world, game: play, events: [], chats: [] }, request, scenario, t, t, setting);
+  nuclearPatch({ world, game: play, events: [], chats: [] }, request, scenario, t, t, setting, confirmPersonalUse(request));
 const withdrawn = () => { const world = start(); return commit(world, plan(world, "withdraw", "", "", first), first).world; };
 function flown(world, flew = true) {
   const wings = world.forces.wings.map(wing => {
@@ -594,7 +594,7 @@ test("clicking one of two regions under the same air zone binds a single region 
   for (const region of ["", "water", actor, war.sideB[0]]) {
     assert.equal(nuclearReview(state, first, scenario, { ...request, region }, picture), null);
   }
-  const submit = (world, game, choice, map = theater) => nuclearPatch({ world, game }, choice, scenario, t, t, map);
+  const submit = (world, game, choice, map = theater) => nuclearPatch({ world, game }, choice, scenario, t, t, map, confirmPersonalUse(choice));
   assert.equal(submit(state, first, { ...send, region: "Portugal" }), null);
   const other = { ...theater, readers: { sovereignOf, controllerOf: id => id === "coast" ? actor : id } };
   assert.equal(submit(state, first, send, other), null);

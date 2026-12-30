@@ -16,6 +16,7 @@
 
 import { lazy } from "react";
 
+import { WORKFORCE_CHROME } from "./workforceChrome.js";
 import { RELIEF_CHROME } from "./reliefChrome.js";
 import { RESERVES_CHROME } from "./reservesChrome.js";
 import { PATROLS_CHROME } from "./patrolsChrome.js";
@@ -47,6 +48,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  workforce: { Page: lazy(() => import("./Workforce.jsx")), chrome: WORKFORCE_CHROME },
   relief: { Page: lazy(() => import("./Relief.jsx")), chrome: RELIEF_CHROME },
   reserves: { Page: lazy(() => import("./Reserves.jsx")), chrome: RESERVES_CHROME },
   patrols: { Page: lazy(() => import("./Patrols.jsx")), chrome: PATROLS_CHROME },
