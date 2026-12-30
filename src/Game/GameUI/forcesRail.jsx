@@ -144,7 +144,7 @@ const plateBeside = (isMobile) => ({
 //   supply       the map shades the supply lines; onSupply, shown or not; unlaid, how many regions of the player's
 //                ground have no line laid in full
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer)
-const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, supplyKm2 = null, foot = 0 }) => {
+const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, canOrderShips = false, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, canOrderAircraft = false, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, supplyKm2 = null, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
   const frontAvailable = useWarRoom((state) => state.frontAvailable);
@@ -252,11 +252,11 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         <RailKey label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on={tool === "callup"} disabled={locked} onClick={() => onTool("callup")}><CallUpIcon /></RailKey>
         <RailKey label="Army" title="Army: put the formations picked out under one general" on={plate === "army"} disabled={locked || none} onClick={() => onPlate("army")}><ArmyIcon /></RailKey>
         {/* The wings: their missions, their bases and the factories (warRoomWings.jsx). */}
-        {aircraft && <RailKey label="Wings" title="Your wings: send them on missions, move their bases, build aircraft" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
+        {aircraft && <RailKey label="Wings" title="Your wings: send them on missions, move their bases, build aircraft" on={aircraftOut || tool === "aircraft"} disabled={wings === 0 && !canOrderAircraft} onClick={onAircraft}><AircraftIcon /></RailKey>}
         <Rule />
         {/* What is built and what sails: a fortified line drawn on the map (its level is chosen once it is drawn), and the fleets. */}
         <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>
-        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0} onClick={onFleets}><FleetIcon /></RailKey>}
+        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0 && !canOrderShips} onClick={onFleets}><FleetIcon /></RailKey>}
         {/* How far the supply lines are laid, shaded on the map. */}
         <RailKey label="Supply" title="Supply: shade where your ground is stretched thin or cut off, and where the enemy's is cut off" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
         </RailHelp>

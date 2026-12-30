@@ -1,0 +1,214 @@
+/*! Open Historia — factory time, materials and finished stores. AGPL-3.0-or-later. */
+import { compareGameDates } from "./gameDates.js";
+import { dailySurplus, RESERVE_DAY, RESERVE_LIMIT, suppliedOutput } from "./modernDayTrade.js";
+
+// These are campaign units. A factory-day is 1,000 whole steps. Work in
+// progress, contract prices in cents and issues from stores survive a save
+// without rounding through a displayed percentage, currency or date.
+export const SHIFT = 1000;
+export const factories = { civil: "Civilian factories", military: "Military factories", docks: "Dockyards" };
+export const stores = { gear: "Field equipment", vehicles: "Military vehicles" };
+export const lots = { gear: 100, vehicles: 500 };
+export const materials = ["energy", "metals", "industry"];
+export const buildingDays = { civil: 180, military: 240, docks: 300 };
+export const maximumBuilds = 20;
+export const productionShares = [0, 25, 50, 75, 100];
+const item = (gear, vehicles) => ({ gear: gear * lots.gear, vehicles: vehicles * lots.vehicles });
+const kits = { infantry: item(100, 10), armor: item(100, 80), artillery: item(80, 35), garrison: item(60, 0) };
+export const equipmentFor = kind => Object.hasOwn(kits, kind) ? kits[kind] : kits.infantry;
+const integer = (n, high, fallback = 0) => Number.isSafeInteger(n) && n >= 0 && n <= high ? n : fallback;
+const quantity = n => integer(n, 1e10);
+export const queueWork = row => integer(row?.work, 3650 * SHIFT);
+export const unitWork = row => SHIFT * Math.max(1, integer(row?.days, 3650, 1));
+export const workDone = row => queueWork(row) >= unitWork(row);
+export const plantWork = kind => buildingDays[kind] * SHIFT;
+export const priceOf = (key, steps) => rates[key].cents * steps;
+
+// Input coefficients in millionths of national daily demand, per step
+// divided by the opening scale of this economy. Expansion increases demand
+// on the same mines and power grid. It cannot create new inputs.
+const rates = {
+  civil:    { cents: 100000, energy: 55, metals: 75, industry: 90 },
+  gear:     { cents: 140000, energy: 42, metals: 65, industry: 95 },
+  vehicles: { cents: 230000, energy: 64, metals: 105, industry: 110 },
+  air:      { cents: 280000, energy: 70, metals: 85, industry: 125 },
+  sea:      { cents: 320000, energy: 75, metals: 145, industry: 85 },
+};
+
+export function plantState(value) {
+  const count = key => integer(value?.[key], 10000);
+  const builds = [];
+  if (Array.isArray(value?.builds)) {
+    for (const row of value.builds.slice(0, maximumBuilds)) {
+      if (!Object.hasOwn(factories, row?.kind)) continue;
+      builds.push({ kind: row.kind, work: integer(row.work, plantWork(row.kind) - 1),
+        ...(row.paused === true && { paused: true }) });
+    }
+  }
+  return {
+    civil: count("civil"), military: count("military"), docks: count("docks"), builds,
+    gear: quantity(value?.gear), vehicles: quantity(value?.vehicles),
+    spareGear: integer(value?.spareGear, 100000), spareVehicles: integer(value?.spareVehicles, 100000),
+    airShare: productionShares.includes(value?.airShare) ? value.airShare : 50,
+    pace: productionShares.includes(value?.pace) ? value.pace : 100,
+    revision: integer(value?.revision, 1e9),
+  };
+}
+
+export function productionTargets(state, demand) {
+  return {
+    gear: Math.max(0, demand.gear + state.spareGear * lots.gear - state.gear),
+    vehicles: Math.max(0, demand.vehicles + state.spareVehicles * lots.vehicles - state.vehicles),
+  };
+}
+
+export function canEquip(state, kind) {
+  const kit = equipmentFor(kind);
+  return !state || (state.gear >= kit.gear && state.vehicles >= kit.vehicles);
+}
+
+// Charge only troops actually enrolled or restored. A fraction of a
+// formation consumes the corresponding fraction of its equipment.
+export function equip(state, kind, fraction = 1) {
+  if (!state) return fraction;
+  const kit = equipmentFor(kind);
+  const used = Math.min(fraction, state.gear / kit.gear, kit.vehicles ? state.vehicles / kit.vehicles : 1);
+  if (!(used > 0)) return 0;
+  state.gear -= Math.ceil(kit.gear * used - 1e-8);
+  state.vehicles -= Math.ceil(kit.vehicles * used - 1e-8);
+  return used;
+}
+
+// Use spare output before it enters strategic reserves. Part of ordinary
+// demand is already industrial and can also be contracted once. Released
+// stocks can cover the rest, after meeting all ordinary shortages.
+const normalQuota = { energy: 60000, metals: 115000, industry: 100000 };
+export function materialBalance(key, flow, stored, hold, used = 0) {
+  const draw = hold ? 0 : Math.min(stored, flow.need);
+  const ordinary = Math.max(0, normalQuota[key] - (flow.need - draw));
+  const extra = hold ? 0 : stored - draw;
+  const available = ordinary + flow.surplus + extra;
+  const charge = Math.min(used, flow.surplus) + Math.max(0, Math.min(available, used) - flow.surplus - ordinary);
+  const change = Math.min(RESERVE_LIMIT - stored, flow.surplus - draw - charge);
+  return { available, ordinary, draw, change };
+}
+
+export const unused = () => ({ energy: 0, industry: 0, metals: 0 });
+const service = (site, key) => site.base[key] + site.state[key];
+export const capacityOf = site => ({
+  civil: service(site, "civil"), military: service(site, "military"), docks: site.port ? service(site, "docks") : 0,
+});
+
+// First in line gets the first slip or assembly hall. A single hull
+// cannot absorb an entire country's shipbuilding capacity. Groups of
+// factories can work on different orders at once.
+function assign(rows, budget, limit, required, take) {
+  let left = budget;
+  for (const row of rows) {
+    if (!left) break;
+    if (row.paused) continue;
+    const steps = Math.min(left, limit, Math.max(0, required(row) - queueWork(row)));
+    if (steps > 0) {
+      take(row, steps);
+      left -= steps;
+    }
+  }
+  return budget - left;
+}
+
+// Call before each working day and each idle day between orders. For
+// ordinary supply the mills have first claim on fuel and metals. An
+// unlocked reserve used yesterday cannot also cover this morning's gap.
+export function openShift(site, date) {
+  const { supplies } = site;
+  let index = site.checkpoint ?? 0;
+  while (site.changes?.[index] && compareGameDates(site.changes[index].date, date) <= 0) {
+    const next = site.changes[index++];
+    site.speed = next.speed;
+    for (const key of materials) Object.assign(supplies[key], next.rows[key]);
+    site.checkpoint = index;
+  }
+  const { mill } = supplies.industry;
+  if (!mill || !Number.isFinite(mill.missing)) return;
+  const gap = row => Math.max(0, row.gap - (site.hold ? 0 : row.stored * 100 / RESERVE_DAY));
+  const output = suppliedOutput(mill.capacity, mill.imports, mill.missing, mill.damage, gap(supplies.energy), gap(supplies.metals));
+  supplies.industry.need = output.need;
+  supplies.industry.surplus = dailySurplus(output);
+}
+
+// Called with private mutable copies only, in the engine and its previews.
+// Existing ship and wing orders are the actual production lines.
+export function factoryDay(site, demand, wings = [], ships = []) {
+  const { state, base, supplies } = site;
+  const capacity = capacityOf(site);
+  const speed = Math.round(site.speed * state.pace / 100);
+  const scale = base.scale;
+  const actions = [];
+  const needed = productionTargets(state, demand);
+  const add = (key, work, row = null) => { if (work > 0) actions.push({ key, work, row }); };
+  const make = key => (row, steps) => add(key, steps, row);
+  const civ = state.builds.filter(row => row.kind !== "docks" || site.port);
+  assign(civ, capacity.civil * speed, 5 * speed, row => plantWork(row.kind), make("civil"));
+  if (site.port) assign(ships, capacity.docks * speed, 3 * speed, unitWork, make("sea"));
+
+  // Aircraft and ground forces share a finite pool. Idle shares are lent
+  // to the other line unless the player explicitly set that line to zero.
+  const military = capacity.military * speed;
+  const requested = needed.gear + needed.vehicles;
+  const air = state.airShare > 0 && site.air
+    ? Math.max(Math.floor(military * state.airShare / 100), military - requested) : 0;
+  const allocated = assign(wings, air, 3 * speed, unitWork, make("air"));
+  const land = site.air && state.airShare === 100 ? 0 : Math.min(requested, military - allocated);
+  if (land > 0) {
+    // Fulfil military requisitions first. A large peacetime reserve
+    // target must never starve a division waiting for its last vehicles.
+    const urgentGear = Math.max(0, demand.gear - state.gear);
+    const urgentVehicles = Math.max(0, demand.vehicles - state.vehicles);
+    const urgent = urgentGear + urgentVehicles;
+    const gear = land <= urgent ? Math.round(land * urgentGear / urgent)
+      : urgentGear + Math.round((land - urgent) * (needed.gear - urgentGear) / (requested - urgent));
+    add("gear", gear);
+    add("vehicles", land - gear);
+  }
+
+  const gross = unused(), available = unused();
+  const next = { cost: 0, spent: {}, work: {}, used: unused(), available, limited: [], completed: [] };
+  for (const { key, work } of actions) {
+    for (const k of materials) gross[k] += rates[key][k] * work;
+  }
+  let fraction = 1;
+  for (const k of materials) {
+    const flow = supplies[k];
+    available[k] = materialBalance(k, flow, flow.stored, site.hold).available;
+    const possible = available[k] * scale;
+    if (gross[k] > possible) {
+      next.limited.push(k);
+      fraction = Math.min(fraction, possible / gross[k]);
+    }
+  }
+  for (const { key, work, row } of actions) {
+    const steps = Math.floor(work * fraction + 1e-8);
+    if (!steps) continue;
+    if (row) row.work = queueWork(row) + steps;
+    else state[key] += steps;
+    const price = priceOf(key, steps);
+    next.cost += price;
+    next.spent[key] = (next.spent[key] || 0) + price;
+    next.work[key] = (next.work[key] || 0) + steps;
+    for (const k of materials) next.used[k] += rates[key][k] * steps;
+  }
+  for (const k of materials) {
+    next.used[k] = Math.ceil(next.used[k] / scale);
+    const flow = supplies[k];
+    flow.stored += materialBalance(k, flow, flow.stored, site.hold, next.used[k]).change;
+  }
+  if (next.work.civil) {
+    state.builds = state.builds.filter(row => {
+      if (row.work < plantWork(row.kind)) return true;
+      state[row.kind]++;
+      next.completed.push(row.kind);
+      return false;
+    });
+  }
+  return next;
+}

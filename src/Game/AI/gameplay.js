@@ -46,6 +46,7 @@ import { exposureUpdate } from "./agentExpulsion.js";
 import { borderLetters, declarationLetters } from "./countryLetters.js";
 import { diplomacyPatch } from "./diplomacyReports.js";
 import { clockSpyReports, translatedSpyReport } from "../../runtime/spyOrderReports.js";
+import { postedIndustry } from "../../runtime/industry.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
 import { settleSupplyPeriod } from "../../runtime/strategicReserves.js";
 import { financeNews } from "../../runtime/financeNews.js";
@@ -10405,6 +10406,7 @@ const applySimulationResult = async ({
       // Read the old service roll before updating either the war log or
       // the country's name. Event renames then move the entire roll once.
       ...withPeaceBorders(withFrontManpower(baseWorld, turnForces), turnForces?.peaceBorders),
+      ...(turnForces?.production && { modernDayTrade: postedIndustry(baseWorld, turnForces.production).modernDayTrade }),
       // The battlefields as the front engine left them. Written before the
       // events are applied, so that a country or a group an event renames is
       // renamed on its battlefields with everything else.
@@ -11302,7 +11304,7 @@ const applySimulationResult = async ({
     if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
       const period = governmentPeriod(baseWorld, renamedPolities, projectsRun);
       const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
-        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow) : null;
+        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow, fromDate) : null;
       const daily = { world: finished?.world ?? nextWorld, ...period, game: nextGame, fromDate, toDate };
       if (finished) {
         const settled = settleSupplyPeriod(daily, uiString, translateNow);

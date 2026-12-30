@@ -5,28 +5,15 @@ import { formatEconomicDisplayMinor } from "../../server/economicDisplayCurrency
 import { rebuilding, sectors, tradeMarkets } from "./modernDayTrade.js";
 
 import { PROGRAM_SIZE, SUPPLY_PROJECT_DAYS, constructionReceipt, phaseStart, productionQueue,
-  productionSchedule, productionTasks, validSupplyProject } from "./constructionBilling.js";
+  productionTasks } from "./constructionBilling.js";
 export { PROGRAM_SIZE, SUPPLY_PROJECT_DAYS, phaseProgress, phaseStart, productionQueue,
   productionSchedule } from "./constructionBilling.js";
 
+import { expandCapacity as build } from "./supplyCalendar.js";
+export { finishSupplyProjects } from "./supplyCalendar.js";
+
 const keys = Object.keys(sectors);
 const min = (a, b) => a < b ? a : b;
-
-// Preview capacity after existing orders. Actual deliveries depend on
-// conditions when each of the projects finishes.
-function build(ledger, country, key) {
-  const damage = key === "industry" ? rebuilding(ledger, country) : 0;
-  if (damage) {
-    const reconstruction = { ...ledger.reconstruction };
-    if (damage === 10) delete reconstruction[country];
-    else reconstruction[country] = damage - 10;
-    return { ...ledger, reconstruction };
-  }
-  const previous = ledger?.capacity?.[country];
-  return { ...ledger, version: 1, capacity: { ...ledger?.capacity, [country]: {
-    ...previous, [key]: Math.min(100, (Number(previous?.[key]) || 0) + 10),
-  } } };
-}
 
 const stamp = (world, country) => {
   const trade = world.modernDayTrade;
@@ -155,41 +142,4 @@ export function productionDecision(world, country, date, request, t) {
   if (!quote || quote.review !== review) return null;
   return { world: quote.world, title: t("Construction queue"),
     description: t(sectors[quote.row.key]) + " · " + t(type === "cancel" ? "Cancelled" : "Priority") };
-}
-
-// The line is continuous, including over a long skip. Dates belong to the
-// job, not to the day a report is opened. Billing uses the opening schedule.
-export function finishSupplyProjects(world, date, game, t, nameOf) {
-  const trade = world.modernDayTrade;
-  const reports = [];
-  if (!trade?.projects || !isCanonicalGameDate(date)) return { world, reports };
-  const projects = { ...trade.projects }, completed = { ...trade.completed }, queues = { ...trade.queues };
-  let ledger = trade;
-  let changed = false;
-  for (const [country, project] of Object.entries(projects)) {
-    if (!validSupplyProject(project) || compareGameDates(project.due, date) > 0) continue;
-    changed = true;
-    const schedule = productionSchedule(world, country);
-    delete projects[country];
-    delete queues[country];
-    if (!world.countryStats[country] || (world.polityOverrides?.[country]?.status ?? "active") !== "active") continue;
-    const history = Array.isArray(completed[country]) ? [...completed[country]] : [];
-    for (const row of schedule) {
-      if (compareGameDates(row.due, date) > 0) {
-        if (!projects[country]) projects[country] = row;
-        else (queues[country] ??= []).push(row);
-        continue;
-      }
-      const repair = row.key === "industry" && rebuilding(ledger, country) > 0;
-      ledger = build(ledger, country, row.key);
-      history.push(repair ? { ...row, repair: true } : row);
-      reports.push({ id: "supply-" + row.due + "-" + country, date: row.due, round: game.round, kind: "world", notable: true,
-        title: nameOf(country) + " · " + t(repair ? "Industrial capacity restored" : "Domestic production expanded"), concerns: [country], playerRelated: game.country === country,
-        description: t(sectors[row.key]) + " +10 " + t("percentage points") });
-    }
-    completed[country] = history.slice(-40);
-  }
-  if (!changed) return { world, reports };
-  reports.sort((a, b) => compareGameDates(a.date, b.date));
-  return { world: { ...world, modernDayTrade: { ...ledger, projects, completed, queues } }, reports };
 }

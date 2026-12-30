@@ -155,7 +155,7 @@
 //
 // Pure, and runs in bare node.
 
-import { ARMIES_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
+import { ARMIES_MOST, HANGARS_MOST, YARDS_MOST, BASE_WORKS_MOST, DAYS_NUMBERS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, ORDERS_MOST } from "./constants.js";
 import { roleOf } from "./arms.js";
 import { formationKindOf } from "./formationNames.js";
 import { FORMATIONS_PER_POINT, FORMATIONS_PER_POINT_FIRST } from "./muster.js";
@@ -402,6 +402,9 @@ export const returnedOf = (value) => {
   return [...kept.values()];
 };
 
+// The procurement desk and the running army use the same reported strength.
+export const reportedStrength = value => round(value, 100);
+
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
 export const formationRecord = (given) => {
   const value = Array.isArray(given) ? rowRecord(given) : given;
@@ -422,7 +425,7 @@ export const formationRecord = (given) => {
     name: clean(value.name, 80),
     lng: at[0],
     lat: at[1],
-    strength: round(strength, 100),
+    strength: reportedStrength(strength),
     stock: round(numberIn(value.stock, 0, 60, 0), 100),
     tired: round(numberIn(value.tired, 0, 1, 0), 1000),
     works: round(numberIn(value.works, 0, BASE_WORKS_MOST, 0), 100),
@@ -1011,7 +1014,11 @@ export const withKnownPlans = (forces, plans) => {
 };
 
 // Ships a country is building: [{ owner, kind, unitType?, since, days, near? }] (`kind` its role, `unitType` its type), each launched as a fleet `days` after `since`.
-const YARDS_MOST = 600;
+// Only Modern Day contracts carry paid work. Older saves convert their
+// elapsed time once when the first industrial morning is settled.
+const progressOf = entry => Number.isSafeInteger(entry.work) && entry.work >= 0 && entry.work <= 3650000
+  ? { work: entry.work, ...(entry.paused === true && { paused: true }) } : {};
+
 const yardsOf = (value) => {
   const out = [];
   for (const entry of list(value)) {
@@ -1021,7 +1028,7 @@ const yardsOf = (value) => {
     const days = Math.round(numberIn(entry?.days, 0, 3650, -1));
     if (!owner || !kind || days < 0 || out.length >= YARDS_MOST) continue;
     const near = pointOf(entry?.near);
-    out.push({ owner, kind, ...(unitType ? { unitType } : {}), since: clean(entry?.since, 40), days, ...(near ? { near } : {}) });
+    out.push({ owner, kind, ...(unitType ? { unitType } : {}), since: clean(entry?.since, 40), days, ...progressOf(entry), ...(near ? { near } : {}) });
   }
   return out;
 };
@@ -1093,7 +1100,6 @@ const minesOf = (value) => {
 };
 
 // Aircraft a country is building: [{ owner, unitType, since, days, near? }].
-const HANGARS_MOST = 600;
 const hangarsOf = (value) => {
   const out = [];
   for (const entry of list(value)) {
@@ -1102,7 +1108,7 @@ const hangarsOf = (value) => {
     const days = Math.round(numberIn(entry?.days, 0, 3650, -1));
     if (!owner || !unitType || days < 0 || out.length >= HANGARS_MOST) continue;
     const near = pointOf(entry?.near);
-    out.push({ owner, unitType, since: clean(entry?.since, 40), days, ...(near ? { near } : {}) });
+    out.push({ owner, unitType, since: clean(entry?.since, 40), days, ...progressOf(entry), ...(near ? { near } : {}) });
   }
   return out;
 };
@@ -1368,6 +1374,10 @@ export const renameInForces = (forces, from, to) => {
     }),
     navies: musteredOf(all.navies.map((entry) => (is(entry) ? name : entry))),
     yards: all.yards.map((entry) => swap(entry)),
+    wings: all.wings.map(wing => swap(wing)),
+    airs: musteredOf(all.airs.map(entry => is(entry) ? name : entry)),
+    hangars: all.hangars.map(entry => swap(entry)),
+    drops: all.drops.map(entry => swap(entry)),
   });
 };
 
@@ -1430,6 +1440,10 @@ export const withoutPolityInForces = (forces, code, { heirOf = () => "", holderO
     fleets: all.fleets.filter((fleet) => !is(fleet.owner)).map((fleet) => (fleet.order && is(fleet.order.against) ? { ...fleet, order: null } : fleet)),
     navies: all.navies.filter((entry) => !is(entry)),
     yards: all.yards.filter((entry) => !is(entry.owner)),
+    wings: all.wings.filter(wing => !is(wing.owner)),
+    airs: all.airs.filter(entry => !is(entry)),
+    hangars: all.hangars.filter(entry => !is(entry.owner)),
+    drops: all.drops.filter(entry => !is(entry.owner)),
   });
 };
 

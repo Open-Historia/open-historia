@@ -1,4 +1,6 @@
 /*! Open Historia — the player's live accounts for the national advisor. AGPL-3.0-or-later. */
+import { industryDesk } from "./industryForecast.js";
+import { capacityOf, lots } from "./factoryLine.js";
 import { budgetOutlook } from "./budgetOutlook.js";
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { modernDayFinanceView, managedPublicAccount } from "./modernDayFinance.js";
@@ -50,8 +52,17 @@ export function modernDayBudgetBrief(world, game, history, compact = false) {
     readinessPercent:percent(row.readiness*100),
     demandCoveredBySectorPercent:Object.fromEntries(Object.entries(row.bySector).map(([k,n])=>[k,percent(100*n)])),
   });
+  const factory = industryDesk(world,owner,game.gameDate,{ activeOnly:true });
+  const state = factory?.site.state;
   const record = {
     owner, date:game.gameDate, displayCurrency,
+    ...(factory && { production:{
+      ...capacityOf(factory.site), activityPercent:state.pace, aircraftSharePercent:state.airShare,
+      factoriesUnderConstruction:state.builds.length, aircraftOnOrder:factory.wings.length, shipsOnOrder:factory.ships.length,
+      divisionsWaiting:factory.demand.divisions,
+      gear:Math.floor(state.gear/lots.gear), vehicles:Math.floor(state.vehicles/lots.vehicles),
+      gearRequired:Math.ceil(factory.demand.gear/lots.gear), vehiclesRequired:Math.ceil(factory.demand.vehicles/lots.vehicles),
+    } }),
     displayed:{ cash:money(book.cashMinor), publicDebt:money(book.debtMinor),
       revenuePer30Days:money(book.revenueMinor), totalSpendingPer30Days:money(book.expenditureMinor),
       balancePer30Days:money(book.balanceMinor), balancePercentOfRevenue:percent(book.forecastBalancePercent ?? book.balancePercent) },
@@ -60,14 +71,14 @@ export function modernDayBudgetBrief(world, game, history, compact = false) {
       closingCash:money(String(BigInt(book.cashMinor) + BigInt(book.dailyCashChangeMinor))),
       operatingAfterInterest:money(a.operatingMinor),
       ...optionalCosts({ reparationsIn:a.dayInMinor, reparationsOut:a.dayOutMinor,
-        projects:a.dailyProjectMinor, projectLoans:a.dailyServiceMinor, construction:a.dailyConstructionMinor }),
+        projects:a.dailyProjectMinor, projectLoans:a.dailyServiceMinor, construction:a.dailyConstructionMinor, factoryOrders:a.dailyProductionMinor }),
       netBeforeFinancing:money(book.dailyBalanceMinor), borrowing:money(book.dailyBorrowingMinor),
       repayment:money(book.dailyRepaymentMinor), changeInCash:money(book.dailyCashChangeMinor),
     },
     ...(posting && { lastPosting:{ from:posting.from, through:posting.date, netBeforeFinancing:money(posting.balanceMinor),
       borrowed:money(posting.borrowedMinor), repaid:money(posting.repaidMinor), changeInCash:money(posting.cashChangeMinor) } }),
     includedInSpendingPer30Days:{ defence:money(a.spending.defence), interest:money(book.interestMinor),
-      ...optionalCosts({ projects:a.projectMinor, construction:a.constructionMinor, projectLoans:a.serviceMinor, reparations:a.paymentsOutMinor }) },
+      ...optionalCosts({ projects:a.projectMinor, construction:a.constructionMinor, factoryOrders:a.productionMinor, projectLoans:a.serviceMinor, reparations:a.paymentsOutMinor }) },
     debt:{ interestPercent:book.annualRate, automaticRepaymentPercentOfSurplus:book.repayment.enabled ? book.repayment.percent : 0,
       ...(book.grace && { deadline:book.grace.deadline }), ...(book.defaulted && { defaultDate:book.defaultDate }) },
     policyRatePercent:bank.rate, automaticRate:bank.automatic,

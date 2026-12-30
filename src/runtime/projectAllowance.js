@@ -1,6 +1,14 @@
 /*! Open Historia — optional spending limit for ordinary projects. AGPL-3.0-or-later. */
 import { gameDateDayNumber } from "./gameDates.js";
 
+export const supportedWorld = world => world?.builtInMap === "modern-day-world-2026-10-v1"
+  && world.projectFundingMode !== "nonmonetary" && !world.nationalTreasury?.settlement
+  && !world.startingStatBaselines && !world.customStatGrowthRules?.length;
+export const supportedSheet = sheet => sheet && !sheet.customStats && !sheet.continuity?.progressionBlocked
+  && Number.isSafeInteger(sheet.economy?.gdp) && sheet.economy.gdp > 0
+  && Number.isFinite(sheet.economy.publicDebt) && sheet.economy.publicDebt >= 0
+  && Number.isFinite(sheet.economy.budgetBalance);
+
 export const openingAccountId = "modern-day-2016:opening-cash:";
 export const managedPublicAccount = account => account?.source?.kind === "scenario" && account.source.id?.startsWith(openingAccountId)
   && !account.monthlyCashFlows && !account.openingAssessment && !account.budgetComposition;
@@ -13,9 +21,7 @@ export const validProjectLimit = limit => limit === SURPLUS_LIMIT || limit === n
 // undefined keeps the scenario's own rules. A managed treasury has no
 // aggregate ceiling until the player sets one. Zero is an explicit freeze.
 export function projectLimit(world, owner) {
-  if (world?.builtInMap !== "modern-day-world-2026-10-v1" || world.projectFundingMode === "nonmonetary"
-      || world.nationalTreasury?.settlement || world.startingStatBaselines || world.customStatGrowthRules?.length
-      || world.countryStats?.[owner]?.customStats || world.countryStats?.[owner]?.continuity?.progressionBlocked) return undefined;
+  if (!supportedWorld(world) || world.countryStats?.[owner]?.customStats || world.countryStats?.[owner]?.continuity?.progressionBlocked) return undefined;
   const account = world.nationalTreasury?.accounts?.find(a => a.owner === owner);
   if (!managedPublicAccount(account)) return undefined;
   const limit = world.modernDayFinance?.projectLimits?.[owner] ?? null;

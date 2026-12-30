@@ -12,6 +12,7 @@
 // In the drawer, the wings as they stand. Like the rail, these only show and ask: the room (forcesRoom.jsx) sends every
 // order through runtime/forcesWrites.js.
 
+import { FactoryQuote, useFactoryQuote } from "./FactoryQuote.jsx";
 import React, { useEffect, useState } from "react";
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
@@ -76,7 +77,7 @@ const missionOf = (wing) => (wing.mission && wing.mission.state === "standing" ?
 //   onPick(id), onMission(kind), onOrder(mission | null), onBase(), onDeck(id), onBuild(type, count), onClose()
 //   dropping   how many of the player's formations are picked out in the room, to fly in; canDrop, whether it has
 //              aircraft that carry troops
-export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable = [], locked, tool, mission, dropping = 0, canDrop = false, onPick, onMission, onOrder, onBase, onDeck, onBuild, onClose }) => {
+export const WingsPlate = ({ world, game, isMobile, wings, picked, carriers = [], buildable = [], locked, tool, mission, dropping = 0, canDrop = false, onPick, onMission, onOrder, onBase, onDeck, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const jointCover = useWarRoom((state) => state.jointCover);
   const wing = wings.find((entry) => entry.id === picked) ?? null;
@@ -86,6 +87,7 @@ export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable =
   const [type, setType] = useState("");
   const [deck, setDeck] = useState("");
   const building = buildable.some((entry) => entry.id === type) ? type : buildable[0]?.id ?? "";
+  const quote = useFactoryQuote(world, game, "air", building, buildable.length ? 1 : 0);
   const ship = carriers.some((entry) => entry.id === deck) ? deck : carriers[0]?.id ?? "";
   const off = locked || !wing;
   const placing = (kind) => tool === "aircraft" && mission === kind;
@@ -150,11 +152,12 @@ export const WingsPlate = ({ isMobile, wings, picked, carriers = [], buildable =
       {buildable.length > 0 && (
         <>
           <Heading style={{ marginTop: "0.2rem" }}>Factories</Heading>
+          <FactoryQuote value={quote} />
           <div style={{ display: "flex", gap: "0.35rem" }}>
             <select data-no-translate value={building} disabled={locked} onChange={(event) => setType(event.target.value)} aria-label="The aircraft to build" style={selectStyle}>
               {buildable.map((entry) => <option key={entry.id} value={entry.id}>{translateNow(entry.name)}</option>)}
             </select>
-            <button type="button" className="oh-tap" data-oh-war-room-wing-build="" disabled={locked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked)}>Build</button>
+            <button type="button" className="oh-tap" data-oh-war-room-wing-build="" disabled={locked || quote?.blocked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked || quote?.blocked)}>Build</button>
           </div>
         </>
       )}

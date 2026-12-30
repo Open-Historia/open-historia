@@ -53,7 +53,8 @@
 
 import { airfieldsOf } from "./airForces.js";
 import { PLAIN_RANGE_KM } from "./airWar.js";
-import { SPREAD_KM } from "./constants.js";
+import { FLEETS_MOST, FORMATIONS_MOST, HANGARS_MOST, SPREAD_KM, YARDS_MOST } from "./constants.js";
+import { WINGS_MOST } from "./wings.js";
 import { kmBetween } from "./globe.js";
 import { writeGroundDays } from "./ground.js";
 import { sheetOf } from "./nearby.js";
@@ -318,6 +319,7 @@ export const restrictInput = (input = {}, job = {}) => {
   return {
     ...input,
     forces,
+    ...(input.industry && { industry: ofMine(input.industry) }),
     // Every strike waiting, whole, in every theatre (each hits its own countries' with it: strikeOrders.js answers), in
     // place of its forces' (run.js `waitingStrikes`): every theatre leaves the same ones waiting, and the merge keeps
     // them once (mergeTheatres).
@@ -998,6 +1000,7 @@ export const mergeTheatres = (parts, { input }) => {
     losses: results.flatMap((result) => list(result.losses)),
     attrition: results.flatMap((result) => list(result.attrition)),
     drawn: results.flatMap((result) => list(result.drawn)),
+    ...(results.some(result => result.production) && { production: results.flatMap(result => list(result.production)) }),
     fortifications: lines,
     fillsMade,
     seas: seasTogether(results.map((result) => result.seas)),
@@ -1151,6 +1154,16 @@ export const runTheatres = async ({ input, execute, links = [], busy = [], least
     throw error;
   }
   const parts = current.map((entry) => entry.part);
+  // Two theatres can each see the last free place in a global roster.
+  // Resolve that rare collision as one run before charging either side.
+  if (input.industry?.length) {
+    const limits = { wings: WINGS_MOST, fleets: FLEETS_MOST, formations: FORMATIONS_MOST, hangars: HANGARS_MOST, yards: YARDS_MOST };
+    for (const [field, most] of Object.entries(limits)) {
+      if (parts.reduce((n, part) => n + list(part.result?.fields?.[field]).length, 0) <= most) continue;
+      letGo();
+      return { result: null, theatres, parts: [], joined, whole: true };
+    }
+  }
   const result = typeof merge === "function" ? merge(parts, theatres) : mergeTheatres(parts, { input });
   return { result, theatres, parts, joined, records: current.map((entry) => ({ owners: entry.owners, days: entry.days })) };
 };

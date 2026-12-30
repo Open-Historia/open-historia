@@ -1,4 +1,6 @@
 /*! Open Historia — the next quarterly review on the player's budget desk. AGPL-3.0-or-later. */
+import { industryDesk, forecastProduction } from "./industryForecast.js";
+import { postedIndustry } from "./industry.js";
 import { diffGameDays } from "./gameDates.js";
 import { expireCrisisControls, rebuilding, tradeMarkets, tradingCountry } from "./modernDayTrade.js";
 import { finishSupplyProjects } from "./productionProgram.js";
@@ -30,7 +32,9 @@ export function budgetOutlook(world, country, date, book) {
       !market.issuers.length && !market.enemies.length && !market.blockade && !rebuilding(trade, country))) return book;
   const game = { country, gameDate: until };
   const finished = finishSupplyProjects(world, until, game, plain, plain);
-  const closing = expireCrisisControls(finished.world, until).world;
+  const factory = forecastProduction(industryDesk(world, country, date, { market, activeOnly: true }), days);
+  const projected = factory ? postedIndustry(finished.world, [factory.site]) : finished.world;
+  const closing = expireCrisisControls(projected, until).world;
   const { world: future, reports } = settleSupplyPeriod({
     world:closing, before:world, fromDate:date, toDate:until, game,
   }, plain, plain);

@@ -23,6 +23,7 @@ import { mutateCanonicalTurnState } from "./gameState.js";
 import { manualBranches, takingCommand } from "./commandTransfer.js";
 import { eraOf } from "./unitMotion.js";
 import { armsOf } from "./unitTypeSets.js";
+import { industrialCampaign } from "./industry.js";
 import { eraSettingOf } from "./warSettings.js";
 
 export const FORCES_TURN_RUNNING = "A turn is being resolved: orders are taken once it has landed.";
@@ -51,7 +52,7 @@ export const sendForcesOp = async (op, { turnRunning = () => false, fieldable = 
   let made = {};
   await mutateCanonicalTurnState(({ game, world }) => {
     if (turnRunning()) throw new Error(FORCES_TURN_RUNNING);
-    const result = applyForcesOp(world?.forces, sent, { player: game?.country, date: game?.gameDate || game?.startDate, fieldable, men, by: general ? "general" : "player", era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), atWar: atWarWith(world?.wars, game?.country), unitTypes: armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).unitTypes });
+    const result = applyForcesOp(world?.forces, sent, { separateBatches: industrialCampaign(world, game), player: game?.country, date: game?.gameDate || game?.startDate, fieldable, men, by: general ? "general" : "player", era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), atWar: atWarWith(world?.wars, game?.country), unitTypes: armsOf(world, { era: eraOf(String(game?.gameDate ?? ""), eraSettingOf(world)), date: String(game?.gameDate ?? "") }).unitTypes });
     if (result.error) {
       refusal = result.error;
       return null;

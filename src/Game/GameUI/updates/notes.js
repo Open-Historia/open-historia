@@ -54,6 +54,27 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-factories",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "factories",
+      title: "Factories and dockyards",
+      lead: "Open Production in the Country panel to plan construction and equip your forces.",
+      sections: [
+        { heading: "Production queue", icon: "gear", items: [
+          "Civilian factories build new plants and dockyards.",
+          "Set priorities and check delivery dates, material use and daily costs.",
+        ] },
+        { heading: "Armed forces", icon: "plane", items: [
+          "Military factories equip divisions, replace losses and build aircraft.",
+          "Order ships at a port and follow their progress in the War Room.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-workforce",
     kind: "major",
     date: "2026-12-30",

@@ -5,6 +5,8 @@ import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { peaceCalendar } from "./peacePayments.js";
 import { allocateBudget } from "./budgetPolicy.js";
 import { addGameMonths, compareGameDates, formatGameDate, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
+import { supportedSheet, supportedWorld } from "./projectAllowance.js";
+import { expenseCalendar } from "./industryForecast.js";
 import { constructionCharge, productionSchedule } from "./constructionBilling.js";
 import { bankFor, policySpread } from "./monetaryPolicy.js";
 
@@ -14,14 +16,6 @@ const signed = (a, b) => a < 0n ? -((-a + b / 2n) / b) : (a + b / 2n) / b;
 // GDP in dollars * percent = annual cents. Avoid unsafe floating-point
 // arithmetic when a large economy owes more than 2^53 cents.
 const shareOfGdp = (gdp, percent) => signed(BigInt(gdp) * BigInt(Math.round(percent * 1e6)), 1000000n);
-const supportedWorld = world => world?.builtInMap === "modern-day-world-2026-10-v1"
-  && world.projectFundingMode !== "nonmonetary" && !world.nationalTreasury?.settlement
-  && !world.startingStatBaselines && !world.customStatGrowthRules?.length;
-const supportedSheet = sheet => sheet && !sheet.customStats && !sheet.continuity?.progressionBlocked
-  && Number.isSafeInteger(sheet.economy?.gdp) && sheet.economy.gdp > 0
-  && Number.isFinite(sheet.economy.publicDebt) && sheet.economy.publicDebt >= 0
-  && Number.isFinite(sheet.economy.budgetBalance);
-
 const nextQuarter = date => {
   const { year, month } = parseGameDate(date);
   return addGameMonths(formatGameDate({ year, month: 1 + 3 * Math.floor((month - 1) / 3), day: 1 }), 3);
@@ -140,13 +134,14 @@ export { accrue, accrueOperatingBalance, annualBudget, clamp, nextQuarter, posit
 // income, interest, upkeep, construction schedule and fractional cents as
 // the treasury. A skip holds the opening conditions until the next review.
 // A new accepted day always starts from the actual accounts again.
-function operatingCalendar(world, country, start, index) {
+function operatingCalendar(world, country, start, index, posted) {
   const opening = openingFigures[openingName(world, country)], sheet = world.countryStats?.[country];
   if (!supportedWorld(world) || !opening || !supportedSheet(sheet) || !isCanonicalGameDate(start)) return () => 0n;
   const last = world.modernDayFinance?.byPolity?.[country];
   const debt = principal(sheet, last, world.projectFinanceDebt?.find(row => row.owner === country));
   const spread = policySpread(openingName(world, country), bankFor(world, country));
   const schedule = productionSchedule(world, country);
+  const expense = expenseCalendar(world, country, start, posted);
   let from = start, carry = last?.carry ?? 0, pricing, balance;
   return date => {
     if (!pricing || compareGameDates(from, pricing.nextReviewDate) >= 0) {
@@ -154,7 +149,7 @@ function operatingCalendar(world, country, start, index) {
       balance = annualBudget(sheet, opening, debt, pricing, world, country, index).balance;
     }
     const income = accrue(balance, 1, carry);
-    const available = income.cents - constructionCharge(schedule, from, date);
+    const available = income.cents - constructionCharge(schedule, from, date) - expense(date);
     carry = income.carry;
     from = date;
     return available;
@@ -162,7 +157,7 @@ function operatingCalendar(world, country, start, index) {
 }
 
 export const paymentCalendar = (world, start, index, options = {}) => peaceCalendar(world, start, {
-  ...options, flowFor: name => operatingCalendar(world, name, start, index),
+  ...options, flowFor: name => operatingCalendar(world, name, start, index, options.posted),
 });
 
 export function surplusCalendar(world, country, start, index) {

@@ -22,6 +22,16 @@ const safeCarry = (value, limit) => {
 };
 const ratio = (rate, days) => (rate === null ? 1 : Math.pow(1 + rate / 100, days / DAYS_PER_YEAR));
 
+const residents = (sheet, multiplier) =>
+  (Number(sheet.population?.total) + safeCarry(sheet.continuity?.populationRemainder, 0.5)) * multiplier;
+
+// A clock can recognise the exact next census without running the GDP
+// and regional ledgers twice. Only advanceSheet commits that change.
+export const nextDailyPopulation = sheet => {
+  const rate = rateOf(sheet?.population?.annualGrowthRate, MIN_POPULATION_GROWTH, MAX_POPULATION_GROWTH);
+  return Number.isFinite(rate) ? Math.round(residents(sheet, ratio(rate, 1))) : sheet?.population?.total;
+};
+
 // Distribute a national rounded population by existing territorial weights.
 // Largest remainder keeps all inhabitants accounted for when each component
 // has to be stored as an integer.
@@ -70,9 +80,7 @@ const advanceSheet = (source, { fromDate, toDate, fundingMode }) => {
 
   const baselinePopulation = Number(sheet.population?.total);
   if (!Number.isSafeInteger(baselinePopulation) || baselinePopulation <= 0) return null;
-  const previousExactPopulation = baselinePopulation
-    + safeCarry(sheet.continuity?.populationRemainder, 0.5);
-  const exactPopulation = previousExactPopulation * populationMultiplier;
+  const exactPopulation = residents(sheet, populationMultiplier);
   if (!Number.isFinite(exactPopulation) || exactPopulation < 1 || exactPopulation > Number.MAX_SAFE_INTEGER) return null;
   const newPopulation = Math.round(exactPopulation);
   const populationRemainder = exactPopulation - newPopulation;

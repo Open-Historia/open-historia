@@ -15,6 +15,7 @@
 // In the drawer, the fleets as they stand: kind, strength, and what each is doing. Like the rail, these only show and
 // ask: the room (forcesRoom.jsx) sends every order through runtime/forcesWrites.js.
 
+import { FactoryQuote, useFactoryQuote } from "./FactoryQuote.jsx";
 import React, { useEffect, useState } from "react";
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
@@ -76,7 +77,7 @@ export const fleetTitle = (fleet, types) => fleet.name || `${fleet.owner} ${flee
 //   locked     nothing can be ordered now
 //   tool, station   the tool in hand, and what a click orders for the fleet
 //   onPick(id), onOrder(order | null), onPlace("patrol" | "attack" | "hunt" | "landing"), onBuild(kind, count), onClose()
-export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing, types = [], buildable = [], locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
+export const FleetsPlate = ({ world, game, isMobile, fleets, picked, enemies, cover, landing, types = [], buildable = [], locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const jointBombard = useWarRoom((state) => state.jointBombard);
   const jointCover = useWarRoom((state) => state.jointCover);
@@ -89,6 +90,7 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
   const [kind, setKind] = useState("");
   const target = enemies.includes(enemy) ? enemy : enemies[0] ?? "";
   const building = buildable.some((type) => type.id === kind) ? kind : buildable[0]?.id ?? "";
+  const quote = useFactoryQuote(world, game, "sea", building, buildable.length ? 1 : 0);
   const carrying = fleet?.cargo?.length > 0;
   const warship = fleet && !isTransport(fleet);
   const off = locked || !fleet || carrying;
@@ -167,11 +169,12 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
       {buildable.length > 0 && (
         <>
           <Heading style={{ marginTop: "0.2rem" }}>Shipyards</Heading>
+          <FactoryQuote value={quote} />
           <div style={{ display: "flex", gap: "0.35rem" }}>
             <select data-no-translate value={building} disabled={locked} onChange={(event) => setKind(event.target.value)} aria-label="The ships to build" style={selectStyle}>
               {buildable.map((type) => <option key={type.id} value={type.id}>{translateNow(type.name)}</option>)}
             </select>
-            <button type="button" className="oh-tap" data-oh-war-room-fleet-order="build" disabled={locked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked)}>Lay down</button>
+            <button type="button" className="oh-tap" data-oh-war-room-fleet-order="build" disabled={locked || quote?.blocked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked || quote?.blocked)}>Lay down</button>
           </div>
         </>
       )}

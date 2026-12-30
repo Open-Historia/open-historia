@@ -34,8 +34,11 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
+import { rosterRoom } from "./production.js";
+import { deliveredUnit } from "../industry.js";
+import { workDone } from "../factoryLine.js";
 import { PREYS_ON_UNARMED, armsReader, navyOf, roleOf, weaponOn } from "./arms.js";
-import { BREAKS_AT, CONVOY_LOSS, DOCKYARD_PER_DAY, ENGAGE_LEAST, ENGAGE_SPAN, EVADES, FULL_STRENGTH, KEEN, LOST_UNDER, PORT_KM, REFIT_DAYS, SEA_BATTLE_LOSS, SEA_DETOUR, SEA_DETOUR_KM, SORTIE_COMMANDS, SUNK_AT, BLOCKADE_STATIONS } from "./constants.js";
+import { FLEETS_MOST, YARDS_MOST, BREAKS_AT, CONVOY_LOSS, DOCKYARD_PER_DAY, ENGAGE_LEAST, ENGAGE_SPAN, EVADES, FULL_STRENGTH, KEEN, LOST_UNDER, PORT_KM, REFIT_DAYS, SEA_BATTLE_LOSS, SEA_DETOUR, SEA_DETOUR_KM, SORTIE_COMMANDS, SUNK_AT, BLOCKADE_STATIONS } from "./constants.js";
 import { fleetOrderOf, fleetRecord, liftOf } from "./fleets.js";
 import { drawFrom, kmBetween, pointBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
@@ -292,7 +295,11 @@ export const orderFleets = (run, owner, fleets, given) => {
 // id, or a role: none, and the navy's own shares decide (arms.js navyOf). Returns how many were laid down.
 export const layDown = (run, owner, count, { kind = "", near = null, days = null } = {}) => {
   const asked = Math.max(0, Math.round(Number(count) || 0));
-  if (!(asked > 0) || harboursHeldBy(run, owner).length === 0) return 0;
+  if (!(asked > 0) || run.yards.length + asked > YARDS_MOST || harboursHeldBy(run, owner).length === 0) return 0;
+  if (run.factories?.has(nameKey(owner))) {
+    if (run.yards.length + asked > rosterRoom(run.fleets, FLEETS_MOST)) return 0;
+    days = null;
+  }
   const named = kind ? run.arms.of(kind) ?? run.arms.seaRole(roleOf(kind), owner) : null;
   if (kind && (!named || named.base !== "naval")) return 0;
   const types = named ? Array(asked).fill(named) : navyOf(run.arms, owner, asked);
@@ -309,15 +316,23 @@ export const layDown = (run, owner, count, { kind = "", near = null, days = null
 export const launchFleets = (run) => {
   if (run.yards.length === 0) return;
   const kept = [];
+  let room = rosterRoom(run.fleets, FLEETS_MOST);
   for (const entry of run.yards) {
-    if (run.day - entry.began < entry.days) {
+    const factory = run.factories?.get(nameKey(entry.owner));
+    if (room <= 0 || (factory ? entry.paused || !factory.port || !workDone(entry) : run.day - entry.began < entry.days)) {
       kept.push(entry);
       continue;
     }
     const port = homePortOf(run, entry.owner, entry.near ?? null);
-    if (!port) continue;
+    if (!port) {
+      if (factory) kept.push(entry);
+      continue;
+    }
     const ship = raiseFleet(run, { owner: entry.owner, kind: entry.kind, unitType: entry.unitType ?? "", lng: port[0], lat: port[1], port });
+    if (ship) room--;
+    if (factory && ship) deliveredUnit(factory, run.dateOf(run.day + 1), "sea", entry.unitType);
     if (ship) run.say({ k: "launched", id: ship.id, owner: ship.owner, kind: ship.kind });
+    else if (factory) kept.push(entry);
   }
   run.yards = kept;
 };

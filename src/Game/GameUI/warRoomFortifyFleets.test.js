@@ -35,11 +35,12 @@ const writes = read("../../runtime/warRoomWrites.js");
 
 test("the rail has a key that draws a fortified line, and one that puts out the fleets", () => {
   assert.match(rail, /<RailKey label="Fortify" [^>]*on=\{tool === "fortify" \|\| drafted\} disabled=\{locked \|\| !canFortify\} onClick=\{\(\) => onTool\("fortify"\)\}>/);
-  assert.match(forcesRail, /<RailKey label="Fleets" [^>]*disabled=\{fleets === 0\} onClick=\{onFleets\}>/);
+  assert.match(forcesRail, /<RailKey label="Fleets" [^>]*disabled=\{fleets === 0 && !canOrderShips\} onClick=\{onFleets\}>/);
+  assert.match(forcesRail, /<RailKey label="Wings" [^>]*disabled=\{wings === 0 && !canOrderAircraft\} onClick=\{onAircraft\}>/);
   // (No Fleets key in a scenario without navies: the Wars feature; and none in the battlefields' room.)
   assert.match(forcesRail, /\{navies && <RailKey label="Fleets" /);
   assert.doesNotMatch(rail, /label="Fleets"/);
-  assert.match(room, /navies=\{navies\}\s*fleets=\{fleets\.length\}\s*fleetsOut=\{fleetsOut\}\s*onFleets=\{/);
+  assert.match(room, /navies=\{navies\}\s*fleets=\{fleets\.length\}\s*canOrderShips=\{seaBuildable\.length > 0 && industrialCampaign\(world, game\)\}\s*fleetsOut=\{fleetsOut\}\s*onFleets=\{/);
   // A line is drawn only where the scenario's wars have fortified lines.
   assert.match(panel, /const canFortify = useMemo\(\(\) => warSettingsOf\(\{ warSettings: world\?\.warSettings \}\)\.mechanics\.walls === true/);
   // What the tool in hand wants done is said beside the rail.

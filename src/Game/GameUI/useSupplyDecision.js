@@ -1,6 +1,7 @@
 /*! Open Historia — reviewed supply decisions. AGPL-3.0-or-later. */
 import { useRef, useState } from "react";
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { factoryAccess } from "./factoryAccess.js";
 import { supplyDecision } from "../../runtime/supplyDecisions.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { uiString as t, translateNow } from "../../runtime/translator.js";
@@ -36,7 +37,8 @@ export function useDecision(world, target) {
                 if (id !== getLibraryState()?.activeGameId || isSimulationBusy() || isSharedMultiplayerSession() ||
                     isSceneInProgress(latest.world.activeInteractive) || unseenEventIdsFor(latest.world).size) return null;
                 const change = supplyDecision(latest, { type, actor: game.country, target, sector, review,
-                    revision: game.playerControl?.revision ?? 0 }, scenario(), t, key => supplyCountryName(latest.world, key));
+                    revision: game.playerControl?.revision ?? 0 }, scenario(), t, key => supplyCountryName(latest.world, key),
+                type === "industry" ? factoryAccess(latest.world, game.country) : null);
                 if (!change) return null;
                 const event = normalizeEventEntry(change.event, latest.events.length);
                 return event ? { world: change.world, events: [...latest.events, event] } : null;

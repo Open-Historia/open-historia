@@ -93,7 +93,9 @@
 .oh-supply-table i i:nth-child(3) { background: var(--dossier-accent); }
 .oh-supply-released { color: var(--dossier-accent); grid-column: 1 / -1; font-size: .73rem; }
 @container (max-width: 430px) {
-  .oh-country-dossier-tabs[data-production=true] button { font-size: .59rem !important; }
+  /* Share the remaining width after measuring translated labels. */
+  .oh-country-dossier-tabs[data-production=true] { display: flex !important; }
+  .oh-country-dossier-tabs[data-production=true] button { flex-basis: max-content !important; font-size: .59rem !important; }
 }
 .oh-trade-readiness { border-block-start: 1px solid var(--dossier-line, rgba(162,191,212,.25)); padding-block-start: .55rem; }
 .oh-trade-readiness strong { font-size: .78rem; }

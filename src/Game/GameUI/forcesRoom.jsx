@@ -97,6 +97,7 @@ import { ForcesIntel } from "./forcesIntel.jsx";
 import { COUNCIL_TALK } from "../../runtime/generalTalks.js";
 import { weatherAhead } from "./forcesWeather.js";
 import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
+import { industrialCampaign } from "../../runtime/industry.js";
 import { ForcesRail } from "./forcesRail.jsx";
 import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { TheaterTabs, TheaterView, useCoverage } from "./TheaterView.jsx";
@@ -1234,6 +1235,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         formed={drawnFormations.length > 0}
         navies={navies}
         fleets={fleets.length}
+        canOrderShips={seaBuildable.length > 0 && industrialCampaign(world, game)}
         fleetsOut={fleetsOut}
         onFleets={() => {
           setPlate("");
@@ -1243,6 +1245,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         station={station}
         aircraft={aircraft}
         wings={wings.length}
+        canOrderAircraft={airBuildable.length > 0 && industrialCampaign(world, game)}
         aircraftOut={aircraftOut}
         onAircraft={() => {
           setPlate("");
@@ -1333,6 +1336,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       )}
       {railShown && !draft && tool === "callup" && (
         <CallUpPlate
+          world={world} game={game}
           isMobile={isMobile}
           under={mine.length}
           coming={coming}
@@ -1385,6 +1389,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       )}
       {railShown && !draft && !plate && fleetsOut && (
         <FleetsPlate
+          world={world} game={game}
           isMobile={isMobile}
           fleets={fleets}
           picked={pickedFleet}
@@ -1405,6 +1410,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       )}
       {railShown && !draft && !plate && !fleetsOut && aircraftOut && (
         <WingsPlate
+          world={world} game={game}
           isMobile={isMobile}
           wings={wings}
           picked={pickedWing}

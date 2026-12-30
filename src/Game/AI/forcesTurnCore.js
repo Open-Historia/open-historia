@@ -33,6 +33,8 @@
 import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
 import { defenceShortages, readinessByService } from "../../runtime/defenceBudget.js";
 import { policyFor } from "../../runtime/budgetPolicy.js";
+import { industryInputs } from "../../runtime/industryForecast.js";
+import { nextDailyPopulation } from "../../runtime/countryStatsProgression.js";
 import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
@@ -165,9 +167,10 @@ const capitalsOf = (world) => {
 // Only single-player Modern Day has a defence policy. Workers receive
 // the game and its human seats, not the page's multiplayer session state.
 // The policy affects enlisted forces, never how many units are raised.
+const singleEconomy = (world, game, players) => list(players).length <= 1 && list(game?.humanCountries).length <= 1 &&
+  isModernDayEconomy(world, { game, scenarioId: game?.scenarioId ?? "default" });
 const fundedArms = (world, game, players, policyOnly = false) => {
-  if (list(players).length > 1 || list(game?.humanCountries).length > 1 ||
-      !isModernDayEconomy(world, { game, scenarioId: game?.scenarioId ?? "default" })) return [];
+  if (!singleEconomy(world, game, players)) return [];
   const funding = [];
   const losses = policyOnly ? new Map() : defenceShortages(world);
   const countries = new Set([...Object.keys(world.modernDayFinance?.policy ?? {}), ...losses.keys()]);
@@ -190,7 +193,7 @@ const fundedArms = (world, game, players, policyOnly = false) => {
 //             airOn), read on the page and sent as data (forcesApply.js pageReadingsOf)
 //   airTransport  whether it carries troops by air (the Wars feature's air transport, frontsGate.js transportMediaOn),
 //             the same way
-export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true }) => {
+export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, daily = false }) => {
   const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups }), capitalOf: capitalsOf(world) };
   const funding = new Map(fundedArms(world, game, players));
   readers.defenceReadinessOf = (owner, service) => funding.get(fold(owner))?.[service] ?? 1;
@@ -202,6 +205,8 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     atlas,
     readers,
     funding,
+    // The running clock receives fresh stocks at each midnight.
+    factories: period => industryInputs(world, game, players, air, navies, daily ? null : period),
     // (The unit types the war at sea and in the air is fought with: the scenario's own, with the figures an old save was
     // already fighting with where it has never said. runtime/unitTypeSets.js)
     unitTypes: armsOf(world, { era, date: clean(game?.gameDate) }).unitTypes,
@@ -333,6 +338,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   return {
   // (What the run reads of the world beside its forces: its wars, its lines and its kinds of troops. Its wings are the
   // forces' own: runtime/forces/wings.js.)
+  industry: setting.factories({ fromDate, toDate, requestedDays, warsAfter }),
   world: { forces: beginWith(world, setting).forces, wars: world.wars, peaceTreaties: world.peaceTreaties, fortifications: world.fortifications, unitTypes: world.unitTypes },
   atlas: setting.atlas,
   cities: setting.cities,
@@ -427,12 +433,15 @@ export const releaseClockRun = state => {
   state.clock = null;
 };
 
-const clockPrint = (args, fields, result = null) => {
+const clockPrint = (args, fields, result = null, census = null) => {
   const { world, game, front, players, campaignId, mapKey, groups, navies, air, airTransport, operations, espionage } = args;
-  // As in a 30-day skip, the manpower pool is set at the start of the
-  // period. Its daily accounting must not restart the campaign.
-  const figures = Object.entries(world.countryStats ?? {}).map(([country, sheet]) =>
-    [country, sheet?.capital, sheet?.military, sheet?.population?.total]);
+  // A routine day of population growth updates recruitment in place.
+  // Any other change to the roster, census or military policy replans.
+  const figures = Object.entries(world.countryStats ?? {}).map(([country, sheet]) => {
+    const total = sheet?.population?.total, expected = census?.get(country);
+    const grew = expected && expected.next === total && sheet?.continuity?.lastProgressedDate === game.gameDate;
+    return [country, sheet?.capital, sheet?.military, grew ? expected.was : total];
+  });
   const expected = {
     ...world, countryStats: figures, warWeariness: null, warResources: null, blockades: null,
     // Daily interest and treasury updates do not cause a replan. A new
@@ -441,6 +450,7 @@ const clockPrint = (args, fields, result = null) => {
     // Reprice shortages in the live run. Depleting the last day of a
     // reserve must not interrupt a march or reset staff and battle history.
     modernDayTrade: null,
+    nationalTreasury: null,
     // A treaty's payment counter changes every day while the military
     // access it grants stays the same. A change to its terms still replans.
     agreements: list(world.agreements).map(({ carryDays: _days, ...terms }) => terms),
@@ -476,16 +486,18 @@ export const clockTurn = async (args, state) => {
   const date = game.gameDate;
   const entry = state.clock;
   const resumed = Boolean(entry && entry.atlas === atlas && entry.date === date
-    && entry.print === clockPrint(args, entry.fields));
+    && entry.print === clockPrint(args, entry.fields, null, entry.census));
   if (!resumed) {
     releaseClockRun(state);
     const watched = watchedWorld(world);
-    const { runArgs, setting } = turnOf("rehearse", { ...args, world: watched.world, days: 30 });
+    const { runArgs, setting } = turnOf("clock", { ...args, world: watched.world, days: 30 });
     state.clock = { atlas, era: setting.era, fields: watched.read, run: openForcesClock(runArgs, setting.funding), age: 0 };
   }
   const current = state.clock;
   try {
-    if (resumed) current.run.supply(new Map(fundedArms(world, game, args.players)));
+    if (resumed) current.run.supply(new Map(fundedArms(world, game, args.players)),
+      industryInputs(world, game, args.players, args.air, args.navies),
+      entry.census && frontWorldReaders(world, { baseOwners: args.front.baseOwners, groups: args.groups }).peopleOf);
     const result = await drawn(current.run.step(), atlas, world, date);
     // Drop a month's histories, and restart when groups change hands.
     // A release while rendering a pocket must stay released.
@@ -493,6 +505,9 @@ export const clockTurn = async (args, state) => {
       if (++current.age >= 30 || result.peaceBorders?.length || result.flips.some(flip => flip.kind !== "control")) releaseClockRun(state);
       else {
         current.date = addGameDays(date, 1);
+        current.census = singleEconomy(world, game, args.players) ?
+          new Map(Object.entries(world.countryStats ?? {}).map(([name, sheet]) =>
+            [name, { was: sheet?.population?.total, next: nextDailyPopulation(sheet) }])) : null;
         current.print = clockPrint(args, current.fields, result);
       }
     }
@@ -515,8 +530,8 @@ const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) =>
 // (theatreTurn) makes the same run of it.
 const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, lean = false } = {}) => {
   const fromDate = clean(game?.gameDate);
-  if (what === "rehearse") {
-    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
+  if (what === "rehearse" || what === "clock") {
+    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport, daily: what === "clock" });
     const extras = extrasOf(world, setting, { espionage, operations });
     return { setting, extras, fromDate, runArgs: runArgsOf({ world, setting, extras, campaignId, round: (Number(game?.round) || 1) + 1, fromDate, toDate: "", requestedDays: days }) };
   }

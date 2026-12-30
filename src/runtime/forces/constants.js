@@ -14,6 +14,8 @@ export const MEN_PER_FORMATION = Object.freeze([2000, 5000, 12000, 10000]);
 // were, with the armies (muster.js FORMATIONS_PER_POINT).
 export const FORMATIONS_MOST = 24000;
 export const FORMATIONS_PER_OWNER_MOST = 3600;
+export const YARDS_MOST = 600;
+export const HANGARS_MOST = 600;
 export const ARMIES_MOST = 600;
 export const ORDERS_MOST = 1200;
 

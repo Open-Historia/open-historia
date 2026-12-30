@@ -59,6 +59,7 @@ function CashForecast({ view, language, currency }) {
             </details></div>}
             {Number(costs.dailyServiceMinor) > 0 && row("Project loan payments", -BigInt(costs.dailyServiceMinor))}
             {row("Domestic production", -BigInt(costs.dailyConstructionMinor))}
+            {Number(costs.dailyProductionMinor) > 0 && row("Factory orders", -BigInt(costs.dailyProductionMinor))}
             {view.repayment.enabled && row("Automatic debt repayment", -BigInt(view.dailyRepaymentMinor))}
             {row("Daily change", view.dailyCashChangeMinor)}
         </dl>
@@ -77,6 +78,7 @@ function CashForecast({ view, language, currency }) {
             <dl>
                 {row("Projects and loan payments", -BigInt(last.projectMinor))}
                 {row("Domestic production", -BigInt(last.constructionMinor))}
+                {Number(last.productionMinor) > 0 && row("Factory orders", -BigInt(last.productionMinor))}
                 {Number(last.paymentsInMinor) > 0 && row("Reparations received", last.paymentsInMinor)}
                 {Number(last.paymentsOutMinor) > 0 && row("Reparations paid", -BigInt(last.paymentsOutMinor))}
                 {row("Balance", last.balanceMinor)}
@@ -319,6 +321,11 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     {Number(view.allocation.serviceMinor) > 0 && <div><dt>{t("Project loan payments")}</dt>
                         <dd><Cash value={view.allocation.serviceMinor} currency={currency} /></dd></div>}
                 </dl>}
+                {cash != null && Number(view.allocation?.productionMinor) > 0 &&
+                    <dl data-oh-part="country.factorySpending">
+                        <div><dt>{t("Factory orders")} · {t("Next 30 days")}</dt>
+                            <dd><Cash value={view.allocation.productionMinor} currency={currency} /></dd></div>
+                    </dl>}
                 {cash != null && Number(view.allocation?.constructionMinor) > 0 &&
                     <dl data-oh-part="country.constructionSpending">
                         <div><dt>{t("Domestic production")} · {t("Next 30 days")}</dt>

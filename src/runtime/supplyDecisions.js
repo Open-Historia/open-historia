@@ -1,4 +1,5 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
+import { factoryReport, industryDecision } from "./industryOrders.js";
 import { setRepaymentPolicy } from "./debtRepayment.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 import { projectLimit, SURPLUS_LIMIT, validProjectLimit } from "./projectAllowance.js";
@@ -34,7 +35,7 @@ export function localInvestment(world, country, market, game, t, nameOf) {
   } };
 }
 
-export function supplyDecision({ game, world, events }, request, scenarioId, t, nameOf) {
+export function supplyDecision({ game, world, events }, request, scenarioId, t, nameOf, factories = null) {
   const { actor, target, sector, review, revision } = request;
   const { gameDate: date, round } = game;
   if (game.country !== actor || isSharedGame(game) || !isCanonicalGameDate(date) ||
@@ -42,6 +43,12 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   const event = { id: "supply-order-" + date + "-" + events.length, date, round, source: "clock",
     playerRelated: true, kind: "world", concerns: [actor] };
   if (events.some(e => e.id === event.id)) return null;
+  if (request.type === "industry" && target === actor) {
+    const result = industryDecision(world, actor, date, request, factories, t, nameOf);
+    if (!result) return null;
+    return { world: result.world, event: { ...event, title: nameOf(actor) + " · " + result.title,
+      description: result.description, audience: [actor] } };
+  }
   if (request.type === "repaymentPolicy" && target === actor) {
     if ((world.polityOverrides?.[actor]?.status ?? "active") !== "active" ||
         !modernDayFinanceView(world, actor, date)?.canEditCash) return null;
@@ -135,13 +142,15 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
 // Remember which closures made the news, never use that list to decide
 // whether goods can move. A late entrant or a second overlapping war can
 // change the list without changing the date or starting the war again.
-export function settleSupply(world, date, game, t, nameOf) {
+export function settleSupply(world, date, game, t, nameOf, fromDate = "") {
   const completed = finishSupplyProjects(world, date, game, t, nameOf);
   const { world: current, expired } = expireCrisisControls(completed.world, date);
   const previous = current.modernDayTrade?.reportedClosures ?? {};
   const routes = closedTradeRoutes(current);
   const next = Object.fromEntries([...routes].map(([country, others]) => [country, [...others].sort()]));
   const reports = [...completed.reports];
+  const deliveries = factoryReport(current, game, fromDate, date, t, nameOf);
+  if (deliveries) reports.push(deliveries);
   for (const until of new Set(expired.map(item => item.until))) {
     const ended = expired.filter(row => row.until === until);
     const concerns = [...new Set(ended.flatMap(row => [row.from, row.target]))];

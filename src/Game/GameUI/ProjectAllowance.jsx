@@ -53,6 +53,8 @@ export function ProjectAllowance({ current, next, edit, update, compare, cash, c
         <h3>{t("Next 30 days")}</h3>
         {compare("Other projects", current.allocation.projectMinor, costs.projectMinor, cash)}
         {compare("Domestic production", current.allocation.constructionMinor, costs.constructionMinor, cash)}
+        {Number(costs.productionMinor) > 0 &&
+            compare("Factory orders", current.allocation.productionMinor ?? 0, costs.productionMinor, cash)}
         {Number(costs.serviceMinor) > 0 && compare("Project loan payments", current.allocation.serviceMinor, costs.serviceMinor, cash)}
         {compare("Budget balance", current.balanceMinor, next.balanceMinor, v => cash(v, true))}
         <h3>{t("Daily payment")} · {costs.lines.length}</h3>

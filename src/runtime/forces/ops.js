@@ -60,12 +60,13 @@
 //
 // Pure, and runs in bare node.
 
+import { FLEETS_MOST, HANGARS_MOST, YARDS_MOST } from "./constants.js";
 import { rallyIdle, receiveDrafts, recoverFront, samePosting } from "./reinforcement.js";
 import { inheritOrders } from "./armyCommand.js";
 import { armsReader, roleOf } from "./arms.js";
 import { landService } from "./service.js";
 import { FLEET_ORDERS, fleetOrderOf, isWarship, liftOf } from "./fleets.js";
-import { WING_MISSIONS, wingMissionOf } from "./wings.js";
+import { WINGS_MOST, WING_MISSIONS, wingMissionOf } from "./wings.js";
 import { formationKindOf } from "./formationNames.js";
 import { nameKey } from "./parties.js";
 import { troopTypeOf, troopTypesOf } from "./troopTypes.js";
@@ -246,7 +247,7 @@ export const reserveLeft = (forces, owner, fieldable, { men = Infinity, era = 2 
 //   atWar      (name) => whether the player is at war with that country, for a blockade
 //   men        all the men the country's people can give under arms, for a call-up (reserveLeft): Infinity where nobody
 //              counts them
-export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0, by = "player", unitTypes = [], era = 2, atWar = null, men = Infinity } = {}) => {
+export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 0, by = "player", unitTypes = [], era = 2, atWar = null, men = Infinity, separateBatches = false } = {}) => {
   const sent = cleanForcesOp(op);
   if (!sent) return { error: "Nothing was asked." };
   const owner = clean(player);
@@ -383,7 +384,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     if (!(more > 0)) return { error: "Your country has nobody left to call up." };
     const typeId = type?.id ?? "";
     const known = all.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId &&
-      samePosting(callup, sent.destination, sent.near));
+      (!separateBatches || callup.since === clean(date, 40)) && samePosting(callup, sent.destination, sent.near));
     // (A town named is where those still to come form up nearest, as the story's call-up names one: run.js callUp.)
     const near = sent.near ? { near: sent.near } : {};
     const callups = known
@@ -452,6 +453,8 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const type = (named ? arms.of(named.id) : null) ?? arms.seaRole(roleOf(sent.kind), spelled);
     if (!type) return { error: "Your country builds no such ship." };
     if (named && !mayFieldUnitType(named, spelled)) return { error: "Your country cannot build that." };
+    if (all.yards.length + sent.count > Math.min(YARDS_MOST, FLEETS_MOST - all.fleets.length))
+      return { error: "Order unavailable. Check quantity and queue space." };
     const yards = [...all.yards, ...Array.from({ length: sent.count }, () => ({ owner: spelled, kind: type.role, unitType: type.id, since: clean(date, 40), days: type.days, ...(sent.near ? { near: sent.near } : {}) }))];
     return { forces: normalizeForces({ ...all, yards }), laid: sent.count };
   }
@@ -477,6 +480,8 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     if (!named) return { error: "Your country builds no such aircraft." };
     if (!mayFieldUnitType(named, spelled)) return { error: "Your country cannot build that." };
     const type = arms.of(named.id);
+    if (all.hangars.length + sent.count > Math.min(HANGARS_MOST, WINGS_MOST - all.wings.length))
+      return { error: "Order unavailable. Check quantity and queue space." };
     const hangars = [...all.hangars, ...Array.from({ length: sent.count }, () => ({ owner: spelled, unitType: type.id, since: clean(date, 40), days: type.days }))];
     return { forces: normalizeForces({ ...all, hangars }), laid: sent.count };
   }

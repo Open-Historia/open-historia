@@ -41,7 +41,7 @@
 // Pure, and runs in bare node.
 
 import { regionNamer } from "./atlas.js";
-import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
+import { CONTACT_KM, FORMATIONS_MOST, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { PLAIN_SHIPPING, normalizeShipping } from "../unitTypeSets.js";
 import { createSkies, frozenOn, groundOf, iceOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
@@ -57,6 +57,8 @@ import { dropTroops, flyTo, flyTroops, interceptCarried } from "./air.js";
 import { airMissions, airMorning, enlistAir, layDownWings, rebaseWing, sendWings, wingsEvening, wingsResult } from "./airWar.js";
 import { seaFires } from "./fires.js";
 import { mineDay } from "./mines.js";
+import { deliverStores, openFactories, productionResult, rosterRoom } from "./production.js";
+import { canEquip, equip } from "../factoryLine.js";
 import { commandSea, supplyOverBeach, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileForces, inSheetScope, sheetOf } from "./nearby.js";
@@ -232,6 +234,7 @@ export const createForcesRun = (input = {}, from = null) => {
     atlas,
     // (What it was given, and the wars as they now stand: a commander that tries a plan makes a copy from them. planner.js)
     input,
+    factories: openFactories(input.industry),
     wars: input.wars,
     era,
     seed: clean(input.seed),
@@ -926,7 +929,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // towns, each kept from standing on another's place (separation.js).
   const muster = () => {
     settleCallups();
+    deliverStores(run);
     if (run.callups.length === 0) return;
+    let room = run.factories ? rosterRoom(run.troops, FORMATIONS_MOST) : Infinity;
     const raised = new Set();
     for (const callup of run.callups) {
       const table = typeof input.musterOf === "function" ? input.musterOf(callup.owner)?.table : null;
@@ -957,15 +962,19 @@ export const createForcesRun = (input = {}, from = null) => {
       // (Each forms up at the next place of its base's spiral, muster.js stationPlace; where another stands there
       // already, it is kept apart from him once all have come in, below.)
       const standOn = (region) => nameKey(run.holders.holder(region)) === key;
+      const stock = run.factories?.get(key)?.state;
       let came = 0;
-      for (let turn = 0; turn < due; turn += 1) {
+      for (let turn = 0; turn < due && room > 0; turn += 1) {
         if (menLeft(callup.owner) - entry.men < MEN_PER_FORMATION[era]) break;
         const at = (callup.raised + came) % stations.length;
         const [lng, lat] = stationPlace(atlas, stations[at], standing[at], era, { standOn });
         standing[at] += 1;
         const { kind, unitType } = named ? { kind: named.base, unitType: named.id } : makeup[callup.raised + came];
+        if (!canEquip(stock, kind)) break;
         const troop = run.raise({ owner: callup.owner, kind, ...(unitType ? { unitType } : {}), lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" }, callup.destination ?? "");
         if (!troop) break;
+        room--;
+        equip(stock, kind);
         raised.add(troop);
         entry.men += MEN_PER_FORMATION[era];
         came += 1;
@@ -1182,10 +1191,16 @@ export const createForcesRun = (input = {}, from = null) => {
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men - claimed(troop.key) >= men) {
-          troop.strength += wanted;
-          run.store.place(troop);
-          entry.men += men;
-          run.drawn.set(troop.key, entry);
+          const site = run.factories?.get(troop.key);
+          const fraction = equip(site?.state, troop.kind, wanted / FULL_STRENGTH);
+          if (fraction > 0) {
+            // Damage suffered today can draw from a previously idle stockpile.
+            if (site) site.changed = true;
+            troop.strength += fraction * FULL_STRENGTH;
+            run.store.place(troop);
+            entry.men += fraction * MEN_PER_FORMATION[era];
+            run.drawn.set(troop.key, entry);
+          }
         }
       }
       // (Never while it is still on ground the story has settled on its enemy: it goes on falling back until it is
@@ -1440,6 +1455,7 @@ export const createForcesRun = (input = {}, from = null) => {
       losses,
       // Of those losses, what the weather took: [{ owner, strength, men }] (conditions.js weatherLossOf).
       attrition: [...run.attrition.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]) })),
+      ...productionResult(run.factories),
       drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)

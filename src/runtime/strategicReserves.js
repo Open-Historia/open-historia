@@ -1,9 +1,9 @@
 /*! Open Historia — strategic supplies in Modern Day. AGPL-3.0-or-later (see LICENSE). */
+import { materialBalance, materials } from "./factoryLine.js";
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { advanceModernDayFinance, movePublicFunds, modernDayFinanceView } from "./modernDayFinance.js";
-import { emergencyControl, expireCrisisControls, priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
-import { finishSupplyProjects, productionSchedule } from "./productionProgram.js";
-import { LIVE_WAR_STATUSES } from "./warRecord.js";
+import { dailySurplus, priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
+import { checkpoints, intervalWorld } from "./supplyCalendar.js";
 
 const keys = Object.keys(sectors);
 // Game assumptions: the cost of a year's supply, expressed in GDP points.
@@ -11,7 +11,7 @@ const annualCost = { energy: 4, food: 5, metals: 2, industry: 6 };
 
 // Only output left after meeting home demand can enter storage. Imports,
 // installed but idle factories and supplies already drawn never refill it.
-export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100) * RESERVE_DAY / 100) + 1e-8);
+export { dailySurplus };
 export const stockValue = (world, country, key, amount) =>
   Math.round(world.countryStats[country].economy.gdp * annualCost[key] * amount / (360 * RESERVE_DAY));
 
@@ -61,44 +61,38 @@ export function reserveDecision(world, country, date, request, t) {
     description: t("Automatic release") + " · " + t(sector ? "On" : "Off") };
 }
 
-// A skip can pass several completions or the start and end of an embargo
-// caused by a war. Only dated changes are projected back into the interval.
-function checkpoints(opening, closing, from, date) {
-  const days = new Set([date]);
-  const include = d => {
-    if (isCanonicalGameDate(d) && compareGameDates(d, from) > 0 && compareGameDates(d, date) < 0) days.add(d);
-  };
-  if (diffGameDays(from, date) > 1) {
-    for (const country of Object.keys(opening.modernDayTrade?.projects ?? {})) {
-      for (const row of productionSchedule(opening, country)) include(row.due);
+// Spend the factory's inputs once, on the dates on which it worked.
+// A busy factory can empty a reserve sooner than ordinary consumers.
+// Return the first such date so unrelated countries still settle in bulk.
+function factoryStock(rows, account, bills, cursor, days) {
+  const change = {};
+  for (const k of materials) {
+    const row = rows[k];
+    const flow = { need: row.need, surplus: dailySurplus(row) };
+    const opening = stockUnits(account, k);
+    let stored = opening, elapsed = 0;
+    for (let i = 0; i <= bills.length && elapsed < days; i++) {
+      const row = bills[i];
+      const first = row ? Math.max(0, diffGameDays(cursor, row.date) - 1) : days;
+      const end = row ? Math.min(days, diffGameDays(cursor, row.end)) : days;
+      if (end <= elapsed) continue;
+      const advance = (to, used) => {
+        if (to <= elapsed) return;
+        const { change: perDay, draw } = materialBalance(k, flow, stored, account?.hold, used);
+        if (draw && perDay < 0) {
+          const covered = Math.floor((stored - draw) / -perDay) + 1;
+          days = Math.min(days, elapsed + covered);
+        }
+        const until = Math.min(to, days);
+        stored = Math.max(0, Math.min(RESERVE_LIMIT, stored + perDay * (until - elapsed)));
+        elapsed = until;
+      };
+      advance(first, 0);
+      if (row) advance(end, row.used[k]);
     }
-    for (const war of closing.wars ?? []) {
-      include(war.startedDate);
-      include(war.endedDate);
-      include(war.lastUpdatedDate);
-    }
+    change[k] = stored - opening;
   }
-  for (const row of opening.modernDayTrade?.sanctions ?? []) {
-    if (emergencyControl(row)) include(row.until);
-  }
-  for (const stock of Object.values(opening.modernDayTrade?.reserves ?? {})) include(stock?.date);
-  return [...days].sort(compareGameDates);
-}
-
-function intervalWorld(world, closing, cursor) {
-  const due = d => isCanonicalGameDate(d) && compareGameDates(d, cursor) <= 0;
-  const wars = new Map((world.wars ?? []).filter(war => war.id).map(war => [war.id, war]));
-  for (const war of closing.wars ?? []) {
-    if (!war.id) continue;
-    const old = wars.get(war.id);
-    const live = LIVE_WAR_STATUSES.has(war.status);
-    if (!live && due(war.endedDate ?? war.lastUpdatedDate)) wars.delete(war.id);
-    else if ((!old && due(war.startedDate)) || (old && due(war.lastUpdatedDate))) {
-      wars.set(war.id, live ? war : { ...war, status: "active" });
-    }
-  }
-  const elapsed = finishSupplyProjects(world, cursor, {}, k => k, k => k);
-  return { ...expireCrisisControls(elapsed.world, cursor).world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
+  return { change, days };
 }
 
 // One calendar for continuous days and skips. The opening market cushions
@@ -113,6 +107,9 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
       && (world.polityOverrides?.[country]?.status ?? "active") === "active";
   });
   const dates = checkpoints(opening, world, from, date);
+  const production = new Map(Object.entries(world.modernDayTrade?.industry ?? {})
+    .filter(([, row]) => Array.isArray(row.bills) && row.bills.some(b => compareGameDates(b.end, from) > 0))
+    .map(([owner, row]) => [owner, row.bills]));
   const jumping = diffGameDays(from, date) > 1;
   let cursor = from, frame = opening, reprice = false, posted = false, checkpoint = 0;
   const advance = (limit, financial) => {
@@ -135,22 +132,30 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
         if (draw) days = Math.min(days, Math.floor(stockUnits(account, k) / draw));
       }
     }
+    for (const [country, bills] of production) {
+      const rows = markets.get(country)?.rows;
+      const account = reserves[country];
+      if (!rows || !account || compareGameDates(account.date, cursor) > 0 || !materials.some(k => rows[k].draw)) continue;
+      days = factoryStock(rows, account, bills, cursor, days).days;
+    }
     const next = addGameDays(cursor, days);
     for (const country of owners) {
       const old = reserves[country];
       const rows = markets.get(country)?.rows;
       if (!rows || (old && compareGameDates(old.date, cursor) > 0)) continue;
       let units;
+      const factories = production.get(country);
+      const supplies = factories && factoryStock(rows, old, factories, cursor, days).change;
       const empty = [];
       for (const k of keys) {
         const draw = rows[k].draw;
         const stored = stockUnits(old, k);
-        const change = draw ? -draw * days : Math.min(RESERVE_LIMIT - stored, dailySurplus(rows[k]) * days);
+        const change = supplies?.[k] ?? (draw ? -draw * days : Math.min(RESERVE_LIMIT - stored, dailySurplus(rows[k]) * days));
         if (!change) continue;
         units ??= { ...old?.units };
         units[k] = stored + change;
         if (draw && units[k] < rows[k].need) reprice = true;
-        if (draw && !units[k] && country === game.country) empty.push(t(sectors[k]));
+        if (change < 0 && !units[k] && country === game.country) empty.push(t(sectors[k]));
       }
       // Also mark intervals with unchanged stocks. A replay of this skip
       // must not draw or refill them a second time at an earlier checkpoint.

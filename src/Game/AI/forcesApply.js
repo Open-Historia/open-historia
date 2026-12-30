@@ -24,6 +24,7 @@
 // The map as the engine knows it (runtime/forces/atlas.js) is built once for a
 // map from its regions' own shapes and kept while it is played.
 
+import { postedIndustry } from "../../runtime/industry.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
@@ -463,7 +464,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
   // of units carried over once and its air units (wings from now: runtime/forces/airForces.js), and whether the wars have navies and aircraft;
   // and the weather and the ground's going: the climate zones and the water that freezes, and the region types.)
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, readings.airTransport, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.modernDayTrade ?? null, world?.modernDayFinance ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, readings.airTransport, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();
@@ -592,7 +593,7 @@ export const withForcesWar = (fronts, turnForces) => {
 export const withTurnForces = (world, turnForces) => {
   if (!turnForces?.forces) return world;
   return {
-    ...world,
+    ...postedIndustry(world, turnForces.production),
     forces: turnForces.forces,
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],

@@ -34,7 +34,7 @@ export function openingName(world, country) {
 }
 
 const fiscalKeys = ["byPolity", "banks", "hiring", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
-const tradeKeys = ["projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
+const tradeKeys = ["industry", "projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
 const rows = (items, fields, from, to) => {
   if (!Array.isArray(items)) return items;
   let copy = items;

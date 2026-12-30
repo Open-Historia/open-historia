@@ -7,6 +7,8 @@ import { accrueSecurity } from "./securityFunding.js";
 import { civil, monthlyAllocation, policyLines } from "./budgetPolicy.js";
 import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
 import { projectCashPlan } from "./projectEngine.js";
+import { expectedCosts } from "./industryForecast.js";
+import { productionBill } from "./industry.js";
 import { constructionCharge, constructionForecast, productionSchedule } from "./constructionBilling.js";
 import { labourPool, employment } from "./workforce.js";
 import { advanceMarket, marketLevels, worksCapacity } from "./domesticMarket.js";
@@ -73,6 +75,9 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const schedule = productionSchedule(world, country);
   const construction = constructionForecast(schedule, date);
   const tomorrow = constructionForecast(schedule, date, 1);
+  const production = expectedCosts(world, country, date);
+  const dayProduction = production?.get(addGameDays(date, 1)) ?? 0n;
+  const monthProduction = production ? [...production.values()].reduce((a, b) => a + b, 0n) : 0n;
   const projects = projectCashPlan(world, country, date, host);
   if (!projects) return null;
   const monthlyProjects = projects.month + projects.service;
@@ -93,9 +98,9 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const overdue = direction => serialize(obligations.reduce((total, row) =>
     total + (row.direction === direction ? BigInt(row.arrearsMinor) : 0n), 0n));
   const revenue = taxRevenue + treaty.received;
-  const commitments = construction + monthlyProjects + treaty.paid;
+  const commitments = construction + monthProduction + monthlyProjects + treaty.paid;
   const operating = accrue(budget.balance, 1, last?.carry).cents;
-  const daily = operating + first.received - first.paid - tomorrow - projects.day - projects.dailyService;
+  const daily = operating + first.received - first.paid - tomorrow - dayProduction - projects.day - projects.dailyService;
   const borrowing = positive(-daily - BigInt(account.liquidCashMinor));
   const repayment = repaymentPolicy(world, country);
   const automatic = dailyRepayment(repayment, debt.residual, daily, last?.repaymentCarry).paid;
@@ -109,7 +114,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
     for (let day = 0; day < 30; day++) {
       const due = addGameDays(prior, 1);
       if (!due) return null;
-      bills.push(constructionCharge(schedule, prior, due) + (projects.costByDate?.get(due) ?? 0n)
+      bills.push(constructionCharge(schedule, prior, due) + (production?.get(due) ?? 0n) + (projects.costByDate?.get(due) ?? 0n)
         + (projects.serviceByDate?.get(due) ?? 0n) + (instalments[day] ?? 0n));
       prior = due;
     }
@@ -150,6 +155,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
       date: last.date, from: last.fromDate ?? null, projectMinor: last.projectMinor ?? 0,
       paymentsInMinor: last.receivedMinor ?? 0, paymentsOutMinor: last.paidMinor ?? 0,
       constructionMinor: last.constructionMinor ?? 0, borrowedMinor: last.borrowedMinor,
+      ...(last.productionMinor && { productionMinor: last.productionMinor }),
       balanceMinor: last.flowMinor, repaidMinor: last.repaidMinor ?? 0, cashChangeMinor: lastChange,
     } : null,
     allocation: {
@@ -164,6 +170,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
       overdueInMinor: overdue("receivable"), overdueOutMinor: overdue("payable"),
       military: monthlyAllocation(budget.military, BigInt(outlays.defence)), forces: budget.forces,
       constructionMinor: serialize(construction), dailyConstructionMinor: serialize(tomorrow),
+      ...(monthProduction > 0n && { productionMinor: serialize(monthProduction), dailyProductionMinor: serialize(dayProduction) }),
       lostCustomsMinor: serialize(signed(budget.lostCustoms, 12n)), recentProjectMinor: last?.projectMinor ?? 0,
     },
     revenueMinor: serialize(revenue), ordinaryExpenditureMinor: serialize(ordinary + commitments),
@@ -395,8 +402,8 @@ function effects(sheet, crisis) {
   };
 }
 
-function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, last, openingSheet, bank, automatic, payment }) {
-  const spending = projectCost + construction + (payment ? payment.paid - payment.received : 0n);
+function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment }) {
+  const spending = projectCost + construction + production + (payment ? payment.paid - payment.received : 0n);
   const pricing = review(openingSheet, opening, debt, from, last, policySpread(openingName(world, country), bank));
   const budget = annualBudget(openingSheet, opening, debt, pricing, world, country, index, last?.market);
   const days = diffGameDays(from, to);
@@ -421,10 +428,10 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     // Healthy accounts keep their existing quarterly batches. Only a
     // country that can reach a threshold must post day by day. A late
     // receipt cannot erase a missed payment earlier in the interval.
-    const shortfall = positive(projectCost + construction + (payment?.paid ?? 0n) + positive(-net.cents) - openingCash);
+    const shortfall = positive(projectCost + construction + production + (payment?.paid ?? 0n) + positive(-net.cents) - openingCash);
     // Receipts cannot finance work retroactively. A dated payment
     // can bring forward or defer a loan, so replay those accounts only.
-    if (shortfall && (payment || projectCost || construction || policy.enabled)) return null;
+    if (shortfall && (payment || projectCost || construction || production || policy.enabled)) return null;
     const upper = debt.residual + shortfall;
     if (defaulted || last?.distressDate || upper > ceiling ||
         (shortfall && signed(upper * BigInt(pricing.rateBps), 10000n) * 100n >= 55n * budget.revenue)) return null;
@@ -469,6 +476,7 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     defenceReference: budget.forces.reference,
     ...(projectCost ? { projectMinor: serialize(projectCost) } : {}),
     ...(construction ? { constructionMinor: serialize(construction) } : {}),
+    ...(production ? { productionMinor: serialize(production) } : {}),
     carry: net.carry, defaulted, defaultDate, recoveryDate,
     ...(distressDate && !defaulted && { distressDate }),
     ...(resolvedDate && { resolvedDate }),
@@ -565,6 +573,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
   }
   const expenses = projectCharges(projectSpending, fromDate, toDate);
   const peace = paymentCalendar(before ?? world, fromDate, index, {
+    posted: world,
     eligible: name => (!advanced || advanced.includes(name)) && supportedSheet(stats[name]) &&
       Object.hasOwn(openingFigures, openingName(world, name)) && (world.polityOverrides?.[name]?.status ?? "active") === "active" &&
       (!byPolity[name] || compareGameDates(byPolity[name].date, fromDate) <= 0) &&
@@ -668,9 +677,10 @@ function settleAccounts(world, fromDate, toDate, context) {
       }
       if (daily || last?.distressDate || last?.defaulted) to = addGameDays(from, 1);
       const construction = constructionCharge(schedule, from, to);
+      const production = productionBill(world.modernDayTrade, country, from, to);
       const { cost: projectCost = 0n, payment } = flows.period(country, from, to);
       const result = settle({ world: embargo ? restricted : world, country, index: periodIndex, sheet, opening, debt, account,
-        from, to, projectCost, construction, last, openingSheet, bank, automatic, payment });
+        from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment });
       if (!result) {
         daily = true;
         continue;

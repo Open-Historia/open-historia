@@ -153,6 +153,8 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                             </div>}
                         </details>
                         {civil.map(adjust)}
+                        {Number(allocation.productionMinor) > 0 &&
+                            line("Factory orders", cash(allocation.productionMinor, currency))}
                         {Number(allocation.constructionMinor) > 0 &&
                             line("Domestic production", cash(allocation.constructionMinor, currency))}
                         {line("Other projects", cash(allocation.projectMinor, currency))}
@@ -205,6 +207,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                     {Number(allocation.dayOutMinor) > 0 && line("Reparations paid", cash(-BigInt(allocation.dayOutMinor), currency, true))}
                     {line("Other projects", cash(-BigInt(allocation.dailyProjectMinor), currency, true))}
                     {line("Domestic production", cash(-BigInt(allocation.dailyConstructionMinor), currency, true))}
+                    {Number(allocation.dailyProductionMinor) > 0 && line("Factory orders", cash(-BigInt(allocation.dailyProductionMinor), currency, true))}
                     {Number(allocation.dailyServiceMinor) > 0 && line("Project loan payments", cash(-BigInt(allocation.dailyServiceMinor), currency, true))}
                     {line("Daily balance", cash(next.dailyBalanceMinor, currency, true), true)}
                 </> : <>

@@ -30,6 +30,7 @@
 // Nothing here needs the map or the model, and it loads in plain Node.
 
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { openFactories } from "../../runtime/forces/production.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { airWorth, fieldedLandWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { fliesAsAircraft } from "../../runtime/strikes.js";
@@ -383,7 +384,7 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   within   one theatre of a war fought in theatres (runtime/forces/theatres.js: { keys | rest, not }): what happens on
 //            the period's days to its own countries alone (momentWithin), and what the story told their staffs. The
 //            run's input is restricted to it besides (theatres.js restrictInput: runTurnTheatre)
-export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, mechanics = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false, airTransport = true } = {}) => {
+export const forcesInput = ({ within = null, advised = null, industry = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, mechanics = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false, airTransport = true } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
   // them, and its merchant shipping: runtime/unitTypeSets.js.)
@@ -452,6 +453,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     theatreLinks: () => theatreLinksOf({ moments, atlas, readers, cities, seas, operations, spies }),
     atlas,
     forces: world.forces,
+    ...(industry && { industry }),
     wars: warsOf(world.wars),
     peaceTreaties: world.peaceTreaties,
     drawFills: drawFills === true,
@@ -736,12 +738,19 @@ const runTurnWhole = async ({ pause = null, pauseEvery = 10, onDay = null, check
 // memory between mornings. Only the day's reports start over. In particular
 // `drawn` is part of the engine's reserve calculation and must stay cumulative.
 export const openForcesClock = (given, funding) => {
-  const input = forcesInput(given);
+  const readers = { ...given.readers };
+  const input = forcesInput({ ...given, readers });
   const run = createForcesRun(input);
   const drawn = new Map();
   return {
     release: () => run.release(),
-    supply(next) {
+    supply(next, industry, peopleOf) {
+      // Refresh the census only. The opening service roll and cumulative
+      // new recruits still count against that day's pool exactly once.
+      if (peopleOf) readers.peopleOf = peopleOf;
+      // Only accepted days carry stock, progress and paid shifts forward.
+      // Refresh inputs even when the defence appropriation is unchanged.
+      run.factories = openFactories(industry, run.day);
       // The readers in this run close over this exact map. Reset countries
       // leaving shortage as well as those whose cover has just run out.
       const changed = new Set();

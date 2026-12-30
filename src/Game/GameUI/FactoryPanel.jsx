@@ -1,0 +1,255 @@
+/*! Open Historia — the player's factories and procurement queue. AGPL-3.0-or-later. */
+import React, { useMemo, useRef, useState } from "react";
+import { factories, lots, materials, maximumBuilds, priceOf, productionShares, productionTargets, SHIFT, stores } from "../../runtime/factoryLine.js";
+import { factoryTitle, factoryTypes, productionOrder, serviceTitles } from "../../runtime/industryOrders.js";
+import { forecastProduction, industryDesk, forecastLimit } from "../../runtime/industryForecast.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { translateNow, uiString as t } from "../../runtime/translator.js";
+import { formatGameDateShort, addGameDays } from "../../runtime/gameDates.js";
+import { sectors, RESERVE_DAY } from "../../runtime/modernDayTrade.js";
+import { cashLabel } from "./countryAccounts.js";
+import "./factories.css";
+
+const format = (n, precision = 1) => n.toLocaleString(getStoredLanguage(), { maximumFractionDigits: precision });
+const days = n => t("{{value}} days", { value: format(n) });
+const money = (n, currency) => {
+    const { text, exact } = cashLabel(n, currency);
+    return <b dir="ltr" title={exact}>{text}</b>;
+};
+const percentage = steps => format(steps * 100 / RESERVE_DAY, 3) + "%";
+const dayOf = (date, n) => formatGameDateShort(addGameDays(date, n), getStoredLanguage());
+const caption = (types, row) => row.days != null ? translateNow(types.types.find(x => x.id === row.unitType)?.name || row.kind)
+    : t(factoryTitle[row.kind]);
+const service = (index, desk) => index < desk.site.state.builds.length ? "civil"
+    : index < desk.site.state.builds.length + desk.wings.length ? "air" : "sea";
+const busyWork = (receipt, k) => k === "civil" ? receipt?.work.civil || 0 : k === "docks" ? receipt?.work.sea || 0 :
+    (receipt?.work.gear || 0) + (receipt?.work.vehicles || 0) + (receipt?.work.air || 0);
+const track = share => <span className="oh-plant-track" aria-hidden="true"><i style={{ width: Math.min(100, 100 * share) + "%" }} /></span>;
+
+export function FactoryIcon({ kind }) {
+    // i18n-ignore: original outlines of a mill, a cog, a hull and a wing.
+    const paths = {
+        civil: "M3 21V10l5 3V9l6 3V8l3 2 1-7h2l1 18ZM7 17v1m5-1v1m5-1v1",
+        military: "M10 3h4l.5 2.4 2 .9 2.2-1.1 2.3 3.4-1.9 1.7v3.4l1.9 1.7-2.3 3.4-2.2-1.1-2 .9L14 21h-4l-.5-2.4-2-.9-2.2 1.1L3 15.4l1.9-1.7v-3.4L3 8.6l2.3-3.4 2.2 1.1 2-.9ZM9 12a3 3 0 1 1 6 0 3 3 0 1 1-6 0Z",
+        docks: "M4 13V9h16v4M8 9V5h8v4M12 5V2m-9 12 9-3 9 3-3 5M3 14l3 5m-4 2q2 0 4-2 3 3 6 0 3 3 6 0 2 2 4 2M12 11v5",
+        air: "M11 4q1-3 2 0l1 5 8 5v2l-8-2-.4 4 2.4 2v1l-4-1-4 1v-1l2.4-2-.4-4-8 2v-2l8-5Z",
+    };
+    return <svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" fill="none" strokeWidth="1.65"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[kind]} /></svg>;
+}
+
+function Materials({ receipt, currency }) {
+    return <div className="oh-plant-costs" data-oh-part="country.factoryInputs">
+        <div><span>{t("Daily cost")}</span>{money(receipt.cost, currency)}</div>
+        {materials.map(k => <div key={k} data-short={receipt.limited.includes(k)}>
+            <span>{t(sectors[k])}</span><b dir="ltr">{percentage(receipt.used[k])}</b>
+        </div>)}
+        {receipt.limited.length > 0 && <small role="status">{t("Shortfall")} · {receipt.limited.map(k => t(sectors[k])).join(", ")}.{" "}
+            {t("Expand supply or release strategic reserves to restore output.")}</small>}
+        {receipt.cost > 0 && <details className="oh-plant-breakdown">
+            <summary>{t("Details")}</summary>
+            {Object.entries(receipt.spent).map(([key, amount]) => <div key={key}>
+                <span>{t(stores[key] ?? serviceTitles[key])}</span>{money(amount, currency)}
+            </div>)}
+        </details>}
+    </div>;
+}
+
+function Priority({ state, change, air }) {
+    const choices = productionShares.map(p => <option value={p} key={p}>{p}%</option>);
+    return <div className="oh-plant-settings">
+        <label>{t("Factory activity")}<select data-factory-pace="" value={state.pace}
+            onChange={event => change({ pace: Number(event.target.value) })}>{choices}</select></label>
+        {air && <label>{t("Aircraft share")}<select data-factory-share="" value={state.airShare}
+            onChange={event => change({ airShare: Number(event.target.value) })}>{choices}</select></label>}
+        <small>{t("Set activity to 0% to pause all work. Orders keep their progress.")}</small>
+        {air && <small>{t("Military factories share spare capacity. A line set to 0% stays off.")}</small>}
+        <b>{t("Keep in reserve")}</b>
+        {Object.keys(stores).map(k => {
+            const field = k === "gear" ? "spareGear" : "spareVehicles";
+            return <label key={k}>{t(stores[k])}<input type="number" min={0} step={1} max={100000}
+                data-factory-target={k} value={state[field]} onChange={event => change({ [field]: event.target.value === "" ? "" : Number(event.target.value) })} /></label>;
+        })}
+        <small>{t("Factories automatically cover new divisions and losses, then refill these reserves.")}</small>
+    </div>;
+}
+
+function Review({ order, setOrder, world, country, currency, access, date, desk, types, busy, commit, market }) {
+    const { expected, ...command } = order;
+    const draft = useMemo(() => {
+        const change = productionOrder(world, country, date, command, access, desk);
+        return expected && expected !== change?.review ? null : change;
+    }, [world, country, date, command, expected, access, desk]);
+    const preview = useMemo(() => draft && forecastProduction(industryDesk(draft.world, country, date, { ...access, market }),
+        draft.index < 0 ? 1 : forecastLimit(desk)), [draft, country, date, access, market, desk]);
+    const final = preview && order.count ? preview.lines[draft.index + order.count - 1] : null;
+    const change = patch => setOrder({ ...order, ...patch });
+    const ordering = order.op === "order", adding = ordering || order.op === "build";
+    const editing = order.op === "settings", cancel = order.op === "cancel";
+    const title = editing ? "Production settings" : cancel ? "Cancel production" : ordering ? serviceTitles[order.group] : factoryTitle[order.kind];
+    return <div className="oh-plant-review" data-oh-part="country.factoryReview">
+        <header><strong>{t(title)}</strong>
+            <button type="button" disabled={busy} aria-label={t("Close")} onClick={() => setOrder(null)}>×</button></header>
+        {editing && <Priority state={order} air={access.air} change={change} />}
+        {adding && <div className="oh-plant-pick">
+            {ordering && <select aria-label={t(title)} data-factory-type="" value={order.kind}
+                onChange={event => change({ kind: event.target.value })}>
+                {types[order.group].map(row => <option key={row.id} value={row.id}>{translateNow(row.name)}</option>)}
+            </select>}
+            <label>{t("Quantity")}<input type="number" min={1} max={maximumBuilds} step={1} data-factory-count=""
+                value={order.count} onChange={event => change({ count: event.target.value === "" ? "" : Number(event.target.value) })} /></label>
+        </div>}
+        {cancel && draft && <small>{order.group === "civil" ? t(draft.name) : translateNow(draft.name)} ·{" "}
+            {t("Cancelling stops future payments. Spent money and materials are not returned.")}</small>}
+        {adding && draft && <div className="oh-plant-quote">
+            <span>{t("Total cost")} {money(draft.cost, currency)}</span>
+            <span>{t("Estimated completion")} <b>{final?.finish ? dayOf(date, final.finish) :
+                !preview.first.cost || (order.group === "air" && !desk.site.state.airShare) ? t("Paused") : ">" + days(forecastLimit(desk))}</b></span>
+        </div>}
+        {!draft && !editing && <small>{t(cancel ? "Orders changed. Select the order again." : "Order unavailable. Check quantity and queue space.")}</small>}
+        {preview && <Materials receipt={preview.first} currency={currency} />}
+        <small>{t("Daily costs cover all orders. Borrowing starts when the treasury runs out.")}</small>
+        <button type="button" data-factory-confirm="" disabled={!draft || busy} className="oh-production-confirm"
+            onClick={() => commit(command, draft?.review)}>{t(cancel ? "Cancel production" : adding ? "Add to queue" : "Save changes")}</button>
+    </div>;
+}
+
+function Lines({ desk, types, output, access, busy, click, shift, date, currency }) {
+    const rows = [...desk.site.state.builds, ...desk.wings, ...desk.ships];
+    if (!rows.length) return null;
+    return <section className="oh-plant-orders">
+        <b>{t("Production queue")} · {rows.length}</b>
+        {rows.map((row, i) => {
+            const group = service(i, desk);
+            const array = group === "civil" ? desk.site.state.builds : group === "sea" ? desk.ships : desk.wings;
+            const at = array.indexOf(row);
+            const line = output.lines[i];
+            const due = line.finish;
+            const waiting = !access.port && (group === "sea" || row.kind === "docks");
+            const paused = row.paused || !desk.site.state.pace || group === "air" && !desk.site.state.airShare;
+            const label = row.paused ? t("Paused") : waiting ? t("No available port") : due === 0 ? t("Awaiting deployment")
+                : paused ? t("Paused") : due ? dayOf(date, due) : line.next === line.initial ? t("Waiting") : ">" + days(forecastLimit(desk));
+            const position = { group, at };
+            return <div key={i} className="oh-plant-job" data-factory-line={group}>
+                <span><strong>{caption(types, row)}</strong><small>{label} · {format(line.initial * 100 / line.total)}%</small>
+                    {track(line.initial / line.total)}
+                    <small>{t("Remaining cost")} · {money(priceOf(group, line.total - line.initial), currency)}</small></span>
+                <div>
+                    {array.length > 1 && <>
+                        <button type="button" title={t("Move up")} aria-label={t("Move up")} disabled={busy || !at}
+                            onClick={() => shift({ op: "up", ...position })}>↑</button>
+                        <button type="button" title={t("Move down")} aria-label={t("Move down")} disabled={busy || at === array.length - 1}
+                            onClick={() => shift({ op: "down", ...position })}>↓</button>
+                    </>}
+                    <button type="button" title={t(row.paused ? "Resume" : "Pause")}
+                        aria-label={t(row.paused ? "Resume" : "Pause") + " · " + caption(types, row)}
+                        data-factory-toggle={row.paused ? "resume" : "pause"}
+                        disabled={busy} onClick={() => shift({ op: row.paused ? "resume" : "pause", ...position })}>
+                        <span aria-hidden="true">{row.paused ? "▶" : "Ⅱ"}</span>
+                    </button>
+                    <button type="button" title={t("Cancel production")} aria-label={t("Cancel production")}
+                        disabled={busy} onClick={() => click({ op: "cancel", ...position })}>×</button>
+                </div>
+            </div>;
+        })}
+    </section>;
+}
+
+export function FactoryPanel({ world, country, currency, date, access, busy, issue, market, own, desk, output }) {
+    const [order, setOrder] = useState(null);
+    const review = useRef(null);
+    const types = useMemo(() => factoryTypes(world, country, date), [world, country, date]);
+    if (!desk || !output?.first) return null;
+    const { state, base, speed } = desk.site;
+    const target = productionTargets(state, desk.demand);
+    const receipt = output.first;
+    const submit = async (item, stamp) => {
+        if (stamp && await issue("industry", item, stamp)) setOrder(null);
+    };
+    const quote = item => productionOrder(world, country, date, item, access, desk);
+    const choose = item => {
+        const next = item.op === "cancel" ? { ...item, expected: quote(item)?.review } : item;
+        setOrder(next);
+        requestAnimationFrame(() => review.current?.scrollIntoView({ block: "nearest" }));
+    };
+    const disabled = busy || !!order;
+    const gearDays = forecastLimit(desk);
+    const remaining = !!(target.gear + target.vehicles);
+    const eta = n => n ? dayOf(date, n) : !state.pace || access.air && state.airShare === 100 || !receipt.cost ? t("Paused") : ">" + days(gearDays);
+    return <div className="oh-plants" data-oh-part="country.factories">
+        <div className="oh-plant-grid">
+            {Object.keys(factories).map(k => {
+                const total = state[k] + base[k];
+                const closed = k === "docks" && !access.port;
+                const current = busyWork(receipt, k);
+                return <div key={k} className="oh-plant" data-factory={k}>
+                    <span><FactoryIcon kind={k} /><b>{closed ? "—" : total}</b></span>
+                    <strong>{t(factories[k])}</strong>
+                    {own && <>{track(!total || !speed ? 0 : current / (speed * total))}
+                        <small>{closed ? t(access.waiting ? "Loading…" : "No available port") :
+                            t("In use") + " " + format(speed ? current / speed : 0) + " / " + total}</small>
+                        <button type="button" className="oh-tap" data-factory-build={k}
+                            aria-label={t("Build") + " · " + t(factoryTitle[k])}
+                            disabled={disabled || closed || state.builds.length >= maximumBuilds}
+                            onClick={() => choose({ op: "build", kind: k, count: 1 })}>+ {t("Build")}</button>
+                    </>}
+                </div>;
+            })}
+        </div>
+        <small>{t("Opening capacity is estimated from GDP and industrial employment.")}</small>
+        {own && <>
+            <div className="oh-plant-toolbar">
+                <div><strong>{t("Factory activity")} · {state.pace}%</strong>
+                    {speed !== SHIFT && <small className="oh-plant-rate">{t("Output per factory")} · {format(speed * 100 / SHIFT)}%</small>}</div>
+                <button type="button" data-factory-settings="" onClick={() => choose({ op: "settings", pace: state.pace,
+                    airShare: state.airShare, spareGear: state.spareGear, spareVehicles: state.spareVehicles })}
+                    disabled={disabled}>{t("Production settings")}</button>
+            </div>
+            <div ref={review}>
+                {order && <Review {...{ world, country, currency, date, access, market, desk, order, setOrder, busy, types }}
+                    commit={submit} />}
+            </div>
+            {!order && <Materials receipt={receipt} currency={currency} />}
+            <small>{t("Material use is shown as a share of daily national demand.")}</small>
+            <div className="oh-plant-stores" data-oh-part="country.factoryStores">
+                <strong>{t("Division supplies")}</strong>
+                <small>{t("In stock")}</small><small>{t("Required")}</small><small>{t("Per day")}</small>
+                {Object.keys(stores).map(k => <React.Fragment key={k}>
+                    <b>{t(stores[k])}</b>
+                    <span>{format(state[k] / lots[k], 2)}</span>
+                    <span data-short={state[k] < desk.demand[k]}>{format(desk.demand[k] / lots[k], 2)}</span>
+                    <span>{format((receipt.work[k] || 0) / lots[k], 2)}</span>
+                </React.Fragment>)}
+            </div>
+            {remaining ? <div className="oh-plant-estimate">
+                {output.equipped !== 0 && <span>{t("Equipment ready")} <b>{eta(output.equipped)}</b></span>}
+                {(state.spareGear > 0 || state.spareVehicles > 0) &&
+                    <span>{t("Reserve")} · {t("Estimated completion")} <b>{eta(output.stocked)}</b></span>}
+                {desk.demand.divisions > 0 && <span>{t("Divisions")} · {desk.demand.divisions}</span>}
+            </div> : <small>{t("Factories automatically cover new divisions and losses, then refill these reserves.")}</small>}
+            <div className="oh-plant-actions">
+                {["air", "sea"].map(group => {
+                    const air = group === "air";
+                    const off = air ? !access.air : !access.port || !base.docks && !state.docks;
+                    return <button type="button" key={group} data-factory-order={group}
+                        disabled={disabled || off || !types[group].length}
+                        onClick={() => choose({ op: "order", group, kind: types[group][0].id, count: 1 })}>
+                        <FactoryIcon kind={air ? "air" : "docks"} />{t(air ? "Order aircraft" : "Order ships")}
+                    </button>;
+                })}
+            </div>
+            {access.port && !base.docks && !state.docks && <small>{t("Build a dockyard to order ships.")}</small>}
+            <Lines {...{ desk, types, output, access, busy: disabled, date, currency, click: choose }}
+                shift={item => submit(item, quote(item)?.review)} />
+        </>}
+    </div>;
+}
+
+export function productionView(world, country, date, market, access) {
+    if (!market || !access.enabled) return null;
+    const options = { ...access, market };
+    const desk = industryDesk(world, country, date, options);
+    if (!desk) return null;
+    const output = forecastProduction(desk, forecastLimit(desk));
+    return { desk, output };
+}

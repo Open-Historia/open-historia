@@ -22,6 +22,7 @@ import { ServicePanel } from "./ServicePanel.jsx";
 import { deploymentOf } from "../../runtime/forces/reinforcement.js";
 import { atWarWith } from "../../runtime/forces/ops.js";
 import { nameKey } from "../../runtime/forces/parties.js";
+import { FactoryQuote, useFactoryQuote } from "./FactoryQuote.jsx";
 import { uiString } from "../../runtime/translator.js";
 import { useWarRoom } from "../Map/warRoomStore.js";
 import { besideRailStyle } from "./warRoomFortify.jsx";
@@ -49,7 +50,7 @@ const directive = order => {
   if (order.kind === "withdraw") return t("Withdraw");
   return t("Hold");
 };
-export const CallUpPlate = ({ isMobile, under, coming, reserve, service, capacity, people, town = "", types = [], locked, onCall,
+export const CallUpPlate = ({ world, game, isMobile, under, coming, reserve, service, capacity, people, town = "", types = [], locked, onCall,
   onAnyTown = () => {}, onClose, armies = [], forces, player, wars, placeName, onRally }) => {
   const rail = useWarRoom((state) => state.rail);
   const most = Math.max(0, reserve);
@@ -78,6 +79,7 @@ export const CallUpPlate = ({ isMobile, under, coming, reserve, service, capacit
   const unitType = types.some((type) => type.id === chosenType) ? chosenType : "";
   // (What is left to call changes as men are called: the number asked for is never more than it.)
   const count = Math.max(most > 0 ? 1 : 0, Math.min(asked, most));
+  const quote = useFactoryQuote(world, game, "land", unitType, count);
   const off = locked || most === 0 || missing;
   const step = (by) => setCount(Math.max(1, Math.min(most, count + by)));
   return (
@@ -154,6 +156,7 @@ export const CallUpPlate = ({ isMobile, under, coming, reserve, service, capacit
               </select>
             </label>
           )}
+          <FactoryQuote value={quote} />
           <div data-oh-war-room-callup-town="" style={softText}>
             {town
               ? <>They form up in your towns nearest <Name>{town}</Name> as the weeks pass. <button type="button" onClick={onAnyTown} style={linkStyle}>Any town</button></>

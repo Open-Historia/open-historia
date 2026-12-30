@@ -4,6 +4,7 @@ import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { applyForcesOp, atWarWith } from "../../runtime/forces/ops.js";
 import { fieldableTypes, troopTypesOf } from "../../runtime/forces/troopTypes.js";
+import { industrialCampaign } from "../../runtime/industry.js";
 import { parseArmyDraft } from "./advisorArmyDraft.js";
 
 const key = value => String(value || "").normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
@@ -72,7 +73,7 @@ export const armyReview = (world, game, raw, limits = {}) => {
         }
         default: reject();
     }
-    const result = applyForcesOp(forces, op, { player, date: game.gameDate, fieldable: limits.fieldable,
+    const result = applyForcesOp(forces, op, { separateBatches: industrialCampaign(world, game), player, date: game.gameDate, fieldable: limits.fieldable,
         men: limits.men, era: limits.era, unitTypes: world.unitTypes, atWar: atWarWith(world.wars, player) });
     if (result.error || !result.forces || (op.op === "callup" && result.called !== draft.count)) reject();
     const ids = new Set(chosen.map(row => row.id));

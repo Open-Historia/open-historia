@@ -124,6 +124,20 @@ export function readinessLoss(market) {
   return loss;
 }
 
+// The reserve ledger and the military production lines must both see
+// the lost mill output as soon as the last fuel or metal reserve runs out.
+export function suppliedOutput(capacity, imports, missing, damage = 0, energy = 0, metals = 0) {
+  const potential = capacity * (1 - (.35 * energy + .20 * metals) / 100);
+  const domestic = Math.max(0, potential - damage);
+  const distribution = Math.min(imports - missing, Math.max(0, damage - potential));
+  const disruption = Math.min(100, potential) - Math.min(100, domestic) + distribution;
+  const gap = missing + distribution + Math.min(100, capacity) - Math.min(100, domestic);
+  const need = Math.ceil(Math.max(0, gap * RESERVE_DAY / 100 - 1e-8));
+  return { domestic, distribution, disruption, gap, need };
+}
+
+export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100) * RESERVE_DAY / 100) + 1e-8);
+
 // Build the exposure graph once for a day or ranking, not once per sector.
 // A released territory resumes supplying its sovereign without creating a
 // second copy of the output for the occupier.
@@ -131,7 +145,13 @@ export function tradeMarkets(world, figures = resourceFigures) {
   return marketsWithRoutes(world, figures, closedTradeRoutes(world));
 }
 
-function marketsWithRoutes(world, figures, borders) {
+// Industrial previews need inbound resources for the requested buyers
+// only. They never project the resulting losses of remote exporters.
+export function inputMarkets(world, buyers) {
+  return marketsWithRoutes(world, resourceFigures, closedTradeRoutes(world), buyers);
+}
+
+function marketsWithRoutes(world, figures, borders, buyers = null) {
   // A country awaiting assessment keeps its orders, but supplies no
   // estimates until both governments have a usable balance sheet.
   const restrictions = sanctionsOf(world).filter(r => tradingCountry(world, r.from) && tradingCountry(world, r.target));
@@ -156,7 +176,7 @@ function marketsWithRoutes(world, figures, borders) {
   const exportable = (name, sector) => Math.max(0, production(name, sector) -
     (sector === "industry" ? rebuilding(world.modernDayTrade, name) : 0));
   const result = new Map();
-  for (const name of Object.keys(world.countryStats ?? {})) {
+  for (const name of buyers ?? Object.keys(world.countryStats ?? {})) {
     if (!tradingCountry(world, name) || !figures[openingName(world, name)]) continue;
     // A recorded independence score (including an edited zero) supersedes
     // the resource-based estimate. A score of 100 absorbs all sanctions.
@@ -216,25 +236,22 @@ function marketsWithRoutes(world, figures, borders) {
     const stock = world.modernDayTrade?.reserves?.[name];
     for (const k of keys) {
       const row = rows[k];
-      const inputLoss = k === "industry" ? (.35 * rows.energy.shortage + .20 * rows.metals.shortage) / 100 : 0;
       row.capacity = row.domestic;
-      row.domestic *= 1 - inputLoss;
-      const damage = k === "industry" ? rebuilding(world.modernDayTrade, name) : 0;
+      const mill = k === "industry";
+      const damage = mill ? rebuilding(world.modernDayTrade, name) : 0;
+      const output = suppliedOutput(row.capacity, row.imports, row.undelivered, damage,
+        mill ? rows.energy.shortage : 0, mill ? rows.metals.shortage : 0);
+      row.domestic = output.domestic;
+      if (mill) row.inputGap = row.undelivered;
       if (damage) {
-        // Shut capacity first. If it was import-dependent, the remainder
-        // also affects the distribution of incoming goods. Never lose a
-        // delivery already denied at the border, or count surplus as unmet demand.
-        const usable = Math.min(row.domestic, 100);
-        const distribution = Math.min(row.delivered, Math.max(0, damage - row.domestic));
-        row.domestic = Math.max(0, row.domestic - damage);
-        row.delivered -= distribution;
-        row.undelivered += distribution;
+        row.delivered -= output.distribution;
+        row.undelivered += output.distribution;
         row.reconstruction = damage;
-        row.disruption = usable - Math.min(row.domestic, 100) + distribution;
+        row.disruption = output.disruption;
       }
       row.idle = row.capacity - row.domestic;
-      row.gap = row.undelivered + Math.min(100, row.capacity) - Math.min(100, row.domestic);
-      row.need = Math.ceil(Math.max(0, row.gap * RESERVE_DAY / 100 - 1e-8));
+      row.gap = output.gap;
+      row.need = output.need;
       row.draw = stock?.hold ? 0 : Math.min(row.need, stockUnits(stock, k));
       row.covered = Math.min(row.gap, row.draw * 100 / RESERVE_DAY);
       row.shortage = Math.max(0, row.gap - row.covered);
