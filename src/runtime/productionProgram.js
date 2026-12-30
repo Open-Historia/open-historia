@@ -2,10 +2,10 @@
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { modernDayFinanceView, movePublicFunds } from "./modernDayFinance.js";
 import { formatEconomicDisplayMinor } from "../../server/economicDisplayCurrency.js";
-import { sectors, tradeMarkets } from "./modernDayTrade.js";
+import { rebuilding, sectors, tradeMarkets } from "./modernDayTrade.js";
 
 import { PROGRAM_SIZE, SUPPLY_PROJECT_DAYS, constructionReceipt, phaseStart, productionQueue,
-  productionSchedule, validSupplyProject } from "./constructionBilling.js";
+  productionSchedule, productionTasks, validSupplyProject } from "./constructionBilling.js";
 export { PROGRAM_SIZE, SUPPLY_PROJECT_DAYS, phaseProgress, phaseStart, productionQueue,
   productionSchedule } from "./constructionBilling.js";
 
@@ -15,6 +15,13 @@ const min = (a, b) => a < b ? a : b;
 // Preview capacity after existing orders. Actual deliveries depend on
 // conditions when each of the projects finishes.
 function build(ledger, country, key) {
+  const damage = key === "industry" ? rebuilding(ledger, country) : 0;
+  if (damage) {
+    const reconstruction = { ...ledger.reconstruction };
+    if (damage === 10) delete reconstruction[country];
+    else reconstruction[country] = damage - 10;
+    return { ...ledger, reconstruction };
+  }
   const previous = ledger?.capacity?.[country];
   return { ...ledger, version: 1, capacity: { ...ledger?.capacity, [country]: {
     ...previous, [key]: Math.min(100, (Number(previous?.[key]) || 0) + 10),
@@ -23,7 +30,7 @@ function build(ledger, country, key) {
 
 const stamp = (world, country) => {
   const trade = world.modernDayTrade;
-  return [trade?.revision?.[country] || 0, trade?.projects?.[country] ?? null, productionQueue(world, country)];
+  return [trade?.revision?.[country] || 0, trade?.projects?.[country] ?? null, productionQueue(world, country), rebuilding(trade, country)];
 };
 function amend(world, country, queue, current) {
   const trade = world.modernDayTrade;
@@ -44,7 +51,7 @@ export function productionPlan(world, country, date, currentMarket, host = count
   const last = world.modernDayFinance?.byPolity?.[country]?.date;
   const cashDate = world.nationalTreasury?.accounts?.find(a => a.owner === country)?.cashAsOfDate;
   if ((last && compareGameDates(last, date) > 0) || (cashDate && compareGameDates(cashDate, date) > 0)) return null;
-  const steps = productionSchedule(world, country);
+  const steps = productionTasks(world, country);
   if (world.modernDayTrade?.projects?.[country] && !steps.length) return null;
   const finish = steps.at(-1)?.due || date;
   if (compareGameDates(finish, date) < 0) return null;
@@ -53,10 +60,11 @@ export function productionPlan(world, country, date, currentMarket, host = count
   const committed = steps.reduce((ledger, row) => build(ledger, country, row.key), world.modernDayTrade);
   const planned = steps.length ? tradeMarkets({ ...world, modernDayTrade: committed }).get(country) : current;
   const available = steps.length >= PROGRAM_SIZE ? [] :
-    keys.filter(key => planned.rows[key].imports >= .01 && !(committed?.capacity?.[country]?.[key] >= 100));
+    keys.filter(key => planned.rows[key].reconstruction ||
+      (planned.rows[key].imports >= .01 && !(committed?.capacity?.[country]?.[key] >= 100)));
   const score = key => {
     const row = planned.rows[key];
-    return 3 * row.shortage + row.imports;
+    return 3 * row.shortage + row.imports + (row.reconstruction || 0);
   };
   const recommended = [...available].sort((a, b) => score(b) - score(a))[0];
   return { book, steps, cost, planned, committed, available, recommended, due };
@@ -133,7 +141,7 @@ export function productionDecision(world, country, date, request, t) {
   if (type === "expand") {
     const offer = quoteExpansion(world, country, date, sector);
     if (!offer || offer.review !== review) return null;
-    return { world: offer.world, title: t("Expand domestic production"),
+    return { world: offer.world, title: t(offer.planned.rows[sector].reconstruction ? "Rebuild industry" : "Expand domestic production"),
       description: t(sectors[sector]) + " · " + t("Expected finish") + " · " + offer.due };
   }
   if (type === "repay") {
@@ -172,10 +180,11 @@ export function finishSupplyProjects(world, date, game, t, nameOf) {
         else (queues[country] ??= []).push(row);
         continue;
       }
+      const repair = row.key === "industry" && rebuilding(ledger, country) > 0;
       ledger = build(ledger, country, row.key);
-      history.push(row);
+      history.push(repair ? { ...row, repair: true } : row);
       reports.push({ id: "supply-" + row.due + "-" + country, date: row.due, round: game.round, kind: "world", notable: true,
-        title: nameOf(country) + " · " + t("Domestic production expanded"), concerns: [country], playerRelated: game.country === country,
+        title: nameOf(country) + " · " + t(repair ? "Industrial capacity restored" : "Domestic production expanded"), concerns: [country], playerRelated: game.country === country,
         description: t(sectors[row.key]) + " +10 " + t("percentage points") });
     }
     completed[country] = history.slice(-40);

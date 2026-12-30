@@ -69,28 +69,6 @@ export const commandDesk = ({ world, game, ground, era = 2, navies = false, airc
 };
 
 // Only cross a shared edge into territory the rules already consider hostile.
-// The normal border planner still checks the entire route, including bends.
-const advanceFor = (desk, section, input, anchor) => {
-  const { atlas, holders } = desk.ground;
-  const near = [...section.lines.flat()].sort((a, b) => distance(atlas, anchor, a) - distance(atlas, anchor, b));
-  const tried = new Set();
-  for (const from of near) {
-    const home = atlas.regionAt(...from);
-    for (const idx of atlas.regions[home].links) {
-      const link = atlas.links[idx];
-      if (link.kind !== "land") continue;
-      const beyond = acrossLink(link, home);
-      if (nameKey(holders.holder(beyond)) !== nameKey(section.country) || tried.has(beyond)) continue;
-      tried.add(beyond);
-      const at = atlas.regions[beyond].at;
-      const plan = draftBorder({ ...input, arrow: [from, at] });
-      if (plan.ok) return { plan, at };
-      if (tried.size >= 6) return null;
-    }
-  }
-  return null;
-};
-
 // A harbour can lie on the water side of a polygon boundary. Shelling
 // uses a point inside the actual enemy region, never the offshore station.
 const shoreTarget = (atlas, harbour) => {
@@ -270,16 +248,17 @@ export const jointOrders = (desk, request) => {
   } else if (units.length && (request.land === "dig" || (!area && request.land === "auto"))) {
     rows.set("land", { branch: "land", kind: "dig", ids: units, at: here(troops[0]) });
   } else if (units.length && points.length && ["auto", "hold", "advance"].includes(request.land)) {
-    const input = { section: area, player, ground, world, picked: units, allowPartial: true };
-    const plan = draftBorder(input);
-    if (plan.ok) {
-      const at = plan.stations[plan.units[0]];
-      const advance = request.land === "advance";
-      const move = advance ? area.enemy && advanceFor(desk, area, input, at) : { plan, at };
-      if (move) {
+    // A named country has the same scope as a click with the offensive
+    // tool. A single arrow into the first neighbouring cell would leave the
+    // rest of that front on hold and stop after the first objective.
+    const advance = request.land === "advance";
+    const plan = draftBorder({ section: area, player, ground, world, picked: units, allowPartial: true, countrywide: advance });
+    if (plan.ok && (!advance || area.enemy)) {
+      const at = advance ? Object.values(plan.arrows)[0]?.at(-1) : plan.stations[plan.units[0]];
+      if (at) {
         rows.set("land", { branch: "land", kind: advance ? "advance" : "hold",
-          ids: move.plan.units, at: move.at, plan: move.plan });
-        points = Object.values(move.plan.stations);
+          ids: plan.units, at, plan });
+        points = Object.values(plan.stations);
       }
     }
   }

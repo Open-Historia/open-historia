@@ -67,7 +67,8 @@ export function ChiefConversation({ input, desk, picked, locked, onFocus, descri
         return;
       }
       if (current.locked) throw new Error("busy");
-      if (JSON.stringify(picked) !== JSON.stringify(current.picked)) throw new Error("stale");
+      if (JSON.stringify(picked) !== JSON.stringify(current.picked) ||
+          (confirming && (review.identity !== original || JSON.stringify(review.picked) !== JSON.stringify(picked)))) throw new Error("stale");
       if (!result.requests.length) {
         const answer = [mine, { who: "general", text: result.reply, date }];
         await rememberBrief(current.input, campaign, answer);
@@ -83,8 +84,8 @@ export function ChiefConversation({ input, desk, picked, locked, onFocus, descri
         const changed = !confirming && (game.gameDate !== date || world.forces.clock !== current.input.world.forces.clock);
         // A partial plan, or one prepared across a clock tick, always comes
         // back for review. A staff reply alone is never proof of execution.
-        if (mode === "review" || (!confirming && (plan.missing.length || changed))) {
-          setReview(plan);
+        if (mode === "review" || (!confirming && (result.review || plan.missing.length || changed))) {
+          setReview({ ...plan, picked: [...picked], identity: original });
           setSelected(keys);
           return;
         }
@@ -99,6 +100,22 @@ export function ChiefConversation({ input, desk, picked, locked, onFocus, descri
     } catch (problem) {
       if (!signal.aborted) {
         setReview(null);
+        // Keep the intended country in a moving campaign, never its old
+        // front number. A new review needs a fresh affirmative click.
+        const current = latest.current;
+        if (mode === "confirm" && problem.message === "stale" && review?.identity === original &&
+            !current.locked && current.input.replace === replace &&
+            original === identity(current.campaign, current.input.game) &&
+            getLibraryState()?.activeGameId === campaign &&
+            JSON.stringify(review.picked) === JSON.stringify(current.picked)) {
+          try {
+            const updated = reviewChief(current.input, review.result.requests);
+            if (updated.review.length) {
+              setReview({ ...review, ...updated });
+              setSelected(updated.review.map(row => row.key).filter(key => selected.includes(key)));
+            }
+          } catch { /* The front or the units are no longer available. */ }
+        }
         setError(notice[problem.message] ? t(notice[problem.message]) : String(problem.message || problem));
       }
     } finally {

@@ -42,3 +42,9 @@
 .oh-coverage-places b { font-size: .94rem; text-align: end; font-variant-numeric: tabular-nums; }
 .oh-coverage-title { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; }
 .oh-coverage-title small { text-align: end; opacity: .8; }
+.oh-coverage .oh-area-switch { display: flex; gap: .35rem; margin-block: .62rem; }
+.oh-coverage .oh-area-switch button { justify-content: center; flex: 1; align-items: center; font-size: .73rem; font-weight: 600; line-height: 1.25; padding: .38rem .5rem; border: 1px solid #71828966; border-radius: .4rem; margin: 0; text-align: center; }
+.oh-coverage .oh-area-switch button[aria-pressed="true"] { color: #fff3d4; background-color: #ac935030; border-color: #d1bd7da8; }
+.oh-coverage-places button > span { min-width: 0; overflow-wrap: anywhere; }
+.oh-coverage-places .oh-area-battle { color: #ffc287; opacity: 1; }
+.oh-coverage-places button[data-fighting="true"] { box-shadow: inset 3px 0 #e99464; }

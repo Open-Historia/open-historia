@@ -11,20 +11,20 @@ const clock = { running: true, committing: false, enabled: true };
 const paused = { ...clock, running: false };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const answer = rows => new Map(rows.map(row => [row.id, { outcome: "implement" }]));
-const fixture = ({ saved = null, initial = [], respond, timeout } = {}) => {
+const fixture = ({ saved = null, initial = [], respond, timeout, allowance } = {}) => {
   const state = { game, actions: initial, world: {} };
   const calls = [];
   let snapshot;
   const service = createClockActions({
-    timeout, read: () => state, load: () => saved, save: (_, next) => { saved = next; },
+    timeout, allowance, read: () => state, load: () => saved, save: (_, next) => { saved = next; },
     publish(value) { snapshot = value; },
-    resolve: (rows, initial, signal) => {
-      calls.push({ rows, signal });
+    resolve: (rows, initial, signal, direct) => {
+      calls.push({ rows, signal, direct });
       return respond ? respond(rows, signal) : Promise.resolve(answer(rows));
     },
   });
   service.clock(paused);
-  return { service, state, calls, status: id => snapshot.stages.get(id), take: () => service.take(state),
+  return { service, state, calls, snapshot: () => snapshot, status: id => snapshot.stages.get(id), take: () => service.take(state),
     set: actions => { state.actions = actions; service.refresh(); }, prefs: () => saved };
 };
 
@@ -137,12 +137,13 @@ test("an outage holds the backlog for explicit retry and manual mode does not di
   service.setAuto(true);
   await flush();
   assert.equal(calls.length, 1);
-  assert.equal(status("row11"), "failed");
+  assert.equal(status("row0"), "failed");
+  assert.equal(status("row11"), "stopped");
   service.clock(paused);
   service.clock(clock);
   assert.equal(calls.length, 1);
   offline = false;
-  service.release("failed", "row11");
+  service.release("stopped", "row11");
   await flush();
   assert.equal(calls.length, 2);
   assert.equal(status("row11"), "ready");
@@ -184,4 +185,134 @@ test("late answers follow consecutive clock dates but cannot cross a skip, gover
   assert.ok(!actionContextFits(ctx, { game: { ...next, country: "Spain" }, world }));
   assert.ok(!actionContextFits(ctx, { game: next, world: { ...world, wars: [{ id: "w", status: "active", sideA: ["Portugal"] }] } }));
   assert.ok(!actionContextFits(ctx, { game: { ...next, gameDate: "2015-12-20" }, world }));
+});
+
+const backlog = Array.from({ length: 23 }, (_, i) => action("batch-" + i));
+const prior = { auto: true, held: backlog.map(row => [row.id, "failed"]), awaiting: [] };
+const limited = direct => ({ allowed: direct, reason: direct ? "" : "cap", left: Infinity, resetAt: 350 });
+
+test("the background limit parks new orders without a call or failure and resets automatically", async () => {
+  let cap = true;
+  const f = fixture({ allowance: direct => cap ? limited(direct) : { allowed: true, left: 10 } });
+  f.service.clock(clock);
+  f.set([...backlog, letter, deploy]);
+  f.service.refresh();
+  assert.equal(f.snapshot().limit.reason, "cap");
+  assert.equal(f.status("batch-0"), "limit");
+  assert.equal(f.status("batch-22"), "limit");
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual(f.take().map(item => item.mode), ["letter", "unit"]);
+  assert.deepEqual(f.prefs().held, []);
+  assert.deepEqual(f.prefs().awaiting, []);
+  f.service.clock(paused);
+  cap = false;
+  f.service.refresh();
+  assert.equal(f.calls.length, 0);
+  f.service.clock(clock);
+  await flush();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].direct, false);
+  assert.equal(f.take().length, 6);
+  assert.equal(f.snapshot().limit, null);
+});
+
+test("legacy unconfirmed attempts need review and one approval never includes new or edited work", async () => {
+  const f = fixture({ initial: backlog, saved: prior, allowance: limited });
+  f.service.clock(clock);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.status("batch-22"), "review");
+  const choice = f.service.review();
+  assert.equal(choice.requests, 6);
+  assert.equal(choice.count, 23);
+  f.set([...backlog, action("later")]);
+  assert.ok(choice.confirm());
+  assert.equal(choice.confirm(), false);
+  await flush();
+  assert.equal(f.calls.length, 1);
+  assert.ok(f.calls[0].direct);
+  assert.equal(f.status("batch-4"), "scheduled");
+  assert.equal(f.status("later"), "limit");
+  assert.equal(f.service.review("later"), null);
+  const changed = action("batch-22", { text: "A new objective" });
+  f.set([...backlog.slice(0, -1), changed, action("later")]);
+  assert.equal(f.status(changed.id), "review");
+  for (let i = 0; i < 6; i++) {
+    await flush();
+    const items = f.take();
+    assert.equal(items.length, i === 5 ? 2 : 4);
+    f.service.finish(items);
+  }
+  assert.equal(f.calls.length, 6);
+  assert.deepEqual(f.calls.flatMap(call => call.rows), backlog.slice(0, 22));
+  assert.equal(f.status("later"), "limit");
+  assert.deepEqual(f.prefs().held, [["batch-22", "review"]]);
+});
+
+test("a manual request never outlives consent, exhausted player funds, a new war, cancellation or reload", async () => {
+  const options = { initial: backlog, saved: prior, allowance: limited };
+  const f = fixture(options);
+  const old = f.service.review("batch-0");
+  f.set([action("batch-0", { text: "Different" }), ...backlog.slice(1)]);
+  assert.equal(old.confirm(), false);
+  const next = f.service.review("batch-1");
+  f.state.world = { wars: [{ id: "new", status: "active", sideB: [game.country] }] };
+  assert.equal(next.confirm(), false);
+  assert.equal(f.calls.length, 0);
+  assert.ok(f.service.review().confirm());
+  await flush();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.status("batch-0"), "ready");
+  assert.equal(f.take().length, 0);
+  f.service.cancel();
+  f.service.clock(clock);
+  f.service.finish(f.take());
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.status("batch-10"), "review");
+  const single = f.service.review("batch-10");
+  assert.equal(single.count, 1);
+  f.service.close();
+  assert.equal(single.confirm(), false);
+  let left = 2;
+  const g = fixture({ ...options, allowance: direct => ({ allowed: !!left && direct, left, reason: left ? "reserve" : "daily" }) });
+  assert.equal(g.service.review().count, 8);
+  assert.ok(g.service.review().confirm());
+  await flush();
+  const saved = g.prefs();
+  assert.equal(saved.awaiting.length, 4);
+  assert.equal(saved.held.length, 19);
+  assert.ok(!JSON.stringify(saved).includes("Test instruction"));
+  g.service.close();
+  const h = fixture({ ...options, saved });
+  h.service.clock(clock);
+  assert.equal(h.calls.length, 0);
+  assert.equal(h.status("batch-0"), "failed");
+  assert.equal(h.status("batch-6"), "review");
+  const last = fixture({ ...options, allowance: direct => ({ allowed: direct && !!left, left, reason: left ? "reserve" : "daily" }) });
+  const granted = last.service.review("batch-3");
+  left = 0;
+  assert.equal(granted.confirm(), false);
+  last.service.clock(clock);
+  assert.equal(last.service.review(), null);
+  assert.equal(last.calls.length, 0);
+});
+
+test("a limit reached while loading is not a failed answer, and a pending charge is never silently repeated", async () => {
+  let cap = false;
+  const f = fixture({ allowance: direct => cap ? limited(direct) : { allowed: true, left: Infinity },
+    respond: () => { cap = true; return { deferred: limited(false) }; } });
+  f.service.clock(clock);
+  f.set(backlog);
+  await flush();
+  assert.equal(f.status(backlog[0].id), "limit");
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.prefs().awaiting, []);
+  const g = fixture({ respond: () => new Promise(() => {}) });
+  g.set([backlog[0]]);
+  g.service.clock(clock);
+  g.service.setAuto(false);
+  g.service.setAuto(true);
+  await flush();
+  assert.equal(g.calls.length, 1);
+  assert.equal(g.status(backlog[0].id), "review");
+  g.service.close();
 });

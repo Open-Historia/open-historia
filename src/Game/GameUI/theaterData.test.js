@@ -146,3 +146,10 @@ test("unobserved ships, carrier wings, minefields and private paths never appear
   assert.equal(seen.fleets.length, 2);
   assert.equal(seen.wings.length, 1);
 });
+
+test("coverage leaves a selected region visible over frontiers and under counters", () => {
+  const layers = ["forces-coverage-fill", "forces-coverage-pulse", "forces-region-edges", "polity-boundaries",
+    "forces-border", "forces-selection-shadow", "forces-selection-outline", "forces-troops", "forces-warning",
+    "forces-troops-moving", "forces-warning-moving", "forces-coverage-balance"];
+  assert.deepEqual(MAP_LAYER_ORDER.filter(id => layers.includes(id)), layers);
+});

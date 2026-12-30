@@ -53,6 +53,7 @@ import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { translateNow } from "../../runtime/translator.js";
 import { motionReduced } from "../../runtime/motion.js";
 import BorderPlanLayer from "./BorderPlanLayer.jsx";
 import { watchOffensiveLine } from "./offensiveLine.js";
@@ -104,6 +105,7 @@ const ForcesTools = () => {
   // The arrow being dragged with Advance: { from, to }, each a place [lng, lat].
   const [arrow, setArrow] = useState(null);
   const sheetRef = useRef(null);
+  const regionHint = useRef(null);
   // The formations drawn and waiting to be ordered, as the room has worked them out.
   const waiting = useWarRoom((state) => (state.open && state.forces ? state.formations : NONE));
   // The town a call-up is to form up nearest, while Call up is in hand.
@@ -128,14 +130,21 @@ const ForcesTools = () => {
   const goTo = useWarRoom((state) => (state.open && state.forces ? state.goTo : null));
   useEffect(() => {
     if (!goTo?.bounds || !map?.fitBounds) return;
-    const { cover, rail } = getWarRoom();
+    const { cover, rail, coverage } = getWarRoom();
     try {
       const size = map.getContainer?.()?.getBoundingClientRect?.();
       const right = Math.max(0, Math.min(cover, (size?.width ?? 0) - 240));
-      const left = Math.max(0, Math.min(rail, 120));
+      let left = Math.max(0, Math.min(rail, 120));
+      if (coverage && size?.width > 800) {
+        const panel = document.querySelector(coverage.domain === "sea" ? "[data-oh-war-room-fleets]" : "[data-oh-war-room-wings]");
+        const edge = (panel?.getBoundingClientRect().right ?? 0) - size.left;
+        left = Math.max(left, Math.min(edge, size.width - right - 360));
+      }
+      const dock = coverage?.selection && document.querySelector("[data-oh-army-dock]");
+      const bottom = dock && size ? Math.max(80, Math.min(size.height * .4, size.bottom - dock.getBoundingClientRect().top + 20)) : 80;
       const [west, south, east, north] = goTo.bounds;
       map.fitBounds([[west, south], [east, north]], {
-        padding: { top: 80, bottom: 80, left: left + 40, right: right + 40 },
+        padding: { top: 80, bottom, left: left + 40, right: right + 40 },
         duration: motionReduced("camera") ? 0 : 900,
         maxZoom: 7.5,
       });
@@ -149,7 +158,7 @@ const ForcesTools = () => {
     if (!mine) return undefined;
     const onKey = (event) => {
       if (event.key !== "Escape") return;
-      if (tool === "border") {
+      if (tool === "border" || tool === "flightRegion") {
         // The drawer also listens for Esc when no tool is in hand. This
         // press cancels just the gesture, keeping the previous plan.
         if (event.target?.closest?.("input,textarea,select,[contenteditable=true]")) return;
@@ -162,8 +171,8 @@ const ForcesTools = () => {
       setWarRoom({ advance: null });
       takeTool("pan");
     };
-    window.addEventListener("keydown", onKey, tool === "border");
-    return () => window.removeEventListener("keydown", onKey, tool === "border");
+    window.addEventListener("keydown", onKey, tool === "border" || tool === "flightRegion");
+    return () => window.removeEventListener("keydown", onKey, tool === "border" || tool === "flightRegion");
   }, [mine, tool]);
 
   // The pointer on the sheet. Its handlers are attached by hand, so that the wheel can be taken without being passive.
@@ -244,10 +253,27 @@ const ForcesTools = () => {
       }
       return best;
     };
+    const hideRegion = () => { if (regionHint.current) regionHint.current.hidden = true; };
+    const hoverRegion = event => {
+      const hint = regionHint.current;
+      if (!hint || held || event.buttons || event.pointerType === "touch") return hideRegion();
+      const point = at(event);
+      const [x, y] = placeAt(point);
+      const region = getWarRoom().coverage?.chart?.regionAt(homeLng(x), y);
+      if (!region?.name) return hideRegion();
+      const text = translateNow(region.name);
+      if (hint.textContent !== text) hint.textContent = text;
+      hint.hidden = false;
+      const edge = sheet.clientWidth - (getWarRoom().cover || 0);
+      hint.style.left = Math.max(5, Math.min(edge - hint.offsetWidth - 8, point[0] - hint.offsetWidth / 2)) + "px";
+      hint.style.top = (point[1] > hint.offsetHeight + 22 ? point[1] - hint.offsetHeight - 14 : point[1] + 14) + "px";
+    };
     const down = (event) => {
+      hideRegion();
       const gesture = planning ? borderPointerMode(borderMode, event.button, event.pointerType) : "";
       if (planning ? !gesture : event.button !== undefined && event.button !== 0) return;
-      if (tool === "border" && (!planning || held || event.isPrimary === false)) return;
+      if (tool === "border" && !planning) return;
+      if ((tool === "border" || tool === "flightRegion") && (held || event.isPrimary === false)) return;
       event.preventDefault();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
@@ -256,6 +282,7 @@ const ForcesTools = () => {
       if (!placing) setBox({ from: place, to: place });
     };
     const move = (event) => {
+      if (tool === "flightRegion" && !held) hoverRegion(event);
       // (With points put down, the stretch from the last of them follows the pointer.)
       if (shaping && !held && corners.length > 0) setShape({ points: corners, pointer: placeAt(at(event)), corners: corners.length });
       if (!held || event.pointerId !== held.id) return;
@@ -337,11 +364,17 @@ const ForcesTools = () => {
       }
       if (placing) {
         if (done.moved >= CLICK_PX) return;
+        if (tool === "flightRegion") {
+          if (!sheet.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+          const [x0, y0] = screenOf(done.from);
+          if (Math.hypot(point[0] - x0, point[1] - y0) >= CLICK_PX) return;
+        }
         const place = map.unproject(point);
         const named = tool;
         // (Call up stays in hand while its plate is out: the town named is only where they are to form up.)
-        if (named !== "callup") takeTool("pan");
+        if (named !== "callup" && named !== "flightRegion") takeTool("pan");
         reportWarRoomWay(named, [[homeLng(place.lng), place.lat]], {});
+        if (named === "flightRegion" && getWarRoom().tool === named) takeTool("pan");
         return;
       }
       // (Read from the store now: the handlers are attached once a tool.)
@@ -382,11 +415,15 @@ const ForcesTools = () => {
     };
     // The browser's menu is kept off the sheet, as MapLibre keeps it off the map.
     const menu = (event) => event.preventDefault();
+    if (tool === "flightRegion") {
+      sheet.addEventListener("pointerleave", hideRegion);
+      map.on("movestart", hideRegion);
+    }
     sheet.addEventListener("pointerdown", down);
     sheet.addEventListener("pointermove", move);
     sheet.addEventListener("pointerup", up);
     sheet.addEventListener("pointercancel", cancel);
-    if (tool === "border") sheet.addEventListener("lostpointercapture", cancel);
+    if (tool === "border" || tool === "flightRegion") sheet.addEventListener("lostpointercapture", cancel);
     sheet.addEventListener("wheel", wheel, { passive: false });
     sheet.addEventListener("mousedown", button);
     sheet.addEventListener("mouseup", button);
@@ -394,6 +431,10 @@ const ForcesTools = () => {
     if (shaping) window.addEventListener("keydown", onShapeKey);
     return () => {
       window.removeEventListener("keydown", onShapeKey);
+      if (tool === "flightRegion") {
+        sheet.removeEventListener("pointerleave", hideRegion);
+        map.off("movestart", hideRegion);
+      }
       sheet.removeEventListener("pointerdown", down);
       sheet.removeEventListener("pointermove", move);
       sheet.removeEventListener("pointerup", up);
@@ -505,6 +546,10 @@ const ForcesTools = () => {
       data-oh-border-mode={borderMode || undefined}
       style={{ position: "absolute", inset: 0, zIndex: 4, cursor: "crosshair", touchAction: "none", userSelect: "none" }}
     >
+      {tool === "flightRegion" && <span ref={regionHint} hidden aria-hidden="true" data-oh-region-hint="" data-no-translate=""
+        style={{ position: "absolute", maxWidth: "min(16rem,60%)", padding: ".35rem .62rem", borderRadius: 5, pointerEvents: "none",
+          fontWeight: 700, fontSize: ".8rem", overflowWrap: "anywhere", color: "#ffe199", background: "#142128",
+          border: "1px solid #e6ca82", boxShadow: "0 2px 6px #0005" }} />}
       <svg width="100%" height="100%" style={{ display: "block", pointerEvents: "none" }} aria-hidden="true">
         {boxShown && (
           <rect

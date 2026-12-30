@@ -55,7 +55,7 @@ export const advisorAutopilotOn = (game) => record(game).on === true;
 // ---------------------------------------------------------------------------
 
 // Each kind of thing the advisor handles, a switch each:
-//   diplomacy    letters, terms of peace, deals, and the answers to foreign notes
+//   diplomacy    letters, deals, and the answers to foreign notes
 //   actions      this turn's orders on the Actions board
 //   plans        the Projects board: opened, funded, called off
 //   statements   public statements, where the game lets the advisor make them
@@ -158,7 +158,7 @@ export const advisorAutopilotTurnText = ({ player = "", date = "", kinds = null,
   const name = clean(player) || "The player";
   const carried = [
     ...(on.actions ? ["the orders for this turn (write none that are already queued)"] : []),
-    ...(on.diplomacy ? ["letters to the governments that need one", "peace where a war should end"] : []),
+    ...(on.diplomacy ? ["letters to the governments that need one"] : []),
     ...(on.statements && statements ? ["a public statement where the country owes the world one"] : []),
   ];
   const kept = [
@@ -175,6 +175,7 @@ export const advisorAutopilotTurnText = ({ player = "", date = "", kinds = null,
   return [
     `[Running the country] ${name} has handed you the running of the country${clean(date) ? ` as of ${clean(date)}` : ""}, and nobody reviews what you do before it takes effect.`,
     ...(carried.length ? [`Decide this turn's government business yourself and carry it out in this reply, as [Carrying Out the Player's Tasks] says: ${said(carried)}.`] : []),
+    "Only the player may initiate or accept peace. Never send or accept peace terms on autopilot, including through letters, deals, actions, projects, replies or standing instructions. Leave the war running unless the player decides otherwise.",
     ...(on.plans ? ["Open, fund or call off plans on the Projects board in the projects block where the situation calls for it."] : []),
     ...(kept.length ? [`${name} keeps ${said(kept)} in their own hands: carry out and change none of those, though you may say what you would do.`] : []),
     ...(arms.length ? [`${name}'s ${said(arms)} ${arms.length === 1 && arms[0] !== "fleets" ? "is" : "are"} led in the field by the general staff: write no order that moves, raises or stands down troops.`] : []),
@@ -493,8 +494,8 @@ export function advisorAskDirective({ player = "", peace = true, plans = true, a
   const name = clean(player) || "the player";
   return [
     `[Large decisions are ${name}'s] Handle the small and middling business yourself, as above. A decision you judge large (one that sets the country on a new course, or that could not be taken back next turn) you do not carry out: you put it to ${name} in one fenced \`\`\`${ADVISOR_ASK_FENCE} block, a JSON array of at most ${ADVISOR_QUESTIONS_A_REPLY} questions, each`,
-    `{"header":"<one or two words>","question":"<the decision, in one sentence>","recommended":<the place of the option you would choose, from 1>,"options":[{"label":"<two to five words>","description":"<one line: what choosing it does>","carryout":[<entries exactly as the carryout block writes them: orders${peace ? ", letters and peace" : ""} only>]${plans ? `,"projects":[<entries exactly as the projects block writes them${army ? "" : ", none of them an operation"}>]` : ""}}]}`,
-    `with two to four options that differ in what they do; an option that does nothing has an empty carryout. Each option holds everything choosing it does, complete: the game carries it out the moment ${name} picks it, with no further word from you, and ${name} may answer in their own words instead.${peace ? ` Peace is always ${name}'s to decide: put it in this block, never in the carryout block.` : ""} Put nothing of a question in this reply's own carryout or projects blocks. Ask nothing ${name} has already been asked and not answered. The block is STRICT JSON, as the carryout block is, and hidden from ${name}; omit it when nothing is large.`,
+    `{"header":"<one or two words>","question":"<the decision, in one sentence>","recommended":<the place of the option you would choose, from 1>,"options":[{"label":"<two to five words>","description":"<one line: what choosing it does>","carryout":[<entries exactly as the carryout block writes them: orders${peace ? " and letters" : ""} only>]${plans ? `,"projects":[<entries exactly as the projects block writes them${army ? "" : ", none of them an operation"}>]` : ""}}]}`,
+    `with two to four options that differ in what they do; an option that does nothing has an empty carryout. Each option holds everything choosing it does, complete: the game carries it out the moment ${name} picks it, with no further word from you, and ${name} may answer in their own words instead.${peace ? ` Peace is always ${name}'s to decide. Never include a peace offer in this block or carryout.` : ""} Put nothing of a question in this reply's own carryout or projects blocks. Ask nothing ${name} has already been asked and not answered. The block is STRICT JSON, as the carryout block is, and hidden from ${name}; omit it when nothing is large.`,
   ].join("\n");
 }
 
@@ -517,7 +518,7 @@ export const readAdvisorAskBlock = (json, { idOf = (at) => `ask-${at}`, asked = 
       does: {
         // (Held to what an option may hold by its entries' kind, a closed list: advisorCarryOut.js reads each when
         // it is carried out.)
-        carryout: list(option.carryout).filter((entry) => isRecord(entry) && (fold(entry.kind) === "order" || (peace && (fold(entry.kind) === "letter" || fold(entry.kind) === "peace")))),
+        carryout: list(option.carryout).filter((entry) => isRecord(entry) && (fold(entry.kind) === "order" || (peace && fold(entry.kind) === "letter"))),
         // (No operation, with the army kept in the player's own hands: advisorProjectsOfReply.)
         projects: plans ? list(option.projects).filter((entry) => isRecord(entry) && (army || !opensOperation(entry))) : [],
       },
@@ -537,18 +538,28 @@ export const readAdvisorAskBlock = (json, { idOf = (at) => `ask-${at}`, asked = 
 // A reply's carry-out held to what the player handed over, and to who decides what:
 //   carryOut   what readCarryOutBlock made of the reply's block ({ orders, deeds, problems })
 //   kinds      advisorAutopilotKinds; ask: the large decisions are the player's
-// Orders stand only with Actions on; letters, peace and deals with Diplomacy; a statement with Statements. And where
-// the player decides the large things, peace is theirs: each peace the block held is put to them instead (`peace`:
-// the deeds, for askOfPeace). By each entry's kind alone.
+// A separate letter can contain the very terms the player chose to withhold.
+// Check the entire reply before sending its first letter, including group mail.
+const accompaniesOffer = deeds => {
+  const parties = new Set(deeds.filter(deed => deed?.kind === "peace").flatMap(deed => list(deed.to).map(fold)));
+  return deed => list(deed?.to).some(name => parties.has(fold(name)));
+};
+
+// Peace is never an automatic deed. In ask mode it may be put to the
+// player for a direct choice. Drop any cover letter to the same party
+// from this batch as well, even if it appeared before the offer.
 export const advisorKindsOfReply = (carryOut, { kinds = null, ask = false } = {}) => {
   const on = kinds && typeof kinds === "object" ? kinds : kindsOf({});
   const orders = on.actions ? list(carryOut?.orders) : [];
   const deeds = [];
   const peace = [];
-  for (const deed of list(carryOut?.deeds)) {
+  const batch = list(carryOut?.deeds);
+  const related = accompaniesOffer(batch);
+  for (const deed of batch) {
     if (deed?.kind === "statement" ? !on.statements : !on.diplomacy) continue;
-    if (ask && deed.kind === "peace") peace.push(deed);
-    else deeds.push(deed);
+    if (deed.kind === "peace") {
+      if (ask) peace.push(deed);
+    } else if (!related(deed)) deeds.push(deed);
   }
   return { orders, deeds, peace, problems: list(carryOut?.problems) };
 };
@@ -558,11 +569,13 @@ export const advisorKindsOfReply = (carryOut, { kinds = null, ask = false } = {}
 // waits on the reply for the player's Send (`waiting`): a reply is no authority to speak for the country, however sure
 // the model was that it had been told to (the owner, 2026-12-26: "the advisor is sending messages automatically when
 // not in autopilot mode"). A statement that waits needs no entry: its draft has its own Publish card.
-export const advisorDeedsOfAnswer = (deeds, game) => {
+export const advisorDeedsOfAnswer = (deeds, game, direct = null) => {
   const now = [];
   const waiting = [];
+  const related = accompaniesOffer(list(deeds));
   for (const deed of list(deeds)) {
-    if (advisorHandles(game, deed?.kind === "statement" ? "statements" : "diplomacy")) now.push(deed);
+    if (deed.kind === "peace" ? deed !== direct : related(deed)) waiting.push(deed);
+    else if (advisorHandles(game, deed?.kind === "statement" ? "statements" : "diplomacy")) now.push(deed);
     else if (deed?.kind !== "statement") waiting.push(deed);
   }
   return { now, waiting };
@@ -641,7 +654,7 @@ export const askOfPeace = (deed, { id = "", asked = "", round = 0, words = {} } 
   asked,
   round,
   options: [
-    { label: words.offer, description: words.offerNote || clean(deed?.terms), does: { carryout: [{ kind: "peace", to: list(deed?.to), terms: clean(deed?.terms), text: clean(deed?.text) }] } },
+    { label: words.offer, description: words.offerNote || clean(deed?.terms), does: { carryout: [{ kind: "peace", to: list(deed?.to), terms: clean(deed?.terms), text: clean(deed?.text), ...(deed?.table && { table: deed.table }) }] } },
     { label: words.wait, description: words.waitNote, does: {} },
   ],
 });

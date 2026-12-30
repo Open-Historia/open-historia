@@ -38,6 +38,7 @@ import { difficultyPassage } from "../../runtime/difficulty.js";
 import { worldFileUrl } from "../../runtime/worldFiles.js";
 import { hostingSharedGame, humanCountriesOf, sharedGameHostCountry } from "../../runtime/humanPolities.js";
 import { SHARED_WORLD_TASKS, buildSharedGameDirective, joinPolityNames } from "./sharedGameDirective.js";
+import { nuclearContext } from "../../runtime/nuclearPolicy.js";
 import { buildSeatAdviceDirective } from "./seatAdvice.js";
 import { openPolls } from "../../runtime/socialFeed.js";
 import { unitsOffBattlefields } from "./frontsGate.js";
@@ -3047,6 +3048,8 @@ export const buildPromptContext = async (bundle, {
   // The player's Rostra polls still open (runtime/socialFeed.js): the time skip
   // is then asked for the public's answer too (gameplaySchemas.js withSocialPosts).
   if (taskKey === "jumpForward" || taskKey === "autoJumpForward") {
+    const members = bundle.world?.nuclearPolicy?.members;
+    if (members?.length) result.nuclearPolicyDirective = nuclearContext(bundle.world, members.map(m => m.country)).slice(0, 2048);
     const polls = openPolls(bundle.world?.socialFeed).length;
     if (polls) result.rostraOpenPolls = String(polls);
   }

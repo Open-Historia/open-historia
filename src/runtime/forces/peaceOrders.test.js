@@ -104,3 +104,22 @@ test("a renewed war and a hostile occupation are not stopped by an older peace",
     assert.equal(result.at(unit.id).order, order.id);
   }
 });
+
+test("staff stances from the last war stand down on reload for a delegated player, including on home soil", () => {
+  for (const [advised, mode] of [[{ land: [A] }, "defend"], [{ air: [A], sea: [A] }, "conquer"], [null, "conquer"]]) {
+    const kit = worldOf({ layout: ["AAAABBBB"], legend, wars: [ended], players: [A] });
+    const unit = kit.stand(A, 0, 0, { mode: "conquer" });
+    kit.forces.staffs = [staff(A, "")];
+    const result = kit.run(1, { advised });
+    assert.equal(result.at(unit.id).mode, mode);
+    assert.deepEqual(result.incursions, []);
+  }
+});
+
+test("handing over the land forces cannot stand down a second active war", () => {
+  const kit = worldOf({ layout: ["BAAAAAAC"], legend, wars: [ended, war(A, C)], players: [A] });
+  const unit = kit.stand(A, 0, 4, { mode: "conquer" });
+  kit.forces.staffs = [staff(A, "")];
+  const result = kit.run(1, { advised: { land: [A] } });
+  assert.equal(result.at(unit.id).mode, "conquer");
+});

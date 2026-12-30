@@ -1161,7 +1161,7 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
                 const replies = lines.map(row => makeLine(row.speaker, countries.find(c => c.name === row.speaker)?.code || "", row.text));
                 return await store(replies) ? "" : null;
             }
-            const { reply, reaction, memorySummary, peace, treaty, decision } = await sendDiplomaticMessage(asked.text, country.name, countries, {
+            const { reply, reaction, memorySummary, peace, treaty, decision, peaceSession } = await sendDiplomaticMessage(asked.text, country.name, countries, {
                 chatId: thread.id, catchUp: asked.catchUp || "", proposal, messageTime: time, priorMessages: history,
             });
             // A model can return just a peace or treaty decision. Keep the
@@ -1173,7 +1173,7 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
             if (!delivered || !current()) return null;
             const failed = error => logDebugEvent("diplomacy", "Could not apply a diplomatic reply.", error, { problem: true });
             if (peace) {
-                void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id }).catch(failed);
+                void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id, expected: peaceSession }).catch(failed);
             }
             if (treaty) {
                 void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? asked.text : "" }).catch(failed);
@@ -3074,7 +3074,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}
                     onSend={review?.command && review.command === playerInput.trim() ? () => handlePlayerSubmit(true) : null} />}
                 {(countering || (canProposePeace && peaceFormOpen)) && (
-                    <PeaceTermsForm key={countering?.id ?? chat.id} viewer={playerCountry} enemy={countering?.from ?? peaceCounterpart?.name}
+                    <PeaceTermsForm key={countering?.id ?? peaceWar?.id ?? chat.id} world={world} war={peaceWar} viewer={playerCountry} enemy={countering?.from ?? peaceCounterpart?.name}
                         replyTo={countering} person={peaceWithPerson} busy={isLoading || writingOwnReply} onSend={proposePeaceHere} onCancel={closePeaceForm} />
                 )}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}

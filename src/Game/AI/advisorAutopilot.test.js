@@ -377,9 +377,9 @@ test("an answer in the player's own words is kept for the next request that is m
 });
 
 test("on its own turn the advisor does only the kinds handed over; peace, where the player decides, is put to them with its terms", () => {
-  const carryOut = { orders: [{ title: "Mobilise", kind: "action" }], deeds: [{ kind: "letter", to: ["Borduria"], text: "Hello" }, { kind: "peace", to: ["Borduria"], terms: "white peace", text: "Enough." }, { kind: "statement", to: [], draft: 0 }], problems: [] };
+  const carryOut = { orders: [{ title: "Mobilise", kind: "action" }], deeds: [{ kind: "letter", to: ["Alba"], text: "Hello" }, { kind: "peace", to: ["Borduria"], terms: "white peace", text: "Enough." }, { kind: "statement", to: [], draft: 0 }], problems: [] };
   const all = advisorKindsOfReply(carryOut, { kinds: advisorAutopilotKinds({}) });
-  assert.deepEqual([all.orders.length, all.deeds.map((deed) => deed.kind), all.peace.length], [1, ["letter", "peace", "statement"], 0]);
+  assert.deepEqual([all.orders.length, all.deeds.map((deed) => deed.kind), all.peace.length], [1, ["letter", "statement"], 0]);
   const noDiplomacy = advisorKindsOfReply(carryOut, { kinds: { ...advisorAutopilotKinds({}), diplomacy: false, actions: false } });
   assert.deepEqual([noDiplomacy.orders.length, noDiplomacy.deeds.map((deed) => deed.kind)], [0, ["statement"]], "the player's side is written only through a switched-on kind");
   const asking = advisorKindsOfReply(carryOut, { kinds: advisorAutopilotKinds({}), ask: true });

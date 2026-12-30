@@ -1,6 +1,6 @@
 /*! Open Historia — construction calendar and daily charges. AGPL-3.0-or-later. */
 import { addGameDays, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { sectors } from "./modernDayTrade.js";
+import { rebuilding, sectors } from "./modernDayTrade.js";
 
 export const SUPPLY_PROJECT_DAYS = 90;
 export const PROGRAM_SIZE = 4;
@@ -34,6 +34,18 @@ export function productionSchedule(world, country) {
   return [current, ...productionQueue(world, country).map((row, i) => ({
     ...row, due: addGameDays(current.due, (i + 1) * SUPPLY_PROJECT_DAYS),
   }))];
+}
+
+// Resolve the work at each position from today's damage. Reordering or
+// losing more capacity can change which projects restore existing industry.
+// Only the receipt records the work permanently, on completion.
+export function productionTasks(world, country) {
+  let damage = rebuilding(world.modernDayTrade, country);
+  return productionSchedule(world, country).map(row => {
+    if (row.key !== "industry" || !damage) return row;
+    damage -= 10;
+    return { ...row, repair: true };
+  });
 }
 
 // Price is locked in cents on confirmation. Difference of cumulative

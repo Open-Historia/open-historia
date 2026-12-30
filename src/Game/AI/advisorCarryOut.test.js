@@ -28,6 +28,11 @@ import { normalizeChatEntry, normalizeChats, normalizeGameData } from "../../run
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { TURN_RUNNING_NOTE } from "./simulationStatus.js";
 import { hasActorControl, playerChatsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
+import { hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
+import { checkedPeaceTerms, peaceTable } from "./advisorPeace.js";
+import { playerDiplomacy } from "./warAndPeace.js";
 
 const advisorSource = readFileSync(new URL("../GameUI/advisor.jsx", import.meta.url), "utf8");
 const mainSource = readFileSync(new URL("./main.jsx", import.meta.url), "utf8");
@@ -200,9 +205,9 @@ test("the panel sends each kind through the door the player would have used", ()
   // Peace: the war between the two, the game's terms form read, a letter, and
   // the chat's own peace door.
   assert.match(doors, /warBetween\(/);
-  assert.match(doors, /readTermsLine\(terms, \{ from: player, to: to\[0\] \}\)/);
-  assert.match(doors, /const letter = await postAdvisorLetter\(\{\s*countryNames: to,\s*requestReply: false,/);
-  assert.match(doors, /sendPeaceAnswer\("propose", war\.id, settled, \{ chatId: letter\.chatId, messageId: letter\.messageId \}\)/);
+  assert.match(doors, /checkedPeaceTerms\(deed, world, player\)/);
+  assert.match(doors, /const letter = await postAdvisorLetter\(\{\s*countryNames: to, guard,\s*requestReply: false,/);
+  assert.match(doors, /sendPeaceAnswer\(table\.offerId \? "counter" : "propose", table\.offerId \|\| war\.id, settled,\s*\{ to: to\[0\], chatId: letter\.chatId, messageId: letter\.messageId \}\)/);
   // A statement only through the public statements feature's own door, and
   // never as a Rostra post.
   assert.match(doors, /\.\.\.\(advisorCanMakeStatements\(\) \? \{ statement: advisorPublicStatementDoor \} : \{\}\)/);
@@ -225,7 +230,7 @@ const letterStore = ({ chats = [], shared = false, switched = false, changeCampa
   const game = live || { country: "France", round: 2, gameDate: "2016-03-01",
     ...(switched ? { playerControl: { version: 1, revision: 1, formerCountries: ["Italy"] } } : {}) };
   const world = { polityOverrides: { France: { name: "France" }, Italy: { name: "Italy" } } };
-  const state = { chats: normalizeChats(chats), events: [], campaign: "current", fresh: { ...game }, busy: false };
+  const state = { world, chats: normalizeChats(chats), events: [], campaign: "current", fresh: { ...game }, busy: false };
   let serial = 0;
   let tail = Promise.resolve();
   const write = async (fn, options) => {
@@ -262,6 +267,15 @@ const letterStore = ({ chats = [], shared = false, switched = false, changeCampa
       return [{ name }];
     },
     mutatePlayerChatsState: shared ? assert.fail : enqueue, mutateChatsState: shared ? enqueue : assert.fail,
+    assertActorStamp, checkedPeaceTerms, hasChatDiplomaticAuthority, playerDiplomacy, playerChatsFor, replaceActorRecords,
+    humanCountriesOf: g => [g.country],
+    mutateCanonicalTurnState: async (change, options) => {
+      assert.deepEqual(options, { expectedGameId: "current", strictDocuments: true, preserveApprovedEvents: true });
+      const next = await change({ game: state.fresh, world: state.world, chats: state.chats });
+      if (state.failed) throw new Error("Write failed");
+      state.world = next.world;
+      state.chats = normalizeChats(next.chats);
+    },
     window: { dispatchEvent: event => {
       assert.equal(event.type, "oh:diplomacy-chats-updated");
       assert.equal(state.chats[0].id, event.detail.chatId);
@@ -449,7 +463,7 @@ test("a deal reaches the chat's own Propose deal door, as the advisor's proposal
   // No number of the game's own in it.
   assert.doesNotMatch(deal, /\d/);
   // Peace keeps its own door.
-  assert.match(advisorSource, /sendPeaceAnswer\("propose", war\.id, settled/);
+  assert.match(advisorSource, /sendPeaceAnswer\(table\.offerId \? "counter" : "propose", table\.offerId \|\| war\.id, settled/);
 });
 
 // "the advisor is sending messages automatically when not in autopilot mode" (the owner, 2026-12-26).
@@ -467,8 +481,9 @@ test("without Autopilot nothing an answer writes leaves the country until the pl
     assert.deepEqual(kinds(waiting), ["letter", "peace", "deal"], "the statement has its own Publish card");
   }
   const on = withAdvisorAutopilot({ country: "Syldavia" }, true);
-  assert.deepEqual(kinds(advisorDeedsOfAnswer(deeds, on).now), kinds(deeds));
-  assert.deepEqual(advisorDeedsOfAnswer(deeds, on).waiting, []);
+  assert.deepEqual(kinds(advisorDeedsOfAnswer(deeds, on).now), ["letter", "deal", "statement"]);
+  assert.deepEqual(kinds(advisorDeedsOfAnswer(deeds, on).waiting), ["peace"]);
+  assert.deepEqual(kinds(advisorDeedsOfAnswer(deeds, on, deeds[1]).now), kinds(deeds));
   // Diplomacy kept in the player's own hands waits, switch or no switch.
   const kept = advisorDeedsOfAnswer(deeds, withAdvisorAutopilotKind(on, "diplomacy", false));
   assert.deepEqual(kinds(kept.now), ["statement"]);
@@ -486,7 +501,7 @@ test("the advisor is told whether its letters go out or wait, and the panel send
   assert.doesNotMatch(sends, /Send button/);
   assert.match(mainSource, /sends: advisorHandles\(gameData, "diplomacy"\)/);
   assert.match(advisorSource, /: \{ orders: carryOut\.orders, deeds: \[\], peace: \[\] \};/);
-  assert.match(advisorSource, /advisorDeedsOfAnswer\(carryOut\.deeds, gameAsAnswered\)/);
+  assert.match(advisorSource, /advisorDeedsOfAnswer\(carryOut\.deeds, gameAsAnswered, directPeace\)/);
   assert.match(advisorSource, /onSend=\{\(\) => onSendWaiting\(msg\.id, index\)\}/);
   assert.match(advisorSource, /carryOutAdvisorDeeds\(\[\{ \.\.\.deed, own: true \}\], carryOutDoorsRef\.current/);
 });
@@ -523,4 +538,33 @@ test("midnight during a batch stamps each chat with its delivery date and never 
   assert.deepEqual(lines.map(m => [m.text, m.time, m.replyRequest]), [
     ["Welcome.", "2016-03-01", "letter"], ["Please join us.", "2016-03-02", "letter"],
   ]);
+});
+
+test("a solo peace letter and its formal offer are saved together, or neither is", async () => {
+  for (const switched of [true, false]) {
+    const store = letterStore({ switched });
+    const war = { id: "one", status: "active", sideA: ["France"], sideB: ["Italy"] };
+    store.world.wars = [war];
+    store.world.regionOwnershipOverrides = { p: "France", r: "Italy" };
+    const peace = { table: peaceTable(store.world, "France", "Italy"), terms: "as held" };
+    const send = () => store.send({ countryNames: ["Italy"], text: "Our terms.", requestReply: false, peace });
+    store.failed = true;
+    await assert.rejects(send(), /Write failed/);
+    store.failed = false;
+    store.world.wars = [{ ...war, sideB: ["Italy", "Spain"] }];
+    await assert.rejects(send(), /turn changed/);
+    assert.equal(store.chats.length + store.events.length, 0);
+    assert.equal(store.world.peaceOffers, undefined);
+    store.world.wars = [war];
+    const sent = await send();
+    const [offer] = store.world.peaceOffers;
+    assert.equal(offer.to, "Italy");
+    assert.equal(offer.chatId, sent.chatId);
+    assert.equal(offer.messageId, sent.messageId);
+    assert.equal(offer.messageId, store.chats[0].messages[0].id);
+    assert.equal(store.chats[0].messages[0].replyRequest, undefined);
+    await assert.rejects(send(), /turn changed/);
+    assert.equal(store.chats[0].messages.length, 1);
+    assert.equal(store.events.length, 1);
+  }
 });

@@ -126,7 +126,9 @@ test("a peacetime army is four times what it was, and never more than its countr
   assert.equal(of(few, "Borduria"), 5);
   assert.equal(of(few, "Aland"), standingSizeOf(8));
   // A country whose people cannot give one formation's men still has one.
-  assert.equal(of(raise(() => 100), "Borduria"), 1);
+  const small = raise(() => 100);
+  assert.equal(of(small, "Borduria"), 1);
+  assert.equal(small.formations.find(row => row.owner === "Borduria").strength, 0.83);
 });
 
 test("a save whose armies were raised a quarter the size calls up the rest once, as far as its people give", () => {

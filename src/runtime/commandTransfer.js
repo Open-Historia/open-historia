@@ -34,7 +34,7 @@ export function divisionAssignments(divisions, orders) {
 // or a building contract is not an instruction to abandon a campaign.
 export function manualBranches(op) {
   switch (op.op) {
-    case "order": case "mode": case "release": case "cancel": return ["land"];
+    case "order": case "mode": case "release": case "cancel": case "rally": return ["land"];
     case "fleet": return ["sea"];
     case "wing": case "rebase": return ["air"];
     case "landing": case "airborne":
@@ -104,6 +104,6 @@ export function transferCommand({ game, world }, op, owner = game.country) {
     own(ship) && live(ship.order) && personal(ship.order) && !ship.cargo?.length && ship.order.kind !== "transport"
       ? { ...ship, order: null } : ship);
   if (handed("air")) result.wings = forces.wings.map(wing =>
-    own(wing) && live(wing.mission) && personal(wing.mission) ? { ...wing, mission: null } : wing);
+    own(wing) && (live(wing.mission) || wing.mission?.clearance) && personal(wing.mission) ? { ...wing, mission: null } : wing);
   return { ...patch, world: { ...world, forces: normalizeForces(result) } };
 }

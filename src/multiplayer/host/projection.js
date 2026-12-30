@@ -133,6 +133,10 @@ export const PUBLIC_WORLD_KEYS = Object.freeze([
 
 // The narrator's and the engine's own. Never in any view.
 export const HOST_ONLY_WORLD_KEYS = Object.freeze([
+  // Border correspondence is private. Recipients already have their letters.
+  "borderWatch",
+  // Single-player decisions are not playable commands on a shared table.
+  "nuclearPolicy",
   // The land units and fleets of an old save's list of units, kept for the forces engine to carry over once
   // (gameState.js; runtime/forces/begin.js): the engine runs on the host, and every view has the forces they became.
   "formerUnits",
@@ -304,6 +308,7 @@ const FILTERED_WORLD_KEYS = Object.freeze({
   // Every formation is seen, as units are; a country's orders, call-ups and armies are its own (runtime/forces/state.js).
   // Of other countries' orders it is sent only what its own agents carried off (runtime/forces/intel.js knownPlans):
   // an agent alive inside sends its real plans, one turned sends what it is fed.
+  serviceRoll: (world, viewer) => list(world.serviceRoll).filter(row => same(row?.owner, viewer)),
   forces: (world, viewer, { people = [], date = "" } = {}) => withKnownPlans(
     forcesForViewer(world.forces, viewer),
     knownPlans({ forces: normalizeForces(world.forces), spies: world.spies, viewer, played: people, seed: date }).plans,

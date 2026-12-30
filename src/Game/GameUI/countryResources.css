@@ -28,6 +28,14 @@
   background: var(--dossier-ink, var(--oh-ui-bg, #111924));
   color: var(--dossier-text, #eef3f7);
 }
+.oh-trade-action small {
+  display: block;
+  line-height: 1.45;
+  margin: .4rem 0;
+  color: var(--dossier-muted, var(--oh-ui-text, #c0d0df));
+}
+.oh-trade-timing { margin: 0 0 .55rem; color: var(--dossier-gold, #efc579); }
+.oh-trade-heading { display: block; margin-top: .65rem; }
 .oh-trade-action button:disabled, .oh-supply button:disabled { opacity: .58; cursor: default; }
 .oh-trade-action [data-oh-part="country.sanctions"], .oh-trade-action [data-oh-part="country.sanctionConfirm"] {
   border-color: #d6a64470; color: var(--dossier-gold, #efc579);

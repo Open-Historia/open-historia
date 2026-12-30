@@ -1,6 +1,6 @@
 /*! Open Historia — wait only for a safe write, never repeat model generation. AGPL-3.0-or-later. */
 import { HELD_TURN, TURN_RUNNING_NOTE, getHeldTurn, getParkedTurn, isSimulationBusy } from "../AI/simulationStatus.js";
-import { advisorAsksFirst, advisorHandles } from "../AI/advisorAutopilot.js";
+import { advisorHandles } from "../AI/advisorAutopilot.js";
 import { readCarryOutBlock } from "../AI/advisorCarryOut.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { PERIOD_DAYS } from "../../runtime/continuousDay.js";
@@ -42,13 +42,15 @@ export const advisorDelivery = ({
 }) => {
     let waited = 0;
     const perform = async (kind, apply) => {
+        // A delayed or retried automatic batch has no authority to end a war.
+        if (kind === "peace" && turn.autopilot) needsReview();
         const clockLetter = kind === "letter" && turn.automatic && typeof readClockHistory === "function";
         const checkAuthority = game => {
             if (!stillHere() || !game || !turn.country || game.country !== turn.country
                 || (game.playerControl?.revision ?? 0) !== turn.revision || (clockLetter && game.humanCountries?.length)) needsReview();
             if (turn.automatic && (kind !== "order" || turn.autopilot)) {
                 const permission = kind === "order" ? "actions" : kind === "statement" ? "statements" : "diplomacy";
-                if (!advisorHandles(game, permission) || (kind === "peace" && turn.autopilot && advisorAsksFirst(game))) needsReview();
+                if (!advisorHandles(game, permission)) needsReview();
             }
             if (busy()) throw new Error(TURN_RUNNING_NOTE);
         };

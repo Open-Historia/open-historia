@@ -12,6 +12,7 @@
 import { extractProjectBlocks, extractFencedJson, filterAdvisorDeployments, validateChartConfig } from "./advisorBlocks.js";
 import { buildMessageDrafts, extractBlockquotes } from "./advisorDrafts.js";
 import { normalizePublicDraft } from "../../runtime/publicCommunications.js";
+import { extractFlagDraft } from "./advisorFlagDraft.js";
 import { extractArmyDraft } from "./advisorArmyDraft.js";
 import { buildIntelligenceDrafts } from "./advisorIntelligenceDrafts.js";
 import { buildInstitutionDrafts } from "./advisorInstitutionDrafts.js";
@@ -158,7 +159,8 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   const { rest: afterInstitutionDrafts, json: institutionDraftsRaw, reason: institutionDraftsReason } = extractFencedJson(afterPublic, "institutiondraft", { streaming });
   // A cut-off order must never expose raw JSON or turn into a button.
   const { rest: afterArmy, ...army } = extractArmyDraft(afterInstitutionDrafts, streaming);
-  let afterIntel = afterArmy;
+  const { rest: afterFlag, ...flag } = extractFlagDraft(afterArmy, streaming);
+  let afterIntel = afterFlag;
   const intelligenceProblems = [];
   const intelEntries = [];
   while (true) {
@@ -196,30 +198,37 @@ export const parseAdvisorReply = (rawText, { allowedUnitTypes = null, streaming 
   }
   // An army card always needs an explicit confirmation. If the model also
   // tries to queue or execute the same work, reject the mixed reply.
-  const mixedArmy = Boolean((army.armyDrafts || army.armyProblem)
-    && (actionsRaw?.length || carryOutRaw || projectsRaw?.length || budget.found || validDeployments.length));
-  const deployments = canPlaceDeployments && !streaming && !mixedArmy ? validDeployments : [];
+  const hasFlag = flag.flagDraft || flag.flagProblem;
+  const hasArmy = army.armyDrafts || army.armyProblem;
+  const mixedFlag = Boolean(hasFlag && (hasArmy || actionsRaw?.length || carryOutRaw || projectsRaw?.length ||
+    budget.found || validDeployments.length || publicDrafts.length || intelligenceDrafts.length ||
+    institutionDrafts.length || messageDrafts?.length));
+  const mixedArmy = Boolean(hasArmy && (mixedFlag || actionsRaw?.length || carryOutRaw || projectsRaw?.length ||
+    budget.found || validDeployments.length));
+  const mixed = mixedFlag || mixedArmy;
+  const deployments = canPlaceDeployments && !streaming && !mixed ? validDeployments : [];
 
   return {
     text: stripAdvisorActionHistoryAnnotations(hideAttachedActionFences(rest, rawText, streaming).trim()),
     chartConfig: chart.config,
     chartProblem: chart.problem,
-    actionsProposal: !mixedArmy && Array.isArray(actionsRaw) ? actionsRaw : null,
+    actionsProposal: !mixed && Array.isArray(actionsRaw) ? actionsRaw : null,
     actionBlockProblems,
-    messageDrafts,
-    publicDrafts: publicDrafts.length && !streaming ? publicDrafts : null,
+    messageDrafts: mixedFlag ? null : messageDrafts,
+    publicDrafts: !mixedFlag && publicDrafts.length && !streaming ? publicDrafts : null,
     publicProblems,
-    institutionDrafts: institutionDrafts.length ? institutionDrafts : null,
+    institutionDrafts: !mixedFlag && institutionDrafts.length ? institutionDrafts : null,
+    ...(mixedFlag ? { flagProblem: true } : flag),
     ...(mixedArmy ? { armyProblem: true } : army),
-    ...(intelligenceDrafts.length ? { intelligenceDrafts } : {}),
+    ...(!mixedFlag && intelligenceDrafts.length ? { intelligenceDrafts } : {}),
     ...(intelligenceProblems.length ? { intelligenceProblems } : {}),
     deployments: deployments.length ? deployments : null,
-    projectsProposal: !mixedArmy && Array.isArray(projectsRaw) ? projectsRaw : null,
+    projectsProposal: !mixed && Array.isArray(projectsRaw) ? projectsRaw : null,
     projectsTruncated,
-    ...(budget.found && !mixedArmy ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
+    ...(budget.found && !mixed ? { budgetProposal: budget.proposal, budgetProblem: budget.problem, budgetBlockPresent: true } : {}),
     // The block as written (any JSON value: readCarryOutBlock judges it), or
     // null with none; and why a block that was there could not be read.
-    carryOut: mixedArmy ? null : carryOutRaw ?? null,
+    carryOut: mixed ? null : carryOutRaw ?? null,
     // The questions block as written, or null with none.
     ask: askRaw ?? null,
     carryOutProblems: carryOutReason ? [`The carry-out block was ${carryOutReason}, so nothing in it was done.`] : [],

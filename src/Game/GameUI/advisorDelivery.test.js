@@ -66,7 +66,7 @@ test("never replay a possibly sent peace offer, statement or deal, or a non-busy
     for (const kind of ["peace","statement","deal","order","letter"]) {
         const message = ["order","letter"].includes(kind) ? "No permission" : TURN_RUNNING_NOTE;
         let calls = 0;
-        await assert.rejects(offer({ turn: { ...turn, automatic: false } })(kind, () => { calls++; throw Error(message); }), { message });
+        await assert.rejects(offer({ turn: { ...turn, automatic: false, autopilot: false } })(kind, () => { calls++; throw Error(message); }), { message });
         assert.equal(calls, 1);
     }
 });

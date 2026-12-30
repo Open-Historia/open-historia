@@ -92,7 +92,7 @@ const bombard = (run) => {
         && (troop.region === region || kmBetween(troop.lng, troop.lat, at[0], at[1], measure) <= 30)
         && kmBetween(ship.lng, ship.lat, troop.lng, troop.lat, measure) <= Math.max(troopsGun.reach, POINT_BLANK_KM));
       const pool = SHELL_TROOPS * troopsGun.power * weight;
-      for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)));
+      for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)), ship.owner);
       if (below.length > 0) {
         hit = true;
         aim = [below.reduce((sum, troop) => sum + troop.lng, 0) / below.length, below.reduce((sum, troop) => sum + troop.lat, 0) / below.length];

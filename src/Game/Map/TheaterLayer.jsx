@@ -1,6 +1,7 @@
 /*! Open Historia — coverage and support indicators. AGPL-3.0-or-later (see LICENSE). */
-import React, { useMemo } from "react";
-import { Layer, Source } from "react-map-gl/maplibre";
+import React, { useEffect, useMemo } from "react";
+import { Layer, Source, useMap } from "react-map-gl/maplibre";
+import { useMotionReduced } from "../../runtime/motion.js";
 import { useWarRoom } from "./warRoomStore.js";
 import { bands } from "../GameUI/theaterData.js";
 import { concerns } from "./battleAlerts.js";
@@ -19,30 +20,80 @@ export const WarningLayer = ({ sourceId, suffix, beforeId }) => (
     paint={{ "text-color": tint, "text-halo-color": "#1a1110", "text-halo-width": 2 }} />
 );
 
+const feature = (type, coordinates, properties) => ({ type: "Feature", geometry: { type, coordinates }, properties });
+const pulseLayer = "forces-coverage-pulse";
+
+function mapFeatures(coverage) {
+  const features = [];
+  for (const { polygons, outline, band, pulse } of coverage.sectors) {
+    const color = bands[band].color;
+    features.push(feature("MultiPolygon", polygons, { band, color, pulse }));
+    features.push(feature("MultiLineString", outline || polygons.flat(), { color, band }));
+  }
+  if (coverage.selection?.length) {
+    features.push(feature("MultiLineString", coverage.selection, { color: "#ffe199", selected: true }));
+    if (coverage.at && coverage.label) features.push(feature("Point", coverage.at, {
+      color: "#ffe199", label: coverage.label, place: true,
+    }));
+  }
+  for (const { at, balance, band, label, shortLabel } of coverage.zones) {
+    if (band === "quiet") continue;
+    features.push(feature("Point", at, { color: bands[band].text, label: (shortLabel || label) + "  " + balance + "%" }));
+  }
+  return { type: "FeatureCollection", features };
+}
+
 export const TheaterLayer = ({ beforeId }) => {
   const coverage = useWarRoom(s => s.coverage);
-  const data = useMemo(() => coverage && ({
-    type: "FeatureCollection",
-    features: [
-      ...coverage.sectors.map(({ coordinates, band }) => ({
-        type: "Feature", geometry: { type: "Polygon", coordinates }, properties: { band, color: bands[band].color },
-      })),
-      ...coverage.zones.map(({ at, balance, band }) => ({
-        type: "Feature", geometry: { type: "Point", coordinates: at }, properties: { color: bands[band].text, label: balance + "%" },
-      })),
-    ],
-  }), [coverage]);
+  const { current } = useMap();
+  const map = current?.getMap?.() ?? current;
+  const still = useMotionReduced("effects");
+  const data = useMemo(() => coverage && mapFeatures(coverage), [coverage]);
+  const pulse = coverage?.sectors.some(s => s.pulse);
+  // Only transition a uniform paint value. Neither the coastlines nor
+  // the balance need to be rebuilt to animate a threatened area.
+  useEffect(() => {
+    if (!map || !pulse || still) return undefined;
+    let high = false;
+    const change = opacity => {
+      if (map.style && map.getLayer(pulseLayer)) map.setPaintProperty(pulseLayer, "fill-opacity", opacity);
+    };
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      high = !high;
+      change(high ? .37 : .025);
+    }, 1120);
+    return () => { clearInterval(timer); change(0); };
+  }, [map, still, pulse]);
   if (!data?.features.length) return null;
   return (
-    <Source type="geojson" id="forces-coverage" data={data} tolerance={0.15}>
+    <Source type="geojson" id="forces-coverage" data={data} tolerance={.25}>
       <Layer id="forces-coverage-fill" beforeId={beforeId} type="fill" filter={["==", "$type", "Polygon"]}
-        paint={{ "fill-color": ["get", "color"], "fill-opacity": ["match", ["get", "band"], "enemy", .53, "weak", .62, .68] }} />
-      <Layer id="forces-coverage-outline" beforeId={beforeId} type="line" filter={["==", "$type", "Polygon"]}
+        paint={{ "fill-color": ["get", "color"], "fill-antialias": false,
+          "fill-opacity": ["match", ["get", "band"], "quiet", .15, "uncovered", .4, "strong", .57, .54] }} />
+      <Layer id={pulseLayer} beforeId={beforeId} type="fill"
+        filter={["all", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "pulse"], true]]}
+        paint={{ "fill-color": ["get", "color"], "fill-antialias": false, "fill-opacity": 0,
+          "fill-opacity-transition": { duration: 1000, delay: 0 } }} />
+      {coverage.chart && <Layer id="forces-region-edges" beforeId={beforeId} type="line"
+        filter={["==", "$type", "Polygon"]} layout={{ "line-join": "round" }}
+        paint={{ "line-color": "#1c3038", "line-opacity": .55,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 2, .4, 6, 1.15] }} />}
+      {coverage.chart && <Layer id="forces-selection-shadow" beforeId={beforeId} type="line"
+        filter={["==", ["get", "selected"], true]} layout={{ "line-join": "round" }}
+        paint={{ "line-color": "#18262b", "line-width": 6, "line-opacity": .78 }} />}
+      {coverage.chart && <Layer id="forces-selection-outline" beforeId={beforeId} type="line"
+        filter={["==", ["get", "selected"], true]} layout={{ "line-join": "round" }}
+        paint={{ "line-color": ["get", "color"], "line-width": 3.8 }} />}
+      <Layer id="forces-coverage-outline" beforeId={beforeId} type="line"
+        filter={["all", ["==", "$type", "LineString"], ["!has", "selected"]]}
         layout={{ "line-join": "round" }}
         paint={{ "line-color": ["get", "color"], "line-opacity": .95, "line-width": 1.65 }} />
       <Layer id="forces-coverage-balance" type="symbol" filter={["==", "$type", "Point"]}
-        layout={{ "text-field": ["get", "label"], "text-size": 14, "text-offset": [0, -2.05],
-          "text-font": font, "text-ignore-placement": true }}
+        layout={{ "text-field": ["get", "label"], "symbol-sort-key": ["case", ["has", "place"], 0, 1], "text-size": ["interpolate", ["linear"], ["zoom"], 2, 11, 6, 15],
+          "text-variable-anchor": ["top", "bottom", "left", "right"],
+          "text-radial-offset": 1.1, "text-padding": 4,
+          "text-max-width": 12, "text-font": font, "text-ignore-placement": false }}
         paint={{ "text-color": ["get", "color"], "text-halo-color": "#121820", "text-halo-width": 2 }} />
     </Source>
   );

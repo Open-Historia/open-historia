@@ -122,6 +122,22 @@ export const defendersOf = (world, country) => {
 // Whether one country is bound to defend another.
 export const isBoundToDefend = (world, ally, country) => defendersOf(world, country).some((entry) => fold(entry.ally) === fold(ally));
 
+// A land run checks the same pair on every disputed cell. Remember each
+// country's defenders once, only for this snapshot. Read both ledgers
+// up front so the worker invalidates a run on either kind of treaty edit.
+export const defenceAccess = world => {
+  const bonds = { agreements: world?.agreements, institutions: world?.institutions };
+  const lookup = new Map();
+  const allies = country => {
+    if (!lookup.has(country)) lookup.set(country, new Set(defendersOf(bonds, country).map(row => fold(row.ally))));
+    return lookup.get(country);
+  };
+  return (a, b) => {
+    const x = fold(a), y = fold(b);
+    return !!x && !!y && x !== y && (allies(x).has(y) || allies(y).has(x));
+  };
+};
+
 // Those a war begun by `attackers` against `defenders` calls on: bound to defend the first of the defenders, and
 // neither in the war already nor bound to defend one of the attackers too (bound to both, it stands aside and breaks
 // nothing). [{ ally, via }], as defendersOf finds them. The one rule for the calls a war makes when it begins

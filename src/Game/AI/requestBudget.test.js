@@ -17,6 +17,7 @@ import {
     BACKGROUND_DAILY_CAP,
     BACKGROUND_REQUEST,
     singleBackgroundSend,
+    clockOrderAllowance,
     DEFAULT_DAILY_REQUEST_LIMIT,
     JUMP_REQUEST_CAP,
     REQUEST_BUDGET_KEYS,
@@ -521,4 +522,28 @@ test("one background submission covers retries across formats, routes and fallba
     assert.doesNotThrow(send);
     for (let retry = 0; retry < 3; retry++) assert.throws(send, { name: "AbortError" });
     assert.doesNotThrow(singleBackgroundSend());
+});
+
+test("clock orders respect the real reset, background cap and the player's daily reserve", () => {
+    const { settings, ledger, clock } = setup();
+    settings.setDailyLimit(33);
+    const order = manual => clockOrderAllowance(manual, settings, ledger);
+    const { resetAt } = order(false);
+    for (let i = 0; i < 29; i++) ledger.note({ status: 200, kind: BACKGROUND_REQUEST });
+    assert.equal(order(false).reason, "reserve");
+    assert.equal(order(true).left, 4);
+    ledger.note({ status: 200, kind: BACKGROUND_REQUEST });
+    assert.equal(order(false).reason, "cap");
+    assert.equal(order(true).left, 3);
+    for (let i = 0; i < 3; i++) ledger.note({ status: 200, taskKey: "clockOrders" });
+    assert.equal(order(true).reason, "daily");
+    assert.equal(order(true).allowed, false);
+    assert.equal(ledger.today().background, 30);
+    assert.equal(ledger.today().byTask.clockOrders, 3);
+    settings.setNoRequestLimit(true);
+    assert.equal(order(false).allowed, false);
+    assert.equal(order(true).allowed, true);
+    clock.at = resetAt;
+    assert.ok(order(false).allowed);
+    assert.ok(order(false).resetAt > resetAt);
 });

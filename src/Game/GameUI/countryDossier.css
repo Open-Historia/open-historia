@@ -1055,6 +1055,43 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-accounts-book > summary > b { justify-self: end; }
 .oh-accounts-book > summary > span { font-size: .73rem; color: var(--dossier-muted); }
 .oh-accounts-book[open] { padding-bottom: .7rem; }
+.oh-public-debt > summary::before { grid-row: span 1; }
+.oh-public-debt [data-oh-part="country.debtAmount"] {
+  color: var(--dossier-accent);
+  text-decoration: underline dotted;
+  text-underline-offset: .22em;
+}
+.oh-debt-picker { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; margin-block-start: .65rem; }
+.oh-debt-picker select {
+  max-width: 100%;
+  margin-inline-start: auto;
+  border: 1px solid var(--dossier-line);
+  border-radius: .45rem;
+  color: var(--dossier-text);
+  background: var(--dossier-surface);
+  font: inherit;
+  padding: .5rem;
+}
+.oh-debt-hint {
+  position: fixed;
+  pointer-events: none;
+  z-index: 2147483600;
+  display: grid;
+  gap: .42rem;
+  width: min(22rem, calc(100vw - 1rem));
+  box-sizing: border-box;
+  padding: .75rem .9rem;
+  color: var(--oh-ui-text, #eef3f7);
+  border: 1px solid var(--oh-ui-line, #3e586c);
+  border-radius: .55rem;
+  background: var(--oh-ui-surface, #182332);
+  box-shadow: 0 .45rem 1.2rem #0005;
+  font: 500 .81rem/1.45 var(--oh-ui-font, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.oh-debt-hint strong { color: var(--oh-ui-accent, #8acde6); }
+.oh-debt-hint [dir=ltr] { font-size: .75rem; }
 .oh-accounts-book[open] > summary { border-bottom: 1px solid var(--dossier-line); }
 .oh-accounts-book > :not(summary) { padding-inline: .9rem; }
 .oh-flow {
@@ -1078,9 +1115,9 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-accounts-book dl { margin: .55rem 0 0; display: grid; gap: .35rem; }
 .oh-accounts-book dt { color: var(--dossier-muted); }
 .oh-accounts-book dd { margin: 0; font-weight: 650; }
-.oh-accounts-book dl > div:nth-child(2) dd, .oh-accounts [data-risk=elevated] { color: var(--dossier-gold); }
-.oh-accounts [data-risk=low], .oh-accounts [data-tone=gain] { color: var(--dossier-gain); }
-.oh-accounts [data-risk=high], .oh-accounts [data-risk=default], .oh-accounts [data-tone=loss] { color: var(--dossier-loss); }
+.oh-accounts-book .oh-coupon dd { color: var(--dossier-gold); }
+.oh-accounts [data-tone=gain] { color: var(--dossier-gain); }
+.oh-accounts [data-tone=loss] { color: var(--dossier-loss); }
 .oh-quarter { font-size: .73rem; color: var(--dossier-muted); padding: .15rem .1rem; }
 .oh-quarter svg { flex: none; color: var(--dossier-accent); }
 .oh-quarter > span { flex: 1; }
@@ -1100,3 +1137,44 @@ button.oh-country-parliament-row {cursor:pointer;}
   .oh-country-ranking-row { grid-template-columns: 1.6rem 1.6rem minmax(0,1fr) minmax(0,32%); }
   .oh-country-ranking-value { overflow-wrap: anywhere; }
 }
+
+.oh-debt-deadline, .oh-insolvency {
+  --deadline-ink: var(--dossier-loss, #ffa398);
+  display: grid;
+  gap: .38rem;
+  padding: .68rem .78rem;
+  font-size: .79rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  border-radius: .55rem;
+  border: 1px solid var(--dossier-line, #3e586c);
+  border-inline-start: 3px solid var(--deadline-ink);
+  background: var(--dossier-surface, var(--oh-ui-surface, #182332));
+  color: var(--dossier-text, var(--oh-ui-text, #eef3f7));
+}
+.oh-debt-deadline[data-resolving=true] { --deadline-ink: var(--dossier-gain, #90d9aa); }
+.oh-debt-deadline > :first-child { display: flex; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+.oh-debt-deadline > :first-child b, .oh-insolvency { color: var(--deadline-ink); }
+.oh-debt-deadline small { color: var(--dossier-muted, #c0d0df); font-size: .73rem; }
+.oh-debt-bar { display: flex; border-radius: .3rem; height: .44rem; background: var(--dossier-line, #3e586c); overflow: hidden; }
+.oh-debt-bar > i { background: var(--deadline-ink); }
+.oh-auto-debt {
+  display: grid;
+  gap: .55rem;
+  border-top: 1px solid var(--dossier-line);
+  margin-top: .75rem;
+  padding-top: .65rem;
+  font-size: .79rem;
+  line-height: 1.4;
+}
+.oh-auto-debt > label:first-child, .oh-auto-payment { display: flex; align-items: center; gap: .55rem; }
+.oh-auto-debt label { cursor: pointer; }
+.oh-auto-debt input { accent-color: var(--dossier-accent); margin: 0; cursor: pointer; }
+.oh-auto-debt input:disabled { cursor: default; }
+.oh-auto-debt input[type=checkbox] { width: 1rem; height: 1rem; flex-shrink: 0; }
+.oh-auto-share { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .28rem .7rem; }
+.oh-auto-share input { grid-column: 1 / -1; width: 100%; }
+.oh-auto-payment { justify-content: space-between; flex-wrap: wrap; }
+.oh-auto-debt b { color: var(--dossier-accent); }
+.oh-auto-debt small { color: var(--dossier-muted); font-size: .73rem; }

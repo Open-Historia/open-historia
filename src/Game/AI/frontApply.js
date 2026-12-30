@@ -22,6 +22,7 @@
 // Every one of them does nothing, and reads nothing, in a game whose fronts are
 // switched off (frontsGate.js).
 
+import { serviceRoll, serviceRollOf } from "../../runtime/forces/service.js";
 import { noteReceipt } from "../../runtime/applicationReceipt.js";
 import { JSON_URLS, loadRegionCatalog, readJson } from "../../runtime/assets.js";
 import { citiesFollowing, cityPopulationKey, cityPopulationOverridesByTileName, countryPopulationMoves, effectiveCityPopulation } from "../../runtime/cityPopulation.js";
@@ -538,6 +539,14 @@ export const citiesFollowCountries = async ({ world = {}, baseWorld = null, game
 // is left as it is. The same world when the run charged nobody.
 //   patch   (world, name, { population: { total } }) => writes it (gameState.js applyCountryStatPatchToWorld)
 export const withFrontManpower = (world, fronts, patch) => {
+  // The forces roster already counts everyone in service, including
+  // replacements. Drawing or releasing them does not change the census.
+  // The older front engine has no roster and keeps its original ledger.
+  if (world && fronts?.forces && Array.isArray(fronts.losses)) {
+    const previous = serviceRollOf(world);
+    if (!fronts.losses.some(row => row?.men > 0) && previous === world.serviceRoll) return world;
+    return { ...world, serviceRoll: serviceRoll(previous, fronts.losses) };
+  }
   const ledger = asArray(fronts?.manpower).filter((entry) => clean(entry?.name) && (Number(entry.drawn) > 0 || Number(entry.returned) > 0));
   if (ledger.length === 0 || typeof patch !== "function" || !world || typeof world.countryStats !== "object" || !world.countryStats) return world;
   const next = { ...world, countryStats: { ...world.countryStats } };

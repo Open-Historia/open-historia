@@ -425,7 +425,7 @@ const hitTroops = (run, wing, region, through) => {
   const below = run.troops.filter((troop) => !troop.gone && troop.region === region && !troop.aboard && run.relations.hostile(wing.owner, troop.owner));
   if (below.length === 0) return "missed";
   const pool = BOMB_TROOPS * gun.power * through;
-  for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)));
+  for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)), wing.owner);
   return "hit";
 };
 
@@ -536,7 +536,8 @@ export const addPath = (run, { kind, owner, victim = "", from, to, result, by = 
     return same;
   }
   if (paths.length >= AIR_PATHS_MOST) return null;
-  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}), ...(seenBy.length > 0 ? { w: seenBy } : {}) };
+  const date = run.dateOf?.(run.day);
+  const path = { d: run.day, ...(date ? { date } : {}), k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}), ...(seenBy.length > 0 ? { w: seenBy } : {}) };
   paths.push(path);
   return path;
 };
@@ -589,7 +590,10 @@ export const wingsEvening = (run) => {
   for (const wing of run.wings) {
     if (wing.gone) continue;
     // (A mission of one day, an event's strike, is over: the wing is its staff's again.)
-    if (wing.mission?.once && wing.mission.state === "standing") wing.mission = { ...wing.mission, state: "done" };
+    if (wing.mission?.once && wing.mission.state === "standing") {
+      const missed = wing.mission.clearance && !(wing.flew && wing.aloft);
+      wing.mission = { ...wing.mission, state: missed ? "stopped" : "done" };
+    }
     if (!(wing.strength >= 1)) {
       wing.gone = true;
       run.say({ k: "wing lost", id: wing.id, owner: wing.owner });

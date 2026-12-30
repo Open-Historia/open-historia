@@ -321,6 +321,30 @@ export const warBetween = (wars, a, b) => list(wars).find((war) => {
   return (first.has(fold(a)) && second.has(fold(b))) || (first.has(fold(b)) && second.has(fold(a)));
 }) ?? null;
 
+// Bind a reply to the offer and the belligerents shown in the request.
+// Time can pass while a country writes. A later bid (even for the same
+// terms), or a new war between the same two parties, needs its own reply.
+export const peaceSession = (world, from, to) => {
+  const wars = list(world?.wars).filter(war => warBetween([war], from, to));
+  if (!wars.length) return "";
+  const offer = openOfferBetween(world?.peaceOffers, from, to);
+  if (offer && !wars.some(war => war.id === offer.warId)) return "";
+  return JSON.stringify([fold(from), fold(to),
+    wars.map(war => [war.id, war.startedDate, sidesOf(war)]),
+    offer && [offer.id, offer.warId, offer.from, offer.to, offer.terms]]);
+};
+
+export const previousSettlement = (world, war, one, other) => {
+  if (!war?.id) return null;
+  const matches = (a, b) => fold(a) === fold(one) && fold(b) === fold(other);
+  return normalizePeaceTreaties(world?.peaceTreaties).findLast(treaty => {
+    if (treaty.warId === war.id || war.startedDate && treaty.date > war.startedDate) return false;
+    if (matches(treaty.from, treaty.to) || matches(treaty.to, treaty.from)) return true;
+    if (treaty.left?.length && !treaty.left.some(name => [fold(one), fold(other)].includes(fold(name)))) return false;
+    return treaty.sides[0].some(a => treaty.sides[1].some(b => matches(a, b) || matches(b, a)));
+  }) ?? null;
+};
+
 // Terms an AI wrote, held to what the game allows: whoever pays is one of the
 // two making peace and the other receives, at most REPARATIONS_SHARE_CAP of its
 // economy a year for REPARATIONS_YEARS_CAP years. Reparations naming anyone
@@ -395,6 +419,10 @@ export const TERMS_LINE_EXAMPLE = "as held; cede~Klow~Syldavia; pay~Borduria~2~5
 export const TERMS_FORM = `in the game's form, its keys as here in any language: parts parted by ";", the ground first ("as held": each keeps what it holds; "restored": the old borders), then as agreed cede~region~country (one region, by its map name, to the one of the two that gains it), annex~country (gives all its land to the other), puppet~country~kind (becomes the other's protectorate, satellite or client), pay~country~percent~years (pays the other that % of its economy a year) and condition~words (free text in the player's language even in hidden records), as in "${TERMS_LINE_EXAMPLE}"`;
 // A figure as a model writes one: "2", "2%", "2,5", "5 years".
 const termFigure = (value) => Number.parseFloat(clean(value).replace(",", "."));
+// A language-independent record key sometimes survived in the text of
+// an older save. Only strip an unambiguous prefix, never alter its terms.
+export const peaceClause = value => String(value ?? "").replace(/^condition(?:\s*[~:]\s*|\s+(?=\p{L})(?!\p{Script=Latin}))/iu, "");
+
 // A region as the game names one, with the game's own "region:" before it or not.
 const termRegion = (value) => clean(value).replace(/^region\s*:\s*/i, "");
 // `from` and `to` are the two making peace: a country a term names is one of
@@ -407,7 +435,7 @@ export const readTermsLine = (text, { from = "", to = "" } = {}) => {
   const cessions = [];
   const conditions = [];
   for (const raw of clean(text, 2400).split(/\s*[;|]\s*/)) {
-    const part = clean(raw, PEACE_CONDITION_CHARS);
+    const part = clean(raw, 2400);
     if (!part) continue;
     const ground = PEACE_TERRITORIES.find((value) => value === fold(part));
     if (ground) {
@@ -417,7 +445,9 @@ export const readTermsLine = (text, { from = "", to = "" } = {}) => {
     const [head, ...fields] = part.split("~").map((field) => clean(field, PEACE_CONDITION_CHARS));
     const key = fields.length ? TERM_KEYS.find((word) => word === fold(head)) : undefined;
     if (!key) {
-      conditions.push(part);
+      // Some old records omit the separator on a free-text condition.
+      // Keep user-authored prose such as "condition of ..." intact.
+      conditions.push(peaceClause(part));
       continue;
     }
     if (key === "ground") territory = PEACE_TERRITORIES.find((value) => value === fold(fields[0])) ?? territory;
@@ -425,7 +455,7 @@ export const readTermsLine = (text, { from = "", to = "" } = {}) => {
     else if (key === "annex" && fields[0]) annexed = { country: fields[0] };
     else if (key === "puppet" && fields[0]) puppet = { subject: fields[0], kind: fold(fields[1]) };
     else if (key === "pay" && fields[0]) reparations = { payer: fields[0], receiver: "", share: termFigure(fields[1]) / 100, years: Math.round(termFigure(fields[2])) };
-    else if (key === "condition" && clean(fields.join("~"))) conditions.push(clean(fields.join("~")));
+    else if (key === "condition" && fields.some(Boolean)) conditions.push(clean(fields.join("~"), PEACE_CONDITION_CHARS));
   }
   return clampTerms({ territory, reparations, annexed, cessions, puppet, conditions }, { from, to });
 };

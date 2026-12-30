@@ -164,7 +164,7 @@ export function enlistUnder(order, body, f, atWar) {
 
 // Membership and orders change atomically. Read authority from the previous
 // roster, so removing the last incumbent in one edit still has a clear result.
-export function inheritOrders(before, next, picked, { date = "", atWar = null } = {}) {
+export function inheritOrders(before, next, picked, { date = "", atWar = null, resume = false } = {}) {
   const armies = new Map(next.armies.map(a => [a.id, a]));
   const previous = new Map(before.formations.map(f => [f.id, f]));
   const existing = new Map(before.armies.map(a => [a.id, a]));
@@ -180,7 +180,7 @@ export function inheritOrders(before, next, picked, { date = "", atWar = null } 
   next.formations = next.formations.map(f => {
     if (!picked.has(f.id) || !f.army || !same(armies.get(f.army)?.owner, f.owner)) return f;
     const old = previous.get(f.id);
-    if (old?.army === f.army) return f;
+    if (old?.army === f.army && (!resume || f.order)) return f;
     const command = find(f.army);
     if (!command) return f;
     const { order, body } = command;

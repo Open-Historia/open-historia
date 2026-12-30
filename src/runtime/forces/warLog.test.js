@@ -105,5 +105,68 @@ test("a forces war that has ended has its after-action report, shown once and ke
   assert.match(shown, /case "ring": return <>\{who\} closed a ring round ground of \{enemy\} near \{at\}, and it fell\.<\/>;/);
   // And written by the turn, kept by the world and seen by every player of a shared game.
   assert.match(fs.readFileSync(new URL("../../Game/AI/gameplay.js", import.meta.url), "utf8"), /forcesWarLog: logForcesWars\(baseWorld\?\.forcesWarLog, \{ wars: baseWorld\?\.wars, result: turnForces, date: nextGame\.gameDate \}\)/);
-  assert.match(fs.readFileSync(new URL("../gameState.js", import.meta.url), "utf8"), /forcesWarLog: normalizeForcesWarLog\(nextWorld\.forcesWarLog\),/);
+  assert.match(fs.readFileSync(new URL("../gameState.js", import.meta.url), "utf8"), /const forcesWarLog = normalizeForcesWarLog\(nextWorld\.forcesWarLog, nextWorld\.wars\)/);
+});
+
+test("coalition casualties go to the war they were suffered in, including a separate peace in the same skip", () => {
+  const east = { ...war, id: "e", sideA: ["Doria"], sideB: ["Aland"] };
+  const old = { ...war, id: "old", status: "ended", endedDate: "1941-06-02" };
+  const input = {
+    fromDate: "1941-06-04", warsAfter: [old, { ...war, sideB: [...war.sideB, "Easton"], status: "ended", endedDate: "1941-06-10" }, east],
+    losses: [{ owner: "Aland", men: 901, against: [{ owner: "Easton", strength: 3 }, { owner: "Doria", strength: 6 }] },
+      { owner: "Easton", men: 399 }, { owner: "Doria", men: 83 }],
+  };
+  const next = logForcesWars(null, { wars: [war, east], result: input, date: "1941-06-15" });
+  assert.deepEqual(next.w1.lost, [300, 399]);
+  assert.deepEqual(next.e.lost, [83, 601]);
+  assert.equal(next.w1.closed, "1941-06-10");
+  assert.ok(next.w1.sides[1].includes("Easton"));
+  assert.equal(next.old, undefined);
+});
+
+test("renewed hostilities against the same opponent keep separate costs and never double-charge attrition", () => {
+  const later = { ...war, id: "w2", startedDate: "1941-06-11" };
+  const result = {
+    fromDate: "1941-06-01", warsAfter: [{ ...war, status: "ended", endedDate: "1941-06-08" }, later],
+    losses: [{ owner: "Aland", men: 300, against: [{ owner: "Borduria", warId: "w1", strength: 1 },
+      { owner: "Borduria", warId: "w2", strength: 2 }] }, { owner: "Borduria", men: 11 }],
+  };
+  const next = logForcesWars(null, { wars: [war], result, date: "1941-06-15" });
+  assert.deepEqual(next.w1.lost, [100, 6]);
+  assert.deepEqual(next.w2.lost, [200, 5]);
+  const fresh = logForcesWars(null, { wars: [war, { ...later, status: "ceasefire" }],
+    result: { losses: [{ owner: "Aland", men: 5 }] } });
+  assert.deepEqual(fresh.w1.lost, [5, 0]);
+  assert.equal(fresh.w2, undefined);
+});
+
+test("keeping recent histories never evicts an ongoing war, including a ceasefire", () => {
+  const active = [{ ...war }, { ...war, id: "paused", status: "ceasefire" }];
+  const record = { sides: [war.sideA, war.sideB], lost: [12, 35] };
+  const log = { w1: record, paused: record };
+  for (let i = 0; i < 47; i++) log["archive-" + i] = { ...record, closed: "1941-05-01" };
+  const next = normalizeForcesWarLog(log, active);
+  assert.equal(Object.keys(next).length, 26);
+  assert.deepEqual(next.paused.lost, [12, 35]);
+  assert.deepEqual(next.w1.lost, [12, 35]);
+  assert.ok(next["archive-46"] && !next["archive-22"]);
+  assert.deepEqual(normalizeForcesWarLog(next, active), next);
+});
+
+test("renewals with the same long prefix stay separate and old totals migrate only once", () => {
+  const prefix = "x".repeat(64);
+  const former = { ...war, id: prefix + "-old", status: "ended" };
+  const second = { ...war, id: former.id + "-r2", startedDate: "1941-07-12" };
+  const record = { sides: [war.sideA, war.sideB], opened: war.startedDate, lost: [241, 712] };
+  const legacy = { [prefix]: record };
+  const wars = [former, second];
+  assert.deepEqual(normalizeForcesWarLog(legacy, wars)[former.id].lost, record.lost);
+  const next = logForcesWars(legacy, { wars, result: { losses: [{ owner: "Aland", men: 130 }] }, date: "1941-07-19" });
+  assert.deepEqual(next[former.id].lost, record.lost);
+  assert.deepEqual(next[second.id].lost, [130, 0]);
+  assert.deepEqual(Object.keys(next), [former.id, second.id]);
+  assert.deepEqual(normalizeForcesWarLog(next, wars), next);
+  const ambiguous = normalizeForcesWarLog({ [prefix]: { ...record, opened: "" } }, wars);
+  assert.ok(!ambiguous[former.id] && !ambiguous[second.id]);
+  assert.deepEqual(ambiguous[prefix].lost, record.lost);
 });

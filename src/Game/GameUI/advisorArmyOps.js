@@ -66,7 +66,8 @@ export const armyReview = (world, game, raw, limits = {}) => {
         case "callup": {
             if (!(limits.reserve >= draft.count)) throw new Error("The requested call-up exceeds the available reserve.");
             const type = draft.unitType && one(fieldableTypes(troopTypesOf(world.unitTypes), player), draft.unitType);
-            op = { op: "callup", count: draft.count, ...(type ? { unitType: type.id } : {}) };
+            chosen = [];
+            op = { op: "callup", count: draft.count, ...(army && { destination: army.id }), ...(type ? { unitType: type.id } : {}) };
             break;
         }
         default: reject();

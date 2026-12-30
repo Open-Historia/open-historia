@@ -61,6 +61,8 @@ import { legsLeft } from "./conditions.js";
 import { foesNear } from "./nearby.js";
 import { EMBARK_FULL, embarkRefusal } from "./air.js";
 import { seaOf } from "./waters.js";
+import { kmBetween, pointBetween } from "./globe.js";
+import { harboursOf, seaCourse, waterAt, waterOf } from "./sealanes.js";
 import { stockFactor } from "./supply.js";
 import { ORDER_REASON_TEXTS } from "./orderWords.js";
 import { nameKey } from "./parties.js";
@@ -109,7 +111,7 @@ export const mayStand = (run, troop, region) => mayStandOn(run, troop.owner, tro
 const groundPaceOf = (run, region) => (run.groundPace ? run.groundPace[region] : 1 / (1 + TERRAIN_SLOW_PER_LEVEL * run.terrain[region]));
 
 // The era's numbers the march reads (march.rs Era).
-const eraOf = (run) => [CONTACT_KM[run.era], WARY_KM[run.era], ARRIVED_KM, RAIL_KM[run.era], UNOPPOSED_PACE, ICE_SPEED, FORCED_PACE, Number(run.merchant?.km), STRETCH_KM];
+const eraOf = (run) => [CONTACT_KM[run.era], WARY_KM[run.era], ARRIVED_KM, RAIL_KM[run.era], UNOPPOSED_PACE[run.era], ICE_SPEED, FORCED_PACE, Number(run.merchant?.km), STRETCH_KM];
 const kindOf = (troop) => (Object.hasOwn(MARCH_KM, troop.kind) ? troop.kind : "infantry");
 // The day's sky in a region, as a march feels it (conditions.js skyOn): 1 where the run has no weather.
 const skyPace = (run, region) => (typeof run.sky === "function" ? run.sky(region).pace : 1);
@@ -163,6 +165,57 @@ const homePort = (run, troop) => {
   const { world } = seaOf(run.atlas);
   return world.homePort(taking, rules, owner, troop.lng, troop.lat);
 };
+
+// A cancelled sea crossing can leave a formation round a headland with
+// no direct line of open water to a friendly harbour. Use the same sea
+// lanes as fleets and feed the route into the ordinary daily march. No
+// transport cargo, new land orders or neutral coasts are moved here.
+function returnBySea(run, troop, ports) {
+  const { atlas } = run;
+  const friendly = region => region >= 0 && run.relations.together(troop.owner, run.holders.holder(region));
+  const route = troop.route;
+  if (route?.returning && friendly(route.landing) && troop.routeGoal &&
+      atlas.regionAt(...troop.routeGoal) === route.landing &&
+      run.relations.together(troop.owner, run.ground.holderAt(...troop.routeGoal, route.landing))) return troop.routeGoal;
+  const here = [troop.lng, troop.lat];
+  const water = waterAt(atlas, ...here);
+  if (water < 0) return homePort(run, troop);
+  let candidates = ports.get(troop.key);
+  if (!candidates) {
+    const { nodes, byRegion } = harboursOf(atlas);
+    candidates = new Map();
+    for (const [region, ids] of byRegion) if (friendly(region)) {
+      for (const id of ids) {
+        const sea = waterOf(atlas, id);
+        if (!candidates.has(sea)) candidates.set(sea, []);
+        candidates.get(sea).push(nodes[id]);
+      }
+    }
+    ports.set(troop.key, candidates);
+  }
+  const coasts = (candidates.get(water) ?? []).map(port => ({
+    port, km: kmBetween(...here, ...port.off, atlas.measure),
+  })).sort((a, b) => a.km - b.km || a.port.at - b.port.at);
+  // Even with a direct route, give the march the actual sea legs. If it
+  // replans via the nearest quay of any flag, it can stop in neutral
+  // territory on the next save, still marked as being at sea.
+  for (const { port } of coasts) {
+    const way = seaCourse(atlas, here, port.off);
+    if (!way?.length) continue;
+    const quay = [port.lng, port.lat], region = port.region;
+    for (const fraction of [.01, .05, .1]) {
+      const goal = pointBetween(...quay, ...atlas.regions[region].at, fraction, atlas.measure);
+      if (atlas.regionAt(...goal) !== region ||
+          !run.relations.together(troop.owner, run.ground.holderAt(...goal, region))) continue;
+      const points = [...way, quay, goal];
+      troop.leg = 0;
+      troop.routeGoal = goal;
+      troop.route = { points, regions: [...Array(way.length).fill(SEA_LEG), region], landing: region, returning: true };
+      return goal;
+    }
+  }
+  return null;
+}
 
 // What the core's march reads and hands back (march.rs): an order's bits; what stopped a formation, and why it is stuck;
 // what a march says; the columns' flags.
@@ -296,13 +349,13 @@ export const moveTroops = (run) => {
     if (iced === null) iced = run.iceToday?.() ?? [];
     return !iced.some((crossing) => crossing.water === route.ice);
   };
-  const numbers = [];
+  const numbers = [], ports = new Map();
   for (let k = 0; k < marching.length; k += 1) {
     const entry = marching[k];
     const { troop, at, wall } = entry;
     const { task } = troop;
     // (At sea with nowhere to go, it makes for the nearest harbour of its own side's.)
-    entry.goal = task.goal ?? (troop.region < 0 ? homePort(run, troop) : null);
+    entry.goal = task.goal ?? (troop.region < 0 ? returnBySea(run, troop, ports) : null);
     const route = troop.route;
     let bits = 0;
     if (task.kind === "back") bits |= BACK;

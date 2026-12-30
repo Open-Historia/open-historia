@@ -51,7 +51,7 @@ export function DeclareWar({ world, actor, target, busy }) {
             latest.game.playerControl?.revision !== game.playerControl?.revision) return null;
         const library = getLibraryState();
         return declarationPatch(latest, { actor, target, review: review.key }, uiString("War declared"), regions, {
-          scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id, nameOf: translateNow,
+          scenarioId: library.activeGame?.scenarioId || library.runtimeScenario?.id, nameOf: translateNow, t: uiString,
         });
       }, { expectedGameId: campaign, preserveApprovedEvents: true, strictDocuments: true });
       if (result.skipped || result.published === false) setFailed(true);

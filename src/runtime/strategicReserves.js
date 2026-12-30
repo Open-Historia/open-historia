@@ -1,7 +1,7 @@
 /*! Open Historia — strategic supplies in Modern Day. AGPL-3.0-or-later (see LICENSE). */
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { movePublicFunds, modernDayFinanceView } from "./modernDayFinance.js";
-import { priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
+import { emergencyControl, expireCrisisControls, priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
 import { finishSupplyProjects, productionSchedule } from "./productionProgram.js";
 import { LIVE_WAR_STATUSES } from "./warRecord.js";
 
@@ -78,6 +78,9 @@ function checkpoints(opening, closing, from, date) {
       include(war.lastUpdatedDate);
     }
   }
+  for (const row of opening.modernDayTrade?.sanctions ?? []) {
+    if (emergencyControl(row)) include(row.until);
+  }
   for (const stock of Object.values(opening.modernDayTrade?.reserves ?? {})) include(stock?.date);
   return [...days].sort(compareGameDates);
 }
@@ -95,7 +98,7 @@ function intervalWorld(world, closing, cursor) {
     }
   }
   const elapsed = finishSupplyProjects(world, cursor, {}, k => k, k => k);
-  return { ...elapsed.world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
+  return { ...expireCrisisControls(elapsed.world, cursor).world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
 }
 
 // The day's opening supplies have already cushioned its prices. Debit

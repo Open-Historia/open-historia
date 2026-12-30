@@ -246,7 +246,12 @@ export const raiseStandingArmies = (forces, { atlas, cities = [], holderOf, weig
     const stations = stationsOf(atlas, owner, { cities, holderOf });
     const count = Math.max(1, Math.min(standingSizeOf(weight(owner)), peopleGive(owner)));
     const army = armyAtHome(atlas, owner, count, { stations, era, mix: typeof mixOf === "function" ? mixOf(owner) : null, types: mixTypesOf(types, owner), holderOf });
-    for (const seed of army) seeds.push({ ...seed, strength: 100, stock: STOCK_DAYS[era] });
+    // Even the smallest garrison gets a counter. It represents the actual
+    // contingent, never a free full-strength division beyond the census.
+    const strength = count === 1 && typeof menOf === "function"
+      ? Math.min(FULL_STRENGTH, Math.floor(menOf(owner) * FULL_STRENGTH * 100 / men) / 100)
+      : FULL_STRENGTH;
+    for (const seed of army) seeds.push({ ...seed, strength, stock: STOCK_DAYS[era] });
     if (army.length > 0 && !ownWeight(owner)) guessed.push(owner);
   }
   // Those raised on a guess whose figures have come since: put right now, at the size they would be given now.

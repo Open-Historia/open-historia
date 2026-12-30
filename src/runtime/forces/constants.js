@@ -66,12 +66,13 @@ export const CONTACT_KM = Object.freeze([8, 10, 15, 25]);
 export const SPREAD_KM = Object.freeze([4, 5, 8, 12]);
 // A formation is at its goal when it is this near it.
 export const ARRIVED_KM = 2;
-// A formation marching has the enemy about it where one of his formations is within this of it (march.js wary): a day's
-// march of his and of its own, and the reach of contact. Then it feels its way forward at an advance's pace and looks out
-// for contact; farther off it goes at the road's (or the railway's) pace, even in a region the enemy is about.
-export const WARY_KM = Object.freeze(MARCH_KM.infantry.map((km, era) => 2 * km + CONTACT_KM[era]));
-// Going forward over ground the enemy holds with none of his formations about: this share of a march.
-export const UNOPPOSED_PACE = 0.6;
+// Slow to combat pace while an opponent is within reach. Modern columns
+// check again every infantry march or less, including on the way into a
+// defended region. Contact itself has the same reach in either case.
+export const WARY_KM = Object.freeze(MARCH_KM.infantry.map((km, era) => (era === 3 ? 1 : 2) * km + CONTACT_KM[era]));
+// On empty hostile ground modern columns use their road pace, never rail.
+// Terrain, weather, fatigue and supplies still apply to every leg.
+export const UNOPPOSED_PACE = Object.freeze([0.6, 0.6, 0.6, 1]);
 
 // ---- lines -----------------------------------------------------------------------------
 // Two formations of one side this near each other, with none of their side

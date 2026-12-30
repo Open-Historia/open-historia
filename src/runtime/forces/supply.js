@@ -503,6 +503,9 @@ export const consume = (run) => {
     if (before > 0) run.say({ k: "dry", id: troop.id, owner: troop.owner, at: troop.region });
     run.lose(troop, STARVING_LOSS);
     // (Cut off for long, with the enemy at hand to give itself up to. With nobody near it goes on wasting.)
-    if (troop.dry >= SURRENDER_DAYS && !(troop.feed > 0) && run.enemyNear(troop)) run.finish(troop, "surrendered");
+    if (troop.dry >= SURRENDER_DAYS && !(troop.feed > 0)) {
+      const by = run.captorOf(troop);
+      if (by) run.finish(troop, "surrendered", by);
+    }
   }
 };

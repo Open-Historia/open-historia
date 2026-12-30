@@ -100,7 +100,7 @@
 //     sightings   { [name]: [fleet ids] }: the hidden fleets each country's side found on the last run's last day, or
 //                 that are its side's own (sight.js hiddenSeen): another country's submarine is seen only so
 //     mines       [{ id, owner, a, b, strength, since }]: the minefields on the sea lanes (mines.js)
-//     paths       [{ d, k, o, v, f, t, r, n, w }] (`w`: the other countries whose side found what fired): the last run's fire between ships, shore and air, each from where it was
+//     paths       [{ d, date, k, o, v, f, t, r, n, w }] (`w`: the other countries whose side found what fired): the last run's fire between ships, shore and air, each from where it was
 //                 fired to its target on its day, for the map to draw and replay (airWar.js addPath)
 //   }
 //
@@ -333,8 +333,8 @@ const READ_FROM = new WeakMap();
 // The row is every field formationRecord reads and keeps, and nothing else: state.test.js holds the two together, so
 // a field kept in memory cannot be dropped on disk (a beachhead's `beach` once was, and the formation starved after
 // every save). Saves are rows in this order, so a new field only ever goes on the end.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled", "heldByEnemy"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "", heldByEnemy: "" });
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled", "heldByEnemy", "awaiting"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "", heldByEnemy: "", awaiting: false });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
@@ -427,6 +427,8 @@ export const formationRecord = (given) => {
     tired: round(numberIn(value.tired, 0, 1, 0), 1000),
     works: round(numberIn(value.works, 0, BASE_WORKS_MOST, 0), 100),
     ...(mode !== "ease" ? { mode } : {}),
+    // Only a regular draft still waiting for its first assignment is eligible.
+    ...(value.awaiting === true && !value.army && !value.order && { awaiting: true }),
     army: clean(value.army, 40),
     order: clean(value.order, 40),
     state: FORMATION_STATES.includes(value.state) ? value.state : "ready",
@@ -510,6 +512,7 @@ export const orderRecord = (value) => {
     state,
     reason: clean(value.reason, 200),
     closed: clean(value.closed, 40),
+    ...(value.frontSelection === true && { frontSelection: true }),
     ...(Array.isArray(value.commands) ? { commands: [...new Set(value.commands.map(id => clean(id, 40)).filter(Boolean))].slice(0, ARMIES_MOST) } : {}),
   };
 };
@@ -698,15 +701,15 @@ const callupsOf = (value) => {
     const owner = clean(entry?.owner);
     const want = Math.round(numberIn(entry?.want, 0, FORMATIONS_MOST, 0));
     const raised = Math.round(numberIn(entry?.raised, 0, FORMATIONS_MOST, 0));
-    // (One call-up a country, a troop type and a day it began: those of no type are one, each type's another, and men
-    // asked for again later come in on their own days. run.js callUp.)
+    // Keep distinct batches when the player chooses different destinations
+    // or muster towns on the same day. Old drafts have no fixed destination.
     const unitType = clean(entry?.unitType, 60);
-    const key = `${owner}|${unitType}|${clean(entry?.since, 40)}`;
+    const destination = clean(entry?.destination, 40);
+    const near = pointOf(entry?.near);
+    const key = JSON.stringify([owner, unitType, clean(entry?.since, 40), destination, near]);
     if (!owner || seen.has(key) || !(want > raised)) continue;
     seen.add(key);
-    // (Where the story said they are to form up: its towns nearest there first. run.js callUp.)
-    const near = pointOf(entry?.near);
-    out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) });
+    out.push({ owner, since: clean(entry?.since, 40), want, raised, ...(destination && { destination }), ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) });
   }
   return out;
 };
@@ -1116,7 +1119,7 @@ const pathsOf = (value) => {
     const from = pointOf(entry.f);
     const to = pointOf(entry.t);
     if (!from || !to || !clean(entry.o)) continue;
-    out.push({ d: Math.round(numberIn(entry.d, 0, 3650, 0)), k: entry.k, o: clean(entry.o), ...(clean(entry.v) ? { v: clean(entry.v) } : {}), f: from, t: to, r: clean(entry.r, 20), n: Math.round(numberIn(entry.n, 1, 999, 1)), ...(clean(entry.by, 60) ? { by: clean(entry.by, 60) } : {}), ...(clean(entry.p) ? { p: clean(entry.p) } : {}), ...(list(entry.w).length > 0 ? { w: [...new Set(list(entry.w).map((name) => clean(name)).filter(Boolean))].slice(0, 24) } : {}) });
+    out.push({ d: Math.round(numberIn(entry.d, 0, 3650, 0)), ...(clean(entry.date, 40) ? { date: clean(entry.date, 40) } : {}), k: entry.k, o: clean(entry.o), ...(clean(entry.v) ? { v: clean(entry.v) } : {}), f: from, t: to, r: clean(entry.r, 20), n: Math.round(numberIn(entry.n, 1, 999, 1)), ...(clean(entry.by, 60) ? { by: clean(entry.by, 60) } : {}), ...(clean(entry.p) ? { p: clean(entry.p) } : {}), ...(list(entry.w).length > 0 ? { w: [...new Set(list(entry.w).map((name) => clean(name)).filter(Boolean))].slice(0, 24) } : {}) });
   }
   return out;
 };
@@ -1146,7 +1149,7 @@ export const withArmy = (forces, { owner, name = "", general = "", units = [] } 
   const next = { ...forces };
   const army = { id: mint(next, "a"), owner: clean(owner), name: clean(name, 80), general: clean(general, 80) };
   const taken = new Set(mine.map((formation) => formation.id));
-  next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? { ...formation, army: army.id } : formation));
+  next.formations = forces.formations.map((formation) => (taken.has(formation.id) ? formationRecord({ ...formation, army: army.id }) : formation));
   const manned = new Set(next.formations.map((formation) => formation.army));
   next.armies = [...forces.armies.filter((other) => manned.has(other.id)), army];
   inheritOrders(forces, next, taken, context);
@@ -1217,6 +1220,7 @@ export const withFormations = (forces, given, context) => {
     const formation = formationRecord({ ...entry, id: mint(next, "f") });
     if (!formation) continue;
     if (!formation.army) formation.army = receiving.get(formation.owner.toLowerCase()) ?? "";
+    if (formation.army) delete formation.awaiting;
     next.formations.push(formation);
     added.push(formation);
   }
@@ -1240,7 +1244,7 @@ export const forcesForViewer = (forces, viewer) => {
   const sightedBy = new Set(Object.entries(all.sightings).filter(([name]) => mine(name)).flatMap(([, ids]) => ids));
   return read({
     ...all,
-    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "", stalled: "", heldByEnemy: "" })),
+    formations: all.formations.map((formation) => (mine(formation.owner) ? formation : { ...formation, order: "", army: "", stalled: "", heldByEnemy: "", ...(formation.awaiting && { awaiting: false }) })),
     armies: all.armies.filter((army) => mine(army.owner)),
     orders: all.orders.filter((order) => mine(order.owner)),
     callups: all.callups.filter((callup) => mine(callup.owner)),

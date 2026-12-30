@@ -31,7 +31,7 @@
     color: var(--oh-ui-accent, #92cef7);
     overflow-wrap: anywhere;
 }
-.oh-order-stage:is([data-status="review"],[data-status="turn"],[data-status="failed"]) { color: var(--oh-ui-warning, #ffc586); }
+.oh-order-stage:is([data-status="review"],[data-status="turn"],[data-status="failed"],[data-status="limit"],[data-status="stopped"]) { color: var(--oh-ui-warning, #ffc586); }
 .oh-live-orders button.oh-tap, .oh-order-stage button.oh-tap {
     border: 1px solid currentColor;
     border-radius: .55rem;
@@ -76,3 +76,41 @@
     border: 1px solid rgba(0,0,0,.4);
 }
 .oh-live-count[data-review="true"] { background: #ffce88; }
+
+.oh-order-limit,
+.oh-order-review {
+    flex-basis: 100%;
+    display: grid;
+    gap: .3rem;
+    min-width: 0;
+    border-inline-start: .16rem solid currentColor;
+    padding: .18rem .6rem;
+    color: var(--oh-ui-warning, #ffc586);
+}
+.oh-order-review { color: var(--oh-ui-text, white); }
+.oh-order-review span, .oh-order-limit span {
+    font-weight: 400;
+    color: var(--oh-ui-muted, #c0cddd);
+}
+.oh-order-review > div {
+    display: flex;
+    gap: .5rem;
+    flex-wrap: wrap;
+}
+.oh-order-stage button.oh-tap {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.oh-order-stage button.oh-tap:disabled {
+    cursor: default;
+    opacity: .6;
+}
+.oh-order-stage [data-oh-part="clock.confirmOrders"] {
+    background: var(--oh-ui-accent, #92cef7);
+    color: #0c202a;
+}
+.oh-order-stage [data-oh-part="clock.confirmOrders"]:is(:hover, :focus-visible) {
+    background: #bbdef3;
+    color: #0c202a;
+}

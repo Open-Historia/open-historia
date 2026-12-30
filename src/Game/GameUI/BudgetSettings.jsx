@@ -5,9 +5,11 @@ import { uiString as t } from "../../runtime/translator.js";
 import { policyFor, policyLines, economyStamp, previewEconomySettings, receipts, civil } from "../../runtime/budgetPolicy.js";
 import { intelligenceOf, serviceOutlook } from "../../runtime/spycraft.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { openingName } from "../../runtime/modernDayNames.js";
 import { bankFor, estimatedRate, sameBank } from "../../runtime/monetaryPolicy.js";
 import { projectLimit, SURPLUS_LIMIT } from "../../runtime/projectAllowance.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { DebtDeadline } from "./CountryAccounts.jsx";
 import { DomesticMarket, policyHelp } from "./DomesticMarket.jsx";
 import { ProjectAllowance } from "./ProjectAllowance.jsx";
 import { BankIcon, CentralBank, reviewDate, BankForecast } from "./CentralBank.jsx";
@@ -18,7 +20,7 @@ import { useDecision } from "./useSupplyDecision.js";
 import "./budgetSettings.css";
 
 const categories = ["Revenue", "Spending", "Domestic market", "Central bank", "Projects"];
-const military = { land: "Army", navy: "Navy", air: "Air force", operations: "Operations", war: "Wartime costs" };
+const military = { land: "Army", navy: "Navy", air: "Air force", operations: "Operations", war: "Wartime costs", nuclear: "Nuclear deterrence" };
 const cash = (value, currency, signed = false) => {
     const label = cashLabel(value, currency, signed);
     return <b title={label.exact} dir="ltr">{label.text}</b>;
@@ -113,13 +115,16 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                         {receipts.map(adjust)}
                         {line("Other", cash(allocation.income.other, currency))}
                         {Number(allocation.lostCustomsMinor) > 0 && line("Lost customs revenue", cash(-BigInt(allocation.lostCustomsMinor), currency))}
+                        {(Number(allocation.paymentsInMinor) > 0 || Number(allocation.overdueInMinor) > 0) &&
+                            line("Reparations received", cash(allocation.paymentsInMinor, currency))}
                         {line("Government revenue", cash(next.revenueMinor, currency), true)}
                     </>}
                     {page === 1 && <>
                         {adjust("defence")}
                         <details className="oh-military-breakdown" data-oh-part="budget.defence">
                             <summary>{t("Army")} · {t("Navy")} · {t("Air force")}</summary>
-                            {Object.keys(military).map(k => line(military[k], cash(allocation.military[k], currency)))}
+                            {Object.keys(military).filter(k => k !== "nuclear" || forces.nuclear > 0)
+                                .map(k => line(military[k], cash(allocation.military[k], currency)))}
                             {line("GDP", <b>{militaryShare}</b>)}
                             {line("Ground personnel", <b>{forces.personnel.toLocaleString()}</b>)}
                             {line("Readiness", <b>{rateLabel(forces.readiness * 100)}</b>)}
@@ -136,6 +141,8 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                             line("Domestic production", cash(allocation.constructionMinor, currency))}
                         {line("Other projects", cash(allocation.projectMinor, currency))}
                         {Number(allocation.serviceMinor) > 0 && line("Project loan payments", cash(allocation.serviceMinor, currency))}
+                        {(Number(allocation.paymentsOutMinor) > 0 || Number(allocation.overdueOutMinor) > 0) &&
+                            line("Reparations paid", cash(allocation.paymentsOutMinor, currency))}
                         {line("Debt interest", cash(next.interestMinor, currency))}
                         {line("Spending", cash(next.expenditureMinor, currency), true)}
                     </>}
@@ -151,6 +158,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 </div>
             </section>
             <aside>
+                <DebtDeadline view={next} />
                 <h3>{t("Next 30 days")}</h3>
                 {line("Revenue", cash(next.revenueMinor, currency))}
                 {line("Spending", cash(next.expenditureMinor, currency))}
@@ -159,6 +167,10 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                     <div>{cash(next.balanceMinor, currency, true)}<span dir="ltr">{rateLabel(next.balancePercent, true)}</span></div>
                 </div>
                 {line("Treasury", cash(currentView.cashMinor, currency))}
+                {Number(allocation.overdueInMinor) > 0 && line("Reparation arrears receivable", cash(allocation.overdueInMinor, currency))}
+                {Number(allocation.overdueOutMinor) > 0 && line("Reparation arrears payable", cash(allocation.overdueOutMinor, currency))}
+                {next.repayment.enabled && compare("Automatic debt repayment", currentView.dailyRepaymentMinor,
+                    next.dailyRepaymentMinor, v => cash(v, currency))}
                 {compare("Daily change", currentView.dailyCashChangeMinor, next.dailyCashChangeMinor, v => cash(v, currency, true))}
                 {compare("Borrowing per day", currentView.dailyBorrowingMinor, next.dailyBorrowingMinor, v => cash(v, currency))}
                 {line("Interest (% of revenue)", <b>{rateLabel(next.debtServicePercent)}</b>)}
@@ -170,6 +182,8 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 </> : page === 3 ? <BankForecast current={currentView} next={next} economy={now.economy} /> : page === 4 ? <>
                     <h3>{t("Daily balance")}</h3>
                     {line("Before projects", cash(allocation.operatingMinor, currency, true))}
+                    {Number(allocation.dayInMinor) > 0 && line("Reparations received", cash(allocation.dayInMinor, currency, true))}
+                    {Number(allocation.dayOutMinor) > 0 && line("Reparations paid", cash(-BigInt(allocation.dayOutMinor), currency, true))}
                     {line("Other projects", cash(-BigInt(allocation.dailyProjectMinor), currency, true))}
                     {line("Domestic production", cash(-BigInt(allocation.dailyConstructionMinor), currency, true))}
                     {Number(allocation.dailyServiceMinor) > 0 && line("Project loan payments", cash(-BigInt(allocation.dailyServiceMinor), currency, true))}
@@ -197,10 +211,18 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     </dialog>, document.body);
 }
 
-export function BudgetSettings({ country, world, currency }) {
+export function BudgetSettings({ country, world, currency, unseen = false, paused = false }) {
     const [open, show] = useState(null);
     const decision = useDecision(world, country);
     if (!decision.enabled || country !== decision.game.country) return null;
+    if (unseen || paused) return <div className="oh-budget-links" data-no-translate="">
+        <button type="button" className="oh-budget-open" data-oh-part="country.budget" disabled>
+            {t("Economy settings")} · {t("Debt repayment")}
+        </button>
+        <small role="status" data-oh-part="country.budgetHold">{unseen
+            ? t("Review new events before making economic decisions.")
+            : t("Territory changed: automatic progression is paused until a mapped baseline is approved.")}</small>
+    </div>;
     const current = bankFor(world, country);
     return <div className="oh-budget-links" data-no-translate="">
         <button className="oh-budget-open" data-oh-part="country.budget" type="button" onClick={() => show(0)}>
@@ -209,7 +231,7 @@ export function BudgetSettings({ country, world, currency }) {
             </svg>{t("Economy settings")}<span aria-hidden="true">›</span>
         </button>
         <button type="button" className="oh-budget-open oh-bank-open" data-oh-part="country.bank" onClick={() => show(3)}>
-            <BankIcon /><span>{t("Policy rate")} <b dir="ltr">{estimatedRate(country, current) && "~"}{rateLabel(current.rate)}</b></span>
+            <BankIcon /><span>{t("Policy rate")} <b dir="ltr">{estimatedRate(openingName(world, country), current) && "~"}{rateLabel(current.rate)}</b></span>
         </button>
         {open !== null && <BudgetWindow country={country} world={world} currency={currency}
             initialPage={open} decision={decision} close={() => show(null)} />}

@@ -1,5 +1,5 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
-import { tradeEnabled } from "../../runtime/modernDayTrade.js";
+import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { settleReserves } from "../../runtime/strategicReserves.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
 import { worldPress } from "./worldPress.js";
@@ -7,7 +7,8 @@ import { internationalReport } from "./internationalNews.js";
 import { worldEdition } from "../../runtime/worldEditions.js";
 import { syncBoardsWithAgents } from "../../runtime/agentBoards.js";
 import { spymastersOf } from "../../runtime/spycraft.js";
-import { withPowerBaseline } from "../../runtime/modernDayPower.js";
+import { needsPeaceEconomy, resumePeaceEconomy } from "../../runtime/peaceEconomy.js";
+import { withOpeningLedgers } from "../../runtime/modernDayPower.js";
 import { refreshPowerStatusForTurn } from "../../runtime/powerStatus.js";
 import { financeNews } from "../../runtime/financeNews.js";
 import { dayReports } from "../../runtime/clockNews.js";
@@ -26,6 +27,7 @@ import { incursionsFromForces, withIncursions } from "../../runtime/incursions.j
 import { withWarAsks } from "./advisorAutopilot.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advancePoliticalBackgroundSimulation } from "../../runtime/politicalBackground.js";
+import { modernReparationIds } from "../../runtime/peacePayments.js";
 import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
 import { createNativeAgreementCollector, settleNativeAgreementPayments } from "../../runtime/nativeAgreementTurn.js";
 import { turnAgreements } from "./agreementEngine.js";
@@ -56,12 +58,18 @@ export const releaseDay = () => releaseClockForces();
 // can be saved together. No remote generation runs inside this path.
 export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonths = 1 }) => {
   signal.throwIfAborted();
-  const [game, baseWorld, colors] = await Promise.all([
+  const [game, saved, colors] = await Promise.all([
     readGameData(), readWorldState(), readJson(JSON_URLS.colors),
   ]);
-  const reason = blocked(campaignId, baseWorld);
+  const reason = blocked(campaignId, saved);
   if (reason || game.gameDate !== date) return { reason: reason || clockReasons.changed };
-  const base = { game, world: baseWorld, colors };
+  const base = { game, world: saved, colors };
+  const library = getLibraryState();
+  const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
+  const titles = needsPeaceEconomy(saved, game, scenarioId)
+    ? getPrimedScenarioRegionCatalog() ?? await loadRegionCatalog() : null;
+  signal.throwIfAborted();
+  const baseWorld = titles ? resumePeaceEconomy(saved, { game, scenarioId, catalog: titles }) : saved;
   const plan = dayPlan(game, baseWorld);
   const { from: fromDate, to: toDate, round } = plan;
   const people = humanCountriesOf(game);
@@ -81,7 +89,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
       fromDate, toDate, round, onWater: standingOrdersAskWater(world) ? await waterTestFor(world) : null,
     }));
   }
-  const catalog = getPrimedScenarioRegionCatalog() ?? await loadRegionCatalog();
+  const catalog = titles ?? getPrimedScenarioRegionCatalog() ?? await loadRegionCatalog();
   const institutions = clockInstitutions({ world, game: tomorrow, events, t: uiString, nameOf: translateNow });
   world = institutions.world;
   const cash = createNativeAgreementCollector(baseWorld);
@@ -89,7 +97,10 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   world = turnWarAndPeace({
     ...period, world, baseWorld, players: people, fronts: forecast.fronts,
     held: await regionHoldingsOf(world, tomorrow, campaignId),
-    deferredReparationIds: prepareNativeReparationClaims(baseWorld, fromDate).map(c => c.id),
+    deferredReparationIds: [
+      ...prepareNativeReparationClaims(baseWorld, fromDate).map(c => c.id),
+      ...(tradeEnabled(baseWorld, { game, scenarioId }) ? modernReparationIds(baseWorld) : []),
+    ],
   });
   world = turnAgreements({ world, ...period }).world;
   if (forecast.incursions?.length) {
@@ -116,8 +127,6 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     world, previousWorld: baseWorld, events, regionCatalog: catalog, fromDate, toDate,
     round, signal, groups: isActiveFeatureEnabled("groups"),
   });
-  const library = getLibraryState();
-  const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
   const trade = tradeEnabled(political.world, { game, scenarioId });
   const finished = trade ? settleSupply(political.world, toDate, tomorrow, uiString, translateNow)
     : { world: political.world, reports: [] };
@@ -131,7 +140,9 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   });
   if (trade) {
     const stock = settleReserves(world, baseWorld, fromDate, toDate, tomorrow, uiString, translateNow);
-    world = stock.world;
+    // Market shares can change even on a day without a reserve draw.
+    // Carry the actual closing tariffs into tomorrow's budget and limits.
+    world = priceTrade(stock.world);
     finished.reports.push(...stock.reports);
   }
   if (trade && slot) {
@@ -142,7 +153,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     if (dispatch.receipt) events.push(normalizeEventEntry(dispatch.receipt, events.length));
   }
   if (plan.day === PERIOD_DAYS) world = refreshPowerStatusForTurn(world, { date: toDate, round });
-  if (trade) world = withPowerBaseline(world, tomorrow, scenarioId);
+  if (trade) world = withOpeningLedgers(world, tomorrow, scenarioId);
   const reports = dayReports({
     before: baseWorld, after: world, country: game.country, battles: forecast.battles, withdrawals: institutions.withdrawals,
   }, uiString, translateNow);
@@ -157,11 +168,12 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   }
   signal.throwIfAborted();
   const mail = await prepareClockLetters({
-    world, baseGame: game, game: tomorrow, catalog, t: uiString, deliver: deliverTurnLetters,
+    before: baseWorld, world, baseGame: game, game: tomorrow, catalog, t: uiString, deliver: deliverTurnLetters,
+    events, presence: forecast.borderPresence,
   });
   signal.throwIfAborted();
   world = mail.world;
-  const changes = changesBetween(baseWorld, world);
+  const changes = changesBetween(saved, world);
   return { campaignId, plan, base, world, colors: projects.colors, events, changes, asks: forecast.asks, letters: mail.letters };
 };
 

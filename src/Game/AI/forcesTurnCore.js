@@ -36,7 +36,7 @@ import { policyFor } from "../../runtime/budgetPolicy.js";
 import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
-import { isBoundToDefend } from "../../runtime/alliances.js";
+import { defenceAccess } from "../../runtime/alliances.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
 import { airWorth, mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
@@ -52,6 +52,7 @@ import { regionNamer } from "../../runtime/forces/atlas.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { borderPresence } from "../../runtime/forces/borderPresence.js";
 import { formationLineName, formationPhrase } from "../../runtime/forces/formationNames.js";
 import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
 import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js";
@@ -59,6 +60,7 @@ import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../.
 import { separatePeaceBorders } from "../../runtime/peaceBorders.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
+import { serviceRoll, serviceRollOf } from "../../runtime/forces/service.js";
 import { openForcesClock, facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
 import { theatreName } from "../../runtime/forces/theatres.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
@@ -234,7 +236,7 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
     standingMenOf: menOfPeople(readers, { military, share: settings.manpowerShare, standing: true }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
-    access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
+    access: defenceAccess(world),
     // Whose sea the blockades the world records shut, and how short each country is (seaOpenOf, landShortagesOf).
     seaOpen: seaOpenOf(world),
     shortEdgeOf: shortageEdgeOf(landShortagesOf(world, {
@@ -430,7 +432,7 @@ const clockPrint = (args, fields, result = null) => {
   // As in a 30-day skip, the manpower pool is set at the start of the
   // period. Its daily accounting must not restart the campaign.
   const figures = Object.entries(world.countryStats ?? {}).map(([country, sheet]) =>
-    [country, sheet?.capital, sheet?.military]);
+    [country, sheet?.capital, sheet?.military, sheet?.population?.total]);
   const expected = {
     ...world, countryStats: figures, warWeariness: null, warResources: null, blockades: null,
     // Daily interest and treasury updates do not cause a replan. A new
@@ -442,6 +444,10 @@ const clockPrint = (args, fields, result = null) => {
     // A treaty's payment counter changes every day while the military
     // access it grants stays the same. A change to its terms still replans.
     agreements: list(world.agreements).map(({ carryDays: _days, ...terms }) => terms),
+    // Older saves can supply the opening roll from this log. Changes
+    // afterwards are already covered by serviceRoll and live formations.
+    forcesWarLog: null,
+    serviceRoll: serviceRoll(serviceRollOf(world), result?.losses),
     forces: normalizeForces(result?.forces ?? world.forces),
     fortifications: result?.fortifications ?? world.fortifications,
     ...(result ? { formerUnits: [], startingForces: null, battlefields: [] } : {}),
@@ -475,7 +481,7 @@ export const clockTurn = async (args, state) => {
     releaseClockRun(state);
     const watched = watchedWorld(world);
     const { runArgs, setting } = turnOf("rehearse", { ...args, world: watched.world, days: 30 });
-    state.clock = { atlas, fields: watched.read, run: openForcesClock(runArgs, setting.funding), age: 0 };
+    state.clock = { atlas, era: setting.era, fields: watched.read, run: openForcesClock(runArgs, setting.funding), age: 0 };
   }
   const current = state.clock;
   try {
@@ -490,7 +496,8 @@ export const clockTurn = async (args, state) => {
         current.print = clockPrint(args, current.fields, result);
       }
     }
-    return { result, resumed };
+    const presence = borderPresence({ ...args, era: current.era }, result);
+    return { result: presence ? { ...result, borderPresence: presence } : result, resumed };
   } catch (error) {
     if (state.clock === current) releaseClockRun(state);
     throw error;
@@ -726,7 +733,8 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
   await drawn(fought, atlas, world, fromDate);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
-  return { result: fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
+  const presence = borderPresence({ ...args, era: setting.era }, fought);
+  return { result: presence ? { ...fought, borderPresence: presence } : fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
 };
 
 // The war room's rehearsal, and the designer's (Editor/rehearsal.js): the days ahead under the orders that stand,

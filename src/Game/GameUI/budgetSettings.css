@@ -6,7 +6,9 @@
 }
 .oh-budget-open svg { color: #9cddff; }
 .oh-budget-open span { margin-inline-start: auto; font-size: 1.25rem; }
-.oh-budget-open:hover { border-color: #9cddff; }
+.oh-budget-open:enabled:hover { border-color: #9cddff; }
+.oh-budget-open:disabled { cursor: default; opacity: .7; }
+.oh-budget-links [role=status] { flex-basis: 100%; color: var(--dossier-muted, #c0d0df); line-height: 1.45; }
 .oh-budget-window {
     padding: 0; width: min(940px, 96vw); max-width: 96vw; max-height: 92dvh; border: 1px solid #41576c;
     background: #101923; color: #e8eef5; border-radius: 14px; box-shadow: 0 16px 70px #0009;

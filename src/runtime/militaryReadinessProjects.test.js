@@ -83,3 +83,44 @@ test("a formerly assessed target with no remaining baseline receives no fabricat
  const row=released.world.projects[0].benefitReceipts.completion.rows[0];
  assert.equal(row.before,null);assert.equal(row.after,null);
 });
+
+test("technology and troop quality inherit only recorded ratings for an active country with a standard sheet", () => {
+  for (const field of ["quality", "technology"]) {
+    const world = baseline();
+    delete world.polityOverrides.France.military.readiness;
+    world.polityOverrides.France.military[field] = 62;
+    const before = structuredClone(world);
+    const effect = { type: "stat", stat: "military." + field, change: 2 };
+    const proposal = plan(2, { effects: [effect] });
+    const admitted = acceptProjectPlanInWorld(proposal, world, owner);
+    assert.deepEqual(admitted.effects, [effect]);
+    assert.deepEqual(seatPlanOf(proposal, { owner, world }), admitted);
+    assert.deepEqual(world, before);
+    assert.equal(statValueOf(projectStatSheetOf(world, owner), effect.stat), 62);
+    const live = structuredClone(world);
+    live.countryStats.France.military[field] = 0;
+    assert.equal(statValueOf(projectStatSheetOf(live, owner), effect.stat), 0);
+    for (const patch of [
+      { polityOverrides: {} }, { countryStats: {} },
+      { polityOverrides: { France: { ...world.polityOverrides.France, status: "dormant" } } },
+      { polityOverrides: { France: { ...world.polityOverrides.France, military: { [field]: "62" } } } },
+      { countryStats: { France: { ...world.countryStats.France, customStats: { counter: 1 } } } },
+    ]) {
+      const altered = { ...world, ...patch };
+      assert.ok(!Number.isFinite(statValueOf(projectStatSheetOf(altered, owner), effect.stat)));
+      assert.throws(() => acceptProjectPlanInWorld(proposal, altered, owner), /assessed target baseline|requires|budget/);
+    }
+    const current = normalizeWorldState({ ...world, projects: [{ id: "p1", name: "Training", ownerCode: owner,
+      progress: 99, plan: admitted }] });
+    const advanced = advanceProjectsInWorld({ baseWorld: current, world: current, fromDate: "2026-01-01",
+      toDate: "2026-02-01", host: owner, round: 2 });
+    const released = applyProjectOutcomesToWorld({ world: advanced.world, outcomes: advanced.outcomes, host: owner });
+    assert.equal(released.world.countryStats.France.military[field], 64);
+    assert.equal(released.world.polityOverrides.France.military[field], 62);
+    assert.equal(released.world.countryStats.France.military.readiness, undefined);
+    const replay = applyProjectOutcomesToWorld({ world: normalizeWorldState(JSON.parse(JSON.stringify(released.world))),
+      outcomes: advanced.outcomes, host: owner });
+    assert.equal(replay.applied.length, 0);
+    assert.equal(replay.world.countryStats.France.military[field], 64);
+  }
+});

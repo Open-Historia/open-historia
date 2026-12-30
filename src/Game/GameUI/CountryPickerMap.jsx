@@ -196,6 +196,9 @@ const hasKeyboardFocus = (element) => element.matches(":focus-visible");
 const CountryPickerMap = ({
   countryOptions,
   onPickCountry,
+  selectedCountryCode = null,
+  searchText = null,
+  onSearchChange = null,
   regionsGeojson,
   // world.regionOwnershipOverrides for the scenario being picked from: region id
   // -> owner. Required for scenarios that reassign stock geometry rather than
@@ -266,7 +269,14 @@ const CountryPickerMap = ({
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  const [query, setQuery] = useState("");
+  const [localQuery, setLocalQuery] = useState("");
+  const query = searchText ?? localQuery;
+  const setQuery = onSearchChange ?? setLocalQuery;
+  const pickedCode = useRef(selectedCountryCode);
+  useEffect(() => {
+    pickedCode.current = selectedCountryCode;
+    layerRef.current?.changed();
+  }, [selectedCountryCode]);
   // A touch screen, where focus opens the keyboard (mobileUi.js: a phone can
   // report a fine pointer, and then the box focused itself and raised the
   // keyboard as the picker opened).
@@ -441,8 +451,11 @@ const CountryPickerMap = ({
 
       return new Style({
         fill: new Fill({
-          color: isHovered ? "rgba(255, 255, 255, 0.48)" : baseFill,
+          color: code === pickedCode.current ? "rgba(49, 184, 223, 0.92)" : isHovered ? "rgba(255, 255, 255, 0.48)" : baseFill,
         }),
+        ...(code === pickedCode.current ? {
+          stroke: new Stroke({ color: "rgba(220, 247, 255, 0.95)", width: 1.15 }),
+        } : {}),
       });
     };
     layer.setStyle(styleFn);
@@ -710,9 +723,10 @@ const CountryPickerMap = ({
               type="button"
               className="oh-tap-row"
               onClick={onPickDefault}
+              aria-pressed={selectedCountryCode === ""}
               style={{
                 alignItems: "center",
-                background: "rgba(255,255,255,0.07)",
+                background: selectedCountryCode === "" ? "rgba(43,193,243,0.2)" : "rgba(255,255,255,0.07)",
                 border: "1px solid rgba(255,255,255,0.16)",
                 borderLeft: "3.5px solid #eab308",
                 borderRadius: 8,
@@ -758,6 +772,8 @@ const CountryPickerMap = ({
                 type="button"
                 className="oh-tap-row"
                 onClick={() => onPickCountry(c.code)}
+                data-oh-country-option={c.code}
+                aria-pressed={selectedCountryCode === c.code}
                 // Pointing at a row lights its country on the map, with the
                 // pointer or with the keyboard focus, and leaving it puts it out
                 // (countryPickerHover.js). By the row's code, which is the owner
@@ -773,8 +789,8 @@ const CountryPickerMap = ({
                 onBlur={canHover ? () => hoverRef.current?.blurRow(c.code) : undefined}
                 style={{
                   alignItems: "center",
-                  background: "rgba(255,255,255,0.05)",
-                  border: "1px solid rgba(255,255,255,0.08)",
+                  background: selectedCountryCode === c.code ? "rgba(43,193,243,0.18)" : "rgba(255,255,255,0.05)",
+                  border: selectedCountryCode === c.code ? "1px solid #65cfee" : "1px solid rgba(255,255,255,0.08)",
                   borderLeft: `3.5px solid ${resolveCountryColor(c, colorPaletteRef.current)}`,
                   borderRadius: 8,
                   color: "rgba(246,246,248,0.95)",
@@ -827,6 +843,7 @@ const CountryPickerMap = ({
                   )}
                 </span>
                 <span>{c.name}</span>
+                {selectedCountryCode === c.code && <span aria-hidden="true" style={{ color: "#87e3ff" }}>✓</span>}
                 {c.code && c.code !== c.name && c.code.length <= 4 && (
                   <span
                     style={{

@@ -20,7 +20,7 @@ import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribe
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
-import { applyProjectOpsToWorld, mutateCanonicalTurnState, mutateGameData, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
+import { applyProjectOpsToWorld, commitFlagChoice, mutateCanonicalTurnState, mutateGameData, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
 import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
@@ -36,8 +36,10 @@ import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { draftIdOf, sentLetterDate, splitAtBlockquotes } from "./advisorDrafts.js";
 import { repeatedOrder } from "../AI/playerFocus.js";
 import { advisorFoundingCommand, advisorInstitutionReview, advisorMembershipCommand, institutionDraftButtonLabel } from "./advisorInstitutionDrafts.js";
+import { AdvisorFlagReview } from "./AdvisorFlagReview.jsx";
 import { AdvisorArmyReview } from "./AdvisorArmyReview.jsx";
 import { forcesOn } from "../AI/frontsGate.js";
+import { checkedPeaceTerms, directPeaceOrder, peaceTable } from "../AI/advisorPeace.js";
 import { advisorDelivery, recoverableLetters, TURN_CHANGED } from "./advisorDelivery.js";
 import { advisorCarryReport, carryProblemText } from "./advisorCarryReport.js";
 import { parseAdvisorReply } from "./advisorReply.js";
@@ -1112,8 +1114,8 @@ const formatAdvisorDate = (dateStr) => {
 // new message appended, or the streaming placeholder being replaced); memo's
 // default shallow prop comparison skips everything else, including every
 // keystroke in the composer below.
-const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment }) => {
-    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, carryOut: carryBlock, armyDrafts, armyProblem, intelligenceDrafts, intelligenceProblems, deployments, deployProblems } = msg.role === "advisor"
+const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onFlagChoice, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment }) => {
+    const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, carryOut: carryBlock, armyDrafts, armyProblem, flagDraft, flagProblem, intelligenceDrafts, intelligenceProblems, deployments, deployProblems } = msg.role === "advisor"
         ? parseAdvisorReply(msg.text, { allowedUnitTypes: allowedUnitTypes ? allowedUnitTypes.split(",") : null, canPlaceDeployments: canExecute, streaming: Boolean(msg.streaming) })
         : { text: msg.text, chartConfig: null, chartProblem: "", messageDrafts: null, institutionDrafts: null, deployments: null };
     const retryLetters = canReviewActions && !isSharedMultiplayerSession() ? recoverableLetters(msg, carryBlock) : [];
@@ -1242,6 +1244,11 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             ))}
             </div>
         )}
+        {canExecute && !msg.streaming && !msg.requestMode && onFlagChoice && <>
+            {flagProblem && <div role="status">{uiString("Could not verify this flag. Check the country and preview it again.")}</div>}
+            {flagDraft && msg.flagPlayer && <AdvisorFlagReview key={msg.id} draft={flagDraft} receipt={msg.flagReceipt}
+                onReview={preview => onFlagChoice(msg.id, flagDraft, preview)} />}
+        </>}
         {canExecute && !msg.streaming && !msg.requestMode && onArmyOrder && (
             <>
             {armyProblem && <div role="status" style={{ fontSize: ".76rem", color: "#fca5a5" }}>{uiString("The army proposal could not be verified. Ask for a new one.")}</div>}
@@ -1364,7 +1371,7 @@ const ADVISOR_RENDER_WINDOW_STEP = 20;
 // the WHOLE transcript: placedDeployments and completedInstitutionDrafts are
 // written back through it.
 const EMPTY_MEMBER_IDS = Object.freeze([]);
-const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
+const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onFlagChoice, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
     // Silent group-participation markers are persisted for resume/idempotence,
     // but never consume visible history slots or display empty bubbles.
     const silentTurnEnds = new Set(completedSilentGroupTurnIndices(messages, groupMemberIds));
@@ -1403,7 +1410,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER
             {uiString("All group members passed on this turn. No answer or execution was recorded.")}
           </div>
         : (
-        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onNewSuggestions={onNewSuggestions} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onArmyOrder={onArmyOrder} onIntelligenceOrder={onIntelligenceOrder} onOpenIntelligence={onOpenIntelligence} onPlaceDeployment={onPlaceDeployment}
+        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onNewSuggestions={onNewSuggestions} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onArmyOrder={onArmyOrder} onFlagChoice={onFlagChoice} onIntelligenceOrder={onIntelligenceOrder} onOpenIntelligence={onOpenIntelligence} onPlaceDeployment={onPlaceDeployment}
         onRetry={i === visibleLastIndex && msg.role === "error" ? onRetry : undefined} retrying={retrying} />
     )))}
 
@@ -1931,7 +1938,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         ...(inSharedGame() ? {} : { deal: ({ to, text }) => proposeAdvisorDeal({ name: to[0], text }) }),
         // (`own`: the player's own words, their answer to a question: not marked as the advisor's.)
         letter: ({ to, text, own, guard, recovery }) => postAdvisorLetter({ countryNames: to, text, byAdvisor: own !== true, guard, recovery }),
-        peace: async ({ to, terms, text }) => {
+        peace: async deed => {
+            const { to, text, table, guard } = deed;
             const [game, world] = await Promise.all([
                 readJson(JSON_URLS.game, { defaultValue: {}, force: true }),
                 readJson(JSON_URLS.world, { defaultValue: {}, force: true }),
@@ -1939,13 +1947,19 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const player = String(game?.country || "");
             const war = warBetween(Array.isArray(world?.wars) ? world.wars : [], player, to[0]);
             if (!war) throw new Error(uiString("{{name}} is not at war with you.", { name: to[0] }));
-            const settled = readTermsLine(terms, { from: player, to: to[0] });
+            guard?.({ game });
+            const settled = checkedPeaceTerms(deed, world, player);
+            if (!settled) throw new Error(uiString(TURN_CHANGED));
+            const shared = isSharedMultiplayerSession();
             const letter = await postAdvisorLetter({
-                countryNames: to,
+                countryNames: to, guard,
                 requestReply: false,
+                peace: shared ? null : { table, terms: deed.terms },
                 text: text || uiString("We propose peace on these terms: {{terms}}.", { terms: peaceWording(settled, uiString).join("; ") }),
             });
-            const put = await sendPeaceAnswer("propose", war.id, settled, { chatId: letter.chatId, messageId: letter.messageId });
+            if (!shared) return { to: letter.to };
+            const put = await sendPeaceAnswer(table.offerId ? "counter" : "propose", table.offerId || war.id, settled,
+                { to: to[0], chatId: letter.chatId, messageId: letter.messageId });
             if (!put.ok) throw new Error(peaceRefusalText(put.error));
             return { to: letter.to };
         },
@@ -2004,7 +2018,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         }
         if (leftCampaign()) return;
         const guardedDoors = Object.fromEntries(Object.entries(carryOutDoors).map(([kind, door]) => [
-            kind, (deed, context) => applyWhenReady(kind, guard => door(kind === "letter" && !shared ? { ...deed, guard } : deed, context)),
+            kind, (deed, context) => applyWhenReady(kind, guard => door((kind === "letter" || kind === "peace") && !shared ? { ...deed, guard } : deed, context)),
         ]));
         const receipts = await carryOutAdvisorDeeds(deeds, guardedDoors, { threadId, replyId });
         logDebugEvent("advisor", "Advisor task results.", {
@@ -2266,7 +2280,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             // Parse once for BOTH the displayed text and persisted proposals.
             // A provider may emit multiple fenced Action arrays; each must be
             // reviewable, with none silently left as raw JSON in the message.
-            const { actionsProposal, armyDrafts, armyProblem, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, intelligenceProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts, ask: askRaw } = parseAdvisorReply(reply, {
+            const { actionsProposal, armyDrafts, armyProblem, flagDraft, flagProblem, actionBlockProblems, chartProblem, draftProblems, institutionDraftProblems, intelligenceProblems, deployProblems, budgetProposal, budgetProblem, budgetBlockPresent, carryOut: carryOutRaw, carryOutProblems: carryOutParseProblems, publicDrafts: carryOutDrafts, ask: askRaw } = parseAdvisorReply(reply, {
                 allowedUnitTypes: Array.isArray(moment.world?.allowedUnitTypes) ? moment.world.allowedUnitTypes : null,
                 canPlaceDeployments: threadId === CHIEF_ADVISOR_THREAD,
             });
@@ -2290,23 +2304,32 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     deals: !inSharedGame(),
                 })
                 : { orders: [], deeds: [], problems: [] };
+            // The game supplies the exact war and open offer, never the text of the draft.
+            for (const deed of carryOut.deeds) {
+                if (deed.kind === "peace") deed.table = peaceTable(moment.world, playerCountry, deed.to[0]);
+            }
             const handed = autopilot
                 ? advisorKindsOfReply(carryOut, { kinds: handedKinds, ask: asksFirst })
                 : { orders: carryOut.orders, deeds: [], peace: [] };
             // An ordinary answer sends nothing abroad by itself: each letter, peace and deal
             // waits on the reply for the player's Send, unless they handed those over.
-            const answered = autopilot ? null : advisorDeedsOfAnswer(carryOut.deeds, gameAsAnswered);
+            const directPeace = autopilot || askedBefore?.autopilot || typedRequest ? null
+                : directPeaceOrder(carryOut.deeds, text, playerCountry, uiString);
+            // A plain dispatch contains only the terms just authorized.
+            if (directPeace) directPeace.text = "";
+            const answered = autopilot ? null : advisorDeedsOfAnswer(carryOut.deeds, gameAsAnswered, directPeace);
             if (answered) handed.deeds = answered.now;
-            const waitingDeeds = (answered?.waiting ?? []).map(({ kind, to, text: words, terms }) => ({
+            const waitingDeeds = (answered?.waiting ?? []).map(({ kind, to, text: words, terms, table }) => ({
                 kind, to, text: words, terms,
                 // (The terms in words, as the letter that puts them would say them.)
-                ...(kind === "peace" ? { termsText: peaceWording(readTermsLine(terms, { from: playerCountry, to: to[0] }), uiString).join("; ") } : {}),
+                ...(kind === "peace" ? { table, termsText: peaceWording(readTermsLine(terms, { from: playerCountry, to: to[0] }), uiString).join("; ") } : {}),
             }));
             // The questions it puts to the player: its ```ask block's, and each peace it would
             // have offered. No request: they came in this reply.
             const askedQuestions = asksFirst ? [
                 ...readAdvisorAskBlock(askRaw, { idOf: (at) => `${replyId}:ask:${at}`, asked: String(gameDate || ""), round: gameRound, peace: handedKinds.diplomacy, plans: handedKinds.plans, army: handedKinds.army }).questions,
-                ...handed.peace.map((deed, at) => askOfPeace(deed, { id: `${replyId}:peace:${at}`, asked: String(gameDate || ""), round: gameRound, words: peaceQuestionWords(deed.to[0]) })),
+                ...handed.peace.filter(deed => deed.table).map((deed, at) => askOfPeace(deed, { id: `${replyId}:peace:${at}`, asked: String(gameDate || ""), round: gameRound, words: { ...peaceQuestionWords(deed.to[0]),
+                    offerNote: peaceWording(readTermsLine(deed.terms, { from: playerCountry, to: deed.to[0] }), uiString).join("; ") } })),
             ].filter(Boolean) : [];
             // Its orders join the proposals, after the ```actions block's own,
             // so each gets the same identity and card; those are approved as
@@ -2344,7 +2367,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     budgetDraft = reviewAdvisorBudgetRecommendation(budgetProposal,{world,game,statDefinition:definition});
                 } catch(error) { budgetReviewProblem=String(error.message||error); }
             }
-            const canApplyProjects = !typedRequest && canAdvisorApplyProjectOps(threadId, recipient) && !budgetBlockPresent && !armyProblem && !armyDrafts && stillRunning && (!autopilot || handedKinds.plans === true);
+            const canApplyProjects = !typedRequest && canAdvisorApplyProjectOps(threadId, recipient) && !budgetBlockPresent && !armyProblem && !armyDrafts && !flagDraft && !flagProblem && stillRunning && (!autopilot || handedKinds.plans === true);
             // On its own turn an operation it opens sends the player's troops: the Army switch
             // decides. Kept in the player's hands, none is opened; handed over with the large
             // decisions the player's, each is put to them (advisorAutopilot.js advisorProjectsOfReply).
@@ -2429,6 +2452,8 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                 // reply text or the future model context. Ordinary Action proposals stay reviewable.
                 const suggestionsNotApplied = Boolean(actionSuggestionsBlocked || projectsNotApplied);
                 const finalMessage = { id: replyId, role: "advisor", text: reply, time: askedOn, at: new Date().toISOString(),
+                    ...(flagDraft && !autopilot && !typedRequest && threadId === CHIEF_ADVISOR_THREAD
+                        ? { flagRevision: actorContext.current.game?.playerControl?.revision ?? 0, flagPlayer: playerCountry } : {}),
                     ...(armyDrafts?.length && !autopilot && !typedRequest && threadId === CHIEF_ADVISOR_THREAD
                         ? { armyRound: gameRound, armyPlayer: playerCountry } : {}),
                     ...(handed.deeds.length || actionProposals.some(item => item.byAdvisor)
@@ -2638,7 +2663,14 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
                     if (does.reply) deeds = [{ kind: "letter", to: question.to, text: does.reply, terms: "" }];
                     const read = readCarryOutBlock(Array.isArray(does.carryout) ? does.carryout : null, { statements: false, drafts: 0, deals: false });
                     problems.push(...read.problems);
-                    deeds.push(...read.deeds);
+                    // Only the dedicated, explicit choice carries a checked peace table.
+                    for (const deed of read.deeds) {
+                        if (deed.kind === "peace") {
+                            if (does.carryout.length !== 1 || !does.carryout[0].table) throw new Error(uiString(TURN_CHANGED));
+                            deed.table = does.carryout[0].table;
+                        }
+                        deeds.push(deed);
+                    }
                     if (read.orders.length) {
                         const reviewed = reviewAdvisorActionProposals(read.orders, replyId, await readJson(JSON_URLS.actions, { force: true }));
                         // (Picked by the player: their own decision, not the advisor's.)
@@ -3086,6 +3118,53 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         stepAsideRef.current?.();
     }, []);
 
+    const handleFlagChoice = React.useCallback(async (messageId, draft, preview) => {
+        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) throw new Error();
+        const options = actorOptions();
+        const actor = options.expectedActor;
+        const here = () => !campaignChanged(options.expectedGameId, getLibraryState()?.activeGameId)
+            && activeThreadIdRef.current === CHIEF_ADVISOR_THREAD && !threadSwitchingRef.current;
+        const matches = row => row.id === messageId && row.role === "advisor" && !row.streaming && !row.requestMode
+            && row.flagPlayer === actor.country && row.flagRevision === actor.revision && !row.flagReceipt
+            && JSON.stringify(parseAdvisorReply(row.text).flagDraft) === JSON.stringify(draft);
+        const guard = () => {
+            assertNoTurnRunning();
+            if (!messageId || !here() || isSharedMultiplayerSession() || !messagesRef.current.some(matches)) throw new Error();
+        };
+        guard();
+        sideEffectPendingRef.current += 1;
+        setSideEffectsBusy(true);
+        try {
+            const [game, world, { makeFlagChoice }, { campaignFlags }] = await Promise.all([
+                readJson(JSON_URLS.game, { force: true }), readJson(JSON_URLS.world, { force: true }),
+                import("./advisorFlagChoice.js"), import("../../runtime/campaignFlags.js"),
+            ]);
+            assertActorStamp(actor, game);
+            if (world.activeInteractive || game.humanCountries?.length || unseenEvents.unseenFor(world).size) throw new Error();
+            guard();
+            if (!preview) {
+                const sources = await campaignFlags({ review: true });
+                const reviewed = await makeFlagChoice(draft, { game, world, ...sources });
+                guard();
+                if (!reviewed) throw new Error();
+                return { ...reviewed, messageId, draft, campaign: options.expectedGameId };
+            }
+            if (preview.messageId !== messageId || preview.campaign !== options.expectedGameId ||
+                JSON.stringify(preview.draft) !== JSON.stringify(draft)) throw new Error();
+            await commitFlagChoice(preview.choice, options);
+            // The paired commit is idempotent and checks the previous picture.
+            // A retry can never charge anything or enqueue a second action.
+            const receipt = { country: preview.choice.country, date: game.gameDate, color: preview.choice.after.color };
+            const mark = rows => rows.map(row => matches(row) ? { ...row, flagReceipt: receipt } : row);
+            if (here()) updateMessages(mark);
+            await mutatePlayerAdvisorState(mark, options);
+            return null;
+        } finally {
+            sideEffectPendingRef.current -= 1;
+            if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
+        }
+    }, [updateMessages]);
+
     // Reserve this card in the canonical transcript before touching the world.
     // After an interrupted write, keep the pending receipt rather than retry an
     // order that may already have reached the engine.
@@ -3482,6 +3561,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         onCancelAction={handleCancelAction}
         onExecuteInstitutionDraft={handleExecuteInstitutionDraft}
         onArmyOrder={sharedSession ? undefined : handleArmyOrder}
+        onFlagChoice={sharedSession ? undefined : handleFlagChoice}
         onIntelligenceOrder={sharedSession ? undefined : handleIntelligenceOrder}
         onOpenIntelligence={openIntelligence}
         onPlaceDeployment={handlePlaceDeployment}

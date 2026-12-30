@@ -18,6 +18,7 @@ import {
   alliesCalledFor,
   callsForTurn,
   defendersOf,
+  defenceAccess,
   describeBonds,
   honoursCall,
   isBoundToDefend,
@@ -59,6 +60,14 @@ test("who is bound to defend a country: its allies, its guarantor, and the full 
   for (const name of ["Eland", "Fland", "Gland", "Iland", "Jland", "Kland", "Lland"]) assert.equal(isBoundToDefend(state, name, "Aland"), false, name);
   assert.deepEqual(defendersOf(state, ""), []);
   assert.deepEqual(defendersOf({}, "Aland"), []);
+  const access = defenceAccess(state);
+  for (const host of ["Aland", "Borduria", "Cisland", "Dorland", "Fland", "Hland", ""]) {
+    for (const guest of ["  aLand ", "Borduria", "Cisland", "Dorland", "Fland", "Hland", ""]) {
+      assert.equal(access(guest, host), isBoundToDefend(state, guest, host) || isBoundToDefend(state, host, guest));
+    }
+  }
+  assert.equal(access("Aland", "Dorland"), true);
+  assert.equal(defenceAccess({ ...state, agreements: [], institutions: null })("Aland", "Dorland"), false);
   assert.deepEqual(describeBonds(state, ["Aland", "aland", "Eland", "Hland"]), ["Aland is defended by Borduria, Cisland, Dorland, Hland", "Hland is defended by Aland"]);
 });
 

@@ -1,11 +1,12 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
+import { setRepaymentPolicy } from "./debtRepayment.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 import { projectLimit, SURPLUS_LIMIT, validProjectLimit } from "./projectAllowance.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { bankFor, sameBank, validBank } from "./monetaryPolicy.js";
 import { economyStamp, policyFor, policyLines, policyStamp, previewEconomySettings, validPolicy } from "./budgetPolicy.js";
 import { modernDayFinanceView } from "./modernDayFinance.js";
-import { closedTradeRoutes, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
+import { closedTradeRoutes, expireCrisisControls, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
 import { productionStory, supplyDescription } from "./supplyReports.js";
 import { isSharedGame } from "./humanPolities.js";
 import { reserveDecision } from "./strategicReserves.js";
@@ -40,6 +41,16 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   const event = { id: "supply-order-" + date + "-" + events.length, date, round, source: "clock",
     playerRelated: true, kind: "world", concerns: [actor] };
   if (events.some(e => e.id === event.id)) return null;
+  if (request.type === "repaymentPolicy" && target === actor) {
+    if ((world.polityOverrides?.[actor]?.status ?? "active") !== "active" ||
+        !modernDayFinanceView(world, actor, date)?.canEditCash) return null;
+    const draft = setRepaymentPolicy(world, actor, sector, review);
+    if (!draft) return null;
+    event.audience = [actor];
+    event.title = nameOf(actor) + " · " + t("Automatic debt repayment");
+    event.description = sector.enabled ? t("Share of the daily surplus") + " · " + sector.percent + "%" : t("Off");
+    return { world: draft, event };
+  }
   if ((request.type === "budget" || request.type === "economy") && target === actor) {
     const combined = request.type === "economy";
     const plan = combined ? sector?.budget : sector;
@@ -100,12 +111,15 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     return { world: change.world, event: { ...event, title: nameOf(actor) + " · " + change.title,
       description: change.description, audience: [actor] } };
   }
-  if (request.type !== "sanction") return null;
-  const preview = previewSanctions(world, actor, target, sector, date);
+  const afterWar = request.type === "sanctionAfterWar";
+  if (request.type !== "sanction" && !afterWar) return null;
+  const preview = previewSanctions(world, actor, target, sector, date, { afterWar });
   if (!preview || preview.review !== review) return null;
   event.concerns = [target, actor];
   event.title = nameOf(actor) + " → " + nameOf(target) + " · " + t(decisionTitle(sector));
-  event.description = (sector === "none" ? "" : t(sectorName(sector)) + "\n") + supplyDescription(preview.after, t);
+  event.description = (sector === "none" ? "" : t(sectorName(sector)) + "\n") + (afterWar
+    ? t("Deliveries remain suspended during the war. This decision applies when trade resumes.")
+    : supplyDescription(preview.after, t));
   return { world: preview.world, event };
 }
 
@@ -114,11 +128,21 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
 // change the list without changing the date or starting the war again.
 export function settleSupply(world, date, game, t, nameOf) {
   const completed = finishSupplyProjects(world, date, game, t, nameOf);
-  const current = completed.world;
+  const { world: current, expired } = expireCrisisControls(completed.world, date);
   const previous = current.modernDayTrade?.reportedClosures ?? {};
   const routes = closedTradeRoutes(current);
   const next = Object.fromEntries([...routes].map(([country, others]) => [country, [...others].sort()]));
   const reports = [...completed.reports];
+  for (const until of new Set(expired.map(item => item.until))) {
+    const ended = expired.filter(row => row.until === until);
+    const concerns = [...new Set(ended.flatMap(row => [row.from, row.target]))];
+    reports.push({
+      id: "supply-emergency-" + until, title: t("Emergency sanctions lifted"),
+      date: until, round: game.round, kind: "world", source: "clock",
+      playerRelated: concerns.includes(game.country), concerns,
+      description: ended.map(row => nameOf(row.from) + " → " + nameOf(row.target)).join("\n"),
+    });
+  }
   const changed = (a, b) => Object.entries(a).flatMap(([from, others]) =>
     others.filter(to => from < to && !b[from]?.includes(to)).map(to => [from, to]));
   // The same calendar day can affect unrelated wars. Only the player's

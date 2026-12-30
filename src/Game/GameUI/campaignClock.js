@@ -7,7 +7,9 @@ import { getLibraryState } from "../../runtime/library.js";
 import { holdMarch, setMarch, marchTime } from "../Map/clockMarch.js";
 import { getRuntimeSlice, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
+import { reserveFrontsForClock } from "../AI/frontPrethink.js";
 import { frontsOn, onOldBattlefields } from "../AI/frontsGate.js";
+import { clockOrderAllowance } from "../AI/requestBudget.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
 
@@ -44,6 +46,8 @@ export const useClockActions = () => useSyncExternalStore(subscribeOrders, readO
 
 function startOrders(id) {
   let loaded = false;
+  let wake;
+  const refresh = () => desk.refresh();
   const store = actor => "oh:continuous-actions:" + id + ":" + actor;
   const desk = createClockActions({
     read: () => !loaded || id !== getLibraryState().activeGameId || isSharedMultiplayerSession() ? null : {
@@ -56,19 +60,28 @@ function startOrders(id) {
     save(actor, value) {
       try { localStorage.setItem(store(actor), JSON.stringify(value)); } catch { /* session only */ }
     },
-    async resolve(rows, state, signal) {
+    allowance: clockOrderAllowance,
+    async resolve(rows, state, signal, direct) {
       const { resolveClockOrders } = await import("../AI/clockDecisions.js");
-      return resolveClockOrders(rows, state, signal);
+      return resolveClockOrders(rows, state, signal, undefined, clockOrderAllowance, direct);
     },
     publish(value) {
+      clearTimeout(wake);
+      if (value.limit?.resetAt) {
+        wake = setTimeout(refresh, Math.max(1000, value.limit.resetAt - Date.now() + 100));
+      }
       actionStatus = value;
       for (const listener of orderListeners) listener();
     },
   });
   orders = desk;
+  window.addEventListener("ai:request-budget", refresh);
+  window.addEventListener("focus", refresh);
   const off = subscribeRuntime("actions", () => { loaded = true; desk.refresh(); });
   return () => {
     off();
+    window.removeEventListener("ai:request-budget", refresh);
+    window.removeEventListener("focus", refresh);
     desk.close();
     if (orders === desk) orders = null;
   };
@@ -89,6 +102,7 @@ const clock = createCampaignClock({
     if (fine.running !== next.running && /\bElectron\//.test(globalThis.navigator?.userAgent || "")) {
       console.debug(next.running ? "__oh_clock_running__" : "__oh_clock_paused__");
     }
+    if (fine.enabled !== next.enabled) reserveFrontsForClock(next.enabled);
     const ordersChanged = fine.enabled !== next.enabled || fine.running !== next.running ||
       fine.committing !== next.committing || fine.available !== next.available;
     fine = next;
@@ -150,6 +164,8 @@ export const campaignClock = {
   disable: clock.disable,
   automateActions: enabled => orders?.setAuto(enabled),
   releaseActions: (status, id) => orders?.release(status, id),
+  reviewOrders: id => orders?.review(id),
+  cancelOrders: () => orders?.cancel(),
   setSpeed: clock.setSpeed,
   setEventMonths: clock.setEventMonths,
   toggle: () => fine.running ? clock.pause() : play(),
@@ -164,7 +180,7 @@ export const useCampaignClockSession = (id, ready) => {
     // prepared day must not hide that pause or run with the old sides.
     // The clock handles its own midnight publication in commitDay.
     const ordersOf = world => ({
-      orders: world?.forces?.orders, wars: world?.wars,
+      orders: world?.forces?.orders, forces: { wings: world?.forces?.wings }, wars: world?.wars,
       peaceOffers: world?.peaceOffers, callsToArms: world?.callsToArms,
     });
     let previous = ordersOf(getRuntimeSlice("world"));

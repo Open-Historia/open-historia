@@ -6,6 +6,7 @@ import { getLibraryState } from "../../runtime/library.js";
 import { uiString } from "../../runtime/translator.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { Sanctions } from "./CountryResources.jsx";
+import { PublicDeterrence } from "./NuclearPolicy.jsx";
 import { DeclareWar } from "./DeclareWar.jsx";
 import { countryActions } from "./countryActions.js";
 import { requestDiplomaticChat, useCountryReplyBusy } from "./chat.jsx";
@@ -51,7 +52,9 @@ export function CountryActions({ country, code = "", onNavigate }) {
                 onClick={() => open("")}>{uiString("Chat")}</button>
             {form && <button type="button" className="oh-tap" data-oh-part={forms[form][0]} style={actionStyle}
                 onClick={() => open(form)}>{uiString(forms[form][1])}</button>}
-            {!shared && !unseen && <Sanctions key={"trade-" + target} actor={actor} target={target} world={world} busy={running || busy} />}
+            {!shared && <Sanctions key={"trade-" + actor + "-" + target} actor={actor} target={target} world={world}
+                unseen={unseen} running={running} replying={busy} />}
+            {!shared && <PublicDeterrence world={world} country={target} />}
             {entry.declare && <DeclareWar key={target} actor={actor} target={target} world={world} busy={running || busy} />}
         </div>
     );

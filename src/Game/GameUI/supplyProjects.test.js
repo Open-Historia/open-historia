@@ -125,3 +125,19 @@ test("unpaid stages stay in queue order after a reorder and keep their identitie
   assert.equal(next[1].place, 1);
   assert.equal(next[2].status, "complete");
 });
+
+test("repair labels follow the current queue and finished receipts retain the actual work", () => {
+  const phase = n => ({ serial: n, billing: "daily", cost: 900, key: "industry" });
+  const trade = { ...original.modernDayTrade, reconstruction: { Portugal: 20 },
+    queues: { Portugal: [phase(2), { ...phase(3), key: "food" }, phase(4)] } };
+  const broken = { ...original, modernDayTrade: trade };
+  const expected = ["Rebuild industry", "Rebuild industry", "Expand domestic production", "Expand domestic production"];
+  const labels = (world, day) => cards(world, day).map(row => row.name.split(" · ")[0]);
+  assert.deepEqual(labels(broken, today), expected);
+  assert.equal(legacy.repair, undefined);
+  assert.equal(trade.queues.Portugal[0].repair, undefined);
+  const end = addGameDays(due, 270);
+  const restored = finishSupplyProjects(broken, end, { country: owner, round: 1 }, text, text);
+  assert.deepEqual(labels(restored.world, end), ["Industrial capacity restored", "Industrial capacity restored", ...expected.slice(2)]);
+  assert.deepEqual(labels(original, today), ["Expand domestic production"]);
+});

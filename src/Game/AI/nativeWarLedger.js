@@ -13,7 +13,7 @@
 
 import { normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
-import { isBoundToDefend } from "../../runtime/alliances.js";
+import { defenceAccess } from "../../runtime/alliances.js";
 import {
   LIVE_WAR_STATUSES,
   MAX_WAR_SIDE_MEMBERS,
@@ -603,6 +603,7 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
   const outcome = { changed: 0 };
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return outcome;
   const gm = authority === "gm";
+  const access = defenceAccess(world);
   const events = Array.isArray(candidate.events) ? candidate.events : [];
   const isEvent = (event) => Boolean(event) && typeof event === "object" && !Array.isArray(event);
   const wars = normalizedWars(world);
@@ -813,7 +814,7 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
       // war, which it is entering. France back in against Germany beside the
       // United Kingdom had a second war of its own, off their front (#1090).
       // Nobody else's war is assumed: without such a bond it stays its own.
-      const allied = (mine, side) => mine.some((name) => side.some((ally) => isBoundToDefend(world, name, ally) || isBoundToDefend(world, ally, name)));
+      const allied = (mine, side) => mine.some((name) => side.some((ally) => access(name, ally)));
       const against = (mine, theirs, side, enemy) => theirs.every((name) => holds(enemy, name)) && !mine.some((name) => holds(enemy, name)) && allied(mine, side);
       const enters = (entry) => against(update.actors, update.opponents, entry.sideA, entry.sideB)
         || against(update.actors, update.opponents, entry.sideB, entry.sideA)

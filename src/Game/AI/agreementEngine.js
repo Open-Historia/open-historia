@@ -31,6 +31,7 @@ import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { statMeasure } from "../../runtime/projectEngine.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
+import { DAYS_PER_MONTH } from "../../runtime/agreementEffectLimits.js";
 import { BREAKER, MONTHS_A_YEAR, normalizeAgreementEffects, scaleOfList } from "../../runtime/agreementEffects.js";
 import { dealsBetween, groupPartyKey, isDirectedGroupDeal, relationBetween } from "../../runtime/groupParties.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
@@ -47,7 +48,7 @@ const figure = (value) => {
 const live = (agreement) => fold(agreement?.status || "active") === "active";
 const turnOf = (round) => Math.max(0, Math.trunc(figure(round)));
 
-export const DAYS_PER_MONTH = 30;
+export { DAYS_PER_MONTH };
 
 // ---- the systems an effect moves ------------------------------------------------------------
 

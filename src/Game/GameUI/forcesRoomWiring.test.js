@@ -138,7 +138,7 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   // The rail only shows and asks: it writes nothing itself.
   assert.doesNotMatch(rail, /sendForcesOp|mutateWorldState|writeWorldState/);
   assert.match(panel, /<ForcesRail\s+shown=\{railShown\}\s+top=\{railTop\}/);
-  assert.match(panel, /const railShown = open && begun && \(!isMobile \|\| foldedNow\);/);
+  assert.match(panel, /const railShown = open && begun && \(!isMobile \|\| foldedNow\) && tool !== "flightRegion";/);
 });
 
 test("Advance: an arrow dragged on the map, an arrow a formation drawn while it is dragged, and one order through the same door as any order", () => {
@@ -315,12 +315,14 @@ test("Call up raises new formations, and is told apart from Formation in what it
   assert.match(panel, /if \(name === "callup" && getWarRoom\(\)\.tool !== "callup"\) \{\s*setPlate\(""\);\s*dropFormations\(\);/, "and Call up taken up puts away the formations waiting");
   // A click names the town of the player's they form up nearest, of those its call-ups form up in; the tool stays.
   const tools = read("../Map/ForcesTools.jsx");
-  assert.match(tools, /if \(named !== "callup"\) takeTool\("pan"\);/);
+  assert.match(tools, /if \(named !== "callup" && named !== "flightRegion"\) takeTool\("pan"\);/);
   assert.match(panel, /callUpTownNear\(stationsOf\(atlasRef\.current, playerRef\.current, \{ cities: citiesRef\.current, holderOf: holders\.holder \}\), place, atlasRef\.current\?\.measure\)/);
   // (All of one of the scenario's own troop types, where the player picks one: runtime/forces/troopTypes.js.)
-  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\), \.\.\.\(unitType \? \{ unitType \} : \{\}\) \}\)/, "and the op names no formations");
+  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(destination && \{ destination \}\), \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\), \.\.\.\(unitType \? \{ unitType \} : \{\}\) \}\)/, "and the op names no formations");
   const plates = read("forcesPlates.jsx");
-  assert.match(plates, /New formations, drafted from your country's men\. None of the formations you have now is moved\./);
+  assert.match(plates, /onCall\(count, unitType, destination\)/);
+  assert.match(plates, /data-oh-callup-destination/);
+  assert.match(plates, /data-oh-callup-rally/);
   assert.match(plates, /They form up in your towns nearest <Name>\{town\}<\/Name> as the weeks pass\./, "the town by its name");
   // The town nearest the place pointed at, of the country's own.
   const stations = [{ lng: 21, lat: 52.2, name: "Warszawa" }, { lng: 19.9, lat: 50.06, name: "Kraków" }];
@@ -343,7 +345,7 @@ test("the room's store: the forces engine's tools, and what is picked out by id"
   assert.equal(getWarRoom().border, null);
   assert.equal(getWarRoom().frontAvailable, false);
   assert.equal(getWarRoom().clockMount, null);
-  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup", "border"]);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup", "border", "flightRegion"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);

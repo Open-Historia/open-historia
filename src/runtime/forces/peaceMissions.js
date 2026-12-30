@@ -42,7 +42,7 @@ const aimedAtPeace = (run, owner, order, former) => {
 export const retirePeaceMissions = (run, ended) => {
   for (const wing of run.wings) {
     const order = wing.mission;
-    if (wing.gone || order?.state !== "standing" || !AIR.has(order.kind)) continue;
+    if (wing.gone || (!order?.clearance && (order?.state !== "standing" || !AIR.has(order.kind)))) continue;
     if (!aimedAtPeace(run, wing.owner, order, ended(wing.owner))) continue;
     order.state = "stopped";
     order.reason = ORDER_REASON_TEXTS.warOver;

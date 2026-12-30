@@ -15,7 +15,7 @@ const fields = {
     hold: ["army"],
     release: ["army"],
     disperse: ["army"],
-    callup: ["count", "unitType?"],
+    callup: ["count", "unitType?", "army?"],
 };
 export const parseArmyDraft = value => {
     if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.op !== "string"

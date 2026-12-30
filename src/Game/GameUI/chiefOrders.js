@@ -14,7 +14,7 @@ const pending = new WeakMap();
 const stale = () => { throw new Error("stale"); };
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const fingerprint = rows => JSON.stringify(rows.map(({ key, branch, kind, ids, at, order, plan, previous }) =>
-  [key, branch, kind, ids, at, order, previous, plan?.previous, plan?.slots, plan?.arrows]));
+  [key, branch, kind, ids, at, order, previous, plan?.previous, plan?.slots, plan?.arrows, plan?.countrywide, plan?.regions]));
 const groundKeys = ["regionOwnershipOverrides", "regionSovereigntyOverrides", "groupAreas",
   "groups", "customRegions", "wars", "agreements", "peaceTreaties", "warSettings", "unitTypes"];
 const scopes = { land: "picked", sea: "ships", air: "wings" };
@@ -63,7 +63,7 @@ export const reviewChief = (input, directives) => {
       const advancing = Object.keys(row.plan.arrows).length;
       group.count = advancing;
       group.held = row.ids.length - advancing;
-      group.place = input.ground.nameOf(input.ground.atlas.regionAt(...row.at));
+      if (!row.plan.countrywide) group.place = input.ground.nameOf(input.ground.atlas.regionAt(...row.at));
     } else group.count += row.ids.length;
     group.places.push(...(row.plan ? Object.values(row.plan.slots) : row.at ? [row.at] : []));
     if (row.ids.length <= 3 && group.count <= 3) {

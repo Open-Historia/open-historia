@@ -95,7 +95,7 @@ export const fenceBareActionLists = (text) => {
 // the whole previous order available to copy on a later turn. In multiline
 // blocks only a separate line can close the block, not backticks in a field.
 const stripOrderFences = (text) => text.replace(
-  /```(?:actions|carryout|armydraft|deploy)\b(?:[ \t]*\r?\n[\s\S]*?(?:^[ \t]*```[ \t]*(?=\r?$)|(?![\s\S]))|[\s\S]*?(?:```|(?![\s\S])))/gim,
+  /```(?:actions|carryout|armydraft|flagdraft|deploy)\b(?:[ \t]*\r?\n[\s\S]*?(?:^[ \t]*```[ \t]*(?=\r?$)|(?![\s\S]))|[\s\S]*?(?:```|(?![\s\S])))/gim,
   "",
 );
 

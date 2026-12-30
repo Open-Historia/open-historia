@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { advanceDailyEconomy } from "./dailyEconomy.js";
 import { normalizeWorldState, applyCountryStatPatchToWorld, advanceProjectsInWorld } from "./gameState.js";
 import { seedOpeningEconomy, previewEconomy } from "./modernDayEconomy.js";
-import { advanceModernDayFinance, modernDayFinanceView as view, modernDayFinanceEvents as events,
+import { financeNews } from "./financeNews.js";
+import { advanceModernDayFinance, debtGrace, modernDayFinanceView as view, modernDayFinanceEvents as events,
   budgetBalanceFromRevenue, movePublicFunds, writeModernDayCash } from "./modernDayFinance.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { bookProjectFinance, financeReviewStamp, financeSourceText } from "./projectFinanceWorld.js";
@@ -122,29 +123,91 @@ test("a stale day cannot replace editor data, and changed day-zero GDP survives 
   assert.equal(view(changed, owner).debtMinor, view(next, owner).debtMinor);
 });
 
-test("insolvency produces one default, reduces only the sovereign residual and later announces recovery", () => {
+const stressed = () => {
   const world = local();
   applyCountryStatPatchToWorld(world, owner, { economy: { publicDebt: 500, budgetBalance: -10 } });
-  const before = view(world, owner);
+  return world;
+};
+
+test("a full calendar year precedes restructuring and ninety more days precede recovery", () => {
+  const world = stressed();
   const next = saveAndReload(day(world));
-  const crisis = view(next, owner);
-  assert.equal(crisis.risk, "default");
-  assert.ok(crisis.debtMinor < before.debtMinor);
-  assert.ok(next.countryStats.Portugal.stability < world.countryStats.Portugal.stability);
-  assert.ok(next.countryStats.Portugal.economy.gdpGrowth < world.countryStats.Portugal.economy.gdpGrowth);
-  assert.ok(next.countryStats.Portugal.economy.inflation > world.countryStats.Portugal.economy.inflation);
-  assert.equal(next.internationalReputation.Portugal, next.countryStats.Portugal.indices.internationalReputation);
-  assert.deepEqual(events(next, second), [{ type: "default", country: owner, date: second }]);
-  let current = next;
-  for (let i = 1; i < 90; i++) {
-    current = post(current, addGameDays(first, i));
-    assert.deepEqual(events(current, addGameDays(second, i)), []);
-    assert.equal(view(current, owner).defaulted, true);
-  }
-  const recovered = saveAndReload(post(current, addGameDays(first, 90)));
+  const firstView = view(next, owner);
+  const due = "2017-01-02";
+  assert.deepEqual(firstView.grace, { start: second, deadline: due, duration: 366, remaining: 366 });
+  assert.equal(firstView.defaulted, false);
+  assert.deepEqual(events(next, second), []);
+  const report = (w, a, b, player = owner) => financeNews(w, a, b, { ...game, country: player }, key => key)
+    .filter(r => !r.id.startsWith("bank-"));
+  const [warning] = report(next, first, second);
+  assert.deepEqual(warning.audience, [owner]);
+  assert.ok(warning.description.includes(due));
+  assert.deepEqual(report(next, first, second, "France"), []);
+  const penultimate = saveAndReload(post(next, second, "2017-01-01"));
+  assert.equal(view(penultimate, owner).grace.remaining, 1);
+  assert.equal(view(penultimate, owner).defaulted, false);
+  const failed = saveAndReload(post(penultimate, "2017-01-01", due));
+  const crisis = view(failed, owner);
+  assert.equal(crisis.defaulted, true);
+  assert.equal(crisis.grace, null);
+  assert.ok(crisis.debtMinor < view(penultimate, owner).debtMinor);
+  assert.ok(failed.countryStats.Portugal.stability < penultimate.countryStats.Portugal.stability);
+  assert.ok(failed.countryStats.Portugal.economy.gdpGrowth < penultimate.countryStats.Portugal.economy.gdpGrowth);
+  assert.ok(failed.countryStats.Portugal.economy.inflation > penultimate.countryStats.Portugal.economy.inflation);
+  assert.equal(failed.internationalReputation.Portugal, failed.countryStats.Portugal.indices.internationalReputation);
+  assert.deepEqual(events(failed, due), [{ type: "default", country: owner, date: due }]);
+  assert.equal(post(failed, second, due), failed);
+  const still = post(failed, due, addGameDays(due, 89));
+  assert.equal(view(still, owner).defaulted, true);
+  const restored = addGameDays(due, 90);
+  const recovered = saveAndReload(post(still, addGameDays(due, 89), restored));
   assert.equal(view(recovered, owner).defaulted, false);
-  assert.deepEqual(events(recovered, "2016-04-01"), [{ type: "recovery", country: owner, date: "2016-04-01" }]);
-  assert.equal(events(recovered, "2016-04-01", first).length, 2);
+  assert.deepEqual(events(recovered, restored), [{ type: "recovery", country: owner, date: restored }]);
+  assert.equal(events(recovered, restored, first).length, 2);
+  const jumped = post(next, second, restored);
+  assert.deepEqual(events(jumped, restored, first), events(recovered, restored, first));
+  assert.equal(view(jumped, owner).debtMinor, view(recovered, owner).debtMinor);
+});
+
+test("a rescue cancels the deadline on settlement and another crisis starts a fresh year", () => {
+  const world = post(stressed());
+  assert.equal(view(world, owner).willStabilize, false);
+  assert.deepEqual(debtGrace({ distressDate: "2016-02-29" }, "2016-03-01"),
+    { start: "2016-02-29", deadline: "2017-02-28", duration: 365, remaining: 364 });
+  const third = addGameDays(second, 1);
+  const funds = -BigInt(view(world, owner).dailyBalanceMinor);
+  writeModernDayCash(world, owner, Number(funds), second);
+  assert.equal(view(world, owner).willStabilize, true);
+  const covered = post(world, second, third);
+  assert.equal(view(covered, owner).grace, null);
+  const [news] = financeNews(covered, second, third, game, key => key);
+  assert.equal(news.title, "Default averted");
+  assert.deepEqual(news.audience, [owner]);
+  const again = post(covered, third);
+  assert.equal(view(again, owner).grace.start, addGameDays(third, 1));
+  assert.deepEqual(events(again, addGameDays(third, 1), first), []);
+});
+
+test("a skip starts the countdown on the first unfunded day and keeps debt above the native percentage range", () => {
+  const world = stressed();
+  writeModernDayCash(world, owner, Number(-3n * BigInt(view(world, owner).dailyBalanceMinor) + 10n), first);
+  const jump = post(world, first, "2016-01-20");
+  assert.equal(view(jump, owner).grace.start, addGameDays(first, 4));
+  const over = stressed();
+  applyCountryStatPatchToWorld(over, owner, { economy: { publicDebt: 1000 } });
+  const before = view(over, owner);
+  const dayOne = saveAndReload(post(over));
+  const after = view(dayOne, owner);
+  assert.equal(dayOne.countryStats.Portugal.economy.publicDebt, 1000);
+  assert.equal(dayOne.modernDayFinance.byPolity.Portugal.reliefMinor, 0);
+  assert.equal(BigInt(after.debtMinor), BigInt(before.debtMinor) + BigInt(before.dailyBorrowingMinor));
+  assert.ok(after.debtRatio > 1000 && after.grace && !after.defaulted);
+  writeModernDayCash(dayOne, owner, 500, second);
+  const part = movePublicFunds(dayOne, owner, second, -500n, -500n);
+  assert.equal(BigInt(view(part, owner).debtMinor), BigInt(after.debtMinor) - 500n);
+  const closed = post(part, second, after.grace.deadline);
+  assert.ok(view(closed, owner).defaulted);
+  assert.ok(closed.modernDayFinance.byPolity.Portugal.reliefMinor > 0);
 });
 
 test("quarterly pricing holds between reviews, split skips carry cents and frozen, custom or settled accounts stay untouched", () => {
@@ -215,4 +278,65 @@ test("loan-financed project expenses do not debit the budget twice, actual servi
   assert.equal(saved.projectFinanceDebt[0].otherMinor, funded.projectFinanceDebt[0].otherMinor - net + ordinary + service);
   assert.deepEqual(saved.projectFinance, ticked.world.projectFinance);
   assert.equal(saved.countryStats.Portugal.economy.publicDebt, updated.countryStats.Portugal.economy.publicDebt);
+});
+
+test("automatic repayment spends only the remaining daily surplus and preserves ordinary accounts on reload", async () => {
+  const { supplyDecision } = await import("./supplyDecisions.js");
+  const { repaymentReview, dailyRepayment, repaymentPolicy } = await import("./debtRepayment.js");
+  const world = local();
+  const pass = x => x;
+  const start = repaymentPolicy(world, owner);
+  assert.deepEqual(start, { enabled: false, percent: 30 });
+  const enable = { ...start, enabled: true };
+  const propose = (w, rule, review = repaymentReview(owner, start, rule), target = owner) => supplyDecision(
+    { world: w, game, events: [] }, { actor: owner, target, type: "repaymentPolicy", sector: rule, revision: 0, review }, scenarioId, pass, pass);
+  for (const bad of [0, -1, 0.5, 101, "10"]) assert.equal(propose(world, { ...enable, percent: bad }), null);
+  assert.equal(propose(world, enable, "mismatch"), null);
+  assert.equal(propose(world, enable, undefined, "Spain"), null);
+  assert.equal(propose(world, { ...enable, enabled: "yes" }), null);
+  const accepted = propose(world, enable);
+  assert.deepEqual(accepted.event.audience, [owner]);
+  assert.equal(propose(accepted.world, { ...enable, percent: 70 }), null);
+  const live = saveAndReload(accepted.world);
+  assert.equal(view(live, owner).dailyRepaymentMinor, 0);
+  writeModernDayCash(live, owner, 10_000_000_000, first);
+  const deficit = post(live);
+  assert.equal(view(deficit, owner).posting.repaidMinor, 0);
+  assert.equal(view(deficit, owner).debtMinor, view(live, owner).debtMinor);
+  applyCountryStatPatchToWorld(live, owner, { economy: { budgetBalance: 5 } });
+  const atStart = view(live, owner);
+  assert.equal(BigInt(atStart.dailyRepaymentMinor), BigInt(atStart.dailyBalanceMinor) * 30n / 100n);
+  assert.ok(atStart.dailyRepaymentMinor > 0);
+  const w = saveAndReload(post(live));
+  const results = view(w, owner);
+  assert.equal(atStart.dailyRepaymentMinor, results.posting.repaidMinor);
+  assert.equal(results.debtMinor, atStart.debtMinor - atStart.dailyRepaymentMinor);
+  assert.equal(results.cashMinor, atStart.cashMinor + atStart.dailyCashChangeMinor);
+  assert.equal(results.posting.cashChangeMinor, results.cashMinor - atStart.cashMinor);
+  assert.ok(results.interestMinor < atStart.interestMinor);
+  const charges = { fromDate: first, toDate: second, accountingUnit: live.nationalTreasury.accountingUnit,
+    projectCosts: [{ owner, ordinaryMinor: 13001 }], debtService: [{ owner, interestMinor: 12, principalMinor: 321 }] };
+  const paid = view(post(live, first, second, charges), owner);
+  assert.equal(BigInt(paid.posting.repaidMinor), (BigInt(atStart.dailyBalanceMinor) - 13_334n) * 30n / 100n);
+  assert.equal(paid.posting.borrowedMinor, 0);
+  assert.equal(dailyRepayment(enable, 5n, 100000n).paid, 5n);
+  assert.equal(dailyRepayment(enable, 0n, 100000n).paid, 0n);
+  let frac, total = 0n;
+  for (let i = 0; i < 10; i++) {
+    const due = dailyRepayment(enable, 100n, 1n, frac);
+    total += due.paid;
+    frac = due.carry;
+  }
+  assert.equal(total, 3n);
+  const changed = { enabled: true, percent: 100 };
+  const updated = propose(live, changed, repaymentReview(owner, enable, changed)).world;
+  assert.equal(view(updated, owner).dailyCashChangeMinor, 0);
+  const off = propose(updated, start, repaymentReview(owner, changed, start)).world;
+  assert.equal(view(off, owner).dailyRepaymentMinor, 0);
+  const leap = post(live, first, addGameDays(first, 91));
+  let days = live;
+  for (let i = 0; i < 91; i++) days = post(days, addGameDays(first, i));
+  assert.equal(view(leap, owner).cashMinor, view(days, owner).cashMinor);
+  assert.equal(view(leap, owner).debtMinor, view(days, owner).debtMinor);
+  assert.equal(view(leap, owner).interestMinor, view(days, owner).interestMinor);
 });

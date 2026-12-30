@@ -1,5 +1,6 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useWarRoom } from "./warRoomStore.js";
 import { markPolitiesReady } from "../../runtime/mapReadiness.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { onRegionSelected, onOceanClicked, dismissRegionPopup } from "../Selection/Regions";
@@ -81,7 +82,7 @@ import {
 } from "./ownerColors.js";
 import GroupAreaLayers from "./GroupAreaLayers.jsx";
 import { EMPTY_GROUP_AREA_DATA } from "./vnext/groupAreas.js";
-import { fillStateOperations } from "./vnext/fillStateDiff.js";
+import { fillStateOperations, finishRegionFill, restoreBoundarySnapshot } from "./vnext/fillStateDiff.js";
 import {
   DIPLOMATIC_DIMMED_SHARE,
   DIPLOMATIC_FILL_OPACITY_STOPS,
@@ -381,8 +382,11 @@ const WorldMap = ({ isGlobe = false }) => {
   // Groups switched off for this game draw no area (server/gameFeatures.js);
   // the world keeps them for a game switched back on.
   const groupsOn = useActiveFeatures().groups?.enabled !== false;
+  // The air layer has a single label with the region and its control.
+  // Leave the player's normal label preference intact on other maps.
+  const airMap = useWarRoom(s => s.open && s.forces && s.coverage?.domain === "air");
   const mapDisplaySettings = {
-    hideCountryLabels: useMapSetting(MAP_SETTING_KEYS.hideCountryLabels),
+    hideCountryLabels: useMapSetting(MAP_SETTING_KEYS.hideCountryLabels) || airMap,
     disableCurvedCountryLabels: useMapSetting(MAP_SETTING_KEYS.disableCurvedCountryLabels),
   };
 
@@ -1311,14 +1315,10 @@ const WorldMap = ({ isGlobe = false }) => {
     // rehydrate hands it to the rebuilt source after the restore.
     const source = mapInstance?.style ? mapInstance.getSource?.("polity-boundaries-source") : null;
     if (source) {
-      const fullSnapshot = () => ({ type: "FeatureCollection", features: [...cache.values()] });
+      const restore = () => restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
       const fallbackToSnapshot = (error) => {
         console.warn("[map] polity-boundaries-source incremental update failed; restoring current snapshot:", error);
-        try {
-          source.setData?.(fullSnapshot());
-        } catch (fallbackError) {
-          console.warn("[map] polity-boundaries-source snapshot restore failed:", fallbackError);
-        }
+        restore();
       };
       try {
         if (typeof source.updateData === "function") {
@@ -1349,7 +1349,7 @@ const WorldMap = ({ isGlobe = false }) => {
             pending?.catch?.(fallbackToSnapshot);
           }
         } else if (typeof source.setData === "function") {
-          source.setData(fullSnapshot());
+          restore();
         }
       } catch (error) {
         fallbackToSnapshot(error);
@@ -1388,10 +1388,14 @@ const WorldMap = ({ isGlobe = false }) => {
     if (resetMetadata) setCustomRegionMeta(EMPTY_CUSTOM_REGION_META);
     const mapInstance = map?.getMap ? map.getMap() : map;
     const source = mapInstance?.style ? mapInstance.getSource?.("polity-boundaries-source") : null;
+    if (!source) return;
+    const restore = () => restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
     try {
-      if (typeof source?.updateData === "function") source.updateData({ removeAll: true });
-      else source?.setData?.(EMPTY_FEATURE_COLLECTION);
-    } catch {}
+      if (typeof source.updateData === "function") source.updateData({ removeAll: true })?.catch?.(restore);
+      else restore();
+    } catch {
+      restore();
+    }
   }, [map]);
 
   // A style/projection remount recreates MapLibre source objects. Rehydrate the
@@ -1408,14 +1412,13 @@ const WorldMap = ({ isGlobe = false }) => {
       if (!source || sourceObjectsRef.current.boundary === source) return;
       sourceObjectsRef.current.boundary = source;
       const features = [...boundaryFeatureMapRef.current.values()];
-      const snapshot = { type: "FeatureCollection", features };
       const fallback = (error) => {
         console.warn("[map] Incremental boundary rehydrate failed; restoring snapshot:", error);
-        try { source.setData?.(snapshot); } catch {}
+        restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
       };
       try {
         if (typeof source.updateData === "function") source.updateData({ removeAll: true, add: features })?.catch?.(fallback);
-        else source.setData?.(snapshot);
+        else restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
       } catch (error) {
         fallback(error);
       }
@@ -2726,26 +2729,10 @@ const WorldMap = ({ isGlobe = false }) => {
         const toColor = String(feature?.properties?.toColor ?? "");
         if (!regionId || !toColor) continue;
 
-        for (const source of sourceIdsForRegion(regionId)) {
-          if (!mapInstance.getSource?.(source)) continue;
-          try {
-            mapInstance.setFeatureState(
-              { source, id: regionId },
-              { fillColor: toColor },
-            );
-          } catch {}
-        }
-        appliedCustomFillStateRef.current.set(regionId, toColor);
-
-        if (mapInstance.getSource?.("regions-source")) {
-          try {
-            mapInstance.setFeatureState(
-              { source: "regions-source", sourceLayer: "regions", id: regionId },
-              { fillColor: toColor },
-            );
-            appliedTileFillStateRef.current.set(regionId, toColor);
-          } catch {}
-        }
+        finishRegionFill(mapInstance, appliedCustomFillStateRef.current,
+          sourceIdsForRegion(regionId).map(source => ({ source })), regionId, toColor);
+        finishRegionFill(mapInstance, appliedTileFillStateRef.current,
+          [{ source: "regions-source", sourceLayer: "regions" }], regionId, toColor);
       }
     };
 
@@ -2777,8 +2764,10 @@ const WorldMap = ({ isGlobe = false }) => {
         if (mapInstance.getLayer?.("ownership-transition-sweep-fill")) {
           mapInstance.setPaintProperty("ownership-transition-sweep-fill", "fill-opacity", 0);
         }
-      } catch {}
-      try { sweep.floodLayer?.clearTransition?.(); } catch {}
+      } catch {
+        // The style was removed. Clear the slices below for the next one.
+      }
+      try { sweep.floodLayer?.clearTransition?.(); } catch { /* The layer is already detached. */ }
 
       sweep.regionIds = [];
       sweep.active = false;
@@ -2905,7 +2894,7 @@ const WorldMap = ({ isGlobe = false }) => {
           },
           onError: (error) => {
             if (token !== ownershipSweepRef.current.token) return;
-            try { floodLayer.clearTransition?.(); } catch {}
+            try { floodLayer.clearTransition?.(); } catch { /* Continue with the fallback sweep. */ }
             if (sweep.worker === worker && !fallbackSweepRequested) {
               requestLegacySweep(error);
               return;
@@ -3055,11 +3044,13 @@ const WorldMap = ({ isGlobe = false }) => {
     if (sweep.frame) cancelAnimationFrame(sweep.frame);
     if (sweep.waitFrame) cancelAnimationFrame(sweep.waitFrame);
     if (sweep.timeout) clearTimeout(sweep.timeout);
-    try { sweep.floodLayer?.clearTransition?.(); } catch {}
+    try { sweep.floodLayer?.clearTransition?.(); } catch { /* A disposed context owns no live overlay. */ }
     const mapInstance = map?.getMap ? map.getMap() : map;
     try {
       if (mapInstance?.getLayer?.(OWNERSHIP_FLOOD_LAYER_ID)) mapInstance.removeLayer(OWNERSHIP_FLOOD_LAYER_ID);
-    } catch {}
+    } catch {
+      // The map can be disposed before this component unmounts.
+    }
     sweep.floodLayer = null;
     sweep.active = false;
     ownershipPresentation.reset({ releaseHolds: false });

@@ -1,5 +1,6 @@
 /*! Open Historia — portions (panel sizing on small screens) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
+import { useCampaignClock } from "./campaignClock.js";
 import { ClockActions, LiveOrderBadge, OrderStage } from "./ClockActions.jsx";
 import { APP_HEIGHT, APP_HEIGHT_VAR, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
@@ -1046,6 +1047,7 @@ const PanelResizeHandle = ({ panelRef, height, onCommit, touch, shown = true }) 
 // `requestedTab`: { tab } from outside (the advisor's board card opens the
 // Projects tab); a new object each time, so the same tab can be asked for twice.
 const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requestedTab = null }) => {
+    const { enabled: continuous } = useCampaignClock({ coarse: true });
     const [tab, setTab] = React.useState("actions");
     // The board is drawn from the first time its tab is opened and then kept,
     // so its search and its ticked tags survive a look at the orders.
@@ -1418,7 +1420,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
         setSuggestionError("");
         try {
             // Saved on the world, which is where the list above reads it from.
-            const result = await generateActionSuggestions({ force: true });
+            const result = await generateActionSuggestions({ force: true, continuous });
             setSuggestionFallback(result?.source === "fallback"
                 ? { reason: result.fallbackReason, rawResponse: result.rawResponse }
                 : null);

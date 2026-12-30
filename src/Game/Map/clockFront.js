@@ -49,7 +49,10 @@ export const hourPositions = (formations, frame) => {
 export const hourOrders = (forces, frame) => {
   if (!frame || forces?.clock !== frame.day.clock) return forces;
   const { day, at } = frame;
-  const orders = forces.orders.map(order => {
+  const orders = forces.orders.map(saved => {
+    const column = day.columns?.get(saved.id);
+    const order = column?.target && column.target === saved.target
+      ? { ...saved, arrows: column.arrows, slots: column.slots, passed: {} } : saved;
     if (!order.arrows && !order.via?.length) return order;
     let passed;
     for (const id of order.units ?? []) {

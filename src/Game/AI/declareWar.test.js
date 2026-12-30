@@ -26,7 +26,15 @@ const declare = (world, intent = review(world), playing = game) => declarationPa
 test("one declaration is immediately the same war for the map, diplomacy, news and the next day", () => {
   const before = opening();
   const result = declare(before);
-  assert.deepEqual(Object.keys(result).sort(), ["events", "world"]);
+  assert.deepEqual(Object.keys(result).sort(), ["chats", "events", "world"]);
+  const reply = result.chats[0].messages[0];
+  assert.equal(reply.speaker, target);
+  assert.equal(reply.role, "leader");
+  assert.equal(reply.time, game.gameDate);
+  assert.equal(reply.eventId, result.events[1].id);
+  assert.equal(result.chats[0].linkedEventId, result.events[1].id);
+  assert.equal(result.chats[0].status, "open");
+  assert.ok(!result.events[1].impacts?.createdChats?.length);
   const saved = normalizeWorldState(JSON.parse(JSON.stringify(result.world)));
   const war = warBetween(saved.wars, actor, target);
   assert.equal(war.status, "active");

@@ -7,6 +7,7 @@ import { standingOf, termsOffered } from "../../runtime/peaceTerms.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { applyPuppetUpdates, applySettledRelationUpdates, revealPuppetsToSpies } from "./nativeDiplomaticDirector.js";
 import { applyWorldStorylineUpdates } from "./nativeWorldDirector.js";
+import { borderLetters, declarationLetters } from "./countryLetters.js";
 import { peaceCandidate } from "./peaceInitiative.js";
 import { foldGeneratedChatsIntoStorage } from "./chatFold.js";
 
@@ -34,7 +35,7 @@ export function clockOutreach({ world, game, catalog, t }) {
   }];
 }
 
-export async function prepareClockLetters({ world, baseGame, game, catalog, t, deliver }) {
+export async function prepareClockLetters({ before, world, baseGame, game, catalog, t, deliver, events = [], presence }) {
   const letters = [];
   const outreach = clockOutreach({ world, game, catalog, t });
   const pending = rows(world.callsToArms).some(call => call.status === "open" && !key(call.messageId)
@@ -42,6 +43,8 @@ export async function prepareClockLetters({ world, baseGame, game, catalog, t, d
   if (outreach.length || pending) {
     world = await deliver({ world, baseGame, nextGame: game, result: { outreach }, generatedChats: letters });
   }
+  letters.push(...declarationLetters({ before, world, game, events, letters, t }));
+  world = borderLetters({ world, game, presence, letters, t });
   return { world, letters };
 }
 

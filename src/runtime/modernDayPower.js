@@ -1,4 +1,5 @@
 /*! Open Historia — power tiers for the built-in economy. AGPL-3.0-or-later (see LICENSE). */
+import { withNuclearPolicy } from "./nuclearPolicy.js";
 import { tradeEnabled } from "./modernDayTrade.js";
 import { refreshPowerStatus } from "./powerStatus.js";
 
@@ -19,4 +20,9 @@ export function withPowerBaseline(world, game, scenarioId) {
   if (!needsPowerBaseline(world, game, scenarioId)) return world;
   const { powerStatus } = refreshPowerStatus(world, { date: game.gameDate, round: game.round, immediate: true });
   return Object.keys(powerStatus.byPolity).length ? { ...world, powerStatus } : world;
+}
+
+export function withOpeningLedgers(world, game, scenarioId, tags = {}) {
+  const opening = withNuclearPolicy(world, game, scenarioId, tags);
+  return withPowerBaseline(opening, game, scenarioId);
 }

@@ -11,7 +11,7 @@ import { actionContextFits, clockQueue, clockRoute } from "../../runtime/clockAc
 import { sameValue } from "../../runtime/continuousDay.js";
 import { chatParticipantKey } from "./chatFold.js";
 import { settleOrders } from "./playerFocus.js";
-import { measures, measureValue } from "./clockDecisions.js";
+import { measures, measureValue, projectOnly } from "./clockDecisions.js";
 
 const fold = name => String(name || "").trim().toLowerCase();
 const identify = (name, catalog) => {
@@ -69,7 +69,7 @@ function domesticEffect({ game, world }, decision, t) {
   const key = decision.effect;
   if (key === "none") return { world, receipt: "" };
   const sheet = world.countryStats?.[country];
-  if (!Object.hasOwn(measures, key) || key === "readiness" || key === "technology" ||
+  if (!Object.hasOwn(measures, key) || projectOnly(key) ||
     sheet?.customStats || sheet?.continuity?.progressionBlocked) return null;
   const was = measureValue(sheet, key);
   if (was === null) return null;

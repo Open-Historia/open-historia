@@ -321,6 +321,6 @@ test("the war room counts the player's formations of a troop type by the type's 
   assert.match(room, /<KindWord kind=\{entry\.kind\} name=\{entry\.name\} \/>/);
   assert.match(room, /\.\.\.\(unitType \? \{ unitType \} : \{\}\)/, "the call-up names the type picked");
   const plates = read("forcesPlates.jsx");
-  assert.match(plates, /onClick=\{\(\) => onCall\(count, unitType\)\}/);
+  assert.match(plates, /onClick=\{\(\) => onCall\(count, unitType, destination\)\}/);
   assert.match(plates, /<option value="">As your army is raised<\/option>/);
 });

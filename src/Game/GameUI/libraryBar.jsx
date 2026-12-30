@@ -90,6 +90,7 @@ import { zipBundle, looksLikeZip } from "../../runtime/bundleZip.js";
 import { SCENARIO_LICENSE_FILE, SCENARIO_LICENSE_TEXT } from "../../runtime/scenarioLicense.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
+import { useCurrencyName } from "./useCurrencyName.js";
 import { ECONOMIC_DISPLAY_CURRENCIES, normalizeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { splitBundleFiles } from "../../runtime/bundleFiles.js";
 import { buildGameZipBlob, formatZipSize, readGameZip, saveGameZipToDisk } from "../../runtime/gameZip.js";
@@ -3057,6 +3058,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     // borders in B's picker, and start a B game as a country B does not have).
     const isCurrent = pickerRequest.begin();
     setCountryQuery("");
+    setSelectedCountryCode(null);
+    setDifficultyPick(null);
+    setSelectedLevel("");
+    launching.current = false;
     setCountryOptions([]);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
     setPlayGameId(null);
@@ -4250,6 +4255,11 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // Step two of the new-game dialog: the chosen country waits here while the
   // player picks a difficulty.
   const [difficultyPick, setDifficultyPick] = useState(null);
+  // An empty code is the scenario's own country. Null means no choice yet.
+  const [selectedCountryCode, setSelectedCountryCode] = useState(null);
+  const [selectedLevel, setSelectedLevel] = useState("");
+  const launching = useRef(false);
+  const currencyName = useCurrencyName();
   const [pickerEconomicCurrency, setPickerEconomicCurrency] = useState("USD");
   // Which opening of the picker its loads belong to (handleScenarioPlay).
   const [pickerRequest] = useState(createLatestRequest);
@@ -4644,6 +4654,10 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     const isCurrent = pickerRequest.begin();
     setPlayGameId(gameId);
     setCountryQuery("");
+    setSelectedCountryCode(null);
+    setDifficultyPick(null);
+    setSelectedLevel("");
+    launching.current = false;
     setCountryOptions([]);
     setCustomRegionData(null); setPickerOwnerOverrides(null); setPickerColors(null); setPickerBackground(null);
     setCountryPicker(scenario);
@@ -4716,18 +4730,19 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     }
   };
 
-  // Picking a country moves to step two (difficulty); picking a difficulty
-  // actually creates/updates the game.
-  const pickCountry = (countryCode) => setDifficultyPick({ countryCode });
+  // Both picks can be revised until the player starts the campaign.
+  const pickCountry = (countryCode) => setSelectedCountryCode(countryCode);
   // A created faction routes through the SAME difficulty step as a picked country —
   // it just carries a faction draft instead of a country code.
   const pickFaction = (faction) => setDifficultyPick({ faction });
   // A group (one of the scenario's, or one just made) takes the same step.
   const pickGroup = (group) => setDifficultyPick({ group });
 
-  const pickDifficulty = (difficultyId) => {
+  const startWithDifficulty = () => {
     const draft = difficultyPick;
-    setDifficultyPick(null);
+    const difficultyId = selectedLevel;
+    if (!draft || launching.current || !DIFFICULTY_LEVELS.some(level => level.id === difficultyId)) return;
+    launching.current = true;
     if (draft?.faction) {
       startGameForFaction(countryPicker, draft.faction, difficultyId, pickerEconomicCurrency);
       return;
@@ -4744,9 +4759,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     }
   };
 
-  const selectedCountryOption = difficultyPick?.countryCode
-    ? countryOptions.find((country) => country.code === difficultyPick.countryCode)
-    : null;
+  const pickedCode = difficultyPick ? difficultyPick.countryCode : selectedCountryCode;
+  const selectedCountryOption = pickedCode ? countryOptions.find(country => country.code === pickedCode) : null;
+  const canChooseLevel = selectedCountryCode === "" || Boolean(selectedCountryOption);
+  const nextStepStyle = enabled => touchFit({
+    ...themeButtonStyle, borderRadius: 9, padding: "0.68rem 1.15rem", fontWeight: 700, fontSize: ".85rem",
+    background: enabled ? "#176d88" : "rgba(255,255,255,0.06)",
+    border: enabled ? "1px solid #439fbc" : themeButtonStyle.border,
+    color: enabled ? "#fff" : "rgba(255,255,255,.55)", cursor: enabled ? "pointer" : "default",
+    whiteSpace: "normal", lineHeight: 1.3,
+  }, touch);
 
   // ---- Main-menu library ----------------------------------------------------
   // Each section now answers a different question. "Continue Playing" is the
@@ -5045,7 +5067,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               border: "1px solid rgba(255,255,255,0.14)",
               boxShadow: "0 24px 64px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.06)",
               borderRadius: 18,
-              width: difficultyPick ? "min(460px, 92vw)" : isMobile ? "min(640px, 94vw)" : "min(1120px, 95vw)",
+              width: difficultyPick ? "min(520px, 94vw)" : isMobile ? "min(640px, 94vw)" : "min(1120px, 95vw)",
               maxHeight: isMobile ? `calc(${SCREEN_HEIGHT} - 1.5rem - ${SAFE_TOP} - ${SAFE_BOTTOM})` : "88vh",
               height: isMobile || difficultyPick ? undefined : "min(720px, 86vh)",
               marginTop: isMobile ? "0.75rem" : undefined,
@@ -5054,7 +5076,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
               padding: isMobile ? "1rem" : "1.25rem 1.5rem",
               color: "#fff",
               fontFamily: "sans-serif",
-              overflow: difficultyPick ? "visible" : isMobile ? "auto" : "hidden",
+              overflow: isMobile && !difficultyPick ? "auto" : "hidden",
             }}
           >
             {difficultyPick ? (
@@ -5063,6 +5085,9 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                 <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.8rem", margin: "0.2rem 0 0.85rem" }}>
                   How hard should the world fight back?
                 </div>
+                <div data-oh-part="newGame.options" style={{ minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", padding: "2px" }}>
+                {difficultyPick.countryCode === "" && <div style={{ marginBottom: ".6rem", fontWeight: 700 }}>Scenario default</div>}
+                {difficultyPick.faction?.name && <div data-no-translate="" style={{ marginBottom: ".6rem", fontWeight: 700 }}>{difficultyPick.faction.name}</div>}
                 {selectedCountryOption && (() => {
                   const flagUrl = flagImageUrlFromGid(selectedCountryOption.code) || flagImageUrlFromGid(selectedCountryOption.name)
                     || (gidToAlpha2(selectedCountryOption.code) ? bundledFlagUrl(`https://flagcdn.com/${gidToAlpha2(selectedCountryOption.code)}.svg`) : null);
@@ -5103,42 +5128,45 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                     <label style={{ color: "rgba(255,255,255,0.72)", display: "block", fontSize: "0.76rem", fontWeight: 700, marginBottom: "0.35rem" }}>GDP display currency</label>
                     <select aria-label="GDP display currency" value={pickerEconomicCurrency} onChange={(event) => setPickerEconomicCurrency(event.target.value)} style={{ ...inputStyle, width: "100%" }}>
                       {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-                        <option key={code} value={code}>{name} ({code}, {symbol})</option>
+                        <option key={code} value={code}>{currencyName(code, name)} ({code}, {symbol})</option>
                       ))}
                     </select>
                     <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", marginTop: "0.35rem", lineHeight: 1.4 }}>
-                      Display only · fixed 2026 reference rates. The simulation keeps USD accounting; you can change this later.
+                      You can change the display currency later. Accounts use US dollars and fixed January 2026 exchange rates.
                     </div>
                   </div>
                 )}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem", overflowY: "auto" }}>
-                  {DIFFICULTY_LEVELS.map((level) => (
-                    <button
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: ".55rem" }}>
+                  {DIFFICULTY_LEVELS.map(level => {
+                    const chosen = level.id === selectedLevel;
+                    return <button
                       key={level.id}
                       type="button"
-                      onClick={() => pickDifficulty(level.id)}
+                      className="oh-tap-row"
+                      aria-pressed={chosen}
+                      data-oh-difficulty={level.id}
+                      onClick={() => setSelectedLevel(level.id)}
                       style={{
-                        ...themeButtonStyle,
-                        alignItems: "center",
-                        background: "rgba(255,255,255,0.05)",
-                        border: "1px solid rgba(255,255,255,0.1)",
-                        borderRadius: 10,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.3rem",
-                        padding: "0.9rem 0.6rem",
-                        transition: "background 0.15s ease, border-color 0.15s ease",
+                        ...themeButtonStyle, position: "relative", display: "flex", flexDirection: "column", alignItems: "center",
+                        background: chosen ? "rgba(43,193,243,.14)" : "rgba(255,255,255,0.05)",
+                        border: chosen ? "1px solid #65cfee" : "1px solid rgba(255,255,255,0.14)",
+                        borderRadius: 10, padding: ".7rem .45rem", gap: ".25rem", whiteSpace: "normal", overflowWrap: "anywhere",
                       }}
                     >
-                      <span style={{ fontSize: "1.75rem", lineHeight: 1 }}>{level.emoji}</span>
-                      <span style={{ fontWeight: 700, fontSize: "0.92rem" }}>{level.label}</span>
-                      <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.7rem", textAlign: "center", lineHeight: 1.3 }}>{level.blurb}</span>
-                    </button>
-                  ))}
+                      {chosen && <span aria-hidden="true" style={{ position: "absolute", insetInlineEnd: ".55rem", top: ".4rem", fontSize: "1rem", color: "#87e3ff" }}>✓</span>}
+                      <span aria-hidden="true" style={{ fontSize: "1.5rem", lineHeight: 1 }}>{level.emoji}</span>
+                      <span style={{ fontWeight: 700, fontSize: ".92rem" }}>{level.label}</span>
+                      <span style={{ color: "rgba(255,255,255,.7)", fontSize: ".75rem", textAlign: "center", lineHeight: 1.35 }}>{level.blurb}</span>
+                    </button>;
+                  })}
                 </div>
-                <button type="button" className="oh-tap-row" onClick={() => setDifficultyPick(null)} style={touchFit({ ...themeButtonStyle, marginTop: "0.85rem", borderRadius: 8, padding: "0.6rem" }, touch)}>
-                  Back
-                </button>
+                </div>
+                <div style={{ display: "flex", alignItems: "stretch", gap: ".6rem", flexShrink: 0, marginTop: ".8rem" }}>
+                  <button type="button" className="oh-tap-row" onClick={() => setDifficultyPick(null)}
+                    data-oh-part="newGame.back" style={touchFit({ ...themeButtonStyle, borderRadius: 8, padding: ".6rem 1rem" }, touch)}>Back</button>
+                  <button type="button" className="oh-tap-row" onClick={startWithDifficulty} disabled={!selectedLevel}
+                    data-oh-part="newGame.start" style={{ ...nextStepStyle(Boolean(selectedLevel)), flex: 1 }}>Start game</button>
+                </div>
               </>
             ) : (
               <>
@@ -5153,7 +5181,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       </span>
                     </div>
                     <div style={{ fontWeight: 800, fontSize: isMobile ? "1.1rem" : "1.3rem", marginTop: "0.2rem", letterSpacing: "-0.01em" }}>
-                      {pickerTab === "group" && pickerOffersGroups ? "Play as a group" : pickerTab === "faction" || (pickerTab === "group" && !pickerOffersGroups) ? "Create faction" : "Choose your country"}
+                      {pickerTab === "group" && pickerOffersGroups ? "Play as a group" : pickerTab === "faction" || (pickerTab === "group" && !pickerOffersGroups) ? "Create a faction" : "Choose your country"}
                     </div>
                   </div>
 
@@ -5201,7 +5229,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                           padding: "0.4rem 0.85rem",
                         }, touch)}
                       >
-                        Create faction
+                        Create a faction
                       </button>
                       {pickerOffersGroups && (
                         <button
@@ -5301,13 +5329,16 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                           ownerOverrides={pickerOwnerOverrides}
                           customBackground={pickerBackground}
                           colors={pickerColors}
-                          onPickCountry={(code) => pickCountry(code)}
+                          onPickCountry={pickCountry}
+                          selectedCountryCode={selectedCountryCode}
+                          searchText={countryQuery}
+                          onSearchChange={setCountryQuery}
                           onPickDefault={() => pickCountry("")}
                           playGameId={playGameId}
                         />
                       </Suspense>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "flex-end", marginTop: isMobile ? "0.6rem" : "0.75rem", borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: "0.6rem", flexShrink: 0 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".55rem", marginTop: isMobile ? "0.6rem" : "0.75rem", borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: "0.6rem", flexShrink: 0 }}>
                       <button
                         type="button"
                         className="oh-tap-row"
@@ -5323,6 +5354,12 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
                       >
                         {playGameId ? "Done" : "Cancel"}
                       </button>
+                      <div aria-live="polite" style={{ marginInlineStart: "auto", fontWeight: 650, fontSize: ".88rem", overflowWrap: "anywhere", textAlign: "end", minWidth: 0, flex: 1 }}>
+                        {selectedCountryOption?.name || (selectedCountryCode === "" ? "Scenario default" : "")}
+                      </div>
+                      <button type="button" className="oh-tap-row" style={{ ...nextStepStyle(canChooseLevel), flexBasis: isMobile ? "100%" : undefined }}
+                        data-oh-part="newGame.chooseDifficulty" disabled={!canChooseLevel}
+                        onClick={() => setDifficultyPick({ countryCode: selectedCountryCode })}>Choose difficulty</button>
                     </div>
                   </>
                 )}

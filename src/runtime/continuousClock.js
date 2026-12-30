@@ -16,6 +16,7 @@ export const clockReasons = {
   peace: "Clock paused for a peace offer.",
   ally: "Clock paused for a call to arms.",
   war: "Clock paused because a war started or ended.",
+  flight: "Clock paused. Check the flight report in the War Room.",
   rename: "Clock paused. Use a time skip to finish a project that renames a country.",
   save: "Clock paused. The next day could not be saved.",
   changed: "Clock paused. The campaign changed.",

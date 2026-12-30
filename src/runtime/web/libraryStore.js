@@ -42,6 +42,7 @@ import {assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleSta
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
+import { applyFlagChoice, isFlagChoice } from "../../../server/runtimeFlagChoice.js";
 import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
@@ -1203,9 +1204,13 @@ const validateTurnCommitShape = (payload) => {
 // independent read-modify-writes. putGame writes the game and its lean catalog
 // row in one IndexedDB transaction, so readers see old or new, never a mixture.
 const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async () => {
-  const paired=isUnitOrderCommit(payload);
+  const order = isUnitOrderCommit(payload);
+  const flag = isFlagChoice(payload);
+  const paired = order || flag;
+  if (order && flag) throw new Error("Cannot combine an order and a flag change.");
+  if (flag && !String(payload.expectedGameId ?? "").trim()) throw new Error("Flag choice requires an active campaign.");
   if (!paired) validateTurnCommitShape(payload);
-  if (paired && !String(payload.expectedGameId??"").trim()) throw new Error("Unit order requires an active campaign.");
+  if (order && !String(payload.expectedGameId??"").trim()) throw new Error("Unit order requires an active campaign.");
   const sidecars = actorTransitionSidecars(payload);
   if ((Object.keys(sidecars).length || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor")) && !String(payload.expectedGameId ?? "").trim()) throw new Error("Actor transition requires an expected campaign.");
   let activeGame = await getActiveGameRecord();
@@ -1236,12 +1241,17 @@ const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async (
     assertTransitionBase(payload.expectedTransitionBase,await transitionBaseHashes(raw));
   }
   if (paired) {
-    const assets=applyUnitOrderCommit(payload,activeGame.id,jsonAsset(activeGame,"game"),
-      jsonAsset(activeGame,"actions"),jsonAsset(activeGame,"world"),resolveOwnerRef);
-    activeGame={...activeGame,json:{...activeGame.json,...assets}};
-    writeGameMeta(activeGame,{});
+    const assets = flag
+      ? applyFlagChoice(payload, activeGame.id, liveGame, jsonAsset(activeGame, "world"),
+        await readRuntimeJsonAsset("flags", activeGame), await readRuntimeJsonAsset("colors", activeGame))
+      : applyUnitOrderCommit(payload, activeGame.id, liveGame,
+        jsonAsset(activeGame, "actions"), jsonAsset(activeGame, "world"), resolveOwnerRef);
+    // Flags and colours are optional assets outside the game's json group.
+    activeGame = flag ? { ...activeGame, flags: assets.flags, colors: assets.colors }
+      : { ...activeGame, json: { ...activeGame.json, ...assets } };
+    writeGameMeta(activeGame, {});
     await putGame(activeGame);
-    return {transactionId:"web-unit-"+Date.now(),assets};
+    return {transactionId: (flag ? "web-flag-" : "web-unit-") + Date.now(), assets};
   }
   assertActorTransitionRequest(payload, jsonAsset(activeGame, "game"));
   const world = canonicalizeWorldCountryRefs(payload.world);

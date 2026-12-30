@@ -1,4 +1,6 @@
 /*! Open Historia — between-turn diplomatic reports. AGPL-3.0-or-later. */
+import { withDeclarationLetters } from "./countryLetters.js";
+import { resumePeaceEconomy } from "../../runtime/peaceEconomy.js";
 import { dayReports } from "../../runtime/clockNews.js";
 import { normalizeEventEntry } from "../../runtime/gameState.js";
 import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
@@ -11,13 +13,15 @@ export const tradeAfterDiplomacy = (world, game, scenarioId) =>
 // These decisions happen outside a clock tick. By the following morning
 // they are already part of the opening world. Report the actual transition
 // once, never the invitation, a draft, or the text of the conversation.
-export function diplomacyPatch({ game, world: before, events = [] }, settled, scenarioId, t, nameOf) {
+export function diplomacyPatch(state, settled, scenarioId, t, nameOf, catalog) {
+  const { game, world: before, events = [] } = state;
   if (!settled || settled === before) return null;
   if (before.wars === settled.wars && before.agreements === settled.agreements &&
       before.institutions === settled.institutions && before.polityOverrides === settled.polityOverrides) {
     return { world: settled };
   }
-  const world = tradeAfterDiplomacy(settled, game, scenarioId);
+  const settledEconomy = resumePeaceEconomy(settled, { game, scenarioId, catalog, before });
+  const world = settledEconomy === settled ? tradeAfterDiplomacy(settled, game, scenarioId) : settledEconomy;
   const { country, gameDate: date, round } = game;
   const reports = dayReports({ before, after: world, country }, t, nameOf);
   if (!reports.length) return { world };
@@ -31,5 +35,5 @@ export function diplomacyPatch({ game, world: before, events = [] }, settled, sc
     const event = normalizeEventEntry({ ...report, id, date, round }, filed.length);
     if (event) filed.push(event);
   }
-  return { world, events: filed };
+  return withDeclarationLetters(state, { world, events: filed }, filed.slice(events.length), t);
 }

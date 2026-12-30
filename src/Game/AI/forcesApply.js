@@ -33,6 +33,7 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { seaMarksOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { DAY_MS } from "../../runtime/continuousClock.js";
 import { createWorkerRest } from "../../runtime/workerRest.js";
 import { berthFleets, placedLandOf } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
@@ -232,6 +233,9 @@ const abortError = () => new DOMException("Timeline jump cancelled.", "AbortErro
 // its story it is kept longer, for its checkpoints; ended all the same, the applied run fights the war whole.
 const REST_MS = 30 * 1000;
 const REST_WAITING_MS = 10 * 60 * 1000;
+// At normal speed the next military day starts after a minute. Keep the
+// map through that boundary, still releasing it on idle or memory pressure.
+const CLOCK_REST_MS = DAY_MS[1] + REST_MS;
 let turnWorker = null;
 let workerBroken = false;
 let workerRuns = 0;
@@ -337,7 +341,7 @@ const fightAway = async (kind, args, how) => {
     if (kind === "forecast") forecastWaits = Boolean(away?.value);
     return away;
   } finally {
-    workerRest.end(forecastWaits ? REST_WAITING_MS : REST_MS);
+    workerRest.end(forecastWaits ? REST_WAITING_MS : kind === "clock" ? CLOCK_REST_MS : REST_MS);
   }
 };
 const fightInWorker = async (kind, args, { front, world, loadRegions, signal = null, onDay = null }) => {
@@ -554,7 +558,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length, resumedFrom: fought.resumedFrom, fought: fought.days, ms: Date.now() - startedAt }, { verbose: true });
     // (What the sea and air did rides in result.forces: its fleets, wings, minefields and the paths of their fire.)
-    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
+    return { ...result, ...(warsAfter && { warsAfter }), events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;
     console.warn("[forces] the forces engine could not be run for this turn; the turn goes on without it and the armies stand as they were.", error);

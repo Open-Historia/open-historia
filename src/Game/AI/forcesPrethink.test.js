@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { FORCES_PRETHINK_DAYS, mayPrethinkForces, scheduleForcesPrethink, setForcesForesee, stopForcesPrethink } from "./forcesPrethink.js";
-import { scheduleFrontsPrethink, stopFrontsPrethink } from "./frontPrethink.js";
+import { reserveFrontsForClock, scheduleFrontsPrethink, stopFrontsPrethink } from "./frontPrethink.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -68,6 +68,34 @@ test("on a desktop page the next period is fought ahead, as long as the last ski
     assert.equal(mayPrethinkForces(), false);
   } finally {
     stopForcesPrethink();
+    setForcesForesee(null);
+    done();
+  }
+});
+
+test("switching to continuous time cancels skip previews and keeps later army edits from starting another", async () => {
+  const done = desktop();
+  const calls = [];
+  try {
+    setForcesForesee(({ signal }) => new Promise(resolve => {
+      calls.push(signal);
+      signal.addEventListener("abort", () => resolve());
+    }));
+    scheduleFrontsPrethink({ delay: 0 });
+    await settle();
+    assert.equal(calls.length, 1);
+    reserveFrontsForClock(true);
+    assert.ok(calls[0].aborted);
+    scheduleFrontsPrethink({ delay: 0 });
+    await settle();
+    assert.equal(calls.length, 1);
+    reserveFrontsForClock(false);
+    scheduleFrontsPrethink({ delay: 0 });
+    await settle();
+    assert.equal(calls.length, 2);
+  } finally {
+    reserveFrontsForClock(false);
+    stopFrontsPrethink();
     setForcesForesee(null);
     done();
   }

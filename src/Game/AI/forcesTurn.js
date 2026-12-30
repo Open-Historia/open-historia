@@ -162,7 +162,11 @@ export const menOfPeople = (readers = {}, { military = true, share = null, stand
   const base = Number(share) > 0 ? Number(share) / 100 : MANPOWER_SHARE;
   const own = figures ? figures.manpowerShare : 0;
   const available = standing ? 1 : readers.recruitmentAccess?.(owner) ?? 1;
-  return people * (own > 0 ? Math.max(base, own / 100) : base) * available;
+  const pool = people * (own > 0 ? Math.max(base, own / 100) : base);
+  // Past casualties are charged against the same national pool as the
+  // roster. Reopening the campaign must not make them eligible again.
+  const lost = readers.lostFromService?.(owner) ?? 0;
+  return Math.max(0, Math.floor(pool * available) - lost);
 };
 // The engine's own reports gather the changes of hands of so many days into one event.
 export const REPORT_DAYS = 30;
@@ -506,7 +510,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // runtime/forces/muster.js calledUp of no table.)
     musterOf: mechanics?.muster === false ? null : readers.musterOf,
     // The men it can still call on: all its people can give, less those under arms already.
-    menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
+    menLeft: (owner) => Math.max(0, menOf(owner) - Math.round(underArms.get(fold(owner)) ?? 0)),
     players,
     // (Of them, those whose advisor commands their war, and how their players' decisions are read as the run goes.)
     advised: normalizeAdvised(advised),

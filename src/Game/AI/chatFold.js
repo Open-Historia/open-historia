@@ -82,7 +82,7 @@ const appendMessages = (messages, incoming) => {
     // Two outgoing letters can say the same thing. Their pending replies
     // belong to the individual message ids, as do the buttons on peace
     // offers and calls to arms. A retry keeps one copy, even after a reply.
-    if ((isChatReplyRequest(msg) || /^msg-(?:peace|call)-/.test(clean(msg?.id))) && clean(msg?.id)) {
+    if ((isChatReplyRequest(msg) || /^msg-(?:peace|call|declaration|border)-/.test(clean(msg?.id))) && clean(msg?.id)) {
       if (!out.some(line => clean(line?.id) === clean(msg.id))) out.push(msg);
       continue;
     }
@@ -178,7 +178,7 @@ export const foldGeneratedChatsIntoStorage = (storageChats, builtChats, { stampT
     const owner = clean(built.player).toLowerCase();
     const existingIdx = key ? chats.findIndex((chat) =>
       chat.status !== "closed"
-      && !isLifecycleNegotiationChat(chat)
+      && !chat.institutionId && !isLifecycleNegotiationChat(chat)
       && clean(chat.player).toLowerCase() === owner
       && chatParticipantKey(chat.countries) === key) : -1;
     if (existingIdx !== -1) {
@@ -190,7 +190,7 @@ export const foldGeneratedChatsIntoStorage = (storageChats, builtChats, { stampT
       continue;
     }
     const createdIdx = key ? created.findIndex((chat) =>
-      !isLifecycleNegotiationChat(chat)
+      !chat.institutionId && !isLifecycleNegotiationChat(chat)
       && clean(chat.player).toLowerCase() === owner
       && chatParticipantKey(chat.countries) === key) : -1;
     if (createdIdx !== -1) {

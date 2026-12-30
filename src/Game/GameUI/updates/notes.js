@@ -54,6 +54,114 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-crisis-diplomacy",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "relief",
+      title: "Nuclear policy and crisis relief",
+      lead: "Nuclear powers start with different reserves in 2016.",
+      sections: [
+        { heading: "Nuclear arsenal", icon: "map", items: [
+          "Manage air, land and sea reserves and their costs in the War Room.",
+          "Choose a region on the map. A nuclear strike requires air control, a flight and your confirmation.",
+        ] },
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Agree on six months of mutual restraint in the War Room.",
+          "A crisis can trigger sanctions. Affected countries can fund emergency aid.",
+        ] },
+        { heading: "Army", icon: "people", items: [
+          "Divisions spend less time waiting for the next day’s movement.",
+          "Training and research projects now recognise existing military ratings.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-clock-queue",
+    kind: "minor",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      title: "Orders in continuous time",
+      items: [
+        "Queued orders resume automatically after reset.",
+        "Check the reset time or confirm an earlier run in Actions.",
+        "Unsent orders are now separate from failed requests.",
+        "Modern divisions advance faster across undefended ground.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-reserves",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "reserves",
+      title: "Reserves and recovery",
+      lead: "Choose a country and set the difficulty before you start.",
+      sections: [
+        { heading: "Call up", icon: "people", items: [
+          "Check your reserves and losses on both sides.",
+          "Occupation and earlier losses limit recruitment.",
+        ] },
+        { heading: "Command", icon: "flag", items: [
+          "Commanders rotate tired divisions and react to encirclement.",
+          "A late reply can no longer end a different war.",
+        ] },
+        { heading: "Nuclear deterrence", icon: "book", items: [
+          "Review the consequences of escalation or disarmament.",
+          "Fund repairs to restore damaged industry.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-command-map",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      theme: "patrols",
+      title: "Borders and patrols",
+      lead: "See who controls the skies and seas, then send reinforcements where they are needed.",
+      sections: [
+        { heading: "Air and sea", icon: "plane", items: [
+          "Compare control across whole seas, countries or states.",
+          "Flashing zones warn of fighting and weak cover.",
+        ] },
+        { heading: "Army orders", icon: "map", items: [
+          "Choose an army for new divisions or keep them in reserve.",
+          "Give the chief of staff a country name to plan an advance.",
+        ] },
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Neighbours can ask about troop movements and respond to declarations of war.",
+          "Only you can authorize peace, even on autopilot.",
+          "Preview a new flag and map color with your Advisor.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-peace-budgets",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Budgets after peace",
+      items: [
+        "Modern Day keeps national budgets running after verified border changes.",
+        "Reparations move between treasuries from the day after peace.",
+        "Your budget shows payments and arrears separately.",
+        "Automatic project limits follow the surplus after reparations.",
+        "You can set sanctions during a war and preview their effect when trade resumes.",
+        "Hover over public debt for shortcuts or set automatic payments. A countdown gives you a year to avert default.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-diplomatic-calendar",
     kind: "minor",
     date: "2026-12-29",

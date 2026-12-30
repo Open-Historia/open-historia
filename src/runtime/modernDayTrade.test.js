@@ -308,3 +308,55 @@ test("foreign disruptions and reopened routes follow world alerts even on the sa
   }
   assert.equal(settleSupply(open.world, tomorrow, game, text, text).reports.length, 0);
 });
+
+test("wartime orders preview just one reopened route, stay neutral until peace and reject stale confirmations", () => {
+  const active = { id: "one", status: "active", sideA: [issuer], sideB: [target] };
+  const truce = { ...active, id: "two", status: "ceasefire" };
+  const third = { ...active, id: "third", sideA: ["Portugal"] };
+  const start = priceTrade({ ...origin, wars: [active, truce, third] });
+  const blocked = tradeMarkets(start).get(target);
+  const plan = (world, scope) => previewSanctions(world, issuer, target, scope, date, { afterWar: true });
+  const dry = plan(start, "energy");
+  const order = { ...request, type: "sanctionAfterWar", sector: "energy", review: dry.review };
+  assert.deepEqual(dry.before.enemies, ["Portugal"]);
+  assert.ok(dry.before.rows.energy.delivered > dry.after.rows.energy.delivered);
+  assert.equal(decide(base, order), null);
+  assert.equal(decide({ ...base, world: start }, { ...order, type: "sanction" }), null);
+  const change = decide({ ...base, world: start }, order);
+  assert.match(change.event.description, /when trade resumes/);
+  assert.deepEqual(change.world.wars, start.wars);
+  assert.deepEqual(change.world.countryStats, start.countryStats);
+  const loaded = normalizeWorldState(JSON.parse(JSON.stringify(change.world)));
+  assert.equal(decide({ ...base, world: loaded }, order), null);
+  const { shortage, pressure } = tradeMarkets(loaded).get(target);
+  assert.equal(shortage, blocked.shortage);
+  assert.equal(pressure, blocked.pressure);
+  const waiting = priceTrade({ ...loaded, wars: [truce, third] });
+  assert.equal(tradeMarkets(waiting).get(target).shortage, blocked.shortage);
+  const replace = plan(waiting, "metals");
+  assert.equal(sanctionsOf(replace.world).length, 1);
+  assert.equal(sanctionsOf(replace.world)[0].sector, "metals");
+  assert.equal(sanctionsOf(plan(replace.world, "none").world).length, 0);
+  const signed = priceTrade({ ...waiting, wars: [third] });
+  assert.equal(plan(signed, "none"), null);
+  assert.deepEqual(tradeMarkets(signed).get(target), dry.after);
+  assert.deepEqual(priceTrade(signed), signed);
+});
+
+test("a paused national sheet keeps its embargo and price receipt until assessment resumes", () => {
+  const applied = action(origin, "all").world;
+  const paused = structuredClone(applied);
+  paused.countryStats[target].continuity = { ...paused.countryStats[target].continuity, progressionBlocked: true };
+  const held = priceTrade(paused);
+  assert.equal(sanctionsOf(held).length, 1);
+  assert.equal(action(held, "food"), null);
+  assert.equal(tradeMarkets(held).has(target), false);
+  assert.deepEqual(held.countryStats[target].economy, applied.countryStats[target].economy);
+  const second = action(held, "metals", "Spain").world;
+  assert.equal(sanctionsOf(second).length, 2);
+  second.countryStats[target].continuity.progressionBlocked = false;
+  const ready = priceTrade(second);
+  assert.equal(sanctionsOf(ready).length, 2);
+  assert.deepEqual(ready.countryStats[target].economy, applied.countryStats[target].economy);
+  assert.deepEqual(priceTrade(ready), ready);
+});

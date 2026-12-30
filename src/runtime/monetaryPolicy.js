@@ -1,4 +1,5 @@
 /*! Open Historia — Modern Day central banks. AGPL-3.0-or-later. */
+import { openingName } from "./modernDayNames.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { addGameMonths, diffGameDays } from "./gameDates.js";
 import { openingPolicyRates, discountEstimates } from "./openingPolicyRates.js";
@@ -21,7 +22,7 @@ export function openingRate(country) {
 
 export function bankFor(world, country) {
   const saved = world.modernDayFinance?.banks?.[country];
-  return validBank(saved) ? saved : { rate: openingRate(country), automatic: false };
+  return validBank(saved) ? saved : { rate: openingRate(openingName(world, country)), automatic: false };
 }
 
 export const estimatedRate = (country, bank) => !Object.hasOwn(openingPolicyRates, country) && bank.rate === openingRate(country);

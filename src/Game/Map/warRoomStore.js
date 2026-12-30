@@ -35,9 +35,10 @@ import { useSyncExternalStore } from "react";
 //              round to where it began, and as many as the player draws. They name no formations: those picked out
 //              stand in them, else those whose marches come shortest in all (runtime/forces/formationShape.js), and
 //              they wait as `formations` until they are confirmed
+//   flightRegion   select one land region for a War Room preview, without issuing an order
 //   callup     new formations raised from the country's men (its plate says how many): a click names the town of
 //              its own they are to form up nearest (`callup`). It names no formations and moves none
-export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "fallback", "formation", "callup", "border"]);
+export const FORCES_TOOLS = Object.freeze(["move", "advance", "take", "fallback", "formation", "callup", "border", "flightRegion"]);
 export const WAR_ROOM_TOOLS = Object.freeze(["pan", "select", "route", "diversion", "replan", "transport", "fortify", "fleet", "deploy", "aircraft", ...FORCES_TOOLS]);
 
 const CLOSED = Object.freeze({

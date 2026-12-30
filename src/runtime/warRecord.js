@@ -232,6 +232,10 @@ const WAR_ID_HOLDERS = Object.freeze(["peaceOffers", "peaceTreaties", "reparatio
 export const referencedWarIds = (world) => {
   const ids = new Set();
   if (!world || typeof world !== "object") return ids;
+  for (const row of asArray(world.nuclearPolicy?.incidents)) {
+    const id = cleanWarId(row?.warId);
+    if (id) ids.add(id);
+  }
   for (const key of WAR_ID_HOLDERS) {
     for (const row of asArray(world[key])) {
       const id = cleanWarId(row?.warId);

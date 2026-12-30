@@ -38,6 +38,7 @@ import { hashKey } from "../../runtime/fronts/codec.js";
 import { forcesFunding, middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { countryWeight, middleWeight } from "../../runtime/countryWeight.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
+import { lossReader, serviceRollOf } from "../../runtime/forces/service.js";
 import { recruitmentAccess } from "../../runtime/occupiedHome.js";
 import { forceGroupDescription, groupOwnerOf, normalizeGroupOp } from "../../runtime/groups.js";
 import { arenaFor } from "../../runtime/fronts/arena.js";
@@ -415,6 +416,7 @@ export const frontWorldReaders = (world, { baseOwners = null, groups = true } = 
       return duration === MUSTER_DURATION_NEUTRAL ? curve : { ...curve, readinessDuration: duration };
     },
     recruitmentAccess: recruitmentAccess(world),
+    lostFromService: lossReader(serviceRollOf(world)),
     // A country's people, where its sheet says: what its troops are raised from (runtime/fronts/manpower.js).
     peopleOf: (name) => {
       const people = Number(peopleOf(name));

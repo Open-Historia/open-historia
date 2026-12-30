@@ -16,6 +16,9 @@
 
 import { lazy } from "react";
 
+import { RELIEF_CHROME } from "./reliefChrome.js";
+import { RESERVES_CHROME } from "./reservesChrome.js";
+import { PATROLS_CHROME } from "./patrolsChrome.js";
 import { ACCOUNTS_CHROME } from "./accountsChrome.js";
 import { ACHIEVEMENTS_CHROME } from "./achievementsChrome.js";
 import { AI_OVERHAUL_CHROME } from "./aiOverhaulChrome.js";
@@ -44,6 +47,9 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  relief: { Page: lazy(() => import("./Relief.jsx")), chrome: RELIEF_CHROME },
+  reserves: { Page: lazy(() => import("./Reserves.jsx")), chrome: RESERVES_CHROME },
+  patrols: { Page: lazy(() => import("./Patrols.jsx")), chrome: PATROLS_CHROME },
   cabinet: { Page: lazy(() => import("./Cabinet.jsx")), chrome: CABINET_CHROME },
   industry: { Page: lazy(() => import("./Industry.jsx")), chrome: INDUSTRY_CHROME },
   continuousTime: { Page: lazy(() => import("./ContinuousTime.jsx")), chrome: CONTINUOUS_TIME_CHROME },

@@ -56,13 +56,15 @@ import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
 import { closeWarRoom, getWarRoom, onWarRoomWay, openForcesRoom, setWarRoom, takeTool, useWarRoom } from "../Map/warRoomStore.js";
 import { useForcesView } from "../Map/forcesView.js";
 import { rehearsalShade, supplyShade } from "../Map/forcesShade.js";
-import { MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
+import { airDesk, warOpponents } from "./strategicAir.js";
+import { NuclearPolicy } from "./NuclearPolicy.jsx";
+import { ServicePanel, WarLosses } from "./ServicePanel.jsx";
 import { kmBetween } from "../../runtime/forces/globe.js";
 import { wayAshore } from "../../runtime/forces/ashore.js";
 import { advanceFor, advanceOrder, advanceReach, compassOf, roughKm } from "../../runtime/forces/advance.js";
 import { formationOrder, formationReach, formationWay, planFormations } from "../../runtime/forces/formationShape.js";
 import { armySizeOf, stationsOf } from "../../runtime/forces/muster.js";
-import { reserveLeft } from "../../runtime/forces/ops.js";
+import { landService } from "../../runtime/forces/service.js";
 import { borderRelations } from "../../runtime/forces/activeFighting.js";
 import { incursionsOf, incursionsWhere, nameKey, pressingModes } from "../../runtime/forces/parties.js";
 import { alliesCalledFor } from "../../runtime/alliances.js";
@@ -319,7 +321,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const game = useRuntimeState("game", selectGame);
   const player = clean(game?.country);
   // (Read through state.js: a world as the store brings it writes each formation as a row.)
-  const forces = world?.forces ? normalizeForces(world.forces) : null;
+  const forces = useMemo(() => world?.forces ? normalizeForces(world.forces) : null, [world?.forces]);
   const view = useForcesView();
   const tool = useWarRoom((state) => state.tool);
   const picked = useWarRoom((state) => state.picked);
@@ -389,16 +391,14 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // among them: runtime/unitTypeSets.js), and of them the sea types the player's country may build.
   const armTypes = useMemo(() => armsOf(world, { era, date: game?.gameDate }).unitTypes, [world?.unitTypes, world?.warSettings, era, game?.gameDate]);
   const seaBuildable = useMemo(() => armTypes.filter((type) => type.base === "naval" && mayFieldUnitType(type, player)), [armTypes, player]);
-  const men = useMemo(() => Math.round(mine.reduce((sum, formation) => sum + (formation.strength / 100) * MEN_PER_FORMATION[era], 0) / 1000) * 1000, [mine, era]);
   const strength = mine.length > 0 ? Math.round(mine.reduce((sum, formation) => sum + formation.strength, 0) / mine.length) : 0;
   const fieldable = useMemo(() => (view && player ? armySizeOf(view.weightOf(player)) : 0), [view, player]);
   // (And never more than its people can still give: the men they can give under arms, less those under arms already.)
   const peopleMen = useMemo(() => (view?.menOf && player ? Number(view.menOf(player)) : Infinity), [view, player]);
-  const reserve = useMemo(() => reserveLeft(forces, player, fieldable, { men: peopleMen, era }), [forces, player, fieldable, peopleMen, era]);
-  const coming = useMemo(() => {
-    const key = nameKey(player);
-    return (forces?.callups ?? NO_ROWS).reduce((sum, callup) => sum + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
-  }, [forces, player]);
+  const service = useMemo(() => landService(forces, player, { fieldable, men: peopleMen, era }),
+    [forces, player, fieldable, peopleMen, era]);
+  const { reserve, coming } = service;
+  const population = view?.readers?.peopleOf?.(player);
   // The scenario's own troop types (runtime/forces/troopTypes.js): those of the player's formations are told by their
   // names, and a call-up may be of one its country may field.
   const troopTypes = useMemo(() => troopTypesOf(world?.unitTypes), [world?.unitTypes]);
@@ -449,7 +449,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       .map((war) => {
         const sides = warStanding(ground, war, forces);
         const own = sides[0].some((party) => nameKey(party.name) === key) ? 0 : 1;
-        return { id: clean(war.id) || clean(war.name), name: clean(war.name), ours: sides[own], theirs: sides[1 - own] };
+        return { war, id: clean(war.id) || clean(war.name), name: clean(war.name || war.title), ours: sides[own], theirs: sides[1 - own] };
       });
   }, [ground, player, world?.wars, forces]);
   // The player's ground with no supply line laid in full.
@@ -489,17 +489,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // The player's fleets (runtime/forces/fleets.js), what it is at war with, and what it has at sea to escort: its
   // transports carrying or about to carry troops, and its formations at sea.
   const fleets = useMemo(() => (navies && forces ? forces.fleets.filter((fleet) => nameKey(fleet.owner) === nameKey(player)) : NO_ROWS), [navies, forces, player]);
-  const enemies = useMemo(() => {
-    const found = new Set();
-    for (const war of Array.isArray(world?.wars) ? world.wars : []) {
-      if (clean(war?.status) === "ended") continue;
-      const sides = [war?.sideA, war?.sideB].map((side) => (Array.isArray(side) ? side.map(clean) : []));
-      sides.forEach((side, index) => {
-        if (side.some((name) => nameKey(name) === nameKey(player))) for (const name of sides[1 - index]) if (name) found.add(name);
-      });
-    }
-    return [...found].sort();
-  }, [world?.wars, player]);
+  const enemies = useMemo(() => warOpponents(world?.wars, player), [world?.wars, player]);
   const fleetCover = useMemo(() => ({
     transports: fleets.filter((fleet) => isTransport(fleet) && (fleet.cargo?.length > 0 || (fleet.order?.kind === "transport" && (fleet.order.state === "standing" || fleet.order.state === "under-way")))).map((fleet) => fleet.id),
     troops: forces ? forces.formations.filter((formation) => formation.state === "at-sea" && nameKey(formation.owner) === nameKey(player)).map((formation) => formation.id) : NO_ROWS,
@@ -708,6 +698,26 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // for an advance's arrows.)
   const borderRef = useRef(null);
   const groundRef = useRef(ground);
+  const flightPicker = useRef(null);
+  const pickFlightRegion = choose => {
+    if (!choose || getWarRoom().tool === "flightRegion") {
+      flightPicker.current = null;
+      if (getWarRoom().tool === "flightRegion") takeTool("pan");
+      setFolded(false);
+      return;
+    }
+    setPlate("");
+    setAsking(null);
+    flightPicker.current = choose;
+    takeTool("flightRegion");
+    if (isMobile) setFolded(true);
+  };
+  useEffect(() => {
+    if (tool !== "flightRegion" && flightPicker.current) {
+      flightPicker.current = null;
+      setFolded(false);
+    }
+  }, [tool]);
   const playerRef = useRef(player);
   const citiesRef = useRef(view?.cities ?? null);
   const forcesRef = useRef(forces);
@@ -727,6 +737,13 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         const index = atlas && place ? atlas.regionAt(place[0], place[1]) : -1;
         return index >= 0 ? atlas.regions[index].id : "";
       };
+      if (named === "flightRegion") {
+        const choose = flightPicker.current;
+        flightPicker.current = null;
+        if (choose) choose(regionAt());
+        setFolded(false);
+        return;
+      }
       if (named === "move" && getWarRoom().feinting) {
         // A diversion drawn with the Move key (forcesIntel.jsx): nobody moves; it looks like the formations picked out.
         setWarRoom({ feinting: false });
@@ -1108,7 +1125,17 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const panelWidth = `calc(${width || WAR_ROOM_WIDTH} + ${SAFE_RIGHT})`;
   // The tools are out while the map is in sight: always beside the drawer, and on a phone once the drawer is folded down.
   const domain = !open || !begun ? "land" : navies && fleetsOut ? "sea" : aircraft && aircraftOut ? "air" : "land";
-  const zones = useCoverage({ domain, forces, player, enemies, types: armTypes, measure: view?.atlas?.measure });
+  const opponents = useMemo(() => enemies.filter(enemy => relations?.hostile(player, enemy)), [enemies, relations, player]);
+  const [airReview, setAirReview] = useState(null);
+  const showingAir = airReview !== null && aircraft && begun && open && !guest;
+  useEffect(() => {
+    if (!showingAir && tool === "flightRegion") takeTool("pan");
+  }, [showingAir, tool]);
+  const zones = useCoverage({ domain: showingAir ? "air" : domain, regional: showingAir, region: showingAir ? airReview : "",
+    forces, player, enemies: opponents, types: armTypes, view, battles: world?.seaBattles, gameDate: game?.gameDate });
+  const strategic = useMemo(() => showingAir && zones?.zones ? airDesk({ forces, player, enemies: opponents,
+    types: armTypes, view, zones: zones.zones, chart: zones.chart, ground }) : null,
+    [showingAir, forces, player, opponents, armTypes, view, zones?.zones, zones?.chart, ground]);
   const switchBranch = branch => {
     if (branch === domain) return;
     setPlate("");
@@ -1116,7 +1143,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
     dropFormations();
     setWarRoom({ fleets: branch === "sea", aircraft: branch === "air", tool: "pan", callup: null, station: "" });
   };
-  const railShown = open && begun && (!isMobile || foldedNow);
+  const railShown = open && begun && (!isMobile || foldedNow) && tool !== "flightRegion";
   const allowPlans = open && begun && !onBattlefields && !guest && !isSharedMultiplayerSession() && !talkArmy;
   const planKey = JSON.stringify([getLibraryState()?.activeGameId, player]);
   const railTop = `calc(${SAFE_TOP} + 3.6rem)`;
@@ -1307,11 +1334,20 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
           under={mine.length}
           coming={coming}
           reserve={reserve}
+          service={service}
+          capacity={fieldable}
+          people={population}
           town={callupTown?.name ?? ""}
+          armies={armies}
+          forces={forces}
+          wars={world.wars}
+          player={player}
+          placeName={borderName}
+          onRally={act}
           locked={locked}
           types={callableTypes}
-          onCall={async (count, unitType = "") => {
-            if (await act({ op: "callup", count, ...(callupTown ? { near: callupTown.at } : {}), ...(unitType ? { unitType } : {}) })) takeTool("pan");
+          onCall={async (count, unitType = "", destination = "") => {
+            if (await act({ op: "callup", count, ...(destination && { destination }), ...(callupTown ? { near: callupTown.at } : {}), ...(unitType ? { unitType } : {}) })) takeTool("pan");
           }}
           onAnyTown={() => setWarRoom({ callup: null })}
           onClose={() => takeTool("pan")}
@@ -1442,8 +1478,13 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
             <div style={{ color: "var(--oh-ui-text, #d7e5f0)", fontSize: "0.72rem", fontWeight: 850, letterSpacing: "0.13em", textTransform: "uppercase" }}>War Room</div>
           </div>
           <div style={{ flex: 1 }} />
-          {isMobile && begun && (
-            <button type="button" className="oh-tap" onClick={() => setFolded((value) => !value)} style={smallKey(false, false)}>
+          {foldedNow && tool === "flightRegion" ? <>
+            <span className="oh-map-selection" data-no-translate="">{uiString("Click a region on the map.")}</span>
+            <button type="button" className="oh-tap" data-oh-war-room-cancel-region="" style={smallKey(false, false)}
+              onClick={() => pickFlightRegion(null)}>Cancel</button>
+          </> : isMobile && begun && (
+            <button type="button" className="oh-tap" data-oh-war-room-fold="" aria-expanded={!foldedNow}
+              onClick={() => setFolded((value) => !value)} style={smallKey(false, false)}>
               {foldedNow ? <>Army</> : <>Map</>}
             </button>
           )}
@@ -1483,8 +1524,9 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
           <ForcesGeneralPanel key={talkArmy.id} army={talkArmy} world={world} game={game} locked={locked} turnRunning={turnRunning}
             command={{ ground, view, navies, aircraft, onFocus: goToPlaces }} onClose={() => setTalking("")} />
         )}
-        {!foldedNow && !talkArmy && (
-          <div key={domain} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
+        {/* Keep the regional overlay and the unsubmitted selection while a phone shows the map. */}
+        {(!foldedNow || showingAir) && !talkArmy && (
+          <div key={domain} hidden={foldedNow} style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.75rem 0.85rem 1.2rem 1rem" }}>
             {isMobile && notice && <div role="alert" style={{ color: ALARM, fontSize: "0.76rem", marginBottom: "0.5rem" }}>{notice}</div>}
 
             {begun && !onBattlefields && <ChiefOfStaff {...{ game, world, player, ground, view, navies, aircraft, locked, picked: pickedOwn }}
@@ -1516,9 +1558,12 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
               <div style={softText}>{allowed ? <>Your army is being mustered.</> : <>This game's wars are fought without armies on the map.</>}</div>
             )}
 
+            {!guest && <NuclearPolicy world={world} game={game} air={strategic}
+              aircraft={begun && !onBattlefields && aircraft && !zones?.unavailable} onMap={setAirReview}
+              onSelect={pickFlightRegion} picking={tool === "flightRegion"} onFocus={goToPlaces} />}
             {begun && (
               <>
-                <TheaterView {...{ domain, zones, mine, names }} onFocus={goToPlaces} select={pickArmy} />
+                {!showingAir && <TheaterView {...{ domain, zones, mine }} onFocus={goToPlaces} select={pickArmy} />}
                 <ForcesCommand game={game} navies={navies} air={aircraft} fighting={!!relations?.fights(player)}
                   divisions={domain === "land" ? mine : null} orders={liveOrders} select={pickArmy} />
                 {domain === "sea" ? (
@@ -1535,10 +1580,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
                       {warSides.length > 0 ? <>Show the war</> : <>Show them all</>}
                     </button>
                   </div>
-                  <div style={softText}>
-                    About {men.toLocaleString()} men under arms.
-                    {coming > 0 && <> {coming} more formations are being called up.</>}
-                  </div>
+                  <ServicePanel service={service} people={population} capacity={fieldable} />
+                  {standing.length === 1 && <WarLosses world={world} war={standing[0].war} viewer={player} />}
                   <RecruitmentBase readers={view?.readers} country={player} />
                 </div>
 
@@ -1720,6 +1763,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
                     {standing.map((war) => (
                       <div key={war.id} data-oh-war-room-war="">
                         {war.name && <div data-no-translate style={{ fontSize: "0.78rem", fontWeight: 700, marginTop: "0.45rem" }}>{war.name}</div>}
+                        {standing.length > 1 && <WarLosses world={world} war={war.war} viewer={player} />}
                         {war.ours.map(partyRow)}
                         <div style={{ ...softText, marginTop: "0.4rem" }}>Against</div>
                         {war.theirs.map(partyRow)}

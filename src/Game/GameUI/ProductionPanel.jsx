@@ -47,6 +47,8 @@ function OpenProject({ row, country }) {
         }))}>{t("Open Projects")} <span aria-hidden="true">↗</span></button>;
 }
 
+const jobLabel = row => row.repair ? t("Rebuild industry") : t(sectors[row.key]);
+
 function Queue({ plan, world, country, date, currency, busy, issue }) {
     const [remove, setRemove] = useState(null);
     const [current, ...pending] = plan.steps;
@@ -60,8 +62,8 @@ function Queue({ plan, world, country, date, currency, busy, issue }) {
     return <section className="oh-production-queue" data-oh-part="country.constructionQueue">
         <h4>{t("Construction queue")}<small>{plan.steps.length} / {PROGRAM_SIZE}</small></h4>
         <div className="oh-production-active">
-            <div><strong>{t(sectors[current.key])}</strong><b>{percentDone}%</b></div>
-            <progress max={100} value={percentDone} aria-label={t(sectors[current.key])} />
+            <div><strong>{jobLabel(current)}</strong><b>{percentDone}%</b></div>
+            <progress max={100} value={percentDone} aria-label={jobLabel(current)} />
             <div><time dateTime={current.due}>{t("Expected finish")} · {dateLabel(current.due)}</time>
                 <span>{duration(Math.max(0, diffGameDays(date, current.due)))}</span></div>
             {bill.dailyMinor != null && <>
@@ -72,10 +74,10 @@ function Queue({ plan, world, country, date, currency, busy, issue }) {
             <OpenProject row={current} country={country} />
         </div>
         {pending.map((row, i) => <div key={row.serial} className="oh-production-job" data-production-booking={row.serial}>
-            <span>{i + 1} · {t(sectors[row.key])}<small>{dateLabel(row.due)} · {money(row.cost, currency)}</small></span>
+            <span>{i + 1} · {jobLabel(row)}<small>{dateLabel(row.due)} · {money(row.cost, currency)}</small></span>
             {[["up", "↑", "Move up"], ["down", "↓", "Move down"], ["cancel", "×", "Remove"]].map(([key, mark, label]) =>
                 <button key={key} type="button" className="oh-tap" data-queue-edit={key}
-                    aria-label={t(label) + " · " + t(sectors[row.key])} title={t(label)}
+                    aria-label={t(label) + " · " + jobLabel(row)} title={t(label)}
                     disabled={busy || (key === "up" && !i) || (key === "down" && i === pending.length - 1)}
                     onClick={() => key === "cancel" ? setRemove(remove === row.serial ? null : row.serial) : edit(row.serial, key)}>
                     {mark}
@@ -96,7 +98,8 @@ function BuildReview({ offer, plan, currency, sector, busy, confirm }) {
     const { book, after, planned, preview, dailyMinor, cost, due, start, queued } = offer;
     const before = planned.rows[sector], next = preview.rows[sector];
     return <div data-oh-part="country.investment" className="oh-production-review">
-        <h4>{t("Expand domestic production")} · {t(sectors[sector])}</h4>
+        <h4>{t(before.reconstruction ? "Rebuild industry" : "Expand domestic production")} · {t(sectors[sector])}</h4>
+        {before.reconstruction > 0 && figure("Damaged industrial capacity", change(percent(before.reconstruction), percent(next.reconstruction ?? 0)))}
         {figure("Domestic production", change(percent(before.domestic), percent(next.domestic)), "gain")}
         {figure("Import dependence", change(percent(before.imports), percent(next.imports)))}
         {before.shortage > 0 && figure("Shortfall", change(percent(before.shortage), percent(next.shortage)))}
@@ -112,7 +115,9 @@ function BuildReview({ offer, plan, currency, sector, busy, confirm }) {
             figure(["Budget balance", "Next 30 days"], change(money(book.balanceMinor, currency), money(after.balanceMinor, currency)))}
         {after.dailyBorrowingMinor !== book.dailyBorrowingMinor &&
             figure("Borrowing per day", change(money(book.dailyBorrowingMinor, currency), money(after.dailyBorrowingMinor, currency)), "loss")}
-        <small>{t("Costs 0.25% of GDP. Domestic production increases by 10 percentage points after 90 days.")}</small>
+        <small>{t(before.reconstruction
+            ? "Costs 0.25% of GDP. Restores 10 percentage points of industrial capacity in 90 days."
+            : "Costs 0.25% of GDP. Domestic production increases by 10 percentage points after 90 days.")}</small>
         <small>{t("The treasury pays daily during construction. Any shortfall is added to public debt.")}</small>
         <button type="button" data-oh-part="country.expandConfirm" className="oh-production-confirm"
             disabled={busy} onClick={confirm}>{t(queued ? "Add to queue" : "Start project")}</button>
@@ -148,14 +153,14 @@ export function QuickExpansion({ decision, market, world, country, currency }) {
     };
     return <div ref={panel} className="oh-production oh-quick-expansion" data-oh-part="country.quickExpansion">
         {!open && row && <div className="oh-construction-status" role="status">
-            <span>{t(row === plan.steps[0] ? "Under construction" : "Queued")} · <strong>{t(sectors[row.key])}</strong>
+            <span>{t(row === plan.steps[0] ? "Under construction" : "Queued")} · <strong>{jobLabel(row)}</strong>
                 <small>{t("Expected finish")} · {dateLabel(row.due)}</small></span>
             <OpenProject row={row} country={country} />
         </div>}
         {!open && !!plan.available.length && <button type="button" className="oh-production-confirm"
             data-oh-part="country.expandProduction" disabled={pending} aria-expanded={false}
             onClick={() => { setOpen(true); setSelection(plan.recommended); }}>
-            <SectorIcon sector="industry" />{t("Expand domestic production")}
+            <SectorIcon sector="industry" />{t(plan.planned.rows[plan.recommended]?.reconstruction ? "Rebuild industry" : "Expand domestic production")}
         </button>}
         {open && !!plan.available.length && <label>{t("Resource")}
             <select data-oh-part="country.expandSector" value={sector} disabled={pending}
@@ -267,7 +272,8 @@ export function CountryProduction({ world, country, currency, blocked }) {
                         onClick={() => setChoice(choice === k ? "" : k)}>
                         <SectorIcon sector={k} />
                         <strong>{t(sectors[k])}</strong>
-                        {recommended ? <span className="oh-recommended">{t("Recommended")}</span> : <span />}
+                        {(plan?.planned ?? market).rows[k].reconstruction && !stock ? <span className="oh-recommended">{t("Rebuild industry")}</span>
+                            : recommended ? <span className="oh-recommended">{t("Recommended")}</span> : <span />}
                         {stock && plan ? <>
                             <b dir="auto">{duration(amount / RESERVE_DAY)}</b>
                             <span className="oh-production-track oh-stock-bar" aria-hidden="true">

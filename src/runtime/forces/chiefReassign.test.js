@@ -83,7 +83,9 @@ test("two simultaneous advances preserve both army orders and reject double assi
     const troop = next.formations.find(u => u.id === units[i].id);
     assert.equal(troop.army, armies[i].id);
     const order = next.orders.find(o => o.id === troop.order);
-    assert.deepEqual([order.kind, order.shapeAt, order.state], ["move", area, "standing"]);
+    assert.deepEqual([order.kind, order.shapeAt, order.state], ["take", area, "standing"]);
+    assert.equal(order.target, area);
+    assert.ok(order.regions?.length > 0);
     assert.ok(order.arrows[troop.id].length >= 2);
   }
   assert.throws(() => issueJointOrders(ready, [...rows, rows[0]]), /stale/);

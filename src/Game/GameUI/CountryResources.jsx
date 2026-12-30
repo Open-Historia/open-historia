@@ -1,6 +1,6 @@
 /*! Open Historia — trade controls and the Country supply panel. AGPL-3.0-or-later. */
 import React, { useMemo, useState } from "react";
-import { closedTradeRoutes, previewSanctions, sanctionsOf, sectors, tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { closedTradeRoutes, emergencyDays, previewSanctions, sanctionsOf, sectors, tradeMarkets, tradingCountry } from "../../runtime/modernDayTrade.js";
 import { sectorName } from "../../runtime/supplyDecisions.js";
 import { uiString as t } from "../../runtime/translator.js";
 import { useDecision, supplyCountryName as name } from "./useSupplyDecision.js";
@@ -24,45 +24,63 @@ function ReadinessLoss({ market, before }) {
         </div>
     </section>;
 }
-export function Sanctions({ actor, target, world, busy }) {
+export function Sanctions({ actor, target, world, unseen, running, replying }) {
     const { enabled, game, issue, failed, pending } = useDecision(world, target);
-    const [choice, setChoice] = useState("");
-    const prior = enabled && sanctionsOf(world).find(r => r.from === actor && r.target === target);
-    const suspended = enabled && closedTradeRoutes(world).get(actor)?.has(target);
-    const selected = choice || (prior ? "none" : "all");
+    const [order, setOrder] = useState(null);
+    const ready = enabled && !unseen && tradingCountry(world, actor) && tradingCountry(world, target);
+    const prior = ready && sanctionsOf(world).find(r => r.from === actor && r.target === target);
+    const suspended = ready && closedTradeRoutes(world).get(actor)?.has(target) === true;
     const day = game?.gameDate;
-    const preview = useMemo(() => enabled && choice && previewSanctions(world, actor, target, choice, day),
-        [enabled, choice, actor, target, world, day]);
-    if (!enabled || !world.countryStats?.[actor]?.economy?.gdp || !world.countryStats?.[target]?.economy?.gdp) return null;
+    const choice = ready && order?.suspended === suspended && order?.prior === prior?.sector ? order?.sector : "";
+    const choose = sector => setOrder({ sector, suspended: Boolean(suspended), prior: prior?.sector });
+    const preview = useMemo(() => choice && previewSanctions(world, actor, target, choice, day, { afterWar: order.suspended }),
+        [choice, actor, target, world, day, order]);
+    if (!enabled) return null;
+    const reason = unseen ? t("Review new events before making economic decisions.") :
+        !ready ? t("Both countries need an active economy to change sanctions.") :
+        running ? t("A turn is running. This can be changed once it ends.") : replying ? t("Waiting for a reply…") : "";
+    const blocked = pending || Boolean(reason);
     return <div className="oh-trade-action" data-open={Boolean(choice)}>
-        {suspended && <small>{t("War halts all deliveries between opposing sides. Other suppliers can still trade.")}</small>}
-        {suspended && !prior ? null : !choice ? <button type="button" className="oh-tap" data-oh-part="country.sanctions" disabled={busy}
-            onClick={() => setChoice(selected)}>{t("Sanctions")}{prior && " · " + t(sectorName(prior.sector))}</button>
+        {!choice ? <button type="button" className="oh-tap" data-oh-part="country.sanctions" disabled={blocked}
+            onClick={() => choose(prior ? "none" : "all")}>{t("Sanctions")}{prior && " · " + t(sectorName(prior.sector))}</button>
         : <div data-oh-part="country.sanctionReview">
+            {suspended && <p className="oh-trade-timing" data-oh-part="country.sanctionTiming">
+                {t("Deliveries remain suspended during the war. This decision applies when trade resumes.")}
+            </p>}
             <label>{t("Sanctions")} · {name(world, target)}
                 <select data-oh-part="country.sanctionSector" value={choice} disabled={pending}
-                    onChange={event => setChoice(event.target.value)}>
+                    onChange={event => choose(event.target.value)}>
                     {prior && <option value="none">{t("Lift sanctions")}</option>}
-                    {!suspended && ["all", ...keys].filter(k => k !== prior?.sector).map(k =>
+                    {["all", ...keys].filter(k => k !== prior?.sector).map(k =>
                         <option key={k} value={k}>{t(sectorName(k))}</option>)}
                 </select>
             </label>
+            {preview && suspended && <strong className="oh-trade-heading">{t("Forecast when this trade route reopens")}</strong>}
             {preview && <div className="oh-trade-projection">
+                {keys.filter(k => choice === "all" || choice === k || prior?.sector === "all" || prior?.sector === k)
+                    .map(k => <React.Fragment key={k}>
+                        <span>{t("Imports")} · {t(sectorName(k))}</span>
+                        <b dir="ltr">{percent(preview.before.rows[k].delivered)} → {percent(preview.after.rows[k].delivered)}</b>
+                    </React.Fragment>)}
                 <span>{t("Economic independence")}</span><b>{percent(preview.after.independence)}</b>
                 <span>{t("Sanctions pressure")}</span><b dir="ltr">{percent(preview.before.pressure)} → {percent(preview.after.pressure)}</b>
+                <span>{t("Shortfall")}</span><b dir="ltr">{percent(preview.before.shortage)} → {percent(preview.after.shortage)}</b>
                 <span>{t("Competitiveness")}</span><b dir="ltr">{percent(preview.before.competitiveness)} → {percent(preview.after.competitiveness)}</b>
                 <span>{t("Growth impact")} · {name(world, target)}</span>
                 <b>{points(preview.after.effects.gdpGrowth - preview.before.effects.gdpGrowth)}</b>
                 <span>{t("Growth impact")} · {t("Your country")}</span>
                 <b>{points(preview.own.effects.gdpGrowth - preview.priorOwn.effects.gdpGrowth)}</b>
             </div>}
+            {preview && <small>{t("Imports are shown as a share of domestic demand.")}</small>}
+            {preview && preview.after.independence >= 100 && <small>{t("A score of 100 protects imports from sanctions.")}</small>}
             {preview && <ReadinessLoss before={preview.before} market={preview.after} />}
             {failed && <div role="alert">{t("Try again")}</div>}
-            <button type="button" data-oh-part="country.sanctionConfirm" disabled={!preview || busy || pending}
-                onClick={async () => { if (await issue("sanction", choice, preview.review)) setChoice(""); }}>
+            <button type="button" data-oh-part="country.sanctionConfirm" disabled={!preview || blocked}
+                onClick={async () => { if (await issue(suspended ? "sanctionAfterWar" : "sanction", choice, preview.review)) setOrder(null); }}>
                 {t(choice === "none" ? "Lift sanctions" : "Impose sanctions")}</button>{" "}
-            <button type="button" disabled={pending} onClick={() => setChoice("")}>{t("Cancel")}</button>
+            <button type="button" disabled={pending} onClick={() => setOrder(null)}>{t("Cancel")}</button>
         </div>}
+        {reason && <small role="status">{reason}</small>}
     </div>;
 }
 
@@ -103,7 +121,11 @@ export function CountryResources({ world, country, currency }) {
                 })}
             </div>
             <small>{t("All figures are estimates of supply as a share of domestic demand.")}</small>
-            {!!market.issuers.length && <p>{t("Sanctions")} · {market.issuers.map(r => name(world, r.from) + " (" + t(sectorName(r.sector)) + ")").join(", ")}</p>}
+            {!!market.issuers.length && <p data-oh-part="country.sanctionTerms">{t("Sanctions")} · {market.issuers.map(row => {
+                const days = emergencyDays(row, game.gameDate);
+                const term = days ? " · " + t("{{value}} days", { value: days }) : "";
+                return name(world, row.from) + " (" + t(sectorName(row.sector)) + term + ")";
+            }).join(", ")}</p>}
             {market.enemies.length > 0 && <p>{t("Wartime trade disruption")} · {market.enemies.map(key => name(world, key)).join(", ")}<br />{t("War halts all deliveries between opposing sides. Other suppliers can still trade.")}</p>}
             {market.blockade > 0 && <p>{t("Blockades")} · {percent(100 * market.blockade)}</p>}
             {(market.exportLoss > 0 || market.shortage > 0) && <div className="oh-trade-projection">

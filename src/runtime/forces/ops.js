@@ -16,6 +16,7 @@
 //   cancel     an order is called off: its formations are under none
 //   army       an army made of the formations picked out, with a name and a
 //              general; or (with `army`) one that exists renamed
+//   rally      send the army's idle divisions to an approved standing order
 //   reinforce  choose the one army that receives new formations, or stop sending them to it
 //   disperse   an army broken up: its formations stay, under no army
 //   name       a formation named
@@ -59,9 +60,10 @@
 //
 // Pure, and runs in bare node.
 
+import { rallyIdle, receiveDrafts, recoverFront, samePosting } from "./reinforcement.js";
 import { inheritOrders } from "./armyCommand.js";
 import { armsReader, roleOf } from "./arms.js";
-import { FULL_STRENGTH, MEN_PER_FORMATION } from "./constants.js";
+import { landService } from "./service.js";
 import { FLEET_ORDERS, fleetOrderOf, isWarship, liftOf } from "./fleets.js";
 import { WING_MISSIONS, wingMissionOf } from "./wings.js";
 import { formationKindOf } from "./formationNames.js";
@@ -71,7 +73,7 @@ import { findUnitType, mayFieldUnitType } from "../unitTypes.js";
 import { MODES, ORDER_KINDS, ORDER_UNITS_MOST, arrowsOf, formationRecord, isBorderAdvance, marches, modeFitsOrder, modeOf, normalizeForces, orderRecord, pathOf, sendsAway, slotsOf, viaOf, withArmy, withFeint, withOrder, withoutFeint } from "./state.js";
 import { ORDER_REASON_TEXTS, ORDER_REFUSAL_TEXTS } from "./orderWords.js";
 
-export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "reinforce", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
+export const FORCES_OPS = Object.freeze(["order", "mode", "release", "cancel", "army", "reinforce", "rally", "disperse", "name", "callup", "standdown", "feint", "unfeint", "fleet", "landing", "build", "wing", "rebase", "buildwing", "airborne"]);
 // What a player may tell a fleet himself (a transport is sent by a landing).
 const FLEET_OPS_ORDERS = Object.freeze(FLEET_ORDERS.filter((kind) => kind !== "transport"));
 const BUILD_MOST = 24;
@@ -140,6 +142,10 @@ export const cleanForcesOp = (op) => {
     if (units.length === 0 && !army) return null;
     return { op: "army", units, ...(army ? { army } : {}), name: clean(op.name, 80), general: clean(op.general, 80) };
   }
+  if (op.op === "rally") {
+    const army = clean(op.army, 40), order = clean(op.order, 40);
+    return army && order && units.length ? { op: "rally", army, order, units } : null;
+  }
   if (op.op === "reinforce") {
     const army = clean(op.army, 40);
     return army && typeof op.enabled === "boolean" ? { op: "reinforce", army, enabled: op.enabled } : null;
@@ -150,7 +156,9 @@ export const cleanForcesOp = (op) => {
     const count = Math.round(Number(op.count));
     const near = pointOf(op.near);
     const unitType = clean(op.unitType, 64);
-    return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST), ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) } : null;
+    if (op.destination != null && (typeof op.destination !== "string" || op.destination.length > 40)) return null;
+    const destination = clean(op.destination, 40);
+    return Number.isFinite(count) && count > 0 ? { op: "callup", count: Math.min(count, CALLUP_MOST), ...(destination && { destination }), ...(near ? { near } : {}), ...(unitType ? { unitType } : {}) } : null;
   }
   if (op.op === "feint") {
     const way = pathOf(op.way);
@@ -224,20 +232,8 @@ export const atWarWith = (wars, player) => (name, fighting = false) => list(wars
 // and never more than its people can give, as a run calls up (run.js reserveOf): `men`, all the men its people can give
 // under arms (Game/AI/forcesTurn.js menOfPeople; Infinity where nobody counts), less those under arms (by their
 // strength) and those its call-ups still to come have claimed, a formation's worth (MEN_PER_FORMATION of `era`) each.
-export const reserveLeft = (forces, owner, fieldable, { men = Infinity, era = 2 } = {}) => {
-  const key = nameKey(owner);
-  const all = normalizeForces(forces);
-  let under = 0;
-  let underMen = 0;
-  for (const formation of all.formations) {
-    if (nameKey(formation.owner) !== key) continue;
-    under += 1;
-    underMen += (formation.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era];
-  }
-  const coming = all.callups.reduce((count, callup) => count + (nameKey(callup.owner) === key ? callup.want - callup.raised : 0), 0);
-  const people = Math.floor(Math.max(0, (Number(men) - underMen) / MEN_PER_FORMATION[era] - coming));
-  return Math.max(0, Math.min(Math.floor((Number(fieldable) || 0) - under - coming), people));
-};
+export const reserveLeft = (forces, owner, fieldable, { men = Infinity, era = 2 } = {}) =>
+  landService(normalizeForces(forces), owner, { men, era, fieldable: fieldable ?? 0 }).reserve;
 
 // An op applied for a player: { forces } as it leaves them, or { error } with a reason a person can read.
 //   player     the country that asks: the formations are its own or nobody's
@@ -289,7 +285,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const kindOf = new Map(all.orders.map((order) => [order.id, order.kind]));
     // One under an order its new mode does not fit leaves it: troops told to stop conquering stop taking that region.
     const formations = all.formations.map((formation) => (wanted(formation)
-      ? formationRecord({ ...formation, mode: sent.mode, order: formation.order && !modeFitsOrder(sent.mode, kindOf.get(formation.order)) ? "" : formation.order })
+      ? formationRecord({ ...formation, awaiting: false, mode: sent.mode, order: formation.order && !modeFitsOrder(sent.mode, kindOf.get(formation.order)) ? "" : formation.order })
       : formation));
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
@@ -305,7 +301,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const formations = all.formations.map(formation => {
       if (!freed.has(formation.id)) return formation;
       const halt = advances.has(formation.order) || (sent.defend && ["conquer", "attack"].includes(formation.mode));
-      return formation.order || halt ? { ...formation, order: "", ...(halt ? { mode: "defend" } : {}) } : formation;
+      return formation.order || halt || formation.awaiting ? { ...formation, awaiting: false, order: "", ...(halt ? { mode: "defend" } : {}) } : formation;
     });
     const followed = new Set(formations.map((formation) => formation.order).filter(Boolean));
     const orders = all.orders.map((order) => ((order.state === "standing" || order.state === "under-way") && !followed.has(order.id)
@@ -341,6 +337,12 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     return army ? { forces: normalizeForces(next), army } : { error: "That army could not be made." };
   }
 
+  if (sent.op === "rally") {
+    const army = all.armies.find(entry => entry.id === sent.army && mine(entry));
+    const next = army && rallyIdle(all, army, sent, { date, atWar });
+    return next ? { forces: normalizeForces(next) } : { error: "The army has changed. Review it again." };
+  }
+
   if (sent.op === "disperse" || sent.op === "reinforce") {
     const army = all.armies.find((entry) => entry.id === sent.army && nameKey(entry.owner) === key);
     if (!army) return { error: "That army is not yours." };
@@ -351,7 +353,13 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
         if (sent.enabled && entry.reinforce && mine(entry)) return { ...entry, reinforce: false };
         return entry;
       });
-      return { forces: normalizeForces({ ...all, armies }) };
+      let next = { ...all, armies };
+      if (sent.enabled) {
+        const receiver = armies.find(a => a.id === army.id);
+        if (atWar) next = recoverFront(next, receiver, atWar);
+        next = receiveDrafts(next, receiver, { date, atWar });
+      }
+      return { forces: normalizeForces(next) };
     }
     const formations = all.formations.map((formation) => (formation.army === army.id ? { ...formation, army: "" } : formation));
     return { forces: normalizeForces({ ...all, formations, armies: all.armies.filter((entry) => entry.id !== army.id) }) };
@@ -369,15 +377,18 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
     const type = sent.unitType ? troopTypeOf(troopTypesOf(unitTypes), sent.unitType) : null;
     if (sent.unitType && !type) return { error: "There is no such unit type." };
     if (type && !mayFieldUnitType(type, owner)) return { error: "Your country may not field that unit type." };
+    if (sent.destination && sent.destination !== "reserve" &&
+        !all.armies.some(a => a.id === sent.destination && mine(a))) return { error: "That army is not yours." };
     const more = Math.min(sent.count, reserveLeft(all, owner, fieldable, { men, era }));
     if (!(more > 0)) return { error: "Your country has nobody left to call up." };
     const typeId = type?.id ?? "";
-    const known = all.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId);
+    const known = all.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId &&
+      samePosting(callup, sent.destination, sent.near));
     // (A town named is where those still to come form up nearest, as the story's call-up names one: run.js callUp.)
     const near = sent.near ? { near: sent.near } : {};
     const callups = known
       ? all.callups.map((callup) => (callup === known ? { ...callup, want: callup.want + more, ...near } : callup))
-      : [...all.callups, { owner: spelled, since: clean(date, 40), want: more, raised: 0, ...near, ...(typeId ? { unitType: typeId } : {}) }];
+      : [...all.callups, { owner: spelled, since: clean(date, 40), want: more, raised: 0, ...near, ...(sent.destination && { destination: sent.destination }), ...(typeId ? { unitType: typeId } : {}) }];
     return { forces: normalizeForces({ ...all, callups }), called: more };
   }
 
@@ -455,6 +466,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
       if (!chosen.has(wing.id)) return wing;
       if (sent.op === "wing") return { ...wing, mission };
       const { rebase: _rebase, board: _board, ...rest } = wing;
+      if (rest.mission?.clearance) rest.mission = null;
       return sent.deck ? { ...rest, board: sent.deck } : { ...rest, rebase: sent.to };
     });
     return { forces: normalizeForces({ ...all, wings }) };

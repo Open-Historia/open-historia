@@ -84,6 +84,7 @@ const BasemapPicker = lazy(() => import("../../Editor/BasemapPicker.jsx"));
 import { getLibraryState, saveGame, useLibraryState } from "../../runtime/library.js";
 import { mutateGameData, readGameData } from "../../runtime/gameState.js";
 import { refreshRuntimeState } from "../../runtime/runtimeStore.js";
+import { useCurrencyName } from "./useCurrencyName.js";
 import { ECONOMIC_DISPLAY_CURRENCIES, getActiveEconomicDisplayCurrency, normalizeEconomicDisplayCurrency, setActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { DISCORD_URL, REDDIT_URL } from "../../runtime/communityLinks.js";
 import { CommunityTile, DISCORD_BLURPLE, DiscordMark, REDDIT_ORANGERED, RedditMark } from "./communityLogos.jsx";
@@ -1734,6 +1735,7 @@ const useRequestDay = () => {
 // Task keys the request count holds that are not per-task models
 // (AI_TASK_ROUTING): a call that named no task.
 const OTHER_REQUEST_TASKS = [
+    { key: "clockOrders", label: "Automatic actions" },
     { key: "other", label: "Other" },
     { key: "direct", label: "Other" },
 ];
@@ -3199,6 +3201,7 @@ const useWorkspaceMorph = (cardRef, fromRect, closing) => {
 };
 
 const EconomicDisplayCurrencySetting = () => {
+    const currencyName = useCurrencyName();
     const { activeGameId } = useLibraryState();
     const currency = useSyncExternalStore(subscribeEconomicDisplayCurrency, getActiveEconomicDisplayCurrency);
     const [saving, setSaving] = useState(false);
@@ -3244,10 +3247,10 @@ const EconomicDisplayCurrencySetting = () => {
         <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.7rem" }}>
             <label htmlFor="oh-economic-display-currency" style={{ color: "rgba(255,255,255,0.84)", fontSize: "0.77rem", fontWeight: 700 }}>GDP display currency</label>
             <select id="oh-economic-display-currency" value={currency} onChange={change} disabled={saving} style={{ background: "var(--oh-hud-bg)", border: "1px solid var(--oh-hud-border)", borderRadius: 8, color: "white", minHeight: "2.4rem", padding: "0.4rem" }}>
-                {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => <option value={code} key={code}>{name} ({code}, {symbol})</option>)}
+                {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => <option value={code} key={code}>{currencyName(code, name)} ({code}, {symbol})</option>)}
             </select>
             <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem", lineHeight: 1.5 }}>
-                This campaign only. Fixed January 2026 reference rates; changes affect display, not economic simulation or the country's domestic currency.
+                You can change the display currency later. Accounts use US dollars and fixed January 2026 exchange rates.
             </div>
             {error && <div role="alert" style={{ color: "#fca5a5", fontSize: "0.73rem" }}>{error}</div>}
         </div>

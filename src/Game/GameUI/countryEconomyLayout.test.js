@@ -40,9 +40,11 @@ test("a single disclosure shows the amount, unit and ratio for each fiscal readi
     const budget = summaries[0][2], debt = summaries[1][2];
     assert.ok(budget.includes("Budget balance (% of revenue)") && budget.includes(accounts.rateLabel(view.balancePercent, true)));
     assert.ok(budget.includes(accounts.cashLabel(view.balanceMinor, undefined, true).exact));
-    assert.ok(debt.includes("Public debt (% of GDP)") && debt.includes(accounts.rateLabel(83.25)));
+    assert.ok(debt.includes("Public debt"));
+    assert.ok(!debt.includes(accounts.rateLabel(83.25)) && html.includes(accounts.rateLabel(83.25)));
     assert.ok(debt.includes(accounts.cashLabel(view.debtMinor).exact));
-    assert.match(debt, /country.debtRisk/);
+    assert.doesNotMatch(html, /Default risk|country.debtRisk|country.debtPayment|country.repay(Small|Large|Confirm)|<button/);
+    assert.ok(html.includes("Share of GDP"));
     assert.match(html, /treasuryCash[\s\S]+country.dailyCash/);
     assert.match(html, /<\/summary>[\s\S]+Revenue[\s\S]+Spending[\s\S]+<\/details>/);
     assert.match(html, /<\/summary>[\s\S]+Annual interest rate[\s\S]+Debt interest[\s\S]+<\/details>/);

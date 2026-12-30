@@ -1,5 +1,7 @@
 /*! Open Historia — operating balance before discretionary projects. AGPL-3.0-or-later. */
+import { openingName } from "./modernDayNames.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
+import { peaceCalendar } from "./peacePayments.js";
 import { allocateBudget } from "./budgetPolicy.js";
 import { addGameMonths, compareGameDates, formatGameDate, isCanonicalGameDate, parseGameDate } from "./gameDates.js";
 import { constructionCharge, productionSchedule } from "./constructionBilling.js";
@@ -36,14 +38,19 @@ function referenceRate(opening) {
 function principal(sheet, last, projectDebt) {
   const { gdp, publicDebt } = sheet.economy;
   const unchanged = last && publicDebt === last.publicDebt;
+  // The native aggregate field tops out at 1,000% of GDP. The uncovered
+  // principal is still owed (and bears interest) during the grace year.
+  // An explicit replacement of the debt ratio supplies a new principal.
+  const excess = (unchanged || projectDebt) && /^[1-9][0-9]{0,29}$/.test(last?.excessMinor)
+    ? BigInt(last.excessMinor) : 0n;
   // A loan draw has already established the residual in projectFinanceDebt.
   // Never reconstruct it from the aggregate ratio or charge its principal twice.
   if (projectDebt) {
     const residual = BigInt(projectDebt.otherMinor);
     const total = BigInt(Math.round(gdp * publicDebt));
-    return { residual, loans: positive(total - residual) };
+    return { residual: residual + excess, loans: positive(total - residual) };
   }
-  return { residual: unchanged && last.otherMinor != null ? BigInt(last.otherMinor) : shareOfGdp(gdp, publicDebt), loans: 0n };
+  return { residual: unchanged && last.otherMinor != null ? BigInt(last.otherMinor) + excess : shareOfGdp(gdp, publicDebt), loans: 0n };
 }
 
 function review(sheet, opening, debt, date, last, spread) {
@@ -96,23 +103,37 @@ export { accrue, annualBudget, clamp, nextQuarter, positive, principal, review, 
 // income, interest, upkeep, construction schedule and fractional cents as
 // the treasury. A skip holds the opening conditions until the next review.
 // A new accepted day always starts from the actual accounts again.
-export function surplusCalendar(world, country, start, index) {
-  const opening = openingFigures[country], sheet = world.countryStats?.[country];
+function operatingCalendar(world, country, start, index) {
+  const opening = openingFigures[openingName(world, country)], sheet = world.countryStats?.[country];
   if (!supportedWorld(world) || !opening || !supportedSheet(sheet) || !isCanonicalGameDate(start)) return () => 0n;
   const last = world.modernDayFinance?.byPolity?.[country];
   const debt = principal(sheet, last, world.projectFinanceDebt?.find(row => row.owner === country));
-  const spread = policySpread(country, bankFor(world, country));
+  const spread = policySpread(openingName(world, country), bankFor(world, country));
   const schedule = productionSchedule(world, country);
   let from = start, carry = last?.carry ?? 0, pricing, balance;
-  return (date, service = 0n) => {
+  return date => {
     if (!pricing || compareGameDates(from, pricing.nextReviewDate) >= 0) {
       pricing = review(sheet, opening, debt, from, last, spread);
       balance = annualBudget(sheet, opening, debt, pricing, world, country, index).balance;
     }
     const income = accrue(balance, 1, carry);
-    const available = income.cents - constructionCharge(schedule, from, date) - service;
+    const available = income.cents - constructionCharge(schedule, from, date);
     carry = income.carry;
     from = date;
-    return positive(available);
+    return available;
+  };
+}
+
+export const paymentCalendar = (world, start, index, options = {}) => peaceCalendar(world, start, {
+  ...options, flowFor: name => operatingCalendar(world, name, start, index),
+});
+
+export function surplusCalendar(world, country, start, index) {
+  const ordinary = operatingCalendar(world, country, start, index);
+  const transfers = paymentCalendar(world, start, index, { focus: country });
+  return (date, service = 0n) => {
+    const day = transfers?.step(date, new Map([[country, service]])).get(country);
+    const change = day ? day.received - day.paid : 0n;
+    return positive(ordinary(date) - service + change);
   };
 }

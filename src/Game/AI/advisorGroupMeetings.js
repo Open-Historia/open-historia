@@ -176,7 +176,7 @@ export const renderAdvisorGroupHistory = (messages, contacts, chiefName,
       const prose = row.role === "user" && index === latestUserIndex
         ? String(row.text || "")
         : String(row.text || "")
-          .replace(/```(?:actions|projects|deploy|institutiondraft|inteldraft|senddraft)\b[\s\S]*?```/gi, "[structured proposal recorded separately]")
+          .replace(/```(?:actions|projects|deploy|institutiondraft|inteldraft|armydraft|flagdraft|senddraft)\b[\s\S]*?```/gi, "[structured proposal recorded separately]")
           .slice(0, 3500);
       const proposed = Array.isArray(row.actionProposals) ? row.actionProposals.length : 0;
       const receipts = Object.values(row.actionReceipts || {});

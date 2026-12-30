@@ -40,7 +40,7 @@ import { dailyProjectLimit, projectLimit, splitProjectAllowance, SURPLUS_LIMIT }
 import { worksCapacity } from "./domesticMarket.js";
 import { surplusCalendar } from "./operatingBudget.js";
 import { treasuryFactor } from "./militaryFunding.js";
-import { militaryReadinessOf, readinessTargetIssue } from "./militaryStats.js";
+import { militaryReadinessOf, projectMilitaryBaseline, readinessTargetIssue } from "./militaryStats.js";
 import { openProjectFinanceClock, projectFinanceSnapshot } from "./projectFinance.js";
 import { openTreasuryPaymentClock } from "./nationalTreasurySettlement.js";
 import { nameKey, sameName } from "../../server/nameKey.js";
@@ -656,8 +656,20 @@ export const sheetOf = (world, owner) => {
 
 // Read projection for Project admission/settlement. The scenario's recorded
 // readiness counts before any live sheet exists; never materialize a default.
+const trainingFigures = ["technology", "quality"];
+export const militaryProjectStat = stat => stat === READINESS_PROJECT_STAT || trainingFigures.some(key => stat === "military." + key);
 export const projectStatSheetOf = (world, owner) => {
-  const sheet = sheetOf(world, owner);
+  let sheet = sheetOf(world, owner);
+  // Only extend existing, standard sheets. Preserve a live zero, a custom
+  // contract or an unassessed scenario. Reading does not write a rating.
+  if (sheet && !sheet.customStats && !sheet.continuity?.progressionBlocked) {
+    const source = projectMilitaryBaseline(world, owner);
+    for (const key of trainingFigures) {
+      const n = source?.[key];
+      if (!Number.isInteger(n) || n < 0 || n > 100 || Object.hasOwn(sheet.military ?? {}, key)) continue;
+      sheet = { ...sheet, military: { ...sheet.military, [key]: n } };
+    }
+  }
   const readiness = militaryReadinessOf(world, owner);
   if (readiness === null || readinessTargetIssue(world, owner)) {
     if (!Object.hasOwn(sheet?.military ?? {}, "readiness")) return sheet;
@@ -792,6 +804,9 @@ export const projectOpsContainPlan = ops => asArray(ops).some(op => {
 const projectNativePath = metric => metric === "militaryReadiness" ? READINESS_PROJECT_STAT : NATIONAL_NATIVE_METRICS[metric]?.path?.join(".");
 const readinessEffect = effect => asText(effect?.type || effect?.system || effect?.kind, 20) === "stat"
   && canonicalStatPath(effect?.stat || effect?.path || effect?.field) === READINESS_PROJECT_STAT;
+export const projectPlanUsesMilitary = plan => [...asArray(plan?.effects), ...asArray(plan?.yields)].some(effect =>
+  asText(effect?.type || effect?.system || effect?.kind, 20) === "stat" &&
+  militaryProjectStat(canonicalStatPath(effect?.stat || effect?.path || effect?.field)));
 export const projectPlanHasReadiness = plan => [...asArray(plan?.effects), ...asArray(plan?.yields)].some(readinessEffect);
 
 export const projectStatTargetIssue = (plan, definitionInput) => {
@@ -1031,7 +1046,7 @@ export const acceptProjectPlanForOwner = (plan, sheet, options = {}) =>
 // Shared preview and acceptance context. Legacy plans retain their old
 // owner lookup; versioned plans resolve every target before pricing.
 export const acceptProjectPlanInWorld = (plan, world, owner, statDefinition = null) => {
-  const readSheet = projectPlanHasReadiness(plan) ? projectStatSheetOf : sheetOf;
+  const readSheet = projectPlanUsesMilitary(plan) ? projectStatSheetOf : sheetOf;
   const resolveRelationOwner = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
   const resolveOwner = plan?.benefitVersion === PROJECT_BENEFIT_VERSION || statDefinition || projectPlanHasReadiness(plan)
     ? resolveRelationOwner
@@ -1616,6 +1631,7 @@ export function projectCashPlan(world, owner, fromDate, host) {
     service.set(row.date, (service.get(row.date) ?? 0n) + cost);
     if (row.date === tomorrow) result.dailyService += cost;
   }
+  if (service.size) result.serviceByDate = service;
   if (automatic) {
     const surplus = surplusCalendar(world, owner, fromDate);
     result.surplus = 0n;

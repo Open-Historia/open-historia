@@ -649,4 +649,14 @@ export const setNoRequestLimit = (on) => {
 };
 export const backgroundAiAllowance = () => backgroundAllowance({ settings: requestSettings, ledger: requestLedger });
 export const requestDay = () => describeDay({ settings: requestSettings, ledger: requestLedger });
+// Only a separate, explicit decision may use the last requests reserved for
+// the player. Keep the cap shared with every other background task. The reset
+// is a real-world instant, independent of the campaign date or speed.
+export const clockOrderAllowance = (direct = false, settings = requestSettings, ledger = requestLedger) => {
+    const day = ledger.today();
+    const background = backgroundAllowance({ settings, ledger: { today: () => day } });
+    const left = settings.noRequestLimit() ? Infinity : Math.max(0, settings.dailyLimit() - day.used);
+    const reason = !left ? "daily" : direct ? "" : background.reason;
+    return { allowed: !reason, reason, left, resetAt: day.resetAt };
+};
 export const announceRequestBudgetChange = announce;

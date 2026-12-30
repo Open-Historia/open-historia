@@ -179,6 +179,10 @@ const ForcesLayers = () => {
   const diplomaticView = useDiplomaticView();
   const roomOpen = useWarRoom((state) => state.open && state.forces);
   const picked = useWarRoom((state) => state.picked);
+  // Keep the ground itself and the active branch visible. A landing,
+  // troop selection or a land tool still needs the actual counters.
+  const overview = useWarRoom(s => s.open && s.forces && !!s.coverage &&
+    !s.picked?.length && ["pan", "fleet", "aircraft"].includes(s.tool));
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
   const everyTroopWanted = useEveryTroopShown();
@@ -309,7 +313,7 @@ const ForcesLayers = () => {
   // (runtime/forces/separation.js), so none is drawn anywhere else for it not to cover another.
   // A skip that lands is played: each counter goes the way its formation went in the run, at the head of its arrow
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
-  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
+  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun && !overview });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
   const armyData = useMemo(() => (begun ? armyFeatures(deployed, { colorOf: colors.counter, player }) : EMPTY), [begun, deployed, colors, player]);
   // The army mark the pointer is over, by its key: lit, as one the war room points at is.
@@ -648,11 +652,11 @@ const ForcesLayers = () => {
           paint={{ "line-color": ["get", "color"], "line-width": OUTLINE_WIDTH, "line-opacity": 0.95 }}
         />
       </Source>
-      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
+      <ForcesArrows forces={begun && !overview ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
       {/* Harbours, airfields, wings and the day's fire between ships, shore and air (SeaAirMarks.jsx). */}
       {roomOpen && begun && <TheaterLayer beforeId={lineBefore} />}
       <SeaAirMarks forces={begun ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
-      <Source id="forces-orders-source" type="geojson" data={orderData}>
+      <Source id="forces-orders-source" type="geojson" data={overview ? EMPTY : orderData}>
         <Layer
           id="forces-orders-casing"
           type="line"
@@ -692,7 +696,7 @@ const ForcesLayers = () => {
         />
       </Source>
       {/* A country's bases, from too far off for the counters of those stationed in them. */}
-      <Source id="forces-bases-source" type="geojson" data={baseData}>
+      <Source id="forces-bases-source" type="geojson" data={overview ? EMPTY : baseData}>
         <Layer
           id="forces-bases"
           type="circle"
@@ -725,7 +729,7 @@ const ForcesLayers = () => {
         />
       </Source>
       {/* Every country's armies in the field, from too far off for their counters: a mark an army with its count. */}
-      <Source id="forces-armies-source" type="geojson" data={armyData}>
+      <Source id="forces-armies-source" type="geojson" data={overview ? EMPTY : armyData}>
         <Layer
           id="forces-armies-lit"
           type="circle"
@@ -768,7 +772,7 @@ const ForcesLayers = () => {
       {/* The counters: those that stand still all through a run being played, set once, and those that go somewhere
           in it, handed to the map frame by frame (useMarchReplay.js). Each with the same layers. */}
       {[[TROOP_SOURCE, troopShown.still, ""], [MOVING_TROOP_SOURCE, troopShown.moving, "-moving"]].map(([sourceId, data, suffix]) => (
-        <Source key={sourceId} id={sourceId} type="geojson" data={data}>
+        <Source key={sourceId} id={sourceId} type="geojson" data={overview ? EMPTY : data}>
           <Layer
             id={`forces-troops-lit${suffix}`}
             type="circle"

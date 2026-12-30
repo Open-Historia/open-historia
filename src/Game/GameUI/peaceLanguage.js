@@ -3,6 +3,8 @@
 // The machine fields stay in their original language. These are exact
 // whole-clause matches for historical saves. Never infer a new settlement
 // from a word embedded in a longer condition, particularly a negation.
+import { peaceClause } from "../../runtime/peaceTerms.js";
+
 const fixed = new Map([
   ["immediate ceasefire upon agreement", "Immediate ceasefire upon agreement"],
   ["immediate ceasefire", "Immediate ceasefire"],
@@ -36,5 +38,5 @@ function localClause(original, t) {
 export const localConditions = (conditions, t) => conditions.replace(/[^;]+/gu, original => {
   const part = original.trim();
   if (!part) return original;
-  return original.replace(part, () => localClause(part, t));
+  return original.replace(part, () => localClause(peaceClause(part), t));
 });

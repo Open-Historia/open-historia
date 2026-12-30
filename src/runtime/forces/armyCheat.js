@@ -1,4 +1,5 @@
 /*! Open Historia — single-player division and army editor. AGPL-3.0-or-later. */
+import { receiveDrafts } from "./reinforcement.js";
 import { inheritOrders } from "./armyCommand.js";
 import { atWarWith } from "./ops.js";
 import { BASE_WORKS_MOST, FORMATIONS_MOST, FORMATIONS_PER_OWNER_MOST, FULL_STRENGTH, LAND_KINDS, MEN_PER_FORMATION } from "./constants.js";
@@ -205,7 +206,11 @@ export function reviewArmyRoster(world, game, request = {}) {
   });
   const result = { ...edited, armies, formations };
   if (army && joining) inheritOrders(forces, result, picked, context);
-  return { target: disband ? "" : target, joining, leaving, adjusted: adjusted.size, closing, previous, forces: result };
+  const updated = reinforce && !current?.reinforce
+    ? receiveDrafts(result, armies.find(a => a.id === target), context) : result;
+  const extra = updated === result ? 0 : updated.formations.filter((f, index) =>
+    f.army === target && formations[index].army !== target).length;
+  return { target: disband ? "" : target, joining: joining + extra, leaving, adjusted: adjusted.size, closing, previous, forces: updated };
 }
 
 export function applyArmyRoster(world, game, request, confirmed = false) {

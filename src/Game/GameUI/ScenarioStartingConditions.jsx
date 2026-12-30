@@ -1,5 +1,6 @@
 /*! Shared scenario/game starting-condition controls; persistence remains with the enclosing form. */
 import React, { useId } from "react";
+import { useCurrencyName } from "./useCurrencyName.js";
 import { ECONOMIC_DISPLAY_CURRENCIES } from "../../runtime/economicDisplayCurrency.js";
 import { isOfferedCountry } from "../../runtime/newGameWorld.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
@@ -28,6 +29,7 @@ export function ProjectFundingField({ formState, onChange, styles }) {
 
 export default function ScenarioStartingConditions({ formState, onChange, countryOptions, kind, formColumns, styles, includeProjectFunding = kind === "scenario", designer = false, countryPresentation = null }) {
   const { editorCardStyle, editorCardTitleStyle, fieldLabelStyle, inputStyle } = styles;
+  const currencyName = useCurrencyName();
   const countryListId = useId();
   const countryInput=(
     <>
@@ -68,11 +70,11 @@ export default function ScenarioStartingConditions({ formState, onChange, countr
           <label htmlFor={countryListId+"-currency"} style={fieldLabelStyle}>{kind === "scenario" ? "Default GDP display currency" : "GDP display currency"}</label>
           <select id={countryListId+"-currency"} style={inputStyle} value={formState.economicDisplayCurrency || "USD"} onChange={(event) => onChange("economicDisplayCurrency", event.target.value)}>
             {ECONOMIC_DISPLAY_CURRENCIES.map(({ code, name, symbol }) => (
-              <option key={code} value={code}>{name} ({code}, {symbol})</option>
+              <option key={code} value={code}>{currencyName(code, name)} ({code}, {symbol})</option>
             ))}
           </select>
           <div style={{ color: "rgba(255,255,255,0.45)", fontSize: "0.7rem", lineHeight: 1.4, marginTop: "0.35rem" }}>
-            {kind === "scenario" ? "Suggested for new campaigns; players can override it." : "This campaign only."} GDP numbers remain in canonical 2026 USD.
+            You can change the display currency later. Accounts use US dollars and fixed January 2026 exchange rates.
           </div>
         </div>
         {includeProjectFunding && <ProjectFundingField formState={formState} onChange={onChange} styles={styles}/>}

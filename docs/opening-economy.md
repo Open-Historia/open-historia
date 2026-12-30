@@ -89,7 +89,9 @@ The [Fiscal Space primary balance](https://www.worldbank.org/content/dam/theworl
 - Project loans keep their own repayment schedules. Only ordinary project payments and actual loan service enter cash spending. Loan-funded expenses are excluded. The 30-day projection includes scheduled project payments, loan service and construction. Expand **Daily balance** for the coming day and the last settlement, including actual borrowing and the change in cash.
 - Pricing is reviewed in January, April, July and October. Each point of debt-to-GDP or inflation above its opening reference adds 0.045 or 0.12 percentage points respectively, up to a total annual rate of 20%. A direct budget, GDP or debt edit can prompt an earlier review. On a regular time skip the game accrues the elapsed days in blocks ending at quarter boundaries using the available period readings. The daily clock can respond sooner to changes within those blocks.
 
-Right-click **Public debt** to repay $1 billion of sovereign principal. Hold Shift while right-clicking to repay $100 billion. The same amounts are available as buttons inside the debt breakdown. Each payment is in US dollars, shown in the campaign currency and limited to the lower of the cash on hand and the principal still owed. Project loans retain their own payment schedules.
+Right-click **Public debt** to repay $1 billion of sovereign principal. Hold Shift while right-clicking to repay $100 billion. Hover over the amount or focus it to see the shortcuts. With the row focused, use Ctrl + Enter or Ctrl + Shift + Enter for the same amounts. On a touchscreen, expand the row and choose an amount. Simply opening the row never makes a payment. Each payment is in US dollars, shown in the campaign currency and limited to the lower of the cash on hand and the principal still owed. Project loans retain their own payment schedules.
+
+Expand **Public debt** to enable **Automatic debt repayment**. It starts off. The default share is 30% and can be set from 1% to 100%. Each day it uses only the remaining surplus after interest, construction, project and loan payments, and reparations. It never uses existing reserves, borrows to repay, or reduces project loan principal. The budget balance excludes principal repayments. Daily treasury change and the last settlement include them. Unused fractions of a cent carry forward while the same rule is active.
 
 ### Domestic market
 
@@ -106,6 +108,16 @@ A limit in the campaign's display currency applies to the next 30 days of ordina
 **Use the available surplus** is a continuing choice. Each day, ordinary project spending can use the positive balance left after regular expenses, interest, loan payments and construction. The panel shows today's allowance and an estimate for the next 30 days. A deficit suspends those payments until the balance improves. **Manual** keeps a fixed limit, including any amount previously saved in an older campaign.
 
 **No limit** removes the ceiling. At the next settlement, projects stalled for lack of funds share the available payments with other work at the same priority. Even a small payment earns progress. Paused projects, projects with funding turned off and work blocked for other reasons stay on hold.
+
+### Budgets after peace
+
+A country that starts with national totals keeps those totals after a peace settlement if the original map, the signed treaty and the change in legal ownership agree. All parties in a transfer must retain territory and have their original national accounts. A military occupation alone never transfers GDP or population. The game has no regional breakdown of these totals, so it leaves the recorded values in place. Detailed regional accounts, custom scenarios and unresolved claims still use their own assessment rules.
+
+In older games the same check can resume a national budget when both sides last settled on the date of the peace treaty and kept the territory they held. No missed months are billed retroactively. A later change of ownership, an incomplete map or a conflicting claim can prevent automatic recovery.
+
+Reparations between standard national accounts begin on the day after peace. The daily obligation uses the payer's annual GDP share divided by 365, with fractions of a cent carried forward. The budget settles ordinary costs and debt service first. The oldest unpaid claim has priority. Both governments record the amount actually transferred. Receipts cannot fund another reparation on the same day. Unpaid amounts stay due even after the term ends.
+
+The Economy panel separates transfers from arrears. The next 30 days are a projection at current rates. The automatic project limit includes expected payments and receipts. A new peace signed at the end of a time skip starts with zero paid days. Scenarios with their own Treasury settlement keep that system.
 
 ### Central bank
 
@@ -124,7 +136,9 @@ The Modern Day map uses annual percentages from December 2015, rounded to three 
 
 ### Default and recovery
 
-Interest at 20% of revenue raises the risk indicator, and at 40% the risk is high. A default occurs when interest reaches 55% of revenue and the country cannot cover its shortfall with cash. Hitting the simulation's debt limit of 1,000% of GDP also triggers restructuring. The game reduces unsecured principal by at least 35%, targeting interest of at most 25% of revenue at the current rate. Contracted project principal remains intact.
+When interest takes at least 55% of revenue and a country needs to borrow to cover its daily shortfall, the government has one calendar year from that day to restore solvency. Crossing 1,000% of GDP in debt starts the same countdown. Principal above the native percentage range still accrues interest. The country's own ledger and budget preview show the remaining days and the deadline. The warning is private. A solvent daily close clears it. A new crisis starts a new year. A deadline that starts on February 29 falls on February 28 the next year.
+
+If the shortfall persists on the anniversary, the country defaults. Restructuring reduces unsecured principal by at least 35%, targeting interest of at most 25% of revenue at the current rate. Contracted project principal remains intact.
 
 A default reduces stability by 12 points, reputation by 15 and GDP growth by 4, and raises inflation by 6. The effects apply once. Recovery requires at least 90 days, no new insolvency and interest back at or below 35% of revenue. Stability and reputation then regain three points each. These thresholds and effects are game rules.
 

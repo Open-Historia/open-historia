@@ -18,6 +18,9 @@ export const clockInterruption = (before, after, country) => {
   if (offersTo(after, country).some(id => !seen.has(id))) return clockReasons.peace;
   const answered = new Set(callsTo(before, country));
   if (callsTo(after, country).some(id => !answered.has(id))) return clockReasons.ally;
+  const airborne = wing => wing.mission?.clearance?.actor === country && wing.owner === country && wing.mission?.state === "standing";
+  const waiting = country && before?.forces?.wings?.find(airborne);
+  if (waiting && !after?.forces?.wings?.some(wing => wing.id === waiting.id && airborne(wing))) return clockReasons.flight;
   return "";
 };
 
@@ -45,11 +48,11 @@ export const clockPeriodEnd = (game, world) => {
 };
 
 const inputs = [
-  "forces", "units", "unitTypes", "wars", "warResources", "warWeariness", "warSettings", "fortifications",
+  "forces", "serviceRoll", "nuclearPolicy", "forcesWarLog", "units", "unitTypes", "wars", "warResources", "warWeariness", "warSettings", "fortifications",
   "battlefields", "regionOwnershipOverrides", "regionSovereigntyOverrides", "regionClaimants",
   "pendingUnitOrders", "blockades", "projects", "nationalTreasury", "modernDayFinance", "modernDayTrade", "projectFinanceDebt", "projectFinance", "agreements", "reparations",
   "spies", "spySeal", "seatSeals", "intelligence", "internationalReputation", "puppets", "chargedRefusals",
-  "peaceTreaties", "incursions", "groups", "groupAreas", "powerStatus", "politicalWorld", "storylines",
+  "peaceTreaties", "borderWatch", "incursions", "groups", "groupAreas", "powerStatus", "politicalWorld", "storylines",
   "polityOverrides", "relations", "institutions", "politicalActors", "simulationHistory", "countryStats", "peaceOffers", "callsToArms",
 ];
 export const changesBetween = (base, next) => [...new Set([...Object.keys(base), ...Object.keys(next)])]

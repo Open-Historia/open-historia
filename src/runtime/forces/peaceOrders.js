@@ -1,5 +1,6 @@
 /*! Open Historia — orders at the end of a war. AGPL-3.0-or-later (see LICENSE). */
 import { compareGameDates } from "../gameDates.js";
+import { leftAlone } from "./advised.js";
 import { nameKey, pressingModes } from "./parties.js";
 import { isStaffOffensive } from "./state.js";
 import { closeOrder } from "./tasks.js";
@@ -93,7 +94,7 @@ export const standDownAfterWar = (run, before) => {
   if (!pairs.size) return;
   const empty = new Map();
   const ended = owner => pairs.get(nameKey(owner)) ?? empty;
-  const players = new Set(list(run.input.players).map(nameKey));
+  const manual = leftAlone(run.input.players, run.input.advised, "land");
   const orders = new Map(run.orders.filter(live).map(order => [order.id, order]));
   for (const order of orders.values()) {
     const names = ended(order.owner);
@@ -120,8 +121,9 @@ export const standDownAfterWar = (run, before) => {
     const order = orders.get(t.orderId);
     if (order && order.kind !== "withdraw") continue;
     // Older saves can have unattached formations still pressing a staff
-    // counterattack. A fresh player stance is not a staff order.
-    const orphan = !order && !players.has(t.key) && run.staffs.has(t.key) && !run.warRelations.atWar(t.owner);
+    // counterattack. Include a player's delegated army, while preserving
+    // fresh manual stances and formations still fighting on another front.
+    const orphan = !order && !manual.has(t.key) && run.staffs.has(t.key) && !run.warRelations.atWar(t.owner);
     const onTheirs = before && t.region >= 0 && [run.ground.holderAt(t.lng, t.lat, t.region),
       run.holders.holder(t.region), run.holders.land(t.region)].some(name => names.has(nameKey(name)));
     if (order || orphan || onTheirs) {

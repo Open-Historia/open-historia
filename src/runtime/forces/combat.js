@@ -55,6 +55,7 @@
 // Pure, and runs in bare node.
 
 import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, STRETCH_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, GONE_AT, assaultLossPerDay } from "./constants.js";
+import { localSupport } from "./combatSupport.js";
 import { guardLeft, punchLeft } from "./conditions.js";
 import { worksOf } from "./march.js";
 import { worldOf } from "./core/worlds.js";
@@ -190,8 +191,9 @@ const fightInCore = (run) => {
   for (let k = 1; k <= members[0]; k += 1) {
     const at = members[k];
     const troop = troops[at];
-    c.attack[at] = attackOf(troop);
-    c.defence[at] = defenceOf(run, troop, false);
+    const depth = localSupport(run, troop);
+    c.attack[at] = attackOf(troop) * depth;
+    c.defence[at] = defenceOf(run, troop, false) * (1 + (depth - 1) / 2);
     const [ready, works, ground] = standingOf(run, troop);
     c.ready[at] = ready;
     c.works[at] = works;

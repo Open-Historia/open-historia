@@ -1,7 +1,7 @@
 /*! Open Historia — territorial losses in peace talks: tests. AGPL-3.0-or-later (see LICENSE). */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TERRITORY_AS_HELD, TERRITORY_RESTORED, termsWorth, wouldAccept } from "../../runtime/peaceTerms.js";
+import { TERRITORY_AS_HELD, TERRITORY_RESTORED, termsWorth, wouldAccept, peaceSession, previousSettlement } from "../../runtime/peaceTerms.js";
 import { buildWarStatsBlock, describePeaceTalk, describeWarStats, peaceContext } from "./warStatsPrompt.js";
 
 const front = { territory: TERRITORY_AS_HELD };
@@ -102,4 +102,41 @@ test("a long war report keeps the speaker's own losses, weariness and supplies w
   assert.match(block, /Supplies.*20 of 100/);
   assert.equal(block.match(/reckoning/g)?.length, 1);
   assert.equal(buildWarStatsBlock({ world, countries: ["B"], max: 20 }), "");
+});
+
+test("late answers cannot accept revised terms or a second war", () => {
+  const world = scenario(3);
+  const a = peaceSession(world, "B", "A");
+  assert.ok(a);
+  assert.equal(peaceSession({ ...world, round: 5 }, "B", "A"), a);
+  assert.equal(peaceSession({ ...world, wars: [] }, "B", "A"), "");
+  assert.notEqual(peaceSession(world, "A", "B"), a);
+  for (const change of [{ id: "another" }, { terms: restored }, { status: "declined" }]) {
+    const after = { ...world, peaceOffers: [{ ...world.peaceOffers[0], ...change }] };
+    assert.notEqual(peaceSession(after, "B", "A"), a);
+  }
+  world.wars[0] = { ...war, id: "second" };
+  assert.equal(peaceSession(world, "B", "A"), "");
+  world.peaceOffers[0].warId = "second";
+  assert.notEqual(peaceSession(world, "B", "A"), a);
+});
+
+test("negotiations distinguish a prior settlement and retain coalition losses for this war alone", () => {
+  const world = scenario(7, restored);
+  world.peaceTreaties = [{ id: "t", warId: "first", date: "2016-09-30", from: "B", to: "A", terms: front }];
+  world.forcesWarLog = { first: { lost: [7, 9] },
+    ab: { lost: [800, 3600], strength: [["2016-10-12", 86, 20, 98, 68]] } };
+  world.peaceOffers.unshift({ id: "last", warId: "ab", from: "B", to: "A", terms: front, status: "declined" });
+  assert.equal(previousSettlement(world, war, "B", "A").warId, "first");
+  const offer = talk(world);
+  assert.match(offer, /concerns this war only/);
+  assert.match(offer, /declined\) by A/);
+  assert.match(offer, /figure and duration/);
+  assert.doesNotMatch(offer, /declined\) by B/);
+  const status = describeWarStats(world, "B").join("\n");
+  assert.match(status, /its side 3600, opposing side 800/);
+  assert.match(status, /outnumbered/);
+  assert.doesNotMatch(status, /its side 9,/);
+  world.peaceTreaties[0].from = "C";
+  assert.equal(previousSettlement(world, war, "A", "B"), null);
 });

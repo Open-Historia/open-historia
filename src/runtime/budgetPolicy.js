@@ -119,7 +119,7 @@ export function allocateBudget({ world, country, gdp, originalRevenue, originalS
   spending.defence = cost < 0n ? 0n : cost;
   ordinary += spending.defence;
   let remainder = spending.defence;
-  for (const k of ["land", "navy", "air", "operations", "war"]) {
+  for (const k of ["land", "navy", "air", "operations", "war", "nuclear"]) {
     const line = forces.total > 0 ? portion(spending.defence, forces[k] / forces.total) : 0n;
     military[k] = line > remainder ? remainder : line;
     remainder -= military[k];
@@ -161,5 +161,6 @@ export function economyStamp(world, country, date, plan, bank, book, limit = pro
   const prior = bankFor(world, country);
   return JSON.stringify([date, policyStamp(world, country, plan), prior.rate, prior.automatic, bank?.rate, bank?.automatic,
     projectLimit(world, country), limit, book?.allocation?.projectMinor, book?.dailyBalanceMinor, book?.cashMinor,
-    book?.annualRate, book?.interestMinor, book?.balanceMinor, book?.bank?.average, book?.bank?.projection?.inflation]);
+    book?.annualRate, book?.interestMinor, book?.balanceMinor, book?.bank?.average, book?.bank?.projection?.inflation,
+    book?.repayment?.enabled, book?.repayment?.percent]);
 }

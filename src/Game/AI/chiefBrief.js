@@ -99,7 +99,9 @@ const brief = [
   "Sea hunt seeks transports. Air hunt is anti-submarine. Air ships targets ships. Air supply disrupts enemy supplies. Land stay holds present positions.",
   "Units must be listed refs. A = land army, D = division, S = ship or fleet, W = air wing. PICKED means selected ground troops. ALL means all available in this service.",
   "Use PICKED for an unnamed land force when there is a selection. Never substitute ALL when a specific force is missing or a requested count cannot be met. No unit may receive two tasks.",
-  "An action against a named front requires the front's name in the current message. Release is allowed only if replace is true. Readiness, routes and range are checked by the game.",
+  "The player can use a country name in any language. Match it to the current situation. Front and unit references are private wire values. Never ask the player to type them, or include them in a reply. Names in old messages do not establish the current state of war.",
+  "Use the named target in the current message. For an explicit general advance with exactly one hostile land front use that front. If several could match ask for the country name. Release is allowed only if replace is true. Readiness, routes and range are checked by the game.",
+  "An explicit order to use every available service on one front permits a joint plan. Use ALL for each requested service, one mission per service. With no unit names or selection, a direct order uses available units without asking for a roster.",
   "Use brief_chief_of_staff or return only its JSON arguments, with intent, reply, tasks. Every task must contain service, mission, area, units and quote.",
 ].join("\n");
 
@@ -156,9 +158,12 @@ const briefing = (desk, text, picked) => {
   for (const area of list(desk.areas)) {
     const labels = areaNames(area);
     const named = [...labels].some(label => contains(phrase, label));
-    if (fronts.length >= 48 || (fronts.length >= 32 && !named)) continue;
+    if (fronts.length >= 48 || (fronts.length >= 32 && !named && !area.enemy)) continue;
     const ref = "F" + (fronts.length + 1);
-    areas.set(ref, { area, labels, named });
+    // Older conversations suggested these references to players. Accept a
+    // current one, but show the actual country before committing any orders.
+    labels.add(fold(ref));
+    areas.set(ref, { area, labels, named: named || contains(phrase, fold(ref)) });
     fronts.push([ref, short(area.country), short(lookupLabel(area.country)), Boolean(area.lines?.length), !!area.enemy,
       desk.relations.enemiesOf(desk.player).includes(nameKey(area.country))]);
   }
@@ -247,7 +252,7 @@ const scopeOf = (task, context) => {
 
 // One front per unit, across the entire answer. An invalid row invalidates
 // the proposal; it cannot broaden a named subset or silently drop a branch.
-const resolve = (tasks, context, desk, text) => {
+const resolve = (tasks, context, desk, text, implied = "") => {
   if (!Array.isArray(tasks) || !tasks.length || tasks.length > cap || caution(text)) return refuse("scope");
   const requests = [], used = new Set();
   for (const task of tasks) {
@@ -257,11 +262,16 @@ const resolve = (tasks, context, desk, text) => {
         !clean(quote) || !text.includes(quote)) return refuse("scope");
     if (mission === "release" && !desk.replace) return refuse("release");
     const front = context.areas.get(area);
-    if (area !== "HOME" && (!front?.named || ![...front.labels].some(label => contains(fold(quote), label)))) return refuse("scope");
+    if (area !== "HOME" && area !== implied &&
+        (!front?.named || ![...front.labels].some(label => contains(fold(quote), label)))) return refuse("scope");
+    if (mission === "advance" && front && !front.area.enemy) {
+      return { requests: [], reply: uiString("An advance requires an active war or ongoing fighting with that country.") };
+    }
     if (!permits(desk, service, mission, front?.area)) return refuse();
     const rows = scopeOf(task, context);
     if (!rows) return refuse("scope");
-    if (!rows.length) return refuse();
+    if (!rows.length) return { requests: [], reply: uiString("No available units can carry out these orders.") +
+      (desk.replace ? "" : " " + uiString("Only available units receive orders. Existing orders stay in place.")) };
     const ids = [];
     for (const row of rows) {
       const key = service + ":" + row.id;
@@ -281,6 +291,56 @@ const resolve = (tasks, context, desk, text) => {
   if (services.some(service => context.mentioned[service].some(ref =>
     !context.refs.get(ref).members.every(unit => used.has(service + ":" + unit.id))))) return refuse("scope");
   return { reply: uiString("Orders prepared for review. Nothing has been issued."), requests };
+};
+
+// Short general commands can use the one live land front. A target
+// reference or an inferred destination always goes through review. Never
+// revive an old order, expand a selection, or choose between two enemies.
+const advanceCommand = (desk, context, text) => {
+  const phrase = fold(text).replace(/[.!]+$/u, "");
+  const exact = ["Start offensive", "Advance"].map(k => fold(uiString(k))).includes(phrase);
+  const lead = exact ? [phrase] : phrase.match(/^(?:(?:а )?(?:теперь|сейчас|давай|давайте|now|please) )?(?:(?:начать|начни|начните|начинайте|начинай|продолжай|продолжить) наступление|наступай(?:те)?|наступать|start (?:the |an )?(?:advance|offensive)|begin (?:the |an )?(?:advance|offensive)|advance|attack|атакуй(?:те)?|захвати(?:те)?|захватить)(?=$|[\s.,!])/u);
+  if (!lead || caution(text) || /[;:\n]/u.test(text)) return null;
+  let rest = phrase.slice(lead[0].length).trim().replace(/^(?:на|по|into|on|against) /u, "");
+  // Only an explicit delegation may include other services. Keep a
+  // separate, narrow grammar so conditional directions still need review.
+  const parts = rest.split(/[.!]\s*|,?\s+(?=использ|задейств|use all |with all )/u).filter(Boolean);
+  const joint = /^(?:(?:использу(?:й|йте)|задейству(?:й|йте)) (?:все|всю) (?:доступные |доступную )?(?:нам )?(?:военные ресурсы|вооруженные силы|силы|рода войск)|(?:use|with) all (?:available )?(?:military )?(?:resources|forces|services))(?=$|[ ,])/u;
+  const mandate = parts.find(p => joint.test(p));
+  let repeated = "";
+  if (mandate) {
+    if (parts.length > 2 || parts.at(-1) !== mandate || services.some(s => context.mentioned[s].length)) return null;
+    const tail = mandate.replace(joint, "").trim();
+    if (tail) {
+      // A repeated objective must name exactly the same country. Never
+      // discard a time, restriction, second goal or an unknown instruction.
+      const goal = tail.match(/^(.*?)\s*,\s*(?:но |и )?(?:захвати(?:те)?|займи(?:те)?|возьми(?:те)?) (.+)$/u);
+      if (!goal || (goal[1] && !/^(?:армию |флот |авиацию )?(?:и )?(?:все что хочешь делай|действуй на свое усмотрение)$/u.test(goal[1]))) return null;
+      repeated = goal[2];
+    }
+    rest = parts.slice(0, -1).join("");
+  }
+  const fronts = [...context.areas];
+  const direct = rest ? fronts.filter(([, r]) => r.labels.has(rest)) : [];
+  if (rest && direct.length !== 1) return null;
+  const named = fronts.filter(([, r]) => r.named);
+  if (named.length > 1 || (direct.length && named.some(([ref]) => ref !== direct[0][0]))) return refuse("scope");
+  const live = fronts.filter(([, r]) => r.area.enemy && r.area.lines?.length);
+  const front = direct[0] ?? named[0] ?? (live.length === 1 ? live[0] : null);
+  if (!front) return { requests: [], reply: live.length
+    ? uiString("Which country should the advance target?")
+    : uiString("An advance requires an active war or ongoing fighting with that country.") };
+  if (repeated && !front[1].labels.has(repeated)) return refuse("scope");
+  const [ref, { area }] = front;
+  const selected = !mandate && context.selected.size > 0;
+  const task = (service, mission) => ({ quote: text, service, mission, area: ref, units: [selected ? "PICKED" : "ALL"] });
+  const tasks = [task("land", "advance")];
+  if (mandate && area.enemy) {
+    if (context.eligible.air.length && permits(desk, "air", "support", area)) tasks.push(task("air", "support"));
+    if (context.eligible.sea.length && permits(desk, "sea", "blockade", area)) tasks.push(task("sea", "blockade"));
+  }
+  const plan = resolve(tasks, context, desk, text, named.length ? "" : ref);
+  return (!rest || mandate || /^f\d+$/u.test(rest)) && plan.requests.length ? { ...plan, review: true } : plan;
 };
 
 const statusReply = context => {
@@ -313,8 +373,14 @@ export const askChief = async ({ desk, text, talk = [], picked = [], signal, cal
   if (!said || said.length > 2400 || !desk?.player || desk.game?.humanCountries?.length) return refuse("scope");
   const context = briefing(desk, said, list(picked));
   if (["/status", "status", "summary", "статус", "сводка"].includes(fold(said).replace(/[?？؟]$/u, ""))) return statusReply(context);
+  const direct = advanceCommand(desk, context, said);
+  if (direct) return direct;
   const local = shortcutsFor(said, context);
-  if (local) return resolve(local, context, desk, said);
+  if (local) {
+    const plan = resolve(local, context, desk, said);
+    if (plan.requests.length && /\bF\d+\b/iu.test(said)) plan.review = true;
+    return plan;
+  }
   const notes = list(talk).filter(line => ["commander", "chief"].includes(line?.who) && clean(line.text))
     .slice(-6).map(({ who, text: message }) => ({ who, text: clean(message).slice(0, 400) }));
   const input = JSON.stringify({ situation: context.situation, conversation: notes, message: said });
@@ -324,9 +390,16 @@ export const askChief = async ({ desk, text, talk = [], picked = [], signal, cal
   signal?.throwIfAborted();
   const answer = decode(result);
   if (!exact(answer, ["intent", "tasks", "reply"]) || !Array.isArray(answer.tasks) || typeof answer.reply !== "string") return refuse("scope");
-  if (answer.intent === "order") return resolve(answer.tasks, context, desk, said);
+  if (answer.intent === "order") {
+    const plan = resolve(answer.tasks, context, desk, said);
+    if (plan.requests.length && /\bF\d+\b/iu.test(said)) plan.review = true;
+    return plan;
+  }
   if (!["answer", "clarify"].includes(answer.intent) || answer.tasks.length || !clean(answer.reply)) return refuse("scope");
-  const reply = clean(answer.reply).slice(0, 1800);
+  const reply = clean(answer.reply).slice(0, 1800).replace(/\bF[1-9]\d?\b/gu, ref => {
+    const country = context.areas.get(ref)?.area.country;
+    return country ? lookupLabel(country) || country : ref;
+  });
   if (/orders? (?:have been |were )?(?:issued|sent|executed)|i (?:have )?(?:ordered|sent|deployed)|приказ\p{L}* (?:отда|выполне|выда|отправле)|(?:войска|силы) (?:направлены|отправлены)/iu.test(reply)) return refuse();
   return { reply, requests: [] };
 };

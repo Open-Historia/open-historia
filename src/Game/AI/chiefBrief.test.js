@@ -123,3 +123,34 @@ test("the approved local format goes through the three native mission planners",
   assert.deepEqual(jointOrders(live, result.requests[0]).map(r => r.branch), ["land", "sea", "air"]);
   assert.equal((await offline("Блокада Испании", { desk: live })).requests[0]?.sea, "blockade");
 });
+
+test("the chief accepts a country, a current front reference or the only active border without asking for internal names", async () => {
+  const local = { ...desk, areas: [{ ...desk.areas[0], country: "France" }, desk.areas[1]], relations: { enemiesOf: () => ["france"] } };
+  for (const text of ["Начать наступление на F1", "Начать наступление на Францию", "Начните наступление", "Advance", "advance on France"]) {
+    const answer = await offline(text, { desk: local, picked: ["d-2"] });
+    assert.deepEqual(answer.requests, [{ area: "France", land: "advance", sea: "off", air: "off", picked: ["d-2"] }], text);
+    if (text.includes("F1") || text === "Advance") assert.equal(answer.review, true);
+  }
+  const both = { ...local, areas: [local.areas[0], { ...desk.areas[1], enemy: true }] };
+  assert.deepEqual((await offline("Начните наступление", { desk: both })).requests, []);
+  const after = { ...local, areas: [desk.areas[1], local.areas[0]] };
+  assert.deepEqual((await offline("Начать наступление на F1", { desk: after })).requests, []);
+  assert.deepEqual((await offline("Начать наступление на F16", { desk: after })).requests, []);
+  assert.deepEqual((await offline("Начать наступление на Францию", { desk: { ...local,
+    areas: [{ ...local.areas[0], enemy: false }] } })).requests, []);
+});
+
+test("delegation can cover available services without expanding a named unit or accepting contradictory destinations", async () => {
+  const local = { ...desk, areas: [{ ...desk.areas[0], country: "France" }, desk.areas[1]], sea: [] };
+  const full = "Наступайте на F1. Задействуйте все доступные силы, займите Францию";
+  const answer = await offline(full, { desk: local, picked: ["d-1"] });
+  assert.equal(answer.review, true);
+  assert.deepEqual(answer.requests, [{ area: "France", land: "advance", air: "support", sea: "off" }]);
+  assert.deepEqual((await offline("Advance on France with all available forces", { desk: local })).requests,
+    answer.requests);
+  for (const text of [full.replace("Францию", "Испанию"), "Начать наступление на F1. Не используй авиацию",
+    "Начать наступление на F1. Используй только 2 дивизии", "Начать наступление на F1?", "Начать наступление на F1. Используй все силы после завтра",
+    "Advance on France with all forces and then hold", "Advance on France with all forces next year"]) {
+    assert.deepEqual((await model(text, [], { desk: local })).requests, [], text);
+  }
+});

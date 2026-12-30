@@ -54,7 +54,7 @@ import { describeGroupLeaderBrief } from "./groupDealTalk.js";
 import { describeTreatyTalk } from "./treatyTalk.js";
 import { agreementInstruction, readAgreementLine } from "../../runtime/negotiatedAction.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
-import { TERMS_FORM } from "../../runtime/peaceTerms.js";
+import { TERMS_FORM, peaceSession } from "../../runtime/peaceTerms.js";
 import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
 import { advisorHandles } from "./advisorAutopilot.js";
 import { advisorCanMakeStatements } from "./advisorPublicStatement.js";
@@ -200,6 +200,10 @@ import { createAdvisorSessionRegistry } from "./advisorSessions.js";
 import { buildDiplomaticPoliticalContext } from "./diplomaticPoliticalContext.js";
 import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContext.js";
 import { buildAdvisorIntelligenceContext } from "./advisorIntelligenceContext.js";
+import { nuclearContext } from "../../runtime/nuclearPolicy.js";
+import { advisorFlagDirective } from "./advisorFlagDirective.js";
+import { offersFlagLookup, withFlagLookup } from "./flagLookup.js";
+import { campaignFlags } from "../../runtime/campaignFlags.js";
 import { ADVISOR_ARMY_DIRECTIVE } from "./advisorArmyDirective.js";
 import { forcesOn, airOn } from "./frontsGate.js";
 import { ADVISOR_INTELLIGENCE_DIRECTIVE } from "./advisorIntelligenceDirective.js";
@@ -2796,7 +2800,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // only inside a skip.
     const {
         languageMode = "ui", logLabel = "", __debug: debugMeta = null, __debugSink: debugSink = null, __metricsSink: metricsSink = null, __pinnedModel: pinnedModel = null, lookups = null,
-        requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", singleSubmission = false,
+        requestKind = PLAYER_REQUEST, onRequest: observeRequest = null, spender = "", singleSubmission = false, requestTask = null,
         groupDebug = null,
         ...providerOpts
     } = opts;
@@ -2901,8 +2905,8 @@ export async function callAI(systemPrompt, history, opts = {}) {
     // under a skip's spinner (requestActivity.js). Only the calls a player may
     // be watching a spinner for: a conversation shows its own reply as it
     // arrives, and nobody waits on a background call or a translation.
-    const showsActivity = languageMode !== "chat" && requestKind !== BACKGROUND_REQUEST;
-    const backgroundSend = requestKind === BACKGROUND_REQUEST && singleSubmission ? singleBackgroundSend() : undefined;
+    const showsActivity = languageMode !== "chat" && requestKind !== BACKGROUND_REQUEST && !singleSubmission;
+    const backgroundSend = singleSubmission ? singleBackgroundSend() : undefined;
     // The request budget (requestBudget.js): every response any provider path
     // gets is one request against the player's daily allowance, so it is counted
     // HERE, under the lookup rounds, the retries and the Fallback list, rather
@@ -2917,7 +2921,7 @@ export async function callAI(systemPrompt, history, opts = {}) {
             requestLedger.note({
                 status,
                 kind: requestKind === BACKGROUND_REQUEST ? BACKGROUND_REQUEST : PLAYER_REQUEST,
-                taskKey: debugMeta?.taskKey ?? providerOpts.taskKey ?? (logLabel || "direct"),
+                taskKey: requestTask ?? debugMeta?.taskKey ?? providerOpts.taskKey ?? (logLabel || "direct"),
             });
             observeRequest?.(status);
         } catch (error) {
@@ -3320,7 +3324,7 @@ An Advisor Action proposal awaiting the player's Proceed is NOT a queued Action.
 
 IDs must be copied EXACTLY from [Current Planned Actions] below — never invented or guessed. Omit the \`\`\`actions block entirely when nothing should change (most replies need none).
 
-Internal acts belong HERE, not on the Projects board: renaming or recolouring the country, a new flag, style, title or anthem, a redesignated capital, a proclamation, a ministry reshuffle. Each is a single decision by a government that needs nobody else's consent, it takes effect at the next time skip, and opening a project for one leaves the player watching a progress bar instead of getting what they asked for. Propose it as an Action for the player's review, say that it will NOT enter the queue until approved, and explain what should visibly change after the time skip if it succeeds (the map label, the country panel, the border). A transfer of territory belongs here too WHEN the other side has already agreed to it, or the ground has already been taken and held — but a contested one does not: that is a project, and you should say what is missing rather than promise it.
+Internal acts belong HERE, not on the Projects board: renaming or recolouring the country, style, title or anthem, a redesignated capital, a proclamation, a ministry reshuffle. Each is a single decision by a government that needs nobody else's consent, it takes effect at the next time skip, and opening a project for one leaves the player watching a progress bar instead of getting what they asked for. Propose it as an Action for the player's review, say that it will NOT enter the queue until approved, and explain what should visibly change after the time skip if it succeeds (the map label, the country panel, the border). A transfer of territory belongs here too WHEN the other side has already agreed to it, or the ground has already been taken and held — but a contested one does not: that is a project, and you should say what is missing rather than promise it.
 
 Example:
 \`\`\`actions
@@ -3719,12 +3723,17 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
     const groupLookups = discussionOnly || noLookups ? null : advisorGroupLookups({ world: worldData, player: gameData?.country || "" });
     const diplomaticLookups = discussionOnly || noLookups || !advisorGroupFunctionsAllowed()
         ? null : advisorDiplomaticLookups({ chats: chatData });
-    const lookups = groupLookups && diplomaticLookups ? {
+    const baseLookups = groupLookups && diplomaticLookups ? {
         tools: [...groupLookups.tools, ...diplomaticLookups.tools],
         maxRounds: Math.max(groupLookups.maxRounds, diplomaticLookups.maxRounds),
         execute: (name, args) => diplomaticLookups.tools.some((tool) => tool.name === name)
             ? diplomaticLookups.execute(name, args) : groupLookups.execute(name, args),
     } : groupLookups || diplomaticLookups;
+    const offerFlags = !typed && !discussionOnly && !recipient && !meetingMode && !hiddenFinanceEvents?.size &&
+        !isSharedMultiplayerSession() && !gameData?.humanCountries?.length;
+    const lookups = !offerFlags || !baseLookups ? baseLookups : withFlagLookup(baseLookups, async () => ({
+        world: worldData, ...await campaignFlags(),
+    }));
     const groupsListed = groupLookups ? "" : await describeAdvisorGroups({ world: worldData, player: gameData?.country || "" });
     const advisorPoliticalDiplomacy = buildAdvisorPoliticalDiplomacyContext({
         world: worldData,
@@ -3798,6 +3807,8 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
             "Available issuing offices: "+JSON.stringify(publicIssuerOptions(worldData,gameData)),
             "Available public audiences (IDs and labels): "+JSON.stringify(publicAudienceOptions(worldData)),
         ].join("\n") : "",
+        offerFlags ? advisorFlagDirective(offersFlagLookup(lookups)) : "",
+        nuclearContext(worldData, [gameData?.country]),
         typed || discussionOnly || meetingMode || recipient ? "" : ADVISOR_INSTITUTION_DRAFT_DIRECTIVE,
         typed || discussionOnly || meetingMode ? "" : advisorInstitutionDirectory(worldData, currentQuestion),
         typed || discussionOnly || meetingMode ? "" : recipient || !airPlacementAvailable(worldData) ? ADVISOR_DEPLOY_ADVICE_ONLY : ADVISOR_DEPLOY_DIRECTIVE,
@@ -4245,13 +4256,14 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
             .map(value => typeof value === "string" ? value : value?.name).filter(Boolean);
     };
     const identity = { speakingAs: participantName(speaker), playerCountry: toCountryName(playerName), speakerNames: officeNames(speaker), playerNames: officeNames(playerName), gameDate: gameData?.gameDate || "" };
-    onIdentity?.(identity);
+    onIdentity?.({ ...identity, peaceSession: peaceSession(worldData, speaker, playerName) });
+    const strategic = nuclearContext(worldData, [speaker, playerName]);
     const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800 }) : "";
     const peaceTalk = speaker && playerName ? describePeaceTalk({ world: worldData, speaker, player: playerName, form: "line" }) : "";
 
     // How softly or firmly a leader bargains at the chosen difficulty is in its
     // template (${DIFFICULTY_DESCRIPTION_CHATS}, the diplomacy directive), once.
-    return `${rendered}${politicalSection}${espionage}${standing ? `\n\n${standing}` : ""}${territory ? `\n\n${territory}` : ""}${wars ? `\n\n${wars}` : ""}${peaceTalk ? `\n\n${peaceTalk}` : ""}${playerGroupText ? `\n\n${playerGroupText}` : ""}${groupLeaderText ? `\n\n${groupLeaderText}` : ""}${treatyText ? `\n\n${treatyText}` : ""}${subordinations ? `\n\n${subordinations}` : ""}${papers ? `\n\n${papers}` : ""}${reminders ? `\n\n${reminders}` : ""}`;
+    return `${rendered}${politicalSection}${espionage}${standing ? `\n\n${standing}` : ""}${territory ? `\n\n${territory}` : ""}${strategic ? `\n\n${strategic}` : ""}${wars ? `\n\n${wars}` : ""}${peaceTalk ? `\n\n${peaceTalk}` : ""}${playerGroupText ? `\n\n${playerGroupText}` : ""}${groupLeaderText ? `\n\n${groupLeaderText}` : ""}${treatyText ? `\n\n${treatyText}` : ""}${subordinations ? `\n\n${subordinations}` : ""}${papers ? `\n\n${papers}` : ""}${reminders ? `\n\n${reminders}` : ""}`;
 }
 
 // Each recipient has an independent in-memory history, durable memory and
@@ -4569,7 +4581,7 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         // PEACE line, "" for nothing (the panel carries it out: gameplay.js answerPeaceInChat).
         // `treaty`: what the leader decided of a treaty and the treaty itself, its hidden TREATY line
         // (gameplay.js answerTreatyInChat).
-        return { reply, reaction, memorySummary, peace, treaty, decision: answer.decision };
+        return { reply, reaction, memorySummary, peace, treaty, decision: answer.decision, peaceSession: identity.peaceSession };
     } catch (err) {
         if (!detached && diplomaticConversation.isCurrent(conversation)) removeEntry(diplomaticHistory, asked);
         logDebugEvent("diplomacy", `${speakingAs} failed to reply after ${elapsedSeconds(startedAt)} — the message was rolled back off the history.`, err);

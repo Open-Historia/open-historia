@@ -1,4 +1,6 @@
 /*! Open Historia — Modern Day defence accounts. AGPL-3.0-or-later. */
+import { arsenalCost } from "./nuclearArsenal.js";
+import { deterrentOf, RESERVE_MARKS } from "./nuclearPolicy.js";
 import { countryWeight } from "./countryWeight.js";
 import { formationRecord } from "./forces/state.js";
 import { standingSizeOf } from "./forces/muster.js";
@@ -99,9 +101,10 @@ export function defenceShortages(world) {
   const losses = new Map();
   if (world?.builtInMap !== "modern-day-world-2026-10-v1" || world.startingStatBaselines ||
       world.customStatGrowthRules?.length || world.projectFundingMode === "nonmonetary" ||
-      (!world.modernDayTrade?.sanctions?.length && !list(world.wars).some(w => LIVE_WAR_STATUSES.has(w?.status)))) return losses;
+      (!world.modernDayTrade?.sanctions?.length && !Object.keys(world.modernDayTrade?.reconstruction ?? {}).length &&
+       !list(world.wars).some(w => LIVE_WAR_STATUSES.has(w?.status)))) return losses;
   for (const [name, market] of tradeMarkets(world)) {
-    if (!market.shortage || (!market.issuers.length && !market.enemies.length)) continue;
+    if (!market.shortage || (!market.issuers.length && !market.enemies.length && !market.rows.industry.reconstruction)) continue;
     const loss = market.readinessLoss;
     if (loss.land || loss.navy || loss.air) losses.set(name, loss);
   }
@@ -148,17 +151,24 @@ export function defenceBudget(world, country, funding = 100, index = defenceInde
   // reserve from the standing army does not quadruple that infrastructure.
   const scale = ratio <= 1 ? ratio : 1 + Math.log(ratio);
   const funded = baseline * factor(funding) * (.25 + .75 * scale);
-  const navy = size ? funded * row.navy / size : 0;
-  const air = size ? funded * row.air / size : 0;
-  const land = Math.max(0, funded - navy - air);
+  // The opening provision already covers the deterrent. Itemise it
+  // without charging twice. A pledge withdrawal adds a crisis premium,
+  // while disarming releases the provision for the civilian budget.
+  const doctrine = deterrentOf(world, country);
+  const provision = doctrine ? funded * (1 + (doctrine.capacity ?? RESERVE_MARKS)) / 100 : 0;
+  const nuclear = funded * arsenalCost(doctrine) / 100;
+  const conventional = funded - provision;
+  const navy = size ? conventional * row.navy / size : 0;
+  const air = size ? conventional * row.air / size : 0;
+  const land = Math.max(0, conventional - navy - air);
   const operations = size ? funded * row.operations / size : 0;
   const war = atWar ? funded * .45 : 0;
-  const total = funded + operations + war;
+  const total = funded + operations + war + (nuclear - provision);
   const loss = index.shortages?.get(country);
   const services = readinessByService(funding, loss);
   const readiness = !loss ? services.land : size
     ? (services.land * row.land + services.navy * row.navy + services.air * row.air) / size
     : (services.land + services.navy + services.air) / 3;
-  return { baseline, reference, land, navy, air, operations, war, total, delta: total - baseline,
+  return { baseline, reference, land, navy, air, nuclear, operations, war, total, delta: total - baseline,
     readiness, services, loss, atWar, personnel: Math.round(row.personnel) };
 }

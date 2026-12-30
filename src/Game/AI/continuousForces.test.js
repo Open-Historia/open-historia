@@ -106,12 +106,14 @@ test("capture applies battlefield control while retaining title, reports and a p
   world.regionOwnershipOverrides = { [regionId]: "Borduria" };
   world.countryStats.Aland = { population: { total: 10000 } };
   result.manpower = [{ name: "Aland", drawn: 100, returned: 30 }];
+  result.losses = [{ owner: "Aland", men: 12 }];
   result.flips = [{ day: 0, date: start, regionId, name: "East", from: "Borduria", to: "Aland", kind: "control" }];
   const old = JSON.stringify(world);
   const day = clockDayResult({ world, game, result });
   assert.equal(day.world.regionOwnershipOverrides[regionId], "Aland");
   assert.equal(day.world.regionSovereigntyOverrides[regionId], "Borduria");
-  assert.equal(day.world.countryStats.Aland.population.total, 9930);
+  assert.equal(day.world.countryStats.Aland.population.total, 10000);
+  assert.deepEqual(day.world.serviceRoll, [{ owner: "Aland", lost: 12 }]);
   assert.ok(day.events.some(event => event.source === "front" && event.impacts.regionControlOps?.length));
   assert.equal(JSON.stringify(world), old);
   assert.throws(() => clockDayResult({ world: day.world, game, result }), /one day/);

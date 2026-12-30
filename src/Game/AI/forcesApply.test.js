@@ -73,10 +73,11 @@ test("a time skip calls the forces engine where it calls the old one: before its
     assert.ok(index >= 0, `gameplay.js no longer has: ${text}`);
     return index;
   };
-  // Applied after the rest of the turn's war, on the events that left; written with the world; its men taken off.
+  // The opening roster counts casualties before its war log or country names change.
   assert.ok(at("const turnFronts = await applyTurnFronts({") < at("const turnForces = await applyTurnForces({"));
   assert.ok(at("const turnForces = await applyTurnForces({") < at("...(turnForces ? { forces: turnForces.forces, battlefields: [], fortifications: turnForces.fortifications, formerUnits: withTurnForces(baseWorld, turnForces).formerUnits, startingForces: null } : null),"));
-  at("if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);");
+  assert.ok(at("...withPeaceBorders(withFrontManpower(baseWorld, turnForces), turnForces?.peaceBorders)") <
+    at("forcesWarLog: logForcesWars(baseWorld?.forcesWarLog"));
   // Fought before the story is asked for, and told in its prompt.
   assert.ok(at("const foughtBefore = await forecastTurnFronts({") < at("const forcesForecast = await forecastTurnForces({"));
   at("if (variables.forcesForecast?.block) blocks.push(variables.forcesForecast.block);");

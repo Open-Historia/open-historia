@@ -7,7 +7,7 @@ import { isOrderResult, mayReadEvent, newsAlerts, newsFeeds } from "../../runtim
 import { eventsFromLegacyChat, isChatReplyRequest } from "../../runtime/chatThreads.js";
 import { normalizeActionEntry, normalizeChats, normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
 import { applyClockActions } from "./clockActionApply.js";
-import { decisionInput, resolveClockOrders } from "./clockDecisions.js";
+import { clockSuggestionScope, decisionInput, resolveClockOrders } from "./clockDecisions.js";
 
 const game = { country: "Portugal", gameDate: "2016-01-01", round: 1 };
 const catalog = [{ name: "Portugal", code: "PRT" }, { name: "Spain", code: "ESP" }, { name: "France", code: "FRA" }];
@@ -247,4 +247,54 @@ test("a later decision card does not release the next queued letter to the same 
   const sent = nextDay(ready);
   assert.equal(applyClockActions(ready, sent, [item(b)], { catalog }).length, 1);
   assert.equal(sent.chats[0].messages.at(-1).id, "clock-letter-second");
+});
+
+test("a confirmed early batch is a single player request and the transport rechecks the budget", async () => {
+  const rows = [order("a")];
+  const state = stateOf(rows);
+  const calls = [];
+  const call = async (prompt, messages, options) => {
+    calls.push(options);
+    return { toolInput: { decisions: [choice("A1")] } };
+  };
+  const last = { allowed: false, reason: "cap", left: 3, resetAt: 123 };
+  const allowance = direct => direct ? { ...last, allowed: true, reason: "" } : last;
+  assert.deepEqual(await resolveClockOrders(rows, state, signal, call, allowance), { deferred: last });
+  assert.equal(calls.length, 0);
+  assert.equal((await resolveClockOrders(rows, state, signal, call, allowance, true)).size, 1);
+  assert.equal(calls[0].requestKind, "player");
+  assert.equal(calls[0].singleSubmission, true);
+  assert.equal(calls[0].requestTask, "clockOrders");
+  assert.equal((await resolveClockOrders(rows, state, signal, call, allowed)).size, 1);
+  assert.equal(calls[1].requestKind, "background");
+});
+
+test("real-time suggestions and funded orders share the active country's assessed military figures", async () => {
+  const a = order("course"), b = order("refit"), c = order("immediate");
+  const state = stateOf([a, b, c]);
+  state.world = normalizeWorldState({ ...state.world, polityOverrides: {
+    Portugal: { name: "Portugal", status: "active", military: { quality: 68, technology: 66 } },
+  }, countryStats: { Portugal: { ...world.countryStats.Portugal, military: { spending: 3 } } } });
+  const input = decisionInput([a, b], state);
+  assert.equal(input.indicators.quality, 68);
+  assert.equal(input.indicators.technology, 66);
+  assert.equal(input.indicators.readiness, undefined);
+  const scope = clockSuggestionScope(state);
+  assert.match(scope, /Continuous time is enabled/);
+  assert.match(scope, /Troop quality/);
+  assert.doesNotMatch(scope, /Readiness|Sample directive/);
+  const rows = [choice("A1", { outcome: "project", effect: "quality", duration: 90 }),
+    choice("A2", { outcome: "project", effect: "technology", duration: 180 }),
+    choice("A3", { effect: "quality" })];
+  const answers = await resolveClockOrders(state.actions, state, signal, () => ({
+    toolInput: JSON.stringify({ decisions: rows }),
+  }), allowed);
+  assert.deepEqual([...answers.keys()], [a.id, b.id]);
+  const patch = nextDay(state);
+  const results = applyClockActions(state, patch, [item(a, answers.get(a.id)), item(b, answers.get(b.id))]);
+  assert.deepEqual(results.map(r => r.issue), ["", ""]);
+  assert.deepEqual(patch.world.projects.map(row => row.plan.effects[0].stat).sort(), ["military.quality", "military.technology"]);
+  assert.equal(patch.world.countryStats.Portugal.military.quality, undefined);
+  assert.ok(patch.world.projects.every(p => p.plan.monthlyCost > 0 && !p.progress));
+  assert.ok(patch.actions.some(row => row.id === c.id && row.status === "planned"));
 });

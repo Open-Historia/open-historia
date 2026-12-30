@@ -48,6 +48,7 @@ export const clockDayResult = ({ world, game, result, resumed = false }) => {
     next = withBlockadeEconomy(next, { sea }, applyCountryStatPatchToWorld);
   }
   return { world: next, keys: Object.keys(next).filter(key => next[key] !== world[key]), events, toDate,
+    ...(result.borderPresence && { borderPresence: result.borderPresence }),
     enabled: true, resumed, days: 1, fronts: withForcesWar(null, result), battles: result.battles,
     losses: result.losses, incidents: result.incidents, incursions: result.incursions, asks: result.asks };
 };

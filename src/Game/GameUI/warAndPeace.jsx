@@ -32,8 +32,9 @@
 // is playing a shared game it goes to the host as a request.
 
 import React, { useState } from "react";
-import { TERRITORY_AS_HELD, TERRITORY_RESTORED, REPARATIONS_YEARS_CAP, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
+import { TERRITORY_AS_HELD, TERRITORY_RESTORED, REPARATIONS_YEARS_CAP, normalizeReparations, describeReparation, previousSettlement } from "../../runtime/peaceTerms.js";
 import { uiString } from "../../runtime/translator.js";
+import { WarLosses } from "./ServicePanel.jsx";
 import { localConditions } from "./peaceLanguage.js";
 import { draftProblem, peaceDraft, peaceWording, termsFromForm } from "./peaceDraft.js";
 export { termsFromForm };
@@ -179,7 +180,11 @@ export const PeaceOfferCard = ({ offer, viewer, onCounter, editing = false, wait
     setBusy(false);
     if (!answer.ok) setError(refusalText(answer.error));
   };
-  const state = open ? (mine ? "Waiting for their answer" : "") : offer?.counteredBy ? "Countered" : OFFER_STATUS_TEXT[offer?.status] ?? "";
+  const state = open ? (mine ? "Waiting for their answer" : "")
+    : offer?.counteredBy ? (toMe ? uiString("You made a counteroffer") : uiString("They made a counteroffer"))
+    : offer?.status === "declined" && toMe ? uiString("You declined their offer")
+    : offer?.status === "declined" && mine ? uiString("They declined your offer")
+    : OFFER_STATUS_TEXT[offer?.status] ?? "";
   const disabled = busy || waiting || editing;
   return (
     <div data-oh-part="diplomacy.peaceOffer" role="group" data-peace-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
@@ -215,7 +220,7 @@ const COUNTRY_CHOICES = Object.freeze([
   { key: "client", label: "Their country becomes our client state" },
 ]);
 // A draft is local to one offer. No answer is recorded until Send succeeds.
-export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, replyTo = null, onSend, onCancel }) => {
+export const PeaceTermsForm = ({ viewer, enemy, world, war, person = false, busy = false, replyTo = null, onSend, onCancel }) => {
   const original = replyTo?.terms;
   const [draft, setDraft] = useState(() => peaceDraft(viewer, enemy, original));
   const [said, setSaid] = useState("");
@@ -253,6 +258,9 @@ export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, re
         <option value={TERRITORY_RESTORED}>The old borders: every region goes back</option>
         <option value={TERRITORY_AS_HELD}>Each side keeps the ground it holds</option>
       </select>
+      {draft.ground === TERRITORY_RESTORED && previousSettlement(world, war, viewer, enemy) &&
+        <div data-no-translate="" style={{ ...noteStyle, color: "#e6c6a4" }}>{uiString("Only the borders at the start of this war will be restored. Earlier peace treaties still apply.")}</div>}
+      <WarLosses world={world} war={war} viewer={viewer} />
       <select data-oh-part="diplomacy.peaceField" aria-label="Their country" {...field("country")} style={fieldStyle}>
         {original && peaceDraft(viewer, enemy, original).country === "keep" && <option value="keep">Keep their demand</option>}
         {COUNTRY_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
@@ -320,6 +328,7 @@ export const PeaceControls = ({ war, world, viewer }) => {
   const openChat = () => import("./chat.jsx").then((module) => module.requestDiplomaticChat(theirs)).catch(() => {});
   return (
     <div style={{ marginTop: "0.25rem" }}>
+      {fought && <WarLosses world={world} war={war} viewer={viewer} />}
       {weary.length > 0 ? (
         <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.61rem" }}>
           <span>War weariness: </span>

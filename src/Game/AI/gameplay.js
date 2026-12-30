@@ -3,6 +3,7 @@ import { isPolityLandless } from "../../runtime/gameState.js";
 import { acceptedFiscalActionReview,acceptedOrdinaryFiscalReview } from "../../runtime/fiscalActionTurn.js";
 import { ordinaryFiscalDirective } from "../../runtime/ordinaryFiscalEffect.js";
 import { admittedFiscalConsequenceIds } from "./fiscalConsequenceReview.js";
+import { modernReparationIds } from "../../runtime/peacePayments.js";
 import { prepareNativeReparationClaims } from "../../runtime/nativeReparationTurn.js";
 import { createNativeAgreementCollector,settleNativeAgreementPayments,executeNativeAgreementBoundary,prepareNativeAgreementFunding } from "../../runtime/nativeAgreementTurn.js";
 import { fiscalActionDirective, createManualFiscalDraft } from "../../runtime/fiscalAction.js";
@@ -42,13 +43,16 @@ import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { exposureUpdate } from "./agentExpulsion.js";
+import { borderLetters, declarationLetters } from "./countryLetters.js";
 import { diplomacyPatch } from "./diplomacyReports.js";
 import { clockSpyReports, translatedSpyReport } from "../../runtime/spyOrderReports.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
 import { settleReserves } from "../../runtime/strategicReserves.js";
 import { financeNews } from "../../runtime/financeNews.js";
+import { governmentPeriod } from "../../runtime/modernDayNames.js";
 import { advanceModernDayFinance } from "../../runtime/modernDayFinance.js";
-import { withPowerBaseline } from "../../runtime/modernDayPower.js";
+import { needsPeaceEconomy, resumePeaceEconomy } from "../../runtime/peaceEconomy.js";
+import { withOpeningLedgers } from "../../runtime/modernDayPower.js";
 import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { withTurnSeaBattles } from "../../runtime/naval/record.js";
 import { withFrontFortifications } from "../../runtime/warGeography.js";
@@ -354,12 +358,13 @@ import { applyOccupationSettlements, occupationAnswerPolity, planOccupationSettl
 import { divideLand, readWarEndings, recordWarEndings, warsAwaitingOutcome } from "../../runtime/warEndings.js";
 import { prepareJumpAnswer, jumpAnswerContractFit, timelineTransactionHoldError } from "./jumpAnswerPipeline.js";
 import { initiativeOutreach, peaceCandidate, peaceDirective, peaceLetterAllowed, withPeaceBid } from "./peaceInitiative.js";
-import { PEACE_TERRITORIES, readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
+import { PEACE_TERRITORIES, peaceSession, readPeaceVerdict, readTreatyLines, termsOfLetter } from "../../runtime/peaceTerms.js";
 import { readPropagandaLines } from "../../runtime/warWeariness.js";
 import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } from "./warStatsPrompt.js";
 import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
-import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders } from "./nativeFrontLedger.js";
+import { nuclearContext } from "../../runtime/nuclearPolicy.js";
+import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders, unconfirmedUse } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName, ownerIdentityKey } from "../../runtime/ownerNames.js";
 import { countryGidFromIdentity } from "../../runtime/countryFlags.js";
 import { foldRegionKey, foldedRegionIndex, nearestRegionNames, regionNamedIn, regionsFoldedAs } from "./regionMatch.js";
@@ -482,6 +487,7 @@ import {
   renamePolityInGame,
 } from "../../../server/polityRename.js";
 import { nameId } from "../../../server/nameId.js";
+import { withFlagColors } from "../../runtime/flagMapColor.js";
 import { flagCatalog, savedFlagNames, takeFlagWork, withAiFlags } from "../../runtime/aiFlags.js";
 import { listFlags } from "../../runtime/flagLibrary.js";
 import { offersFlagLookup, withFlagLookup } from "./flagLookup.js";
@@ -679,7 +685,9 @@ import { gmChangesForRound, normalizeReminders, recordGmChange, renderGmChangeNa
 import { describeGoalForSimulation, describeGoalForSuggestions, describeGoalsForSimulation, playerGoalEntryOf, playerGoalOf, withGoalProgress } from "../../runtime/playerGoal.js";
 import { describeFormerGovernmentGoals } from "../../runtime/playerControlGoals.js";
 import { hasActorControl, playerActionsFor, playerChatsFor, playerWriteOptions, scopedActionBundle, assertActorActionReferences, settleActorActions } from "../../runtime/playerControlActions.js";
-import { actorStamp, assertActorIdentity } from "../../../server/runtimeActorTransition.js";
+import { actorStamp, assertActorIdentity, assertActorStamp } from "../../../server/runtimeActorTransition.js";
+import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
+import { checkedPeaceTerms } from "./advisorPeace.js";
 import { createSkipPhases, describeReviewJobs, formatSkipPhases } from "./skipPhases.js";
 import { createStreamedEventReader } from "./streamedEvents.js";
 import { deliveryEventId, documentExchange, documentNotices, isDocumentExchange, markIntercepted, planReportDeliveries, withoutOrphanedDocuments, withoutOrphanedNotices } from "../../runtime/reportDelivery.js";
@@ -4260,6 +4268,7 @@ This live instruction supersedes older frozen country-stat prompts and all earli
   // of a game a host shares, one person playing or several.
   const seatAdviceDirective = JUMP_TASK_KEYS.has(taskKey) ? normalizeString(variables?.seatAdviceDirective) : "";
   if (seatAdviceDirective) systemPrompt = `${systemPrompt}\n\n${seatAdviceDirective}`;
+  if (jumpTask && variables?.nuclearPolicyDirective) systemPrompt += "\n\n" + variables.nuclearPolicyDirective;
 
   // The scenario author's priority rules (worldDirection.js), for every task
   // that writes the world or speaks for a polity; a time skip has them, with the
@@ -9557,13 +9566,14 @@ export const proposeAdvisorDeal = async ({ name = "", text = "" } = {}) => {
 //   byAdvisor  false for a line the player wrote themselves (their own answer to a question: GameUI/advisorQuestions)
 //   guard      the saved reply's authority, checked again inside the chat write queue
 //   recovery   only for an explicit retry of a refused solo letter, never an ordinary send
-export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdvisor = true, requestReply = true, guard = null, recovery = null } = {}) => {
+export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdvisor = true, requestReply = true, guard = null, recovery = null, peace = null } = {}) => {
   const trimmedText = normalizeString(text);
   if (!trimmedText) throw new Error("There's no message text to send.");
   if (isSimulationBusy()) throw new Error(TURN_RUNNING_NOTE);
   const campaign = activeCampaignId();
   const shared = inSharedGame() || hostingSharedGame();
-  const checked = guard != null || recovery != null;
+  const checked = guard != null || recovery != null || peace != null;
+  if (peace != null && (!peace || recovery != null || requestReply !== false || countryNames?.length !== 1)) throw new Error("It could not be sent.");
   if (checked && shared) throw new Error("It could not be sent.");
   if (recovery != null && (requestReply !== true
     || typeof recovery.replyId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(recovery.replyId)
@@ -9607,11 +9617,11 @@ export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdviso
   if (built?.messages[0]?.id !== letterId) throw new Error("Could not build the message.");
   let chatId = "";
   let delivered = null;
-  const post = async (latest) => {
+  const post = async (latest, lockedGame) => {
     if (isSimulationBusy()) return null;
     assertCampaignUnchanged(campaign, activeCampaignId(), "advisor letter");
     if (checked) {
-      const game = normalizeGameData(await readJson(JSON_URLS.game, { force: true }));
+      const game = peace ? lockedGame : normalizeGameData(await readJson(JSON_URLS.game, { force: true }));
       assertCampaignUnchanged(campaign, activeCampaignId(), "advisor letter");
       if (campaign !== activeCampaignId() || inSharedGame() || hostingSharedGame() || game.humanCountries?.length
         || game.country !== playerName || (game.playerControl?.revision ?? 0) !== options.expectedActor.revision) {
@@ -9652,7 +9662,31 @@ export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdviso
     return promoteChatActivity(latest, chatId, [...existing.messages, ...built.messages]);
   };
   if (shared) await mutateChatsState(post);
-  else await mutatePlayerChatsState(post, options);
+  else if (peace) {
+    // A letter without its terms would tell the other side that an offer
+    // exists when the war panel has none. Bind both records to the same
+    // campaign, actor and exact negotiation, inside the turn write queue.
+    await mutateCanonicalTurnState(async current => {
+      const { game, world, chats } = current;
+      assertActorStamp(options.expectedActor, game);
+      const to = recipients[0].name;
+      const terms = checkedPeaceTerms({ ...peace, to: [to] }, world, game.country);
+      if (!terms || !hasChatDiplomaticAuthority(world, to) || !hasChatDiplomaticAuthority(world, playerName)) {
+        throw new Error("The turn changed. Review this item before proceeding.");
+      }
+      const added = await post(playerChatsFor(chats, game, world), game);
+      if (!added || isSimulationBusy()) throw new Error(TURN_RUNNING_NOTE);
+      const { offerId, warId } = peace.table;
+      const outcome = playerDiplomacy(world, {
+        op: offerId ? "counter" : "propose", ref: offerId || warId, terms, to, country: game.country,
+        players: humanCountriesOf(game), date: game.gameDate || game.startDate, round: game.round, chatId, messageId: letterId,
+      });
+      if (outcome.error || !outcome.offerId || regionKey(outcome.to) !== regionKey(to)) {
+        throw new Error("The turn changed. Review this item before proceeding.");
+      }
+      return { world: outcome.world, chats: scoped ? replaceActorRecords(chats, added, game, world, "player") : added };
+    }, { expectedGameId: campaign, strictDocuments: true, preserveApprovedEvents: true });
+  } else await mutatePlayerChatsState(post, options);
   if (delivered) return delivered;
   if (!chatId) throw new Error(TURN_RUNNING_NOTE);
   if (typeof window !== "undefined") {
@@ -9784,7 +9818,8 @@ export const runProjectsEngine = async ({ baseWorld, world, colors, fromDate, to
       refused: released.refused.map((entry) => `${entry.owner} · ${entry.project}: ${entry.effect.type} ${entry.effect.stat ?? entry.effect.name ?? entry.effect.country ?? ""} (${entry.reason})`),
     }, { problem: true });
   }
-  return { world: nextWorld, colors: nextColors, renamedPolities, projectSpending: advanced.projectSpending };
+  return { world: nextWorld, colors: nextColors, renamedPolities, projectSpending: advanced.projectSpending,
+    dailyProjects: advanced.dailyProjects };
 };
 
 const applySimulationResult = async ({
@@ -9809,6 +9844,13 @@ const applySimulationResult = async ({
   result,
 }) => {
   replay?.rewind();
+  if (["jump", "auto"].includes(result.mode) && !inSharedGame() && !hostingSharedGame()) {
+    const library = getLibraryState();
+    const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
+    if (needsPeaceEconomy(baseWorld, baseGame, scenarioId)) {
+      baseWorld = resumePeaceEconomy(baseWorld, { game: baseGame, scenarioId, catalog: getPrimedScenarioRegionCatalog() });
+    }
+  }
   const activeBaseActions = playerActionsFor(normalizeActions(baseActions),baseGame,baseWorld);
   assertActorActionReferences(normalizeActions(baseActions),result.events,baseGame,baseWorld);
   // Only a jump keeps one: a resolved interactive event comes through here too, and it is
@@ -10101,6 +10143,9 @@ const applySimulationResult = async ({
   // be used is dropped with a log line, and the rest of the answer stands.
   const flagTurn = await takeFlagWork(canonicalEventIdentity.events);
   const freshEvents = flagTurn.events;
+  if (unconfirmedUse(baseWorld, freshEvents, keptFrontOrders)) {
+    throw new Error(uiString("Nuclear use requires a separate decision in the War Room."));
+  }
   assertActorActionReferences(normalizeActions(baseActions),freshEvents,baseGame,baseWorld);
   const authoredNativeOutcomes = remapNativeScriptedOutcomes(result.scriptedNativeOutcomes, canonicalEventIdentity.idMap);
   const resolvedSceneEventId = result.sceneArchive
@@ -10356,7 +10401,9 @@ const applySimulationResult = async ({
       ...(["jump", "auto"].includes(result.mode) ? { statsToDate: nextGame.gameDate } : {}),
     },
     world: {
-      ...withPeaceBorders(baseWorld, turnForces?.peaceBorders),
+      // Read the old service roll before updating either the war log or
+      // the country's name. Event renames then move the entire roll once.
+      ...withPeaceBorders(withFrontManpower(baseWorld, turnForces), turnForces?.peaceBorders),
       // The battlefields as the front engine left them. Written before the
       // events are applied, so that a country or a group an event renames is
       // renamed on its battlefields with everything else.
@@ -10503,6 +10550,7 @@ const applySimulationResult = async ({
       const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: impactedWorld, saved, seen: { world: baseWorld, flags: flagsBefore } });
       if (set.applied.length) {
         turnFlags = set.flags;
+        nextColors = await withFlagColors(nextColors, set, flagTurn.events);
         logDebugEvent("turn", `Flags: ${set.applied.map(({ polity, flagOf }) => (flagOf ? `${polity} now flies ${flagOf}'s flag` : `${polity} has a new flag`)).join("; ")}.`);
       }
     }
@@ -10515,8 +10563,6 @@ const applySimulationResult = async ({
   // the men who came home (runtime/fronts/manpower.js): "military recruitment
   // directly draws from and reduces the available population pool."
   impactedWorld = withFrontManpower(impactedWorld, turnFronts, applyCountryStatPatchToWorld);
-  // (And what the forces engine's call-ups and replacements took of them.)
-  if (turnForces) impactedWorld = withFrontManpower(impactedWorld, turnForces, applyCountryStatPatchToWorld);
   // And what a blockade cost the country it was laid on, off its economy
   // (runtime/naval/blockade.js): "make blockades affect the economy".
   impactedWorld = withBlockadeEconomy(impactedWorld, { sea: turnSea }, applyCountryStatPatchToWorld);
@@ -10697,12 +10743,18 @@ const applySimulationResult = async ({
     ? filterToRenderedRegions(await peaceRegionCatalog(), worldWithImpacts)
     : [];
   const agreementCash=createNativeAgreementCollector(baseWorld);
+  const paymentLibrary = getLibraryState();
+  const paymentScenario = paymentLibrary?.activeGame?.scenarioId || paymentLibrary?.runtimeScenario?.id;
+  const stockPayments = !inSharedGame() && !hostingSharedGame() && tradeEnabled(baseWorld, { game: baseGame, scenarioId: paymentScenario });
   worldWithImpacts = turnWarAndPeace({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
     onPayment:agreementCash.onPayment,
-    deferredReparationIds:turnDays(baseGame,nextGame)>0?prepareNativeReparationClaims(baseWorld,baseGame.gameDate).map(claim=>claim.id):[],
+    deferredReparationIds: turnDays(baseGame, nextGame) > 0 ? [
+      ...prepareNativeReparationClaims(baseWorld, baseGame.gameDate).map(claim => claim.id),
+      ...(stockPayments ? modernReparationIds(baseWorld) : []),
+    ] : [],
     date: nextGame.gameDate,
     round: nextGame.round,
     players: humanCountriesOf(nextGame),
@@ -10728,6 +10780,12 @@ const applySimulationResult = async ({
       }
     },
   });
+  if (stockPayments && needsPeaceEconomy(worldWithImpacts, nextGame, paymentScenario)) {
+    const catalog = getPrimedScenarioRegionCatalog() ?? statsRegionCatalog ?? peaceAndAgreementRegions;
+    worldWithImpacts = resumePeaceEconomy(worldWithImpacts, {
+      game: nextGame, scenarioId: paymentScenario, catalog, before: baseWorld,
+    });
+  }
   // What the agreements do (agreementEngine.js), as the requests that made them
   // wrote it: the making of each new one, a month of effects for every whole
   // month each was in force, their terms, and the end of those that ended. After
@@ -11118,6 +11176,14 @@ const applySimulationResult = async ({
     world: worldWithImpacts, baseGame, nextGame, result, freshEvents, lastTurnEventId,
     reportDeliveries, generatedChats, nextChats,
   });
+  const lettersBeforeContact = generatedChats.length;
+  generatedChats.push(...declarationLetters({
+    before: baseWorld, world: worldWithImpacts, game: nextGame, events: freshEvents, letters: generatedChats, t: uiString,
+  }));
+  worldWithImpacts = borderLetters({
+    world: worldWithImpacts, game: nextGame, presence: turnForces?.borderPresence, letters: generatedChats, t: uiString,
+  });
+  if (generatedChats.length > lettersBeforeContact) nextChats.unshift(...generatedChats.slice(lettersBeforeContact));
   nextWorld = worldWithImpacts;
 
   if (result.mode === "jump" || result.mode === "auto") {
@@ -11233,15 +11299,16 @@ const applySimulationResult = async ({
     const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
     const fromDate = baseGame.gameDate, toDate = nextGame.gameDate;
     if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
+      const period = governmentPeriod(baseWorld, renamedPolities, projectsRun);
       const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
         ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow) : null;
       if (finished) {
-        const stock = settleReserves(finished.world, baseWorld, fromDate, toDate, nextGame, uiString, translateNow);
+        const stock = settleReserves(finished.world, period.before, fromDate, toDate, nextGame, uiString, translateNow);
         nextWorld = priceTrade(stock.world);
         finished.reports.push(...stock.reports);
       }
       nextWorld = advanceModernDayFinance({
-        world: nextWorld, before: baseWorld, game: baseGame, fromDate, toDate, projectSpending: projectsRun.projectSpending,
+        world: nextWorld, ...period, game: nextGame, fromDate, toDate,
       });
       const reports = [...(finished?.reports ?? []), ...financeNews(nextWorld, fromDate, toDate, nextGame, uiString, translateNow)];
       for (const story of reports) {
@@ -11272,7 +11339,7 @@ const applySimulationResult = async ({
     });
     if (!inSharedGame() && !hostingSharedGame()) {
       const library = getLibraryState();
-      nextWorld = withPowerBaseline(nextWorld, nextGame, library?.activeGame?.scenarioId || library?.runtimeScenario?.id);
+      nextWorld = withOpeningLedgers(nextWorld, nextGame, library?.activeGame?.scenarioId || library?.runtimeScenario?.id);
     }
   } catch (error) {
     console.warn("[power status] per-turn tier refresh failed; the completed turn is preserved.", error);
@@ -11520,7 +11587,7 @@ const readSeenGameStateBundle = async (options) => {
   return { ...saved, world: seen.world, events: seen.events, chats: seen.chats, game: seen.game, savedGame: saved.game, unseen: seen.unseen };
 };
 
-export const generateActionSuggestions = async ({ force = true } = {}) => {
+export const generateActionSuggestions = async ({ force = true, continuous = false } = {}) => {
   // Stamped before the read: a switch to another save while the model answers
   // must not file these suggestions in that save's world.
   const campaign = activeCampaignId();
@@ -11534,6 +11601,8 @@ export const generateActionSuggestions = async ({ force = true } = {}) => {
     // player has set one.
     userMessage: [
       describeGoalForSuggestions(playerGoalOf(bundle.world, bundle.game?.country)),
+      continuous && !bundle.game?.humanCountries?.length
+        ? (await import("./clockDecisions.js")).clockSuggestionScope(bundle) : "",
       "Generate current strategic action suggestions as JSON only.",
     ].filter(Boolean).join("\n\n"),
     variables,
@@ -17696,6 +17765,7 @@ export const runChatActionBatch = async ({
       // at war with the player what is on the table between them, and how to say
       // what it decides of peace (the peaceAnswers field, read below).
       buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400 }),
+      nuclearContext(bundle.world, [player, ...aiParticipants]),
       ...peaceTalks,
       documentKnowledge ? `[PRIVATE GOVERNMENT DOCUMENTS - COMPARTMENTALIZED]\n${documentKnowledge}` : "",
       // Treaties the governments at the table make among themselves, in the shape every treaty has (treatyTalk.js).
@@ -17772,7 +17842,7 @@ export const runChatActionBatch = async ({
       const speaker = aiParticipants.find((name) => regionKey(name) === regionKey(who));
       if (!speaker || !said.length || !warsOf(bundle.world, speaker).length) continue;
       const lastSaid = [...outcome.events].reverse().find((event) => event.kind === "message" && regionKey(event.by) === regionKey(speaker));
-      await answerPeaceInChat({ speaker, line: said.join("|"), player, chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), fence });
+      await answerPeaceInChat({ speaker, line: said.join("|"), player, expected: peaceSession(bundle.world, speaker, player), chatId: normalizeString(stored.id), messageId: normalizeString(lastSaid?.id), fence });
     }
   }
   // The treaties the governments at the table agreed among themselves (treatyTalk.js), made with their
@@ -18206,7 +18276,7 @@ const writeDiplomacy = async ({ game, campaign, fence, automatic = false }, deci
       }
       const library = getLibraryState();
       const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
-      return diplomacyPatch(current, decide(current.world, current.game), scenarioId, uiString, translateNow);
+      return diplomacyPatch(current, decide(current.world, current.game), scenarioId, uiString, translateNow, getPrimedScenarioRegionCatalog());
     }, { expectedGameId: campaign, strictDocuments: true, preserveApprovedEvents: true });
     return deferred;
   };
@@ -18259,7 +18329,7 @@ export const answerDiplomacy = async ({ campaignId = "", op = "", ref = "", term
 //   chatId, messageId   the thread and the leader's message, where its offer is shown
 // Resolves { outcome, reason } (warAndPeace.js answerPeaceProposal).
 // `fence`: the entry of a shared game's host queue it is written in (runChatActionBatch's `write({ fence })`).
-export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", chatId = "", messageId = "", fence = null } = {}) => {
+export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", expected = "", chatId = "", messageId = "", fence = null } = {}) => {
   const campaign = activeCampaignId();
   const game = await readGameData();
   const person = normalizeString(player) || normalizeString(game?.country);
@@ -18270,6 +18340,10 @@ export const answerPeaceInChat = async ({ speaker = "", line = "", player = "", 
   await writeDiplomacy({ campaign, game, fence, automatic: true }, (world, live) => {
     if (!hasChatDiplomaticAuthority(world, speaker) || !hasChatDiplomaticAuthority(world, person)) {
       answer = { outcome: "", reason: "not a canonical diplomatic party" };
+      return null;
+    }
+    if (!expected || expected !== peaceSession(world, speaker, person)) {
+      answer = { outcome: "", reason: "changed" };
       return null;
     }
     answer = answerPeaceProposal(world, {
@@ -19721,6 +19795,9 @@ const runJumpSegments = async ({ context, onEvents, onProgress, signal, state })
             playerName: focusContext.playerName,
           });
           if (focusShortfall) noteReceipt(draft, "short", focusShortfall.text, focusShareNote({ ...focusShortfall, total: eventCount }));
+          if (unconfirmedUse(bundle.world, candidate.events, candidate.frontOrders)) {
+            return "Withdraw the unapproved nuclear incident and its consequences. Nuclear policy decisions are recorded separately by the government. Continue the existing timeline without a launch.";
+          }
           // Each segment is checked against ITS OWN span, so an event dated outside
           // the segment is caught while the model can still fix it rather than at the
           // end of the whole round.
@@ -22523,7 +22600,7 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       world: liveWorld,
     });
     let nextWorld = impactMerge.world;
-    const nextColors = impactMerge.colors;
+    let nextColors = impactMerge.colors;
     // A rename in the transaction (or a record whose display name still differed
     // from its key) re-keys the rest of the campaign too: the game's polity,
     // every chat, the flags and the stock map's baked regions.
@@ -22555,7 +22632,10 @@ export const applyGameMasterPreview = async (preview, { fence = null } = {}) => 
       if (flagsNow) {
         const saved = flagTurn.work.some((item) => item.flagOf) ? await listFlags() : [];
         const set = withAiFlags({ flags: flagsNow, work: flagTurn.work, world: nextWorld, saved, seen: { world: liveWorld, flags: flagsBefore } });
-        if (set.applied.length) renamedFlags = set.flags;
+        if (set.applied.length) {
+          renamedFlags = set.flags;
+          nextColors = await withFlagColors(nextColors, set, flagTurn.events);
+        }
       }
     }
 

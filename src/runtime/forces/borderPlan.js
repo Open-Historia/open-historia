@@ -1,5 +1,6 @@
 /*! Open Historia — border deployments for the War Room. AGPL-3.0-or-later (see LICENSE). */
 import { ADVANCE_LEAST_KM, advanceDrawn, planAdvance } from "./advance.js";
+import { commandSelection } from "./reinforcement.js";
 import { countryOpening } from "./countryOffensive.js";
 import { acrossLink } from "./atlas.js";
 import { returnGroups } from "./frontReturn.js";
@@ -358,6 +359,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     if (way) arrows[id] = [[unit.lng, unit.lat], ...way];
   }
   return { ok: true, reason: "", section, objective, units, slots, arrows, stations, previous, available: candidates.length,
+    selected: [...pickedIds],
     ...(opening && { countrywide: true, regions: opening.regions }) };
 };
 
@@ -394,10 +396,7 @@ export const issueBorder = ({ plan, ground, world, game }) => {
   if (result.order?.units?.length !== plan.units.length) throw new Error("stale");
   // Replacing the initiating troops' existing order must not lose the
   // incursion it was carrying out. A reply is never its own authority.
-  if (move && relations.incursion?.(player, plan.section.country)) {
-    const order = { ...result.order, against: [plan.section.country] };
-    const orders = result.forces.orders.map(entry => entry.id === order.id ? order : entry);
-    return { ...result, order, forces: normalizeForces({ ...result.forces, orders }) };
-  }
-  return result;
+  const { order, orders } = commandSelection(result, plan.selected);
+  if (move && relations.incursion?.(player, plan.section.country)) order.against = [plan.section.country];
+  return { ...result, order, forces: normalizeForces({ ...result.forces, orders }) };
 };

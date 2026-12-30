@@ -136,3 +136,29 @@ test("every way by sea is the same whatever was asked before it, and by whom", (
   assert.ok(forward.filter(([, way]) => way !== "null").length > 40, "there are ways to compare");
   assert.deepEqual(ways(true), forward);
 });
+
+test("a cancelled crossing sails home round a neutral cape, even after reloading mid-voyage", () => {
+  const world = worldOf({ layout: ["NNNNNNNN", "A~~B~~~I", "A~~B~~~I", "A~~B~~~I", "A~~~~~~I", "A~~~~~~I"], legend, step: 1 });
+  const unit = world.stand("Aland", 1, 5, { mode: "defend" });
+  const day = world.run(1);
+  const sailing = day.at(unit.id);
+  assert.equal(sailing.state, "at-sea");
+  assert.ok(kmBetween(unit.lng, unit.lat, sailing.lng, sailing.lat, world.atlas.measure) > 0);
+  world.forces = day.forces;
+  const sailed = world.run(18);
+  const home = sailed.at(unit.id);
+  assert.equal(world.map.owners.get(world.atlas.regions[world.atlas.regionAt(home.lng, home.lat)]?.id), "Aland");
+  assert.deepEqual(sailed.incidents, []);
+});
+
+test("returning divisions cannot cross land between a closed lake and the home coast", () => {
+  const world = worldOf({ layout: ["~~~~~~~~~~~~", "~ANNNNNNNNN~",
+    "~ANN~~~~NNN~", "~ANN~~~~NNN~", "~ANNNNNNNNN~", "~~~~~~~~~~~~"], legend, step: 1 });
+  const unit = world.stand("Aland", 2, 5, { mode: "defend" });
+  const result = world.run(10);
+  const stayed = result.at(unit.id);
+  assert.equal(stayed.state, "at-sea");
+  assert.equal(stayed.lng, unit.lng);
+  assert.equal(stayed.lat, unit.lat);
+  assert.deepEqual(result.incidents, []);
+});

@@ -36,6 +36,7 @@ import { waitingOrders } from "./deploy.js";
 import { cosine, kmBetween, localKm, offsetBy, sine } from "./globe.js";
 import { nameKey } from "./parties.js";
 import { leftAlone } from "./advised.js";
+import { rotateColumns } from "./rotate.js";
 
 const TURN = 2 * 3.141592653589793;
 const WAYS = Array.from({ length: 8 }, (_, at) => [sine((at * TURN) / 8), cosine((at * TURN) / 8)]);
@@ -67,6 +68,9 @@ export const markPockets = (run) => {
   for (const troop of run.troops) {
     if (troop.gone) continue;
     troop.cornered = "";
+    // A salient still receiving supply can be dangerous even while its
+    // troops advance. It pays no pocket penalty until actually cut off.
+    troop.exposed = false;
     if (troop.region < 0 || troop.out || troop.idle || !relations.fights(troop.owner)) {
       troop.pocket = 0;
       continue;
@@ -86,8 +90,9 @@ export const markPockets = (run) => {
         if (met !== "own") closed += 1;
         if (met === "enemy") enemy += 1;
         // (Too few left to be shut in, nor squeezed: no need to look along the rest.)
-        if (closed + (WAYS.length - 1 - WAYS.indexOf(way)) < SQUEEZED_CLOSED) break;
+        if (closed + (WAYS.length - 1 - WAYS.indexOf(way)) < SQUEEZED_CLOSED - 1) break;
       }
+      troop.exposed = closed >= SQUEEZED_CLOSED - 1 && enemy >= SQUEEZED_ENEMY;
       if (dry && closed >= POCKET_CLOSED && enemy > 0) troop.cornered = "pocket";
       else if (!pressing(troop) && closed >= SQUEEZED_CLOSED && enemy >= SQUEEZED_ENEMY) troop.cornered = "squeezed";
     }
@@ -101,8 +106,9 @@ export const wearPockets = (run) => {
     if (troop.gone || !troop.cornered) continue;
     run.lose(troop, troop.cornered === "pocket" ? POCKET_LOSS : SQUEEZED_LOSS);
     if (troop.gone) continue;
-    if (troop.cornered === "pocket" && troop.pocket >= POCKET_DAYS && run.enemyNear(troop)) {
-      run.finish(troop, "surrendered");
+    const by = troop.cornered === "pocket" && troop.pocket >= POCKET_DAYS && run.captorOf(troop);
+    if (by) {
+      run.finish(troop, "surrendered", by);
       continue;
     }
     if (troop.state === "ready" || troop.state === "moving") troop.state = "cut-off";
@@ -126,8 +132,10 @@ export const staffsBetweenLooks = (run) => {
   const orders = new Map();
   for (const order of run.orders) if (live(order)) orders.set(order.id, order);
   const waiting = waitingOrders(run);
+  rotateColumns(run, played, orders, waiting);
   closeOnPockets(run, played, orders, waiting);
   answerBreakthroughs(run, played, orders, waiting);
+  return { played, waiting };
 };
 
 // Those shut in, a body each: one country's cornered formations within a link of one another.

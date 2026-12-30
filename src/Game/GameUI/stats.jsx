@@ -1735,7 +1735,9 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
                 estimatedDebt={isEstimatedIndicator(country, "publicDebt", sheet.economy.publicDebt)}
                 estimatedBudget={isEstimatedIndicator(country, "budgetBalance", sheet.economy.budgetBalance)} />}
             {!accounts && own && world.nationalTreasury && <NationalTreasuryCard target={country} own shared={shared} />}
-            {accounts && own && <BudgetSettings key={"policy-" + country} world={world} country={country} currency={displayCurrency} />}
+            {!shared && player.code === country && (accounts || sheet.continuity?.progressionBlocked) &&
+                <BudgetSettings key={"policy-" + country} world={world} country={country} currency={displayCurrency}
+                    unseen={unseen.size > 0} paused={!accounts} />}
             <dl className="oh-country-markets">{markets.map(row)}</dl>
             {visible && <CountryResources key={country} world={world} country={country} currency={displayCurrency} />}
             <div className="oh-country-section-heading">{uiString("Population and society")}</div>
@@ -3156,8 +3158,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                         { world: worldSnapshot, country: resolvedTargetKey }}
                     cash={isPlayer && !sharedGame && !sourceReviewUnseen.size ? detailedAccounts.cashMinor : null}
                     currency={displayCurrency} date={player.date} />}
-                {detailedAccounts && isPlayer && !sharedGame && !sourceReviewUnseen.size &&
-                    <BudgetSettings key={"policy-" + resolvedTargetKey} world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
+                {isPlayer && !sharedGame && (detailedAccounts || sheet.continuity?.progressionBlocked) &&
+                    <BudgetSettings key={"policy-" + resolvedTargetKey} world={worldSnapshot} country={resolvedTargetKey}
+                        currency={displayCurrency} unseen={sourceReviewUnseen.size > 0} paused={!detailedAccounts} />}
                 {/* Economy */}
                 {!detailedAccounts && <div data-oh-part="country.sectionTitle" className="oh-country-stat-category" style={{ ...sectionTitleStyle, margin: undefined }}>📈 Economy</div>}
                 <div style={{ display: "grid", gap: "0.55rem", gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>

@@ -2,7 +2,7 @@
 import { compareGameDates, formatGameDateShort, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { sectors } from "../../runtime/modernDayTrade.js";
-import { constructionReceipt, phaseProgress, phaseStart, productionSchedule,
+import { constructionReceipt, phaseProgress, phaseStart, productionTasks,
   validSupplyProject as valid } from "../../runtime/constructionBilling.js";
 
 // Only the current country may see its receipts, even when another
@@ -12,11 +12,9 @@ export function ownSupplyWork(world, country) {
   if (!ledger || !country) return null;
   const ownerCode = toCountryName(country);
   const own = records => records?.[country] ?? records?.[ownerCode];
-  const current = own(ledger.projects);
   const history = own(ledger.completed);
-  const active = valid(current) ? current : null;
+  const [active = null, ...queue] = productionTasks(world, ledger.projects?.[country] ? country : ownerCode);
   const completed = Array.isArray(history) ? history.filter(valid) : [];
-  const queue = active ? productionSchedule(world, ledger.projects[country] ? country : ownerCode).slice(1) : [];
   return active || completed.length ? { ownerCode, active, completed, queue } : null;
 }
 
@@ -33,7 +31,9 @@ export function supplyProjectCards(work, playerCountry, date, t, language = "en"
     const dueLabel = formatGameDateShort(due, language);
     cards.push({
       id: "supply-" + (serial ? "order-" + serial : due) + "-" + playerCountry, ownerCode: playerCountry,
-      serial, name: t("Expand domestic production") + " · " + t(sectors[key]),
+      serial, name: row.repair
+        ? t(complete ? "Industrial capacity restored" : "Rebuild industry") + " · " + t(sectors[key])
+        : t("Expand domestic production") + " · " + t(sectors[key]),
       tags: [t("Domestic production")], note: [sectors[key], due, dueLabel].join(" "), dueLabel,
       status: complete ? "complete" : place ? "planning" : "active", progress, startedAt, targetDate: due,
       ...(place && { place }),

@@ -2264,6 +2264,25 @@ test("web single-document actor fence refuses stale ABA and duplicate query stam
   assert.deepEqual(ok(await runtime("GET","actions")),[]);
 });
 
+test("web flag confirmation writes one pair and rejects a stale preview", async () => {
+  await reset();
+  const id = await newGame("New flag");
+  const game = { country: "Testland", round: 2, gameDate: "2016-09-01",
+    playerControl: { version: 1, revision: 2, formerCountries: ["Otherland"] } };
+  await seedActorGame(id, game);
+  const old = ok(await runtime("GET","colors"));
+  const flags = ok(await runtime("GET","flags"));
+  const before = { color: old.Testland ?? null, flag: flags.Testland ?? null };
+  const after = { color: [198,20,29], flag: "https://flagcdn.com/pt.svg" };
+  const payload = { expectedGameId: id, expectedFlagActor: { country: game.country, round: game.round, gameDate: game.gameDate, revision: 2 },
+    flagMutation: { country: "Testland", before, after } };
+  const put = () => store.handleRuntimeTurnCommit({ method: "PUT", body: payload });
+  assert.equal((await put()).status, 200);
+  assert.deepEqual(ok(await runtime("GET","colors")), { ...old, Testland: after.color });
+  assert.deepEqual(ok(await runtime("GET","flags")), { ...flags, Testland: after.flag });
+  assert.ok((await put()).status >= 400);
+});
+
 test("web paired unit transaction preserves non-unit domains and rejects stale compare-and-swap",async()=>{
   await reset();
   const id=await newGame("Paired unit order");

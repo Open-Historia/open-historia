@@ -184,3 +184,26 @@ test("two consecutive clock days each show 24 front positions without replaying 
     setMarch(null);
   }
 });
+
+test("a country advance draws today's route and crosses each new bend exactly once", () => {
+  const day = ordersFor({ arrows: true });
+  const before = day.base.world.forces;
+  const after = day.world.forces;
+  const country = { owner: "Aland", by: "player", kind: "take", shape: "border", shapeAt: "Borduria", target: "Borduria" };
+  Object.assign(before.orders[0], country, { passed: { a: 1 } });
+  const arrow = [[0, 0], [1, 1], [6, 0]];
+  Object.assign(after.orders[0], country, { arrows: { a: arrow }, passed: { a: 1 }, slots: { a: [6, 0] } });
+  const saved = structuredClone(day);
+  setMarch(day);
+  assert.deepEqual(readMarch().routes.get("a").map(p => [p.lng, p.lat]), [[0, 0], [1, 1], [4, 0]]);
+  const opening = hourOrders(before, readHourFrame()).orders[0];
+  assert.deepEqual(opening.arrows.a, arrow);
+  assert.equal(opening.passed.a, undefined);
+  time(18);
+  assert.equal(hourOrders(before, readHourFrame()).orders[0].passed.a, 1);
+  assert.deepEqual(day, saved);
+  reset();
+  after.orders[0].passed = {};
+  setMarch(day);
+  assert.equal(readMarch().routes.get("a").length, 2, "stopping short cannot invent a turn");
+});

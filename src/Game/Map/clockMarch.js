@@ -2,14 +2,19 @@
 import { placeOnWay } from "./forcesMarchReplay.js";
 import { kmBetween, unwrapLng } from "../../runtime/forces/globe.js";
 import { formationRecord } from "../../runtime/forces/state.js";
+import { isCountryOffensive } from "../../runtime/forces/armyCommand.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 
 // Only bends the run actually passed belong in the day's animation. A
 // replacement order or a skipped waypoint must never send a counter back.
 const pathFor = (start, end, order, next) => {
-  const first = order?.passed?.[start.id] ?? 0;
+  // A country offensive plans its next stretch from the new day's
+  // ground. Yesterday's arrow and count refer to a different stretch.
+  const daily = isCountryOffensive(order) && isCountryOffensive(next) && next.target === order.target;
+  const first = daily ? 0 : order?.passed?.[start.id] ?? 0;
   const last = next?.passed?.[start.id] ?? first;
-  const turns = order?.arrows?.[start.id]?.slice(1, -1) ?? order?.via ?? [];
+  const route = daily ? next : order;
+  const turns = route?.arrows?.[start.id]?.slice(1, -1) ?? route?.via ?? [];
   const path = [{ day: 0, lng: start.lng, lat: start.lat }];
   let length = 0;
   let passed = first;
@@ -118,7 +123,15 @@ export const setMarch = day => {
     continueAt(routes, previous, fraction, orders);
     const last = after.days?.d?.at(-1);
     const ground = last && Object.keys(last).length ? { names: after.days.names, d: [last] } : null;
-    if (routes.size || ground) next = { routes, orders, clock, start: fraction, ground, campaignId: day.campaignId };
+    if (routes.size || ground) {
+      const columns = new Map();
+      for (const order of after.orders ?? []) {
+        if (!isCountryOffensive(order) || !order.arrows || nameKey(order.owner) !== nameKey(day.base.game.country) ||
+            !order.units?.some(id => orders.get(id) === order.id)) continue;
+        columns.set(order.id, { arrows: order.arrows, slots: order.slots, target: order.target });
+      }
+      next = { routes, orders, columns, clock, start: fraction, ground, campaignId: day.campaignId };
+    }
     if (ground) {
       const owners = new Set((ground.names ?? []).map(nameKey));
       owners.delete(nameKey(day.base.game.country));

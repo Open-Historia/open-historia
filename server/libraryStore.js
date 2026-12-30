@@ -14,6 +14,7 @@ import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
 import { createHash } from "node:crypto";
+import { applyFlagChoice, flagChoiceJournal, isFlagChoice } from "./runtimeFlagChoice.js";
 import { applyUnitOrderCommit, isUnitOrderCommit, validateUnitOrderJournal } from "./runtimeUnitOrder.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
@@ -3983,8 +3984,9 @@ const recoverPendingTurnCommit = (gameId) => {
     throw new Error(`Invalid pending turn commit journal for ${gameId}.`);
   }
   const paired = journal.kind === "unit-order";
-  const assets = paired ? validateUnitOrderJournal(journal.assets) : canonicalizeTurnCommit(journal.assets);
-  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  const flag = journal.kind === "flag-choice";
+  const assets = flag ? flagChoiceJournal(journal.assets) : paired ? validateUnitOrderJournal(journal.assets) : canonicalizeTurnCommit(journal.assets);
+  const keys = flag ? ["flags", "colors"] : paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
   for (const key of keys) writeJsonFileAtomic(getGameJsonPath(gameId, key), assets[key]);
   fs.rmSync(journalPath, { force: true });
   writeGameMeta(gameId, {});
@@ -4011,28 +4013,34 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSessi
     }
   }
   const paired = isUnitOrderCommit(payload);
+  const flag = isFlagChoice(payload);
+  if (paired && flag) throw new Error("Cannot combine an order and a flag change.");
+  if (flag && !expectedGameId) throw new Error("Flag choice requires an active campaign.");
   if (paired && !expectedGameId) throw new Error("Unit order requires an active campaign.");
   const transition = Object.keys(actorTransitionSidecars(payload)).length > 0 || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor");
   if (transition && !expectedGameId) throw new Error("Actor transition requires an expected campaign.");
   const activeGameId = ensureRuntimeWriteGameId();
   recoverPendingTurnCommit(activeGameId);
   const liveGame=readJsonFile(getGameJsonPath(activeGameId,"game"),{});
-  assertControlSession(controlSession,activeGameId,liveGame,{explicit:transition||paired});
-  if (!paired) assertActorTransitionRequest(payload,liveGame);
+  assertControlSession(controlSession,activeGameId,liveGame,{explicit:transition||paired||flag});
+  if (!paired && !flag) assertActorTransitionRequest(payload,liveGame);
   if (payload.expectedActor) {
     const actual=Object.fromEntries(TRANSITION_BASE_KEYS.map(key=>[key,createHash("sha256").update(JSON.stringify(readRuntimeJsonAsset(key).data)).digest("hex")]));
     assertTransitionBase(payload.expectedTransitionBase,actual);
   }
-  const assets = paired ? applyUnitOrderCommit(payload,activeGameId,
+  const assets = flag ? applyFlagChoice(payload, activeGameId, liveGame,
+    readRuntimeJsonAssetAsStored("world").data, readRuntimeJsonAssetAsStored("flags").data,
+    readRuntimeJsonAssetAsStored("colors").data)
+    : paired ? applyUnitOrderCommit(payload,activeGameId,
     readJsonFile(getGameJsonPath(activeGameId,"game"),JSON_ASSET_DEFAULTS.game),
     readJsonFile(getGameJsonPath(activeGameId,"actions"),JSON_ASSET_DEFAULTS.actions),
     readJsonFile(getGameJsonPath(activeGameId,"world"),JSON_ASSET_DEFAULTS.world),resolveOwnerRef)
     : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
-  writeJsonFileAtomic(journalPath, { version: 1, ...(paired?{kind:"unit-order"}:{}), transactionId, createdAt: new Date().toISOString(), assets });
+  writeJsonFileAtomic(journalPath, { version: 1, ...(flag ? { kind: "flag-choice" } : paired ? { kind: "unit-order" } : {}), transactionId, createdAt: new Date().toISOString(), assets });
 
-  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  const keys = flag ? ["flags", "colors"] : paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
   for (let index = 0; index < keys.length; index += 1) {
     const key = keys[index];
     writeJsonFileAtomic(getGameJsonPath(activeGameId, key), assets[key]);
