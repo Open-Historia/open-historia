@@ -1,7 +1,7 @@
 /*! Open Historia — the decision beside the latest letter. AGPL-3.0-or-later. */
 import { CEASEFIRE_PERIODS, validCeasefire } from "../../runtime/ceasefire.js";
 import { PUPPET_KINDS, puppetKindMeaning } from "../../runtime/puppets.js";
-import { TERRITORY_AS_HELD, TERRITORY_RESTORED, readPeaceVerdict, samePeaceTerms } from "../../runtime/peaceTerms.js";
+import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, readPeaceVerdict, samePeaceTerms } from "../../runtime/peaceTerms.js";
 
 // The long report belongs with the rest of the world. The short question
 // belongs after the history: in a long exchange the previous answer was
@@ -25,6 +25,18 @@ function positionNow(view, speaker) {
   ].filter(Boolean).join(" ");
 }
 
+// A government may give up legal title but recover land compared with
+// today's front. Compare both packages against exactly that same front.
+export function borderBalance(view, terms) {
+  if (!terms?.cessions?.length) return "";
+  const ledger = view?.appraise?.(terms);
+  if (!ledger || !Number.isFinite(ledger.occupied)) return "";
+  const change = ledger.occupied - ledger.lost;
+  return change > 1e-8 ? "You recover some of your home territory compared with today."
+    : change < -1e-8 ? "You lose more of your home territory than the enemy holds today."
+      : "Your total share of home territory is unchanged from today. Legal ownership may change.";
+}
+
 // The same complete examples go to a private letter and a joint table.
 // They are advice, never defaults. A recovering army can bargain for its
 // land in exchange for some powers, a spent one for self-rule or less debt.
@@ -32,7 +44,7 @@ export function peaceAlternatives(view, open, prior, speaker, player) {
   if (!view) return [];
   const bid = open?.terms;
   const incoming = bid && open.from.toLowerCase() === player.toLowerCase();
-  if (incoming && (view.suits(bid) || bid.cessions?.length || bid.conditions?.length)) return [];
+  if (incoming && (view.suits(bid) || bid.conditions?.length)) return [];
   const seen = open ? [...prior, open] : prior;
   const feasible = terms => !seen.some(row => samePeaceTerms(row.terms, terms)) && view.suits(terms);
   if (incoming && validCeasefire(bid)) {
@@ -43,11 +55,49 @@ export function peaceAlternatives(view, open, prior, speaker, player) {
   const choices = [];
   function add(terms) {
     const { territory, puppet, reparations: payment } = terms;
-    const record = [territory, puppet && "puppet~" + speaker + "~" + puppet.kind,
+    const record = [territory, puppet && "puppet~" + puppet.subject + "~" + puppet.kind,
+      ...(terms.cessions ?? []).map(row => "cede~" + row.region + "~" + row.to),
       payment && "pay~" + payment.payer + "~" + Math.round(payment.share * 10000) / 100 + "~" + payment.years,
     ].filter(Boolean).join("; ");
     const read = readPeaceVerdict("counter " + record, { from: speaker, to: player });
     if (read && samePeaceTerms(read.terms, terms)) choices.push({ terms, record });
+  }
+  // A named exchange is indivisible unless the revised record spells
+  // out every remaining article. Keep the reciprocal side, status and
+  // payments. Retain the most valuable region(s) until the balance works.
+  if (incoming && bid.cessions?.length) {
+    const offer = view.appraise?.(bid);
+    if (!offer || bid.annexed || bid.cessions.length > 12 ||
+        bid.cessions.some(r => /[;~\r\n\u2028\u2029]/u.test(r.region))) return [];
+    // Retain valuable factories first. With equal stakes, protect
+    // unoccupied home regions before asking for occupied land back.
+    // The ordering of the player's clicks must not change the answer.
+    const conceding = offer.lines.filter(row => row.value < 0).sort((a, b) =>
+      a.value - b.value || a.occupied - b.occupied || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const retained = new Set();
+    function tryTerms() {
+      const cessions = bid.cessions.filter(r => !retained.has(r.region));
+      if (!cessions.length) return false;
+      const revised = { ...bid, cessions };
+      if (feasible(revised)) add(revised);
+      return choices.length > 0;
+    }
+    for (const [i, row] of conceding.entries()) {
+      retained.add(row.region);
+      if (tryTerms()) break;
+      // Try another equally valuable parcel on the same line before
+      // withdrawing more concessions from a compromise rejected earlier.
+      if (!prior.length) continue;
+      for (const alternate of conceding.slice(i + 1)) {
+        if (alternate.value !== row.value || alternate.occupied !== row.occupied) break;
+        retained.delete(row.region);
+        retained.add(alternate.region);
+        if (tryTerms()) return choices;
+        retained.delete(alternate.region);
+        retained.add(row.region);
+      }
+    }
+    return choices;
   }
   const lines = [TERRITORY_AS_HELD, TERRITORY_RESTORED];
   // Do not embed custom clauses in instructions, omit named transfers,
@@ -158,11 +208,23 @@ export function peaceReply({ player, speaker, position, incoming, pending, choic
   }
   const acceptCode = structured ? "accept" : "PEACE:accept";
   const declineCode = structured ? "decline" : "PEACE:decline";
+  const proposed = borderBalance(position, incoming);
+  const revised = choices.length === 1 && borderBalance(position, choices[0].terms);
+  const payment = revised && choices[0].terms.reparations;
   const losing = incoming.annexed?.country === speaker;
   const status = incoming.puppet?.subject === speaker ? incoming.puppet.kind : "";
   opening.push(
     "The other side has submitted formal peace terms. Answer the exact package in [Peace]. Agreeing to a temporary pause alone does not accept or change the settlement.",
-    incoming.territory === TERRITORY_AS_HELD ? "Each side keeps its current holdings. This does not restore lost land." : "Return to the borders at the start of this war, subject to any named transfers.",
+    incoming.territory === TERRITORY_AS_HELD ? "Each side keeps its current holdings, subject to any named transfers." : "Return to the borders at the start of this war, subject to any named transfers.",
+    incoming.cessions?.length ? "The named transfers override the general rule. In cede~region~country, the LAST field is the country that GETS the land. Never list a region you keep as a concession to the other side." : "",
+    ...(revised ? cessionsByReceiver(choices[0].terms.cessions).map(({ to, regions }) =>
+      (to === speaker ? "You would receive " : "You would give " + player + " ") + JSON.stringify(regions) + " under the suggested counter.") : []),
+    payment ? "In this counter, the payment stays unchanged. " + payment.payer + " pays " + payment.receiver + " " +
+      Math.round(payment.share * 10000) / 100 + "% per year for " + payment.years + " years. Do not claim a discount. A different payment must be written into the record itself." : "",
+    proposed ? "If you sign the player's offer now: " + proposed : "",
+    revised ? "If the proposed counter is signed instead: " + revised : "",
+    revised ? "Counter means a new proposal. Say you propose a compromise to limit further losses. It still needs the other side's signature. Do not say you accept. Do not restate the border. The game prints it below your reply." : "",
+    proposed ? "Use a feasible counter as written if it serves your interests. The public reply is ONE sentence giving just the reason, e.g. the cost of fighting on or the prospect of recovery. No place names or numbers. Do not invent industrial sites. Leave the clauses to the treaty card." : "",
     losing ? "Annexation would abolish your government." : status ? statusOptions(player, "puppet", accept ? status : "") :
       incoming.puppet ? statusOptions(speaker, "overlord", incoming.puppet.kind) : "",
     status === "satellite" && accept ? "The national name and flag survive. Control of domestic decisions, diplomacy and defence would all pass to " + player + "." : "",
@@ -170,6 +232,7 @@ export function peaceReply({ player, speaker, position, incoming, pending, choic
       : choices.length ? "Try to preserve your government's interests through a concrete counteroffer."
         : position ? "Prefer " + declineCode + " unless a better bargain is available." : "Decide on verified facts alone.",
     status && !accept ? player + " asks for " + status + ". To retain foreign policy and defence choose client or independence. Only choose protectorate if ready to give up BOTH powers." : "",
+    choices.length && incoming.cessions?.length ? "Use the whole record, including payments. Do not add any of the refused transfers back." :
     choices.length ? "For a counteroffer choose ONE complete line below if possible. 'restored' returns all land lost in this war. 'as held' leaves it with the occupier. Without puppet you remain independent." : "",
   );
   if (structured) return [...opening,

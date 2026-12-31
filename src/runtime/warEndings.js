@@ -20,6 +20,8 @@
 // The answer is read by its closed set of choices and the map's own names,
 // nothing else. Pure, and loads in plain Node.
 
+import { isCanonicalGameDate } from "./gameDates.js";
+
 export const WAR_ENDINGS_FIELD = "warEndings";
 // At most this many wars are asked in one skip, the latest ended first; the rest wait for the next.
 export const WAR_ENDING_KEYS_MOST = 8;
@@ -35,9 +37,30 @@ export const normalizeWarOutcome = (value) => {
   const lost = names(value.lost);
   const dissolved = names(value.dissolved).filter((name) => lost.some((loser) => fold(loser) === fold(name)));
   const date = clean(value.date);
-  const settlement = lost.length === 1 && date && (value.settlement === "confirmed" ||
-    (value.settlement === "pending" && !dissolved.length)) ? value.settlement : "";
-  return { lost, dissolved, ...(date ? { date } : {}), ...(settlement && { settlement }) };
+  const record = { lost, dissolved, ...(date ? { date } : {}) };
+  const { settlement } = value;
+  if (!isCanonicalGameDate(date) || !lost.length || !["pending", "confirmed"].includes(settlement)) return record;
+  if (!("chair" in value || "pending" in value || "signatures" in value)) {
+    // Older, two-country victories do not have a list of signatures.
+    return lost.length === 1 && (settlement === "confirmed" || !dissolved.length) ? { ...record, settlement } : record;
+  }
+  const chair = clean(value.chair);
+  const pending = names(value.pending);
+  if (!chair || lost.some(name => fold(name) === fold(chair)) ||
+      (settlement === "pending") !== !!pending.length || pending.length !== list(value.pending).length ||
+      pending.some(name => !lost.includes(name) || dissolved.includes(name))) return record;
+  const signatures = [], signed = new Set(), ids = new Set();
+  for (const row of list(value.signatures)) {
+    const country = clean(row?.country), id = clean(row?.id), day = clean(row?.date);
+    if (!lost.includes(country) || pending.includes(country) || signed.has(country) ||
+        !id || id.length > 120 || ids.has(id) || !isCanonicalGameDate(day)) return record;
+    signed.add(country);
+    ids.add(id);
+    signatures.push({ country, id, date: day });
+  }
+  if ((!pending.length && !signatures.length) || dissolved.some(name => !signed.has(name))) return record;
+  return { ...record, settlement, chair, ...(pending.length ? { pending } : {}),
+    ...(signatures.length ? { signatures } : {}) };
 };
 
 // A dissolved polity, or a group that has ended (gameState.js dissolveGroup), by its exact name.

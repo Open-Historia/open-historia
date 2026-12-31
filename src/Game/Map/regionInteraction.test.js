@@ -4,11 +4,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { regionHit, featureHost, locateFeature } from "./featureHost.js";
 import { pickIndustrialRegion, readIndustrialMap, showIndustrialMap } from "./industrialMap.js";
 import * as typesModule from "../../runtime/regionTypes.js";
 
 const source = readFileSync(new URL("./Nations.jsx", import.meta.url), "utf8");
-const start = source.indexOf("  const handleRegionClick = useCallback(");
+const start = source.indexOf("  const lookupRegion = useCallback(");
 const end = source.indexOf("\n  useEffect(() => {", start);
 assert.ok(start >= 0 && end > start, "gameplay click handler");
 const types = [
@@ -32,7 +33,8 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
   const deps = {
-    pickIndustrialRegion,
+    pickIndustrialRegion, featureHost, regionHit, regionLookup: null,
+    React: { useImperativeHandle: () => {} },
     useCallback: (fn) => fn,
     map: {
       getLayer: (name) => layers.has(name),
@@ -48,7 +50,6 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
     ownerLookupRef: { current: new Map() },
     trueOwnershipRef: { current: null },
     getWorldStateSnapshot: () => ({}),
-    resolveRegionName: (_id, name) => name,
     toCountryName: (name) => name,
     V_NEXT_MARKER_SHAPE_LAYER_IDS: ["markers-shapes-rig"],
     diplomaticViewRef: { current: null },
@@ -133,4 +134,48 @@ test("construction selects the land under a marker without opening another tool 
   }
   assert.equal(readIndustrialMap(), null);
   assert.equal(selection(await runClick({ region: hit("land-2") }))[0][0], "region");
+});
+
+test("search resolves the same live region as a click after the camera and authored tiles arrive", async () => {
+  const listeners = new Map(), cards = [];
+  let moving = true, drawn = false;
+  const map = {
+    style: {},
+    on: (event, fn) => listeners.set(event, fn),
+    off: (event, fn) => { if (listeners.get(event) === fn) listeners.delete(event); },
+    isMoving: () => moving,
+    project: ([x, y]) => ({ x: x + 20, y: y + 15 }),
+    getCanvas: () => ({ clientWidth: 391, clientHeight: 710 }),
+    getLayer: name => ["custom-regions-fill", "regions-fill"].includes(name),
+    queryRenderedFeatures(point, { layers }) {
+      assert.deepEqual(layers, ["custom-regions-fill"]);
+      assert.deepEqual(point, { x: 27, y: 33 });
+      return drawn ? [hit("land-2")] : [];
+    },
+  };
+  const lookup = { current: event => regionHit(map, event, {
+    candidateLayers: ["custom-regions-fill"], canSelectRegion: policy(types, records), lookup: new Map([["land-2", "Spain"]]),
+    ownership: { shown: { "land-2": "Spain" }, world: { "land-2": "Portugal" } }, renames: { "land-2": "Coast" },
+  }) };
+  const city = { lng: 7, lat: 18 };
+  const close = locateFeature(map, lookup, city, host => cards.push(host));
+  await Promise.resolve();
+  assert.equal(cards.length, 0);
+  moving = false;
+  listeners.get("moveend")();
+  assert.equal(cards.length, 0);
+  drawn = true;
+  listeners.get("idle")();
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].hostRegion.GID_1, "land-2");
+  assert.equal(cards[0].hostRegionName, "Coast");
+  assert.equal(cards[0].hostRegion.owner, "Portugal");
+  assert.equal(listeners.size, 0);
+  close();
+  const cancel = locateFeature(map, lookup, city, host => cards.push(host));
+  cancel();
+  await Promise.resolve();
+  assert.equal(cards.length, 1);
+  assert.equal(listeners.size, 0);
+  assert.equal(featureHost({ selectable: false, regionName: "Sea" }, city).hostRegion, null);
 });

@@ -41,7 +41,9 @@ export function diplomacyPatch(state, settled, scenarioId, t, nameOf, catalog) {
   const settledEconomy = resumePeaceEconomy(settled, { game, scenarioId, catalog, before });
   for (const treaty of settled.peaceTreaties ?? []) {
     const pair = treaty.terms?.annexed;
-    if (pair?.by !== game.country || !pair?.country || before.peaceTreaties?.some(old => old.id === treaty.id)) continue;
+    if (!pair?.country || (pair.by !== game.country && !settled.wars?.some(w =>
+      w.outcome?.chair === game.country && w.outcome.signatures?.some(row => row.id === treaty.id))) ||
+      before.peaceTreaties?.some(old => old.id === treaty.id)) continue;
     if (!completeAccession(before, settledEconomy, { game, scenarioId, source: pair.country, host: pair.by })) return null;
   }
   const world = settledEconomy === settled ? tradeAfterDiplomacy(settled, game, scenarioId) : settledEconomy;

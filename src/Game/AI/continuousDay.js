@@ -27,6 +27,7 @@ import {
 import { incursionsFromForces, withIncursions } from "../../runtime/incursions.js";
 import { postServiceReserves } from "./reserveCommand.js";
 import { withWarAsks } from "./advisorAutopilot.js";
+import { soloSettlement } from "./victoryPatch.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advancePoliticalBackgroundSimulation } from "../../runtime/politicalBackground.js";
 import { modernReparationIds } from "../../runtime/peacePayments.js";
@@ -97,7 +98,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   const cash = createNativeAgreementCollector(baseWorld);
   const period = { days: 1, date: toDate, round, regions: catalog, onPayment: cash.onPayment };
   world = turnWarAndPeace({
-    ...period, world, baseWorld, deferMorning: true, playerSettlement: !game.humanCountries?.length, players: people, fronts: forecast.fronts,
+    ...period, world, baseWorld, deferMorning: true, playerSettlement: soloSettlement(game), players: people, fronts: forecast.fronts,
     held: await regionHoldingsOf(world, tomorrow, campaignId),
     deferredReparationIds: [
       ...prepareNativeReparationClaims(baseWorld, fromDate).map(c => c.id),

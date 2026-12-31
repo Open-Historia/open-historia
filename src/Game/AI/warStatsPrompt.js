@@ -36,7 +36,7 @@ import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { TERMS_FORM, TERRITORY_AS_HELD, describeReparation, describeTerms, normalizePeaceOffers, normalizeReparations, openOfferBetween, previousSettlement, standingOf, warBetween } from "../../runtime/peaceTerms.js";
 import { RESOURCES_SHORT_FROM, resourcesOf } from "../../runtime/warResources.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
-import { peaceAlternatives, peaceReply } from "./peaceReply.js";
+import { borderBalance, peaceAlternatives, peaceReply } from "./peaceReply.js";
 import { peaceField, peaceOutlook } from "../../runtime/peaceOutlook.js";
 
 export const WAR_STATS_HEADING = "[War Situation]";
@@ -105,8 +105,9 @@ const fieldBalance = ({ losses, power }) => {
   return parts.length ? parts.join(". ") + "." : "";
 };
 
-const peacePosition = (world, war, country, context, date) => context.complete
-  ? peaceOutlook(world, war, country, context.read(war.id, country), date) : null;
+const peacePosition = (world, war, country, context, date, partner) => context.complete
+  ? peaceOutlook(world, war, country, context.read(war.id, country), date,
+    partner ? context.appraise?.(war, country, partner) : null) : null;
 
 const pressureLine = (position, separator) => {
   if (!position || position.lost <= 0) return "";
@@ -336,14 +337,15 @@ const bargaining = (world, speaker, player, open, prior, position, choices) => {
 //   form      "decision": a standing bid answered with its message in one request.
 //             "line": a one-on-one reply's hidden PEACE line; "field": a group
 //             chat's peaceAnswers field
-export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line", held = null, date, message = "" } = {}) => {
+export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form = "line", held = null, catalog, date, message = "" } = {}) => {
   const pending = openOfferBetween(world?.peaceOffers, speaker, player);
   const war = (pending && warBetween(list(world.wars).filter(w => w?.id === pending.warId), speaker, player))
     || warBetween(world?.wars, speaker, player);
   if (!war || !clean(speaker) || !clean(player)) return { brief: "", turn: "", formal: false };
   const open = pending?.warId === war.id ? pending : null;
   const prior = previousBids(world, war, speaker, player);
-  const position = peacePosition(world, war, speaker, peaceContext(world, { held }), date);
+  const position = peacePosition(world, war, speaker, peaceContext(world, { held, catalog }), date,
+    open?.terms?.cessions?.length ? player : null);
   const lines = [];
   const mayPause = canPauseWar(war, speaker, player);
   const discussion = !open && mayPause && form !== "field" ? discussionOfPause(message) : null;
@@ -363,8 +365,14 @@ export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form =
     else lines.push(`${player} has put these terms of peace to ${speaker}: ${describeTerms(open.terms)}. ${speaker} answers them now: it accepts them, declines them, or counters with terms of its own.`);
     if (position) {
       const suits = position.suits(open.terms);
+      const map = position.appraise?.(open.terms);
+      if (map) {
+        lines.push(borderBalance(position, open.terms));
+        const industry = map.outputLost == null ? "" : " and " + Math.round(100 * map.outputLost) + "% of your home industrial output";
+        lines.push("With all named transfers applied, you would give up " + Math.round(100 * map.lost) + "% of your own regions" + industry + ". This includes any change of the general border. Do not count it twice.");
+      }
       lines.push(`${pressureLine(position, ".")}By the game's reckoning these terms would serve ${speaker} ${suits ? "better" : "worse"} than fighting on; the decision is still its own.`);
-      if (!validCeasefire(open.terms) && !suits && position.lost > 0 && (position.asHeld || position.restored) && !prior.length) {
+      if (!map && !validCeasefire(open.terms) && !suits && position.lost > 0 && (position.asHeld || position.restored) && !prior.length) {
         const keep = position.asHeld && open.terms.territory === TERRITORY_AS_HELD;
         const alternative = keep ? "each side keeping the ground it holds" : "the old borders";
         lines.push(`Consider a concrete counteroffer with ${alternative} and no further concessions. Wanting peace does not imply accepting subordination or annexation.`);

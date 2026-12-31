@@ -1,10 +1,13 @@
 /*! Open Historia — names in a diplomatic reply. AGPL-3.0-or-later. */
+import { getPrimedScenarioRegionCatalog } from "./assets.js";
 import { disputesDuration } from "./ceasefireText.js";
 import { validCeasefire } from "./ceasefire.js";
 import { isExactCountryName } from "./countrySearch.js";
 import { PUPPET_KINDS, puppetKindLabel } from "./puppets.js";
 import { translateNow, uiString } from "./translator.js";
 import { readPeaceVerdict, samePeaceTerms } from "./peaceTerms.js";
+import { getStoredLanguage } from "./i18n.js";
+import { regionAliases, regionNames, regionReferenceIndex } from "./regionLabels.js";
 import { conflictsWithTerms } from "./peaceReservations.js";
 
 const fold = value => String(value ?? "").trim().normalize("NFKC").toLowerCase();
@@ -32,11 +35,27 @@ export function peaceReplyNames(line, speaker, player, label = translateNow) {
   }).join("");
 }
 
+// A two-way exchange is particularly easy to describe backwards. When
+// the letter repeats the list, use exactly the same local wording as the
+// proposal card. Leave a political explanation alone when it stands on
+// its own. This can only present an offer, never sign one.
+function repeatsBorder(cessions, message, catalog) {
+  if (!message || new Set(cessions.map(row => fold(row.to))).size > 1) return true;
+  const text = fold(message);
+  const index = regionReferenceIndex(catalog);
+  const language = getStoredLanguage();
+  return cessions.some(({ region }) => {
+    const row = index?.get(region);
+    const names = row ? regionAliases(regionNames(row.id, row.name, { language })) : [];
+    return [region, ...names].some(name => name && text.includes(fold(name)));
+  });
+}
+
 // Preserve the political message, but never let a disputed settlement
 // reappear through the private summary or ordinary chat agreements.
 // This is an early check against the terms the speaker read. The live
 // war, offer and authority are still checked again at the moment of signing.
-export function reviewSettlement(parsed, answer, identity) {
+export function reviewSettlement(parsed, answer, identity, wording) {
   const { speakingAs: from, playerCountry: to, peaceBid, formalPeace } = identity;
   const hasRecord = /^[ \t]*PEACE[ \t]*:/imu.test(answer.text);
   const negotiating = formalPeace || identity.discussingPause || hasRecord;
@@ -57,7 +76,15 @@ export function reviewSettlement(parsed, answer, identity) {
   const terms = verdict?.verdict === "accept" ? peaceBid : verdict?.terms;
   const unrelated = identity.discussingPause && (!validCeasefire(terms) || verdict?.verdict !== "offer");
   const unchanged = peaceBid && verdict?.terms && samePeaceTerms(peaceBid, verdict.terms);
+  const catalog = getPrimedScenarioRegionCatalog();
   if (unrelated || !verdict || unchanged || (verdict.verdict === "accept" && !peaceBid) ||
-      conflictsWithTerms(terms, from, parsed.reply, verdict.terms && peaceBid)) return unresolved();
+      conflictsWithTerms(terms, from, parsed.reply, verdict.terms && peaceBid, catalog)) return unresolved();
+  if (wording && verdict.terms?.cessions?.length && repeatsBorder(verdict.terms.cessions, parsed.reply, catalog)) {
+    const key = peaceBid ? "We propose different terms: {{terms}}." : "We propose peace on these terms: {{terms}}.";
+    const reply = uiString(key, { terms: wording(verdict.terms, uiString).join("; ") });
+    // The next exchange reads the actual offer and keeps the previous
+    // thread memory. Don't promote a second account of the same exchange.
+    return { ...result, reply, memorySummary: "" };
+  }
   return result;
 }

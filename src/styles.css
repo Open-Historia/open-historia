@@ -883,3 +883,15 @@ html[data-oh-still-interface] *:not([data-oh-motion], [data-oh-motion] *)::after
   .oh-community-tab[aria-selected="false"]:hover { color: #ffffff !important; }
 }
 .oh-community-tab:focus-visible { outline: 2px solid #2bc1f3; outline-offset: 2px; }
+
+/* Phone map cards and the expanded search bar share the row above the
+   dock. Leave the dock available, but don't cover the sheet's controls
+   with the floating launchers or let a tap open a panel through it. */
+body:has([data-oh-map-sheet]) :is(
+  [data-oh-war-room-button][aria-pressed="false"],
+  [data-oh-part="hud.advisor"][aria-expanded="false"],
+  [data-oh-phone-legend]
+) {
+  visibility: hidden;
+  pointer-events: none;
+}

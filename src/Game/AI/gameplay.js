@@ -45,7 +45,7 @@ import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { exposureUpdate } from "./agentExpulsion.js";
 import { borderLetters, declarationLetters } from "./countryLetters.js";
 import { diplomacyPatch, expiryReports, includeExpiries, withPeaceLetter } from "./diplomacyReports.js";
-import { victoryPatch } from "./victoryPatch.js";
+import { soloSettlement, victoryPatch } from "./victoryPatch.js";
 import { clockSpyReports, translatedSpyReport } from "../../runtime/spyOrderReports.js";
 import { postedIndustry } from "../../runtime/industry.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
@@ -9696,6 +9696,7 @@ export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdviso
     // A letter without its terms would tell the other side that an offer
     // exists when the war panel has none. Bind both records to the same
     // campaign, actor and exact negotiation, inside the turn write queue.
+    const catalog = /\bcede\s*~/iu.test(peace.terms) ? await peaceRegionCatalog() : [];
     await mutateCanonicalTurnState(async current => {
       const { game, world, chats } = current;
       assertActorStamp(options.expectedActor, game);
@@ -9709,6 +9710,7 @@ export const postAdvisorLetter = async ({ countryNames = [], text = "", byAdviso
       const { offerId, warId } = peace.table;
       const outcome = playerDiplomacy(world, {
         op: offerId ? "counter" : "propose", ref: offerId || warId, terms, to, country: game.country,
+        regions: filterToRenderedRegions(catalog, world),
         players: humanCountriesOf(game), date: game.gameDate || game.startDate, round: game.round, chatId, messageId: letterId,
       });
       if (outcome.error || !outcome.offerId || regionKey(outcome.to) !== regionKey(to)) {
@@ -10791,7 +10793,7 @@ const applySimulationResult = async ({
     world: worldWithImpacts,
     baseWorld,
     days: turnDays(baseGame, nextGame),
-    playerSettlement: !nextGame.humanCountries?.length && !hostingSharedGame() && !inSharedGame(),
+    playerSettlement: soloSettlement(nextGame),
     onPayment:agreementCash.onPayment,
     deferredReparationIds: turnDays(baseGame, nextGame) > 0 ? [
       ...prepareNativeReparationClaims(baseWorld, baseGame.gameDate).map(claim => claim.id),
@@ -18364,12 +18366,12 @@ const writeDiplomacy = async ({ game, campaign, fence, automatic = false, append
 export async function confirmVictory({ campaign, game, decision, words }) {
   const available = () => campaign && !leftCampaign(campaign) && !inSharedGame() &&
     !hostingSharedGame() && !isSimulationBusy();
-  if (!available() || !game || isSharedGame(game)) return false;
+  if (!available() || !soloSettlement(game)) return false;
   const expected = actorStamp(game);
   const catalog = getPrimedScenarioRegionCatalog() ?? await peaceRegionCatalog();
   let accepted = false;
   const result = await mutateCanonicalTurnState(current => {
-    if (!available() || isSharedGame(current.game)) return null;
+    if (!available() || !soloSettlement(current.game)) return null;
     assertActorIdentity(expected, current.game);
     const library = getLibraryState();
     const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;

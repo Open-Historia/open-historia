@@ -9,6 +9,7 @@ import { FactoryIcon } from "./FactoryIcon.jsx";
 import { capacityOf, factories, lots, materials, maximumBuilds, priceOf, productionShares, productionTargets, SHIFT, stores } from "../../runtime/factoryLine.js";
 import { factoryTitle, factoryTypes, productionOrder, serviceTitles } from "../../runtime/industryOrders.js";
 import { forecastProduction, industryDesk, forecastLimit } from "../../runtime/industryForecast.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { formatGameDateShort, addGameDays } from "../../runtime/gameDates.js";
@@ -163,8 +164,9 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
     const review = useRef(null);
     const types = useMemo(() => factoryTypes(world, country, date), [world, country, date]);
     const [picker, setPicker] = useState(null);
-    const places = useMemo(() => desk?.site.access && own ? industrialPlaces(world, country, atlas) : [],
-        [desk, world, country, atlas, own]);
+    const language = useRegionLanguage();
+    const places = useMemo(() => desk?.site.access && own ? industrialPlaces(world, country, atlas, language) : [],
+        [desk, world, country, atlas, own, language]);
     const product = useMemo(() => industryProduct(world, country), [world, country]);
     if (!desk || !output?.first) return null;
     const { state, speed } = desk.site;

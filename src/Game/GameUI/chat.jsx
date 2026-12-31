@@ -1146,10 +1146,13 @@ const requestStoredReply = (chat, line, game, campaign, manual = false) => {
                     if (!applied) {
                         // A withdrawn or replaced offer has no signed answer
                         // and cannot enter the next turn's diplomatic memory.
-                        if (reason !== "changed" && reason !== "not a canonical diplomatic party") {
+                        const problem = reason === "unknown cession" ? "unknown-region" : reason;
+                        const border = problem === "unknown-region" || problem === "no-territory";
+                        if (!border && reason !== "changed" && reason !== "not a canonical diplomatic party") {
                             throw new Error("The reply could not be saved.");
                         }
-                        const notice = { id: replies[0].id, role: "system", text: uiString("This is no longer open."), time };
+                        const text = border ? peaceRefusalText(problem) : uiString("This is no longer open.");
+                        const notice = { id: replies[0].id, role: "system", text, time };
                         return appendDiplomaticReply(latest, thread, asked, player, [notice], "", hidden ? time : date);
                     }
                     return appendDiplomaticReply(latest, thread, asked, player, replies, reaction, hidden ? time : date);
@@ -1814,7 +1817,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // textarea is rows={1}, so without this a letter would sit in a one-line box.
     const fitComposer = React.useCallback(() => {
         const el = composerRef.current;
-        if (!el) return;
+        // A translated hint can wrap after the reply has restored the box.
+        // Let the browser track that, width changes and drafts where supported.
+        if (!el || globalThis.CSS?.supports?.("field-sizing", "content")) return;
         el.style.height = "auto";
         // scrollHeight measures the PADDING box, but styles.css sets
         // `* { box-sizing: border-box }`, so a height of scrollHeight leaves the
@@ -1859,7 +1864,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
     // Covers the changes onInput never sees: a draft arriving, and the box being
     // emptied on send (which would otherwise leave it standing at letter height).
-    useEffect(() => { fitComposer(); }, [playerInput, fitComposer]);
+    useLayoutEffect(() => { fitComposer(); }, [playerInput, isLoading, fitComposer]);
 
     useEffect(() => {
         const saved = chat.messages ?? [];
@@ -3180,7 +3185,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     // pushed the send button out of the bottom. There it stops at a
                     // quarter of the visible height (never under one line) and
                     // scrolls past that.
-                    style={{ flex: 1, backgroundColor: isInstitutionCouncil ? "rgba(0,0,0,0.2)" : "rgba(9,9,12,.58)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "12px", color: "white", fontSize: "0.875rem", padding: ".62rem .78rem", resize: "none", outline: "none", fontFamily: "sans-serif", lineHeight: "1.5", maxHeight: isTouch ? `max(2.75rem, min(12rem, calc(${APP_HEIGHT} / 4)))` : "12rem", overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent", boxShadow: "inset 0 1px 0 rgba(255,255,255,.025)", transition: "border-color 0.2s, background-color .2s" }}
+                    style={{ flex: 1, minWidth: 0, fieldSizing: "content", backgroundColor: isInstitutionCouncil ? "rgba(0,0,0,0.2)" : "rgba(9,9,12,.58)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "12px", color: "white", fontSize: "0.875rem", padding: ".62rem .78rem", resize: "none", outline: "none", fontFamily: "sans-serif", lineHeight: "1.5", maxHeight: isTouch ? `max(2.75rem, min(12rem, calc(${APP_HEIGHT} / 4)))` : "12rem", overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent", boxShadow: "inset 0 1px 0 rgba(255,255,255,.025)", transition: "border-color 0.2s, background-color .2s" }}
                     onFocus={e => e.target.style.borderColor = isInstitutionCouncil ? "rgba(255,255,255,.42)" : "rgba(59,130,246,0.6)"}
                     onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.15)"}
                     />

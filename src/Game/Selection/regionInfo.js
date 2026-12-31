@@ -56,7 +56,7 @@ const distanceSquared = ([lng, lat], [x, y]) => {
  * @returns { cities: [{ name, population, capital }], neighbours: [{ owner, regions: [name] }] }
  *          or null when the catalog does not know the region
  */
-export const regionInfoFor = ({ regionId, catalog, cities = [], ownerOf = (_id, entry) => clean(entry?.country), cityRenames = {} } = {}) => {
+export const regionInfoFor = ({ regionId, catalog, cities = [], ownerOf = (_id, entry) => clean(entry?.country), cityRenames = {}, nameOf = entry => entry.name } = {}) => {
   const id = clean(regionId);
   const rows = Array.isArray(catalog) ? catalog.filter((entry) => clean(entry?.id)) : [];
   const row = id ? rows.find((entry) => clean(entry.id) === id) : null;
@@ -79,7 +79,7 @@ export const regionInfoFor = ({ regionId, catalog, cities = [], ownerOf = (_id, 
   for (const other of neighbourRows.slice(0, MAX_NEIGHBOURS)) {
     const owner = clean(ownerOf(clean(other.id), other));
     if (!byOwner.has(owner)) byOwner.set(owner, []);
-    byOwner.get(owner).push(clean(other.name) || clean(other.id));
+    byOwner.get(owner).push(clean(nameOf(other)) || clean(other.id));
   }
   const neighbours = [...byOwner.entries()]
     .map(([owner, regions]) => ({ owner, regions: regions.sort((a, b) => a.localeCompare(b)) }))

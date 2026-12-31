@@ -47,12 +47,12 @@
 
 import { TREATY_BROKEN_REPUTATION, agreementsWithout, agreementForCallReference, callsForTurn, defendersOf, honoursCall, normalizeCallsToArms, reputationAfterBreaking } from "../../runtime/alliances.js";
 import { asksForCeasefire, canPauseWar, daysAtRest, pauseUntil, resumeCeasefires, validCeasefire } from "../../runtime/ceasefire.js";
-import { addGameDays, diffGameDays, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { applyCountryStatPatchToWorld, applyEventImpactsToWorld } from "../../runtime/gameState.js";
 import {
   TERRITORY_AS_HELD,
-  TERRITORY_RESTORED, PEACE_CESSIONS_MOST, REPARATIONS_YEARS_CAP, REPARATIONS_SHARE_CAP,
+  TERRITORY_RESTORED, PEACE_CESSIONS_MOST, REPARATIONS_YEARS_CAP, REPARATIONS_SHARE_CAP, REPARATIONS_SHARE_LEAST,
   PEACE_TERRITORIES,
   samePeaceTerms,
   clampTerms,
@@ -88,7 +88,7 @@ import { applyWarUpdates } from "./nativeWarLedger.js";
 import { applyAgreementEffectList } from "./agreementEngine.js";
 import { normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
 import { projectedTitles } from "./peaceProjection.js";
-import { pendingVictory, recordVictories } from "../../runtime/victorySettlement.js";
+import { pendingVictory, recordVictories, settlementWar, signSettlement } from "../../runtime/victorySettlement.js";
 import { countryAnnexation, regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { cessionMap } from "./cessionMap.js";
 
@@ -357,7 +357,7 @@ export const peaceImpacts = (world, war, territory, { leaving = null, retiring =
 // whole: "Dospad and Wesk" was two regions, and a region named so was cut in two.)
 // Returns { impacts, ceded, missed }: the event's impacts, the regions ceded by
 // their names on the map, and those found nowhere ([{ region, to }]).
-export const termsImpacts = (world, terms, { from = "", to = "", regions = [], note = "" } = {}) => {
+export const termsImpacts = (world, terms, { from = "", to = "", regions = [], note = "", grantor = "" } = {}) => {
   const read = normalizeTerms(terms);
   const parties = [clean(from), clean(to)];
   const otherOf = (name) => parties.find((entry) => entry && fold(entry) !== fold(name)) ?? "";
@@ -386,7 +386,8 @@ export const termsImpacts = (world, terms, { from = "", to = "", regions = [], n
   };
   const available = read.cessions?.length && cessionMap(world, catalog, parties);
   for (const entry of list(read.cessions)) {
-    const giver = otherOf(entry.to);
+    // Each conference article has one giver and can name several occupiers.
+    const giver = grantor || otherOf(entry.to);
     const match = available(giver)?.resolve(entry.region);
     const region = match?.row;
     if (!region) {
@@ -500,18 +501,51 @@ const leavingByPeace = (war, { from = "", to = "", players = [] } = {}) => {
   return leaving;
 };
 
+// A named transfer is an exception to the general border. In a peace
+// along the front, an occupier can return a province to its former owner.
+// The declaration of ownership before the peace cannot answer that question.
+// Check the complete list even on custom maps without an economic forecast.
+function offeredRegionProblem(world, war, { from, to, terms }, regions, players) {
+  if (!terms.cessions?.length) return null;
+  const invalid = { error: "unknown-region", rows: [] };
+  if (!war || !regions?.length) return invalid;
+  const leaving = leavingByPeace(war, { from, to, players });
+  const ground = peaceImpacts(world, war, terms.territory, { leaving, retiring: terms.annexed?.country });
+  const choices = cessionMap(world, regions, [from, to], ground);
+  const seen = new Set();
+  for (const entry of terms.cessions) {
+    const giver = fold(entry.to) === fold(from) ? to : from;
+    const match = choices(giver)?.resolve(entry.region);
+    if (!match) {
+      const kept = choices(entry.to)?.resolve(entry.region);
+      if (!kept || kept.share < 1 - 1e-8) return invalid;
+      return { ...invalid, retained: { id: kept.id, name: kept.name, to: entry.to } };
+    }
+    if (seen.has(match.id)) return invalid;
+    seen.add(match.id);
+  }
+  return null;
+}
+
 // Use the very same ground settlement and named cessions as a signature.
 // No units, ledgers or diplomatic state are changed by a preview.
-export function peaceProjection(world, war, { from, to, terms, regions = [], players = [] }) {
+export function peaceProjection(world, war, { from, to, terms, regions = [], players = [], details = false }) {
   if (!war || !terms || asksForCeasefire(terms) || players.length > 1 ||
       (!regions.length && terms.cessions?.length)) return null;
   const read = normalizeTerms(terms);
   const subject = read.annexed?.country;
-  const ground = peaceImpacts(world, war, read.territory, { retiring: subject });
-  const parties = sidesOf(war).flat();
+  const grantor = war.status === "ended" && war.outcome?.settlement === "pending" ? to : "";
+  if (details && !grantor) {
+    const issue = offeredRegionProblem(world, war, { from, to, terms: read }, regions, players);
+    if (issue) return issue;
+  }
+  const partiesForTerms = grantor ? settlementWar(war, to) : war;
+  const ground = peaceImpacts(world, partiesForTerms, read.territory, { retiring: subject });
+  const parties = sidesOf(partiesForTerms).flat();
   return projectedTitles(world, {
-    ground, parties, subject,
-    transfers: stage => read.annexed || read.cessions ? termsImpacts(stage, read, { from, to, regions }) : null,
+    ground, parties, subject, details: details && !grantor,
+    keep: read.territory === TERRITORY_AS_HELD ? sidesOf(partiesForTerms) : null,
+    transfers: stage => read.annexed || read.cessions ? termsImpacts(stage, read, { from, to, regions, grantor }) : null,
   });
 }
 
@@ -546,13 +580,19 @@ const agreeCeasefire = (world, war, { from, to, players, terms, date, round }) =
 export const makePeace = (world, options) => applyPeace(world, options);
 
 const applyPeace = (world, { warId = "", from = "", to = "", terms = null, date = "", round = 0, by = "offer", players = [], regions = [] } = {}, victory = false) => {
-  const war = list(world?.wars).find((entry) => clean(entry?.id) === clean(warId));
+  const original = list(world?.wars).find((entry) => clean(entry?.id) === clean(warId));
+  const war = original && victory ? settlementWar(original, to) : original;
   if (!war || (!victory && !settleable(war))) return world;
   if (asksForCeasefire(terms)) return agreeCeasefire(world, war, { from, to, players, terms, date, round });
-  const leaving = leavingByPeace(war, { from, to, players });
+  const leaving = victory ? null : leavingByPeace(war, { from, to, players });
   if (leaving && leaving.length === 0) return world;
   let read = normalizeTerms(terms);
   if (read.annexed && read.reparations) return world;
+  // Never downgrade a promised transfer to a narrative condition while
+  // charging the agreed price. Keep legacy non-offer settlements intact.
+  const offered = !victory && read.cessions?.length && (by === "proposal" ||
+    (by === "offer" && openOfferBetween(world?.peaceOffers, from, to)?.warId === warId));
+  if (offered && offeredRegionProblem(world, war, { from, to, terms: read }, regions, players)) return world;
   if (peaceProjection(world, war, { from, to, terms: read, regions, players })?.error) return world;
   const turn = Math.max(0, Math.round(figure(round)));
   // Peace terms already have the active map's region catalog; pass its baked
@@ -561,9 +601,9 @@ const applyPeace = (world, { warId = "", from = "", to = "", terms = null, date 
   const regionCatalog = Array.isArray(regions) && regions.length ? regions : null;
   let next = withImpacts(world, peaceImpacts(world, war, read.territory, { leaving, retiring: read.annexed?.country }), { id: `peace-${clean(warId)}-${clean(date)}`, date, round: turn, description: "The ground as the peace settles it.", regionCatalog });
   if (read.annexed || read.cessions) {
-    const moved = termsImpacts(next, read, { from, to, regions, note: `Peace: ${clean(war?.title) || clean(warId)}` });
+    const moved = termsImpacts(next, read, { from, to, regions, grantor: victory ? to : "", note: `Peace: ${clean(war?.title) || clean(warId)}` });
     next = withImpacts(next, moved.impacts, { id: `peace-terms-${clean(warId)}-${clean(date)}`, date, round: turn, description: "The land the peace's terms hand over.", regionCatalog });
-    if (victory && moved.missed.length) return world;
+    if ((victory || offered) && moved.missed.length) return world;
     // (Kept as ceded on the map; a name found nowhere is told as a condition, for the story to settle.)
     read = normalizeTerms({
       ...read,
@@ -575,14 +615,10 @@ const applyPeace = (world, { warId = "", from = "", to = "", terms = null, date 
   // And every twin of it: a war the ledger started twice between the same sides
   // (warAndPeace.test.js has the ledger doing so) is the same war, and its
   // battlefields fought on after the peace that ended the other.
-  const ended = new Set([clean(warId), ...twinWarsOf(world, war).map((entry) => clean(entry.id))]);
+  const ended = new Set([clean(warId), ...(victory ? [] : twinWarsOf(world, war)).map((entry) => clean(entry.id))]);
   // (A separate peace: those who made it leave, and the war goes on for the rest.)
   const op = leaving ? { op: "leave", actors: leaving } : { op: "end", actors: [] };
-  if (victory) {
-    // Combat already stopped. Never reopen the war or change its final day.
-    const outcome = { lost: [to], dissolved: read.annexed ? [to] : [], date, settlement: "confirmed" };
-    next = { ...next, wars: next.wars.map(entry => entry.id === war.id ? { ...entry, outcome } : entry) };
-  } else next = applyWarUpdates({
+  if (!victory) next = applyWarUpdates({
     world: next,
     updates: [...ended].map((id) => ({ id, ...op, opponents: [], eventIds: [], baselineDate: clean(date), note: `Peace: ${describeTerms(read)}` })),
     events: [],
@@ -604,6 +640,12 @@ const applyPeace = (world, { warId = "", from = "", to = "", terms = null, date 
     terms: read,
     by: ["offer", "proposal", "settled"].includes(by) ? by : "offer",
   };
+  if (victory) {
+    // Keep the full coalition roster and the date combat actually ended.
+    if (world.peaceTreaties?.some(row => row.id === treaty.id)) return world;
+    const outcome = signSettlement(original, treaty);
+    next = { ...next, wars: next.wars.map(entry => entry.id === war.id ? { ...entry, outcome } : entry) };
+  }
   const leavers = new Set(list(leaving).map(fold));
   // What was offered in that war is answered by its ending; by a separate peace, only what was offered to or by
   // those who left, and the calls to arms for them.
@@ -940,6 +982,15 @@ export const acceptPeaceOffer = (world, offerId, { date = "", round = 0, players
   return { ...made, peaceOffers: normalizePeaceOffers(list(made.peaceOffers).map((entry) => (entry.id === offer.id ? { ...entry, status: "accepted", answeredRound: Math.max(1, Math.round(figure(round))) } : entry))) };
 };
 
+// A front can move while a reply is on the way. Explain why the
+// signature failed without withdrawing the offer or scheduling a retry.
+function failedSignature(world, offer, players, regions, fallback) {
+  const war = list(world.wars).find(row => row?.id === offer.warId);
+  if (!war || !settleable(war)) return fallback;
+  if (offeredRegionProblem(world, war, offer, regions, players)) return "unknown-region";
+  return peaceProjection(world, war, { ...offer, regions, players })?.error || fallback;
+}
+
 // A world with an offer of peace turned down: its maker does not offer again for a while.
 export const declinePeaceOffer = (world, offerId, { round = 0, date = "" } = {}) => {
   const offers = normalizePeaceOffers(world?.peaceOffers);
@@ -960,6 +1011,7 @@ export const offerPeace = (world, { from = "", to = "", terms = null, players = 
   const made = offerFromAi({ from, to, terms, wars: world?.wars, players, round, date, source, chatId, messageId, offers: world?.peaceOffers });
   if (!made.offer) return { world, offer: null, reason: made.reason };
   const war = list(world.wars).find(entry => entry.id === made.offer.warId);
+  if (offeredRegionProblem(world, war, made.offer, regions, players)) return { world, offer: null, reason: "unknown cession" };
   const issue = peaceProjection(world, war, { ...made.offer, players, regions })?.error;
   if (issue) return { world, offer: null, reason: issue };
   const offer = Number.isFinite(netLossAtOffer) && source === "skip"
@@ -1022,6 +1074,7 @@ export const proposePeace = (world, { warId = "", from = "", to: named = "", ans
     messageId,
   }]);
   if (!offer || (offer.terms.annexed && offer.terms.reparations)) return { world, offer: null, to, reason: "invalid-terms" };
+  if (offeredRegionProblem(world, war, offer, regions, players)) return { world, offer: null, to, reason: "unknown-region" };
   const issue = peaceProjection(world, war, { ...offer, players, regions })?.error;
   if (issue) return { world, offer: null, to, reason: issue };
   if (answering && samePeaceTerms(offer.terms, answering.terms)) {
@@ -1054,14 +1107,14 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
   const open = openOfferBetween(world?.peaceOffers, from, to);
   const put = open && fold(open.from) === fold(to) && fold(open.to) === fold(from) ? open : null;
   const packageTerms = word === "accept" ? put?.terms : verdict?.terms;
-  if (conditionalAcceptance(word, reply) || conflictsWithTerms(packageTerms, from, reply, verdict?.terms && put?.terms)) {
+  if (conditionalAcceptance(word, reply) || conflictsWithTerms(packageTerms, from, reply, verdict?.terms && put?.terms, regions)) {
     return { world, outcome: "", reason: "conflicting terms" };
   }
   const marked = (offers, status) => normalizePeaceOffers(list(offers).map((entry) => (entry?.id === put.id ? { ...entry, status, answeredRound: turn, ...(isCanonicalGameDate(date) ? { answeredDate: date } : {}) } : entry)));
   if (word === "accept") {
     if (!put) return { world, outcome: "", reason: "nothing put" };
     const made = makePeace(world, { warId: put.warId, from: put.from, to: put.to, terms: put.terms, date, round, by: "proposal", players, regions });
-    if (made === world) return { world, outcome: "", reason: "no-war" };
+    if (made === world) return { world, outcome: "", reason: failedSignature(world, put, players, regions, "no-war") };
     return { world: { ...made, peaceOffers: marked(made.peaceOffers, "accepted") },
       outcome: validCeasefire(put.terms) ? "ceasefire" : "peace", reason: "" };
   }
@@ -1071,12 +1124,6 @@ export const answerPeaceProposal = (world, { from = "", to = "", verdict = null,
   }
   if (word === "counter" || word === "offer") {
     if (!verdict?.terms) return { world, outcome: "", reason: "nothing put" };
-    // Only offer regions this settlement can identify on the campaign map.
-    // In particular a country name written in the region field cannot
-    // silently become a promise to transfer that entire country.
-    if (verdict.terms.cessions?.length && termsImpacts(world, verdict.terms, { from, to, regions }).missed.length) {
-      return { world, outcome: "", reason: "unknown cession" };
-    }
     if (open && samePeaceTerms(open.terms, verdict.terms)) return { world, outcome: "", reason: "unchanged" };
     // A counter turns down what was put and offers other terms; an offer is made fresh.
     const base = put ? { ...world, peaceOffers: marked(world.peaceOffers, "declined") } : world;
@@ -1176,7 +1223,8 @@ export const playerDiplomacy = (world, { op = "", ref = "", terms = null, to = "
       return { world: put.world, error: put.reason, accepted: false, to: put.to, offerId: put.offer?.id ?? "" };
     }
     const next = op === "accept" ? acceptPeaceOffer(world, offer.id, { date, round, players, regions }) : declinePeaceOffer(world, offer.id, { round, date });
-    return next === world ? nothing("not-open") : { world: next, error: "", accepted: op === "accept", to: offer.from };
+    if (next === world) return nothing(op === "accept" ? failedSignature(world, offer, players, regions, "not-open") : "not-open");
+    return { world: next, error: "", accepted: op === "accept", to: offer.from };
   }
   if (op === "honour" || op === "refuse") {
     const call = normalizeCallsToArms(world?.callsToArms).find((entry) => entry.id === clean(ref, 120));
@@ -1197,27 +1245,48 @@ export { TREATY_BROKEN_REPUTATION };
 // peace letter, agreement or answer to a former bid cannot use this path.
 // Start by returning occupations. Named cessions then keep the selected
 // provinces, or explicit annexation transfers the entire estate.
-export function settleVictory(world, { warId, winner, stamp, terms, date, round, regions } = {}) {
+export function settleVictory(world, { warId, winner, loser: requested, stamp, terms, date, round, regions } = {}) {
   const war = list(world.wars).find(w => w.id === warId);
-  const review = pendingVictory(world, war, winner);
-  if (!review || !stamp || stamp !== review.stamp || !isCanonicalGameDate(date) || date < war.endedDate ||
+  const review = pendingVictory(world, war, winner, requested);
+  if (!review || !stamp || stamp !== review.stamp || !isCanonicalGameDate(date) || compareGameDates(date, war.endedDate) < 0 ||
       !Array.isArray(regions) || !regions.length || terms?.territory !== TERRITORY_RESTORED ||
       asksForCeasefire(terms) || terms.conditions?.length) return world;
-  const { loser } = review;
+  const { loser, beneficiary, annexable, canSubordinate } = review;
   const { annexed, puppet, reparations: fee, cessions = [] } = terms;
   const read = normalizeTerms(terms);
-  if (annexed && (annexed.country !== loser || annexed.by !== winner || puppet || fee || cessions.length)) return world;
-  if (puppet && (puppet.subject !== loser || puppet.overlord !== winner || read.puppet?.kind !== puppet.kind ||
-      list(world.puppets).some(p => p.status === "active" && p.puppet === winner))) return world;
-  if (fee && (!read.reparations || fee.share !== read.reparations.share || fee.share > REPARATIONS_SHARE_CAP ||
-      fee.years !== read.reparations.years || fee.years > REPARATIONS_YEARS_CAP ||
-      ![winner, loser].includes(fee.payer) || ![winner, loser].includes(fee.receiver))) return world;
+  if (annexed && (!annexable || annexed.country !== loser || annexed.by !== beneficiary ||
+      puppet || fee || cessions.length)) return world;
+  if (puppet && (!canSubordinate || puppet.subject !== loser || puppet.overlord !== beneficiary ||
+      read.puppet?.kind !== puppet.kind)) return world;
+  // Only the player can commit their own money. An independent partner's
+  // treasury cannot be made to pay compensation on the player's orders.
+  if (fee && (!read.reparations || fee.share !== read.reparations.share || fee.share < REPARATIONS_SHARE_LEAST / 2 ||
+      fee.share > REPARATIONS_SHARE_CAP || fee.years !== read.reparations.years || fee.years > REPARATIONS_YEARS_CAP ||
+      !(fee.payer === loser && fee.receiver === beneficiary ||
+        fee.payer === winner && winner === beneficiary && fee.receiver === loser))) return world;
   if (!Array.isArray(cessions) || cessions.length > PEACE_CESSIONS_MOST ||
-      cessions.length !== list(read.cessions).length || cessions.some(c => c.to !== winner)) return world;
-  const next = applyPeace(world, { warId, from: winner, to: loser, terms: read, date, round,
+      cessions.length !== list(read.cessions).length || cessions.length >= review.count) return world;
+  const claims = new Map();
+  if (cessions.length) {
+    const source = cessionMap(world, regions, [loser])(loser);
+    for (const entry of read.cessions) {
+      const area = source?.resolve(entry.region);
+      if (!area || claims.has(area.id) || review.delegates.get(review.occupiers.get(area.id)) !== entry.to) return world;
+      claims.set(area.id, entry.to);
+    }
+  }
+  const next = applyPeace(world, { warId, from: beneficiary, to: loser, terms: read, date, round,
     by: "settled", players: [winner], regions }, true);
   if (next === world) return world;
-  const legal = next.regionSovereigntyOverrides ?? {};
-  const remaining = Object.entries(next.regionOwnershipOverrides).filter(([id, owner]) => (legal[id] || owner) === loser).length;
-  return remaining === (annexed ? 0 : review.count - cessions.length) && (annexed || remaining > 0) ? next : world;
+  // Verify exact titles and actual control after the native map operations.
+  // A return of only the largest share is not a return of the province.
+  for (const [id, owner] of Object.entries(world.regionOwnershipOverrides)) {
+    const title = world.regionSovereigntyOverrides?.[id] || owner;
+    const target = next.regionOwnershipOverrides[id], legal = next.regionSovereigntyOverrides?.[id] || target;
+    if (title === loser) {
+      const expected = annexed?.by || claims.get(id) || loser;
+      if (legal !== expected || target !== expected || Object.keys(splitOf(next, id)).length) return world;
+    } else if (title !== legal || owner !== target) return world;
+  }
+  return next;
 }

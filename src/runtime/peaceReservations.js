@@ -1,5 +1,8 @@
 /*! Open Historia — safeguards on binding replies. AGPL-3.0-or-later. */
 
+import { conflictsWithPayment } from "./peacePaymentText.js";
+import { getStoredLanguage } from "./i18n.js";
+import { regionAliases, regionNames, regionReferenceIndex } from "./regionLabels.js";
 import { disputesDuration } from "./ceasefireText.js";
 
 // A sentence can NEVER grant consent. These narrow phrases can only
@@ -92,14 +95,61 @@ const restoring = [
   /(?:proponemos restablecer las fronteras anteriores|nous proposons de rétablir les frontières|wir stimmen der rückkehr zu den vorkriegsgrenzen|vi foreslår at genoprette grænserne|提议恢复战前边界|同意恢复战前边界)/u,
 ];
 
-export function conflictsWithTerms(terms, speaker, message, replacing = null) {
+// An explicit direction in a letter can veto a conflicting record. A
+// mention, a previous demand or an ambiguous name must never move land.
+// Match a list only immediately after an unambiguous handover or demand.
+const transfers = [
+  [true, /(?:^|[^\p{L}])(?:we (?:will |shall )?(?:keep|retain|recover)|return to us|give us back|верните нам|пусть (?:отдаст|вернёт|вернет) нам|(?:мы )?(?:оставляем|сохраняем|оставим|сохраним) (?:себе|за собой|за нами|контроль над)|ми залишаємо за собою|nos quedamos con|conservamos|nous (?:gardons|conservons)|wir behalten|vi beholder|vi behåller|wij behouden|manteniamo|ficamos com|zatrzymujemy)\s+/gu],
+  [false, /(?:^|[^\p{L}])(?:we (?:will |shall |agree to )?(?:cede|hand over|give you|return to you)|you (?:will |may )?(?:keep|retain)|(?:мы )?(?:уступаем|уступим|передаём|передаем|передадим|отдаём|отдаем|отдадим|возвращаем)(?: вам)?|вы (?:оставляете|сохраняете) за собой|ми передаємо вам|cedemos|nous cédons|wir überlassen euch|vi afstår|vi överlåter|wij dragen over|cediamo|oddajemy)\s+/gu],
+  [true, /(?:我们保留|我们收回|我們保留|我們收回|我方保留|我方收回|请归还我们|請歸還我們)/gu],
+  [false, /(?:我们割让|我们交还|我們割讓|我們交還|我方割让|我方割讓|你方保留|贵方保留|貴方保留)/gu],
+];
+const nextName = /^(?:(?:\s*[,、，]\s*|\s+)(?:(?:and|и|та|y|et|und|og|och|en|e|i)\s+)?|[和及与與])/u;
+const objectEnd = /^(?:$|[.!?;:。！？、,，」”»]|[和及与與]|\s+(?:and|but|to|in|и|а|но|та|y|et|und|og|och|en|e|i)(?:\s|$))/u;
+function reversedCession(entries, speaker, message, catalog, language) {
+  if (!entries?.length || !message) return false;
+  language ??= getStoredLanguage();
+  const labels = new Map(), index = regionReferenceIndex(catalog);
+  for (const { region, to } of entries) {
+    const row = index?.get(region);
+    const names = row ? regionAliases(regionNames(row.id, row.name, { language })) : [];
+    const ours = simple(to) === simple(speaker);
+    for (const ref of [region, ...names]) {
+      const key = simple(ref);
+      if (key) labels.set(key, labels.has(key) && labels.get(key) !== ours ? null : ours);
+    }
+  }
+  const keys = [...labels.keys()].sort((a, b) => b.length - a.length);
+  for (const [keep, lead] of transfers) {
+    for (const hit of message.matchAll(lead)) {
+      const before = message.slice(Math.max(0, hit.index - 90), hit.index);
+      if (/(?:\b(?:if|unless|previously|rejected|earlier|requested|said)\b|если|ранее|прежде|предлагали|отвергли|отказались)[^,.!?;]*$/u.test(before)) continue;
+      let rest = message.slice(hit.index + hit[0].length)
+        .replace(/^(?:(?:only|just|solely|только|лишь|uniquement|nur|kun|solo)\s+|仅|只)/u, "");
+      while (rest) {
+        const name = keys.find(k => rest.startsWith(k) && objectEnd.test(rest.slice(k.length)));
+        if (!name) break;
+        if (labels.get(name) === !keep) return true;
+        const tail = rest.slice(name.length);
+        const join = nextName.exec(tail);
+        if (!join) break;
+        rest = tail.slice(join[0].length);
+      }
+    }
+  }
+  return false;
+}
+
+export function conflictsWithTerms(terms, speaker, message, replacing = null, catalog = null, language) {
   if (!terms) return false;
-  if (conflictsWithControl(terms, speaker, message)) return true;
+  if (conflictsWithControl(terms, speaker, message) ||
+      conflictsWithPayment(terms, speaker, message, replacing?.reparations)) return true;
   if (terms.ceasefireDays && (disputesDuration(terms.ceasefireDays, message, replacing?.ceasefireDays) ||
       reservation.some(pattern => pattern.test(simple(message))))) return true;
   // A concrete additional handover must appear among the named transfers.
   // Never turn it into a cession by interpreting the message itself.
   const text = simple(message);
+  if (reversedCession(terms.cessions, speaker, text, catalog, language)) return true;
   if (!terms.cessions?.length && !terms.annexed &&
       /(?:\bwe (?:will |offer to |agree to )?cede (?!no\b|nothing\b|neither\b)|(?:мы |в обмен )?(?:уступаем|передаём|передаем) (?:вам )?(?:область|регион|провинци|остров|территор)|我们(?:同意|愿意)?割让)/u.test(text)) return true;
   const opposite = terms.territory === "restored" ? keeping : terms.territory === "as held" ? restoring : [];

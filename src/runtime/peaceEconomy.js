@@ -1,6 +1,7 @@
 /*! Open Historia — the national accounts after a change of borders. AGPL-3.0-or-later. */
 import { dissolvePolity } from "./gameState.js";
 import { landShares } from "./dividedRegions.js";
+import { heldByTreaty } from "./peaceBorders.js";
 import { joinAccounts } from "./unionEconomy.js";
 import { closingSettlement } from "./victorySettlement.js";
 import { openingName } from "./modernDayNames.js";
@@ -154,51 +155,70 @@ export function resumePeaceEconomy(world, { game, scenarioId, catalog, before } 
     if (owner !== from) moves.push({ id, from, owner });
   }
   if (!moves.length) return world;
+  // A country may now hold only a part of a province. The largest
+  // holder appears on the political map. Count the smaller holders
+  // only when the signed border recognises them, just as industry does.
+  const shares = landShares(world, id => world.groupAreas?.[id] || world.regionOwnershipOverrides[id]);
+  const agreed = shares.size ? heldByTreaty(world) : null;
+  if (agreed) for (const [id, parts] of shares) {
+    if (!seed.has(id) || world.groupAreas?.[id] || world.regionSovereigntyOverrides?.[id] ||
+        !world.forces?.tree?.regions?.[id]) continue;
+    const owner = at(world, id);
+    for (const { name } of parts) if (agreed(owner, name)) held.add(name);
+  }
   const stats = world.countryStats;
-  let updated;
+  // More than one war can end in a skip. Prove each title against its
+  // own treaty, then resume a connected set of accounts together. One
+  // unaccounted transfer keeps the whole affected chain on hold.
+  const linked = new Map(), proved = new Set(), blocked = new Set();
+  const link = (a, b) => {
+    if (!linked.has(a)) linked.set(a, new Set());
+    linked.get(a).add(b);
+  };
+  for (const { from, owner } of moves) {
+    link(from, owner);
+    link(owner, from);
+  }
+  const old = before && new Set(before.peaceTreaties?.map(t => t.id));
+  const names = new Map(catalog.map(r => [r.id, r.name]));
+  const qualifies = (name, date) => {
+    const sheet = stats[name], account = accounts.get(name);
+    if (!held.has(name) || world.polityOverrides?.[name]?.status !== "active" ||
+        !aggregate(sheet) || !sheet.continuity?.progressionBlocked ||
+        !managedPublicAccount(account) || account.source.id !== openingAccountId + openingName(world, name)) return false;
+    if (before) {
+      const prior = before.countryStats?.[name];
+      return aggregate(prior) && !prior.continuity?.progressionBlocked;
+    }
+    return sheet.continuity.lastProgressedDate === date && account.cashAsOfDate === date &&
+      world.modernDayFinance?.byPolity?.[name]?.date === date;
+  };
   for (const treaty of world.peaceTreaties) {
-    if (!treaty?.id || !isCanonicalGameDate(treaty.date) || compareGameDates(treaty.date, game.gameDate) > 0 ||
+    if (!treaty?.id || old?.has(treaty.id) || !isCanonicalGameDate(treaty.date) || compareGameDates(treaty.date, game.gameDate) > 0 ||
         treaty.terms?.annexed || treaty.left?.length || treaty.sides?.length !== 2 ||
         !world.wars?.some(w => closingSettlement(w, treaty))) continue;
-    if (before && before.peaceTreaties?.some(t => t.id === treaty.id)) continue;
     // Old saves lack a before-image. Only a dated, completed as-held
     // settlement between the original owners and the new owners qualifies.
     if (!before && (treaty.terms?.territory !== TERRITORY_AS_HELD || treaty.terms.cessions?.length)) continue;
     const side = name => treaty.sides.findIndex(names => Array.isArray(names) && names.includes(name));
-    const affected = new Set();
-    let proven = true;
-    for (const move of moves) {
-      const { id, from, owner } = move;
-      if (side(from) < 0 && side(owner) < 0) continue;
-      if (side(from) < 0 || side(owner) < 0 || side(from) === side(owner) ||
-          (before && !(treaty.terms?.territory === TERRITORY_AS_HELD &&
-            before.regionOwnershipOverrides[id] === owner && before.regionSovereigntyOverrides?.[id] === from) &&
-            !treaty.terms?.cessions?.some(c => c.to === owner && [treaty.from, treaty.to].includes(from) &&
-              (c.region === id || catalog.find(r => r.id === id)?.name === c.region)))) {
-        proven = false;
-        break;
-      }
-      affected.add(from);
-      affected.add(owner);
+    for (const { id, from, owner } of moves) {
+      if (proved.has(id) || side(from) < 0 || side(owner) < 0 || side(from) === side(owner)) continue;
+      if (before && !(treaty.terms?.territory === TERRITORY_AS_HELD &&
+          before.regionOwnershipOverrides[id] === owner && before.regionSovereigntyOverrides?.[id] === from) &&
+          !treaty.terms?.cessions?.some(c => c.to === owner && [treaty.from, treaty.to].includes(from) &&
+            (c.region === id || names.get(id) === c.region))) continue;
+      if (qualifies(from, treaty.date) && qualifies(owner, treaty.date)) proved.add(id);
     }
-    const qualifies = name => {
-      const sheet = stats[name], account = accounts.get(name);
-      if (!held.has(name) || world.polityOverrides?.[name]?.status !== "active" ||
-          !aggregate(sheet) || !sheet.continuity?.progressionBlocked ||
-          !managedPublicAccount(account) || account.source.id !== openingAccountId + openingName(world, name)) return false;
-      if (before) {
-        const prior = before.countryStats?.[name];
-        return aggregate(prior) && !prior.continuity?.progressionBlocked;
-      }
-      return sheet.continuity.lastProgressedDate === treaty.date && account.cashAsOfDate === treaty.date &&
-        world.modernDayFinance?.byPolity?.[name]?.date === treaty.date;
-    };
-    if (!proven || !affected.size || ![...affected].every(qualifies)) continue;
+  }
+  for (const { id, from } of moves) if (!proved.has(id)) blocked.add(from);
+  // Set iteration includes newly reached neighbours.
+  for (const name of blocked) for (const other of linked.get(name)) blocked.add(other);
+  let updated;
+  for (const name of linked.keys()) {
+    if (blocked.has(name)) continue;
     updated ??= { ...stats };
-    for (const name of affected) {
-      const sheet = stats[name];
-      updated[name] = { ...sheet, continuity: { ...sheet.continuity, progressionBlocked: false } };
-    }
+    const sheet = stats[name];
+    updated[name] = { ...sheet, continuity: { ...sheet.continuity, progressionBlocked: false } };
   }
   if (updated) world = { ...world, countryStats: updated };
   return world === original ? world : priceTrade(world);

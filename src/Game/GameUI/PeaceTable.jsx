@@ -1,6 +1,9 @@
 /*! Open Historia — the front and the proposed date in a negotiation. AGPL-3.0-or-later. */
 import React, { useMemo, useSyncExternalStore } from "react";
 import { peaceProjection } from "../AI/warAndPeace.js";
+import { plantKinds } from "../../runtime/factoryAtlas.js";
+import { factoryTitle } from "../../runtime/industryOrders.js";
+import { FactoryIcon } from "./FactoryIcon.jsx";
 import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import { peaceContext } from "../AI/peaceGround.js";
 import { CEASEFIRE_PERIODS, ceasefireDaysLeft, validCeasefire } from "../../runtime/ceasefire.js";
@@ -48,24 +51,35 @@ export function useProposedBorders(world, war, from, to, terms, shared = false) 
   const regions = getPrimedScenarioRegionCatalog();
   return useMemo(() => {
     if (!world || !war || !territory || !from || !to || shared) return null;
-    return peaceProjection(world, war, { from, to, regions: regions ?? [],
+    return peaceProjection(world, war, { from, to, regions: regions ?? [], details: true,
       terms: { territory, cessions: JSON.parse(cessions), ...(annexed && { annexed: { country: annexed, by } }) } });
   }, [world, war, from, to, shared, territory, cessions, annexed, by, regions]);
 }
 
 export function ProposedBorders({ plan }) {
   if (!plan) return null;
-  const changed = plan.rows.filter(row => row.before !== row.after);
+  const changed = plan.rows.filter(row => row.before !== row.after || row.acquired || row.ceded);
   if (!changed.length) return null;
-  const digits = new Intl.NumberFormat(getStoredLanguage());
+  const digits = new Intl.NumberFormat(getStoredLanguage(), { maximumSignificantDigits: 6 });
+  const signed = new Intl.NumberFormat(getStoredLanguage(), { signDisplay: "exceptZero", maximumSignificantDigits: 5 });
+  const productive = changed.some(row => row.sites && plantKinds.some(kind => row.sites[kind]));
+  const change = n => n > 0 ? "gain" : n < 0 ? "loss" : "even";
   return <div data-no-translate="" className="oh-peace-titles" aria-live="polite">
     <strong>{t("Regions before and after peace")}</strong>
     {changed.map(row => <span key={row.name}>
       <bdi>{place(row.name)}</bdi>
-      <bdi dir="ltr" data-change={row.before > row.after ? "loss" : "gain"}>
+      <bdi dir="ltr" data-change={change(row.after - row.before)}>
         {digits.format(row.before)} → {digits.format(row.after)}
+        {!!row.acquired && !!row.ceded && <> ({signed.format(row.acquired)} / {signed.format(-row.ceded)})</>}
       </bdi>
+      {productive && row.sites && <span className="oh-peace-factories">
+        {plantKinds.map(kind => <span key={kind} title={t(factoryTitle[kind])}>
+          <FactoryIcon kind={kind} /><span className="oh-conference-sr">{t(factoryTitle[kind])} </span>
+          <bdi dir="ltr" data-change={change(row.sites[kind])}>{signed.format(row.sites[kind])}</bdi>
+        </span>)}
+      </span>}
     </span>)}
+    {productive && <small>{plantKinds.map(kind => t(factoryTitle[kind])).join(" · ")}</small>}
   </div>;
 }
 

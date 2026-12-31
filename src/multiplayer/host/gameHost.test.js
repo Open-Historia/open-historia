@@ -4241,3 +4241,38 @@ test("the host checks a war order against the sending seat and the current subje
   assert.deepEqual(s.shown(s.guest).world.wars[0].sideA, [LATVIA, ESTONIA]);
   assert.equal((s.shown(s.guest).world.puppets ?? []).length, 0);
 });
+
+test("a guest can propose a province and the host can counter with a different province from the same map", async t => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  const { primeCustomRegionCatalogEntries } = await import("../../runtime/assets.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => { setHostingSharedGame(false); primeCustomRegionCatalogEntries([]); });
+  const s = setup();
+  const world = s.store.docs.world;
+  world.wars = [{ id: "war-1", title: "Test", status: "active", sideA: [RUSSIA], sideB: [LATVIA], startedDate: "2014-03-01" }];
+  world.regionOwnershipOverrides = { "reg-ru": RUSSIA, "reg-lv": LATVIA, "reg-port": RUSSIA, "reg-hill": RUSSIA };
+  world.regionSovereigntyOverrides = { "reg-port": LATVIA, "reg-hill": LATVIA };
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  primeCustomRegionCatalogEntries([["reg-ru", "East", RUSSIA], ["reg-lv", "West", LATVIA],
+    ["reg-port", "Port", LATVIA], ["reg-hill", "Hill", LATVIA]].map(([id, name, owner]) => ({ id, name, owner })));
+  const terms = region => ({ territory: "as held", cessions: [{ region, to: LATVIA }] });
+  await s.request(s.guest, { t: "peace", id: id(2), op: "propose", ref: "war-1", terms: terms("Port"), to: LATVIA });
+  assert.equal(s.ack(s.guest, id(2)).ok, true, s.ack(s.guest, id(2)).error);
+  const [original] = s.store.docs.world.peaceOffers;
+  const reply = { t: "peace", op: "counter", ref: original.id, to: RUSSIA };
+  await s.request(s.hostPlayer, { ...reply, id: id(3), terms: terms("Unknown") });
+  assert.equal(s.ack(s.hostPlayer, id(3)).ok, false);
+  assert.equal(s.store.docs.world.peaceOffers[0].status, "open");
+  await s.request(s.hostPlayer, { ...reply, id: id(4), terms: terms("Hill") });
+  assert.equal(s.ack(s.hostPlayer, id(4)).ok, true, s.ack(s.hostPlayer, id(4)).error);
+  const revised = s.store.docs.world.peaceOffers.find(offer => offer.status === "open");
+  assert.equal(s.store.docs.world.regionOwnershipOverrides["reg-hill"], RUSSIA);
+  await s.request(s.guest, { t: "peace", id: id(5), op: "accept", ref: revised.id });
+  assert.equal(s.ack(s.guest, id(5)).ok, true, s.ack(s.guest, id(5)).error);
+  assert.equal(s.store.docs.world.regionOwnershipOverrides["reg-hill"], LATVIA);
+  assert.equal(s.store.docs.world.regionOwnershipOverrides["reg-port"], RUSSIA);
+  assert.equal(s.store.docs.world.wars[0].status, "ended");
+});

@@ -15,6 +15,8 @@ import { gameDateYear } from "../../runtime/gameDates.js";
 import { publishCustomCityIndex } from "../../runtime/placeSearch.js";
 import { DEFAULT_LANGUAGE, getStoredLanguage } from "../../runtime/i18n.js";
 import { lookupLabel } from "../../runtime/translator.js";
+import { addLocalCitySpellings } from "../../runtime/regionLabels.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
 import {
     EMPTY_CITY_FEATURE_COLLECTION,
     addCityNameTranslations,
@@ -377,7 +379,8 @@ const useGameYear = () => {
 // queues a name for the AI: every player of a language needs the same few
 // thousand names, so they ship in the packs (scripts/i18n/build-catalog.mjs).
 // Rebuilt when translations land.
-const useCityNameTranslations = (source, customData) => {
+const useCityNameTranslations = (source, customData, fictionalWorld) => {
+    const language = useRegionLanguage();
     const { current: mapRef } = useMap();
     const [labelEpoch, setLabelEpoch] = useState(0);
     const [stockTranslations, setStockTranslations] = useState(null);
@@ -390,12 +393,14 @@ const useCityNameTranslations = (source, customData) => {
     const customTranslations = React.useMemo(() => {
         if (source !== "custom") return null;
         const translations = new Map();
-        const names = (customData?.features ?? []).map((feature) => cityFeatureName(feature?.properties));
+        const points = customData?.features ?? [];
+        const names = points.map((feature) => cityFeatureName(feature?.properties));
         addCityNameTranslations(translations, names, lookupLabel);
+        if (!fictionalWorld) addLocalCitySpellings(translations, points, names, language);
         return translations;
         // labelEpoch rebuilds the names once translations land.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [customData, labelEpoch, source]);
+    }, [customData, labelEpoch, source, fictionalWorld, language]);
 
     // The stock names are in the tiles, so they are read as the tiles load.
     useEffect(() => {
@@ -441,7 +446,7 @@ const Cities = () => {
     // world.customCities marks scenarios whose maps carry their own era-accurate
     // city set (presets, editor maps). Consumed from the shared world-state hook,
     // which follows world writes, rather than a read of its own.
-    const { customCities: customFlag, cityRenames, cityPopulations, capitalNames, retiredCapitalNames } = useWorldState();
+    const { customCities: customFlag, cityRenames, cityPopulations, capitalNames, retiredCapitalNames, fictionalWorld } = useWorldState();
     const [customData, setCustomData] = useState(null);
     // Whether the asset arrived, not whether it held any cities.
     const [customRead, setCustomRead] = useState(false);
@@ -522,7 +527,7 @@ const Cities = () => {
         collection: customData,
         readSucceeded: customRead,
     });
-    const translations = useCityNameTranslations(source, customData);
+    const translations = useCityNameTranslations(source, customData, fictionalWorld);
     const label = React.useMemo(() => cityLabelExpression(cityRenames, translations), [cityRenames, translations]);
     if (source === "loading") return null;
     if (source === "custom") return <CustomCities data={datedData} label={label} pop={pop} capital={customCapital} />;

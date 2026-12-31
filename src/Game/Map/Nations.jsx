@@ -32,7 +32,7 @@ import {
   reportPerfOperation,
   resolveCountryDisplayName,
 } from "../../runtime/assets.js";
-import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { regionHit, featureHost } from "./featureHost.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { useWorkerFetchableUrl } from "./useWorkerFetchableUrl.js";
 import {
@@ -327,7 +327,7 @@ const DISPUTED_TILE_FILL_OPACITY = POLITICAL_FILL_OPACITY;
 
 const PERF_MAP_WARN_MS = 40;
 
-const WorldMap = ({ isGlobe = false }) => {
+const WorldMap = ({ isGlobe = false, regionLookup }) => {
   const { current: map } = useMap();
   // Between a WebGL context loss and its restore MapLibre has no style, and
   // getLayer throws. A render in that window (a turn landing) must not crash;
@@ -971,60 +971,30 @@ const WorldMap = ({ isGlobe = false }) => {
 
   const ownerLookupRef = useRef(new Map());
 
+  // Share the map's read-only hit test with a city or structure
+  // opened from Search. There is deliberately no synthetic click.
+  const lookupRegion = useCallback(event => {
+    // Hybrid maps use stock close-up tiles only when their catalog agrees.
+    // A fully authored map must never fall through to Earth's borders.
+    const drawn = ["custom-regions-repair-fill", "custom-regions-fill", "custom-regions-disputed-vnext"];
+    const far = ["custom-regions-repair-fill-far", "custom-regions-fill-far"];
+    const candidateLayers = (scenarioOwnsRegionGeometryAtAllZooms
+      ? [...drawn, ...far]
+      : [...drawn, "regions-fill", "regions-disputed", ...far]);
+    return regionHit(map, event, {
+      candidateLayers, canSelectRegion, lookup: ownerLookupRef.current,
+      ownership: trueOwnershipRef.current, renames: getWorldStateSnapshot()?.regionRenames,
+    });
+  }, [map, scenarioOwnsRegionGeometryAtAllZooms, canSelectRegion]);
+
+  React.useImperativeHandle(regionLookup, () => lookupRegion, [lookupRegion]);
+
   const handleRegionClick = useCallback(async (event) => {
     const unitsAt = () =>
       map.getLayer("units-fill")
         ? map.queryRenderedFeatures(event.point, { layers: ["units-fill"] })
         : [];
-
-    // Resolve the province under this click using the existing region layer
-    // stack. Fully authored worlds must never fall through to leftover GADM Earth.
-    const resolveRegionHit = () => {
-      const candidateLayers = (scenarioOwnsRegionGeometryAtAllZooms
-        ? [
-          "custom-regions-repair-fill",
-          "custom-regions-fill",
-          "custom-regions-disputed-vnext",
-          "custom-regions-repair-fill-far",
-          "custom-regions-fill-far",
-        ]
-        : [
-          "custom-regions-repair-fill",
-          "custom-regions-fill",
-          "custom-regions-disputed-vnext",
-          "regions-fill",
-          "regions-disputed",
-          "custom-regions-repair-fill-far",
-          "custom-regions-fill-far",
-        ]
-      ).filter((id) => map.getLayer(id));
-      if (!candidateLayers.length) return null;
-      const hits = map.queryRenderedFeatures(event.point, { layers: candidateLayers });
-      if (!hits.length) return null;
-      const props = hits[0].properties ?? {};
-      const regionId = String(props.GID_1 ?? props.id ?? "");
-      if (!regionId) return null;
-      const lookupOwner = ownerLookupRef.current.size
-        ? ownerLookupRef.current.get(regionId)
-        : undefined;
-      // Whose it IS, where a battlefield still draws it as another's.
-      const trueOwner = trueOwnershipRef.current?.shown?.[regionId] !== undefined
-        ? trueOwnershipRef.current.world?.[regionId]
-        : undefined;
-      const owner = trueOwner !== undefined ? trueOwner : lookupOwner !== undefined ? lookupOwner : props.owner;
-      const gid0 = String(props.gid0 ?? props.GID_0 ?? "");
-      return {
-        props,
-        regionId,
-        gid0,
-        selectable: canSelectRegion(props),
-        owner: owner ?? "",
-        regionName: resolveRegionName(regionId, props.NAME_1 ?? props.name ?? "", getWorldStateSnapshot()?.regionRenames),
-        country: props.COUNTRY ?? toCountryName(gid0),
-        lngLat: event.lngLat,
-      };
-    };
-
+    const resolveRegionHit = () => lookupRegion(event);
     if (pickIndustrialRegion(resolveRegionHit)) return;
 
     // A city or built structure under the cursor. Query only the point glyphs,
@@ -1043,12 +1013,7 @@ const WorldMap = ({ isGlobe = false }) => {
       const props = hit.properties ?? {};
       const [lng, lat] = hit.geometry?.coordinates ?? [event.lngLat.lng, event.lngLat.lat];
       const host = resolveRegionHit();
-      const hostCountry = host?.owner || (host?.owner === "" ? "" : toCountryName(host?.gid0 ?? ""));
-      // The region under it, as a region click hands it over: the card's Region
-      // row opens that region's card (Selection/Features.jsx).
-      const hostRegion = host?.selectable
-        ? { GID_0: hostCountry, COUNTRY: host.country, NAME_1: host.regionName, GID_1: host.regionId, gid0: host.gid0, owner: host.owner, lngLat: { lng, lat } }
-        : null;
+      const { hostCountry, hostRegion } = featureHost(host, { lng, lat });
       return hit.layer.id.startsWith("markers-shapes")
         ? {
           source: "marker",
@@ -1181,7 +1146,7 @@ const WorldMap = ({ isGlobe = false }) => {
       isDisputed: Boolean(props._stripes || claimants.length > 0),
       lngLat: event.lngLat,
     });
-  }, [map, regionClaimants, scenarioOwnsRegionGeometryAtAllZooms, canSelectRegion]);
+  }, [map, regionClaimants, lookupRegion]);
 
   useEffect(() => {
     if (!map) return;

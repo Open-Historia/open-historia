@@ -87,7 +87,9 @@ export const OFFERS_KEPT_MOST = 24;
 export const OFFER_SOURCES = Object.freeze(["skip", "chat", "player", "counter"]);
 export const REPARATIONS_KEPT_MOST = 24;
 // The most regions one peace cedes by name, the most other conditions it carries, and how long one may be.
-export const PEACE_CESSIONS_MOST = 40;
+// A coalition can divide even a large country by province. Keep a
+// finite bound while leaving enough room for every 2016 government.
+export const PEACE_CESSIONS_MOST = 256;
 export const PEACE_CONDITIONS_MOST = 6;
 export const PEACE_CONDITION_CHARS = 220;
 // The puppet a peace makes when its terms do not say which kind.
@@ -187,7 +189,7 @@ export const termsOffered = ({ offerer = "", receiver = "", standing = 0, wearin
 // of the ground as the war stands for it, and what it is paid or pays.
 //   standing   standingOf for that country
 const autonomyCost = kind => PUPPET_WORTH * (kind === "client" ? .4 : kind === "protectorate" ? .7 : 1);
-const termsValue = (terms, country, standing = 0, autonomy = false) => {
+const termsValue = (terms, country, standing = 0, autonomy = false, land = null) => {
   const read = normalizeTerms(terms);
   const ground = read.territory === TERRITORY_AS_HELD ? within(figure(standing), -1, 1) : 0;
   const payment = read.reparations;
@@ -201,7 +203,10 @@ const termsValue = (terms, country, standing = 0, autonomy = false) => {
   const puppet = !read.puppet ? 0 : (autonomy ? autonomyCost(read.puppet.kind) : PUPPET_WORTH) *
     (mine(read.puppet.subject) ? -1 : 1);
   const ceded = list(read.cessions).reduce((sum, entry) => sum + (mine(entry.to) ? CESSION_WORTH : -CESSION_WORTH), 0);
-  return ground + 0.5 * money + annexed + puppet + within(ceded, -CESSIONS_WORTH_MOST, CESSIONS_WORTH_MOST);
+  // A named exchange is priced from the map in a negotiation. With no
+  // map (a rough comparison or an old save) keep the former estimate.
+  const borders = Number.isFinite(land) ? land : ground + within(ceded, -CESSIONS_WORTH_MOST, CESSIONS_WORTH_MOST);
+  return borders + 0.5 * money + annexed + puppet;
 };
 
 export const termsWorth = (terms, country, standing = 0) => within(termsValue(terms, country, standing), -1, 1);
@@ -233,8 +238,11 @@ export const peaceMargin = ({ terms, country = "", standing = 0, weariness = 0, 
   // its disappearance. Nothing in that argument favours annexation.
   const continuity = dependent && !extinction
     ? autonomyCost(bid.puppet.kind) * .74 * within(figure(outlook?.peril), 0, 1) ** 2 : 0;
-  const alternative = hopes + within(figure(outlook?.swing), -1, 1);
-  const value = termsValue(bid, country, position, true) + continuity - alternative;
+  const map = outlook?.appraise?.(bid);
+  // Compare the same ground on both sides. A government holding the
+  // proposed line already gains nothing merely by drawing it again.
+  const alternative = hopes + within(figure(outlook?.swing), -1, 1) + (map ? map.current - position : 0);
+  const value = termsValue(bid, country, position, true, map?.value) + continuity - alternative;
   return extinction ? Math.min(-.01, value) : value;
 };
 
@@ -843,7 +851,9 @@ export const describeReparation = (entry) => {
 //   { id, warId, title, date, round, from, to, sides: [[names], [names]], terms, by }
 //   by   how it came about: "offer" (a person took one), "proposal" (a person's
 //        own terms were taken), "settled" (two countries nobody plays)
-export const TREATIES_KEPT_MOST = 12;
+// A single conference can produce one article per losing government.
+// Keep enough space for two complete conferences, even on large maps.
+export const TREATIES_KEPT_MOST = 2 * MAX_WAR_SIDE_MEMBERS;
 export const TREATY_WAYS = Object.freeze(["offer", "proposal", "settled"]);
 // A peace source is identified independently of the bounded presentation
 // history. New IDs fit both treaty and landing-event identity limits.

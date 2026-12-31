@@ -54,6 +54,31 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-conference",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    banners: [{
+      theme: "conference",
+      title: "Peace conference",
+      lead: "After a coalition victory, set terms for each defeated country.",
+      sections: [
+        { heading: "Regions to transfer", icon: "map", items: [
+          "Choose regions on the map and see their factories and dockyards.",
+          "Find regions by their original name or a translation in your language.",
+          "Open a city from Search to see its region.",
+          "Each selected region goes to the power that controls it. The rest go back.",
+        ] },
+        { heading: "Peace treaty", icon: "book", items: [
+          "In peace talks, trade regions and compare the factories each side gains or loses.",
+          "Sign one treaty and leave the others for later.",
+          "Read all the signed treaties in the war report.",
+          "Fixed frozen budgets when a country kept only part of a region.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-armistice",
     kind: "major",
     date: "2026-12-31",

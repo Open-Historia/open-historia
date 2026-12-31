@@ -51,6 +51,7 @@ import {
   setStoredLanguage,
   syncLanguageFromServer,
 } from "./i18n.js";
+import { loadRegionLabels } from "./regionLabels.js";
 import { createDateLocalizer } from "./localDates.js";
 import { createPhraseBook, fillSlots } from "./phraseBook.js";
 import { loadPromptTranslations, setPromptTranslations } from "./promptTranslations.js";
@@ -1361,7 +1362,7 @@ const startInLanguage = (code) => {
 
   void (async () => {
     // Server pack first (cheap, instant), then wait out the loading screen.
-    await loadServerPack();
+    await Promise.all([loadServerPack(), loadRegionLabels(code)]);
     if (aiSettingOn()) await loadShippedKeys(run);
     if (run !== generation) return;
     if (aiInUse()) layBook();

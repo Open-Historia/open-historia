@@ -73,3 +73,56 @@ test("incomplete evidence, assessed land, custom and shared games keep their ter
     { catalog: catalog.slice(1) }, { catalog: catalog.map(r => r.id === b ? { ...r, bakedOwner: "Italy" } : r) },
     { before: signed }]) assert.equal(review(signed, options), signed);
 });
+
+test("two settlements sharing an ally can close in either order on the same turn", () => {
+  const other = { ...war, id: "another", sideA: ["France"], sideB: ["Italy"] };
+  const id = catalog.find(r => r.bakedOwner === "Italy").id;
+  const opening = { ...before, wars: [...before.wars, other],
+    regionOwnershipOverrides: { ...before.regionOwnershipOverrides, [id]: "France" },
+    regionSovereigntyOverrides: { ...before.regionSovereigntyOverrides, [id]: "Italy" } };
+  const first = w => sign({ territory: "as held" }, w);
+  const second = w => makePeace(w, { warId: other.id, from: "Italy", to: "France", date: now.gameDate,
+    round: now.round, players: ["Portugal"], terms: { territory: "as held" }, regions: catalog });
+  for (const w of [first(second(opening)), second(first(opening))]) {
+    assert.equal(w.peaceTreaties.length, 2);
+    assert.equal(w.regionOwnershipOverrides[id], "France");
+    const reload = normalizeWorldState(JSON.parse(JSON.stringify(w)));
+    for (const result of [review(w, { before: opening }), review(reload)]) {
+      assert.equal(tradeMarkets(result).size, 202);
+      for (const country of [...parties, "Italy"]) {
+        assert.equal(result.countryStats[country].continuity.progressionBlocked, false, country);
+      }
+      assert.equal(review(result), result);
+    }
+    const missing = { ...w, peaceTreaties: w.peaceTreaties.slice(1) };
+    assert.equal(review(missing, { before: opening }), missing);
+    const stale = { ...w, countryStats: { ...w.countryStats, Italy: { ...w.countryStats.Italy,
+      continuity: { ...w.countryStats.Italy.continuity, lastProgressedDate: game.gameDate } } } };
+    assert.equal(review(stale), stale);
+  }
+});
+
+test("a named transfer can share a budget with another agreement without releasing an unrelated hold", () => {
+  const other = { ...war, id: "another", sideA: ["France"], sideB: ["Italy"] };
+  const id = catalog.find(r => r.bakedOwner === "Italy").id;
+  const opening = { ...before, wars: [...before.wars, other] };
+  const both = makePeace(sign({ territory: "as held" }, opening), {
+    warId: other.id, from: "Italy", to: "France", date: now.gameDate, round: now.round,
+    players: ["Portugal"], terms: { territory: "restored", cessions: [{ region: id, to: "France" }] }, regions: catalog,
+  });
+  assert.equal(both.peaceTreaties.length, 2);
+  assert.equal(both.regionOwnershipOverrides[id], "France");
+  assert.equal(review(both), both, "the named transfer needs a before-image");
+  const extra = catalog.find(r => r.bakedOwner === "Germany").id;
+  const unproved = { ...both, regionOwnershipOverrides: { ...both.regionOwnershipOverrides, [extra]: "Poland" },
+    countryStats: { ...both.countryStats } };
+  for (const country of ["Germany", "Poland"]) {
+    const sheet = both.countryStats[country];
+    unproved.countryStats[country] = { ...sheet, continuity: { ...sheet.continuity, progressionBlocked: true } };
+  }
+  const ready = review(unproved, { before: opening });
+  for (const country of [...parties, "Italy"]) assert.equal(ready.countryStats[country].continuity.progressionBlocked, false, country);
+  for (const country of ["Germany", "Poland"]) assert.equal(ready.countryStats[country], unproved.countryStats[country]);
+  const connected = { ...unproved, regionOwnershipOverrides: { ...unproved.regionOwnershipOverrides, [extra]: "France" } };
+  assert.equal(review(connected, { before: opening }), connected);
+});

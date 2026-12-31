@@ -20,7 +20,7 @@
 // exact keys, never folded.
 
 import { buildCompactEconomicContext, normalizeCountryStatSheet, normalizeCountryStatsHistory } from "../../runtime/countryStats.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { compareGameDatesNewestFirst, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { normalizeWorldState } from "../../runtime/gameState.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { normalizeWarOutcome, outcomeSideOf, sideLabel } from "../../runtime/warEndings.js";
@@ -316,6 +316,9 @@ export const occupationsAfterTheirWar = (rows, world) => {
 // sovereign on opposite sides, { id, title, ended, note, outcome }, or null. A live skip (issue #1000,
 // gemini-3.5-flash-lite) given only "German Reich holds 17 regions of Poland" handed them to the German Reich, which
 // had surrendered; the war's outcome (runtime/warEndings.js) is what settles it.
+const awaitingSignature = (outcome, sovereign) => outcome?.settlement === "pending" &&
+  (outcome.pending ?? outcome.lost ?? []).some(name => asText(name).toLowerCase() === asText(sovereign).toLowerCase());
+
 export const occupationWar = (world, controller, sovereign) => {
   const fold = (value) => asText(value).toLowerCase();
   const a = fold(controller);
@@ -327,7 +330,8 @@ export const occupationWar = (world, controller, sovereign) => {
       const sideB = (entry?.sideB ?? []).map(fold);
       return (sideA.includes(a) && sideB.includes(b)) || (sideA.includes(b) && sideB.includes(a));
     })
-    .sort((x, y) => asText(y?.endedDate).localeCompare(asText(x?.endedDate)))[0];
+    .sort((x, y) => compareGameDatesNewestFirst(x.endedDate, y.endedDate) ||
+      Number(awaitingSignature(y.outcome, b)) - Number(awaitingSignature(x.outcome, b)))[0];
   if (!war) return null;
   return {
     id: asText(war.id),
@@ -373,7 +377,7 @@ export const occupationGroups = (rows, world = null, { awaiting = null } = {}) =
     .sort((a, b) => b.rows.length - a.rows.length || `${a.controller}|${a.sovereign}`.localeCompare(`${b.controller}|${b.sovereign}`))
     .map((group) => {
       const war = occupationWar(world, group.controller, group.sovereign);
-      if (war?.outcome?.settlement === "pending") return { key: "", ...group, war, ruling: "" };
+      if (awaitingSignature(war?.outcome, group.sovereign)) return { key: "", ...group, war, ruling: "" };
       const ruling = occupationRuling(war, group.controller, group.sovereign);
       const ask = !ruling && !(war && waiting.has(war.id)) && asked < OCCUPATION_GROUPS_MOST;
       if (ask) asked += 1;

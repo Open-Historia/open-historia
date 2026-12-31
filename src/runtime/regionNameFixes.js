@@ -34,12 +34,12 @@ export const isPlaceholderRegionName = (value) =>
 export const resolveRegionName = (id, rawName, renames = null) => {
   const cleanId = String(id ?? "").trim();
   const cleanRaw = isPlaceholderRegionName(rawName) ? "" : String(rawName ?? "").trim();
-  const standard = REGION_NAME_FIXES[cleanId] || cleanRaw;
+  // Other scenarios may reuse these IDs for named regions.
+  const standard = cleanRaw || (Object.hasOwn(REGION_NAME_FIXES, cleanId) ? REGION_NAME_FIXES[cleanId] : "");
   if (renames && typeof renames === "object") {
     const override = renames[cleanId]
       || renames[cleanId.toLowerCase()]
-      || (standard ? renames[standard.toLowerCase()] : undefined)
-      || (cleanRaw ? renames[cleanRaw.toLowerCase()] : undefined);
+      || (standard ? renames[standard.toLowerCase()] : undefined);
     if (override && typeof override === "string" && override.trim()) return override.trim();
   }
   return standard || "";

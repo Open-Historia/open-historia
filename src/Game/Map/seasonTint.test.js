@@ -196,6 +196,6 @@ test("the tint is one picture over the whole map, in its place in the map's orde
   assert.match(component, /useMapSettingDefaultOn\(MAP_SETTING_KEYS\.seasonsWeather\)/);
   assert.match(component, /warSettingsOf\(world\)\.mechanics\.weather/);
   assert.match(component, /const topLat = isGlobe \? GLOBE_TOP_LAT : MERCATOR_TOP_LAT;/);
-  assert.match(read("MapScene.jsx"), /<Nations isGlobe=\{isGlobe\} \/>\s*<SeasonLayers isGlobe=\{isGlobe\} \/>/);
+  assert.match(read("MapScene.jsx"), /<Nations isGlobe=\{isGlobe\} regionLookup=\{regionLookup\} \/>\s*<SeasonLayers isGlobe=\{isGlobe\} \/>/);
   for (const name of ["seasonTint.js", "SeasonLayers.jsx"]) assert.doesNotMatch(read(name), /createLinearGradient|createRadialGradient|createConicGradient|gradient\(/i);
 });

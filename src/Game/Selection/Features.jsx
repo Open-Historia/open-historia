@@ -2,6 +2,9 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMap } from "react-map-gl/maplibre";
+import { localCitySpelling, regionNames } from "../../runtime/regionLabels.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
+import { lookupLabel } from "../../runtime/translator.js";
 import { getWorldStateSnapshot, useWorldState } from "../Map/useWorldState.js";
 import { getPlayerCode, setInteractionMode } from "../Map/unitsController.js";
 import { SETTLE_NOT_SAVED, approximateMark, canSettleStructure, saveSettledStructure } from "../../runtime/structurePlacement.js";
@@ -10,7 +13,8 @@ import { useCountryDisplayName } from "../../runtime/polityNames.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useShortTouchScreen } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
-import { dismissRegionPopup, onRegionSelected } from "./Regions.jsx";
+import { locateFeature } from "../Map/featureHost.js";
+import { dismissRegionPopup, focusRegion } from "./Regions.jsx";
 import { dismissUnitPopup } from "./Units.jsx";
 import { isSameFeatureSelection, useCardScreenPos } from "./mapCards.js";
 import { useEventsById } from "./eventLookup.js";
@@ -150,7 +154,8 @@ const DetailRow = ({ label, value }) => (
   </div>
 );
 
-const FeaturePopup = () => {
+const FeaturePopup = ({ regionLookup }) => {
+  const regionLanguage = useRegionLanguage();
   const isMobile = useIsMobile();
   // A sheet on a phone, and on a phone held sideways (runtime/mobileUi.js).
   const shortTouch = useShortTouchScreen();
@@ -162,7 +167,8 @@ const FeaturePopup = () => {
   // where the player pressed Accept.
   const [settleError, setSettleError] = useState("");
   const { current: map } = useMap();
-  const { markers } = useWorldState();
+  const { markers, regionRenames, fictionalWorld } = useWorldState();
+  const [located, setLocated] = useState(null);
 
   _setSelection = (value) => {
     _currentSelection = value;
@@ -184,6 +190,13 @@ const FeaturePopup = () => {
   useEffect(() => {
     if (selection?.source === "marker" && !liveMarker) _dismiss?.();
   }, [selection, liveMarker]);
+
+  const lng = liveMarker?.lng ?? selection?.lng;
+  const lat = liveMarker?.lat ?? selection?.lat;
+  useEffect(() => {
+    if (!selection || dismissing || selection.hostRegionName) return;
+    return locateFeature(map, regionLookup, { lng, lat }, host => setLocated({ selection, host, lng, lat }));
+  }, [map, regionLookup, selection, dismissing, lng, lat]);
 
   // On a phone every card is a sheet in the same place, so a place opened from
   // Search (focusFeature, which skips the map's click dispatcher) would land on
@@ -240,11 +253,11 @@ const FeaturePopup = () => {
 
   if (!selection || (!asSheet && !screenPos)) return null;
 
-  const feature = liveMarker
-    ? { ...selection, ...liveMarker }
-    : selection;
+  const host = located?.selection === selection && located.lng === lng && located.lat === lat ? located.host : null;
+  const feature = { ...selection, ...host, ...liveMarker };
 
   const isCity = selection.source === "city";
+  const cityLabel = isCity && !fictionalWorld && !lookupLabel(feature.name) && localCitySpelling(feature, regionLanguage);
   // A structure given an approximate placement because its town is not on the
   // map (AI/placement.js): everyone sees the note; the player settles their own,
   // or their puppets', with Accept or Move (runtime/structurePlacement.js).
@@ -265,12 +278,13 @@ const FeaturePopup = () => {
     const hostRegion = feature.hostRegion;
     if (!hostRegion) return;
     _dismiss?.();
-    onRegionSelected(hostRegion);
+    focusRegion(hostRegion);
   };
 
   return createPortal(
     <div
       key={animKey}
+      data-oh-map-sheet={isMobile ? "" : undefined}
       onAnimationEnd={handleAnimationEnd}
       style={{
         position: "fixed",
@@ -305,7 +319,7 @@ const FeaturePopup = () => {
             {isCity ? (feature.capital === "primary" ? "⭐" : "🏙") : emojiForStructure(feature)}
           </span>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontWeight: 700, fontSize: "13px", wordBreak: "break-word" }}>{feature.name}</div>
+            <div data-no-translate={cityLabel ? "" : undefined} style={{ fontWeight: 700, fontSize: "13px", wordBreak: "break-word" }}>{cityLabel || feature.name}</div>
             <div style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "1px" }}>
               <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.6)" }}>
                 Map Feature · {kind}
@@ -350,7 +364,7 @@ const FeaturePopup = () => {
         <div style={{ padding: "0 12px 10px" }}>
           {ownerName ? <DetailRow label="Owner" value={ownerName} /> : null}
           {Number.isFinite(population) && population > 0 ? (
-            <DetailRow label="Population" value={population.toLocaleString()} />
+            <DetailRow label="Population" value={population.toLocaleString(regionLanguage)} />
           ) : null}
           {!isCity ? <DetailRow label="Status" value={statusMeta.label} /> : null}
           {feature.foundedAt ? <DetailRow label="Founded" value={feature.foundedAt} /> : null}
@@ -383,7 +397,9 @@ const FeaturePopup = () => {
                   title="Open the region's card"
                   style={{ background: "none", border: "none", padding: 0, color: "#2bc1f3", cursor: "pointer", font: "inherit", textAlign: "right", textDecoration: "underline", wordBreak: "break-word" }}
                 >
-                  {feature.hostRegionName}
+                  <span data-no-translate="">{regionNames(feature.hostRegion.GID_1, feature.hostRegionName, {
+                    language: regionLanguage, renames: regionRenames, translate: lookupLabel,
+                  }).label}</span>
                 </button>
               ) : feature.hostRegionName}
             />

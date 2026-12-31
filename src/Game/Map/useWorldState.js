@@ -235,6 +235,7 @@ const deriveMapState = (state) => ({
     ? normalizeRegionTypes(state.regionTypes)
     : EMPTY_REGION_TYPES,
   cityRenames: state?.cityRenames ?? EMPTY_OBJECT,
+  regionRenames: state?.regionRenames ?? EMPTY_OBJECT,
   cityPopulations: state?.cityPopulations ?? EMPTY_OBJECT,
   // The cities countries name their capitals now (world.countryStats), in
   // lower case, for the city layers' stars (Cities.jsx). A string, so a
@@ -276,6 +277,7 @@ const sameMapState = (prev, next) =>
   prev.regionSovereigntyOverrides === next.regionSovereigntyOverrides &&
   prev.regionTypes === next.regionTypes &&
   prev.cityRenames === next.cityRenames &&
+  prev.regionRenames === next.regionRenames &&
   prev.cityPopulations === next.cityPopulations &&
   prev.capitalNames === next.capitalNames &&
   prev.retiredCapitalNames === next.retiredCapitalNames &&
@@ -332,6 +334,7 @@ const stabilizeMapStateReferences = (prev, next) => {
     regionTypes: areEqualStructured(prev.regionTypes, next.regionTypes)
       ? prev.regionTypes
       : next.regionTypes,
+    regionRenames: areEqualShallow(prev.regionRenames, next.regionRenames) ? prev.regionRenames : next.regionRenames,
     cityRenames: areEqualStructured(prev.cityRenames, next.cityRenames)
       ? prev.cityRenames
       : next.cityRenames,

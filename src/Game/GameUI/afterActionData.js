@@ -130,12 +130,18 @@ export function requestedReport(reports, request) {
 
 // An outcome, an unsigned bid or an earlier separate peace is not the
 // treaty that closed this particular war.
-export function closingTreaty(world, record, viewer) {
-  if (!record?.warId || !record.closedDate || !Array.isArray(world?.peaceTreaties)) return null;
+export function closingTreaties(world, record, viewer) {
+  if (!record?.warId || !record.closedDate || !Array.isArray(world?.peaceTreaties)) return [];
   const war = world.wars?.find(row => row.id === record.warId && row.endedDate === record.closedDate);
-  return world.peaceTreaties.findLast(t => t?.warId === record.warId &&
-    (t.date === record.closedDate || closingSettlement(war, t)) &&
-    !t.left?.length && t.terms && (t.from === viewer || t.to === viewer || t.sides?.some(side => side.includes(viewer)))) ?? null;
+  const seat = war?.outcome?.chair && [war.sideA, war.sideB].some(side => side?.includes(viewer));
+  return world.peaceTreaties.filter(t => t?.warId === record.warId && !t.left?.length && t.terms &&
+    (war?.outcome?.chair ? seat && closingSettlement(war, t) :
+      (t.date === record.closedDate || closingSettlement(war, t)) &&
+      (t.from === viewer || t.to === viewer || t.sides?.some(side => side.includes(viewer)))));
+}
+
+export function closingTreaty(world, record, viewer) {
+  return closingTreaties(world, record, viewer).at(-1) ?? null;
 }
 
 // A report is put before the player of itself only for a war that ended lately: one of long ago is in the list.

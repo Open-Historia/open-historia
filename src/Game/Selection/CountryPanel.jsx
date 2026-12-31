@@ -16,6 +16,9 @@ import {
     sortEventsNewestFirst,
 } from "../../runtime/countryInfoPanel.js";
 import { readEventsState, readGameData, readWorldStateView } from "../../runtime/gameState.js";
+import { regionNames } from "../../runtime/regionLabels.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
+import { lookupLabel } from "../../runtime/translator.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { onMemoryPressure } from "../../runtime/memoryPressure.js";
@@ -143,8 +146,8 @@ const showBriefing = (key, request, shownKey, setReport) => {
 
 const RegionPills = ({ names, limit, expanded, onExpand }) => (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem" }}>
-    {(expanded ? names : names.slice(0, limit)).map((regionName) => (
-        <span key={regionName} style={pillStyle}>{regionName}</span>
+    {(expanded ? names : names.slice(0, limit)).map((regionName, i) => (
+        <span key={regionName + i} data-no-translate="" style={pillStyle}>{regionName}</span>
     ))}
     {!expanded && names.length > limit && (
         <button data-oh-part="countryCard.more" type="button" className="oh-tap" onClick={onExpand} style={{ ...pillStyle, background: "none", cursor: "pointer", fontFamily: "inherit", opacity: 0.6 }}>
@@ -282,14 +285,18 @@ const CountryInfoPanel = () => {
         () => (identity ? resolveCountryTags(loaded.baseTags, worldState, identity.stableKey) : []),
         [identity, loaded, worldState],
     );
+    const regionLanguage = useRegionLanguage();
     const regionLists = useMemo(
         () => classifyPolityRegions({
             catalog: identity ? loaded.catalog : [],
             world: worldState ?? {},
             polityKey,
             includeUncatalogued: Boolean(loaded) && !loaded.drawn,
+            nameOf: (id, name) => regionNames(id, name, {
+                language: regionLanguage, renames: worldState?.regionRenames, translate: lookupLabel,
+            }).label,
         }),
-        [identity, loaded, worldState, polityKey],
+        [identity, loaded, worldState, polityKey, regionLanguage],
     );
     const regions = regionLists.sovereign;
     const controlledForeignRegions = regionLists.controlledForeign;

@@ -1,24 +1,16 @@
 /*! Open Historia — region names in proposed peace terms. AGPL-3.0-or-later. */
-import { resolveRegionName } from "../../runtime/regionNameFixes.js";
-
-const fold = value => String(value ?? "").trim().toLowerCase().normalize("NFD")
-  .replace(/[\u0300-\u036f]/gu, "").replace(/[’']/gu, "").replace(/[\s‐‑–—-]+/gu, " ");
+import { regionAliases, regionKey as fold, regionNames, regionReferenceIndex } from "../../runtime/regionLabels.js";
 
 const coordinate = row => [row.lat, row.lng].every(Number.isFinite)
   ? [row.lat, row.lng].map(n => n.toFixed(2) + "°").join(", ") : row.id;
 
-function place(row, translate, renames) {
-  const name = resolveRegionName(row.id, row.name, renames) || row.name;
-  return translate(name) || name;
-}
-
-// A map id is needed only for a duplicate name. Resolve it in the letter
-// and in the report too, keeping the same geographic disambiguation.
 export function regionList(refs, catalog, translate, language) {
+  const index = regionReferenceIndex(catalog);
   const names = refs.map(ref => {
-    const row = catalog?.find(r => r.id === ref);
-    if (!row || row.name === ref) return translate(ref) || ref;
-    return place(row, translate) + " (" + coordinate(row) + ")";
+    const row = index?.get(ref);
+    if (!row) return translate(ref) || ref;
+    const { label } = regionNames(row.id, row.name, { language, translate });
+    return row.id === ref && row.name !== ref ? label + " (" + coordinate(row) + ")" : label;
   });
   return new Intl.ListFormat(language, { type: "conjunction" }).format(names);
 }
@@ -26,11 +18,12 @@ export function regionList(refs, catalog, translate, language) {
 export function regionChoices(available, renames, translate, language) {
   const percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 2 });
   const entries = available.entries.map(r => {
-    const label = place(r, translate, renames);
+    const names = regionNames(r.id, r.name, { language, translate, renames });
+    const { label } = names;
     const details = [];
     if (r.share < 1) details.push(percent.format(r.share));
     if (r.name !== r.ref) details.push(coordinate(r.row));
-    if (label !== r.name && resolveRegionName(r.id, r.name, renames) !== r.name) details.push(translate(r.name) || r.name);
+    if (label !== names.local) details.push(names.local);
     // A translated place within a longer name (e.g. Madrid in
     // Comunidad de Madrid) is a search hint, never a legal shortcut.
     const words = r.name.split(/\s+/u);
@@ -38,8 +31,8 @@ export function regionChoices(available, renames, translate, language) {
       .map(translate).filter(hint => hint && !fold(label).includes(fold(hint))) : [];
     if (hints.length === 1 && label === r.name) details.push(hints[0]);
     const text = details.length ? label + " · " + details.join(" · ") : label;
-    const keys = [label, r.name, r.ref, translate(r.name), r.id].map(fold).filter(Boolean);
-    const search = [...keys, ...hints.map(fold), ...words.map(fold)];
+    const keys = [...regionAliases(names), r.ref, r.id].map(fold).filter(Boolean);
+    const search = [...keys, fold(translate(r.name)), ...hints.map(fold), ...words.map(fold)];
     return { ...r, text, keys, search };
   });
   entries.sort((a, b) => a.text.localeCompare(b.text, language));

@@ -158,11 +158,12 @@ const MapFillProbe = () => {
 // scene graph behind one boundary keeps layer changes decoupled from
 // projection, terrain, or GPU lifecycle.
 const MapScene = ({ isGlobe = false }) => {
+  const regionLookup = React.useRef(null);
   const fillProbeEnabled = React.useMemo(() => isMapFillProbeEnabled(), []);
   return (
     <>
       {fillProbeEnabled && <MapFillProbe />}
-      <Nations isGlobe={isGlobe} />
+      <Nations isGlobe={isGlobe} regionLookup={regionLookup} />
       <SeasonLayers isGlobe={isGlobe} />
       <IceLayers />
       <WarGeographyLayers />
@@ -187,7 +188,7 @@ const MapScene = ({ isGlobe = false }) => {
       <RegionPopup />
       <CountryInfoPanel />
       <UnitPopup />
-      <FeaturePopup />
+      <FeaturePopup regionLookup={regionLookup} />
     </>
   );
 };

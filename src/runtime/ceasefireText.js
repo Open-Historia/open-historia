@@ -11,7 +11,7 @@ const pauses = [
   /(?:وقف إطلاق النار|وقف اطلاق النار|هدنة|آتش[ ‌-]?بس|جنگ بندی|युद्धविराम|संघर्ष विराम|যুদ্ধবিরতি)/u,
 ];
 
-function plain(value) {
+export function plainDiplomaticText(value) {
   return String(value ?? "").normalize("NFKC").toLowerCase().replace(/[*_]/gu, "").replace(/[٠-٩۰-۹०-९০-৯๐-๙]/gu,
     digit => String((digit.charCodeAt(0) & 15) - (/[०-९০-৯]/u.test(digit) ? 6 : 0)));
 }
@@ -34,7 +34,7 @@ function lengths(text) {
 }
 
 export function discussionOfPause(message) {
-  const text = plain(message);
+  const text = plainDiplomaticText(message);
   if (!pauses.some(pattern => pattern.test(text))) return null;
   const values = lengths(text);
   const [days] = values;
@@ -59,7 +59,7 @@ function wrongMonth(text, days, replaced) {
 }
 
 export function disputesDuration(days, reply, replacedDays) {
-  const text = plain(reply);
+  const text = plainDiplomaticText(reply);
   const values = lengths(text);
   if (wrongMonth(text, days, values.has(days) ? replacedDays : null)) return true;
   if (values.has(days)) {

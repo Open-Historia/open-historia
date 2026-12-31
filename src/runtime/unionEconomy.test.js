@@ -450,7 +450,9 @@ test("an expired review, split conquest, third party or rejected transfer cannot
   const current = pendingVictory(world, world.wars[0], host);
   assert.equal(pendingVictory(world, world.wars[0], source), null);
   assert.equal(conquered(occupied(17)).wars[0].status, "active");
-  assert.ok(!conquered(occupied(18, true)).wars[0].outcome);
+  const shared = conquered(occupied(18, true));
+  assert.equal(shared.wars[0].outcome.settlement, "pending");
+  assert.equal(finish(shared, surrender), null);
   assert.ok(!conquered(occupied(18), "").wars[0].outcome);
   const renewed = { ...war, id: "another", renews: war.id };
   for (const changed of [{ ...world, wars: [...world.wars, renewed] },
@@ -608,4 +610,97 @@ test("handing over a province takes a title under occupation and refuses a stale
   const civil = transferRegion(before, { ...input, expected: source });
   assert.equal(civil.regionOwnershipOverrides[area.id], host);
   assert.equal(held.regionSovereigntyOverrides[area.id], source);
+});
+
+test("exchanging one province each still shows exactly which factories and docks will change hands", () => {
+  const world = occupied(8);
+  const a = factoryRegions(before);
+  const rank = country => [...a.areas.values()].filter(row => row.title === country)
+    .sort((a, b) => b.civil - a.civil || b.docks - a.docks);
+  const main = rank(source)[0], smaller = rank(host).at(-1);
+  assert.ok(main.civil > smaller.civil);
+  const bid = { ...options, terms: { territory: "restored",
+    cessions: [{ region: main.id, to: host }, { region: smaller.id, to: source }] } };
+  const draft = peaceProjection(world, war, { ...bid, details: true });
+  assert.equal(draft.error, "");
+  const signed = makePeace(world, bid);
+  const actual = factoryRegions(reload(review(signed, { before: world })));
+  assert.equal(actual.areas.get(main.id).title, host);
+  assert.equal(actual.areas.get(smaller.id).title, source);
+  for (const row of draft.rows) {
+    assert.equal(row.before, row.after);
+    assert.deepEqual([row.acquired, row.ceded], [1, 1]);
+    const sum = (book, key) => [...book.areas.values()].reduce((v, r) => v + (r.title === row.name ? r[key] : 0), 0);
+    for (const key of ["civil", "military", "docks"]) {
+      assert.equal(row.sites[key], sum(actual, key) - sum(a, key));
+    }
+  }
+  assert.equal(peaceProjection(world, war, bid).rows[0].sites, undefined);
+});
+
+function dividedFront(inControl = host) {
+  const full = occupied(18);
+  const claims = { ...full.regionSovereigntyOverrides };
+  if (inControl === source) delete claims[area.id];
+  return { ...full, regionSovereigntyOverrides: claims,
+    regionOwnershipOverrides: { ...full.regionOwnershipOverrides, [area.id]: inControl },
+    forces: { ...full.forces, shares: { [area.id]: { [source]: .4, [host]: .6 } },
+      bases: { [area.id]: inControl }, tree: { v: 1, names: [host, source],
+        regions: { [area.id]: { c: [0, 20, 0, 20], h: [0, 1, 1, 1] } } } } };
+}
+
+test("a peace cannot silently cede the last part of the only region left to a government", () => {
+  for (const owner of [host, source]) {
+    const w = dividedFront(owner);
+    const bid = { ...options, terms: { ...demand, cessions: [{ region: area.id, to: host }] } };
+    assert.equal(proposePeace(w, bid).reason, "no-territory");
+    assert.equal(makePeace(w, bid), w);
+    const draft = peaceProjection(w, war, { ...options, details: true });
+    assert.deepEqual(draft.rows.map(({ before, after }) => [before, after]), [[20, 37.6], [18, .4]]);
+    const ready = reload(makePeace(w, options));
+    assert.equal(ready.puppets[0].puppet, source);
+    assert.deepEqual(ready.forces.shares[area.id], w.forces.shares[area.id]);
+    assert.ok(!ready.regionSovereigntyOverrides[area.id]);
+    const plants = factoryRegions(ready), original = factoryRegions(before);
+    for (const row of draft.rows) {
+      for (const kind of ["civil", "military", "docks"]) {
+        const amount = book => book.nations.get(row.name.toLowerCase())[kind];
+        assert.ok(Math.abs(amount(plants) - amount(original) - row.sites[kind]) < 1e-6);
+      }
+    }
+  }
+});
+
+test("restoring the border joins the pieces before a named exchange, independently of the registered holder", () => {
+  for (const owner of [host, source]) {
+    const w = dividedFront(owner);
+    const snapshot = JSON.stringify(w);
+    const back = { ...options, terms: { territory: "restored" }, details: true };
+    const transfer = { ...back, terms: { ...back.terms, cessions: [{ region: area.id, to: host }] } };
+    assert.deepEqual(peaceProjection(w, war, back).rows.map(r => [r.before, r.after]), [[20, 20], [18, 18]]);
+    const changes = peaceProjection(w, war, transfer).rows;
+    assert.deepEqual(changes.map(r => [r.before, r.after]), [[20, 21], [18, 17]]);
+    assert.equal(JSON.stringify(w), snapshot);
+    const agreed = reload(makePeace(w, transfer));
+    assert.equal(agreed.regionOwnershipOverrides[area.id], host);
+    assert.ok(!agreed.forces?.shares?.[area.id]);
+    assert.equal(agreed.peaceTreaties.at(-1).terms.cessions.length, 1);
+    assert.equal(JSON.stringify(w), snapshot);
+  }
+});
+
+test("a country retaining a recognised piece of a region can still run its budget after peace", () => {
+  for (const owner of [host, source]) {
+    const w = dividedFront(owner);
+    const signed = makePeace(w, options);
+    const ready = reload(review(signed, { before: w }));
+    for (const country of [host, source]) {
+      assert.equal(ready.countryStats[country].continuity.progressionBlocked, false, country + " held by " + owner);
+    }
+    const tomorrow = morning(ready, now.gameDate);
+    for (const country of [host, source]) {
+      assert.equal(tomorrow.modernDayFinance.byPolity[country].date, addGameDays(now.gameDate, 1));
+      assert.ok(tomorrow.modernDayFinance.byPolity[country].manufacturing > 0);
+    }
+  }
 });

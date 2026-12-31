@@ -268,6 +268,7 @@ const letterStore = ({ chats = [], shared = false, switched = false, changeCampa
     },
     mutatePlayerChatsState: shared ? assert.fail : enqueue, mutateChatsState: shared ? enqueue : assert.fail,
     assertActorStamp, checkedPeaceTerms, hasChatDiplomaticAuthority, playerDiplomacy, playerChatsFor, replaceActorRecords,
+    peaceRegionCatalog: async () => state.regions ?? [], filterToRenderedRegions: rows => rows,
     humanCountriesOf: g => [g.country],
     mutateCanonicalTurnState: async (change, options) => {
       assert.deepEqual(options, { expectedGameId: "current", strictDocuments: true, preserveApprovedEvents: true });
@@ -567,4 +568,22 @@ test("a solo peace letter and its formal offer are saved together, or neither is
     assert.equal(store.chats[0].messages.length, 1);
     assert.equal(store.events.length, 1);
   }
+});
+
+test("a confirmed advisor proposal checks the occupied province against the latest campaign before posting", async () => {
+  const store = letterStore({ switched: false });
+  store.world.wars = [{ id: "one", status: "active", sideA: ["France"], sideB: ["Italy"] }];
+  store.world.regionOwnershipOverrides = { p: "France", r: "Italy", v: "France" };
+  store.world.regionSovereigntyOverrides = { v: "Italy" };
+  const peace = { table: peaceTable(store.world, "France", "Italy"), terms: "as held; cede~Port~Italy" };
+  const send = () => store.send({ countryNames: ["Italy"], text: "Our terms.", requestReply: false, peace });
+  await assert.rejects(send(), /turn changed/);
+  assert.equal(store.chats.length, 0);
+  assert.equal(store.world.peaceOffers, undefined);
+  store.regions = [{ id: "p", name: "Paris" }, { id: "r", name: "Rome" }, { id: "v", name: "Port" }];
+  const sent = await send();
+  const [offer] = store.world.peaceOffers;
+  assert.equal(offer.messageId, sent.messageId);
+  assert.deepEqual(offer.terms.cessions, [{ region: "Port", to: "Italy" }]);
+  assert.equal(store.world.wars[0].status, "active");
 });

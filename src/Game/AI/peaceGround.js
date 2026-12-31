@@ -3,6 +3,7 @@ import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { filterToRenderedRegions, isStockRegionId } from "../../runtime/renderedRegions.js";
 import { statsSeedOwner } from "../../runtime/nativeStatsTerritoryIdentity.js";
+import { peaceStakes } from "./peaceStakes.js";
 import { groundReader, regionHoldingsFromWorld } from "./warAndPeace.js";
 
 const clean = value => String(value ?? "").replace(/\s+/gu, " ").trim();
@@ -31,5 +32,6 @@ export const peaceContext = (world, { held = null, catalog = getPrimedScenarioRe
   // A stock map with only overrides can also be marked custom on import.
   const complete = regions.length > 0 || (holdings.complete === true
     && (held != null || !!world?.builtInMap || Object.keys(ownership).some((id) => !isStockRegionId(id))));
-  return { complete, read: groundReader(map, holdings) };
+  return { complete, read: groundReader(map, holdings),
+    appraise: (war, speaker, player) => complete ? peaceStakes(map, war, regions, speaker, player) : null };
 };

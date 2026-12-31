@@ -57,6 +57,7 @@ import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { TERMS_FORM, peaceSession } from "../../runtime/peaceTerms.js";
 import { peaceInstruction, peaceDecisionTool, peaceEnvelope } from "./peaceDecision.js";
 import { reviewSettlement } from "../../runtime/peaceReplyNames.js";
+import { peaceWording } from "../GameUI/peaceDraft.js";
 import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
 import { advisorHandles } from "./advisorAutopilot.js";
 import { advisorCanMakeStatements } from "./advisorPublicStatement.js";
@@ -4521,7 +4522,7 @@ async function answerDiplomaticLetter(system, history, identity, opts) {
     });
     const raw = identity.formalPeace ? peaceEnvelope(response) : response;
     const answer = readAgreementLine(raw);
-    const parsed = reviewSettlement(parseDiplomaticEnvelope(answer.text, identity), answer, identity);
+    const parsed = reviewSettlement(parseDiplomaticEnvelope(answer.text, identity), answer, identity, peaceWording);
     return { raw, parsed };
 }
 

@@ -294,7 +294,7 @@ export const normalizeWarRecords = (value, { keep = null } = {}) => {
   }
   // The newest MAX_ENDED_WARS, and every older one still named.
   const kept = new Set(ended.slice(0, MAX_ENDED_WARS).map((war) => war.id));
-  for (const war of ended) if (held.has(war.id)) kept.add(war.id);
+  for (const war of ended) if (held.has(war.id) || war.outcome?.settlement === "pending") kept.add(war.id);
   return wars.filter((war) => war.status !== "ended" || kept.has(war.id));
 };
 

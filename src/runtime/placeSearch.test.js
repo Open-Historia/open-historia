@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 
 import {
   buildCityPlaceEntries,
+  cityPlaceDetail,
   buildCustomCityIndex,
   buildGroupIndex,
   buildLocalPlaceEntries,
@@ -385,4 +386,33 @@ test("geocoded places named in another script keep their region and are each sho
   assert.deepEqual(formatGeocodedPlace(results[1]), { primary: "Тула", region: "Тульская область, Россия" });
   assert.deepEqual(formatGeocodedPlace(results[4]), { primary: "東京", region: "日本" });
   assert.deepEqual(dedupeGeocodedPlaces(results).map((feature) => feature.properties.name), ["Москва", "Тула", "Казань", "東京", "大阪"]);
+});
+
+test("translated city and marker labels find the original map object offline", () => {
+  const local = {
+    cities: [city("Minsk", 27.5, 53.9), city("Constantinople", 28.97, 41.01)],
+    markers: [{ name: "Kremlin", kind: "landmark", id: "m", lng: 37.6, lat: 55.8 }],
+    cityRenames: { constantinople: "Istanbul", london: "Londinium" },
+  };
+  const labels = { Minsk: "Минск", Constantinople: "Константинополь", Istanbul: "Стамбул", Kremlin: "Кремль", London: "Лондон" };
+  const places = buildLocalPlaceEntries({ ...local, translate: word => labels[word] });
+  const first = query => searchLocalPlaces(places, query)[0];
+  assert.equal(first("МИНСК"), first("Minsk"));
+  assert.equal(first("минс").payload.name, "Minsk");
+  assert.equal(first("Констант"), first("Стамбул"));
+  assert.equal(first("Стамб").name, "Istanbul");
+  assert.equal(first("кремль").payload.id, "m");
+  assert.equal(first("Лонд").lookup, "london");
+  assert.deepEqual(searchLocalPlaces(buildLocalPlaceEntries(local), "Минск"), []);
+  const chinese = buildLocalPlaceEntries({ ...local, translate: word => word === "Minsk" ? "明斯克" : null });
+  assert.equal(searchLocalPlaces(chinese, "明")[0].key, first("Минск").key);
+});
+
+test("city results format the population and former name in the language of the search", () => {
+  const [place] = buildCityPlaceEntries([city("Minsk", 27, 53, { capital: true, population: 1814800 })], { minsk: "New Minsk" });
+  const digits = new Intl.NumberFormat("ru", { notation: "compact", maximumSignificantDigits: 3 });
+  const labels = { Minsk: "Минск", Capital: "Столица" };
+  const words = (key, vars) => labels[key] ?? (key === "{{population}} people" ? vars.population + " человек" : "ранее " + vars.name);
+  const description = cityPlaceDetail(place.payload, place.former, words, digits);
+  assert.equal(description, "Столица · " + digits.format(1814800) + " человек · ранее Минск");
 });

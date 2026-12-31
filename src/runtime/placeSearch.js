@@ -4,6 +4,7 @@ import { getMarkerPresentation } from "../Game/Map/vnext/presentationPolicy.js";
 import { countrySearchAliases } from "./countrySearch.js";
 import { isRealCountryName } from "./ownerNames.js";
 import { isPrimaryCityCapital } from "./cityFeatures.js";
+import { fillSlots } from "./phraseBook.js";
 
 const TIER_LABEL = { 1: "Town", 2: "City", 3: "Major city", 4: "Capital" };
 
@@ -107,26 +108,47 @@ const cityWeight = (row) =>
   (row.capital ? 100 : Math.max(20, Math.min(80, row.tier * 20)))
   + Math.min(10, Math.log10(Math.max(1, row.population)) * 1.4);
 
-export const buildCityPlaceEntries = (cityIndex, cityRenames) => {
+// Search what is printed on the card, but keep the map's own name and
+// coordinates to open it. A translated name is never a new place.
+const namedAliases = (translate, name, former) => {
+  const names = former && former !== name ? [name, former] : [name];
+  const aliases = names.map(normalizePlaceText);
+  if (translate) for (const word of names) {
+    const label = translate(word);
+    if (label && label !== word) aliases.push(normalizePlaceText(label));
+  }
+  return unique(aliases);
+};
+
+// Format complete phrases, not fragments of the joined caption. Only
+// visible results need a locale-specific number or a translated caption.
+export function cityPlaceDetail(row, former, words = fillSlots, digits) {
+  const role = row.capital ? "Capital" : TIER_LABEL[row.tier] || "City";
+  const population = Number.isFinite(row.population) && row.population > 0 && digits
+    ? digits.format(row.population) : compactPopulation(row.population);
+  return [
+    words(role),
+    population && words("{{population}} people", { population }),
+    former && words("formerly {{name}}", { name: words === fillSlots ? former : words(former) }),
+  ].filter(Boolean).join(" · ");
+}
+
+export const buildCityPlaceEntries = (cityIndex, cityRenames, translate, extraNames) => {
   const renames = renameMap(cityRenames);
 
   return (cityIndex ?? []).map((row) => {
     const renamed = renames.get(normalizePlaceText(row.name))?.to ?? "";
     const name = renamed || row.name;
-    const population = compactPopulation(row.population);
-    const detail = [
-      row.capital ? "Capital" : TIER_LABEL[row.tier] || "City",
-      population ? `${population} people` : "",
-      renamed ? `formerly ${row.name}` : "",
-    ].filter(Boolean).join(" · ");
+    const former = renamed ? row.name : "";
 
     return {
       key: `city:${row.lng.toFixed(4)},${row.lat.toFixed(4)}:${name}`,
       source: "city",
       family: "settlement",
       name,
-      aliases: unique([normalizePlaceText(name), normalizePlaceText(row.name)]),
-      detail,
+      aliases: unique([...namedAliases(translate, name, row.name), ...(extraNames?.(row) ?? []).map(normalizePlaceText)]),
+      former,
+      detail: cityPlaceDetail(row, former),
       lng: row.lng,
       lat: row.lat,
       weight: cityWeight(row),
@@ -194,6 +216,7 @@ export const buildPolityPlaceEntries = (polityIndex, polityOverrides, includeSto
     placed.add(normalizePlaceText(row.owner));
     entries.push({
       key: `polity:${row.owner}`,
+      owner: row.owner,
       source: "polity",
       family: "polity",
       name,
@@ -220,6 +243,7 @@ export const buildPolityPlaceEntries = (polityIndex, polityOverrides, includeSto
     placed.add(normalizePlaceText(owner));
     entries.push({
       key: `polity:${owner}`,
+      owner,
       source: "polity",
       family: "polity",
       name,
@@ -233,7 +257,7 @@ export const buildPolityPlaceEntries = (polityIndex, polityOverrides, includeSto
   return entries;
 };
 
-export const buildMarkerPlaceEntries = (markers) =>
+export const buildMarkerPlaceEntries = (markers, translate) =>
   (markers ?? [])
     .filter((marker) => marker?.name && Number.isFinite(marker.lng) && Number.isFinite(marker.lat))
     .map((marker) => {
@@ -251,7 +275,7 @@ export const buildMarkerPlaceEntries = (markers) =>
         source: "marker",
         family: presentation.family,
         name: marker.name,
-        aliases: [normalizePlaceText(marker.name)],
+        aliases: namedAliases(translate, marker.name),
         detail,
         lng: marker.lng,
         lat: marker.lat,
@@ -271,7 +295,7 @@ export const buildMarkerPlaceEntries = (markers) =>
     });
 
 // A renamed stock city has no local coordinates: match the new name, geocode the old one.
-export const buildRenamePlaceEntries = (cityRenames, cityIndex) => {
+export const buildRenamePlaceEntries = (cityRenames, cityIndex, translate) => {
   const known = new Set((cityIndex ?? []).map((row) => normalizePlaceText(row.name)));
   const entries = [];
 
@@ -282,7 +306,7 @@ export const buildRenamePlaceEntries = (cityRenames, cityIndex) => {
       source: "rename",
       family: "settlement",
       name: to,
-      aliases: unique([normalizePlaceText(to), key]),
+      aliases: namedAliases(translate, to, titleCase(from)),
       detail: `formerly ${titleCase(from)}`,
       lookup: from,
       weight: 60,
@@ -372,12 +396,12 @@ export const buildUnitPlaceEntries = (units) =>
     }));
 
 // Groups and units sit outside the dedupe: a militia named for the town it holds is not that town.
-export const buildLocalPlaceEntries = ({ cities, markers, polities, cityRenames, polityOverrides, includeStockAliases, groups, groupRecords, units } = {}) => [
+export const buildLocalPlaceEntries = ({ cities, markers, polities, cityRenames, polityOverrides, includeStockAliases, groups, groupRecords, units, translate, extraNames } = {}) => [
   ...dedupePlaceEntries([
-    ...buildMarkerPlaceEntries(markers),
-    ...buildCityPlaceEntries(cities, cityRenames),
+    ...buildMarkerPlaceEntries(markers, translate),
+    ...buildCityPlaceEntries(cities, cityRenames, translate, extraNames),
     ...buildPolityPlaceEntries(polities, polityOverrides, includeStockAliases),
-    ...buildRenamePlaceEntries(cityRenames, cities),
+    ...buildRenamePlaceEntries(cityRenames, cities, translate),
   ]),
   ...buildGroupPlaceEntries(groups, groupRecords),
   ...buildUnitPlaceEntries(units),

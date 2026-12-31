@@ -82,3 +82,39 @@ test("loading the map cannot replace typed names or silently restore a removed d
   assert.equal(regionText({ picked: original, query: "Vall" }), "North, East, Malé, Vall");
   assert.equal(regionText("Malé"), "Malé");
 });
+
+test("a localised demand gives the chosen Minsk to the victor and leaves its namesake alone", async () => {
+  const { loadRegionLabels } = await import("../../runtime/regionLabels.js");
+  await loadRegionLabels("ru");
+  const regions = ["BLR.5_1", "BLR.7_1"].map((id, i) => ({ id, name: "Minsk", country: enemy, lat: 54, lng: 27 + i }));
+  const options = regionChoices(cessionMap({}, regions, [enemy])(enemy), {}, name => name === "Minsk" ? "Минск" : null, "ru");
+  assert.ok(regionField(options, { query: "Minsk" }).invalid);
+  assert.ok(regionField(options, { query: "Мин" }).invalid);
+  for (const [i, query] of ["Минская область", "Минск"].entries()) {
+    const { refs } = regionField(options, { query });
+    assert.deepEqual(refs, [regions[i].id]);
+    const terms = termsFromForm({ viewer, enemy, theirs: refs });
+    const signed = termsImpacts({}, terms, { ...parties, regions });
+    assert.deepEqual(signed.impacts.regionTransfers.map(r => [r.regionId, r.toCode]), [[regions[i].id, viewer]]);
+    assert.equal(regionList(refs, regions, translate, "ru"), query + " (54.00°, " + (27 + i) + ".00°)");
+  }
+  assert.equal(regionList(["Comunidad de Madrid"], [{ id: "ESP.8_1", name: "Comunidad de Madrid" }], translate, "ru"), "Мадридское сообщество");
+});
+
+test("changing a border clause cannot silently replace a chosen region with its namesake across the border", () => {
+  const regions = [
+    { id: "n", name: "Hill", country: viewer, lat: 1, lng: 1 },
+    { id: "s", name: "Hill", country: enemy, lat: 2, lng: 2 },
+  ];
+  const w = { regionOwnershipOverrides: { n: enemy, s: viewer }, regionSovereigntyOverrides: { n: viewer, s: enemy } };
+  const maps = ground => cessionMap(w, regions, [viewer, enemy], peaceImpacts(w, war, ground));
+  const places = ground => regionChoices(maps(ground)(enemy), {}, v => v, "en");
+  const picked = regionField(places("restored"), "Hill").refs;
+  assert.deepEqual(picked, ["s"]);
+  assert.equal(places("as held").exact("Hill").id, "n");
+  assert.ok(regionField(places("as held"), { picked }).invalid);
+  assert.equal(regionList(picked, regions, v => v, "en"), "Hill (2.00°, 2.00°)");
+  const exchange = termsFromForm({ viewer, enemy, theirs: picked,
+    ours: [maps("restored")(viewer).resolve("Hill").ref] });
+  assert.deepEqual(exchange.cessions.map(r => r.region).sort(), ["n", "s"]);
+});

@@ -3,25 +3,31 @@ import React, { useId, useMemo, useRef, useState } from "react";
 import { peaceImpacts } from "../AI/warAndPeace.js";
 import { cessionMap } from "../AI/cessionMap.js";
 import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
-import { getStoredLanguage } from "../../runtime/i18n.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
 import { lookupLabel, uiString as t } from "../../runtime/translator.js";
 import { regionChoices, regionField } from "./peaceRegions.js";
+import { claimant } from "./conferenceTerms.js";
 
-export function useRegionFields(world, war, viewer, enemy, draft, original, shared) {
+export function useRegionFields(world, war, viewer, enemy, draft, original, shared, victory) {
   const regions = getPrimedScenarioRegionCatalog();
-  const language = getStoredLanguage();
+  const language = useRegionLanguage();
   const ground = draft.ground;
   const sets = useMemo(() => {
     if (shared || !world || !war || !regions?.length || !viewer || !enemy) return null;
     const available = cessionMap(world, regions, [viewer, enemy], peaceImpacts(world, war, ground));
-    const set = name => regionChoices(available(name), world.regionRenames, lookupLabel, language);
+    const set = name => {
+      const current = available(name);
+      const choices = victory && name === enemy
+        ? { ...current, entries: current.entries.filter(r => claimant(victory, r.id)) } : current;
+      return regionChoices(choices, world.regionRenames, lookupLabel, language);
+    };
     return { ours: set(viewer), theirs: set(enemy) };
-  }, [world, war, regions, viewer, enemy, language, ground, shared]);
+  }, [world, war, regions, viewer, enemy, language, ground, shared, victory]);
   if (!sets || draft.pause || draft.country === "annex" || (draft.country === "keep" && original?.annexed)) return null;
   const old = country => (original?.cessions ?? []).filter(entry => entry.to === country).map(entry => entry.region);
   const theirs = regionField(sets.theirs, draft.theirs, old(viewer));
   const ours = regionField(sets.ours, draft.ours, old(enemy));
-  return { theirs, ours, invalid: theirs.invalid || ours.invalid };
+  return { theirs, ours, choices: sets.theirs, ownChoices: sets.ours, invalid: theirs.invalid || ours.invalid };
 }
 
 export function PeaceRegions({ label, selection, blocked, update, style }) {

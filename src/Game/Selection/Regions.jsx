@@ -26,6 +26,9 @@ import { copyToClipboard } from "../../runtime/clipboard.js";
 import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCardScreenPos } from "./mapCards.js";
 import { regionInfoFor } from "./regionInfo.js";
 import { getWorldPlaceIndex } from "../../runtime/placeSearch.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
+import { regionNames } from "../../runtime/regionLabels.js";
+import { lookupLabel } from "../../runtime/translator.js";
 import { resolveRegionName } from "../../runtime/regionNameFixes.js";
 import { divisionOf } from "../../runtime/dividedRegions.js";
 import { sharedGameSeats, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
@@ -166,6 +169,17 @@ const commitRegionSelection = (props) => {
     // region, which discards the outgoing one.
     if (isSame) _dismiss?.();
     else _setSelection({ COUNTRY, NAME_1, GID_0, GID_1, gid0, owner, lngLat });
+};
+
+// Inspecting a search result must never issue an order, change a map
+// selection in an editor or toggle a card that is already open.
+export const focusRegion = (props) => {
+    if (!props?.GID_1 || !_setSelection) return;
+    const serial = ++_selectionRequestSerial;
+    const show = live => {
+        if (serial === _selectionRequestSerial) _setSelection?.(live);
+    };
+    resolveLiveSelectionProps(props).then(show, () => show(props));
 };
 
 export const onRegionSelected = (props) => {
@@ -342,6 +356,7 @@ const groupsOf = (world) => {
 };
 
 const RegionPopup = () => {
+    const language = useRegionLanguage();
     const isMobile = useIsMobile();
     // A sheet on a phone, and on a phone held sideways (runtime/mobileUi.js).
     const shortTouch = useShortTouchScreen();
@@ -631,11 +646,12 @@ const RegionPopup = () => {
 
     const { COUNTRY, NAME_1 } = selection;
     const regionId = selection.GID_1 || "";
-    const displayRegionName = resolveRegionName(
-        regionId,
-        NAME_1,
-        territoryState.regionRenames || worldState?.regionRenames || getWorldStateSnapshot()?.regionRenames,
-    ) || NAME_1;
+    const regionOptions = {
+        language,
+        renames: territoryState.regionRenames || worldState?.regionRenames || getWorldStateSnapshot()?.regionRenames,
+        translate: lookupLabel,
+    };
+    const displayRegionName = regionNames(regionId, NAME_1, regionOptions).label || NAME_1;
     const controllerCode = regionId
         ? territoryState.regionOwnershipOverrides?.[regionId] ?? selection.GID_0 ?? selection.owner ?? ""
         : selection.GID_0 ?? selection.owner ?? "";
@@ -725,6 +741,7 @@ const RegionPopup = () => {
             catalog: getPrimedScenarioRegionCatalog(),
             cities: getWorldPlaceIndex().cities,
             cityRenames: worldState?.cityRenames,
+            nameOf: entry => regionNames(entry.id, entry.name, regionOptions).label,
             ownerOf: (id, entry) => territoryState.regionOwnershipOverrides?.[id] ?? entry?.country ?? "",
         })
         : null;
@@ -743,6 +760,7 @@ const RegionPopup = () => {
     return createPortal(
         <div
         key={animKey}
+        data-oh-map-sheet={isMobile ? "" : undefined}
         onAnimationEnd={handleAnimationEnd}
         style={{
             position: "fixed",
@@ -912,7 +930,7 @@ const RegionPopup = () => {
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.1)", margin: "7px 0" }} />
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", minHeight: "22px" }}>
-        <span style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px", minWidth: 0, wordBreak: "break-word" }}>
+        <span data-no-translate="" style={{ color: "rgba(255,255,255,0.65)", fontSize: "12px", minWidth: 0, wordBreak: "break-word" }}>
         {displayRegionName}
         </span>
         <div style={{ display: "flex", gap: "4px", flexShrink: 0 }}>
@@ -944,7 +962,7 @@ const RegionPopup = () => {
                         <span key={group.owner || "unowned"} style={{ display: "block" }}>
                         <span style={{ color: "rgba(255,255,255,0.55)" }}>{displayPolity(group.owner)}</span>
                         {" \u00B7 "}
-                        {group.regions.join(", ")}
+                        <span data-no-translate="">{group.regions.join(", ")}</span>
                         </span>
                     ))}
                     </span>

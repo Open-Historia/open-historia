@@ -339,6 +339,7 @@ const UnitPopup = () => {
   return createPortal(
     <div
       key={animKey}
+      data-oh-map-sheet={isMobile ? "" : undefined}
       onAnimationEnd={handleAnimationEnd}
       style={{
         position: "fixed",

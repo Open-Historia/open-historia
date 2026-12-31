@@ -106,7 +106,7 @@ export function peaceField(world, war, country, date) {
 // Estimate the alternative to a deal, never a command to sign one. Holding
 // many provinces does not make an exhausted coalition invincible. Conversely
 // a capable relief force or a real recovery can buy a government time.
-export function peaceOutlook(world, war, country, ground, date) {
+export function peaceOutlook(world, war, country, ground, date, appraise = null) {
   const front = peaceField(world, war, country, date);
   const { balance, momentum, casualties } = front;
   const weariness = wearinessOf(world.warWeariness, country);
@@ -137,9 +137,9 @@ export function peaceOutlook(world, war, country, ground, date) {
   const recovery = front.readiness ? front.readiness[1] - front.readiness[0] : 0;
   const respite = .12 * recovery + .24 * tired + .15 * shortage + .09 * blockade + .08 * crisis +
     .08 * casualties + .08 * bottleneck - .14 * enemyFatigue - .20 * balance - .23 * momentum - .13 * standing;
-  const outlook = { swing: signed(initiative - costs - .22 * peril ** 2), peril, respite };
+  const outlook = { swing: signed(initiative - costs - .22 * peril ** 2), peril, respite, appraise };
   const margin = terms => peaceMargin({ terms, country, standing, weariness, shortage, outlook });
   const suits = terms => margin(terms) >= -1e-9;
-  return { ...front, ground, lost, weariness, shortage, blockade, crisis, industryLost, peril, respite, margin, suits,
+  return { ...front, ground, lost, weariness, shortage, blockade, crisis, industryLost, peril, respite, margin, suits, appraise,
     restored: suits({ territory: TERRITORY_RESTORED }), asHeld: suits({ territory: TERRITORY_AS_HELD }) };
 }

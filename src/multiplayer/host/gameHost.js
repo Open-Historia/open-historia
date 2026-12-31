@@ -157,6 +157,7 @@ const TREATY_REFUSALS = Object.freeze({
 const PEACE_REFUSALS = Object.freeze({
   unchanged: "Change at least one term to send a counteroffer.",
   "invalid-terms": "That could not be done.",
+  "unknown-region": "Check the region name and who would own it under these borders.",
   "not-yours": "This is not yours to answer.",
   "maker-gone": "The player who made this offer does not play that country now.",
   played: "That side is led by another player: make peace with them in a chat.",
@@ -1826,9 +1827,9 @@ export const createGameHost = ({
       const { store, hold } = cx;
       let refusal = "";
       let landed = [];
-      // (A peace taken may annex a country or cede regions by name, and refusing a
-      // call to arms may break a treaty with an area clause: they are found on the map.)
-      const map = op === "accept" || op === "refuse"
+      // Resolve named regions on the host's map both when an offer is
+      // made and when it is signed. A guest supplies no claims of ownership.
+      const map = op === "accept" || op === "refuse" || terms?.cessions?.length
         ? await hold(Promise.all([import("../../runtime/assets.js"), import("../../Game/AI/promptContext.js")])
           .then(async ([assets, context]) => ({ catalog: await assets.loadRegionCatalog(), rendered: context.filterToRenderedRegions }))
           .catch(() => null))
