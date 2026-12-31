@@ -141,6 +141,16 @@ export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100) *
 // Build the exposure graph once for a day or ranking, not once per sector.
 // A released territory resumes supplying its sovereign without creating a
 // second copy of the output for the occupier.
+// Opening supply is expressed in days of the whole country's demand.
+// Explicit assessments, including zero, remain authoritative after a union.
+export function domesticBase(world, name, sector, figures = resourceFigures) {
+  const indices = world.countryStats[name]?.indices;
+  const assessment = sector === "energy" ? indices?.energyAutonomy : sector === "food" ? indices?.foodAutonomy : null;
+  if (Number.isFinite(assessment)) return clamp(assessment, 100);
+  const merged = world.modernDayFinance?.unions?.[name]?.production?.[sector];
+  return Number.isFinite(merged) && merged >= 0 ? merged : figures[openingName(world, name)]?.[sector] ?? 0;
+}
+
 export function tradeMarkets(world, figures = resourceFigures, priced = world) {
   return marketsWithRoutes(world, figures, closedTradeRoutes(world), null, priced);
 }
@@ -174,9 +184,7 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       ? fiscal.tradeGdp : value;
   };
   const production = (name, sector) => {
-    const indices = world.countryStats[name]?.indices;
-    const assessment = sector === "energy" ? indices?.energyAutonomy : sector === "food" ? indices?.foodAutonomy : null;
-    const base = Number.isFinite(assessment) ? clamp(assessment, 100) : figures[openingName(world, name)]?.[sector] ?? 0;
+    const base = domesticBase(world, name, sector, figures);
     return (base + clamp(Number(world.modernDayTrade?.capacity?.[name]?.[sector]) || 0, 100)) *
       outputFactor(world.modernDayFinance?.byPolity?.[name]?.market, sector) * (1 - .75 * (lost.get(nameKey(name)) || 0));
   };
@@ -235,7 +243,8 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       lostOrders(enemies, stopped);
       lostOrders(controls.map(row => row.from), denied);
       rows[key] = { domestic, imports, denied, stopped, shortage, delivered: imports - shortage,
-        undelivered: shortage, estimated: figures[openingName(world, name)].estimated.includes(key) };
+        undelivered: shortage, estimated: figures[openingName(world, name)].estimated.includes(key) ||
+          Boolean(world.modernDayFinance?.unions?.[name]?.estimated?.includes(key)) };
     }
     // A mill short of power or metal cannot use its full installed capacity.
     // Substitute partners have already delivered their goods. Lost domestic

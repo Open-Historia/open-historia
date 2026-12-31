@@ -1,7 +1,7 @@
 /*! Open Historia — Modern Day employment and changes of occupation. AGPL-3.0-or-later. */
 import { openingWorkforce } from "../../server/modernDayWorkforceData.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
-import { openingName } from "./modernDayNames.js";
+import { openingName, priorEconomies } from "./modernDayNames.js";
 
 export const hiringOptions = { balanced: "Balanced", farm: "Agriculture", industry: "Industry", services: "Services" };
 export const jobSectors = ["farm", "industry", "services"];
@@ -23,15 +23,35 @@ const total = 100000;
 const clamp = (x, max) => Math.min(max, Math.max(0, x));
 const count = x => Number.isFinite(x) ? Math.max(0, Math.round(x)) : 0;
 
+// Use the combined census after unification. Weight the sector shares by
+// workers, not by territory. The last sector takes the rounding remainder.
+function census(world, country, name) {
+  const members = priorEconomies(world, country);
+  const own = openingWorkforce[name], totalPopulation = openingFigures[name].native.totalPopulation;
+  if (!members.length) return { base: own, totalPopulation };
+  let workers = 0, population = 0, farming = 0, mills = 0;
+  for (const home of [name, ...members]) {
+    const row = openingWorkforce[home];
+    if (!Object.hasOwn(openingWorkforce, home)) return { base: own, totalPopulation };
+    workers += row.people;
+    population += openingFigures[home].native.totalPopulation;
+    farming += row.farm * row.people;
+    mills += row.industry * row.people;
+  }
+  const farm = Math.round(farming / workers);
+  const industry = Math.min(total - farm, Math.round(mills / workers));
+  return { base: { people: workers, farm, industry, services: total - farm - industry }, totalPopulation: population };
+}
+
 // The census includes soldiers. A call-up in the queue is still at work.
 // Service losses include missing and captured personnel. Keep them out of
 // both payrolls, without subtracting them from the population a second time.
 export function labourPool(world, country, sheet, forces) {
   const name = openingName(world, country);
-  const base = openingWorkforce[name];
   const population = sheet.population?.total;
   if (!Object.hasOwn(openingWorkforce, name) || !Number.isSafeInteger(population) || population < 1) return null;
-  const people = Math.min(population, Math.round(population / openingFigures[name].native.totalPopulation * base.people));
+  const { base, totalPopulation } = census(world, country, name);
+  const people = Math.min(population, Math.round(population / totalPopulation * base.people));
   const serving = Math.min(people, count(forces.personnel));
   const unavailable = Math.min(people - serving, count(forces.unavailable));
   const available = people - unavailable;

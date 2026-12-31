@@ -211,6 +211,8 @@ export const normalizeWarRecord = (entry, { fallbackId = "" } = {}) => {
   };
   // The ended war this one renews: kept only when there is one, so a record
   // that renews nothing has the shape it always had.
+  const ceasefireUntil = status === "ceasefire" && warDate(entry.ceasefireUntil);
+  if (ceasefireUntil) war.ceasefireUntil = ceasefireUntil;
   const renews = cleanWarId(entry.renews);
   if (renews && renews !== id) war.renews = renews;
   // How it ended (runtime/warEndings.js): kept only on an ended war that has one.

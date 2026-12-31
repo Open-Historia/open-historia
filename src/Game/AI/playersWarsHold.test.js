@@ -51,7 +51,7 @@ test("a war that is not in the ledger yet is left to the ledger", () => {
 
 test("the turn holds a player's wars before it keeps the ledger records, and the skip is told the rule", () => {
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8");
-  assert.match(gameplay, /const playersWars = holdPlayersWars\(\{ updates: result\.warUpdates, events: curatedEvents, wars: baseWorld\?\.wars, players: humanCountriesOf\(baseGame\), orders: activeBaseActions, offers: baseWorld\?\.peaceOffers, game: baseGame \}\);/);
+  assert.match(gameplay, /const playersWars = holdPlayersWars\(\{ updates: result\.warUpdates, events: curatedEvents, wars: baseWorld\?\.wars,\s*players: humanCountriesOf\(baseGame\), orders: activeBaseActions, offers: baseWorld\?\.peaceOffers, game: baseGame,\s*world: baseWorld, resolve: name => canonicalDiplomaticPolity\(name, baseWorld\) \}\);/);
   assert.match(gameplay, /keepWarRecordsBeyondEvents\(playersWars\.updates, dedupedEvents, curatedEvents\)/);
   const prompt = fs.readFileSync(new URL("./peacePrompt.js", import.meta.url), "utf8");
   assert.match(prompt, /A player's order to end their war is their offer of peace/);
@@ -108,7 +108,7 @@ test("a skip's end of a player's war over that player's open offer of peace acce
   const update = { id: "war-russia-ukraine", op: "end", actors: ["Russian Federation"], opponents: ["Ukraine"], eventIds: ["evt-1"] };
   const held = holdPlayersWars({ updates: [update], events, wars, players: ["Ukraine"], offers });
   assert.deepEqual(held.updates, [], "the game ends the war by the peace, not by the record");
-  assert.deepEqual(held.accepted, [{ warId: "war-russia-ukraine", from: "Ukraine", to: "Russian Federation", update }]);
+  assert.deepEqual(held.accepted, [{ warId: "war-russia-ukraine", offerId: offers[0].id, from: "Ukraine", to: "Russian Federation", update }]);
   assert.deepEqual(held.proposals, []);
   assert.deepEqual(held.events.map((event) => event.id), ["evt-1", "evt-2", "evt-3"], "the event that tells the peace stays");
 
@@ -167,7 +167,7 @@ test("an end that accepts a peace the turn cannot make is refused, and the accep
   const peace = gameplay.indexOf("worldWithImpacts = turnWarAndPeace({");
   const told = gameplay.indexOf("'s offer of peace, on the terms offered.`);");
   assert.ok(peace > 0 && told > peace, "the receipt follows the peace");
-  assert.match(gameplay, /if \(normalizeString\(war\?\.status\)\.toLowerCase\(\) === "ended"\) \{/);
+  assert.match(gameplay, /if \(peaceReview\.signed\.has\(entry\)\) \{/);
 });
 
 // "On the terms offered" holds: the events that tell the accepted end keep their story, but the land they would move
@@ -207,4 +207,58 @@ test("the receipts of a player's war name the war, never its id", () => {
     assert.match(line, /\$\{warNameOf\((?:entry\.warId|warId|update\.id)\)\}/, line);
   }
   assert.match(gameplay, /return normalizeString\(war\?\.title\) \|\| \(sides\[0\] && sides\[1\] \? `the war between \$\{sides\[0\]\} and \$\{sides\[1\]\}` : "the war"\);/);
+});
+
+test("an automatic order cannot propose or accept a player's peace even with the enemy named as actor", () => {
+  const warId = wars[0].id;
+  const from = "Ukraine", to = "Russian Federation";
+  const offers = [{ id: "our-offer", warId, from, to, terms: { territory: "restored" }, status: "open" }];
+  const update = { id: warId, op: "end", actors: [to], eventIds: ["linked"] };
+  const unrelated = { id: "independent" };
+  const attempt = (order, op = "end", actionIds = ["x"]) => holdPlayersWars({
+    wars, players: [from], game: { country: from }, offers,
+    updates: [{ ...update, op, actors: op === "leave" ? [from] : [to] }],
+    events: [{ id: "linked", impacts: { actionIds } }, unrelated],
+    orders: [{ id: "x", ...order }, { id: "own", source: "manual" }],
+  });
+  const blocked = [
+    { byAdvisor: true }, { source: "advisor" }, { source: "manual", byAdvisor: true },
+    { source: "manual", unitRevert: {} }, { kind: "chat" }, { source: "negotiation" },
+  ];
+  for (const result of [...blocked.flatMap(order => [attempt(order), attempt(order, "end", ["own", "x"])]),
+    attempt({}, "end", ["missing"]), attempt({}, "ceasefire"), attempt({}, "leave")]) {
+    assert.deepEqual(result.proposals, []);
+    assert.deepEqual(result.accepted, []);
+    assert.deepEqual(result.updates, []);
+    assert.deepEqual(result.events, [unrelated]);
+  }
+});
+
+test("an accepted end preserves only its own event, never a conflicting one in the same war", () => {
+  const warId = wars[0].id;
+  const from = "Ukraine", to = "Russian Federation";
+  const offers = [{ id: "official", warId, from, to, terms: { territory: "restored" }, status: "open" }];
+  const update = { id: warId, op: "end", actors: [to], eventIds: ["yes"] };
+  const result = holdPlayersWars({
+    wars, players: [from], game: { country: from }, offers,
+    updates: [update, { ...update, eventIds: ["other"] }],
+    events: [{ id: "yes" }, { id: "other", impacts: { actionIds: ["x"] } }],
+    orders: [{ id: "x", byAdvisor: true }],
+  });
+  assert.equal(result.accepted.length, 1);
+  assert.deepEqual(result.events.map(event => event.id), ["yes"]);
+});
+
+test("a coalition reply identifies the recipient of the proposal even when another offer came first", () => {
+  const coalition = { id: "shared", status: "active", sideA: ["East"], sideB: ["North", "South"] };
+  const offers = ["North", "South"].map(to => ({
+    id: "terms-" + to, warId: coalition.id, from: "East", to, status: "open",
+    terms: { territory: "restored" }, round: 1, source: "player",
+  }));
+  const update = { id: coalition.id, op: "end", actors: ["South"], opponents: ["East"], eventId: "reply" };
+  const result = holdPlayersWars({ updates: [update], events: [{ id: "reply", title: "Terms accepted" }],
+    wars: [coalition], players: ["East"], offers });
+  assert.equal(result.accepted.length, 1);
+  assert.equal(result.accepted[0].to, "South");
+  assert.equal(result.accepted[0].offerId, "terms-South");
 });

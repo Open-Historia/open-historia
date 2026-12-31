@@ -9,7 +9,8 @@ import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { advanceModernDayFinance, modernDayFinanceView as view, writeModernDayCash } from "./modernDayFinance.js";
 import { nationalTreasuryView } from "./nationalTreasuryView.js";
 import { modernReparationIds, peaceObligations } from "./peacePayments.js";
-import { reparationsOf } from "./peaceTerms.js";
+import { reparationQuote, termsFromForm } from "../Game/GameUI/peaceDraft.js";
+import { describeReparation, readPeaceVerdict, reparationsOf } from "./peaceTerms.js";
 import { previewProjectLimit } from "./projectAllowance.js";
 import { turnWarAndPeace } from "../Game/AI/warAndPeace.js";
 
@@ -23,6 +24,9 @@ const names = [payer, receiver, bank];
 const contract = (a = payer, b = receiver, warId = "settlement") => reparationsOf({
   reparations: { payer: a, receiver: b, share: 0.0124, years: 6 },
 }, { date: first, warId })[0];
+test("a repayment in a diplomatic brief keeps both decimals of the signed rate", () => {
+  assert.match(describeReparation(contract()), /1\.24%/);
+});
 function campaign(funded = true) {
   const w = structuredClone({
     builtInMap: origin.builtInMap, reparations: [contract()],
@@ -125,4 +129,57 @@ test("adopted accounts, authored ledgers, a new treaty at closing and repeated d
   const day = advanceDailyEconomy({ world: w, baseWorld: w, game, scenarioId: "default", fromDate: first, toDate: second });
   assert.equal(day.reparations[0].paidDays, 1);
   assert.equal(advanceDailyEconomy({ world: day, baseWorld: day, game, scenarioId: "default", fromDate: first, toDate: second }), day);
+});
+
+test("daily payment and a year at once agree to the cent, including reloads", () => {
+  const opening = campaign();
+  let daily = opening;
+  for (let day = 0; day < 365; day++) {
+    daily = post(daily, addGameDays(first, day));
+    if (day % 30 === 0) daily = reload(daily);
+  }
+  const whole = post(opening, first, addGameDays(first, 365));
+  for (const country of [payer, receiver]) assert.equal(cash(daily, country), cash(whole, country));
+  assert.deepEqual(daily.reparations, whole.reparations);
+  assert.equal(whole.reparations[0].paidDays, 365);
+});
+
+test("in debt-only scenarios even small daily instalments survive, and opposite payments stop on their own dates", () => {
+  const accounts = campaign();
+  const debt = (w, country) => w.countryStats[country].economy.publicDebt;
+  const advance = (world, day, days) => turnWarAndPeace({ world, baseWorld: world, days,
+    round: 7, date: addGameDays(first, day + days), players: [receiver] });
+  const opening = { countryStats: accounts.countryStats, reparations: accounts.reparations };
+  const full = advance(opening, 0, 365);
+  const once = advance(opening, 0, 1);
+  assert.ok(debt(once, payer) > debt(opening, payer));
+  assert.ok(debt(once, receiver) < debt(opening, receiver));
+  assert.equal(debt(full, payer), 103.207);
+  const crossed = structuredClone(opening);
+  crossed.countryStats[payer].economy.publicDebt = 0;
+  crossed.reparations.push({ ...contract(receiver, payer, "reverse"), days: 16, share: .2 });
+  for (const start of [opening, crossed, { ...crossed, reparations: [...crossed.reparations].reverse() }]) {
+    const whole = advance(start, 0, 365);
+    let daily = start;
+    for (let i = 0; i < 365; i++) {
+      daily = advance(daily, i, 1);
+      if (i % 31 === 0) daily = reload(daily);
+    }
+    for (const country of [payer, receiver]) assert.equal(debt(daily, country), debt(whole, country));
+    assert.deepEqual(daily.reparations, whole.reparations);
+    assert.ok(debt(whole, payer) >= 1);
+  }
+});
+
+test("proposed reparations match the account schedule, and annexation leaves no payer", () => {
+  const w = campaign();
+  const draft = { viewer: receiver, enemy: payer, ground: "restored", money: "they", percent: "1,24", years: "6" };
+  const { reparations } = termsFromForm(draft);
+  const preview = reparationQuote(w, reparations);
+  assert.deepEqual(preview, { days: 2190, month: due(w, 30), year: due(w, 365), remainder: due(w, 2190) });
+  assert.equal(preview.month, BigInt(view(w, payer, first).allocation.paymentsOutMinor));
+  assert.equal(reparationQuote({}, reparations), null);
+  assert.equal(reparationQuote(w, { ...contract(), days: 20, paidDays: 12 }).remainder, due(w, 8));
+  assert.equal(termsFromForm({ ...draft, country: "annex" }).reparations, null);
+  assert.equal(readPeaceVerdict("offer restored; annex~Spain; pay~Spain~2~5", { from: payer, to: receiver }), null);
 });

@@ -1,4 +1,5 @@
 /*! Open Historia — the decision beside the latest letter. AGPL-3.0-or-later. */
+import { CEASEFIRE_PERIODS, validCeasefire } from "../../runtime/ceasefire.js";
 import { PUPPET_KINDS, puppetKindMeaning } from "../../runtime/puppets.js";
 import { TERRITORY_AS_HELD, TERRITORY_RESTORED, readPeaceVerdict, samePeaceTerms } from "../../runtime/peaceTerms.js";
 
@@ -34,6 +35,11 @@ export function peaceAlternatives(view, open, prior, speaker, player) {
   if (incoming && (view.suits(bid) || bid.cessions?.length || bid.conditions?.length)) return [];
   const seen = open ? [...prior, open] : prior;
   const feasible = terms => !seen.some(row => samePeaceTerms(row.terms, terms)) && view.suits(terms);
+  if (incoming && validCeasefire(bid)) {
+    return CEASEFIRE_PERIODS.filter(days => days < bid.ceasefireDays).reverse()
+      .map(ceasefireDays => ({ terms: { ceasefireDays }, record: "ceasefire~" + ceasefireDays }))
+      .filter(option => feasible(option.terms)).slice(0, 1);
+  }
   const choices = [];
   function add(terms) {
     const { territory, puppet, reparations: payment } = terms;
@@ -85,12 +91,31 @@ function statusOptions(overlord, role = "puppet", proposed = "") {
 // Advice, never a signature. Only the responding government can put a
 // decision on the wire. Do not copy untrusted free-text conditions into
 // the instructions; the complete original bid is already in [Peace].
-export function peaceReply({ player, speaker, position, incoming, pending, choices }) {
+export function peaceReply({ player, speaker, position, incoming, pending, choices, mayPause = false, discussion, structured = false }) {
   const opening = [
     "[Current decision for " + speaker + "]",
     positionNow(position, speaker),
     "Earlier demands describe the past. Answer from this position. Give one short reason in character. Never quote percentages, unit counts or military intelligence. Do not copy transcript labels or an old reply.",
   ];
+  if (discussion) {
+    const { days } = discussion;
+    const fits = duration => position?.suits({ ceasefireDays: duration });
+    const acceptable = days && fits(days);
+    const shorter = !acceptable && CEASEFIRE_PERIODS.filter(period => !days || period < days).reverse().find(fits);
+    opening.push(
+      "The latest letter mentions a temporary ceasefire. Answer what was actually asked. It is not a formal offer. No change of borders or political status.",
+      days ? "Duration discussed: " + days + " days." : "Check the duration. Ask if it is unclear.",
+      !position ? "Weigh known costs and benefits."
+        : acceptable ? "The proposed break is in your interest. If you want it, put it to the player for approval."
+          : shorter ? "A longer break gives the opponent too much time. Bargain for only " + shorter + " days if the other side wants a truce."
+            : "Even a brief pause would help the opponent more. Without a real additional gain, reject it in plain words and explain why.",
+      acceptable || shorter ? "To propose a pause with NO extra conditions, the following first line is REQUIRED. Copy it exactly, before your message:\nPEACE:offer ceasefire~" + (acceptable ? days : shorter)
+        : "Give your reason for refusing in the political reply. Do not copy the other side's request as an offer.",
+      "If you require concessions or guarantees, ask about them in words only. No PEACE line in a refusal or a question. No AGREED.",
+      "The player must still sign. Never claim a pause is in force. Give a brief political reply about the truce alone in their language. Then DIPLOMATIC_MEMORY.",
+    );
+    return opening.join("\n");
+  }
   if (!incoming) {
     const respite = position?.respite;
     opening.push(respite <= -.08 ? "A bare pause helps your enemy. Unless bought by a real concession, reject a temporary truce."
@@ -98,13 +123,41 @@ export function peaceReply({ player, speaker, position, incoming, pending, choic
     opening.push("There is no formal player offer. Never use PEACE:accept. A temporary pause never means a final peace. Do not initiate peace in unrelated correspondence.");
     if (!pending && position?.peril >= .75) {
       opening.push(statusOptions(player));
-      opening.push("Only if the player asks about subordination to end this war, consider a written proposal. For example, to keep domestic powers and leave the front where it stands, the entire first line would be:",
-        "PEACE:offer as held; puppet~" + speaker + "~protectorate",
-        "When discussing peace, prefer a realistic compromise. The survival of your government can justify dropping your previous demands. Always give the border first (as held or restored). Use English status codes.");
+      opening.push("ONLY if the current question explicitly asks for subordination to end this war, consider a specific offer that preserves your government. Drop outdated demands when survival is at stake. Start a final settlement with PEACE:offer then the border and the proposed status using the given codes.");
+    }
+    if (!pending && mayPause) {
+      opening.push("Respond only to the actual question. If asked only about a temporary ceasefire, focus solely on its duration and its benefit. No surrender, final borders or political status. If willing, START with PEACE:offer ceasefire~N replacing N with the number of days requested or your counter (1–365). The player must approve. Otherwise decline in prose. Never expose record names or examples in your message.");
     }
     return opening.join("\n");
   }
   const accept = position?.suits(incoming);
+  if (validCeasefire(incoming)) {
+    const shorter = choices[0]?.record;
+    opening.push("The formal offer is only a temporary ceasefire for " + incoming.ceasefireDays + " days. Control stands as it is. No border transfer or final peace.",
+      accept ? "This pause serves your interests. Favour accepting if it helps you recover more than the other side."
+        : shorter ? "The proposed break is too long. A shorter one may be advantageous. Consider a counter."
+          : position ? "Time favours your opponent more. Prefer declining unless you have a concrete advantage." : "Weigh the known costs of fighting and of waiting.",
+    );
+    if (structured && position?.respite < -.08) return [...opening,
+      "The opponent has more to recover. You would lose your initiative and get nothing back. A longer counterproposal only increases your loss.",
+      "Recommended decision: decline. Leave counterTerms empty. Explain why delay helps your opponent. Change this only for a specific concession already secured in this exchange.",
+    ].join("\n");
+    if (structured) return [...opening,
+      "If no duration serves your interests, choose decline. Otherwise consider accepting or countering with one that does.",
+      "Only when proposing another duration, give ceasefire~N in counterTerms (1–365 days). A pause brings no other gains.",
+      shorter ? "Consider the following counterTerms: " + shorter : "",
+    ].filter(Boolean).join("\n");
+    opening.push(
+      "START your reply with ONE of these exact decision lines. Do not translate it. No quotation marks.",
+      shorter ? "PEACE:counter " + shorter : "",
+      "PEACE:accept",
+      "PEACE:decline",
+      "The first line is REQUIRED. Accept signs the exact duration immediately. Decline refuses it. A counter has to be signed first. Do not add terms or change borders.",
+      "Next line: your political reason in the player's language. State your choice plainly without repeating any dates or durations. The game prints the period separately. No permanent settlement. Then DIPLOMATIC_MEMORY. No AGREED.");
+    return opening.filter(Boolean).join("\n");
+  }
+  const acceptCode = structured ? "accept" : "PEACE:accept";
+  const declineCode = structured ? "decline" : "PEACE:decline";
   const losing = incoming.annexed?.country === speaker;
   const status = incoming.puppet?.subject === speaker ? incoming.puppet.kind : "";
   opening.push(
@@ -113,11 +166,17 @@ export function peaceReply({ player, speaker, position, incoming, pending, choic
     losing ? "Annexation would abolish your government." : status ? statusOptions(player, "puppet", accept ? status : "") :
       incoming.puppet ? statusOptions(speaker, "overlord", incoming.puppet.kind) : "",
     status === "satellite" && accept ? "The national name and flag survive. Control of domestic decisions, diplomacy and defence would all pass to " + player + "." : "",
-    accept ? "Accepting this package is in your current interest. Prefer PEACE:accept unless a real additional condition prevents signature."
+    accept ? "Accepting this package is in your current interest. Prefer " + acceptCode + " unless a real additional condition prevents signature."
       : choices.length ? "Try to preserve your government's interests through a concrete counteroffer."
-        : position ? "Prefer PEACE:decline unless a better bargain is available." : "Decide on verified facts alone.",
+        : position ? "Prefer " + declineCode + " unless a better bargain is available." : "Decide on verified facts alone.",
     status && !accept ? player + " asks for " + status + ". To retain foreign policy and defence choose client or independence. Only choose protectorate if ready to give up BOTH powers." : "",
     choices.length ? "For a counteroffer choose ONE complete line below if possible. 'restored' returns all land lost in this war. 'as held' leaves it with the occupier. Without puppet you remain independent." : "",
+  );
+  if (structured) return [...opening,
+    ...choices.map(choice => "Possible counterTerms: " + choice.record),
+    "If you want independence omit both puppet and annex. If you want to retain domestic authority never choose satellite. For any new terms spell the countries exactly " + speaker + " and " + player + ".",
+  ].filter(Boolean).join("\n");
+  opening.push(
     "START your reply with ONE valid decision line. No quotation marks.",
     ...choices.map(choice => "PEACE:counter " + choice.record), "PEACE:accept", "PEACE:decline",
     "Prefer an exact line above, without explanation on that line. For a different compromise, use PEACE:counter followed by ALL revised terms. An independent country omits both puppet and annex. If making a dependency, the format is puppet~country~kind with kind in English.",

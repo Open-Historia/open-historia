@@ -26,6 +26,20 @@ export const matchQuestion = (current, chat, line, player) => {
         && roster(target) === roster(chat) ? target : null;
 };
 
+// Check the recipient again when the terms and message are about to
+// become public to the other government. A new member makes a different
+// table. Never deliver a private offer to it, or reopen a closed chat.
+export const appendPeaceLetter = (current, chat, line, player, to, date) => {
+    const target = current.find(row => String(row.id) === String(chat.id));
+    if (!target || target.status === "closed" || target.institutionId || target.lifecycleInstitutionId
+        || !line?.id || !line.text?.trim() || line.role !== "user" || line.replyRequest !== "letter"
+        || !name(player) || name(line.speaker) !== name(player) || target.player && name(target.player) !== name(player)
+        || target.messages.some(row => row.id === line.id) || roster(target) !== roster(chat)) return null;
+    const parties = (target.countries ?? []).map(row => name(row.name || row.code)).filter(country => country !== name(player));
+    if (parties.length !== 1 || !name(to) || parties[0] !== name(to)) return null;
+    return promoteChatActivity(current, target.id, [...target.messages, { ...line, time: date || line.time }]);
+};
+
 // A cancelled or failed request remains available to Retry but will not loop
 // on every store refresh. The event log is authoritative when one exists.
 export const clearReplyRequest = (current, chat, line, player) => {

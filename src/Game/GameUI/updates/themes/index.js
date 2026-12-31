@@ -16,6 +16,7 @@
 
 import { lazy } from "react";
 
+import { ARMISTICE_CHROME } from "./armisticeChrome.js";
 import { REGION_CHROME } from "./industrialRegionsChrome.js";
 import { FACTORIES_CHROME } from "./factoriesChrome.js";
 import { WORKFORCE_CHROME } from "./workforceChrome.js";
@@ -50,6 +51,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  armistice: { Page: lazy(() => import("./Armistice.jsx")), chrome: ARMISTICE_CHROME },
   industrialRegions: { Page: lazy(() => import("./IndustrialRegions.jsx")), chrome: REGION_CHROME },
   factories: { Page: lazy(() => import("./Factories.jsx")), chrome: FACTORIES_CHROME },
   workforce: { Page: lazy(() => import("./Workforce.jsx")), chrome: WORKFORCE_CHROME },

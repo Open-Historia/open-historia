@@ -456,10 +456,10 @@ test("a deal reaches the chat's own Propose deal door, as the advisor's proposal
   const deal = body.slice(0, body.indexOf("\n};") + 3);
   assert.ok(deal.length > 100);
   assert.match(deal, /sendAdvisorDraftedMessage\(\{ countryName: name, text: terms, proposal: true, byAdvisor: true \}\)/);
-  assert.match(deal, /answerTreatyInChat\(\{ speaker: sent\.to, line: sent\.treaty, chatId: normalizeString\(sent\.chat\?\.id\), proposal: terms \}\)/);
+  assert.match(deal, /answerTreatyInChat\(\{ speaker: sent\.to, line: sent\.treaty, chatId: normalizeString\(sent\.chat\?\.id\), proposal: terms, expected: sent\.expected \}\)/);
   // The one-off leader request is asked as a proposal, like the chat's.
   assert.match(gameplaySource, /proposal: proposal === true,/);
-  assert.match(mainSource, /buildDiplomaticSystemPrompt\(participantNames \|\| \[\], playerCountry, speakingAs, \{ chatId, proposal, onIdentity: value => \{ identity = value; \} \}\)/);
+  assert.match(mainSource, /buildDiplomaticSystemPrompt\(participantNames \|\| \[\], playerCountry, speakingAs, \{ chatId, proposal, playerMessage, onIdentity: value => \{ identity = value; \} \}\)/);
   // No number of the game's own in it.
   assert.doesNotMatch(deal, /\d/);
   // Peace keeps its own door.

@@ -55,9 +55,9 @@ const ALLOWED = {
     "writeCanonicalTurnState": 2, "writeJson(flags)": 2,
   },
   // The player's own panels. Phase 0 step 2 turns these into intents.
-  // alpha: annexing by hand goes through annexByHand (one more world write).
+  // Annexing a country or an individual region uses a guarded mutation.
   "Game/GameUI/cheats.jsx": {
-    "writeWorldState": 16, "writeGameData": 1, "writeEventsState": 1,
+    "writeWorldState": 14, "writeGameData": 1, "writeEventsState": 1,
     "writeJson(citiesGeojson)": 1, "writeJson(colors)": 2, "writeJson(regionsGeojson)": 1,
   },
   // Unit commands now use the canonical mutation queue and paired atomic commits.

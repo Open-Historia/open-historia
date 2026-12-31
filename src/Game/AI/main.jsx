@@ -55,6 +55,7 @@ import { describeTreatyTalk } from "./treatyTalk.js";
 import { agreementInstruction, readAgreementLine } from "../../runtime/negotiatedAction.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
 import { TERMS_FORM, peaceSession } from "../../runtime/peaceTerms.js";
+import { peaceInstruction, peaceDecisionTool, peaceEnvelope } from "./peaceDecision.js";
 import { reviewSettlement } from "../../runtime/peaceReplyNames.js";
 import { buildAdvisorCarryOutDirective } from "./advisorCarryOut.js";
 import { advisorHandles } from "./advisorAutopilot.js";
@@ -4069,6 +4070,7 @@ Decide independently whether you need to speak as ${name}. Address a substantive
 export async function buildDiplomaticSystemPrompt(countries, playerCountry, speakingAs = "", {
     chatId = "",
     onIdentity = null,
+    playerMessage = "",
     // The player's line answered now is a treaty proposal (chat.jsx's Propose deal): the leader writes the
     // treaty as the game models it on a hidden TREATY line (AI/treatyTalk.js).
     proposal = false,
@@ -4248,8 +4250,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     // A leader whose country is at war knows its own war (warStatsPrompt.js):
     // its weariness, supplies, ground, battlefields, allies and what peace is
     // on the table, to ask for help or seek peace or press on as it judges.
-    // And at war with the player, what it decides of peace it says on a hidden
-    // PEACE line (describePeaceTalk), which the panel carries out.
+    // A formal offer has one decision bundled with the reply. Ordinary
+    // correspondence can still carry a new peace proposal on a hidden line.
     const playerName = playerCountry || gameData?.country || "";
     const officeNames = (polity) => {
         const actor = getPoliticalProfile(worldData, polity);
@@ -4259,10 +4261,10 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
     const identity = { speakingAs: participantName(speaker), playerCountry: toCountryName(playerName), speakerNames: officeNames(speaker), playerNames: officeNames(playerName), gameDate: gameData?.gameDate || "", chatLanguage: resolveChatLanguage() };
     const strategic = nuclearContext(worldData, [speaker, playerName]);
     const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800, date: identity.gameDate }) : "";
-    const peace = preparePeaceTalk({ world: worldData, speaker, player: playerName, form: "line", date: identity.gameDate });
-    const peaceTalk = peace.brief;
+    const peace = preparePeaceTalk({ world: worldData, speaker, player: playerName, form: "decision", date: identity.gameDate, message: playerMessage });
+    const peaceTalk = proposal ? "" : peace.brief;
     onIdentity?.({ ...identity, peaceSession: peaceSession(worldData, speaker, playerName),
-        peaceTurn: proposal ? "" : peace.turn, formalPeace: !proposal && peace.formal, peaceBid: proposal ? null : peace.incoming });
+        discussingPause: !proposal && peace.discussingPause, peaceTurn: proposal ? "" : peace.turn, formalPeace: !proposal && peace.formal, peaceBid: proposal ? null : peace.incoming });
 
     // How softly or firmly a leader bargains at the chosen difficulty is in its
     // template (${DIFFICULTY_DESCRIPTION_CHATS}, the diplomacy directive), once.
@@ -4510,6 +4512,19 @@ const participantLabel = (countries) => (Array.isArray(countries) ? countries : 
     .filter(Boolean)
     .join(", ") || "(no participants)";
 
+// A formal answer is a single request, including when the player left the
+// chat or asked the advisor to deliver the letter on their behalf.
+async function answerDiplomaticLetter(system, history, identity, opts) {
+    const response = await callAI(system, history, {
+        ...opts, languageMode: "chat", taskKey: "diplomacy",
+        ...(identity.formalPeace ? { tool: peaceDecisionTool } : {}),
+    });
+    const raw = identity.formalPeace ? peaceEnvelope(response) : response;
+    const answer = readAgreementLine(raw);
+    const parsed = reviewSettlement(parseDiplomaticEnvelope(answer.text, identity), answer, identity);
+    return { raw, parsed };
+}
+
 export async function sendDiplomaticMessage(playerMessage, speakingAs, countries, options) {
     // speakingAs is passed through now (it used to be dropped, leaving the prompt
     // to guess "first participant" — which with a null playerCountry could pick
@@ -4534,14 +4549,15 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
     const priorMemory = detached ? memory?.summary || "" : diplomaticMemorySummary;
     const priorMemoryTime = detached ? memory?.time || "" : diplomaticMemoryThroughTime;
     let identity = {};
-    const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
+    const freshPrompt = await buildDiplomaticSystemPrompt(countries, null, speakingAs, { chatId, proposal, playerMessage, onIdentity: value => { identity = value; } });
 
     const asked = { role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, time: opts.messageTime || identity.gameDate, text: withCatchUp(playerMessage, catchUp) }, formatDateReadable) }] };
     const history = compactConversationHistory([...priorHistory, asked]);
     if (!detached && diplomaticConversation.isCurrent(conversation)) diplomaticHistory = history;
 
-    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory, atWar: Boolean(identity.peaceTurn) })
-        + (proposal || identity.formalPeace ? "" : "\n" + agreementInstruction)
+    const turnInstruction = identity.formalPeace ? peaceInstruction(identity)
+        : buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory, atWar: Boolean(identity.peaceTurn) })
+        + (proposal || identity.formalPeace || identity.discussingPause ? "" : "\n" + agreementInstruction)
         + peaceReminder(identity);
 
     const memoryContext = diplomaticMemoryContextEntry(priorMemory, priorMemoryTime, formatDateReadable);
@@ -4562,10 +4578,10 @@ export async function sendDiplomaticMessage(playerMessage, speakingAs, countries
         conversationShape(freshPrompt, historyWithInstruction), { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy → ${speakingAs}`, taskKey: "diplomacy" });
-        const answer = readAgreementLine(raw);
-        const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty, decision } =
-            reviewSettlement(parseDiplomaticEnvelope(answer.text, identity), answer, identity);
+        const { raw, parsed } = await answerDiplomaticLetter(freshPrompt, historyWithInstruction, identity, {
+            ...opts, logLabel: `diplomacy → ${speakingAs}`,
+        });
+        const { reply, reaction, memorySummary: generatedMemorySummary, peace, treaty, decision } = parsed;
         // A reply that dropped the memory line keeps the last one; the
         // thread never forgets what it knew because one answer was terse.
         const memorySummary = generatedMemorySummary || priorMemory;
@@ -4612,7 +4628,7 @@ export async function buildDiplomaticEvaluationRequest({
     proposal = false,
 } = {}) {
     let identity = {};
-    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, proposal, onIdentity: value => { identity = value; } });
+    const systemPrompt = await buildDiplomaticSystemPrompt(participantNames || [], playerCountry, speakingAs, { chatId, proposal, playerMessage, onIdentity: value => { identity = value; } });
 
     const priorMemory = latestSavedDiplomaticMemory(priorMessages);
     let history = priorMessages
@@ -4625,7 +4641,8 @@ export async function buildDiplomaticEvaluationRequest({
     history.push({ role: "user", parts: [{ text: formatDiplomaticTranscriptEntry({ role: "user", speaker: identity.playerCountry, text: playerMessage, time: identity.gameDate }, formatDateReadable) }] });
     history = compactConversationHistory(history);
 
-    const turnInstruction = buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory: priorMemory?.summary || "", atWar: Boolean(identity.peaceTurn) })
+    const turnInstruction = identity.formalPeace ? peaceInstruction(identity)
+        : buildDiplomaticTurnInstruction({ speakingAs, playerCountry: identity.playerCountry, priorMemory: priorMemory?.summary || "", atWar: Boolean(identity.peaceTurn) })
         + peaceReminder(identity);
     const memoryContext = diplomaticMemoryContextEntry(priorMemory?.summary, priorMemory?.time, formatDateReadable);
     const historyWithInstruction = [
@@ -4654,7 +4671,7 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
     const request = await buildDiplomaticEvaluationRequest({
         playerMessage, speakingAs, participantNames, playerCountry, priorMessages, chatId, proposal,
     });
-    const freshPrompt = request.systemPrompt + (proposal || request.identity.formalPeace ? "" : "\n" + agreementInstruction);
+    const freshPrompt = request.systemPrompt + (proposal || request.identity.formalPeace || request.identity.discussingPause ? "" : "\n" + agreementInstruction);
     const historyWithInstruction = request.history;
 
     // Marked as the advisor's send rather than the panel's, because this is the
@@ -4667,15 +4684,15 @@ export async function sendDiplomaticMessageOnceOff({ playerMessage, speakingAs, 
         playerMessage, { verbose: true });
 
     try {
-        const raw = await callAI(freshPrompt, historyWithInstruction, { ...opts, languageMode: "chat", logLabel: `diplomacy (advisor draft) → ${speakingAs}`, taskKey: "diplomacy" });
-        const answer = readAgreementLine(raw);
-        const parsed = reviewSettlement(parseDiplomaticEnvelope(answer.text, request.identity), answer, request.identity);
+        const { raw, parsed } = await answerDiplomaticLetter(freshPrompt, historyWithInstruction, request.identity, {
+            ...opts, logLabel: `diplomacy (advisor draft) → ${speakingAs}`,
+        });
         if (!parsed.memorySummary && priorMemory?.summary) parsed.memorySummary = priorMemory.summary;
         logDebugEvent("diplomacy",
             `${speakingAs} → player in ${elapsedSeconds(startedAt)}${parsed.reaction ? ` (reaction ${parsed.reaction})` : ""}.`,
             { reply: parsed.reply, rawChars: String(raw ?? "").length, reaction: parsed.reaction || "(none)" },
             { verbose: true });
-        return parsed;
+        return { ...parsed, peaceSession: request.identity.peaceSession };
     } catch (err) {
         logDebugEvent("diplomacy", `${speakingAs} failed to answer the advisor-drafted message after ${elapsedSeconds(startedAt)}.`, err);
         throw err;

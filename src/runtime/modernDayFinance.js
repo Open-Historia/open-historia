@@ -3,6 +3,7 @@ import { emergencyControl, priceTrade, withTradeRates } from "./modernDayTrade.j
 import { openingName } from "./modernDayNames.js";
 import { dailyRepayment, repaymentPolicy } from "./debtRepayment.js";
 import { emptyPayment, peaceObligations } from "./peacePayments.js";
+import { paymentOpening } from "./unionEconomy.js";
 import { accrueSecurity } from "./securityFunding.js";
 import { civil, monthlyAllocation, policyLines } from "./budgetPolicy.js";
 import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
@@ -18,7 +19,7 @@ import { humanCountriesOf } from "./humanPolities.js";
 import { defenceIndex } from "./defenceBudget.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { addGameDays, addGameMonths, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { accrue, accrueOperatingBalance, annualBudget, clamp, nextQuarter, paymentCalendar, positive, principal, review, signed, supportedSheet, supportedWorld } from "./operatingBudget.js";
+import { accrue, accrueOperatingBalance, annualBudget, clamp, fiscalOpening, nextQuarter, paymentCalendar, positive, principal, review, signed, supportedSheet, supportedWorld } from "./operatingBudget.js";
 import { NATIONAL_TREASURY_UNIT, NATIONAL_TREASURY_VERSION, normalizeNationalTreasury } from "./nationalTreasury.js";
 
 // Rates are annual. Like national Treasury receipts, a fiscal month is 30
@@ -58,7 +59,7 @@ const inDistress = (budget, borrowing, principal, ceiling) =>
 
 export function modernDayFinanceView(world, country, gameDate = null, index = undefined, host = country) {
   const sheet = world?.countryStats?.[country];
-  const opening = openingFigures[openingName(world, country)];
+  const opening = fiscalOpening(world, country);
   if (!supportedWorld(world) || !opening || !supportedSheet(sheet) || !Object.hasOwn(openingFigures, openingName(world, country))) return null;
   const last = world.modernDayFinance?.byPolity?.[country];
   const date = gameDate || last?.date || sheet.continuity?.lastProgressedDate || "2016-01-01";
@@ -275,7 +276,7 @@ export function movePublicFunds(world, country, date, cashChange, debtChange = 0
   if (outstanding < 0n) return null;
   const recorded = minimum(outstanding, debtCeiling(gdp, debt.loans));
   const publicDebt = Number(recorded + debt.loans) / gdp;
-  const pricing = review(sheet, openingFigures[openingName(world, country)], debt, date, last, policySpread(openingName(world, country), bankFor(world, country)));
+  const pricing = review(sheet, fiscalOpening(world, country), debt, date, last, policySpread(openingName(world, country), bankFor(world, country)));
   const next = { ...sheet, economy: { ...sheet.economy, publicDebt } };
   const entry = {
     carry: 0, flowMinor: 0, borrowedMinor: 0, reliefMinor: 0, defaulted: false,
@@ -567,7 +568,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
   const players = new Set(humanCountriesOf(game));
   const stats = world.countryStats ?? {};
   const index = defenceIndex(world);
-  const calendar = !advanced && diffGameDays(fromDate, toDate) > 1
+  const calendar = !advanced && (diffGameDays(fromDate, toDate) > 1 || before?.wars?.some(war => war.ceasefireUntil))
     ? wartimePeriods(index, before, world, fromDate, toDate) : null;
   // A skip closes markets before posting its budget. Charge lost customs
   // through the last affected day even when it lands after sanctions expire.
@@ -582,7 +583,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
     }
   }
   const expenses = projectCharges(projectSpending, fromDate, toDate);
-  const peace = paymentCalendar(before ?? world, fromDate, index, {
+  const peace = paymentCalendar(paymentOpening(before, world, fromDate) ?? world, fromDate, index, {
     posted: world,
     eligible: name => (!advanced || advanced.includes(name)) && supportedSheet(stats[name]) &&
       Object.hasOwn(openingFigures, openingName(world, name)) && (world.polityOverrides?.[name]?.status ?? "active") === "active" &&
@@ -635,7 +636,7 @@ function settleAccounts(world, fromDate, toDate, context) {
   const reputation = { ...world.internationalReputation };
   let changed = false, reputationChanged = false;
   for (const country of advanced ?? Object.keys(stats)) {
-    const opening = openingFigures[openingName(world, country)];
+    const opening = fiscalOpening(world, country);
     let sheet = stats[country];
     if (!opening || !supportedSheet(sheet) || (world.polityOverrides?.[country]?.status ?? "active") !== "active") continue;
     let last = byPolity[country];

@@ -141,7 +141,13 @@ A limit in the campaign's display currency applies to the next 30 days of ordina
 
 ### Budgets after peace
 
-A country with opening national totals can continue its budget after peace if the original map, the treaty and the change in legal ownership agree. All parties in a transfer must retain territory and have their original national accounts. Operating factories affect GDP as described above. The number of regions changing hands never determines a transfer of population or the value of other sectors. Detailed regional accounts, custom scenarios and unresolved claims still use their own assessment rules.
+A country with opening national totals can continue its budget after peace if the original map, the treaty and the change in legal ownership agree. For a partial transfer, all parties must retain territory and have their original national accounts. Operating factories affect GDP as described above. The number of regions changing hands never determines a transfer of population or the value of other sectors. Detailed regional accounts, custom scenarios and unresolved claims still use their own assessment rules.
+
+On the 2016 map, full annexation by one successor combines population, GDP, cash and outstanding sovereign principal when both national accounts are current for the same day. The successor keeps its own budget policy. It inherits equipment and vehicles. Output and strategic reserves are measured against the demand of the combined economy. Each factory still operates for the controller of its region, so capturing it and later signing a treaty cannot add the same output twice.
+
+After winning a one-on-one war, the player can leave the settlement open in the war report. Fighting stops on the original victory date. A later signature sets the new borders, changes political status and starts any payment schedule. A missing account or unresolved project debt can prevent a full union. The report then stays open for a different settlement.
+
+Each active reparation to a third country follows its debtor or creditor into the union. Unpaid instalments, elapsed days and fractions of a cent carry over. The original annual percentage applies to that economy’s share of the new GDP. If both sides of one obligation become the same government, that obligation ends.
 
 In older games the same check can resume a national budget when both sides last settled on the date of the peace treaty and kept the territory they held. No missed months are billed retroactively. A later change of ownership, an incomplete map or a conflicting claim can prevent automatic recovery.
 

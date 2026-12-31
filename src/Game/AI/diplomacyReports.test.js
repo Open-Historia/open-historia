@@ -12,7 +12,7 @@ import { declarationFor } from "../../runtime/warDeclaration.js";
 import { declarationPatch } from "./declareWar.js";
 import { offerPeace, playerDiplomacy } from "./warAndPeace.js";
 import { negotiatedPatch } from "./negotiatedPatch.js";
-import { diplomacyPatch } from "./diplomacyReports.js";
+import { diplomacyPatch, expiryReports, includeExpiries } from "./diplomacyReports.js";
 
 const read = k => JSON.parse(readFileSync(new URL("../../../server/seed/default/" + k + ".json", import.meta.url), "utf8"));
 const actor = "United States", target = "Japan", ally = "Spain";
@@ -122,4 +122,29 @@ test("an agreement signed in an ordinary chat changes supply on the spot and kee
     { chatId: "thread", askId: "q", answerId: "a", target: ally, scenarioId }, null, k => k, k => k);
   assert.ok(tradeMarkets(neutral.world).get(target).partners.includes(ally));
   assert.deepEqual(economy(neutral.world), economy(exposed));
+});
+
+test("a jump dates the resumption once, before the next fight and only if the war survives", () => {
+  const opening = { id: "bay", status: "ceasefire", sideA: [actor], sideB: [target], startedDate: "2016-01-02", ceasefireUntil: "2016-02-05" };
+  const again = { ...opening, id: "copy", sideA: [target], sideB: [actor] };
+  const active = { ...opening, status: "active", ceasefireUntil: undefined };
+  const finished = { ...game, gameDate: "2016-02-10" };
+  const reports = (war, existing = [], at = finished) =>
+    expiryReports({ wars: [opening] }, { wars: [war] }, "2016-02-01", at, existing, text => text, name => name);
+  const resumed = reports(active);
+  assert.equal(resumed.length, 1);
+  assert.equal(resumed[0].date, opening.ceasefireUntil);
+  assert.equal(resumed[0].warId, opening.id);
+  assert.equal(resumed[0].title, "Fighting resumed");
+  assert.ok(resumed[0].description.includes(target));
+  assert.deepEqual(reports(active, resumed), []);
+  assert.deepEqual(reports({ ...active, private: true }), []);
+  assert.deepEqual(reports({ ...active, status: "ended", endedDate: "2016-02-04" }), []);
+  assert.deepEqual(reports(active, [], { ...game, gameDate: "2016-02-04" }), []);
+  assert.equal(reports(active, [], { ...game, gameDate: opening.ceasefireUntil }).length, 1);
+  assert.equal(expiryReports({ wars: [opening, again] }, { wars: [active, { ...again, status: "active" }] },
+    "2016-02-01", finished, [], s => s, s => s).length, 1);
+  const timeline = [{ id: "old", date: "2016-02-01" }, { id: "a", date: "2016-02-03" }, { id: "b", date: opening.ceasefireUntil }];
+  includeExpiries(timeline, resumed, new Set(["a", "b"]));
+  assert.deepEqual(timeline.map(row => row.id), ["old", "a", resumed[0].id, "b"]);
 });

@@ -1,11 +1,13 @@
 /*! Open Historia — safeguards on binding replies. AGPL-3.0-or-later. */
 
+import { disputesDuration } from "./ceasefireText.js";
+
 // A sentence can NEVER grant consent. These narrow phrases can only
 // withhold an otherwise binding acceptance, leaving the offer open. Look
 // at the speaker's visible reply only, never the history or memory notes.
 const reservation = [
-  /\b(?:only if|on (?:the |one )?condition that|provided that|subject to (?:the |your )?(?:withdrawal|approval|guarantees?|ratification)|we (?:cannot|do not) accept)\b/u,
-  /(?:при (?:одном |том |единственном )?условии|только если|(?:принимаем|согласны|согласимся|подпишем),?\s+если|мы не (?:принимаем|согласны|можем принять))/u,
+  /\b(?:only if|on (?:the |one )?condition that|provided that|subject to (?:the |your )?(?:withdrawal|approval|guarantees?|ratification))\b/u,
+  /(?:при (?:одном |том |единственном )?условии|только если|(?:принимаем|согласны|согласимся|подпишем)(?: [^.!?,]{1,60})?,?\s+если)/u,
   /(?:за (?:однієї )?умови|лише якщо|тільки якщо|не можемо прийняти)/u,
   /(?:à (?:la )?condition que|uniquement si|seulement si|nous (?:refusons|ne pouvons pas accepter))/u,
   /(?:nur wenn|nur unter der bedingung|unter der voraussetzung|wir lehnen .* ab|kun hvis|på betingelse af|endast om|på villkor att|alleen als|op voorwaarde dat)/u,
@@ -15,10 +17,16 @@ const reservation = [
   /(?:بشرط أن|فقط إذا|على أن يتم|مشروط به|به شرط|فقط در صورتی|صرف اس صورت|بشرطیکہ|इस शर्त पर|तभी स्वीकार|শুধুমাত্র যদি|এই শর্তে)/u,
 ];
 
+// Refusing a longer break is compatible with proposing a shorter one.
+const refusal = [
+  /\bwe (?:(?:cannot|do not|will not|won't|can't) accept|(?:decline|reject) (?:your|these|this|the) (?:offer|terms|proposal|truce|ceasefire))\b/u,
+  /(?:мы не (?:принимаем|согласны|можем принять|примем|подпишем)|(?:отвергаем|отклоняем) (?:это |ваше |ваши |эти )?(?:предложение|условия|перемирие))/u,
+];
+
 export function conditionalAcceptance(line, message) {
   if (!/^accept(?:[\s.:;,!~|?]|$)/iu.test(String(line ?? "").trim())) return false;
   const text = simple(message);
-  return reservation.some(pattern => pattern.test(text));
+  return reservation.some(pattern => pattern.test(text)) || refusal.some(pattern => pattern.test(text));
 }
 
 // Prose cannot reserve powers that the status actually hands away. Only
@@ -46,8 +54,10 @@ const selfGovernment = [
   /(?:мы )?(?:сохран(?:им|яем)|оставляем за собой) (?:право )?самостоятельно (?:решать|управлять|вести) (?:все |всеми )?внутренн/u,
 ];
 const rejectsControl = [
-  /\b(?:we (?:cannot|will not|refuse to|are not prepared to) (?:accept|become)|we reject) (?:a |the )?(?:status of (?:a )?|full )?(?:puppet|subordination|satellite|annexation)/u,
-  /(?:не готов[аы]? (?:принять|стать)|не (?:примем|принимаем|согласны на)|отвергаем|не можем (?:принять|стать)) (?:статус )?(?:полн[а-яё]* )?(?:марионет|подчинени|сателлит|аннекси)/u,
+  /\b(?:we (?:cannot|will not|refuse to|are not prepared to) (?:accept|become)|we reject) (?:a |the )?(?:status of (?:a )?|terms of |full )?(?:puppet|subordination|satellite|annexation)/u,
+  /(?:не готов[аы]? (?:принять|стать)|не (?:примем|принимаем|согласны на)|отвергаем|не можем (?:принять|стать)) (?:(?:условия|статус|положение|роль) )?(?:полн[а-яё]* )?(?:марионет|подчинени|сателлит|аннекси)/u,
+  /(?:не (?:станем|будем|можем быть) (?:ваш(?:ей|ими) )?(?:марионет|сателлит)|(?:условия|статус) (?:марионет[а-яё]*|сателлита) (?:для нас )?неприемлем)/u,
+  /\bwe (?:will never|will not|won't) (?:be|become) (?:your |a )?(?:puppet|satellite)\b/u,
   /(?:拒绝|不能接受|不会接受|拒絕)(?:成为|被|完全)?(?:傀儡|附庸|吞并|併吞)/u,
 ];
 const simple = value => String(value ?? "").normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
@@ -82,9 +92,11 @@ const restoring = [
   /(?:proponemos restablecer las fronteras anteriores|nous proposons de rétablir les frontières|wir stimmen der rückkehr zu den vorkriegsgrenzen|vi foreslår at genoprette grænserne|提议恢复战前边界|同意恢复战前边界)/u,
 ];
 
-export function conflictsWithTerms(terms, speaker, message) {
+export function conflictsWithTerms(terms, speaker, message, replacing = null) {
   if (!terms) return false;
   if (conflictsWithControl(terms, speaker, message)) return true;
+  if (terms.ceasefireDays && (disputesDuration(terms.ceasefireDays, message, replacing?.ceasefireDays) ||
+      reservation.some(pattern => pattern.test(simple(message))))) return true;
   // A concrete additional handover must appear among the named transfers.
   // Never turn it into a cession by interpreting the message itself.
   const text = simple(message);

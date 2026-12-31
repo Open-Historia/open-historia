@@ -48,6 +48,13 @@
 @container (max-width: 47rem) {
   .oh-diplomacy-active-sidebar {display:none;}
 }
+/* Keep the flag, conversation name and all actions within reach even when
+   the country button has a long translation. It still has a named control. */
+@container (max-width: 32rem) {
+  [data-diplomacy-header="modern"] { --oh-thread-gap: .35rem; --oh-thread-edge: .55rem; }
+  .oh-thread-add-label { display:none; }
+  [data-oh-part="diplomacy.addCountry"] { justify-content:center; min-height:1.75rem; min-width:1.75rem; }
+}
 html[data-oh-still-interface] .oh-diplomacy-search {transition:none;}
 
 /* Diplomatic directory: a compact searchable address book, not a wall of tiles.

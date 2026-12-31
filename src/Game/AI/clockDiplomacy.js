@@ -3,12 +3,12 @@ import { chargeRefusals, normalizeEventEntry } from "../../runtime/gameState.js"
 import { advanceInstitutionLifecycleCore, institutionBusinessDue } from "../../runtime/institutionLifecycleCore.js";
 import { planCovertOperations } from "../../runtime/spycraft.js";
 import { publicRecord } from "../../runtime/internationalCalendar.js";
-import { standingOf, termsOffered } from "../../runtime/peaceTerms.js";
+import { samePeaceTerms, standingOf, termsOffered, termsOfLetter, withMoreTerms } from "../../runtime/peaceTerms.js";
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { applyPuppetUpdates, applySettledRelationUpdates, revealPuppetsToSpies } from "./nativeDiplomaticDirector.js";
 import { applyWorldStorylineUpdates } from "./nativeWorldDirector.js";
 import { borderLetters, declarationLetters } from "./countryLetters.js";
-import { peaceCandidate } from "./peaceInitiative.js";
+import { peaceCandidates } from "./peaceInitiative.js";
 import { foldGeneratedChatsIntoStorage } from "./chatFold.js";
 
 const rows = list => Array.isArray(list) ? list : [];
@@ -18,22 +18,43 @@ const same = (left, right) => key(left) === key(right);
 // A government may open talks, never accept on the player's behalf. Draw
 // the letter and the actual offer from the same assessment of the map.
 export function clockOutreach({ world, game, catalog, t }) {
-  const candidate = peaceCandidate({ world, catalog, date: game.gameDate, round: game.round, players: humanCountriesOf(game) });
-  if (!candidate) return [];
-  const { from, to, lost, gain, weariness } = candidate;
-  const bid = termsOffered({ offerer: from, receiver: to, standing: standingOf({ lost, taken: gain }), weariness,
-    urgency: candidate.urgency });
-  const payment = bid.reparations;
-  return [{
-    countries: [from], speaker: from, to, title: t("Peace offered"),
-    openingMessage: t("Would you consider these terms to end the war?"),
-    peaceOffer: {
-      territory: bid.territory,
+  const candidates = peaceCandidates({ world, catalog, date: game.gameDate, round: game.round, players: humanCountriesOf(game) });
+  for (const candidate of candidates) {
+    const { from, to, lost, gain, weariness, previous, dependency } = candidate;
+    const bid = termsOffered({ offerer: from, receiver: to, standing: standingOf({ lost, taken: gain }), weariness,
+      urgency: candidate.urgency });
+    const payment = bid.reparations;
+    const peaceOffer = dependency ? {
+      territory: "restored", moreTerms: "puppet~" + from + "~" + dependency,
+    } : {
+      territory: candidate.restoreBorders ? "restored" : bid.territory,
       ...(payment ? {
         reparationsPayer: payment.payer, reparationsPercent: payment.share * 100, reparationsYears: payment.years,
       } : {}),
-    },
-  }];
+    };
+    if (dependency) {
+      // Validate the wire form too. Punctuation in a custom name must
+      // not turn a concession into an offer to restore borders for free.
+      const read = withMoreTerms(termsOfLetter(peaceOffer), { from, to });
+      if (!samePeaceTerms(read, { territory: "restored", puppet: { subject: from, overlord: to, kind: dependency } })
+          || (previous && samePeaceTerms(read, previous.terms))) continue;
+    } else if (previous && !candidate.setback && previous.terms.territory === peaceOffer.territory) {
+      // Tiny daily fluctuations in fatigue do not warrant the same letter
+      // every few months. Another war may still need the player's attention.
+      const old = previous.terms.reparations;
+      const before = same(old?.payer, from) ? old.share * old.years : 0;
+      const now = payment ? payment.share * payment.years : 0;
+      if (now - before < .01) continue;
+    }
+    const openingMessage = dependency
+      ? t("We can accept your authority in exchange for the return of our territory. Would you agree to these terms?")
+      : candidate.setback ? t("Our position has worsened since our last offer. Would you consider revised terms?")
+        : lost >= .8 ? t("We have lost control of most of our territory. We want to end the fighting on these terms.")
+          : weariness >= 75 ? t("Our people are exhausted by the war. Can we agree on these terms?")
+            : t("Would you consider these terms to end the war?");
+    return [{ countries: [from], speaker: from, to, title: t("Peace offered"), openingMessage, peaceOffer }];
+  }
+  return [];
 }
 
 export async function prepareClockLetters({ before, world, baseGame, game, catalog, t, deliver, events = [], presence }) {

@@ -70,19 +70,23 @@ export const annexationImpacts = (world, regions, owner, note = "Annexed by hand
     return { regionTransfers, regionControlOps };
 };
 
-// Annex Country: the impacts that hand everything `source` holds to `owner`, and how many regions it touches. Of a
-// region held in parts (dividedRegions.js), only `source`'s part moves, through the one door a part goes through
-// (an entry's `heldBy`: gameState.js handPartOver), the others keeping theirs: a region `source` holds in the records
-// stays the others' where they hold parts of it, and its parts of regions others hold in the records are the
-// annexer's too. Where no region is held in parts, the regions `source` holds, as before.
+// A whole country hands over its titles, including those under occupation.
+// The transfer's fromCode is the sovereign, so another war's occupier keeps
+// control. Foreign land the retiring country happens to occupy reverts on
+// dissolution. In a divided region only its part moves (handPartOver).
 export const countryAnnexation = (world, catalog, source, owner, note) => {
     const from = clean(source);
     const overrides = world?.regionOwnershipOverrides && typeof world.regionOwnershipOverrides === "object" ? world.regionOwnershipOverrides : {};
+    const titles = { ...overrides };
+    for (const [id, sovereign] of Object.entries(world?.regionSovereigntyOverrides ?? {})) {
+        if (clean(sovereign)) titles[id] = clean(sovereign);
+    }
     const land = landShares(world, (id) => clean(world?.groupAreas?.[id]) || clean(overrides[id]));
     const partOfSource = (id) => (land.get(id) ?? []).find((part) => part.name === from) ?? null;
     const regions = [];
-    for (const region of regionsHeldBy(catalog, overrides, from)) {
-        const part = land.has(region.id) ? partOfSource(region.id) : null;
+    for (const region of regionsHeldBy(catalog, titles, from)) {
+        const part = partOfSource(region.id);
+        if (!part && land.has(region.id)) continue;
         regions.push({ ...region, from, ...(part ? { heldBy: part.name } : {}) });
     }
     const listed = new Set(regions.map((region) => region.id));
@@ -91,6 +95,6 @@ export const countryAnnexation = (world, catalog, source, owner, note) => {
         const part = listed.has(id) ? null : partOfSource(id);
         if (part) regions.push({ id, name: names.get(id) || id, from, heldBy: part.name });
     }
-    const impacts = annexationImpacts(world, regions, owner, ...(note === undefined ? [] : [note]));
-    return { impacts, count: regions.length };
+    const impacts = annexationImpacts(world, regions, owner, note);
+    return { impacts, count: impacts.regionTransfers.length };
 };

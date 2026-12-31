@@ -1,8 +1,10 @@
 /*! Open Historia — names in a diplomatic reply. AGPL-3.0-or-later. */
+import { disputesDuration } from "./ceasefireText.js";
+import { validCeasefire } from "./ceasefire.js";
 import { isExactCountryName } from "./countrySearch.js";
 import { PUPPET_KINDS, puppetKindLabel } from "./puppets.js";
-import { translateNow } from "./translator.js";
-import { readPeaceVerdict } from "./peaceTerms.js";
+import { translateNow, uiString } from "./translator.js";
+import { readPeaceVerdict, samePeaceTerms } from "./peaceTerms.js";
 import { conflictsWithTerms } from "./peaceReservations.js";
 
 const fold = value => String(value ?? "").trim().normalize("NFKC").toLowerCase();
@@ -37,14 +39,25 @@ export function peaceReplyNames(line, speaker, player, label = translateNow) {
 export function reviewSettlement(parsed, answer, identity) {
   const { speakingAs: from, playerCountry: to, peaceBid, formalPeace } = identity;
   const hasRecord = /^[ \t]*PEACE[ \t]*:/imu.test(answer.text);
-  const decision = formalPeace || hasRecord ? null : answer.decision;
-  if (!parsed.peace || !identity.peaceSession) return { ...parsed, decision };
+  const negotiating = formalPeace || identity.discussingPause || hasRecord;
+  const result = negotiating ? { ...parsed, decision: null, treaty: "" } : { ...parsed, decision: answer.decision };
+  if (!negotiating) return result;
+  const unresolved = () => {
+    if (!result.reply) throw new Error("Diplomatic response contained no visible diplomatic reply.");
+    return { ...result, memorySummary: "", peace: "" };
+  };
+  if (!parsed.peace || !identity.peaceSession) return unresolved();
   const proposal = peaceReplyNames(parsed.peace, from, to);
   const verdict = readPeaceVerdict(proposal, { from, to });
-  const terms = verdict?.verdict === "accept" ? peaceBid : verdict?.terms;
-  if (!verdict || (verdict.verdict === "accept" && !peaceBid) || conflictsWithTerms(terms, from, parsed.reply)) {
-    if (!parsed.reply && !parsed.treaty) throw new Error("Diplomatic response contained no visible diplomatic reply.");
-    return { ...parsed, decision, memorySummary: "", peace: "" };
+  // A refusal never changes the duration. Avoid quoting the wrong terms
+  // or saving them as a remembered promise when declining a timed bid.
+  if (verdict?.verdict === "decline" && validCeasefire(peaceBid) && disputesDuration(peaceBid.ceasefireDays, parsed.reply)) {
+    return { ...result, reply: uiString("We decline this offer."), memorySummary: "" };
   }
-  return { ...parsed, decision };
+  const terms = verdict?.verdict === "accept" ? peaceBid : verdict?.terms;
+  const unrelated = identity.discussingPause && (!validCeasefire(terms) || verdict?.verdict !== "offer");
+  const unchanged = peaceBid && verdict?.terms && samePeaceTerms(peaceBid, verdict.terms);
+  if (unrelated || !verdict || unchanged || (verdict.verdict === "accept" && !peaceBid) ||
+      conflictsWithTerms(terms, from, parsed.reply, verdict.terms && peaceBid)) return unresolved();
+  return result;
 }

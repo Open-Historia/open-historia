@@ -29,7 +29,8 @@
 //
 // Nothing here needs the map or the model, and it loads in plain Node.
 
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { ceasefireDaysLeft, resumeCeasefires } from "../../runtime/ceasefire.js";
 import { openFactories } from "../../runtime/forces/production.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { airWorth, fieldedLandWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
@@ -212,18 +213,41 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
     return day === null ? 0 : Math.max(0, Math.min(Math.max(0, days - 1), day));
   };
   // The wars: each record the ledger added or changed takes effect on its own day, in the order of those days.
-  if (Array.isArray(warsAfter)) {
+  // A shift starts on day zero. Expiry at the closing boundary
+  // belongs to the next run. Do not clamp it onto this run's last day.
+  const due = list(warsBefore).filter(war => {
+    const left = ceasefireDaysLeft(war, fromDate);
+    return left !== null && left < days && days > 0;
+  });
+  if (Array.isArray(warsAfter) || due.length) {
+    // A report of fighting on or after expiry is evidence of the
+    // resumption, not its date. Let the scheduled morning below own
+    // that transition, even if a different side also joined the war.
+    const dated = new Map(list(warsBefore).filter(war => war?.status === "ceasefire" && war.ceasefireUntil)
+      .map(war => [war.id, war.ceasefireUntil]));
+    const after = (Array.isArray(warsAfter) ? warsAfter : list(warsBefore)).map(war =>
+      war?.status === "active" && dated.has(war.id)
+        ? { ...war, status: "ceasefire", ceasefireUntil: dated.get(war.id) } : war);
     const before = new Map(list(warsBefore).map((war) => [clean(war?.id), JSON.stringify([war?.status, war?.sideA, war?.sideB])]));
-    const changed = warsAfter.filter((war) => before.get(clean(war?.id)) !== JSON.stringify([war?.status, war?.sideA, war?.sideB]))
-      .map((war) => ({ war, day: dayOn(war?.status === "ended" ? war?.endedDate || war?.lastUpdatedDate : before.has(clean(war?.id)) ? war?.lastUpdatedDate || war?.startedDate : war?.startedDate || war?.lastUpdatedDate) }))
-      .sort((one, other) => one.day - other.day);
+    const changed = after.filter((war) => before.get(clean(war?.id)) !== JSON.stringify([war?.status, war?.sideA, war?.sideB]))
+      .map((war) => ({ war, day: dayOn(war?.status === "ended" ? war?.endedDate || war?.lastUpdatedDate : before.has(clean(war?.id)) ? war?.lastUpdatedDate || war?.startedDate : war?.startedDate || war?.lastUpdatedDate) }));
+    for (const war of due) {
+      const day = dayOn(war.ceasefireUntil);
+      if (!changed.some(change => !change.war && change.day === day)) changed.push({ day });
+    }
+    const gone = list(warsBefore).filter((war) => !after.some((other) => clean(other?.id) === clean(war?.id)));
     let standing = list(warsBefore);
-    for (const { war, day } of changed) {
-      standing = [...standing.filter((other) => clean(other?.id) !== clean(war?.id)), war];
+    if (gone.length) {
+      standing = standing.filter(war => !gone.includes(war));
+      moments.push({ day: 0, wars: standing });
+    }
+    for (const { war, day } of changed.sort((a, b) => a.day - b.day)) {
+      if (war) standing = [...standing.filter((other) => clean(other?.id) !== clean(war?.id)), war];
+      const step = due.length ? resumeCeasefires(standing, addGameDays(fromDate, day)) : standing;
+      if (!war && step === standing) continue;
+      standing = step;
       moments.push({ day, wars: standing });
     }
-    const gone = list(warsBefore).filter((war) => !warsAfter.some((other) => clean(other?.id) === clean(war?.id)));
-    if (gone.length > 0) moments.push({ day: 0, wars: warsAfter });
   }
   for (const event of list(events)) {
     if (clean(event?.source) === FORCES_MARK) continue;

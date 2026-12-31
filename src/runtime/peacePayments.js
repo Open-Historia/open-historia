@@ -1,7 +1,7 @@
 /*! Open Historia — peace payments from the Modern Day national accounts. AGPL-3.0-or-later. */
 import { openingName } from "./modernDayNames.js";
 import { compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { normalizeReparations } from "./peaceTerms.js";
+import { normalizeReparations, reparationBase } from "./peaceTerms.js";
 import { managedPublicAccount, openingAccountId } from "./projectAllowance.js";
 import { nativeReparationSourceFingerprint, settleReparationCashDay } from "./reparationCash.js";
 import { treasuryReparationAccountId } from "./treasuryReparationPeriod.js";
@@ -94,7 +94,7 @@ export function peaceCalendar(world, from, { flowFor, eligible = () => true, foc
     const previous = last?.claims?.find(c => c.id === entry.id);
     if (previous && compareGameDates(last.date, from) > 0) continue;
     opening.push(claimFor(entry, prepare(entry.payer), prepare(entry.receiver),
-      world.countryStats[entry.payer].economy.gdp, previous));
+      reparationBase(entry, world.countryStats[entry.payer].economy.gdp), previous));
   }
   if (!opening.length) return null;
   let claims = opening, cash = balances, date = from;
@@ -143,4 +143,48 @@ export function peaceCalendar(world, from, { flowFor, eligible = () => true, foc
       return { ...next, modernDayFinance: { ...next.modernDayFinance, peacePayments } };
     },
   };
+}
+
+// A single successor owns both the old claims and the old liabilities.
+// Verify the recorded parties and terms before changing the account that
+// settles a payment. Do not forgive third-party arrears, repeat paid days
+// or turn a debt between the two merging countries into a self-payment.
+export function inheritReparations(world, host, source) {
+  const prior = world.modernDayFinance?.peacePayments;
+  const entries = normalizeReparations(world.reparations);
+  const claims = new Map((prior?.claims ?? []).map(row => [row.id, row]));
+  const accounts = new Map(world.nationalTreasury.accounts.map(a => [a.owner, a]));
+  const successor = name => name === source.name ? host.name : name;
+  const kept = [];
+  for (const entry of entries) {
+    const { payer, receiver } = entry;
+    const issuer = payer === host.name ? host : payer === source.name ? source : null;
+    if (!issuer && receiver !== source.name) {
+      kept.push(entry);
+      continue;
+    }
+    const next = { ...entry, payer: successor(payer), receiver: successor(receiver) };
+    const claim = claims.get(entry.id);
+    if (entry.cashOutstanding && !claim) return null;
+    if (claim) {
+      const account = name => accounts.has(name) && treasuryReparationAccountId(accounts.get(name));
+      if (claim.sourceWarId !== entry.warId || claim.since !== entry.since || claim.days !== entry.days ||
+          claim.shareBps !== Math.round(entry.share * 10000) || claim.elapsedDays !== entry.paidDays ||
+          claim.payer !== account(payer) || claim.receiver !== account(receiver) ||
+          claim.sourceFingerprint !== nativeReparationSourceFingerprint(claim)) return null;
+      const moved = { ...claim, payer: account(next.payer), receiver: account(next.receiver) };
+      moved.sourceFingerprint = nativeReparationSourceFingerprint(moved);
+      claims.set(entry.id, moved);
+    }
+    if (next.payer === next.receiver) {
+      claims.delete(entry.id);
+      continue;
+    }
+    if (issuer) next.assessment = {
+      part: reparationBase(entry, issuer.gdp),
+      total: host.gdp + source.gdp,
+    };
+    kept.push(next);
+  }
+  return { reparations: kept, payments: prior && { ...prior, claims: [...claims.values()] } };
 }

@@ -3,7 +3,7 @@ import React, { useMemo, useSyncExternalStore } from "react";
 import { isSharedMultiplayerSession, sharedGamePeople, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { uiString } from "../../runtime/translator.js";
+import { uiString, translateNow } from "../../runtime/translator.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { Sanctions } from "./CountryResources.jsx";
 import { PublicDeterrence } from "./NuclearPolicy.jsx";
@@ -39,9 +39,10 @@ export function CountryActions({ country, code = "", onNavigate }) {
     if (!entry) return null;
     const { target, form } = entry;
     const open = action => {
+        const name = action === "peace" && entry.address ? entry.address : target;
         requestDiplomaticChat({
-            targetType: "private", name: target, code: code || world.polityOverrides?.[target]?.code || "",
-            countryAction: { target, actor, form: action, campaign: getLibraryState()?.activeGameId, revision: game.playerControl?.revision ?? 0 },
+            targetType: "private", name, code: (name === target && code) || world.polityOverrides?.[name]?.code || "",
+            countryAction: { target: name, actor, form: action, campaign: getLibraryState()?.activeGameId, revision: game.playerControl?.revision ?? 0 },
         });
         onNavigate?.();
     };
@@ -51,7 +52,9 @@ export function CountryActions({ country, code = "", onNavigate }) {
             <button type="button" className="oh-tap" data-oh-part="country.chat" style={actionStyle}
                 onClick={() => open("")}>{uiString("Chat")}</button>
             {form && <button type="button" className="oh-tap" data-oh-part={forms[form][0]} style={actionStyle}
-                onClick={() => open(form)}>{uiString(forms[form][1])}</button>}
+                onClick={() => open(form)}>{entry.address
+                    ? uiString("Peace talks · {{country}}", { country: translateNow(entry.address) })
+                    : uiString(forms[form][1])}</button>}
             {!shared && <Sanctions key={"trade-" + actor + "-" + target} actor={actor} target={target} world={world}
                 unseen={unseen} running={running} replying={busy} />}
             {!shared && <PublicDeterrence world={world} country={target} />}

@@ -15,7 +15,7 @@ export const activeIncursions = ({ orders, troops, atlas, holders, ground, warRe
   for (const order of orders) if (order.state === "standing" || order.state === "under-way") live.set(order.id, order);
   const found = new Map();
   const mark = (owner, name, regions, order) => {
-    if (warRelations.hostile(owner, name) || warRelations.together(owner, name)) return;
+    if (warRelations.hostile(owner, name) || warRelations.together(owner, name) || warRelations.paused?.(owner, name)) return;
     const former = settled?.get(nameKey(owner));
     if (former?.has(nameKey(name))) {
       const date = former.get(nameKey(name));

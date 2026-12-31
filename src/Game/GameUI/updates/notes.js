@@ -54,6 +54,32 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-armistice",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    banners: [{
+      theme: "armistice",
+      title: "At the negotiating table",
+      lead: "Offer a ceasefire for up to a year or negotiate a lasting peace.",
+      sections: [
+        { heading: "Ceasefire", icon: "flag", items: [
+          "Choose the number of days. Both sides hold their positions.",
+          "Check the date fighting can resume in the chat or the Country panel.",
+        ] },
+        { heading: "Peace treaty", icon: "people", items: [
+          "See how much land each side has lost and what reparations could cost.",
+          "Choose regions to exchange and preview the new borders.",
+          "Withdraw an offer or ask for a decision if the reply leaves it open.",
+        ] },
+        { heading: "Victory", icon: "book", items: [
+          "If you conquer a country on your own, set peace terms in the war report.",
+          "Full annexation combines both economies, treasuries and public debts.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-industry-map",
     kind: "major",
     date: "2026-12-30",

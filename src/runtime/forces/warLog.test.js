@@ -101,7 +101,7 @@ test("a forces war that has ended has its after-action report, shown once and ke
   // Shown and listed through the same components as the battlefields' (afterAction.jsx), in words, by names.
   const shown = fs.readFileSync(new URL("../../Game/GameUI/afterAction.jsx", import.meta.url), "utf8");
   assert.match(shown, /const reports = useMemo\(\(\) => allReportsFor\(world, mine\),/);
-  assert.match(shown, /const reports = useMemo\(\(\) => allReportsFor\(world, country\),/);
+  assert.match(shown, /const reports = useMemo\(\(\) => allReportsFor\(world, country, target\), \[world, country, target\]/);
   assert.match(shown, /case "ring": return <>\{who\} closed a ring round ground of \{enemy\} near \{at\}, and it fell\.<\/>;/);
   // And written by the turn, kept by the world and seen by every player of a shared game.
   assert.match(fs.readFileSync(new URL("../../Game/AI/gameplay.js", import.meta.url), "utf8"), /forcesWarLog: logForcesWars\(baseWorld\?\.forcesWarLog, \{ wars: baseWorld\?\.wars, result: turnForces, date: nextGame\.gameDate \}\)/);

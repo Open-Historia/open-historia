@@ -35,7 +35,9 @@ export const normalizeWarOutcome = (value) => {
   const lost = names(value.lost);
   const dissolved = names(value.dissolved).filter((name) => lost.some((loser) => fold(loser) === fold(name)));
   const date = clean(value.date);
-  return { lost, dissolved, ...(date ? { date } : {}) };
+  const settlement = lost.length === 1 && date && (value.settlement === "confirmed" ||
+    (value.settlement === "pending" && !dissolved.length)) ? value.settlement : "";
+  return { lost, dissolved, ...(date ? { date } : {}), ...(settlement && { settlement }) };
 };
 
 // A dissolved polity, or a group that has ended (gameState.js dissolveGroup), by its exact name.
@@ -43,12 +45,26 @@ const dissolvedPolity = (world, name) => fold(world?.polityOverrides?.[clean(nam
   || (!Object.keys(world?.groups ?? {}).some((key) => fold(key) === fold(name))
     && Object.keys(world?.defunctGroups ?? {}).some((key) => fold(key) === fold(name)));
 
+// A completed peace is itself a settlement. A later account of a defeat
+// cannot dissolve a government that just won guarantees or autonomy. The
+// ledger can contain a narrower duplicate fought by the same two sides.
+// Match its actual end date too: a new war has its own outcome.
+function settledByTreaty(world, war) {
+  const within = (side, members) => list(side).length && side.every(name => members.has(fold(name)));
+  return list(world?.peaceTreaties).some(treaty => {
+    if (!treaty?.id || !treaty.warId || !treaty.date || treaty.date !== war.endedDate ||
+        list(treaty.left).length || list(treaty.sides).length !== 2) return false;
+    const [a, b] = treaty.sides.map(names => new Set(list(names).map(fold)));
+    return (within(war.sideA, a) && within(war.sideB, b)) || (within(war.sideA, b) && within(war.sideB, a));
+  });
+}
+
 // The ended wars the skip is asked about: no outcome yet, and on each side a
 // polity still standing (a war whose whole side is gone has nobody left to
 // settle anything with). The latest ended first, at most `most`, keyed w1, w2…
 // [{ key, id, title, ended, note, sideA, sideB }]
 export const warsAwaitingOutcome = (world, { most = WAR_ENDING_KEYS_MOST } = {}) => list(world?.wars)
-  .filter((war) => fold(war?.status) === "ended" && !normalizeWarOutcome(war?.outcome))
+  .filter((war) => fold(war?.status) === "ended" && !normalizeWarOutcome(war?.outcome) && !settledByTreaty(world, war))
   .filter((war) => [war?.sideA, war?.sideB].every((side) => list(side).some((name) => clean(name) && !dissolvedPolity(world, name))))
   .sort((a, b) => clean(b?.endedDate).localeCompare(clean(a?.endedDate)) || clean(a?.id).localeCompare(clean(b?.id)))
   .slice(0, Math.max(0, most))

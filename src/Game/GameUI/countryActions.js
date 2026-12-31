@@ -1,5 +1,5 @@
 /*! Open Historia — the player's diplomatic actions toward one country. AGPL-3.0-or-later (see LICENSE). */
-import { warBetween } from "../../runtime/peaceTerms.js";
+import { openOfferBetween, peaceContact, warBetween } from "../../runtime/peaceTerms.js";
 import { resolveScriptedPolityIdentity } from "../../runtime/polityIdentity.js";
 import { warPolityKey } from "../../runtime/warRecord.js";
 
@@ -12,7 +12,12 @@ export const countryActions = ({ world, actor, country, shared = false, people =
     if (!player || !target || warPolityKey(player) === warPolityKey(target)) return null;
     // Nothing about the next diplomatic situation before its event is seen.
     if (unseen) return { target, form: "", declare: false };
-    if (warBetween(world.wars, player, target)) return { target, form: "peace", declare: false };
+    const war = warBetween(world.wars, player, target);
+    if (war) {
+        const open = openOfferBetween(world.peaceOffers, player, target);
+        const address = open ? target : peaceContact(war, player, target, people);
+        return { target, form: "peace", declare: false, ...(address && warPolityKey(address) !== warPolityKey(target) ? { address } : {}) };
+    }
     const person = people.some(name => warPolityKey(name) === warPolityKey(target));
     return { target, form: person ? "treaty" : shared ? "" : "deal", declare: !person && !shared };
 };

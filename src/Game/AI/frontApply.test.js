@@ -339,8 +339,10 @@ test("every place that applies events accounts for when the military engine runs
     // other's is ceded or handed back. No time passes; the war it ends is
     // closed on its battlefields by the engine at its next run.
     "Game/AI/warAndPeace.js:1",
-    // The Game Master's tools: no time passes.
-    "Game/GameUI/cheats.jsx:4",
+    // The Game Master's tools, including individual transfers and
+    // complete unions in a single transaction. No time passes.
+    "Game/GameUI/administrativeUnion.js:1",
+    "Game/GameUI/cheats.jsx:3",
     // The reveal of a turn: the first events of a turn already applied, on its
     // restore point. They carry the engine's operations.
     "Game/GameUI/time.jsx:2",

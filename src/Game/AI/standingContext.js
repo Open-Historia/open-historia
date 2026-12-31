@@ -373,6 +373,7 @@ export const occupationGroups = (rows, world = null, { awaiting = null } = {}) =
     .sort((a, b) => b.rows.length - a.rows.length || `${a.controller}|${a.sovereign}`.localeCompare(`${b.controller}|${b.sovereign}`))
     .map((group) => {
       const war = occupationWar(world, group.controller, group.sovereign);
+      if (war?.outcome?.settlement === "pending") return { key: "", ...group, war, ruling: "" };
       const ruling = occupationRuling(war, group.controller, group.sovereign);
       const ask = !ruling && !(war && waiting.has(war.id)) && asked < OCCUPATION_GROUPS_MOST;
       if (ask) asked += 1;

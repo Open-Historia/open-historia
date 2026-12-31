@@ -131,15 +131,15 @@ export function peaceOutlook(world, war, country, ground, date) {
   const danger = lost - .32 * taken - .36 * balance - .24 * momentum +
     .16 * tired + costs - .10 * enemyFatigue;
   const peril = clamp((danger - .54) / .39) * clamp((lost - .35) / .25);
-  const outlook = { swing: signed(initiative - costs - .22 * peril ** 2), peril };
-  const margin = terms => peaceMargin({ terms, country, standing, weariness, shortage, outlook });
-  const suits = terms => margin(terms) >= -1e-9;
   // A temporary truce conveys no title, compensation or political settlement.
   // Time usually favours the side under pressure. A costly advance can still
   // make a pause useful even to a government that expects to win.
   const recovery = front.readiness ? front.readiness[1] - front.readiness[0] : 0;
   const respite = .12 * recovery + .24 * tired + .15 * shortage + .09 * blockade + .08 * crisis +
     .08 * casualties + .08 * bottleneck - .14 * enemyFatigue - .20 * balance - .23 * momentum - .13 * standing;
+  const outlook = { swing: signed(initiative - costs - .22 * peril ** 2), peril, respite };
+  const margin = terms => peaceMargin({ terms, country, standing, weariness, shortage, outlook });
+  const suits = terms => margin(terms) >= -1e-9;
   return { ...front, ground, lost, weariness, shortage, blockade, crisis, industryLost, peril, respite, margin, suits,
     restored: suits({ territory: TERRITORY_RESTORED }), asHeld: suits({ territory: TERRITORY_AS_HELD }) };
 }

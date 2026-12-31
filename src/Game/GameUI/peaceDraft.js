@@ -1,8 +1,13 @@
 /*! Open Historia — editing a proposal in the diplomatic chat. AGPL-3.0-or-later (see LICENSE). */
+import { CEASEFIRE_PERIODS, validCeasefire } from "../../runtime/ceasefire.js";
 import { localConditions } from "./peaceLanguage.js";
+import { regionList } from "./peaceRegions.js";
+import { lookupLabel } from "../../runtime/translator.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import {
   PEACE_CONDITIONS_MOST, PEACE_CONDITION_CHARS, PEACE_CESSIONS_MOST, REPARATIONS_SHARE_CAP,
-  REPARATIONS_SHARE_LEAST, REPARATIONS_YEARS_CAP, TERRITORY_RESTORED, normalizeTerms, samePeaceTerms, termsInWords,
+  REPARATIONS_SHARE_LEAST, REPARATIONS_YEARS_CAP, TERRITORY_RESTORED, normalizeTerms, reparationBase, samePeaceTerms, termsInWords,
 } from "../../runtime/peaceTerms.js";
 
 const clean = value => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -19,7 +24,8 @@ export const peaceDraft = (viewer, enemy, existing) => {
   const country = same(target, viewer) && target ? "keep"
     : terms.annexed ? "annex" : terms.puppet?.kind || "free";
   return {
-    ground: terms.territory, country,
+    pause: validCeasefire(terms), days: terms.ceasefireDays || CEASEFIRE_PERIODS[1],
+    ground: terms.territory || TERRITORY_RESTORED, country,
     money: payment ? (same(payment.payer, viewer) ? "we" : "they") : "none",
     percent: payment ? String(percentOf(payment.share)) : "1",
     years: payment ? String(payment.years) : "5",
@@ -42,13 +48,14 @@ const paymentOf = ({ money, percent, years }, mine, other) => {
 };
 
 export const termsFromForm = ({ viewer, enemy, original, ground = TERRITORY_RESTORED, money = "none", country = "free",
-  percent, years, theirs = "", ours = "", more = "" } = {}) => {
+  pause = false, days, percent, years, theirs = "", ours = "", more = "" } = {}) => {
+  if (pause) return { ceasefireDays: Number(days) };
   const mine = clean(viewer);
   const other = clean(enemy);
   const cede = (text, to) => {
     // Preserve names containing commas when the field was left as received.
     const before = names(original, to);
-    const regions = text === before.join(", ") ? before : text.split(",").map(clean).filter(Boolean);
+    const regions = Array.isArray(text) ? text : text === before.join(", ") ? before : text.split(",").map(clean).filter(Boolean);
     return regions.map(region => ({ region, to }));
   };
   const annexed = country === "annex" ? { country: other, by: mine } : country === "keep" && original?.annexed;
@@ -56,18 +63,19 @@ export const termsFromForm = ({ viewer, enemy, original, ground = TERRITORY_REST
     ? { subject: other, overlord: mine, kind: country } : country === "keep" && original?.puppet;
   return {
     territory: ground,
-    reparations: paymentOf({ money, percent, years }, mine, other),
+    reparations: annexed ? null : paymentOf({ money, percent, years }, mine, other),
     ...(annexed ? { annexed } : {}),
     ...(puppet ? { puppet } : {}),
-    cessions: [
-      ...(same(annexed?.country, other) ? [] : cede(theirs, mine)),
-      ...(same(annexed?.country, mine) ? [] : cede(ours, other)),
-    ],
+    cessions: annexed ? [] : [...cede(theirs, mine), ...cede(ours, other)],
     conditions: String(more ?? "").split(/\r?\n/).map(clean).filter(Boolean),
   };
 };
 
 export const draftProblem = (draft, terms, original) => {
+  if (draft.pause) {
+    if (!validCeasefire(terms)) return "ceasefire";
+    return original && samePeaceTerms(terms, original) ? "unchanged" : "";
+  }
   const { share, years } = terms.reparations ?? {};
   if (terms.reparations && (!(share >= REPARATIONS_SHARE_LEAST / 2 && share <= REPARATIONS_SHARE_CAP)
       || decimal(draft.percent) !== percentOf(share) || !Number.isInteger(years) || years < 1 || years > REPARATIONS_YEARS_CAP)) return "payment";
@@ -83,7 +91,23 @@ export const draftProblem = (draft, terms, original) => {
 // Use the same language pack as the settlement and keep free text intact.
 export const peaceWording = (terms, translate) => termsInWords(terms, {
   word: key => translate(key),
+  list: refs => regionList(refs, getPrimedScenarioRegionCatalog(), lookupLabel, getStoredLanguage()),
   say: (key, values) => translate(key, Object.fromEntries(Object.entries(values).map(([field, value]) => [
     field, field === "conditions" ? localConditions(value, translate) : ["country", "value", "to", "subject", "overlord", "payer", "receiver"].includes(field) ? translate(value) : value,
   ]))),
 });
+
+// Quote a treaty against today's GDP. The accounts apply that day's GDP,
+// any cash shortage and the carried fraction of a cent when payment falls
+// due. A preview never books a transfer or reads a foreign cash balance.
+export function reparationQuote(world, payment) {
+  const payer = payment?.payer;
+  const gdp = reparationBase(payment, world?.countryStats?.[payer]?.economy?.gdp);
+  const points = Math.round(payment?.share * 10000);
+  const days = payment?.days != null ? payment.days - payment.paidDays : payment?.years * 365;
+  if (!Number.isSafeInteger(gdp) || gdp <= 0 || !Number.isSafeInteger(points) || points <= 0 ||
+      !Number.isSafeInteger(days) || days < 1 || payment?.cashOutstanding) return null;
+  const amount = BigInt(gdp) * 100n * BigInt(points);
+  const quote = span => amount * BigInt(span) / 3650000n;
+  return { days, month: quote(Math.min(30, days)), year: quote(365), remainder: quote(days) };
+}

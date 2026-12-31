@@ -425,6 +425,7 @@ const Main = ({
   };
   const [isInteractiveOpen, setIsInteractiveOpen] = useState(false);
   const [isAchievementsOpen, setIsAchievementsOpen] = useState(false);
+  const [readingWarReport, setReadingWarReport] = useState(false);
   const [shouldLoadAchievements, setShouldLoadAchievements] = useState(false);
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
@@ -1108,7 +1109,7 @@ const Main = ({
         <WarRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />
       )}
       <Suspense fallback={null}>
-        <LazyAfterActionReports />
+        <LazyAfterActionReports onReading={setReadingWarReport} />
       </Suspense>
       <Suspense fallback={null}>
         {shouldLoadWarRoom && forcesRoom && (
@@ -1199,7 +1200,7 @@ const Main = ({
       {/* Shared games earn no achievements: no toast and no panel there. An
           unlock made while the game is loading, or while the AI setup prompt
           covers it, waits until the map can be seen. */}
-      <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt} top={TOP_BAR_OFFSET} />
+      <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt || readingWarReport} top={TOP_BAR_OFFSET} />
       {/* What the scenario's scripted events and the game's mods say and ask, and the mods' panels. */}
       {gameEntered && !sharedRole ? (
         <Suspense fallback={null}>

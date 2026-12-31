@@ -2,7 +2,7 @@
 import { localIndustry } from "./factoryRegions.js";
 import { startingPlants } from "./factoryAtlas.js";
 import { outputFactor } from "./workforce.js";
-import { openingName } from "./modernDayNames.js";
+import { openingName, priorEconomies } from "./modernDayNames.js";
 import { managedPublicAccount, supportedSheet, supportedWorld } from "./projectAllowance.js";
 import { checkpoints, intervalWorld } from "./supplyCalendar.js";
 import { dailySurplus, inputMarkets, stockUnits, tradeEnabled } from "./modernDayTrade.js";
@@ -15,8 +15,24 @@ import { makeupOf } from "./forces/muster.js";
 const list = value => Array.isArray(value) ? value : [];
 export { startingPlants };
 
-export function productionSite(world, owner, market, { air = true, port = true, account } = {}) {
+// localIndustry has already counted the actual factories on the map.
+// Combine only the daily supply scale and utilisation of the former sites.
+function industrialBase(world, owner) {
   const base = startingPlants(openingName(world, owner));
+  const members = priorEconomies(world, owner);
+  if (!base || !members.length) return base;
+  let scale = base.scale, running = base.utilisation * scale;
+  for (const member of members) {
+    const other = startingPlants(member);
+    if (!other) return null;
+    scale += other.scale;
+    running += other.utilisation * other.scale;
+  }
+  return { ...base, scale, utilisation: running / scale };
+}
+
+export function productionSite(world, owner, market, { air = true, port = true, account } = {}) {
+  const base = industrialBase(world, owner);
   const sheet = world.countryStats?.[owner];
   if (!market || !base || !supportedWorld(world) || !supportedSheet(sheet) ||
     (account && !managedPublicAccount(account))) return null;

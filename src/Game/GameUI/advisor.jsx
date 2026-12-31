@@ -11,7 +11,7 @@ import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
-import { chatLanguageDiffersFromUi, chatTextDirection } from "../../runtime/i18n.js";
+import { chatLanguageDiffersFromUi, chatTextDirection, getStoredLanguage } from "../../runtime/i18n.js";
 import AdvisorIntelligenceReview from "./AdvisorIntelligenceReview.jsx";
 import { applyReviewedIntelligence, commitIntelligenceOrder } from "./advisorIntelligenceCommit.js";
 import { activeWars, isActiveFeatureEnabled, useActiveFeatures, warsOf } from "../../runtime/gameFeatures.js";
@@ -57,6 +57,7 @@ import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
 import "./advisorDossier.css";
 import { buildCatchUpNote } from "../AI/conversationCatchUp.js";
+import { conversationStamp } from "./conversationStamp.js";
 import { publicCharacterEvents } from "../AI/characterConversations.js";
 import { splitAdvisorMemory, stripAdvisorMemory } from "../AI/advisorMemory.js";
 import { commitWithVotingRuleBackfill } from "../AI/institutionGovernanceRetry.js";
@@ -1133,7 +1134,7 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             (the whole note is in the tooltip). */}
         {msg.role === "user" && msg.catchUpLabel && (
             <span title={msg.catchUp} style={{ alignSelf: "center", color: "rgba(255,255,255,0.38)", fontSize: "0.66rem", marginBottom: "0.45rem" }}>
-            ⏳ {msg.catchUpLabel}
+            ⏳ <span data-no-translate="">{conversationStamp(msg.catchUpLabel, getStoredLanguage(), uiString)}</span>
             </span>
         )}
         {msg.role !== "user" && !msg.decided && (

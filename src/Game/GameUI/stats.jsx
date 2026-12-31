@@ -843,7 +843,7 @@ const GroupsOnTerritory = ({ world, targetCountry, isPlayer, mapRef, viewer = ""
 // built once per world. Resolving every relation, party and war side through
 // resolvePolityIdentity alone rebuilt that index for each name, hundreds of times
 // on every world update.
-const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick }) => {
+const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, date, onPick }) => {
     const [relationSearch, setRelationSearch] = useState("");
     const [relationSort, setRelationSort] = useState("strongest");
     const [expandedRelation, setExpandedRelation] = useState("");
@@ -937,9 +937,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
             : [];
 
         return {
-            relations,
-            agreements,
-            currentWars,
+            target, viewer, relations, agreements, currentWars,
             subordination,
             subordinates,
             activeAgreements: agreements.filter((agreement) => lowerText(agreement.status) === "active").length,
@@ -1056,7 +1054,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
         })}
         {!diplomacy.relations.length ? (
             <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", color: "rgba(255,255,255,0.45)", fontSize: "0.68rem", padding: "0.65rem" }}>
-                No tracked bilateral relations. An absent record is not the same as explicit neutrality.
+                No bilateral relations recorded.
             </div>
         ) : visibleRelations.length === 0 && (
             <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", color: "rgba(255,255,255,0.48)", fontSize: "0.68rem", padding: "0.65rem" }}>
@@ -1092,7 +1090,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
             );
         }) : (
             <div style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.68rem", padding: "0.7rem 0.15rem" }}>
-            No canonical formal agreements involving this polity.
+            No formal agreements recorded.
             </div>
         )}
         </section>
@@ -1137,7 +1135,7 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
                     </button>
                 ) : null}
                 {/* How weary each side is, and, in a war of the player's own, terms of their own (warAndPeace.jsx). */}
-                <PeaceControls war={war} world={world} viewer={viewerPolity} />
+                <PeaceControls war={war} world={world} viewer={viewerPolity} date={date} />
                 </div>
                 <span style={statusBadgeStyle(tone)}>{prettyToken(war.status || "active")}</span>
                 </div>
@@ -1145,13 +1143,13 @@ const DiplomacySection = ({ world, identity, targetCountry, viewerPolity, onPick
             );
         }) : (
             <div style={{ color: "rgba(255,255,255,0.4)", fontSize: "0.68rem", padding: "0.7rem 0.15rem" }}>
-            No active or ceasefire canonical conflicts involving this polity.
+            No active wars or ceasefires.
             </div>
         )}
         </section>
         {/* The reports of the wars it fought on battlefields that have closed, to read again (afterAction.jsx). */}
-        <WarReportsList world={world} country={viewerPolity} style={{ ...cardStyle, marginTop: "0.55rem", padding: 0, overflow: "hidden" }} />
-        <ReparationsNote world={world} target={targetCountry} />
+        <WarReportsList world={world} country={diplomacy.viewer} target={diplomacy.target} style={{ ...cardStyle, marginTop: "0.55rem", padding: 0, overflow: "hidden" }} />
+        <ReparationsNote world={world} target={diplomacy.target} />
         </>
     );
 };
@@ -3092,7 +3090,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             )}
 
             {statsView === "diplomacy" && worldSnapshot && (
-                <DiplomacySection key={targetCountry} world={worldSnapshot} identity={polityIndex} targetCountry={targetCountry} viewerPolity={player.code} onPick={setTargetCountry} />
+                <DiplomacySection key={targetCountry} world={worldSnapshot} identity={polityIndex} date={player.date} targetCountry={targetCountry} viewerPolity={player.code} onPick={setTargetCountry} />
             )}
 
             {statsView === "production" && productionEnabled && <CountryProduction key={resolvedTargetKey} mapRef={mapRef}

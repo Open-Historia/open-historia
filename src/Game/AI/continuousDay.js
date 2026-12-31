@@ -1,4 +1,5 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
+import { resumeCeasefires } from "../../runtime/ceasefire.js";
 import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { settleReserves } from "../../runtime/strategicReserves.js";
 import { settleSupply } from "../../runtime/supplyDecisions.js";
@@ -96,7 +97,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   const cash = createNativeAgreementCollector(baseWorld);
   const period = { days: 1, date: toDate, round, regions: catalog, onPayment: cash.onPayment };
   world = turnWarAndPeace({
-    ...period, world, baseWorld, players: people, fronts: forecast.fronts,
+    ...period, world, baseWorld, deferMorning: true, playerSettlement: !game.humanCountries?.length, players: people, fronts: forecast.fronts,
     held: await regionHoldingsOf(world, tomorrow, campaignId),
     deferredReparationIds: [
       ...prepareNativeReparationClaims(baseWorld, fromDate).map(c => c.id),
@@ -155,6 +156,10 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
   }
   if (plan.day === PERIOD_DAYS) world = refreshPowerStatusForTurn(world, { date: toDate, round });
   if (trade) world = withOpeningLedgers(world, tomorrow, scenarioId);
+  // Today's fighting, markets and payroll have closed. The next
+  // morning can resume combat and issue its corresponding bulletin.
+  const wars = resumeCeasefires(world.wars, toDate, round);
+  if (wars !== world.wars) world = { ...world, wars };
   const reports = dayReports({
     before: baseWorld, after: world, country: game.country, battles: forecast.battles, withdrawals: institutions.withdrawals,
   }, uiString, translateNow);

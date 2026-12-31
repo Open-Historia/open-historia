@@ -5,7 +5,7 @@ import { nameKey } from "./forces/parties.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 import { manufacturingShare, plantProduct, plantWeights } from "./factoryAtlas.js";
 import { factoryRegions } from "./factoryRegions.js";
-import { openingName } from "./modernDayNames.js";
+import { openingName, priorEconomies } from "./modernDayNames.js";
 import { outputFactor } from "./workforce.js";
 import { tradeEnabled } from "./modernDayTrade.js";
 import { supportedSheet } from "./projectAllowance.js";
@@ -22,13 +22,27 @@ const rateOf = (world, country, market) => {
   return outputFactor(market, "industry") * available;
 };
 
-function basisOf(world, country) {
-  const home = openingName(world, country);
+function originalBasis(home) {
   const share = manufacturingShare(home);
   if (!share) return null;
   const opening = openingFigures[home].native.gdp;
   const base = Math.round(opening * share.value);
   return { base, other: opening - base, estimated: share.estimated };
+}
+
+// All member factories are already in the combined GDP. Carry their
+// non-manufacturing base too, even if an occupier holds some of the plants.
+export function basisOf(world, country) {
+  const basis = originalBasis(openingName(world, country));
+  if (!basis) return null;
+  for (const home of priorEconomies(world, country)) {
+    const member = originalBasis(home);
+    if (!member) return null;
+    basis.base += member.base;
+    basis.other += member.other;
+    basis.estimated ||= member.estimated;
+  }
+  return basis;
 }
 
 // A volume index over the existing national sheet. Only the ratio of

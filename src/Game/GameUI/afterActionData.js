@@ -12,6 +12,7 @@
 
 import { battlefieldSideOf, foldBattlefieldName, normalizeBattlefields } from "../../runtime/fronts/record.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
+import { closingSettlement } from "../../runtime/victorySettlement.js";
 
 // How much a moment counts toward being a turning point, the larger the more.
 const LARGE_TOWN = 100000;
@@ -82,6 +83,7 @@ export const forcesReportsFor = (world, country) => {
     const closedDate = war ? (war.status === "ended" ? String(war.endedDate || war.lastUpdatedDate || entry.closed || "") : "") : String(entry.closed ?? "");
     if (!closedDate) continue;
     const record = {
+      warId: id,
       name: String(entry.title || war?.title || ""),
       sides: entry.sides,
       openedDate: String(entry.opened || war?.startedDate || ""),
@@ -96,11 +98,45 @@ export const forcesReportsFor = (world, country) => {
 };
 
 // Every report there is for the player's country: the battlefields' and the forces engine's wars', newest first.
-export const allReportsFor = (world, country) => [...reportsFor(world?.battlefields, country), ...forcesReportsFor(world, country)]
-  .sort((a, b) => (String(b.closedDate) > String(a.closedDate) ? 1 : String(b.closedDate) < String(a.closedDate) ? -1 : 0));
+// The player's history is complete on their own country page. In a
+// foreign dossier only show reports in which both countries took part.
+export const allReportsFor = (world, country, target = country) => {
+  const reports = [...reportsFor(world?.battlefields, country), ...forcesReportsFor(world, country)];
+  // A surrender without a battle still needs somewhere to choose terms.
+  for (const war of world?.wars ?? []) {
+    if (!war.outcome?.settlement || war.status !== "ended" || !war.endedDate ||
+        reports.some(r => r.warId === war.id && r.closedDate === war.endedDate)) continue;
+    const record = { warId: war.id, name: war.title, sides: [war.sideA, war.sideB], openedDate: war.startedDate,
+      closedDate: war.endedDate, status: "closed", chronicle: { strength: [], moments: [] }, noLog: true };
+    if (battlefieldSideOf(record, country) >= 0) reports.push(record);
+  }
+  const visible = target === country ? reports : reports.filter(r => battlefieldSideOf(r, target) >= 0);
+  return visible.sort((a, b) => String(b.closedDate).localeCompare(String(a.closedDate)));
+};
 
 // What a report is known by, in a campaign: the battlefield and the day it closed.
 export const reportKey = (campaignId, record) => `${String(campaignId ?? "")}|${foldBattlefieldName(record?.name)}|${String(record?.closedDate ?? "")}`;
+
+// Keep the old campaign stamp readable. Two different wars may have
+// the same title, even when both close on the same day.
+export const reportRef = record => JSON.stringify([record.warId || "", record.name, record.closedDate, !!record.forces || !!record.noLog]);
+export const seenReport = (campaign, record) => record.warId ? campaign + "|" + reportRef(record) : reportKey(campaign, record);
+
+export function requestedReport(reports, request) {
+  if (request?.ref) return reports.find(r => reportRef(r) === request.ref) ?? null;
+  const name = foldBattlefieldName(request?.name);
+  return name ? reports.find(r => foldBattlefieldName(r.name) === name) ?? null : null;
+}
+
+// An outcome, an unsigned bid or an earlier separate peace is not the
+// treaty that closed this particular war.
+export function closingTreaty(world, record, viewer) {
+  if (!record?.warId || !record.closedDate || !Array.isArray(world?.peaceTreaties)) return null;
+  const war = world.wars?.find(row => row.id === record.warId && row.endedDate === record.closedDate);
+  return world.peaceTreaties.findLast(t => t?.warId === record.warId &&
+    (t.date === record.closedDate || closingSettlement(war, t)) &&
+    !t.left?.length && t.terms && (t.from === viewer || t.to === viewer || t.sides?.some(side => side.includes(viewer)))) ?? null;
+}
 
 // A report is put before the player of itself only for a war that ended lately: one of long ago is in the list.
 export const RECENT_DAYS = 120;

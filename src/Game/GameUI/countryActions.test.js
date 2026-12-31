@@ -82,3 +82,13 @@ test("both country details mount the same declaration review and chat only opens
     assert.match(chat, /sameChatId\(countryAction\?\.chatId, activeChat\.id\)/);
     for (const id of ["existing.id", "newChat.id", "pending.id"]) assert.ok(chat.includes(`openForm(${id})`));
 });
+
+test("new talks go to the right coalition leader while a reply stays with the original signatory", () => {
+    const wars = [{ ...war, sideB: ["Spain", target, "Italy"] }];
+    assert.deepEqual(card({ wars }), { target, address: "Spain", form: "peace", declare: false });
+    assert.equal(card({ wars }, { shared: true, people: [actor, target] }).address, undefined);
+    assert.equal(card({ wars }, { shared: true, people: [actor, "Italy"] }).address, "Italy");
+    const peaceOffers = [{ id: "c", from: target, to: actor, status: "open", warId: war.id, terms: { territory: "restored" } }];
+    assert.equal(card({ wars, peaceOffers }).address, undefined);
+    assert.equal(card({ wars }, { unseen: true }).address, undefined);
+});

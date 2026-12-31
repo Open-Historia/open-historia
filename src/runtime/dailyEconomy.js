@@ -1,5 +1,5 @@
 /*! Open Historia — Modern Day on the continuous clock, AGPL-3.0-or-later (see LICENSE). */
-import { openingName } from "./modernDayNames.js";
+import { fiscalOpening } from "./operatingBudget.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { captureCountryStatsHistory } from "./countryStats.js";
 import { advanceCountryStatsInterval } from "./countryStatsProgression.js";
@@ -59,7 +59,7 @@ function economicConditions(world, baseWorld) {
     const external = total > gdp ? (disruption - gdp * risk) / (total - gdp) : 0;
     let bilateral = 0;
     for (const other of partners) bilateral += local.get(other).risk;
-    const exposure = clamp((openingFigures[openingName(world, key)]?.trade ?? 60) / 100, 0, 2);
+    const exposure = clamp((fiscalOpening(world, key)?.trade ?? 60) / 100, 0, 2);
     const imported = exposure * (external + bilateral / Math.max(1, partners.size));
     return { stress, blockade, imported };
   };

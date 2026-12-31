@@ -25,9 +25,33 @@ const nextQuarter = date => {
 // primary minus overall balance, then charge actual interest on residual
 // outstanding principal. Project debt has its own exact coupon and receipts.
 function referenceRate(opening) {
+  if (Number.isFinite(opening.unionRate)) return opening.unionRate;
   const { publicDebt, budgetBalance } = opening.native;
   const expense = opening.primaryBalance - budgetBalance;
   return expense > 0 && publicDebt > 0 ? clamp(100 * expense / publicDebt, 0.5, 15) : 3;
+}
+
+// A union starts from both tax bases. Preserve the debt and inflation
+// benchmarks of the combined economy across its next reviews and renames.
+// The successor still chooses its own taxes, spending and bank rate.
+export function fiscalOpening(world, country) {
+  const opening = openingFigures[openingName(world, country)];
+  const basis = world?.modernDayFinance?.unions?.[country]?.fiscal;
+  if (!opening || !basis) return opening;
+  const { revenue, trade, publicDebt, inflation, unionRate, estimatedRevenue } = basis;
+  if (![revenue, trade, publicDebt, inflation, unionRate].every(Number.isFinite) ||
+      revenue <= 0 || revenue > 100 || publicDebt <= 0 || publicDebt > 1000 ||
+      trade < 0 || trade > 200 || inflation < -100 || inflation > 1000 || unionRate < .5 || unionRate > 15) return opening;
+  return { ...opening, revenue, trade, unionRate, estimatedRevenue: Boolean(estimatedRevenue),
+    native: { ...opening.native, publicDebt, inflation } };
+}
+
+export function fiscalUnion(a, b, mix) {
+  const publicDebt = mix(a.native.publicDebt, b.native.publicDebt);
+  const coupon = mix(a.native.publicDebt * referenceRate(a), b.native.publicDebt * referenceRate(b));
+  return { publicDebt, unionRate: clamp(coupon / publicDebt, .5, 15),
+    revenue: mix(a.revenue, b.revenue), estimatedRevenue: Boolean(a.estimatedRevenue || b.estimatedRevenue),
+    inflation: mix(a.native.inflation, b.native.inflation), trade: mix(Math.min(200, a.trade ?? 60), Math.min(200, b.trade ?? 60)) };
 }
 
 function principal(sheet, last, projectDebt) {
@@ -135,7 +159,7 @@ export { accrue, accrueOperatingBalance, annualBudget, clamp, nextQuarter, posit
 // the treasury. A skip holds the opening conditions until the next review.
 // A new accepted day always starts from the actual accounts again.
 function operatingCalendar(world, country, start, index, posted) {
-  const opening = openingFigures[openingName(world, country)], sheet = world.countryStats?.[country];
+  const opening = fiscalOpening(world, country), sheet = world.countryStats?.[country];
   if (!supportedWorld(world) || !opening || !supportedSheet(sheet) || !isCanonicalGameDate(start)) return () => 0n;
   const last = world.modernDayFinance?.byPolity?.[country];
   const debt = principal(sheet, last, world.projectFinanceDebt?.find(row => row.owner === country));

@@ -1,5 +1,6 @@
 /*! Open Historia — commit a newly agreed accession in one turn-state write. AGPL-3.0-or-later. */
 import { applyEventImpactsToWorld, normalizeEventEntry } from "../../runtime/gameState.js";
+import { accessionEconomy, completeAccession } from "../../runtime/peaceEconomy.js";
 import { agreedAccession } from "../../runtime/accession.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
@@ -64,5 +65,7 @@ export const automaticAccession = ({ game, world, events = [], chats, colors }, 
   if (result.polityOverrides?.[source]?.status !== "dissolved" ||
       land.transfers.some(({ regionId }) => (result.regionSovereigntyOverrides?.[regionId] ||
         result.regionOwnershipOverrides?.[regionId]) !== host)) return null;
-  return { world: result, colors: applied.colors, events: log, chats: chats.map(c => c === chat ? { ...c, status: "closed" } : c) };
+  const united = accessionEconomy(result, { before: world, game, scenarioId: request.scenarioId, catalog, host, source });
+  if (!completeAccession(world, united, { game, scenarioId: request.scenarioId, host, source })) return null;
+  return { world: united, colors: applied.colors, events: log, chats: chats.map(c => c === chat ? { ...c, status: "closed" } : c) };
 };

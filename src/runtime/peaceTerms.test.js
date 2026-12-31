@@ -239,7 +239,8 @@ test("terms beyond the ground and the money: read from a line, from a letter, he
     puppet: { subject: "Borduria", overlord: "Syldavia", kind: "client" },
     conditions: ["no army on the river"],
   });
-  assert.equal(describeTerms(read), "each side keeps the ground it holds; Klow and Szohod pass to Syldavia; Borduria becomes Syldavia's client state; Syldavia pays Borduria reparations of 1% of its economy a year for 3 years; and: no army on the river");
+  assert.match(describeTerms({ ...read, territory: TERRITORY_RESTORED }), /^all other regions return to their prewar owners; Klow and Szohod/);
+  assert.equal(describeTerms(read), "each side keeps all other regions it controls; Klow and Szohod pass to Syldavia; Borduria becomes Syldavia's client state; Syldavia pays Borduria reparations of 1% of its economy a year for 3 years; and: no army on the river");
   assert.deepEqual(readTermsLine("annex~Borduria", two).annexed, { country: "Borduria", by: "Syldavia" });
   assert.deepEqual(readTermsLine("annex~Syldavia", two).annexed, { country: "Syldavia", by: "Borduria" });
   assert.deepEqual(readTermsLine("puppet~Borduria~protectorate", two).puppet, { subject: "Borduria", overlord: "Syldavia", kind: "protectorate" });

@@ -33,7 +33,14 @@ export function openingName(world, country) {
   return name && previous(world, country, name) ? name : country;
 }
 
-const fiscalKeys = ["byPolity", "banks", "hiring", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
+// A union keeps the original census and output bases of its members.
+// Only the current account key is renamed. Historical names are immutable.
+export function priorEconomies(world, country) {
+  const prior = world?.modernDayFinance?.unions?.[country]?.members;
+  return Array.isArray(prior) ? prior : [];
+}
+
+const fiscalKeys = ["byPolity", "unions", "banks", "hiring", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
 const tradeKeys = ["industry", "projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
 const rows = (items, fields, from, to) => {
   if (!Array.isArray(items)) return items;

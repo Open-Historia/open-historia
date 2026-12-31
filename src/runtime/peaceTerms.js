@@ -55,6 +55,8 @@
 //
 // Pure, and loads in plain Node.
 
+import { asksForCeasefire, canPauseWar, readCeasefire, validCeasefire } from "./ceasefire.js";
+import { isCanonicalGameDate } from "./gameDates.js";
 import { PUPPET_KINDS, puppetKindLabel } from "./puppets.js";
 import { MAX_WAR_SIDE_MEMBERS, keepOpenRows, cleanWarId } from "./warRecord.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -63,7 +65,7 @@ import { fillSlots } from "./phraseBook.js";
 export const TERRITORY_AS_HELD = "as held";
 export const TERRITORY_RESTORED = "restored";
 export const PEACE_TERRITORIES = Object.freeze([TERRITORY_AS_HELD, TERRITORY_RESTORED]);
-export const OFFER_STATUSES = Object.freeze(["open", "accepted", "declined", "lapsed"]);
+export const OFFER_STATUSES = Object.freeze(["open", "accepted", "declined", "lapsed", "withdrawn"]);
 
 // What a fresh country expects to better its standing by if it fights on, and
 // a spent one to worsen it by: at half-weary it expects the war to end as it stands.
@@ -148,7 +150,9 @@ const normalizeExtras = (raw) => {
   };
 };
 
-export const normalizeTerms = (raw) => ({
+export const normalizeTerms = (raw) => asksForCeasefire(raw)
+  ? { ceasefireDays: validCeasefire(raw) ? raw.ceasefireDays : 0 }
+  : ({
   territory: PEACE_TERRITORIES.includes(raw?.territory) ? raw.territory : TERRITORY_RESTORED,
   reparations: normalizePayment(raw?.reparations),
   ...normalizeExtras(raw),
@@ -209,6 +213,14 @@ export const termsWorth = (terms, country, standing = 0) => within(termsValue(te
 // Compare the full terms before clipping: losing the last region must
 // not make paying reparations or giving up independence cost nothing.
 export const peaceMargin = ({ terms, country = "", standing = 0, weariness = 0, shortage = 0, outlook } = {}) => {
+  if (asksForCeasefire(terms)) {
+    if (!validCeasefire(terms)) return -1;
+    // A longer pause costs the side with momentum more. A government
+    // short of supplies might still accept a week to regroup.
+    const respite = Number.isFinite(outlook?.respite) ? outlook.respite
+      : .24 * within(figure(weariness), 0, 100) / 100 + .15 * within(figure(shortage), 0, 1) - .13 * within(figure(standing), -1, 1);
+    return respite - .025 - .08 * Math.log2(1 + terms.ceasefireDays / 30);
+  }
   const position = within(figure(standing), -1, 1);
   const weary = within(figure(weariness), 0, 100) / 100;
   const optimism = 1 - 2 * weary;
@@ -252,7 +264,14 @@ const ENGLISH_TERMS_WORDS = Object.freeze({ say: fillSlots, word: (text) => text
 export const termsInWords = (terms, words = ENGLISH_TERMS_WORDS) => {
   const { say, word, list: names } = { ...ENGLISH_TERMS_WORDS, ...words };
   const read = normalizeTerms(terms);
-  const ground = read.territory === TERRITORY_AS_HELD ? word("each side keeps the ground it holds") : word("every region goes back to whose it was before the war");
+  if (validCeasefire(read)) return [
+    say("Ceasefire · {{days}} d", { days: read.ceasefireDays }),
+    word("Both sides hold their positions. Borders stay unsettled."),
+  ];
+  const held = read.territory === TERRITORY_AS_HELD;
+  const ground = read.cessions?.length
+    ? word(held ? "each side keeps all other regions it controls" : "all other regions return to their prewar owners")
+    : word(held ? "each side keeps the ground it holds" : "every region goes back to whose it was before the war");
   const payment = read.reparations;
   const parts = [read.annexed ? say("{{country}} is annexed: all its land passes to {{value}}", { country: read.annexed.country, value: read.annexed.by || word("the other side") }) : ground];
   for (const { to, regions } of cessionsByReceiver(read.cessions)) parts.push(say(regions.length === 1 ? "{{listed}} passes to {{to}}" : "{{listed}} pass to {{to}}", { listed: names(regions), to }));
@@ -289,6 +308,7 @@ export const normalizePeaceOffer = (raw) => {
   const from = clean(raw.from);
   const to = clean(raw.to);
   if (!id || !warId || !from || !to || fold(from) === fold(to)) return null;
+  if (asksForCeasefire(raw.terms) && !validCeasefire(raw.terms)) return null;
   const status = OFFER_STATUSES.includes(raw.status) ? raw.status : "open";
   const answered = Math.round(figure(raw.answeredRound));
   const chatId = clean(raw.chatId, 120);
@@ -303,6 +323,9 @@ export const normalizePeaceOffer = (raw) => {
     round: Math.max(0, Math.round(figure(raw.round))),
     status,
     ...(status !== "open" && answered > 0 ? { answeredRound: answered } : {}),
+    ...(status !== "open" && isCanonicalGameDate(raw.answeredDate) ? { answeredDate: clean(raw.answeredDate, 40) } : {}),
+    ...(Number.isFinite(raw.netLossAtOffer) && Math.abs(raw.netLossAtOffer) <= 1
+      ? { netLossAtOffer: round(raw.netLossAtOffer, 4) } : {}),
     ...(status !== "open" && clean(raw.counteredBy, 80) ? { counteredBy: clean(raw.counteredBy, 80) } : {}),
     ...(OFFER_SOURCES.includes(raw.source) ? { source: raw.source } : {}),
     ...(chatId ? { chatId } : {}),
@@ -336,6 +359,20 @@ export const warBetween = (wars, a, b) => list(wars).find((war) => {
   return (first.has(fold(a)) && second.has(fold(b))) || (first.has(fold(b)) && second.has(fold(a)));
 }) ?? null;
 
+// The side's lead government answers a new proposal. Another person
+// at the table can also answer for their own country. A counter goes
+// directly back to the original signatory (handled by the caller).
+export function peaceContact(war, viewer, target, players = []) {
+  if (!war || !settleable(war)) return "";
+  const sides = sidesOf(war);
+  const own = sides.findIndex(side => side.some(name => fold(name) === fold(viewer)));
+  if (own < 0) return "";
+  const other = sides[1 - own];
+  const people = new Set(list(players).map(fold));
+  const person = other.find(name => fold(name) === fold(target) && people.has(fold(name)));
+  return person || other.find(name => people.has(fold(name))) || other[0] || "";
+}
+
 // Bind a reply to the offer and the belligerents shown in the request.
 // Time can pass while a country writes. A later bid (even for the same
 // terms), or a new war between the same two parties, needs its own reply.
@@ -345,7 +382,7 @@ export const peaceSession = (world, from, to) => {
   const offer = openOfferBetween(world?.peaceOffers, from, to);
   if (offer && !wars.some(war => war.id === offer.warId)) return "";
   return JSON.stringify([fold(from), fold(to),
-    wars.map(war => [war.id, war.startedDate, sidesOf(war)]),
+    wars.map(war => [war.id, war.startedDate, sidesOf(war), fold(war.status || "active"), war.ceasefireUntil || ""]),
     offer && [offer.id, offer.warId, offer.from, offer.to, offer.terms]]);
 };
 
@@ -367,6 +404,7 @@ export const previousSettlement = (world, war, one, other) => {
 // annexed or made a puppet is one of the two, and the other gains it; a region
 // is ceded to one of the two. A term naming a third country is dropped.
 export const clampTerms = (raw, { from = "", to = "" } = {}) => {
+  if (asksForCeasefire(raw)) return normalizeTerms(raw);
   const parties = [clean(from), clean(to)];
   const party = (name) => parties.find((entry) => entry && fold(entry) === fold(name)) ?? "";
   const otherOf = (name) => parties.find((entry) => entry && fold(entry) !== fold(name)) ?? "";
@@ -494,11 +532,15 @@ export const readPeaceVerdict = (text, { from = "", to = "" } = {}) => {
     return /^[.!。！]*$/u.test(line.slice(head.length)) ? { verdict } : null;
   }
   const written = line.slice(head.length).replace(/^[\s:;,.|~!?-]+/u, "");
+  if (/(?:^|[;|])\s*ceasefire\s*~/iu.test(written)) {
+    const terms = readCeasefire(written);
+    return terms ? { verdict, terms } : null;
+  }
   // Legacy saves may omit fields. A fresh proposal must survive parsing
   // intact. Never guess a default status or border, drop a third party's
   // payment or silently trim the last cession from a package.
   const terms = readTermsLine(written, { from, to });
-  if (!completeProposal(written, terms, from, to)) return null;
+  if (!completeProposal(written, terms, from, to) || (terms.annexed && terms.reparations)) return null;
   return { verdict, terms };
 };
 
@@ -541,7 +583,7 @@ function completeProposal(written, terms, from, to) {
 //   offers   world.peaceOffers as the turn ends
 //   wars     the war ledger as the turn ends
 //   round    the turn it now is
-export const withTurnPeaceOffers = (offers, { wars = [], round = 0 } = {}) => {
+export const withTurnPeaceOffers = (offers, { wars = [], round = 0, date = "" } = {}) => {
   const now = Math.max(0, Math.round(figure(round)));
   const warsById = new Map(list(wars).map((war) => [clean(war?.id), war]));
   return normalizePeaceOffers(offers).map((offer) => {
@@ -551,8 +593,9 @@ export const withTurnPeaceOffers = (offers, { wars = [], round = 0 } = {}) => {
     // parties is no peace for a war fought by others, whatever its id.)
     const [first, second] = sidesOf(war).map((members) => new Set(members.map(fold)));
     const facing = (first.has(fold(offer.from)) && second.has(fold(offer.to))) || (first.has(fold(offer.to)) && second.has(fold(offer.from)));
-    const stale = !war || !settleable(war) || !facing || now - offer.round >= PEACE_OFFER_STANDS_ROUNDS;
-    return stale ? { ...offer, status: "lapsed", answeredRound: now } : offer;
+    const stale = !war || !settleable(war) || !facing || now - offer.round >= PEACE_OFFER_STANDS_ROUNDS
+      || (validCeasefire(offer.terms) && !canPauseWar(war, offer.from, offer.to));
+    return stale ? { ...offer, status: "lapsed", answeredRound: now, ...(isCanonicalGameDate(date) ? { answeredDate: date } : {}) } : offer;
   });
 };
 
@@ -587,6 +630,7 @@ export const offerFromAi = ({ from = "", to = "", terms = null, wars = [], playe
   if (!played.has(fold(to))) return { reason: `${clean(to)} is played by nobody` };
   const war = warBetween(wars, from, to);
   if (!war) return { reason: `${clean(from)} and ${clean(to)} are not at war` };
+  if (asksForCeasefire(terms) && (!validCeasefire(terms) || !canPauseWar(war, from, to, players))) return { reason: "ceasefire" };
   const theirs = sidesOf(war).find((members) => members.some((member) => fold(member) === fold(from)));
   if (theirs.some((member) => played.has(fold(member)))) return { reason: `${clean(from)}'s side is led by a person` };
   const now = Math.max(0, Math.round(figure(round)));
@@ -603,6 +647,7 @@ export const offerFromAi = ({ from = "", to = "", terms = null, wars = [], playe
     chatId,
     messageId,
   });
+  if (offer?.terms.annexed && offer.terms.reparations) return { reason: "invalid-terms" };
   return offer ? { offer } : { reason: "unreadable" };
 };
 
@@ -615,7 +660,7 @@ export const withOffer = (offers, offer) => {
   const sameTable = (entry) => entry.status === "open" && entry.warId === read.warId && pair(entry) === pair(read);
   const kept = normalizePeaceOffers(offers)
     .filter((entry) => entry.id !== read.id)
-    .map((entry) => (sameTable(entry) ? { ...entry, status: "lapsed", answeredRound: Math.max(1, read.round) } : entry));
+    .map((entry) => (sameTable(entry) ? { ...entry, status: "lapsed", answeredRound: Math.max(1, read.round), answeredDate: read.date } : entry));
   return normalizePeaceOffers([...kept, read]);
 };
 
@@ -627,6 +672,8 @@ export const withOffer = (offers, offer) => {
 // offered, whatever the line says of them (`accepts`, the offer's id).
 export const treatyFromSkip = ({ from = "", to = "", terms = null, wars = [], players = [], offers = [] } = {}) => {
   const played = new Set(list(players).map(fold).filter(Boolean));
+  if (asksForCeasefire(terms)) return { reason: "ceasefire" };
+  if (terms?.annexed && terms?.reparations) return { reason: "invalid-terms" };
   const war = warBetween(wars, from, to);
   if (!war) return { reason: `${clean(from) || "nobody"} and ${clean(to) || "nobody"} are not at war` };
   if (sidesOf(war).some((members) => members.some((member) => played.has(fold(member))))) {
@@ -636,7 +683,7 @@ export const treatyFromSkip = ({ from = "", to = "", terms = null, wars = [], pl
     const offer = normalizePeaceOffers(offers).find((entry) => entry.status === "open" && between.has(clean(entry.warId))
       && ((fold(entry.from) === fold(from) && fold(entry.to) === fold(to)) || (fold(entry.from) === fold(to) && fold(entry.to) === fold(from)))
       && played.has(fold(entry.from)) && !played.has(fold(entry.to)));
-    if (offer) {
+    if (offer && !asksForCeasefire(offer.terms)) {
       return { treaty: { warId: clean(offer.warId), from: offer.from, to: offer.to, terms: offer.terms, accepts: offer.id } };
     }
     return { reason: "a person is in that war: their peace is theirs to make" };
@@ -682,6 +729,7 @@ export const readTreatyLines = (value) => {
     const parts = String(raw ?? "").replace(/^\s*[-*]\s*/, "").split("|").map((part) => clean(part, 400));
     if (parts.length < 2 || !parts[0] || !parts[1]) continue;
     const [from, to] = parts;
+    if (/(?:^|[;|])\s*ceasefire\s*~/iu.test(parts.slice(2).join(";"))) continue;
     read.push({ from, to, terms: readTermsLine(parts.slice(2).join("; "), { from, to }) });
   }
   return read;
@@ -702,7 +750,10 @@ export const normalizeReparation = (raw) => {
   const days = Math.round(figure(raw.days));
   if (!id || !payer || !receiver || fold(payer) === fold(receiver) || !(share > 0) || !(days > 0)) return null;
   const paidDays = within(Math.round(figure(raw.paidDays)), 0, days);
+  const { part, total } = raw.assessment ?? {};
+  const indexed = Number.isSafeInteger(part) && Number.isSafeInteger(total) && part > 0 && part < total;
   return { id, warId: cleanWarId(raw.warId), payer, receiver, share: round(within(share, 0, 0.2), 4), since: clean(raw.since, 40), days, paidDays,
+    ...(indexed ? { assessment: { part, total } } : {}),
     ...(paidDays===days&&raw.cashOutstanding===true?{cashOutstanding:true}:{}) };
 };
 
@@ -731,12 +782,29 @@ export const reparationsOf = (terms, { warId = "", date = "" } = {}) => {
   return [{ id: "reparation-v1:" + digest, warId: sourceWarId, payer: payment.payer, receiver: payment.receiver, share: payment.share, since, days: payment.years * 365, paidDays: 0 }];
 };
 
+// When two economies merge, neither country's existing obligations are
+// suddenly priced against the whole new economy. Keep the signed rate
+// and index only its original share of output to later growth.
+export function reparationBase(payment, gdp) {
+  const basis = payment?.assessment;
+  if (!basis || !Number.isSafeInteger(gdp) || gdp <= 0 ||
+      !Number.isSafeInteger(basis.part) || !Number.isSafeInteger(basis.total) ||
+      basis.part <= 0 || basis.part >= basis.total) return gdp;
+  const total = BigInt(basis.total);
+  return Math.max(1, Number((BigInt(gdp) * BigInt(basis.part) + total / 2n) / total));
+}
+
+export function reparationShare(payment) {
+  const basis = payment.assessment;
+  return basis ? payment.share * (basis.part / basis.total) : payment.share;
+}
+
 // What a period's reparations come to.
 //   reparations   world.reparations as the period begins
 //   days          how long the period was
 //   gdpOf         (name) => its GDP, 0 where its economy is not known
 // Returns { reparations, payments }: the list to keep, and what was paid:
-// [{ payer, receiver, amount, share }], `share` being the part of the payer's
+// [{ payer, receiver, amount, share, days }], `share` being the part of the payer's
 // GDP that left it (so many points of it are owed more, or owed less).
 export const reparationsDue = (reparations, { days = 0, gdpOf = null } = {}) => {
   const span = Math.max(0, Math.round(figure(days)));
@@ -747,9 +815,9 @@ export const reparationsDue = (reparations, { days = 0, gdpOf = null } = {}) => 
     const paying = Math.min(span, entry.days - entry.paidDays);
     if (paying > 0) {
       const gdp = typeof gdpOf === "function" ? figure(gdpOf(entry.payer)) : 0;
-      const share = (entry.share * paying) / 365;
+      const share = (reparationShare(entry) * paying) / 365;
       // (A payer with no economy on its sheet pays in the story only: the days still count.)
-      if (gdp > 0) payments.push({ payer: entry.payer, receiver: entry.receiver, amount: gdp * share, share });
+      if (gdp > 0) payments.push({ payer: entry.payer, receiver: entry.receiver, amount: gdp * share, share, days: paying });
     }
     const next = { ...entry, paidDays: entry.paidDays + paying };
     if (next.paidDays < next.days) kept.push(next);
@@ -765,7 +833,8 @@ export const describeReparation = (entry) => {
   const left = Math.max(0, read.days - read.paidDays);
   const years = left / 365;
   const span = years >= 1 ? `${round(years, 1)} more ${round(years, 1) === 1 ? "year" : "years"}` : `${Math.max(1, Math.round(left / 30))} more ${Math.round(left / 30) <= 1 ? "month" : "months"}`;
-  return `${read.payer} pays ${read.receiver} ${round(read.share * 100, 1)}% of its economy a year in reparations, for ${span}`;
+  if (read.assessment) return `${read.payer} pays ${read.receiver} ${round(read.share * 100, 2)}% of its original share of the combined economy a year in reparations, for ${span}`;
+  return `${read.payer} pays ${read.receiver} ${round(read.share * 100, 2)}% of its economy a year in reparations, for ${span}`;
 };
 
 // ---- treaties -------------------------------------------------------------------------------

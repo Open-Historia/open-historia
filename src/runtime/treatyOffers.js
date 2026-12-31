@@ -21,6 +21,7 @@
 // two at a time. Until it is signed an offer is the two's own business
 // (multiplayer/host/projection.js). Pure, and loads in plain Node.
 
+import { hasWarClause, keptWarReferences, matchesWarOffer, warReferences } from "./warClauses.js";
 import { warBetween } from "./peaceTerms.js";
 import { GROUP_DEAL_TYPES, isGroupDealType } from "./groupParties.js";
 import { normalizeAgreementEffects } from "./agreementEffects.js";
@@ -80,6 +81,7 @@ const normalizeTreatyOffer = (raw) => {
     // words, and the chat it was drafted in.
     ...(drafted ? { drafted: true } : {}),
     ...(drafted && list(raw?.parties).length >= 2 ? { parties: [...new Set(list(raw.parties).map((party) => clean(party)).filter(Boolean))].slice(0, 12) } : {}),
+    ...(drafted && hasWarClause(raw) ? { warReferences: keptWarReferences(raw.warReferences) } : {}),
     ...(drafted && normalizeAgreementEffects(raw?.effects) ? { effects: normalizeAgreementEffects(raw.effects) } : {}),
     ...(drafted && termsText(raw?.proposal) ? { proposal: termsText(raw.proposal) } : {}),
     ...(clean(raw?.chatId, 160) ? { chatId: clean(raw.chatId, 160) } : {}),
@@ -175,6 +177,7 @@ export const recordDraftedTreaty = (world, { from = "", to = "", status = "open"
     terms: treaty?.terms,
     parties: treaty?.parties,
     effects: treaty?.effects,
+    ...(hasWarClause(treaty) ? { warReferences: warReferences(world?.wars, from, to) } : {}),
     proposal,
     chatId,
     date,
@@ -214,6 +217,9 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
   if (op !== "sign" && op !== "decline") return nothing("unknown");
   if (fold(offer.to) !== fold(country)) return nothing("not-yours");
   if (op === "decline") return { world: { ...world, treatyOffers: normalizeTreatyOffers(marked("declined")) }, error: "", agreement: null };
+  if (!matchesWarOffer(offer, world?.wars)) {
+    return { world: { ...world, treatyOffers: normalizeTreatyOffers(marked("lapsed")) }, error: "not-open", agreement: null };
+  }
   if (!offer.drafted && Array.isArray(players) && !players.some((name) => fold(name) === fold(offer.from))) return nothing("maker-gone");
   // (A treaty drafted in a chat, a truce or a peace among them, is made in a war as well.)
   if (!offer.drafted && !isGroupDealType(offer.type) && warBetween(world?.wars, offer.from, offer.to)) {
@@ -230,6 +236,7 @@ export const answerTreaty = (world, { op = "", ref = "", country = "", date = ""
     // A drafted treaty's parties as drafted (the one who gives first); a person's treaty its two.
     parties,
     ...(offer.effects ? { effects: offer.effects } : {}),
+    ...(offer.warReferences ? { warReferences: offer.warReferences } : {}),
     startedDate: day,
     lastUpdatedDate: day,
     terms: offer.terms,
@@ -257,6 +264,6 @@ export const withTurnTreatyOffers = (offers, { wars = [], round = 0 } = {}) => {
     const stale = turn - whole(offer.round) >= TREATY_OFFER_STANDS_ROUNDS;
     // (A deal with a group is made in a war as well as out of one.)
     const atWar = !offer.drafted && !isGroupDealType(offer.type) && warBetween(wars, offer.from, offer.to);
-    return stale || atWar ? { ...offer, status: "lapsed", answeredRound: turn } : offer;
+    return stale || atWar || !matchesWarOffer(offer, wars) ? { ...offer, status: "lapsed", answeredRound: turn } : offer;
   }));
 };

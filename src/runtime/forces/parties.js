@@ -92,6 +92,7 @@ const OPEN = new Set(["active", "ceasefire"]);
 export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion = null, incursionFoes = null, incursionStamp = null } = {}) => {
   const enemies = new Map();
   const partners = new Map();
+  const armistices = new Map();
   const add = (map, a, b) => {
     if (!map.has(a)) map.set(a, new Set());
     map.get(a).add(b);
@@ -103,7 +104,15 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     const sideA = list(war?.sideA).map(nameKey).filter(Boolean);
     const sideB = list(war?.sideB).map(nameKey).filter(Boolean);
     for (const side of [sideA, sideB]) for (const one of side) for (const other of side) if (one !== other) add(partners, one, other);
-    if (status !== FOUGHT) continue;
+    if (status !== FOUGHT) {
+      // A force already beyond the line is not a new hostile incursion
+      // every morning of an agreed pause.
+      if (war.ceasefireUntil) for (const one of sideA) for (const other of sideB) {
+        add(armistices, one, other);
+        add(armistices, other, one);
+      }
+      continue;
+    }
     fought.push({ id: clean(war?.id), sideA, sideB });
     for (const one of sideA) {
       for (const other of sideB) {
@@ -113,6 +122,8 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
       }
     }
   }
+  const paused = (a, b) => armistices.size > 0 && armistices.get(nameKey(a))?.has(nameKey(b)) === true
+    && !enemies.get(nameKey(a))?.has(nameKey(b));
   const kins = new Map();
   const kin = (name) => {
     if (typeof kinOf !== "function") return "";
@@ -164,7 +175,7 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     const other = nameKey(b);
     if (!one || !other || one === other) return false;
     if (enemies.get(one)?.has(other) === true) return true;
-    if (typeof incursion !== "function") return false;
+    if (typeof incursion !== "function" || paused(one, other)) return false;
     if (!stamped) return incursion(one, other) === true || incursion(other, one) === true;
     fresh();
     const known = struck.get(one, other);
@@ -218,9 +229,10 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
   const foesOf = (name) => {
     const set = typeof incursionFoes === "function" ? incursionFoes(nameKey(name)) : [];
     if (set.length === 0) return enemiesOf(name);
-    return [...new Set([...enemiesOf(name), ...set])];
+    return [...new Set([...enemiesOf(name), ...set])].filter(foe => !paused(name, foe));
   };
-  const fights = (name) => atWar(name) || (typeof incursionFoes === "function" && incursionFoes(nameKey(name)).length > 0);
+  const fights = (name) => atWar(name) || (typeof incursionFoes === "function"
+    && incursionFoes(nameKey(name)).some(foe => !paused(name, foe)));
   // Whether names are hostile to one owner, as one test: the same test for him while what it turns on stands (the
   // incursions' stamp), so that what is asked of it may be kept by the test (ground.js keeps a table of it by owner).
   const hostileTos = new Map();
@@ -246,7 +258,9 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     if (!one) return [];
     const keys = new Set(enemies.get(one) ?? []);
     if (typeof incursion === "function") {
-      if (typeof incursionFoes === "function") for (const key of incursionFoes(one)) keys.add(key);
+      if (typeof incursionFoes === "function") {
+        for (const key of incursionFoes(one)) if (!paused(one, key)) keys.add(key);
+      }
       else return null;
     }
     keys.delete(one);
@@ -267,7 +281,7 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     return [...keys];
   };
   const kinKey = (name) => kin(name);
-  return { hostile, hostileTo, hostileKeys, togetherKeys, kinKey, leaves: leave, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
+  return { hostile, hostileTo, hostileKeys, paused, togetherKeys, kinKey, leaves: leave, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
 };
 
 // THE RULE. What troops do on the ground is set by their mode (state.js), not by the order they are under: a

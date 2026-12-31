@@ -9,7 +9,8 @@ import { applyInstitutionLifecycleCommandCore, institutionBusinessDue } from "..
 import { termsOfLetter } from "../../runtime/peaceTerms.js";
 import { PUPPET_COUP_LOYALTY } from "../../runtime/puppets.js";
 import { spyEventForLedger } from "../../runtime/spycraft.js";
-import { offerPeace, playerDiplomacy } from "./warAndPeace.js";
+import { freshLetterId, netLossForLetter } from "./peaceInitiative.js";
+import { answerPeaceProposal, offerPeace, playerDiplomacy } from "./warAndPeace.js";
 import { clockInstitutions, clockIntelligence, clockOutreach, commitClockDiplomacy, prepareClockLetters } from "./clockDiplomacy.js";
 
 const game = { country: "Aland", round: 8, gameDate: "2016-01-31" };
@@ -184,4 +185,67 @@ test("a change to agents, demands or memberships while a day is in flight invali
   for (const key of ["spies", "intelligence", "puppets", "chargedRefusals", "institutions", "storylines", "powerStatus"]) {
     assert.equal(clockPatch({ ...base, world: { [key]: ["changed"] }, events: [] }, prepared).retry, true, key);
   }
+});
+
+test("a real setback can reopen talks during one clock round without recycling an old letter", () => {
+  const opening = gameMap(4);
+  const from = "Borduria", to = "Aland", players = [to];
+  const messageId = "msg-peace-8-borduria-aland";
+  const terms = termsOfLetter(send(opening)[0].peaceOffer);
+  const proposal = offerPeace(opening, {
+    from, to, players, terms, messageId, round: 8, date: "2016-01-03",
+    netLossAtOffer: netLossForLetter(opening, from, to, catalog),
+  });
+  assert.equal(proposal.offer.netLossAtOffer, .4);
+  const dismissed = playerDiplomacy(proposal.world, { country: to, op: "decline", ref: proposal.offer.id,
+    date: "2016-01-14", round: 8, players });
+  const state = normalizeWorldState(JSON.parse(JSON.stringify(dismissed.world)));
+  assert.equal(state.peaceOffers[0].answeredDate, "2016-01-14");
+  const shift = (loss, date = "2016-01-21", round = 8) =>
+    send({ ...state, ...gameMap(loss) }, { ...game, gameDate: date, round });
+  assert.deepEqual(shift(9, "2016-01-20"), []);
+  assert.deepEqual(shift(4, "2016-07-14", 17), [], "time alone makes no new concessions");
+  assert.deepEqual(shift(5), []);
+  const revised = shift(7)[0];
+  assert.ok(revised.peaceOffer.reparationsPercent > terms.reparations.share * 100);
+  assert.match(revised.openingMessage, /worsened/);
+  const unique = freshLetterId(messageId, state.peaceOffers, "2016-01-21");
+  assert.notEqual(unique, messageId);
+  const next = { ...state, ...gameMap(7) };
+  const filed = offerPeace(next, { from, to, players, terms: termsOfLetter(revised.peaceOffer), round: 8, messageId: unique,
+    date: "2016-01-21", netLossAtOffer: netLossForLetter(next, from, to, catalog) });
+  assert.equal(filed.world.peaceOffers.length, 2);
+  assert.deepEqual(filed.world.peaceOffers.map(row => row.status), ["declined", "open"]);
+  assert.deepEqual(send({ ...filed.world, ...gameMap(10) }), []);
+  assert.equal(playerDiplomacy(filed.world, { country: to, op: "accept", ref: proposal.offer.id, players }).world, filed.world);
+});
+
+test("in danger of collapse a prior demand can become a counterproposal for the old borders, never a signature", () => {
+  const country = "Aland", from = "Borduria", players = [country];
+  const proposal = playerDiplomacy(gameMap(4), { country, players, to: from, ref: "ab", op: "propose",
+    date: "2016-01-10", round: 8, terms: { territory: "as held", puppet: { subject: from, overlord: country, kind: "satellite" } } });
+  const refusal = answerPeaceProposal(proposal.world, { from, to: country, verdict: { verdict: "decline" },
+    players, round: 8, date: "2016-01-15" });
+  assert.equal(refusal.outcome, "declined");
+  const exhausted = { ...refusal.world, ...gameMap(9), warWeariness: [{ country: from, value: 95 }] };
+  const [letter] = send(exhausted);
+  assert.equal(letter.peaceOffer.territory, "restored");
+  assert.equal(letter.peaceOffer.moreTerms, "puppet~Borduria~satellite");
+  const filed = offerPeace(exhausted, { from, to: country, terms: termsOfLetter(letter.peaceOffer),
+    players, date: game.gameDate, round: 8 });
+  assert.equal(filed.world.wars[0].status, "active");
+  assert.equal(filed.world.puppets?.length ?? 0, 0);
+  assert.equal(filed.offer.terms.puppet.subject, from);
+  const signed = playerDiplomacy(normalizeWorldState(filed.world), { country, players, op: "accept",
+    ref: filed.offer.id, round: 8, date: game.gameDate, regions: catalog }).world;
+  assert.equal(signed.wars[0].status, "ended");
+  assert.equal(signed.puppets[0].puppet, from);
+  assert.equal(signed.puppets[0].overlord, country);
+  assert.equal(signed.regionOwnershipOverrides.B1, from);
+  for (const other of [
+    { ...exhausted, ...gameMap(4) },
+    { ...exhausted, peaceOffers: [{ ...exhausted.peaceOffers[0], status: "withdrawn" }] },
+    { ...exhausted, wars: [{ ...exhausted.wars[0], id: "another" }] },
+    { ...exhausted, puppets: [{ puppet: from, overlord: "Cisland", status: "active" }] },
+  ]) assert.equal(send(other)[0]?.peaceOffer.moreTerms, undefined);
 });

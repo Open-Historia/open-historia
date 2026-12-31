@@ -10,8 +10,8 @@
 // dated by the game's date: the hand edit is the cause, and the next time skip
 // is told of it (noteGmChange("puppets", …)).
 //
-// Annex ends the arrangement here and nothing more: the land moves through the
-// Annex Country tool's own transfer, called by the panel after this succeeds.
+// Annex stages the end of the arrangement here. The panel commits it only
+// when the land and accounts have moved together (administrativeUnion.js).
 
 import { applyPuppetUpdates } from "../AI/nativeDiplomaticDirector.js";
 import { PUPPET_KINDS, puppetKindLabel } from "../../runtime/puppets.js";

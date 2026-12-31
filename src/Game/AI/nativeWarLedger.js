@@ -12,6 +12,7 @@
 // - suitable for the Stats -> Current Conflicts panel
 
 import { normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
+import { holdingFire } from "../../runtime/ceasefire.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
 import { defenceAccess } from "../../runtime/alliances.js";
 import {
@@ -459,7 +460,7 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
       note: (startNote ? startNote.cause : normalizeString(update.note)) || normalizeString(war.note),
       sourceEventIds: [...normalizeArray(war.sourceEventIds), ...eventIds],
       storylineIds: [...normalizeArray(war.storylineIds), ...storylineIds],
-      lastUpdatedDate: eventDate || war.lastUpdatedDate,
+      lastUpdatedDate: op === "resume" && war.ceasefireUntil ? war.ceasefireUntil : eventDate || war.lastUpdatedDate,
       updatedRound: turn,
     });
     if (!normalized) return { error: `War ${war.id} became invalid after ${op}.` };
@@ -488,6 +489,11 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
     }
     const [sideA, sideB] = warSidesOf(update.actors, update.opponents);
     if (!sideA.length || !sideB.length) return { error: `War ${asked} start requires non-empty opposing actors and opponents.` };
+    for (const paused of map.values()) {
+      if (!holdingFire(paused, eventDate)) continue;
+      if (sideA.some(a => warSideOf(paused, a) && sideB.some(b => warSideOf(paused, b)
+          && warSideOf(paused, a) !== warSideOf(paused, b)))) return { war: paused };
+    }
     return open({ sideA, sideB, title: startNote.title, cause: startNote.cause, renews: prior ? prior.id : normalizeString(update.renews) });
   }
 
@@ -542,6 +548,7 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
     return save({ ...prior, status: "ceasefire" });
   }
   if (op === "resume") {
+    if (holdingFire(prior, eventDate)) return { war: prior };
     if (prior.status === "active") return { war: prior };
     if (prior.status === "ended") {
       return open({ sideA: prior.sideA, sideB: prior.sideB, title: prior.title, cause: normalizeString(update.note), renews: prior.id });
@@ -1226,6 +1233,7 @@ export const buildCanonicalWarContext = (world, { round = 0 } = {}) => {
   return [
     ...current.map((war) =>
       `- ${war.id} | ${war.status.toUpperCase()} | SIDE A: ${war.sideA.join(", ")} | SIDE B: ${war.sideB.join(", ")} | started ${war.startedDate || "unknown"}` +
+      (war.ceasefireUntil ? " | no fighting until " + war.ceasefireUntil : "") +
       (war.note ? ` | latest: ${war.note}` : ""),
     ),
     ...endedLines,

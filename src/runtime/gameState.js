@@ -17,6 +17,7 @@ import { normalizeCallsToArms } from "./alliances.js";
 import { normalizePeaceOffers, normalizePeaceTreaties, normalizeReparations } from "./peaceTerms.js";
 import { normalizeTreatyOffers } from "./treatyOffers.js";
 import { normalizeWarWeariness } from "./warWeariness.js";
+import { keptWarReferences } from "./warClauses.js";
 import { MAX_WAR_SIDE_MEMBERS, normalizeWarRecord, normalizeWarRecords, referencedWarIds } from "./warRecord.js";
 import { normalizeWarResources } from "./warResources.js";
 import { normalizeAttrition } from "./attrition.js";
@@ -4388,6 +4389,7 @@ const normalizeWorldAgreement = (entry, identityWorld, index = 0) => {
     // signing's effects, the months run, the days toward the next month, its end's
     // effects, and who broke it.
     ...(normalizeAgreementEffects(entry.effects) ? { effects: normalizeAgreementEffects(entry.effects) } : {}),
+    ...(Array.isArray(entry.warReferences) ? { warReferences: keptWarReferences(entry.warReferences) } : {}),
     ...(entry.effectsApplied === true ? { effectsApplied: true } : {}),
     ...(Number(entry.monthsRun) > 0 ? { monthsRun: Math.min(600, Math.trunc(Number(entry.monthsRun))) } : {}),
     ...(Number(entry.carryDays) > 0 ? { carryDays: Math.min(3650, Math.round(Number(entry.carryDays))) } : {}),

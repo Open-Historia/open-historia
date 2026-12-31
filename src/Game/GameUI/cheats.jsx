@@ -14,6 +14,7 @@ import {
     JSON_URLS,
     getNationFlags,
     loadCountryNames,
+    getPrimedScenarioRegionCatalog,
     loadRegionCatalog,
     loadRollbackSnapshotIndex,
     readJson,
@@ -77,7 +78,9 @@ import { applyEventRowChange } from "../../runtime/eventEditorRows.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { switchPlayerControl as switchPlayerControlUnmarked } from "../../runtime/playerControlSwitch.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
-import { annexationImpacts, countryAnnexation, regionOwnerNow } from "../../runtime/gmAnnex.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { administrativeUnion, transferRegion } from "./administrativeUnion.js";
+import { regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { polityNameInUse } from "../../runtime/gmPolityNames.js";
 import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryEditorTreasuryText, countryNativeStatEditBlocker, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
@@ -163,41 +166,33 @@ const noteGmChange = async (kind, summary, step = null) => {
     }
 };
 
-// Through the event-impact seam, as the Region Inspector's edits and a
-// time skip's annexations go: the title moves, old claims are settled
-// and the sovereign is the new owner (runtime/gmAnnex.js).
-const annexByHand = (world, impacts, game) => applyEventImpactsToWorld({
-    preservePolityKeys: true,
-    world,
-    round: game?.round || 0,
-    events: [{
-        id: `admin-annex-${Date.now().toString(36)}`,
-        date: game?.gameDate || game?.startDate || "",
-        title: "Cheats annexation",
-        description: "Structured administrative annexation from the Cheats panel.",
-        importance: "minor",
-        kind: "world",
-        notable: false,
-        playerRelated: false,
-        impacts,
-        source: "manual-admin",
-    }],
-}).world;
+const transferProblem = () => uiString("No settlement was applied. Check control of the regions and both national accounts.");
 
-// Every region `source` holds, handed to `owner`: the Annex Country tool's
-// transfer, which the Puppet States tool's Annex hands its land to as well.
-// Each region's owner as the map shows it (runtime/gmAnnex.js): a hand-drawn
-// region carries its owner by name and no country code, so the code alone
-// matched nothing and reported success.
-// Of a region held in parts only its part moves (runtime/gmAnnex.js countryAnnexation).
-// Returns how many regions moved; none moved writes nothing.
-const transferWholeCountry = async (source, owner, game) => {
-    const world = await readWorldState({ force: true });
-    const { impacts, count } = countryAnnexation(world, await loadRegionCatalog(), source, owner);
-    if (count === 0) return 0;
-    const whole = { ...impacts, polityChanges: [{ code: source, operation: "dissolve" }] };
-    await writeWorldState(annexByHand(world, whole, game));
-    return count;
+const changeMap = async (campaign, game, decide) => {
+    await mutateWorldState(async world => {
+        if (isSimulationBusy() || getLibraryState()?.activeGameId !== campaign) throw new Error(transferProblem());
+        const current = await readGameData({ force: true });
+        const next = decide(world, current);
+        if (!next || isSimulationBusy()) throw new Error(transferProblem());
+        return next;
+    }, playerWriteOptions(game, campaign));
+};
+
+// A map click and a Puppet States annexation use the same guarded write.
+const transferWholeCountry = async (source, host, game, options) => {
+    const library = getLibraryState();
+    const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
+    const campaign = options.campaign;
+    const catalog = await loadRegionCatalog();
+    let result;
+    await changeMap(campaign, game, (world, live) => {
+        result = administrativeUnion(world, {
+            game: live, scenarioId, catalog, titles: getPrimedScenarioRegionCatalog() ?? catalog,
+            source, host, ...options,
+        });
+        return result?.world;
+    });
+    return result;
 };
 
 const TOOLS = [
@@ -3337,15 +3332,15 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
         return `${puppet} is free of ${overlord}.`;
     });
 
-    // The ledger first, then the land, through the Annex Country transfer.
+    // A failed territorial transfer also leaves the arrangement in force.
     const annex = () => runBusy(async () => {
         const { overlord, puppet } = current;
-        await apply({ op: "annex", overlord, puppet });
+        const { world: changed, count } = await transferWholeCountry(puppet, overlord, game, {
+            campaign: getLibraryState()?.activeGameId, puppet: true,
+        });
+        setWorld(changed);
         setEditing(null);
         setArmed("");
-        const count = await transferWholeCountry(puppet, overlord, game);
-        if (!count) return `${puppet} no longer answers to ${overlord} as a puppet, but no regions were found under its name: move its land with Annex Country.`;
-        await noteGmChange("territory", `Annexed the whole of ${puppet} into ${overlord} by hand (${count} regions).`);
         return count === 1
             ? `${puppet} annexed into ${overlord} (1 region). The map updates within a few seconds.`
             : `${puppet} annexed into ${overlord} (${count} regions). The map updates within a few seconds.`;
@@ -4926,51 +4921,42 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         : `Click regions to hand to ${nameOf(owner)} — Done when finished`,
                     async (props) => {
                         try {
+                            const campaign = getLibraryState()?.activeGameId;
                             const world = await readWorldState({ force: true });
-                            const overrides = { ...world.regionOwnershipOverrides };
+                            const overrides = world.regionOwnershipOverrides ?? {};
                             if (wholeCountry) {
-                                // Resolve the clicked region's CURRENT owner. On a stock
-                                // map a region reassigned via regionOwnershipOverrides still
-                                // carries its original GID_0 in the tile, so reading the raw
-                                // property annexed the wrong country — consult the override
-                                // for this region id first.
+                                // Occupation does not change the legal owner of the clicked country.
                                 const clickedId =
                                     props.id != null
                                         ? String(props.id)
                                         : props.GID_1 != null
                                             ? String(props.GID_1)
                                             : "";
-                                // Both sides of the comparison below must be in ONE
-                                // namespace. `source` came from the click (an owner
-                                // name, or a GADM code via the tail) and `effective`
-                                // from the catalog (always a code), so a miss here
-                                // transfers nothing and reports success.
-                                const clickedGid0 = String(props.GID_0 || props.gid0 || "");
-                                const source =
-                                    (clickedId && overrides[clickedId])
-                                    || props.owner
-                                    || COUNTRY_NAMES[clickedGid0]
-                                    || clickedGid0;
-                                if (!source || source === owner) return;
-                                const count = await transferWholeCountry(source, owner, game);
-                                if (count === 0) {
+                                const previousOwner = overrides[clickedId];
+                                const source = world.regionSovereigntyOverrides?.[clickedId] || regionOwnerNow({
+                                    id: clickedId, country: props.owner, countryCode: props.GID_0 || props.gid0,
+                                }, overrides);
+                                if (!source || world.polityOverrides?.[source]?.status === "dissolved") {
                                     setStatus(`Failed: no regions of ${nameOf(source)} were found on the map, so nothing was annexed.`, "error");
                                     return;
                                 }
-                                await noteGmChange("territory", `Annexed the whole of ${nameOf(source)} into ${nameOf(owner)} by hand (${count} regions).`);
+                                if (source === owner) {
+                                    setStatus(uiString("Pick another country on map →"));
+                                    return;
+                                }
+                                const { count } = await transferWholeCountry(source, owner, game, { campaign, clickedId, previousOwner });
                                 setStatus(`${nameOf(source)} annexed into ${nameOf(owner)} (${count} regions). The map updates within a few seconds.`);
                             } else {
-                                if (!props.GID_1) return;
-                                const regionId = String(props.GID_1);
-                                const label = String(props.NAME_1 || props.GID_1);
-                                const from = regionOwnerNow({ id: regionId, country: props.owner, countryCode: props.GID_0 || props.gid0 }, overrides);
-                                if (from !== owner) {
-                                    await writeWorldState(annexByHand(world, annexationImpacts(world, [{ id: regionId, name: label, from }], owner), game));
-                                    await noteGmChange("territory", "", {
-                                        group: `regions→${owner}`,
-                                        template: `Moved {items} to ${nameOf(owner)} by hand.`,
-                                        item: label,
-                                    });
+                                const id = String(props.GID_1 ?? props.id ?? "");
+                                if (!id) return;
+                                const label = String(props.NAME_1 || id);
+                                const province = { id, name: label, country: props.owner, countryCode: props.GID_0 || props.gid0 };
+                                const expected = regionOwnerNow(province, overrides);
+                                province.sovereign = world.regionSovereigntyOverrides?.[id] || expected;
+                                if (expected !== owner || province.sovereign !== owner) {
+                                    await changeMap(campaign, game, (latest, live) => transferRegion(latest, {
+                                        game: live, owner, ownerName: nameOf(owner), province, expected,
+                                    }));
                                 }
                                 setStatus(`${label} → ${nameOf(owner)}. Keep clicking, or press Done.`);
                             }

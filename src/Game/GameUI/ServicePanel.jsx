@@ -1,16 +1,12 @@
 /*! Open Historia — manpower and the cost of each war. AGPL-3.0-or-later. */
 import React from "react";
 import { getStoredLanguage } from "../../runtime/i18n.js";
-import { polityDisplayName } from "../../runtime/polityNames.js";
-import { lookupLabel, uiString as t } from "../../runtime/translator.js";
+import { countryLabel as place } from "./countryLabel.js";
+import { uiString as t } from "../../runtime/translator.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import "./servicePanel.css";
 
 const format = value => value.toLocaleString(getStoredLanguage() || undefined);
-const place = code => {
-  const name = polityDisplayName(code);
-  return lookupLabel(name) || name;
-};
 
 export function ServicePanel({ service, people, capacity, details = false }) {
   if (!service) return null;
