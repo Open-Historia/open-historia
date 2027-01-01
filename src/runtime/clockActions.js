@@ -88,6 +88,14 @@ export function actionContextFits(context, state) {
 }
 
 export const emptyActionStatus = { auto: true, running: false, stages: new Map(), limit: null };
+// The badge, queue totals and each order must give the same next step.
+export function clockStage({ stages, running, recheck }, id) {
+  const stage = stages.get(id);
+  if (stage === "turn" && recheck?.has(id)) return "recheck";
+  if (stage === "ready" && !running) return "paused";
+  return stage;
+}
+
 const slow = ["failed", "turn", "review", "stopped"];
 const live = (byId, row) => sameValue(row, byId.get(row.id));
 const openBudget = () => ({ allowed: true, left: Infinity });
@@ -95,7 +103,7 @@ const openBudget = () => ({ allowed: true, left: Infinity });
 // One batch at a time. Never hold a campaign write lock while waiting for an
 // answer. The day takes a copy of ready orders, then rechecks each one in its
 // own transaction. Only a successful publication acknowledges this delivery.
-export function createClockActions({ read, load, save, resolve, inspect, publish, allowance = openBudget, timeout = 120000 }) {
+export function createClockActions({ read, load, save, resolve, inspect, reports, publish, allowance = openBudget, timeout = 120000 }) {
   let actor = "", preferences = null, enabled = false, auto = true;
   let running = false, committing = false, closed = false, pending = null;
   let planned = new Map(), limit = null;
@@ -139,10 +147,11 @@ export function createClockActions({ read, load, save, resolve, inspect, publish
   };
   const remember = () => {
     if (!actor || !preferences) return;
-    // Only IDs, no order text, chat, or answer in browser preferences.
+    // Only IDs and fingerprints. No order text, chat or answer in preferences.
     // Closing before a manual batch starts revokes that confirmation.
     const awaiting = new Set([...(pending?.rows ?? []).map(row => row.id), ...ready.keys()]);
-    const snapshot = { version: 2, auto, held: [...[...held].map(([id, stage]) => [id, stage === "staff" ? "review" : stage]), ...[...approved.keys()].map(id => [id, "review"])], awaiting: [...awaiting] };
+    const receipts = reports?.record(actor, ready);
+    const snapshot = { version: 2, auto, ...(receipts?.length && { receipts }), held: [...[...held].map(([id, stage]) => [id, stage === "staff" ? "review" : stage]), ...[...approved.keys()].map(id => [id, "review"])], awaiting: [...awaiting] };
     if (!sameValue(preferences, snapshot)) {
       preferences = snapshot;
       save(actor, snapshot);
@@ -243,9 +252,17 @@ export function createClockActions({ read, load, save, resolve, inspect, publish
           if (slow.includes(stage) && next.has(id)) hold(id,
             stage === "failed" && preferences.version !== 2 ? "review" : stage);
         }
-        // A crash between a request and its midnight save is uncertain.
+        // A response already finished on this device can still be published
+        // at midnight. An interrupted or missing one is never sent again
+        // without the player's decision.
         if (Array.isArray(preferences.awaiting)) {
-          for (const id of preferences.awaiting) if (next.has(id)) hold(id, "failed");
+          const saved = new Map(Array.isArray(preferences.receipts) ? preferences.receipts.filter(Array.isArray) : []);
+          for (const id of preferences.awaiting) {
+            if (!next.has(id) || held.has(id)) continue;
+            const item = ready.size < READY_LIMIT && reports?.recover(actor, next.get(id), saved.get(id), state);
+            if (item) ready.set(id, item);
+            else hold(id, saved.has(id) ? "review" : "failed");
+          }
         }
       } else {
         for (const row of rows) if (clockRoute(row) !== "unit") hold(row.id, "review");

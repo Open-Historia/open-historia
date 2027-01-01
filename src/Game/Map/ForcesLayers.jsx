@@ -79,6 +79,7 @@ import { eraSettingOf } from "../../runtime/warSettings.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
+import { hasIndustrialMap, watchIndustrialMap } from "./industrialMap.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const NO_FORMATIONS = Object.freeze([]);
@@ -180,8 +181,9 @@ const ForcesLayers = () => {
   const picked = useWarRoom((state) => state.picked);
   // Keep the ground itself and the active branch visible. A landing,
   // troop selection or a land tool still needs the actual counters.
+  const industryMap = useSyncExternalStore(watchIndustrialMap, hasIndustrialMap, hasIndustrialMap);
   const overview = useWarRoom(s => s.open && s.forces && !!s.coverage &&
-    !s.picked?.length && ["pan", "fleet", "aircraft"].includes(s.tool));
+    !s.picked?.length && ["pan", "fleet", "aircraft"].includes(s.tool)) || industryMap;
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
   const everyTroopWanted = useEveryTroopShown();
@@ -654,7 +656,7 @@ const ForcesLayers = () => {
       <ForcesArrows forces={begun && !overview ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
       {/* Harbours, airfields, wings and the day's fire between ships, shore and air (SeaAirMarks.jsx). */}
       {roomOpen && begun && <TheaterLayer beforeId={lineBefore} />}
-      <SeaAirMarks forces={begun ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
+      <SeaAirMarks forces={begun && !industryMap ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
       <Source id="forces-orders-source" type="geojson" data={overview ? EMPTY : orderData}>
         <Layer
           id="forces-orders-casing"

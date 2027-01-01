@@ -158,6 +158,14 @@ const valid = (row, indicators, staff = false) => {
   return row.outcome === "implement" && row.duration === 0 && row.direction !== "unchanged" &&
     !projectOnly(row.effect);
 };
+// A locally recovered report passes the same schema and current indicator
+// checks as a fresh answer. A staff instruction always needs a new review.
+export function validClockReport(decision, state) {
+  return ["implement", "project", "refused"].includes(decision?.outcome) &&
+    typeof decision.id === "string" && /^A[1-9]\d*$/u.test(decision.id) &&
+    valid(decision, decisionInput([], state).indicators);
+}
+
 const decode = answer => {
   const input = answer?.toolInput;
   if (input && typeof input === "object") return unwrapMimickedToolCall(input, decisionTool.name);

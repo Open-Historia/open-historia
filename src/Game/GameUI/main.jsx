@@ -896,6 +896,7 @@ const Main = ({
     }), [advisorCssWidth, rightDrawerOpen, isMobile]);
   const toggleBottomPanel = useCallback((panelName) => {
     focusTrade(null);
+    setActionsTab(last => last?.mode?.region ? { ...last, mode: 2 } : last);
     setActiveBottomPanel((currentPanel) => (
       currentPanel === panelName ? null : panelName
     ));

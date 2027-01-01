@@ -706,6 +706,7 @@ export const removeGame = async (gameId) => {
   // Its related-events vectors (eventVectorStore.js), derived and rebuilt
   // should the game come back out of the trash.
   void import("./eventVectorStore.js").then(({ forgetGameVectors }) => forgetGameVectors(gameId)).catch(() => {});
+  void import("./clockReports.js").then(({ forgetClockReports }) => forgetClockReports(gameId)).catch(() => {});
   return applyLibraryCatalog(catalog);
 };
 

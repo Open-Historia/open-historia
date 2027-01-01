@@ -7,13 +7,9 @@ import { plantState } from "./factoryLine.js";
 import { openingName } from "./modernDayNames.js";
 import { supportedWorld } from "./projectAllowance.js";
 import { nameKey } from "./forces/parties.js";
-import { landShares } from "./dividedRegions.js";
-import { heldByTreaty } from "./peaceBorders.js";
+import { industrialControl, occupationRate } from "./industrialControl.js";
 
-// Occupation removes the local plant from the former operator. The
-// occupier can use only a part until title passes. This lost capacity
-// is never also paid to the home country.
-export const occupationRate = .35;
+export { occupationRate };
 export const openArea = (row, country, kind, count = 1) => Boolean(row && row.secure &&
   nameKey(row.title) === nameKey(country) && (kind !== "docks" || row.coast) && availableSlots(row) >= count);
 
@@ -71,9 +67,7 @@ function regions(world) {
       Object.keys(world.customRegions ?? {}).length) return null;
   const areas = new Map(), nations = new Map(), states = new Map();
   const mandates = constructionMandates(world);
-  const holder = id => world.groupAreas?.[id] || records[id];
-  const parts = landShares(world, holder);
-  const agreed = parts.size ? heldByTreaty(world) : null;
+  const { holder, parts, titleOf, legal: allowed } = industrialControl(world);
   const settled = {};
   const nation = name => {
     const key = nameKey(name);
@@ -84,7 +78,7 @@ function regions(world) {
     const id = area.id;
     if (!Object.hasOwn(records, id)) return null;
     const owner = holder(id);
-    const title = world.regionSovereigntyOverrides?.[id] || records[id];
+    const title = titleOf(id);
     const split = parts.get(id);
     const secure = !!title && nameKey(owner) === nameKey(title) && (!split ||
       split.every(p => nameKey(p.name) === nameKey(title)));
@@ -110,7 +104,7 @@ function regions(world) {
         operator.areas.push(row);
         seen.add(key);
       }
-      const legal = key === domestic || (split && !world.regionSovereigntyOverrides?.[id] && agreed?.(title, name));
+      const legal = allowed(id, name, title);
       if (legal && key !== domestic) (settled[id] ??= []).push(key);
       const access = share * (legal ? 1 : occupationRate);
       if (split) (row.parts ??= new Map()).set(key, access);

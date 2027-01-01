@@ -211,7 +211,8 @@ export function CountryProduction({ world, country, currency, blocked, mapRef, f
             </div>}
             {failed && <div role="alert">{t("Try again")}</div>}
             {factories ? <FactoryPanel {...{ world, country, currency, date, access, busy, issue, market, flags }}
-                own={!!plan} mapRef={mapRef} atlas={map?.atlas} {...plants} /> : <>
+                own={!!plan} mapRef={mapRef} atlas={map?.atlas} {...plants}
+                location={modeRequest?.country === country ? modeRequest.mode?.region : undefined} /> : <>
             {plan && !stock && !!plan.steps.length &&
                 <Queue {...{ world, country, date, currency, plan, busy, issue }} />}
             {stock && plan && <div className="oh-stock-intro">

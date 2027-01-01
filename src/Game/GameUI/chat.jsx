@@ -6266,7 +6266,7 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actio
         <Actions onOpenTime={() => onTogglePanel("skip")} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
         {/* Rostra, the social network (social.jsx), in the slot Projects had. */}
         {dock.launchers.includes("social") && <Social hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
-        {dock.launchers.includes("trade") && <TradeDock key={"trade-" + actorEpoch} initial={tradeResource} open={activePanel === "trade"} toggle={() => onTogglePanel("trade")} />}
+        {dock.launchers.includes("trade") && <TradeDock key={"trade-" + actorEpoch} mapRef={mapRef} initial={tradeResource} open={activePanel === "trade"} toggle={() => onTogglePanel("trade")} />}
         </div>
     );
 });

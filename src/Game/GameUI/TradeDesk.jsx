@@ -1,8 +1,7 @@
 /*! Open Historia — the player's trade desk. AGPL-3.0-or-later. */
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
-import { goodsKeys, industrialGoods, inputMix, manufacturingDelays } from "../../runtime/industrialGoods.js";
+import { goodsKeys, industrialGoods, inputMix } from "../../runtime/industrialGoods.js";
 import { sectors, tradeMarkets } from "../../runtime/modernDayTrade.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { serviceTitles } from "../../runtime/industryOrders.js";
@@ -18,52 +17,19 @@ import { useTurnRunning } from "./useTurnRunning.js";
 import { useEconomicPanel } from "./EconomicPanel.jsx";
 import { ExchangePartners } from "./ResourceExchange.jsx";
 import { SectorIcon } from "./ProductionPanel.jsx";
-import { cashLabel } from "./countryAccounts.js";
+import { GoodsIcon, MaterialLoss, amount, money, priceFor, volumeFor } from "./TradeFigures.jsx";
 import { openEconomyPanel } from "./economyPanelAccess.js";
+import { useCampaignMap } from "./useEconomicMap.js";
+import { SupplyMap } from "./SupplyMap.jsx";
+import { MapGlyph } from "./IndustrySummary.jsx";
 import "./tradeDesk.css";
 
 const national = Object.keys(sectors);
+const Icon = ({ id }) => national.includes(id) ? <SectorIcon sector={id} /> : <GoodsIcon id={id} />;
 const buying = row => row.deficit > 0;
 const sign = n => n < 0 ? "loss" : n > 0 ? "gain" : "";
 const shipment = row => buying(row) ? row.bought : row.sold;
 const delta = row => row.production - row.demand;
-const paths = {
-    trade: <path d="M3 7h17m-4-4 4 4-4 4m5 6H4m4-4-4 4 4 4" />,
-    fuel: <path d="M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13ZM8 15a4 4 0 0 0 4 4" />,
-    steel: <path d="M3 5h18v3H3zM3 16h18v3H3zM10 8v8m4-8v8" />,
-    aluminium: <path d="M3 17h12l6-6-2-4H8l-5 5zm0-5h11l1 5m-1-5 5-5" />,
-    copper: <path d="M4 14V8h16v6m-16-3a4 4 0 1 0 0 8h16V8M5 11c4 0 4 7 0 7m7-7v7m4-7v7" />,
-    gold: <path d="M4 12h6l2 6H2zm10 0h6l2 6H12zM9 5h6l2 6H7z" />,
-    rubber: <path d="M5 18C2 4 14 6 21 3c-1 6-1 19-16 15zm-2 3L15 9M9 15h5" />,
-    chips: <path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3" />,
-    composites: <path d="m2 8 10-5 10 5-10 5zm0 4 10 5 10-5M2 16l10 5 10-5" />,
-};
-
-function Icon({ id }) {
-    return paths[id] ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="21" height="21"
-        strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        {paths[id]}
-    </svg> : <SectorIcon sector={id} />;
-}
-
-function amount(cents, currency, signed = false) {
-    const { text, exact } = cashLabel(cents, currency, signed);
-    return <bdi dir="ltr" title={exact}>{text}</bdi>;
-}
-
-function money(value, currency, signed = false) {
-    return amount(BigInt(Math.round(value * 100)), currency, signed);
-}
-
-function volumeFor(id, currency) {
-    const unit = industrialGoods[id]?.unit;
-    const format = new Intl.NumberFormat(getStoredLanguage(), { notation: "compact", maximumSignificantDigits: 4 });
-    if (unit === "$M") return n => money(n * 1e6, currency);
-    if (!unit && id !== "energy") return n => money(n * 1e9, currency);
-    const suffix = t(id === "energy" ? "TWh" : unit);
-    return n => format.format(n) + " " + suffix;
-}
-
 function Partner({ shared, entry }) {
     const { flags, world, identityIndex } = shared;
     if (!entry) return <span className="oh-trade-name"><Icon id="trade" />{t("Automatic")}</span>;
@@ -110,25 +76,6 @@ function PartnerPicker({ shared, entries, value, select, disabled }) {
                 </button>)}
             </div>
         </div>}
-    </div>;
-}
-
-function MaterialLoss({ id, row, after }) {
-    if (!goodsKeys.includes(id) || (!row.shortage && !after?.shortage)) return null;
-    // The shares are additive. Isolate this input so a fuel order never
-    // promises to relieve an unrelated shortage of copper or rubber.
-    const loss = values => manufacturingDelays({ [id]: values }) ?? {};
-    const current = loss(row), proposed = after ? loss(after) : null;
-    const percent = entry => (entry?.idle || 0).toLocaleString(getStoredLanguage(), { maximumFractionDigits: 2 }) + "%";
-    return <div data-oh-part="trade.delays" className="oh-trade-loss">
-        <small>{t("Production lost to this shortage")}</small>
-        {Object.keys(inputMix).filter(k => current[k] || proposed?.[k]).map(k =>
-            <div className="oh-trade-line" key={k} data-production-loss={k}>
-                <span>{t(stores[k] ?? serviceTitles[k])}</span>
-                <bdi dir="ltr" data-tone={!proposed ? "loss" : sign((current[k]?.idle || 0) - (proposed[k]?.idle || 0))}>
-                    {percent(current[k])}{proposed && " → " + percent(proposed[k])}
-                </bdi>
-            </div>)}
     </div>;
 }
 
@@ -217,12 +164,10 @@ function InactiveOrder({ id, economy, shared, markets, decision, locked, side, o
 }
 
 function Price({ id, row, currency }) {
-    const unit = id === "energy" || id === "fuel" ? "MWh" : industrialGoods[id]?.unit;
-    const index = !unit || unit === "$M";
+    const price = priceFor(id, currency);
     return <span className="oh-trade-price">
-        <small>{t(index ? "Price index" : "Market price")}</small>
-        <strong dir="ltr">{index ? row.price.toLocaleString(getStoredLanguage()) :
-            <>{money(row.price, currency)} / {t(unit)}</>}</strong>
+        <small>{price.label}</small>
+        <strong dir="ltr">{price.format(row.price)}</strong>
     </span>;
 }
 
@@ -271,13 +216,16 @@ function Details({ id, economy, decision, markets, shared, locked }) {
     </section>;
 }
 
-function Exchange({ economy, markets, initial }) {
+function Exchange({ economy, markets, initial, region, mapRef }) {
     const { world, country, game, flags, currency } = economy;
     const market = markets.get(country);
     const [selected, select] = useState(() => listing(market, initial) ? initial :
         goodsKeys.find(k => market.goods?.[k].unmet > 0) || (market.goods ? "fuel" : "energy"));
     const id = listing(market, selected) ? selected : "energy";
     const current = industrialGoods[id] ? goodsKeys : national;
+    const map = useCampaignMap(mapRef);
+    const [explore, setExplore] = useState(region && industrialGoods[id] ? { key: id, region } : null);
+    const canExplore = !!(market.goods && map?.getContainer && map?.fitBounds);
     const running = useTurnRunning();
     const decision = useDecision(world, country);
     const identityIndex = useMemo(() => buildPolityIdentityIndex(world), [world]);
@@ -290,11 +238,16 @@ function Exchange({ economy, markets, initial }) {
         [world, game.gameDate, country, markets]);
     const tabs = [[goodsKeys, "Factory inputs"], [national, "National supply"]];
     return <div className="oh-trade-layout">
+        {canExplore && explore && <SupplyMap {...{ map, markets, economy }} region={explore.region} initial={explore.key}
+            close={() => setExplore(null)} trade={key => { select(key); setExplore(null); }} />}
         <section className="oh-trade-catalog">
             <div className="oh-trade-tabs" role="group" aria-label={t("Resource")}>
                 {tabs.map(([items, label]) => <button key={label} type="button" aria-pressed={items === current}
                     disabled={items === goodsKeys && !market.goods} onClick={() => select(items[0])}>{t(label)}</button>)}
             </div>
+            {current === goodsKeys && canExplore && <button type="button" className="oh-map-launch" data-open-resource-map=""
+                disabled={decision.pending} onClick={() => setExplore({ key: id })}><MapGlyph />{t("Resource map")}
+                <span>{t(industrialGoods[id].label)} →</span></button>}
             <div className="oh-trade-totals">
                 <div><small>{t("Exports")}</small>{money(income, currency)}</div>
                 <div><small>{t("Imports")}</small>{money(expense, currency)}</div>
@@ -328,7 +281,7 @@ function Exchange({ economy, markets, initial }) {
     </div>;
 }
 
-function TradePanel({ close, initial }) {
+function TradePanel({ close, initial, mapRef }) {
     const economy = useEconomicPanel();
     const { world, blocked, country } = economy;
     const markets = useMemo(() => !blocked && tradeMarkets(world), [world, blocked]);
@@ -338,16 +291,17 @@ function TradePanel({ close, initial }) {
         data-no-translate="" data-oh-part="trade.window">
         <header><h2><Icon id="trade" />{t("Trade")}</h2><span><bdi>{supplyCountryName(world, country)}</bdi></span>
             {initial && <button type="button" className="oh-trade-return" data-oh-part="trade.back"
-                onClick={() => openEconomyPanel("construction", country, 2)}>← {t("Construction")}</button>}
+                onClick={() => openEconomyPanel("construction", country, initial?.region ? { region: initial.region } : 2)}>← {t("Construction")}</button>}
             <button type="button" aria-label={t("Close")} onClick={close} ref={ref}>×</button></header>
         {blocked || !markets.has(country) ? <p>{t("Waiting")}</p> :
-            <Exchange key={country} economy={economy} markets={markets} initial={initial} />}
+            <Exchange key={country} economy={economy} markets={markets} mapRef={mapRef}
+                region={initial?.region} initial={initial?.key || initial} />}
     </section>;
 }
 
-export function TradeDock({ open, toggle, initial }) {
+export function TradeDock({ open, toggle, initial, mapRef }) {
     return <>
-        {open && <TradePanel close={toggle} initial={initial} />}
+        {open && <TradePanel close={toggle} initial={initial} mapRef={mapRef} />}
         <button type="button" className="oh-trade-dock" data-oh-part="hud.trade"
             title={t("Trade")} aria-label={t("Trade")} aria-expanded={open} onClick={toggle}>
             <Icon id="trade" />

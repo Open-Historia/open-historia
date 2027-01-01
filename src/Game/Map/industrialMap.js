@@ -1,7 +1,8 @@
-/*! Open Historia — temporary construction overlay on the campaign map. AGPL-3.0-or-later. */
+/*! Open Historia — temporary industrial overlays on the campaign map. AGPL-3.0-or-later. */
 const listeners = new Set();
 let current = null;
 export const readIndustrialMap = () => current;
+export const hasIndustrialMap = () => current !== null;
 export const watchIndustrialMap = fn => {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -40,10 +41,10 @@ export function pickIndustrialRegion(resolve, event, map, point) {
 }
 
 export const paint = { open: "#319d84", closed: "#ab4c47", full: "#876d43", inland: "#516779", picked: "#edbd65" };
-export function industrialInk(rows, selected, hover = "") {
+export function industrialInk(rows, selected, hover = "", palette = paint) {
   const groups = new Map();
   for (const row of rows) {
-    const kind = row.id === selected ? "picked" : row.status;
+    const kind = palette.picked && row.id === selected ? "picked" : row.status;
     if (!groups.has(kind)) groups.set(kind, []);
     groups.get(kind).push(row.id);
   }
@@ -52,7 +53,7 @@ export function industrialInk(rows, selected, hover = "") {
   const id = ["to-string", ["coalesce", ["get", "id"], ["get", "GID_1"], ""]];
   return {
     filter: ["in", id, ["literal", rows.map(r => r.id)]],
-    fill: { "fill-color": groups.size ? ["match", id, ...[...groups].flatMap(([k, ids]) => [ids, paint[k]]), paint.inland] : paint.inland,
+    fill: { "fill-color": groups.size ? ["match", id, ...[...groups].flatMap(([k, ids]) => [ids, palette[k]]), palette.inland] : palette.inland,
       "fill-opacity": ["case", ["==", id, hover], .93, .78] },
     line: { "line-color": ["case", ["==", id, hover], "#ffffff", ["==", id, selected], "#fff6cb", "#173341"],
       "line-width": ["case", ["==", id, hover], 3.2, ["==", id, selected], 2.8, 1.15] },

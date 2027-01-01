@@ -54,6 +54,31 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-regional-resources",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "resources",
+      title: "Resource map",
+      lead: "Open the map from Trade or Construction to see where your factories get their supplies.",
+      sections: [
+        { heading: "Estimated annual output", icon: "map", items: [
+          "Choose a resource and click a region to see its share of national production.",
+          "Jump to your main supplier or the largest producer.",
+        ] },
+        { heading: "If deliveries stop", icon: "gear", items: [
+          "Preview the effect on prices, imports and factory output.",
+          "Switch countries to compare costs without changing your orders.",
+        ] },
+        { heading: "Automatic actions", icon: "note", items: [
+          "Reopen your campaign on this device without losing reports ready for midnight.",
+          "The order counter now distinguishes orders you can recheck from those that need a time skip.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2027-01-construction-trade",
     kind: "major",
     date: "2027-01-01",

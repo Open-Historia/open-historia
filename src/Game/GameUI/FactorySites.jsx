@@ -9,12 +9,16 @@ import { factories, plantWork, priceOf } from "../../runtime/factoryLine.js";
 import { constructionAt, factoryTitle, queuePlacement } from "../../runtime/industryOrders.js";
 import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { useMapScreen } from "../Map/mapScreen.js";
-import { industrialHit, industrialInk, showIndustrialMap } from "../Map/industrialMap.js";
+import { industrialInk } from "../Map/industrialMap.js";
 import { industryBounds, placeLabel, siteCountries, siteMessage, siteResults, statusOf } from "./industryPlaces.js";
 import { AnnualValue, MapGlyph } from "./IndustrySummary.jsx";
-import { useCommittedRef } from "../../runtime/useCommittedRef.js";
+import { insets, useEconomicMap, useRegionHover } from "./useEconomicMap.js";
 import { cashLabel } from "./countryAccounts.js";
 import { FactoryIcon } from "./FactoryIcon.jsx";
+import { regionalOutput } from "../../runtime/supplyDistricts.js";
+import { goodsKeys, industrialGoods } from "../../runtime/industrialGoods.js";
+import { openEconomyPanel } from "./economyPanelAccess.js";
+import { GoodsIcon, volumeFor } from "./TradeFigures.jsx";
 
 const usedText = row => occupiedSlots(row.area) + "/" + row.area.slots;
 const validCount = n => Number.isSafeInteger(n) && n > 0 && n <= 10000;
@@ -140,13 +144,24 @@ function SiteSearch({ rows, pick }) {
     </div>;
 }
 
-function insets(map) {
-    const { clientWidth: w, clientHeight: h } = map.getContainer();
-    return w <= 680 ? { left: 36, right: 36, top: Math.min(94, Math.floor(h * .15)), bottom: Math.min(339, Math.floor(h * .47)) }
-        : { left: Math.min(Math.floor(w * .47), 408), top: Math.min(108, Math.floor(h * .2)), right: 87, bottom: Math.min(94, Math.floor(h * .2)) };
+function SiteSupplies({ actor, row, currency, disabled }) {
+    const value = key => {
+        const { base, multiplier } = industrialGoods[key];
+        return regionalOutput(row.id, key) * base * multiplier;
+    };
+    const products = goodsKeys.filter(key => value(key) > 0).sort((a, b) => value(b) - value(a)).slice(0, 2);
+    return <button type="button" className="oh-site-supplies" data-site-resources="" disabled={disabled}
+        onClick={() => openEconomyPanel("trade", actor, { key: products[0] || "fuel", region: row.id })}>
+        <span><MapGlyph />{t("Resource map")} →</span>
+        <span>{products.length ? t("Estimated annual output") : t("No local production")} · {row.label}</span>
+        {products.map(key => <span key={key}>
+            <GoodsIcon id={key} />{t(industrialGoods[key].label)}
+            <bdi>{volumeFor(key, currency)(regionalOutput(row.id, key) * row.access)}</bdi>
+        </span>)}
+    </button>;
 }
 
-export function FactoryMap({ picker, places, product, currency, close, confirm, busy, world, flags, place, queued }) {
+export function FactoryMap({ picker, places, product, currency, close, confirm, busy, world, flags, place, queued, actor }) {
     const { map } = picker;
     const [kind, setKind] = useState(picker.kind);
     const [direct, setDirect] = useState(picker.direct);
@@ -156,9 +171,9 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
     const [requests, setRequests] = useState([]);
     const [leaving, setLeaving] = useState(false);
     const pending = requests.reduce((n, item) => n + item.count, 0);
-    const [hover, setHover] = useState("");
+    const hover = useRegionHover(map);
     const [country, setCountry] = useState(() => places.find(r => r.id === picker.region)?.country);
-    const [bounds] = useState(() => industryBounds(places.filter(r => r.country === country)));
+    const [bounds] = useState(() => industryBounds(places.filter(r => picker.focused ? r.id === picker.region : r.country === country)));
     const [duration] = useState(useMotionReduced("camera") ? 0 : 460);
     const panel = useRef(null);
     const count = direct ? 1 : picker.count;
@@ -168,37 +183,6 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
     const account = row?.host ? row.product : product;
     const ink = useMemo(() => industrialInk(rows, row?.id || "", hover), [rows, row, hover]);
     const pointed = hover && rows.find(r => r.id === hover);
-    useEffect(() => {
-        let frame, point;
-        const move = event => {
-            point = event.point;
-            if (frame) return;
-            frame = requestAnimationFrame(() => {
-                frame = null;
-                setHover(industrialHit(map, point));
-            });
-        };
-        const clear = () => {
-            cancelAnimationFrame(frame);
-            frame = null;
-            setHover("");
-        };
-        // Box zoom suppresses even a stationary Shift-click on mouseup.
-        // Keep both modifiers for construction and restore the map's own
-        // controls exactly as we found them when leaving the tool.
-        const restore = [map.doubleClickZoom, map.boxZoom].filter(control => control?.isEnabled());
-        for (const control of restore) control.disable();
-        map.on("mousemove", move);
-        map.on("mouseout", clear);
-        map.on("movestart", clear);
-        return () => {
-            cancelAnimationFrame(frame);
-            map.off("mousemove", move);
-            map.off("mouseout", clear);
-            map.off("movestart", clear);
-            for (const control of restore) control.enable();
-        };
-    }, [map]);
     const ready = row?.status === "open" && validCount(count);
     const buildAt = (site, fill) => constructionAt(site.area, kind, { control: site.control, port: site.port, fill });
     const batch = row && buildAt(row, true);
@@ -231,37 +215,11 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
         placing.current = true;
         place({ ...next, host: request.host }).then(finish, () => finish(false));
     }, [request, busy, places, place]);
-    const livePick = useCommittedRef(pick);
-    useEffect(() => showIndustrialMap({ ink, select: (...args) => livePick.current(...args) }), [ink, livePick]);
-    useEffect(() => {
-        const original = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
-        const before = document.activeElement;
-        panel.current?.focus({ preventScroll: true });
-        if (bounds) map.fitBounds(bounds, { padding: insets(map), retainPadding: false, maxZoom: 7, duration, linear: true });
-        return () => {
-            if (map.getContainer()?.isConnected) map.easeTo({ ...original, duration });
-            if (before?.isConnected) before.focus?.({ preventScroll: true });
-        };
-    }, [bounds, duration, map]);
+    useEconomicMap({ map, panel, bounds, duration, ink, pick, close: () => setLeaving(true) });
     // Keep the map mounted until even the last rapid click has been saved.
     useEffect(() => {
         if (leaving && !request) close();
     }, [close, leaving, request]);
-    useEffect(() => {
-        const leave = () => setLeaving(true);
-        const keyDown = e => {
-            if (e.key !== "Escape") return;
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            leave();
-        };
-        window.addEventListener("keydown", keyDown, true);
-        map.on("contextmenu", leave);
-        return () => {
-            window.removeEventListener("keydown", keyDown, true);
-            map.off("contextmenu", leave);
-        };
-    }, [map]);
     const choose = target => {
         const site = preferred(places, target, kind, count);
         if (!site) return;
@@ -275,7 +233,8 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
         setCountry(place.country);
         setNotice(null);
         select(place.id);
-        if (place.at) map.easeTo({ center: place.at, zoom: Math.max(6, map.getZoom()), duration, padding: insets(map), retainPadding: false });
+        const area = industryBounds([place]);
+        if (area) map.fitBounds(area, { padding: insets(map), retainPadding: false, maxZoom: 7, duration, linear: true });
     };
     const price = total => {
         const { text, exact } = cashLabel(priceOf("civil", plantWork(kind) * total), currency);
@@ -332,6 +291,7 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
                 </div>)}
                 {account && <div className="oh-site-stat"><span>{t("Annual output")}</span>
                     <AnnualValue value={account.area(row.area) * row.access} currency={currency} /></div>}
+                {actor && !picker.reviewing && <SiteSupplies {...{ actor, row, currency }} disabled={busy || !!pending || leaving} />}
                 {ready ? <Output {...{ product, currency, row, kind, count }} /> :
                     <small role="status">{siteMessage(row.status) || t("No available port")}</small>}
             </div> : <small>{t("Select a region on the map.")}</small>}

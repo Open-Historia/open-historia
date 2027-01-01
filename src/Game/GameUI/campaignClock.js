@@ -1,6 +1,8 @@
 /*! Open Historia — campaign clock controls. AGPL-3.0-or-later (see LICENSE). */
 import { useEffect, useSyncExternalStore } from "react";
 import { clockKey as key, orderKey, createClockActions, emptyActionStatus } from "../../runtime/clockActions.js";
+import { clockReports, clockReportStore } from "../../runtime/clockReports.js";
+import { validClockReport } from "../AI/clockDecisions.js";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
 import { clockInterruption } from "../../runtime/continuousDay.js";
 import { getLibraryState } from "../../runtime/library.js";
@@ -44,12 +46,16 @@ const subscribeOrders = listener => { orderListeners.add(listener); return () =>
 export const useClockActions = () => useSyncExternalStore(subscribeOrders, readOrders, readOrders);
 
 function startOrders(id) {
-  let loaded = false;
+  let loaded = false, restored = false;
+  let storage;
+  try { storage = clockReportStore(); } catch { /* device storage unavailable */ }
+  const reports = clockReports(id, storage, validClockReport);
   let wake;
   const refresh = () => desk.refresh();
   const store = actor => orderKey(id, actor);
   const desk = createClockActions({
-    read: () => !loaded || id !== getLibraryState().activeGameId || isSharedMultiplayerSession() ? null : {
+    reports,
+    read: () => !loaded || !restored || id !== getLibraryState().activeGameId || isSharedMultiplayerSession() ? null : {
       game: getRuntimeSlice("game"), world: getRuntimeSlice("world"), actions: getRuntimeSlice("actions"),
       events: getRuntimeSlice("events"), blocked: isSimulationBusy() || isSceneInProgress(getRuntimeSlice("world")?.activeInteractive),
     },
@@ -79,6 +85,7 @@ function startOrders(id) {
     },
   });
   orders = desk;
+  void reports.load().then(() => { restored = true; desk.refresh(); });
   window.addEventListener("ai:request-budget", refresh);
   window.addEventListener("focus", refresh);
   const off = subscribeRuntime("actions", () => { loaded = true; desk.refresh(); });

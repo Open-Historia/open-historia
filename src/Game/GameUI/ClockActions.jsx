@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { SHOW_ORDER_RESULTS } from "./turnReveal.js";
-import { CLOCK_ACTION_LIMIT, READY_LIMIT } from "../../runtime/clockActions.js";
+import { CLOCK_ACTION_LIMIT, READY_LIMIT, clockStage } from "../../runtime/clockActions.js";
 import { campaignClock, useCampaignClock, useClockActions } from "./campaignClock.js";
 import "./clockActions.css";
 
@@ -13,6 +13,7 @@ const labels = {
   ready: "At midnight",
   paused: "When time resumes",
   review: "Earlier order",
+  recheck: "Awaiting review",
   turn: "Requires a time skip",
   failed: "No result",
   stopped: "Not sent",
@@ -105,9 +106,9 @@ export function OrderStage({ id }) {
   const { stages, auto, running, limit, reasons, recheck, fronts } = useClockActions();
   const status = stages.get(id);
   if (!status || !auto) return null;
-  const name = status === "ready" && !running ? "paused" : status;
+  const name = clockStage({ stages, running, recheck }, id);
   return <div data-no-translate="" className="oh-order-stage" data-status={name}>
-    <span>{uiString(recheck?.has(id) ? "Awaiting review" : labels[name])}</span>
+    <span>{uiString(labels[name])}</span>
     {reasons?.get(id) && <span className="oh-order-reason">{reasons.get(id)}</span>}
     {fronts?.has(id) && <FrontReview key={id} id={id} front={fronts.get(id)} />}
     {recheck?.has(id) && <EarlyRun id={id} standard />}
@@ -119,12 +120,16 @@ export function OrderStage({ id }) {
 }
 
 export function LiveOrderBadge() {
-  const { stages, auto } = useClockActions();
+  const state = useClockActions();
+  const { stages, auto } = state;
   if (!auto || !stages.size) return null;
   const counts = new Map();
-  for (const value of stages.values()) counts.set(value, (counts.get(value) ?? 0) + 1);
+  for (const id of stages.keys()) {
+    const value = clockStage(state, id);
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
   const title = [...counts].map(([stage, n]) => uiString(labels[stage]) + " · " + n).join("\n");
-  const needsReview = ["staff", "turn", "failed", "review", "stopped", "limit"].some(s => counts.has(s));
+  const needsReview = ["staff", "turn", "failed", "review", "recheck", "stopped", "limit"].some(s => counts.has(s));
   return <span data-oh-part="hud.actionBadge" data-no-translate="" data-review={needsReview}
     title={title} aria-label={title} className="oh-live-count">{stages.size > 99 ? "99+" : stages.size}</span>;
 }

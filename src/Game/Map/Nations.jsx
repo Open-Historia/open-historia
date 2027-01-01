@@ -1,7 +1,7 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { IndustryLayers } from "./IndustryLayers.jsx";
-import { pickIndustrialRegion } from "./industrialMap.js";
+import { hasIndustrialMap, pickIndustrialRegion, watchIndustrialMap } from "./industrialMap.js";
 import { useWarRoom } from "./warRoomStore.js";
 import { markPolitiesReady } from "../../runtime/mapReadiness.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
@@ -387,8 +387,11 @@ const WorldMap = ({ isGlobe = false, regionLookup }) => {
   // The air layer has a single label with the region and its control.
   // Leave the player's normal label preference intact on other maps.
   const airMap = useWarRoom(s => s.open && s.forces && s.coverage?.domain === "air");
+  // Resource districts and construction sites carry their own smaller labels.
+  // Subscribe to opening and closing only, not to pointer movement.
+  const industryMap = useSyncExternalStore(watchIndustrialMap, hasIndustrialMap, hasIndustrialMap);
   const mapDisplaySettings = {
-    hideCountryLabels: useMapSetting(MAP_SETTING_KEYS.hideCountryLabels) || airMap,
+    hideCountryLabels: useMapSetting(MAP_SETTING_KEYS.hideCountryLabels) || airMap || industryMap,
     disableCurvedCountryLabels: useMapSetting(MAP_SETTING_KEYS.disableCurvedCountryLabels),
   };
 

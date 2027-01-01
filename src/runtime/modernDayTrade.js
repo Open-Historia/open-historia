@@ -195,7 +195,13 @@ export function inputMarkets(world, buyers) {
   return marketsWithRoutes(world, resourceFigures, closedTradeRoutes(world), buyers);
 }
 
-function marketsWithRoutes(world, figures, borders, buyers = null, priced = world) {
+// Preview the loss of local deliveries without transferring territory,
+// making an offer, or changing the price ledger in the campaign.
+export function marketsWithoutDistrict(world, id) {
+  return marketsWithRoutes(world, resourceFigures, closedTradeRoutes(world), null, world, id);
+}
+
+function marketsWithRoutes(world, figures, borders, buyers = null, priced = world, unavailable) {
   // A country awaiting assessment keeps its orders, but supplies no
   // estimates until both governments have a usable balance sheet.
   const restrictions = sanctionsOf(world).filter(r => tradingCountry(world, r.from) && tradingCountry(world, r.target));
@@ -329,7 +335,7 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       row.shortage = Math.max(0, row.gap - row.covered);
     }
   }
-  materialMarkets(world, result, borders, restrictions, partners);
+  materialMarkets(world, result, borders, restrictions, partners, unavailable);
   // An exporter loses orders only on goods actually denied, proportionally
   // to the customer's size. One small market cannot cripple a large seller.
   for (const [name, market] of result) {

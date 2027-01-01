@@ -1,5 +1,6 @@
 /*! Open Historia — the player's factories and procurement queue. AGPL-3.0-or-later. */
 import React, { useMemo, useRef, useState } from "react";
+import { useCampaignMap } from "./useEconomicMap.js";
 import { FactoryMap, LocationChoice } from "./FactorySites.jsx";
 import { IndustrySummary } from "./IndustrySummary.jsx";
 import { BuilderCount, ConstructionList, PriorityButtons } from "./ConstructionList.jsx";
@@ -163,24 +164,27 @@ function Lines({ desk, types, output, access, busy, click, shift, date, currency
     </section>;
 }
 
-export function FactoryPanel({ world, country, currency, date, access, busy, issue, market, own, desk, output, mapRef, atlas, flags }) {
+export function FactoryPanel({ world, country, currency, date, access, busy, issue, market, own, desk, output, mapRef, atlas, flags, location }) {
     const [order, setOrder] = useState(null);
     const review = useRef(null);
     const types = useMemo(() => factoryTypes(world, country, date), [world, country, date]);
-    const [picker, setPicker] = useState(null);
     const language = useRegionLanguage();
     const places = useMemo(() => desk?.site.access && own ? industrialPlaces(world, country, atlas, language, desk.site) : [],
         [desk, world, country, atlas, own, language]);
     const product = useMemo(() => industryProduct(world, country), [world, country]);
+    const map = useCampaignMap(mapRef);
+    const [requested, setPicker] = useState(() => location ?
+        { region: location, kind: "civil", count: 1, focused: true, direct: false } : null);
+    const picker = map && requested && (!requested.focused || places.some(r => r.id === requested.region))
+        ? { ...requested, map } : null;
     if (!desk || !output?.first) return null;
     const { state, speed } = desk.site;
     const capacity = capacityOf(desk.site);
     const best = (kind, count) => buildLocation(factoryRegions(world), country, kind, count)?.id;
     const onMap = places.length ? ({ kind = "civil", count = 1, region, direct = false } = {}) => {
-        const map = mapRef?.current?.getMap?.() ?? mapRef?.current;
-        if (!map?.getContainer || !map?.fitBounds) return false;
+        if (!map) return false;
         const quantity = Number.isInteger(count) && count >= 1 && count <= 10000 ? count : 1;
-        setPicker({ map, kind, direct, reviewing: !!order, count: quantity, region: region || best(kind, quantity) || places[0].id });
+        setPicker({ kind, direct, reviewing: !!order, count: quantity, region: region || best(kind, quantity) || places[0].id });
         return true;
     } : undefined;
     const target = productionTargets(state, desk.demand);
@@ -229,7 +233,7 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
             })}
         </div>
         {own && <>
-            {picker && places.length > 0 && <FactoryMap {...{ picker, places, product, currency, world, flags }}
+            {picker && places.length > 0 && <FactoryMap {...{ picker, places, product, currency, world, flags }} actor={country}
                 busy={busy} queued={state.builds.length} close={() => setPicker(null)} confirm={choose} place={place} />}
             <div className="oh-plant-actions">
                 {["air", "sea"].map(group => {

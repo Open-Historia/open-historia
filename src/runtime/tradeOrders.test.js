@@ -7,6 +7,7 @@ import { normalizeWorldState } from "./gameState.js";
 import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { modernDayFinanceView } from "./modernDayFinance.js";
 import { factoryAreas } from "./factoryAtlas.js";
+import { regionalOutput } from "./supplyDistricts.js";
 import { factoryDay, priceOf } from "./factoryLine.js";
 import { emptyDemand, productionSite } from "./industry.js";
 import { manufacturingDelays, goodsKeys, inputMix } from "./industrialGoods.js";
@@ -165,14 +166,16 @@ test("closing an aluminium route slows aircraft more than shipbuilding and charg
 
 test("mines stay on the original map, including a split and the end of occupation", () => {
   const sites = factoryAreas("Thailand");
-  const id = sites[0].id, output = markets.get("Thailand").goods.rubber.production / sites.length;
+  const id = sites.find(row => regionalOutput(row.id, "rubber") > 0).id;
+  const output = regionalOutput(id, "rubber"), total = markets.get("Thailand").goods.rubber.production;
+  assert.ok(output > 0 && output !== total / sites.length);
   const taken = { ...origin, regionOwnershipOverrides: { ...origin.regionOwnershipOverrides, [id]: "Denmark" } };
   const contested = { ...origin, forces: { bases: { [id]: "Thailand" }, shares: { [id]: { Thailand: .6, Denmark: .4 } } } };
   for (const [world, loss, capture] of [[taken, 1, 1], [contested, .4, .14],
     [{ ...taken, regionSovereigntyOverrides: { [id]: "Thailand" } }, 1, .35]]) {
     const all = tradeMarkets(world);
     near(all.get("Denmark").goods.rubber.production, output * capture);
-    near(all.get("Thailand").goods.rubber.production, output * (sites.length - loss));
+    near(all.get("Thailand").goods.rubber.production, total - output * loss);
   }
 });
 

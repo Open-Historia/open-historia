@@ -13,7 +13,8 @@
 // orders to go, and a ring around a patrol's station. Those are what let you
 // SEE a fleet probing your waters rather than having to infer it.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { hasIndustrialMap, watchIndustrialMap } from "./industrialMap.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors, getNationFlags } from "../../runtime/assets.js";
 import { subscribeUnits, getUnits, getPendingUnitOrders, startUnitsSync } from "./unitsController.js";
@@ -123,6 +124,9 @@ const wrapLng = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
 const deltaLng = (fromLng, toLng) => wrapLng(toLng - fromLng);
 
 const Units = () => {
+  // Leave the position source live as time advances under the economic map.
+  const inspecting = useSyncExternalStore(watchIndustrialMap, hasIndustrialMap, hasIndustrialMap);
+  const visibility = inspecting ? "none" : "visible";
   const [colorMap, setColorMap] = useState({});
   const [orders, setOrders] = useState([]);
   const [unitList, setUnitList] = useState([]);
@@ -470,6 +474,7 @@ const Units = () => {
       <Source id="units-orders-source" type="geojson" data={orderData}>
         <Layer
           id="units-heading"
+          layout={{ visibility }}
           type="line"
           minzoom={3}
           filter={["==", ["get", "kind"], "heading"]}
@@ -482,6 +487,7 @@ const Units = () => {
         />
         <Layer
           id="units-station"
+          layout={{ visibility }}
           type="line"
           filter={["==", ["get", "kind"], "station"]}
           paint={{
@@ -499,6 +505,7 @@ const Units = () => {
       <Source id="units-source" type="geojson" data={EMPTY_FEATURE_COLLECTION}>
         <Layer
           id="units-fill"
+          layout={{ visibility }}
           type="circle"
           paint={{
             // An unconfirmed contact draws smaller as well as fainter — it reads
@@ -536,6 +543,7 @@ const Units = () => {
           id="units-icons"
           type="symbol"
           layout={{
+            visibility,
             "symbol-sort-key": ["-", ["get", "strength"]],
             // The owner's flag, cropped round to sit inside the counter. Empty
             // until unitFlagIcons.js has it on the map, and empty forever for an
@@ -577,6 +585,7 @@ const Units = () => {
           type="symbol"
           minzoom={3}
           layout={{
+            visibility,
             // The formation's name as written (see shortUnitLabel) instead of
             // the strength percentage that used to sit here. Strength is still on
             // the counter — it drives the sort key below, and the popup gives the

@@ -3,8 +3,7 @@ import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { materialFigures } from "../../server/modernDayMaterialsData.js";
 import { contracts, exclusions, match } from "./commodityMarket.js";
 import { tradePoint } from "./tradeRules.js";
-import { factoryAreaCount, factoryAreas, plantCount } from "./factoryAtlas.js";
-import { landShares } from "./dividedRegions.js";
+import { districtSupply } from "./supplyDistricts.js";
 import { goodsKeys, industrialGoods } from "./industrialGoods.js";
 
 const countries = Object.keys(materialFigures).sort();
@@ -38,56 +37,6 @@ for (const [index, key] of goodsKeys.entries()) {
 }
 
 export const initialUse = (name, key) => volumes.get(key)?.get(name) || 0;
-
-// The source figures are national. Use the actual map's district weights
-// for processed goods, and area shares for extraction and plantations.
-// Neither a new factory nor a larger GDP creates a new mineral deposit.
-const districts = new Map();
-for (const country of countries) {
-  const locations = factoryAreas(country);
-  const weight = row => 1 + row.grade + plantCount(row);
-  const sum = locations.reduce((n, row) => n + weight(row), 0);
-  districts.set(country, locations.map(row => ({ id: row.id, home: country,
-    processing: weight(row) / sum, natural: 1 / locations.length })));
-}
-
-const natural = new Set(["fuel", "copper", "gold", "rubber"]);
-function atlas(world, markets) {
-  const holders = new Map(), rows = new Map();
-  for (const [name, market] of markets) {
-    for (const home of [market.home, ...market.members]) holders.set(home, name);
-    rows.set(name, goodsKeys.map(() => 0));
-  }
-  const master = world.regionOwnershipOverrides;
-  const holder = id => world.groupAreas?.[id] || master?.[id];
-  const parts = landShares(world, holder);
-  for (const [home, name] of holders) {
-    const original = materialFigures[home];
-    if (!original) continue;
-    const own = rows.get(name);
-    for (let i = 0; i < goodsKeys.length; i++) own[i] += original[i];
-    for (const region of districts.get(home)) {
-      const id = region.id;
-      const owner = holder(id);
-      const split = parts.get(id);
-      if (!split && (!owner || (holders.get(owner) || owner) === name)) continue;
-      const title = world.regionSovereigntyOverrides?.[id] || master?.[id] || name;
-      for (const part of split || [{ name: owner, share: 1 }]) {
-        const recipient = holders.get(part.name) || part.name;
-        if (recipient === name) continue;
-        const output = rows.get(recipient);
-        const peace = (holders.get(title) || title) === recipient;
-        for (let i = 0; i < goodsKeys.length; i++) {
-          const weight = natural.has(goodsKeys[i]) ? region.natural : region.processing;
-          const amount = original[i] * weight * part.share;
-          own[i] -= amount;
-          if (output) output[i] += amount * (peace ? 1 : .35);
-        }
-      }
-    }
-  }
-  return rows;
-}
 
 function reference(key, index) {
   if (!references.has(key)) {
@@ -154,11 +103,9 @@ function exposure(points, markets, key, borders, price, barred) {
   }
 }
 
-export function materialMarkets(world, markets, borders, restrictions, partners) {
-  // Detached fiscal ledgers and custom maps have no industrial atlas.
-  if (!markets.size || Object.keys(world.regionOwnershipOverrides ?? {}).length !== factoryAreaCount ||
-      Object.keys(world.customRegions ?? {}).length) return;
-  const produced = atlas(world, markets);
+export function materialMarkets(world, markets, borders, restrictions, partners, unavailable) {
+  const produced = districtSupply(world, markets, null, unavailable);
+  if (!produced) return;
   const blocked = new Map();
   for (const m of markets.values()) m.goods = {};
   for (const [index, key] of goodsKeys.entries()) {
