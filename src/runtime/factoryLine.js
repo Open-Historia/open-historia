@@ -5,7 +5,8 @@ import { allocateConstruction, creditConstruction, plantWork, SHIFT } from "./co
 export { buildingDays, plantWork, SHIFT } from "./construction.js";
 import { factoryStaffing } from "./factoryEmployment.js";
 import { compareGameDates } from "./gameDates.js";
-import { dailySurplus, RESERVE_DAY, RESERVE_LIMIT, suppliedOutput } from "./modernDayTrade.js";
+import { roomForStock } from "./stockBalances.js";
+import { dailySurplus, RESERVE_DAY, suppliedOutput } from "./modernDayTrade.js";
 
 // These are campaign units. A factory-day is 1,000 whole steps. Work in
 // progress, contract prices in cents and issues from stores survive a save
@@ -92,12 +93,13 @@ export function equip(state, kind, fraction = 1) {
 // stocks can cover the rest, after meeting all ordinary shortages.
 const normalQuota = { energy: 60000, metals: 115000, industry: 100000 };
 export function materialBalance(key, flow, stored, hold, used = 0) {
-  const draw = hold ? 0 : Math.min(stored, flow.need);
+  const held = hold || flow.protected === true;
+  const draw = held ? 0 : Math.min(stored, flow.need);
   const ordinary = Math.max(0, normalQuota[key] - (flow.need - draw));
-  const extra = hold ? 0 : stored - draw;
+  const extra = held ? 0 : stored - draw;
   const available = ordinary + flow.surplus + extra;
   const charge = Math.min(used, flow.surplus) + Math.max(0, Math.min(available, used) - flow.surplus - ordinary);
-  const change = Math.min(RESERVE_LIMIT - stored, flow.surplus - draw - charge);
+  const change = Math.min(roomForStock(stored), flow.surplus - draw - charge);
   return { available, ordinary, draw, change };
 }
 
@@ -141,7 +143,7 @@ export function openShift(site, date) {
   }
   const { mill } = supplies.industry;
   if (!mill || !Number.isFinite(mill.missing)) return;
-  const gap = row => Math.max(0, row.gap - (site.hold ? 0 : row.stored * 100 / RESERVE_DAY));
+  const gap = row => Math.max(0, row.gap - (site.hold || row.protected ? 0 : row.stored * 100 / RESERVE_DAY));
   const output = suppliedOutput(mill.capacity, mill.imports, mill.missing, mill.damage, gap(supplies.energy), gap(supplies.metals));
   supplies.industry.need = output.need;
   supplies.industry.surplus = dailySurplus({ ...output, exported: mill.exported });

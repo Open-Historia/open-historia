@@ -1,4 +1,5 @@
 /*! Open Historia — trade and domestic supply in Modern Day. AGPL-3.0-or-later. */
+import { reserveHeld, RESERVE_DAY, stockUnits } from "./stockBalances.js";
 import { currentResponses, publicRecord, supersedeResponse, withWarMeasures } from "./warMeasures.js";
 import { demandFor, estimatedEnergy, newConsumers, openingCoverage } from "./resourceDemand.js";
 import { investedCapacity } from "./investmentBook.js";
@@ -15,14 +16,7 @@ import { occupationShares } from "./occupiedHome.js";
 import { compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 
 export const sectors = { energy: "Energy", food: "Food", metals: "Metals", industry: "Industrial inputs" };
-// One full day's national demand. Store whole units to keep depletion
-// identical across saves and long time skips.
-export const RESERVE_DAY = 1_000_000;
-export const RESERVE_LIMIT = 30 * RESERVE_DAY;
-export const stockUnits = (account, key) => {
-  const value = account?.units?.[key];
-  return Number.isSafeInteger(value) && value > 0 && value <= RESERVE_LIMIT ? value : 0;
-};
+export { RESERVE_DAY, RESERVE_LIMIT, stockUnits } from "./stockBalances.js";
 const weights = { energy: .30, food: .25, metals: .15, industry: .30 };
 const keys = Object.keys(weights);
 const clamp = (x, max = 1) => Math.min(max, Math.max(0, x));
@@ -330,7 +324,7 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       row.idle = row.capacity - row.domestic;
       row.gap = output.gap;
       row.need = output.need;
-      row.draw = stock?.hold ? 0 : Math.min(row.need, stockUnits(stock, k));
+      row.draw = reserveHeld(stock, k) ? 0 : Math.min(row.need, stockUnits(stock, k, row));
       row.covered = Math.min(row.gap, row.draw * 100 / RESERVE_DAY);
       row.shortage = Math.max(0, row.gap - row.covered);
     }

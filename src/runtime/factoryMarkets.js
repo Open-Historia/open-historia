@@ -1,7 +1,8 @@
 /*! Open Historia — market changes between industrial shifts. AGPL-3.0-or-later. */
 import { addGameDays, diffGameDays } from "./gameDates.js";
 import { checkpoints, intervalWorld } from "./supplyCalendar.js";
-import { dailySurplus, priceTrade, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
+import { roomForStock, storeBalances } from "./stockBalances.js";
+import { dailySurplus, priceTrade, sectors, stockUnits, tradeMarkets } from "./modernDayTrade.js";
 import { factoryDay, openShift } from "./factoryLine.js";
 import { factoryArea } from "./factoryAtlas.js";
 import { activateUpgrade, commissionPlant, fitted, plantGain, upgradeKind } from "./factoryUpgrades.js";
@@ -28,7 +29,7 @@ function stockDays(world, markets, days) {
     if (!rows || stock?.hold) continue;
     for (const key of resources) {
       const draw = rows[key].draw;
-      if (draw) days = Math.min(days, Math.floor(stockUnits(stock, key) / draw));
+      if (draw) days = Math.min(days, Math.floor(stockUnits(stock, key, rows[key]) / draw));
     }
   }
   return days;
@@ -42,14 +43,15 @@ function balances(world, markets, active, days) {
     let units;
     for (const k of resources) {
       const row = market.rows[k];
-      const stored = stockUnits(old, k);
+      const stored = stockUnits(old, k, row);
       const change = row.draw ? -row.draw : dailySurplus(row);
-      const amount = site?.supplies[k]?.stored ?? Math.min(RESERVE_LIMIT, stored + days * change);
+      const amount = site?.supplies[k]?.stored ?? stored + Math.min(roomForStock(stored), days * change);
       if (amount === stored) continue;
-      units ??= { ...old?.units };
+      units ??= {};
       units[k] = amount;
     }
-    if (units) reserves[owner] = { ...old, units };
+    const balance = storeBalances(old, market.rows, units);
+    if (balance !== old) reserves[owner] = balance;
   }
   return reserves;
 }
@@ -62,7 +64,7 @@ function deliveries(active, date, days) {
     let exhausted = false;
     for (const [owner, { site, demand, wings, ships }] of active) {
       openShift(site, today);
-      const release = !site.hold && Object.values(site.supplies).filter(row => row.need && row.stored);
+      const release = !site.hold && Object.values(site.supplies).filter(row => !row.protected && row.need && row.stored);
       const bill = factoryDay(site, demand, wings, ships);
       openPlants(site, bill);
       if (release && release.some(row => row.stored < row.need)) exhausted = true;

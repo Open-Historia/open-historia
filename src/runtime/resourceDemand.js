@@ -4,6 +4,7 @@ import { energyBalances } from "../../server/modernDayEnergyData.js";
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { emptyPlants, plantCount, plantKinds, readLocations, startingPlants } from "./factoryAtlas.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
+import { stockUnits, storeBalances } from "./stockBalances.js";
 import { landShares } from "./dividedRegions.js";
 
 // Energy is annual TWh of primary energy equivalent. The other baskets
@@ -99,4 +100,24 @@ export function demandFor(world, country, additions) {
     volumes[key] = demand * ratios[key];
   }
   return { home, members, ratios, volumes };
+}
+
+// On an older save the only known demand is the one at load time.
+// Establish it before a purchase, territory change or factory opening.
+// Leave other scenarios and already converted accounts untouched.
+export function restoreStockDemand(world) {
+  const trade = world.modernDayTrade;
+  const stocks = trade?.reserves;
+  if (!stocks || trade.version !== 1) return world;
+  let reserves, consumers;
+  for (const [owner, book] of Object.entries(stocks)) {
+    if (!commodityKeys.some(k => !book?.basis?.[k] && stockUnits(book, k))) continue;
+    if (!original.has(openingName(world, owner))) continue;
+    consumers ??= newConsumers(world);
+    const { volumes } = demandFor(world, owner, consumers);
+    const rows = Object.fromEntries(commodityKeys.map(k => [k, { demand: volumes[k] }]));
+    reserves ??= { ...stocks };
+    reserves[owner] = storeBalances(book, rows);
+  }
+  return reserves ? { ...world, modernDayTrade: { ...trade, reserves } } : world;
 }

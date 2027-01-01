@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-stored-supplies",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Strategic reserves",
+      items: [
+        "Open Construction and select a reserve to protect it.",
+        "Check stored energy in TWh and see when supplies may run out.",
+        "Changes in demand now affect days of cover without changing the amount in storage.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-workforce",
     kind: "major",
     date: "2027-01-01",

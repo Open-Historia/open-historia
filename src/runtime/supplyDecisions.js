@@ -150,8 +150,8 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     }
     return { world: draft, event };
   }
-  if (target === actor && ["expand", "up", "down", "cancel", "repay", "stock", "release"].includes(request.type)) {
-    const handler = ["stock", "release"].includes(request.type) ? reserveDecision : productionDecision;
+  if (target === actor && ["expand", "up", "down", "cancel", "repay", "stock", "release", "protectStock"].includes(request.type)) {
+    const handler = ["stock", "release", "protectStock"].includes(request.type) ? reserveDecision : productionDecision;
     const change = handler(world, actor, date, request, t);
     if (!change) return null;
     return { world: change.world, event: { ...event, title: nameOf(actor) + " · " + change.title,

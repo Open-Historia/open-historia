@@ -6,6 +6,7 @@ import { relationBetween } from "./groupParties.js";
 import { humanCountriesOf } from "./humanPolities.js";
 import { investmentRows, invested } from "./investmentBook.js";
 import { openingName } from "./modernDayNames.js";
+import { reserveHeld } from "./stockBalances.js";
 import { imposedSanctions, RESERVE_DAY, stockUnits, tradeMarkets } from "./modernDayTrade.js";
 import { getPoliticalProfile, politicalSystemTypeOf } from "./politicalActors.js";
 import { publicRecord } from "./warMeasures.js";
@@ -50,7 +51,7 @@ function dependence(world, from, market, target, supplier, stakes, holding) {
     if (!shipment) continue;
     const demand = shipment.quantity / row.demand;
     const imports = shipment.quantity / row.bought;
-    const days = reserves?.hold ? 0 : stockUnits(reserves, key) / RESERVE_DAY / demand;
+    const days = reserveHeld(reserves, key) ? 0 : stockUnits(reserves, key, row) / RESERVE_DAY / demand;
     // Stored goods buy time. They cannot replace a sole producer forever.
     const sameSource = supplier.rows[key].spareExports * (1 - market.blockade);
     const optionsOpen = row.spot - sameSource >= shipment.quantity;

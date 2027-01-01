@@ -104,6 +104,7 @@ import { COUNTRY_STATS_EVENT_RESCALE_LIMIT, normalizeCountryStatSheet } from "./
 import { appendStatAssessmentReceipt, datedStatEffectContext } from "./statAssessmentReceipts.js";
 import { duplicateEventIds } from "./eventIdentity.js";
 import { financeWorldFields, mergeFinanceAwareCountryStat, refreshFinanceDebtRatios, settleFinanceClockWorld } from "./projectFinanceWorld.js";
+import { restoreStockDemand } from "./resourceDemand.js";
 import { renamedGovernment, restoreGovernmentNames } from "./modernDayNames.js";
 import { normalizeNationalTreasury } from "./nationalTreasury.js";
 import { reconcileProjectSpending } from "./projectSpendReconciliation.js";
@@ -4669,7 +4670,7 @@ export const normalizeWorldState = (world) => {
   assertNativeReparationWorld({polityOverrides,nationalTreasury,reparations});
   const forcesWarLog = normalizeForcesWarLog(nextWorld.forcesWarLog, nextWorld.wars);
 
-  return restoreGovernmentNames({
+  return restoreStockDemand(restoreGovernmentNames({
     ...WORLD_DEFAULTS,
     ...nextWorld,
     countryTags,
@@ -4935,7 +4936,7 @@ export const normalizeWorldState = (world) => {
     unitSystem: UNIT_SYSTEM_SET.has(normalizeOptionalString(nextWorld.unitSystem))
       ? normalizeOptionalString(nextWorld.unitSystem)
       : "",
-  });
+  }));
 };
 
 // Does a polity currently hold no territory? A stateless actor — a

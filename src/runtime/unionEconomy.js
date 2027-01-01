@@ -6,7 +6,7 @@ import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { withDerivedWholeGdpPerCapita } from "../../server/nationalStatNumbers.js";
 import { basisOf } from "./industryProduct.js";
 import { inheritInvestments, investedCapacity } from "./investmentBook.js";
-import { memberVolume } from "./resourceDemand.js";
+import { demandFor, memberVolume, newConsumers } from "./resourceDemand.js";
 import { plantState } from "./factoryLine.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
 import { inheritReparations } from "./peacePayments.js";
@@ -128,7 +128,10 @@ function nationalSheet(a, b, publicDebt, mix) {
 function supplies(world, host, source, date, sheet, mix) {
   const trade = { ...world.modernDayTrade, version: 1 };
   const stock = trade.reserves?.[host], former = trade.reserves?.[source];
-  const production = {}, capacity = {}, ventures = {}, units = {};
+  const production = {}, capacity = {}, ventures = {}, units = {}, basis = {};
+  const consumers = (stock || former) && newConsumers(world);
+  const a = consumers && demandFor(world, host, consumers).volumes;
+  const b = consumers && demandFor(world, source, consumers).volumes;
   const indices = { ...sheet.indices };
   for (const key of Object.keys(sectors)) {
     const combine = (x, y) => mean(x, y, memberVolume(world, host, key), memberVolume(world, source, key));
@@ -139,11 +142,17 @@ function supplies(world, host, source, date, sheet, mix) {
     if (added > 0) capacity[key] = added;
     const additional = combine(investedCapacity(trade, host, key), investedCapacity(trade, source, key));
     if (additional > 0) ventures[key] = additional;
-    const amount = Math.round(combine(stockUnits(stock, key), stockUnits(former, key)));
+    if (!consumers) continue;
+    // Factories can make current fuel use differ from the 2016 baseline.
+    // The combined population can also change the demand per factory.
+    basis[key] = a[key] + b[key];
+    const total = stockUnits(stock, key, { demand: a[key] }) * a[key] +
+      stockUnits(former, key, { demand: b[key] }) * b[key];
+    const amount = Math.round(total / basis[key]);
     if (amount > 0) units[key] = amount;
   }
   if (stock || former) trade.reserves = combined(trade.reserves, host, source, {
-    ...stock, units, date, revision: (stock?.revision ?? 0) + 1,
+    ...stock, units, basis, date, revision: (stock?.revision ?? 0) + 1,
   });
   if (trade.ventures) trade.ventures = combined(trade.ventures, host, source, ventures);
   if (trade.capacity) trade.capacity = combined(trade.capacity, host, source, capacity);

@@ -44,7 +44,10 @@ export function productionSite(world, owner, market, { air = true, port = true, 
   const reserve = trade?.reserves?.[owner];
   const supplies = {};
   const frame = marketConditions(world, owner, market, base);
-  for (const k of materials) supplies[k] = { ...frame.rows[k], stored: stockUnits(reserve, k) };
+  for (const k of materials) {
+    supplies[k] = { ...frame.rows[k], stored: stockUnits(reserve, k, frame.rows[k]) };
+    if (reserve?.protected?.[k] === true) supplies[k].protected = true;
+  }
   const local = localIndustry(world, owner);
   const hosts = local.access?.hosts;
   return { owner, ...local, base, ...(local.access && frame.labour && { labour: frame.labour }),
@@ -57,7 +60,7 @@ function marketConditions(world, owner, market, base) {
   const rows = {};
   for (const k of materials) {
     const row = market.rows[k];
-    rows[k] = { need: row.need, gap: row.gap, surplus: dailySurplus(row) };
+    rows[k] = { demand: row.demand, need: row.need, gap: row.gap, surplus: dailySurplus(row) };
   }
   const mill = market.rows.industry;
   const damage = Math.min(100, Math.max(0, mill.reconstruction || 0));
@@ -77,7 +80,15 @@ export function recordMarkets(sites, frame, date, markets) {
     const next = marketConditions(frame, site.owner, market, site.base);
     const prior = site.changes?.at(-1);
     const previous = prior?.rows ?? site.supplies;
-    const same = materials.every(k => next.rows[k].gap === previous[k].gap && next.rows[k].surplus === previous[k].surplus);
+    // The projected stock account has paid for all previous shifts.
+    // Carry its physical balance into the new day's units exactly once.
+    for (const k of materials) {
+      if (next.rows[k].demand !== previous[k].demand) {
+        next.rows[k].stored = stockUnits(frame.modernDayTrade?.reserves?.[site.owner], k, next.rows[k]);
+      }
+    }
+    const same = materials.every(k => next.rows[k].stored === undefined && next.rows[k].gap === previous[k].gap &&
+      next.rows[k].surplus === previous[k].surplus);
     if (same && JSON.stringify(next.labour) === JSON.stringify(prior ? prior.labour : site.labour) &&
         JSON.stringify(next.delays) === JSON.stringify(prior ? prior.delays : site.delays) &&
         next.business === (prior?.business ?? site.business) && next.speed === (prior?.speed ?? site.speed) &&

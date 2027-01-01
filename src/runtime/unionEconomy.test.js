@@ -6,7 +6,7 @@ import { applyEventImpactsToWorld, normalizeChatEntry, normalizeWorldState } fro
 import { advanceDailyEconomy } from "./dailyEconomy.js";
 import { advanceModernDayFinance, modernDayFinanceView, movePublicFunds, writeModernDayCash } from "./modernDayFinance.js";
 import { openingVolume } from "./resourceDemand.js";
-import { tradeMarkets, RESERVE_DAY, domesticBase } from "./modernDayTrade.js";
+import { tradeMarkets, stockUnits, RESERVE_DAY, domesticBase } from "./modernDayTrade.js";
 import { accessionEconomy, resumePeaceEconomy, settleDefeat } from "./peaceEconomy.js";
 import { holdPlayersWars, reviewPeaceEvents } from "../Game/AI/playersWarsHold.js";
 import { makePeace, proposePeace, offerPeace, answerPeaceProposal, peaceProjection, turnWarAndPeace } from "../Game/AI/warAndPeace.js";
@@ -117,7 +117,10 @@ test("consenting in chat and annexing by hand unite the same cash, principal, st
   const values = { [host]: "9007199254740993", [source]: 739 };
   const accounts = before.nationalTreasury.accounts.map(row => Object.hasOwn(values, row.owner)
     ? { ...row, liquidCashMinor: values[row.owner] } : row);
-  const reserves = { [host]: { hold: true, units: { food: 10 * RESERVE_DAY } }, [source]: { units: { food: 2 * RESERVE_DAY } } };
+  const reserves = {
+    [host]: { hold: true, units: { food: 10 * RESERVE_DAY, energy: 7 * RESERVE_DAY } },
+    [source]: { units: { food: 2 * RESERVE_DAY, energy: 17 * RESERVE_DAY } },
+  };
   const industry = { [host]: { gear: 999, vehicles: 500 }, [source]: { gear: 132, civil: 2, vehicles: 250 } };
   const capacity = { [source]: { metals: 20 } };
   const w = normalizeWorldState({ ...before, wars: [], nationalTreasury: { ...before.nationalTreasury, accounts },
@@ -142,6 +145,10 @@ test("consenting in chat and annexing by hand unite the same cash, principal, st
     const weight = share("food");
     const store = trade.reserves[host];
     assert.equal(store.units.food, Math.round((10 - 8 * weight) * RESERVE_DAY));
+    const fuel = tradeMarkets(next).get(host).rows.energy;
+    const initialMarkets = tradeMarkets(w);
+    const total = (7 * initialMarkets.get(host).rows.energy.demand + 17 * initialMarkets.get(source).rows.energy.demand) * RESERVE_DAY;
+    assert.ok(Math.abs(total - stockUnits(store, "energy", fuel) * fuel.demand) < 1.1 * fuel.demand);
     assert.equal(store.hold, true);
     assert.equal(trade.reserves[source], undefined);
     assert.ok(Math.abs(trade.capacity[host].metals - 20 * share("metals")) < 1e-6);

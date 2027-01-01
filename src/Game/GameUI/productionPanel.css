@@ -200,3 +200,37 @@
 .oh-production-track.oh-stock-bar i:first-child { background: var(--stock); }
 .oh-production-head div { flex-wrap: wrap; }
 .oh-repayment-receipt { display: block; color: var(--dossier-accent); padding: .5rem; border-inline-start: 2px solid currentColor; }
+
+.oh-stock-lock {
+  display: flex;
+  gap: .45rem;
+  align-items: center;
+  font-size: .79rem;
+  color: var(--dossier-text);
+  padding-block: .26rem;
+  cursor: pointer;
+}
+.oh-stock-lock input {
+  accent-color: var(--dossier-accent);
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+.oh-production-lines .oh-stock-held,
+.oh-production-lines .oh-stock-due {
+  color: var(--dossier-loss);
+  font-size: .69rem;
+  text-align: end;
+}
+
+.oh-production-lines .oh-stock-held { color: var(--dossier-gold); }
+.oh-production-lines .oh-stock-due > span { display: none; }
+@container (max-width: 358px) {
+  .oh-production-lines button > span:nth-child(3):is(.oh-stock-due, .oh-stock-held) {
+    display: block;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: start;
+  }
+  .oh-production-lines .oh-stock-due > span { display: inline; }
+}

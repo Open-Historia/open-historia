@@ -9,7 +9,7 @@ import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { priceTrade, previewSanctions, RESERVE_DAY, stockUnits, tradeMarkets } from "./modernDayTrade.js";
 import { supplyDecision } from "./supplyDecisions.js";
 import { finishSupplyProjects } from "./productionProgram.js";
-import { dailySurplus, releaseStamp, settleReserves, stockQuote, stockValue } from "./strategicReserves.js";
+import { dailySurplus, releaseStamp, settleReserves, stockOutlook, stockQuote, stockValue } from "./strategicReserves.js";
 
 const read = k => JSON.parse(readFileSync(new URL("../../server/seed/default/" + k + ".json", import.meta.url), "utf8"));
 const owner = "Portugal", game = { ...read("game"), country: owner };
@@ -187,4 +187,103 @@ test("holding only stops withdrawals. A daily clock, a skip and a reload fill id
   assert.deepEqual(account(batch), account(clock));
   assert.deepEqual(account(split), account(clock));
   assert.equal(treasury(batch).cashMinor, treasury(opening).cashMinor);
+});
+
+test("a larger industrial base shortens cover without creating fuel or changing the price basis", () => {
+  const funded = purchase(origin);
+  const fuel = market(funded).rows.energy;
+  const more = reload({ ...funded, modernDayTrade: { ...funded.modernDayTrade, industry: { [owner]: { civil: 8 } } } });
+  const current = market(more).rows.energy;
+  const amount = stockUnits(account(more), "energy", current);
+  assert.ok(current.demand > fuel.demand);
+  assert.ok(amount < 7 * RESERVE_DAY);
+  const delta = 7 * RESERVE_DAY * fuel.demand - amount * current.demand;
+  assert.ok(Math.abs(delta) <= current.demand, "same TWh within one stock unit");
+  const extra = stockQuote(more, owner, first, "energy", 30);
+  assert.equal(extra.stored, amount);
+  assert.equal(extra.added, 30 * RESERVE_DAY - amount);
+  const returned = reload({ ...more, modernDayTrade: { ...more.modernDayTrade, industry: {} } });
+  assert.equal(stockUnits(account(returned), "energy", market(returned).rows.energy), 7 * RESERVE_DAY);
+});
+
+test("lower demand keeps the excess above a full store until it is drawn", () => {
+  const larger = { ...origin, modernDayTrade: { ...origin.modernDayTrade, industry: { [owner]: { civil: 8 } } } };
+  const full = purchase(larger, "energy", 30);
+  const smaller = reload({ ...full, modernDayTrade: { ...full.modernDayTrade, industry: {} } });
+  const stored = w => stockUnits(account(w), "energy", market(w).rows.energy);
+  const amount = stored(smaller);
+  assert.ok(amount > 30 * RESERVE_DAY);
+  assert.equal(stockQuote(smaller, owner, first, "energy", 7), null);
+  const kept = elapsed(smaller, 4).world;
+  assert.equal(stored(kept), amount);
+  const blocked = close(kept);
+  const draw = market(blocked).rows.energy.need;
+  assert.ok(draw > 0);
+  assert.equal(stored(elapsed(blocked, 6, blocked, 4).world), amount - 2 * draw);
+});
+
+test("protect one reserve before buying, and let the others cover shortages independently", () => {
+  const change = (w, key, protect) => decide(w, "protectStock", { key, protect }, releaseStamp(w, owner, first));
+  const order = change(origin, "energy", true);
+  assert.deepEqual(order.event.audience, [owner]);
+  assert.equal(account(origin), undefined);
+  const initial = reload(order.world);
+  assert.equal(change(initial, "energy", true), null);
+  assert.equal(change(initial, "__proto__", true), null);
+  assert.equal(change(initial, "food", 1), null);
+  assert.equal(decide(initial, "protectStock", { key: "energy", protect: false }, releaseStamp(origin, owner, first)), null);
+  const blocked = close(purchase(purchase(initial), "metals"));
+  const gap = market(blocked).rows;
+  assert.equal(gap.energy.shortage, 81);
+  assert.equal(gap.energy.draw, 0);
+  assert.ok(gap.metals.draw > 0);
+  const held = release(blocked, false).world;
+  assert.equal(market(held).rows.metals.draw, 0);
+  const resumed = release(reload(held), true).world;
+  assert.equal(market(resumed).rows.energy.draw, 0);
+  assert.equal(market(resumed).rows.metals.draw, gap.metals.draw);
+  const end = elapsed(resumed, 15).world;
+  assert.equal(account(end).units.energy, 7 * RESERVE_DAY);
+  assert.ok(account(end).units.metals < 7 * RESERVE_DAY);
+  const unlocked = change(resumed, "energy", false).world;
+  assert.equal(account(unlocked).protected, undefined);
+  assert.equal(market(unlocked).rows.energy.shortage, 0);
+  assert.equal(elapsed(unlocked, 15).reports.filter(r => r.description.includes("Energy")).length, 1);
+});
+
+test("old stocks inherit the loaded demand once and survive a later factory closure", () => {
+  const legacy = { ...origin, modernDayTrade: { version: 1, industry: { [owner]: { military: 9 } },
+    reserves: { [owner]: { date: first, hold: true, units: { energy: 7 * RESERVE_DAY } } } } };
+  const migrated = reload(legacy);
+  const row = market(migrated).rows.energy;
+  assert.equal(account(legacy).basis, undefined);
+  assert.equal(account(migrated).basis.energy, row.demand);
+  const smaller = reload({ ...migrated, modernDayTrade: { ...migrated.modernDayTrade, industry: {} } });
+  assert.equal(account(smaller).basis.energy, row.demand);
+  assert.ok(stockUnits(account(smaller), "energy", market(smaller).rows.energy) > 7 * RESERVE_DAY);
+  assert.deepEqual(reload(smaller).modernDayTrade, smaller.modernDayTrade);
+});
+
+test("the depletion estimate marks the same midnight as the final partial draw", () => {
+  const opening = close(purchase(origin));
+  const shot = w => stockOutlook(account(w), market(w).rows.energy, "energy", first);
+  const fuel = shot(opening);
+  assert.equal(fuel.empty, day(9));
+  assert.equal(fuel.change, -810000);
+  near(fuel.volume, market(opening).rows.energy.demand * 7 / 365);
+  const projected = elapsed(opening, 10);
+  assert.equal(projected.reports[0].date, fuel.empty);
+  assert.equal(shot(projected.world).empty, null);
+  assert.equal(shot(projected.world).change, 0);
+  const guarded = shot(release(opening, false).world);
+  assert.equal(guarded.empty, null);
+  assert.equal(guarded.change, 0);
+  const supplies = { units: { energy: 7 * RESERVE_DAY } };
+  const flow = { demand: 100, need: 0, domestic: 100 };
+  const factory = stockOutlook(supplies, flow, "energy", first, 260000);
+  assert.equal(factory.change, -200000);
+  assert.equal(factory.empty, day(35));
+  const paused = stockOutlook({ ...supplies, protected: { energy: true } }, flow, "energy", first, 260000);
+  assert.equal(paused.change, 0);
+  assert.equal(paused.empty, null);
 });
