@@ -3,6 +3,7 @@ import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { constructionPool, SITE_LIMIT, SHIFT } from "../../runtime/construction.js";
 import { factoryTitle } from "../../runtime/industryOrders.js";
+import { upgradeKind } from "../../runtime/factoryUpgrades.js";
 import { priceOf } from "../../runtime/factoryLine.js";
 import { industrialGoods } from "../../runtime/industrialGoods.js";
 import { sectors } from "../../runtime/modernDayTrade.js";
@@ -12,6 +13,7 @@ import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { useMotionReduced } from "../../runtime/motion.js";
 import { useCampaignClock } from "./campaignClock.js";
 import { cashLabel } from "./countryAccounts.js";
+import { staffedShare } from "./factoryTiming.js";
 import { FactoryIcon } from "./FactoryIcon.jsx";
 import { siteMessage } from "./industryPlaces.js";
 import "./construction.css";
@@ -21,12 +23,15 @@ const showCost = (steps, currency) => cashLabel(priceOf("civil", steps), currenc
 const day = (date, n) => n > 0 && formatGameDateShort(addGameDays(date, n), getStoredLanguage());
 const ratio = row => Math.max(0, Math.min(1, row.initial / row.total));
 
-export function BuilderCount({ site, civil }) {
+export function BuilderCount({ site, civil, staff }) {
     const pool = constructionPool(civil, site.business);
     return <div className="oh-builder-count" data-oh-part="construction.capacity">
         <span><FactoryIcon kind="civil" />{t("Available for construction")}</span>
         <strong dir="ltr">{format(pool.available)} / {format(civil)}</strong>
         <small>{t("Corporate tax")} · <bdi dir="ltr">×{format(pool.business / 100, 2)}</bdi> · {t("Unavailable")} {format(pool.withheld)}</small>
+        {pool.available > 0 && staff?.ratio < 1 && <small className="oh-building-labour" data-oh-part="construction.effective">
+            {t("Staffed capacity")} · <bdi dir="ltr">{format(pool.available * staff.ratio, 2)} / {format(pool.available)}</bdi>
+        </small>}
         <small>{t("Up to 12 civilian factories per region and building type.")}</small>
     </div>;
 }
@@ -121,28 +126,34 @@ function LineProgress({ line, output, site, title, currency, date, reason, curre
             <div>{t("Estimated completion")}<b>{stopped ? t("Paused") : due || t("Waiting")}</b></div>
             {line.positions.length > 1 && <>
                 <div>{t("Spent on this line")}<b>{showCost(total, currency)}</b></div>
-                {final && <div>{t("Last building")}<b>{final}</b></div>}
+                {final && <div>{t(upgradeKind(site.state.builds[line.at].kind) ? "Last upgrade" : "Last building")}<b>{final}</b></div>}
             </>}
             <div>{t("Per day")}<b>{showCost(line.done, currency)}</b></div>
             <small>{t("Estimates use current supply and tax rates.")}</small>
             {reason && <small>{reason}</small>}
-            {site.state.pace < 100 && <small>{t("Factory activity")} · {site.state.pace}%</small>}
+            {site.state.pace < 100 && <small>{t("Production target")} · {site.state.pace}%</small>}
             {site.speed !== SHIFT && <small>{t("Output per factory")} · {format(site.speed * 100 / SHIFT)}%</small>}
         </Help>}
     </div>;
 }
 
-function attention(line, site, row, { limited, delays }) {
+function attention(line, site, row, { limited, delays, staffing }) {
     if (row.host && !site.access?.hosts?.includes(row.host)) return t("Construction rights lost. Work and payments are on hold.");
-    if (site.access?.full?.includes(row.region) || line.reason === "slots") return siteMessage("full");
+    if ((!upgradeKind(row.kind) && site.access?.full?.includes(row.region)) || line.reason === "slots") {
+        return siteMessage("full", row.kind);
+    }
     if (line.reason === "control") return siteMessage("closed");
     if (line.reason === "port") return t("No available port");
     if (line.reason === "paused") return t("Paused");
     if (line.reason === "waiting") return t("Waiting for civilian factories");
-    if (line.reason === "output") return t("Output per factory") + " · 0%";
+    const staff = staffing?.lines.civil;
+    if (line.reason === "output") return staff && staff.ratio < 1 ? t("No workers available") : t("Output per factory") + " · 0%";
     if (line.done < line.work) {
         const causes = [...limited.map(k => t(sectors[k])), ...(delays?.civil?.missing ?? []).map(({ key }) => t(industrialGoods[key].label))];
         if (causes.length) return t("Shortfall") + " · " + causes.join(", ");
+    }
+    if (staff && staff.filled < staff.required && line.work < row.total - row.initial) {
+        return t("Factory staffing") + " · " + staffedShare(staff);
     }
     if (line.assigned < SITE_LIMIT && line.work < row.total - row.initial) return t("Fewer than 12 civilian factories available");
     return "";
@@ -183,7 +194,7 @@ export function ConstructionList({ desk, output, currency, places, date, busy, c
             const item = { group: "civil", at: line.at, line: true };
             return <article className="oh-building" data-factory-line="civil" data-kind={job.kind} key={line.key}>
                 <header>
-                    <FactoryIcon kind={job.kind} />
+                    <FactoryIcon kind={upgradeKind(job.kind) || job.kind} />
                     <div><strong data-build-region={job.region}><bdi>{heading || title}</bdi></strong>
                         <small>{heading && title} × {line.positions.length}</small></div>
                     <b dir="ltr" title={t("Civilian factories")}>{format(line.assigned)}/{SITE_LIMIT}</b>
@@ -205,7 +216,7 @@ export function ConstructionList({ desk, output, currency, places, date, busy, c
                 {reason && <small role="status">{reason}</small>}
                 {line.positions.length > 1 && <button className="oh-line-trim" type="button" disabled={busy}
                     onClick={() => click({ group: "civil", at: line.positions.at(-1), op: "cancel" })}>
-                    {t("Remove last building")}
+                    {t(upgradeKind(job.kind) ? "Remove last upgrade" : "Remove last building")}
                 </button>}
             </article>;
         })}

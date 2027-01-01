@@ -24,6 +24,8 @@ export function IndustrySummary({ world, country, currency, onMap, disabled }) {
     if (!product) return null;
     const gdp = world.countryStats[country].economy.gdp;
     const share = Math.round(product.booked / gdp * 10000) / 100;
+    const change = product.value - product.booked;
+    const singleLoss = product.idle > 0 && Math.abs(change + product.idle) <= 1;
     const line = (label, amount, tone) => <div data-tone={tone}><span>{t(label)}</span>
         <AnnualValue value={amount} currency={currency} signed={!!tone} /></div>;
     return <div className="oh-industry-summary" data-oh-part="country.industrialOutput">
@@ -35,10 +37,12 @@ export function IndustrySummary({ world, country, currency, onMap, disabled }) {
             {line("Manufacturing", product.booked)}
             {line("Other sectors", gdp - product.booked)}
             {line("GDP", gdp)}
+            {product.modernisation > 0 && line("Output from modernisation", product.modernisation)}
             {product.lost > 0 && line("Lost to occupation", -product.lost, "loss")}
+            {product.idle > 0 && line("Output lost to understaffing", -product.idle, "loss")}
             {product.occupied > 0 && line("Occupied factories", product.occupied, "gain")}
-            {Math.abs(product.value - product.booked) > 1 && line("Pending GDP change", product.value - product.booked,
-                product.value > product.booked ? "gain" : "loss")}
+            {singleLoss && line("Manufacturing after the next shift", product.value)}
+            {!singleLoss && Math.abs(change) > 1 && line("Pending GDP change", change, change > 0 ? "gain" : "loss")}
             <small>{t("Annual output counts towards GDP. Workers, technology and supplies affect production.")}</small>
         </details>
         {onMap && <button type="button" className="oh-tap" data-industry-map="" disabled={disabled} onClick={onMap}>

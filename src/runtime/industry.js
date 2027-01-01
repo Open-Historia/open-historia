@@ -1,14 +1,15 @@
 /*! Open Historia — Modern Day industry, common to the treasury, map and factories. AGPL-3.0-or-later. */
 import { factoryRegions, localIndustry } from "./factoryRegions.js";
 import { externalPlant } from "./factoryReceipts.js";
-import { factoryArea, plantWeights, recordPlant, startingPlants } from "./factoryAtlas.js";
+import { factoryArea, plantKinds, startingPlants } from "./factoryAtlas.js";
+import { activateUpgrade, commissionPlant, fitted, plantGain, upgradeKind } from "./factoryUpgrades.js";
 import { manufacturingDelays } from "./industrialGoods.js";
 import { policyFor } from "./budgetPolicy.js";
 import { outputFactor } from "./workforce.js";
+import { payroll } from "./factoryPayroll.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
 import { managedPublicAccount, supportedSheet, supportedWorld } from "./projectAllowance.js";
-import { checkpoints, intervalWorld } from "./supplyCalendar.js";
-import { dailySurplus, inputMarkets, stockUnits, tradeEnabled } from "./modernDayTrade.js";
+import { dailySurplus, stockUnits, tradeEnabled } from "./modernDayTrade.js";
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { nameKey } from "./forces/parties.js";
 import { equipmentFor, materials, queueWork, SHIFT, unitWork } from "./factoryLine.js";
@@ -46,7 +47,8 @@ export function productionSite(world, owner, market, { air = true, port = true, 
   for (const k of materials) supplies[k] = { ...frame.rows[k], stored: stockUnits(reserve, k) };
   const local = localIndustry(world, owner);
   const hosts = local.access?.hosts;
-  return { owner, ...local, base, speed: frame.speed, business: frame.business, supplies, delays: frame.delays,
+  return { owner, ...local, base, ...(local.access && frame.labour && { labour: frame.labour }),
+    speed: frame.speed, business: frame.business, supplies, delays: frame.delays,
     ...(hosts && { hostPorts: navy ? hostPorts ?? hosts : [] }),
     hold: Boolean(reserve?.hold), port, air };
 }
@@ -60,36 +62,27 @@ function marketConditions(world, owner, market, base) {
   const mill = market.rows.industry;
   const damage = Math.min(100, Math.max(0, mill.reconstruction || 0));
   rows.industry.mill = { capacity: mill.capacity, imports: mill.imports, exported: mill.exported, missing: mill.inputGap, damage };
-  const output = outputFactor(world.modernDayFinance?.byPolity?.[owner]?.market, "industry");
+  const domestic = world.modernDayFinance?.byPolity?.[owner]?.market;
+  const output = outputFactor(domestic, "industry");
   const speed = Math.round(SHIFT * base.utilisation * output * (1 - damage / 100));
-  return { rows, speed, business: policyFor(world, owner).business, delays: manufacturingDelays(market.goods) };
+  return { rows, speed, labour: payroll(world, owner, domestic), business: policyFor(world, owner).business, delays: manufacturingDelays(market.goods) };
 }
 
-// Reuse the supply ledger's boundaries. A project finishing on the 12th
-// starts supplying factories on the 13th. Only changed inputs enter the
-// worker's checkpoint. Opening inventories are never restored by a change.
-export function planMarkets(sites, world, from, until, closing = world, refresh = false, responseDays) {
-  if (!sites.length || !until || (!refresh && diffGameDays(from, until) <= 1)) return;
-  const dates = checkpoints(world, closing, from, until, responseDays);
-  if (refresh) dates.unshift(from);
-  const owners = sites.map(site => site.owner);
-  let frame = world;
-  for (const date of dates) {
-    if (date === until) break;
-    if (date !== from) frame = intervalWorld(frame, closing, date, responseDays);
-    const markets = inputMarkets(frame, owners);
-    for (const site of sites) {
-      const market = markets.get(site.owner);
-      if (!market) continue;
-      const next = marketConditions(frame, site.owner, market, site.base);
-      const prior = site.changes?.at(-1);
-      const previous = prior?.rows ?? site.supplies;
-      const same = materials.every(k => next.rows[k].gap === previous[k].gap && next.rows[k].surplus === previous[k].surplus);
-      if (same && JSON.stringify(next.delays) === JSON.stringify(prior ? prior.delays : site.delays) &&
-          next.business === (prior?.business ?? site.business) && next.speed === (prior?.speed ?? site.speed) &&
-          JSON.stringify(previous.industry.mill) === JSON.stringify(next.rows.industry.mill)) continue;
-      (site.changes ??= []).push({ date, ...next });
-    }
+// Only changed inputs enter the worker. A new shipment can alter the
+// labour supply without changing the amount of fuel in this country.
+export function recordMarkets(sites, frame, date, markets) {
+  for (const site of sites) {
+    const market = markets.get(site.owner);
+    if (!market) continue;
+    const next = marketConditions(frame, site.owner, market, site.base);
+    const prior = site.changes?.at(-1);
+    const previous = prior?.rows ?? site.supplies;
+    const same = materials.every(k => next.rows[k].gap === previous[k].gap && next.rows[k].surplus === previous[k].surplus);
+    if (same && JSON.stringify(next.labour) === JSON.stringify(prior ? prior.labour : site.labour) &&
+        JSON.stringify(next.delays) === JSON.stringify(prior ? prior.delays : site.delays) &&
+        next.business === (prior?.business ?? site.business) && next.speed === (prior?.speed ?? site.speed) &&
+        JSON.stringify(previous.industry.mill) === JSON.stringify(next.rows.industry.mill)) continue;
+    (site.changes ??= []).push({ date, ...next });
   }
 }
 
@@ -131,11 +124,31 @@ export function startWork(row, date) {
   } else row.work = Math.min(unitWork(row), queueWork(row));
 }
 
+// Estimates need the new jobs on the same shift as a posted run. Only
+// a run with a settlement date writes the product history.
+export function openPlants(site, receipt, date) {
+  if (!site.access || (!receipt.opened && !receipt.upgraded)) return;
+  let next = site.equipment;
+  for (const [i, kind] of receipt.completed.entries()) {
+    if (!receipt.builtAt?.[i] || receipt.recipients?.[i]) continue;
+    const area = factoryArea(receipt.builtAt[i]);
+    if (area) next = fitted(next, kind, plantGain(area, kind));
+  }
+  const amount = site.product + (receipt.opened ?? 0);
+  const bonus = (site.bonus ?? 0) + (receipt.upgraded ?? 0);
+  if (date) recordProduct(site, date, amount, bonus, next);
+  else {
+    site.product = amount;
+    site.equipment = next;
+    if (bonus) site.bonus = bonus;
+  }
+}
+
 // Preserve the dates of actual production during a skip without saving a
 // new copy of every order every day. Repeated days share one statement.
 export function recordOutput(site, date, receipt) {
-  const { cost, used, work, completed, opened } = receipt;
-  if (opened && site.access) recordProduct(site, date, site.product + opened);
+  const { cost, used, work, completed } = receipt;
+  openPlants(site, receipt, date);
   site.changed = true;
   if (!cost) return;
   const bills = site.bills ??= [];
@@ -150,15 +163,24 @@ export function recordOutput(site, date, receipt) {
 
 // A shift opens a plant at close. The next morning may change its
 // operator again on the very same date. Keep only the final reading.
-export function recordProduct(site, date, amount) {
+export function recordProduct(site, date, amount, bonus = site.bonus ?? 0, equipment = site.equipment) {
   const value = Math.max(0, Math.round(amount));
-  const prior = Math.round(site.product);
+  const extra = Math.max(0, Math.round(bonus));
+  const prior = Math.round(site.product), oldBonus = Math.round(site.bonus ?? 0);
+  const previous = site.equipment;
   site.product = amount;
-  if (prior === value) return;
+  if (equipment) site.equipment = equipment;
+  if (bonus || site.bonus) site.bonus = bonus;
+  if (prior === value && extra === oldBonus && (!extra || previous === equipment ||
+      plantKinds.every(k => previous?.capacity[k] === equipment?.capacity[k] &&
+        previous?.payroll?.[k] === equipment?.payroll?.[k] &&
+        previous?.upgraded?.[k] === equipment?.upgraded?.[k] && previous?.gains?.[k] === equipment?.gains?.[k]))) return;
   site.changed = true;
-  const changes = site.productionDates ??= [[addGameDays(date, -1), prior]];
+  const before = addGameDays(date, -1);
+  const entry = (d, base, gain, stock) => stock ? [d, base, gain, stock] : gain ? [d, base, gain] : [d, base];
+  const changes = site.productionDates ??= [entry(before, prior, oldBonus, previous)];
   if (changes.at(-1)?.[0] === date) changes.pop();
-  changes.push([date, value]);
+  changes.push(entry(date, value, extra, equipment));
 }
 
 // Each host receives its own physical location, capacity and productive
@@ -168,10 +190,15 @@ export function grantFinishedPlants(sites, receipt, date) {
     if (!host) continue;
     const site = sites.get(nameKey(host));
     const kind = receipt.completed[i], region = receipt.builtAt[i];
-    site.state[kind]++;
     site.state.revision++;
-    recordPlant(site.state, region, kind);
-    recordProduct(site, date, site.product + factoryArea(region).unit * plantWeights[kind]);
+    commissionPlant(site.state, region, kind);
+    const refit = upgradeKind(kind);
+    const gain = plantGain(factoryArea(region), kind);
+    const next = fitted(site.equipment, kind, gain);
+    if (refit) {
+      activateUpgrade(site, refit);
+      recordProduct(site, date, site.product, (site.bonus ?? 0) + gain, next);
+    } else recordProduct(site, date, site.product + gain, site.bonus, next);
     site.changed = true;
   }
 }

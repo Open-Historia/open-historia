@@ -1,4 +1,5 @@
 /*! Open Historia — one national account after a complete union. AGPL-3.0-or-later. */
+import { joinCycles, joinIndicators } from "./businessCycle.js";
 import { inheritTradeRules } from "./tradeRules.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
@@ -12,7 +13,7 @@ import { inheritReparations } from "./peacePayments.js";
 import { domesticBase, priceTrade, rebuilding, sectors, stockUnits, withTradeRates } from "./modernDayTrade.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 import { marketKeys, marketLevels } from "./domesticMarket.js";
-import { jobChange, labourPool } from "./workforce.js";
+import { jobChange, labourPool, placementRate } from "./workforce.js";
 import { clamp, fiscalOpening, fiscalUnion, principal, review } from "./operatingBudget.js";
 import { managedPublicAccount, openingAccountId } from "./projectAllowance.js";
 
@@ -65,6 +66,9 @@ function joinedMarket(a, b, mix) {
   const x = a.old?.market, y = b.old?.market;
   if (!x && !y) return undefined;
   const market = {};
+  const byJobs = (u, v) => perWorker(a, b, u, v);
+  const cycle = joinCycles(x, y, mix, byJobs);
+  if (cycle) market.cycle = cycle;
   if (x?.levels || y?.levels) {
     const earlier = marketLevels(x), later = marketLevels(y);
     market.levels = Object.fromEntries(marketKeys.map(key => [key, mix(earlier[key], later[key])]));
@@ -77,6 +81,8 @@ function joinedMarket(a, b, mix) {
     }
     market.effects = effects;
   }
+  const placements = perWorker(a, b, placementRate(x), placementRate(y));
+  if (placements) market.placements = placements;
   if (x?.shifts || y?.shifts) {
     const shift = k => Math.round(1000 * perWorker(a, b, jobChange(x, k), jobChange(y, k)));
     market.shifts = { farm: shift("farm"), industry: shift("industry") };
@@ -86,6 +92,11 @@ function joinedMarket(a, b, mix) {
   const left = x?.pending, right = y?.pending;
   if (left) {
     market.pending = { ...left };
+    const indicators = left.days === right?.days && joinIndicators(left, right, mix, byJobs);
+    if (indicators) market.pending.cycle = indicators;
+    if (left.days === right?.days && (left.vacancies || right.vacancies)) {
+      market.pending.vacancies = Math.round(perWorker(a, b, left.vacancies ?? 0, right.vacancies ?? 0));
+    }
     if (left.days === right?.days) for (const k of marketKeys) {
       if (Number.isSafeInteger(left[k]) && Number.isSafeInteger(right[k])) market.pending[k] = Math.round(mix(left[k], right[k]));
     }
@@ -187,7 +198,7 @@ export function joinAccounts(world, host, source, incoming, date) {
   finance.unions = combined(finance.unions, host, source, { members: members.slice(1), estimated, production: supply.production, fiscal });
   if (finance.policyEffects) finance.policyEffects = combined(finance.policyEffects, host, source,
     a.policy && { ...applied, stability: a.policy.stability ?? 0 });
-  for (const key of ["policy", "banks", "hiring", "projectLimits", "repayments", "reference"]) {
+  for (const key of ["policy", "banks", "hiring", "staffing", "projectLimits", "repayments", "reference"]) {
     if (finance[key]?.[source] !== undefined) finance[key] = combined(finance[key], host, source, finance[key][host]);
   }
   const debt = { residual: principal, loans: a.debt.loans };

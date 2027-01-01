@@ -1,6 +1,7 @@
 /*! Open Historia — factories follow the same land as the armies and treaties. AGPL-3.0-or-later. */
 import { allFactoryAreas, availableSlots, emptyPlants, factoryArea, factoryAreaCount, factoryAreas,
   plantCount, plantKinds, plantProduct, startingPlants } from "./factoryAtlas.js";
+import { addEquipment, addPayroll, assignUpgrades, equipmentOf, refitsLeft, upgradeKind, upgradeValue } from "./factoryUpgrades.js";
 import { builderHasTitle, constructionHosts, constructionMandates, projectSite } from "./factoryMandates.js";
 import { invested, investmentRows } from "./investmentBook.js";
 import { plantState } from "./factoryLine.js";
@@ -11,7 +12,8 @@ import { industrialControl, occupationRate } from "./industrialControl.js";
 
 export { occupationRate };
 export const openArea = (row, country, kind, count = 1) => Boolean(row && row.secure &&
-  nameKey(row.title) === nameKey(country) && (kind !== "docks" || row.coast) && availableSlots(row) >= count);
+  nameKey(row.title) === nameKey(country) && ((upgradeKind(kind) || kind) !== "docks" || row.coast) &&
+  (upgradeKind(kind) ? refitsLeft(row, upgradeKind(kind)) : availableSlots(row)) >= count);
 
 function preferred(rows, country, kind, count) {
   let best;
@@ -30,6 +32,7 @@ export function buildLocation(book, country, kind, count, region) {
     if (!row || !openArea(row, row.title, kind, count)) return null;
     return builderHasTitle(book, country, row) || builderHasTitle(book, country, row, row.title) ? row : null;
   }
+  if (upgradeKind(kind)) return null;
   return preferred(book?.nations.get(nameKey(country))?.areas || [], country, kind, count) ?? null;
 }
 
@@ -90,12 +93,13 @@ function regions(world) {
     states.set(owner, state);
     improvements(areas, owner, openingName(world, owner), state);
   }
+  for (const state of states.values()) if (state.upgrades) assignUpgrades(areas, state.upgrades);
   for (const row of areas.values()) {
     const { id, title, owner } = row;
     const split = parts.get(id);
     const domestic = nameKey(title);
     const seen = new Set([domestic]);
-    const gdp = plantProduct(row);
+    const gdp = plantProduct(row), bonus = upgradeValue(row);
     nation(title).areas.push(row);
     for (const { name, share } of split || [{ name: owner, share: 1 }]) {
       const key = nameKey(name);
@@ -110,9 +114,11 @@ function regions(world) {
       if (split) (row.parts ??= new Map()).set(key, access);
       add(operator, row, access);
       operator.product += gdp * access;
+      if (gdp) addPayroll(operator, row, access);
+      if (bonus) addEquipment(operator, row, access);
       if (!legal) {
-        operator.occupied += gdp * access;
-        nation(title).lost += gdp * share;
+        operator.occupied += (gdp + bonus) * access;
+        nation(title).lost += (gdp + bonus) * share;
       }
     }
   }
@@ -127,12 +133,28 @@ function regions(world) {
     (area.investors ??= []).push({ country: contract.investor, stake: contract.stake, active: !!contract.opened });
   }
 
+  const waiting = new Map();
+  function reserve(owner, order, row) {
+    const kind = upgradeKind(order.kind);
+    if (kind ? refitsLeft(row, kind) : availableSlots(row)) {
+      if (kind) (row.refitting ??= emptyPlants())[kind]++;
+      else row.reserved++;
+      return;
+    }
+    if (!waiting.has(owner)) waiting.set(owner, {});
+    const held = waiting.get(owner);
+    const key = kind ? projectSite(order) : row.id;
+    held[key] = (held[key] || 0) + 1;
+  }
   // A paused job keeps its slot. A displaced builder cannot block a new
   // sovereign's sites after a treaty. Its paid work remains on its own list.
   for (const [owner, state] of states) {
     for (const order of state.builds) {
       const row = areas.get(order.region);
-      if (!order.host && builderHasTitle({ mandates }, owner, row)) row.reserved++;
+      if (!order.host && builderHasTitle({ mandates }, owner, row)) {
+        if (upgradeKind(order.kind)) reserve(owner, order, row);
+        else row.reserved++;
+      }
     }
   }
   for (const [owner, state] of states) {
@@ -147,18 +169,12 @@ function regions(world) {
   }
   // Domestic and financed orders already hold their places. Suspended
   // projects can only reclaim a slot that has remained free.
-  const waiting = new Map();
   for (const [owner, state] of states) {
     for (const order of state.builds) {
       if (!order.host) continue;
       const row = areas.get(order.region);
       if (!builderHasTitle({ mandates }, owner, row, order.host)) continue;
-      if (availableSlots(row)) row.reserved++;
-      else {
-        if (!waiting.has(owner)) waiting.set(owner, {});
-        const held = waiting.get(owner);
-        held[row.id] = (held[row.id] || 0) + 1;
-      }
+      reserve(owner, order, row);
     }
   }
   return { areas, nations, states, settled, mandates, waiting };
@@ -182,6 +198,7 @@ export function factoryRegions(world, refresh = false) {
 
 export function controlAdjustment(base, state, total, closed, full, hosts, waiting) {
   const delta = { closed, ...(waiting && { waiting }), ...(full?.length && { full }), ...(hosts?.length && { hosts }) };
+  if (total.upgraded) delta.upgraded = total.upgraded;
   for (const kind of plantKinds) delta[kind] = total[kind] - base[kind] - state[kind];
   return delta;
 }
@@ -195,15 +212,15 @@ export function localIndustry(world, country) {
   const hosts = constructionHosts(book, country);
   const closed = state.builds.filter(({ region, kind, host }) => {
     const row = book.areas.get(region);
-    if (!builderHasTitle(book, country, row, host) || (kind === "docks" && !row.coast)) return true;
+    if (!builderHasTitle(book, country, row, host) || ((upgradeKind(kind) || kind) === "docks" && !row.coast)) return true;
     // A prior owner may have commissioned other work before a region
     // came back. A change of controller cannot create building sites.
-    if (plantCount(row) + row.reserved > row.slots) {
+    if (!upgradeKind(kind) && plantCount(row) + row.reserved > row.slots) {
       if (!full.includes(region)) full.push(region);
       return true;
     }
     return !row.secure;
   }).map(projectSite);
-  return { state, product: total.product || 0,
+  return { state, equipment: equipmentOf(total), product: total.product || 0, ...(total.bonus && { bonus:total.bonus }),
     access: controlAdjustment(startingPlants(openingName(world, country)), state, total, closed, full, hosts, book.waiting.get(country)) };
 }

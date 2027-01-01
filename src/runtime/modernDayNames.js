@@ -42,7 +42,7 @@ export function priorEconomies(world, country) {
   return Array.isArray(prior) ? prior : [];
 }
 
-const fiscalKeys = ["byPolity", "unions", "banks", "hiring", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
+const fiscalKeys = ["byPolity", "unions", "banks", "hiring", "staffing", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
 const tradeKeys = ["routes", "ventures", "industry", "projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
 const rows = (items, fields, from, to) => {
   if (!Array.isArray(items)) return items;

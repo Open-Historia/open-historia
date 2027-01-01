@@ -6,7 +6,10 @@ import { IndustrySummary } from "./IndustrySummary.jsx";
 import { BuilderCount, ConstructionList, PriorityButtons } from "./ConstructionList.jsx";
 import { industrialPlaces } from "./industryPlaces.js";
 import { buildLocation, factoryRegions } from "../../runtime/factoryRegions.js";
+import { upgradeRate } from "../../runtime/factoryUpgrades.js";
 import { industryProduct } from "../../runtime/industryProduct.js";
+import { BudgetShortcut } from "./BudgetSettings.jsx";
+import { productionHold, staffedShare } from "./factoryTiming.js";
 import { FactoryIcon } from "./FactoryIcon.jsx";
 import { openEconomyPanel } from "./economyPanelAccess.js";
 import { industrialGoods } from "../../runtime/industrialGoods.js";
@@ -66,7 +69,7 @@ function Materials({ receipt, currency, country, busy }) {
 function Priority({ state, change, air }) {
     const choices = productionShares.map(p => <option value={p} key={p}>{p}%</option>);
     return <div className="oh-plant-settings">
-        <label>{t("Factory activity")}<select data-factory-pace="" value={state.pace}
+        <label>{t("Production target")}<select data-factory-pace="" value={state.pace}
             onChange={event => change({ pace: Number(event.target.value) })}>{choices}</select></label>
         {air && <label>{t("Aircraft share")}<select data-factory-share="" value={state.airShare}
             onChange={event => change({ airShare: Number(event.target.value) })}>{choices}</select></label>}
@@ -117,7 +120,7 @@ function Review({ order, setOrder, world, country, currency, access, date, desk,
         {adding && draft && <div className="oh-plant-quote">
             <span>{t("Total cost")} {money(draft.cost, currency)}</span>
             <span>{t("Estimated completion")} <b>{final?.finish ? dayOf(date, final.finish) :
-                !preview.first.cost || (order.group === "air" && !desk.site.state.airShare) ? t("Paused") : ">" + days(forecastLimit(desk))}</b></span>
+                productionHold(desk.site, preview.first, order.group ?? "civil") || ">" + days(forecastLimit(desk))}</b></span>
         </div>}
         {!draft && !editing && <small>{t(cancel ? "Orders changed. Select the order again." : "Order unavailable. Check quantity and queue space.")}</small>}
         {preview && <Materials receipt={preview.first} currency={currency} />}
@@ -140,7 +143,8 @@ function Lines({ desk, types, output, access, busy, click, shift, date, currency
             const due = line.finish;
             const paused = row.paused || !desk.site.state.pace || group === "air" && !desk.site.state.airShare;
             const label = group === "sea" && !access.port ? t("No available port") : due === 0 ? t("Awaiting deployment")
-                : paused ? t("Paused") : due ? dayOf(date, due) : line.next === line.initial ? t("Waiting") : ">" + days(forecastLimit(desk));
+                : paused ? t("Paused") : due ? dayOf(date, due) : productionHold(desk.site, output.first, group) ||
+                    (line.next === line.initial ? t("Waiting") : ">" + days(forecastLimit(desk)));
             const position = { group, at };
             return <div key={i} className="oh-plant-job" data-factory-line={group}>
                 <span><strong>{caption(types, row)}</strong>
@@ -166,6 +170,7 @@ function Lines({ desk, types, output, access, busy, click, shift, date, currency
 
 export function FactoryPanel({ world, country, currency, date, access, busy, issue, market, own, desk, output, mapRef, atlas, flags, location }) {
     const [order, setOrder] = useState(null);
+    const [staffOpen, setStaffOpen] = useState(false);
     const review = useRef(null);
     const types = useMemo(() => factoryTypes(world, country, date), [world, country, date]);
     const language = useRegionLanguage();
@@ -211,19 +216,30 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
     const disabled = busy || !!order;
     const gearDays = forecastLimit(desk);
     const remaining = !!(target.gear + target.vehicles);
-    const eta = n => n ? dayOf(date, n) : !state.pace || access.air && state.airShare === 100 || !receipt.cost ? t("Paused") : ">" + days(gearDays);
+    const eta = n => n ? dayOf(date, n) : productionHold(desk.site, receipt, "land") || ">" + days(gearDays);
     return <div className="oh-plants" data-oh-part="country.factories">
         <div className="oh-plant-grid">
             {Object.keys(factories).map(k => {
                 const total = capacity[k];
                 const closed = k === "docks" && !access.port;
                 const current = busyWork(receipt, k);
+                const upgraded = desk.site.access?.upgraded?.[k] ?? 0;
+                const staff = receipt.staffing?.lines[k];
+                const boost = upgradeRate(total * (staff?.ratio ?? 1), upgraded);
+                const active = speed ? Math.min(total, current / (speed * boost)) : 0;
                 return <div key={k} className="oh-plant" data-factory={k}>
                     <span><FactoryIcon kind={k} /><b>{closed ? "—" : format(total, 2)}</b></span>
                     <strong>{t(factories[k])}</strong>
-                    {own && <>{track(!total || !speed ? 0 : current / (speed * total))}
+                    {own && <>{track(!total ? 0 : active / total)}
                         <small>{closed ? t(access.waiting ? "Loading…" : "No available port") :
-                            t("In use") + " " + format(speed ? current / speed : 0) + " / " + format(total, 2)}</small>
+                            t("In use") + " " + format(active) + " / " + format(total, 2)}</small>
+                        {upgraded > 0 && !closed && <small className="oh-plant-upgraded" data-modernised={k}>
+                            {t("Modernised")} · <bdi dir="ltr">{format(upgraded, 2)} (+{format(100 * (boost - 1), 2)}%)</bdi>
+                        </small>}
+                        {staff && !closed && <small className="oh-plant-staff" data-short={staff.filled < staff.required}
+                            title={format(staff.filled) + " / " + format(staff.required)}>
+                            {t("Factory staffing")} <bdi dir="ltr">{staffedShare(staff)}</bdi>
+                        </small>}
                         <button type="button" className="oh-tap" data-factory-build={k}
                             aria-label={t("Build") + " · " + t(factoryTitle[k])}
                             disabled={disabled || (closed && !access.hostPorts?.length)}
@@ -250,9 +266,16 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
                 })}
             </div>
             {access.port && !capacity.docks && <small>{t("Build a dockyard to order ships.")}</small>}
-            <BuilderCount site={desk.site} civil={capacity.civil} />
+            <BuilderCount site={desk.site} civil={capacity.civil} staff={receipt.staffing?.lines.civil} />
+            {receipt.staffing && <button className="oh-plant-labour" type="button" data-oh-part="construction.staffing"
+                disabled={disabled} onClick={() => setStaffOpen(true)}>
+                <span>{t("Workforce")} · {t("Factory staffing")}</span>
+                {receipt.staffing.vacant > 0 && <span>{t("Vacancies")} <bdi dir="ltr">{format(receipt.staffing.vacant)}</bdi></span>}
+                <span aria-hidden="true">›</span>
+            </button>}
+            {staffOpen && <BudgetShortcut country={country} currency={currency} initialPage={5} close={() => setStaffOpen(false)} />}
             <div className="oh-plant-toolbar">
-                <div><strong>{t("Factory activity")} · {state.pace}%</strong>
+                <div><strong>{t("Production target")} · {state.pace}%</strong>
                     {speed !== SHIFT && <small className="oh-plant-rate">{t("Output per factory")} · {format(speed * 100 / SHIFT)}%</small>}</div>
                 <button type="button" data-factory-settings="" onClick={() => choose({ op: "settings", pace: state.pace,
                     airShare: state.airShare, spareGear: state.spareGear, spareVehicles: state.spareVehicles })}

@@ -1,4 +1,5 @@
 /*! Open Historia — Modern Day on the continuous clock, AGPL-3.0-or-later (see LICENSE). */
+import { placementRate } from "./workforce.js";
 import { fiscalOpening } from "./operatingBudget.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { captureCountryStatsHistory } from "./countryStats.js";
@@ -89,6 +90,34 @@ function dailyRates(sheet, { stress, blockade, imported }, drag) {
   return { ...sheet, economy };
 }
 
+function dayFor(source, key, sheet, local, hiring) {
+  const supply = source.modernDayTrade?.effects?.[key];
+  const policy = source.modernDayFinance?.policyEffects?.[key];
+  const market = hiring?.effects;
+  const drag = policy || market ? Object.fromEntries(["gdpGrowth", "inflation", "unemployment"].map(k =>
+    [k, (policy?.[k] || 0) + (supply?.[k] || 0) + (Number.isFinite(market?.[k]) ? market[k] : 0)])) : supply;
+  // The payroll review already posted these hires. While the jobs
+  // exist, the daily trend must not quietly erase them before review.
+  const filled = placementRate(hiring);
+  return dailyRates(sheet, local, filled ? { ...drag, unemployment: (drag?.unemployment ?? 0) - filled } : drag);
+}
+
+// Quote the player's next review with the same daily progression as the
+// clock. Hold foreign events and diplomacy fixed between known changes
+// in supplies. Do not write histories or advance the campaign.
+export function dailyProjection(world, country) {
+  const opening = world.countryStats?.[country];
+  if (!opening?.population?.total || opening.customStats || opening.continuity?.progressionBlocked) return;
+  const local = economicConditions(world)(country);
+  if (!local) return;
+  return { country, advance(source, sheet, market, fromDate, toDate) {
+    const next = dayFor(source,country,sheet,local,market);
+    if (!next) return sheet;
+    const result = advanceCountryStatsInterval({ [country]:next }, { fromDate, toDate });
+    return result.advanced.length ? result.countryStats[country] : sheet;
+  } };
+}
+
 // Only the player and countries already followed on a chart need monthly
 // samples. Seeded rows alone must not create hundreds of time series.
 function monthlyHistory(world, player, date, round) {
@@ -120,12 +149,7 @@ export function advanceDailyEconomy({ world, baseWorld, game, scenarioId, custom
   for (const [key, sheet] of Object.entries(source.countryStats ?? {})) {
     const local = conditions(key);
     if (!local || !sheet?.population?.total || sheet.customStats || sheet.continuity?.progressionBlocked) continue;
-    const supply = source.modernDayTrade?.effects?.[key];
-    const policy = source.modernDayFinance?.policyEffects?.[key];
-    const market = source.modernDayFinance?.byPolity?.[key]?.market?.effects;
-    const drag = policy || market ? Object.fromEntries(["gdpGrowth", "inflation", "unemployment"].map(k =>
-      [k, (policy?.[k] || 0) + (supply?.[k] || 0) + (Number.isFinite(market?.[k]) ? market[k] : 0)])) : supply;
-    const next = dailyRates(sheet, local, drag);
+    const next = dayFor(source,key,sheet,local,source.modernDayFinance?.byPolity?.[key]?.market);
     if (next) candidates[key] = next;
   }
   const { countryStats, advanced } = advanceCountryStatsInterval(candidates, { fromDate, toDate });

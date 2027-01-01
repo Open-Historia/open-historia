@@ -2,6 +2,7 @@
 import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { regionAliases, regionKey, regionNames } from "../../runtime/regionLabels.js";
+import { refitsLeft, upgradeKind } from "../../runtime/factoryUpgrades.js";
 import { industryProduct } from "../../runtime/industryProduct.js";
 import { constructionHosts, hasBuildingPort } from "../../runtime/factoryMandates.js";
 import { matchesCountrySearch } from "../../runtime/countrySearch.js";
@@ -86,10 +87,18 @@ export function siteResults(rows, query) {
     return [...places, ...rows.filter(r => !listed.has(r) && matches.has(r.country))];
 }
 
-export const statusOf = (row, kind, count) => !row.control || !row.area.secure ? "closed"
-    : kind === "docks" && !row.area.coast ? "inland" : kind === "docks" && row.port === false ? "port" : row.free < count ? "full" : "open";
+export const availableFor = (row, kind) => upgradeKind(kind) ? refitsLeft(row.area, upgradeKind(kind)) : row.free;
+export function statusOf(row, kind, count) {
+    if (!row.control || !row.area.secure) return "closed";
+    if ((upgradeKind(kind) || kind) === "docks") {
+        if (!row.area.coast) return "inland";
+        if (row.port === false) return "port";
+    }
+    return availableFor(row, kind) < count ? "full" : "open";
+}
 
-export const siteMessage = status => status === "closed" ? t("Construction requires full control. Paid work is kept.")
+export const siteMessage = (status, kind) => status === "full" && upgradeKind(kind)
+    ? t("Not enough factories left to modernise.") : status === "closed" ? t("Construction requires full control. Paid work is kept.")
     : status === "port" ? t("No available port") : status === "inland" ? t("Dockyards need a coastal region.") : status === "full" ? t("Not enough free slots.") : "";
 
 export const matchesPlace = (place, query) => {

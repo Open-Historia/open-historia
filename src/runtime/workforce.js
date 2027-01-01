@@ -1,4 +1,6 @@
 /*! Open Historia — Modern Day employment and changes of occupation. AGPL-3.0-or-later. */
+import { phaseOf } from "./businessCycle.js";
+import { openingService } from "../../server/modernDayServiceData.js";
 import { openingWorkforce } from "../../server/modernDayWorkforceData.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
@@ -56,7 +58,9 @@ export function labourPool(world, country, sheet, forces) {
   const unavailable = Math.min(people - serving, count(forces.unavailable));
   const available = people - unavailable;
   const hiring = hiringFor(world, country);
-  return { base, people, serving, unavailable, available, hiring };
+  const standing = priorEconomies(world, country).reduce((sum, home) => sum + (openingService[home] ?? 0),
+    openingService[name] ?? 0);
+  return { base, people, serving, unavailable, available, hiring, standing };
 }
 
 // Fractions of the civilian workforce are kept in thousandths of a percentage
@@ -122,8 +126,12 @@ export function outputFactor(market, sector) {
   const focus = jobChange(market, sector === "food" ? "farm" : "industry");
   const jobs = sector === "industry" || sector === "food" ? 2.5 * focus : 1.25 * focus;
   const productivity = .48 * skill("labour") + .23 * skill("technology") + .12 * skill("logistics");
-  return Math.round((60 + clamp(40 + productivity + jobs, 70)) * 10000) / 1000000;
+  const cycle = sector === "industry" ? phaseOf(market).industry : 0;
+  return Math.round((60 + clamp(40 + productivity + jobs + cycle, 70)) * 10000) / 1000000;
 }
+
+export const placementRate = market => Number.isFinite(market?.placements) && Math.abs(market.placements) <= 6
+  ? market.placements : 0;
 
 export function employment(pool, economy, market) {
   if (!pool) return null;
@@ -132,11 +140,30 @@ export function employment(pool, economy, market) {
   const seeking = Math.min(available - serving, Math.round(available * rate / 100));
   const working = available - serving - seeking;
   const shares = mix(base, market?.shifts);
-  // Round cumulative shares so a worker is never lost to three roundings.
-  const farm = Math.round(working * (shares.farm / total));
-  const industry = Math.round(working * ((shares.farm + shares.industry) / total)) - farm;
+  // The change in unemployment already moved these people in or out of
+  // the civilian payroll. Assign new factory jobs to industry exactly
+  // once, rather than distributing them across the other occupations.
+  const change = placementRate(market);
+  const added = Math.min(working, Math.max(-seeking, Math.round(available * change / 100)));
+  const normal = working - added;
+  const farm = Math.min(working, Math.round(normal * (shares.farm / total)));
+  const industry = Math.max(0, Math.round(normal * ((shares.farm + shares.industry) / total)) + added - farm);
   return { people, unavailable, serving, working, seeking, hiring, estimated: Boolean(base.estimated),
     farm, industry, services: working - farm - industry,
     foodOutput: outputFactor(market, "food"), industrialOutput: outputFactor(market, "industry"),
     extraction: outputFactor(market, "metals") };
+}
+
+// The service roll advances after a morning shift. Only people actually
+// called up or sent as replacements leave civilian work the next day.
+// Service losses leave both the active roll and the census of jobseekers.
+export function remainingPayroll(labour, mobilised, lost = 0) {
+  if (!labour?.pool || (!mobilised && !lost)) return labour;
+  const { pool, unemployment, changes } = labour;
+  const serving = Math.min(pool.available, pool.serving + count(mobilised));
+  const casualties = Math.min(serving, count(lost));
+  const changed = { ...pool, serving: serving - casualties,
+    available: pool.available - casualties, unavailable: pool.unavailable + casualties };
+  const available = employment(changed, { unemployment }, changes).industry;
+  return available === labour.available ? labour : { ...labour, available };
 }

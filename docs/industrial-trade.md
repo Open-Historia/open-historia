@@ -8,6 +8,28 @@ Construction and Investments sit beside Projects. Click anywhere in a region to 
 
 The corporate tax slider is a multiplier on the opening corporate tax rate. At ×0.6 all civilian factories can take on construction. At ×1.0 a fifth are unavailable, rounded down. At ×1.5 the share reaches 45%. Up to 12 factories work on each line. A new civilian factory joins the workforce on the next shift. Hover over the segments or focus the bar and use the arrow keys to inspect costs, deadlines and shortages. The solid part shows completed work and the moving tip shows the current shift.
 
+## Modernising existing factories
+
+Choose the type of factory on the **Industrial map**, then **Modernise**. Click anywhere in a region for one upgrade or Shift-click for all eligible plants of that type. The counter includes finished and reserved upgrades. Existing factories can be upgraded once, even in a full region. Construction and modernisation compete for the same builders, materials and treasury. Moving or pausing a line keeps work already paid for. A sponsored upgrade belongs to the host. A change of control follows the same rules as for the original plant. Use the counter button beside the search box to hide the numbers and select small regions directly.
+
+An upgrade raises output per staffed shift by 20%. It creates no extra slot, factory or job. The work required is at most 40% of building a new plant of that type. Small factories cost proportionally less. The scenario caps the cost of modernising the full opening stock at 4% of opening GDP. A later change of borders or GDP leaves that price intact.
+
+## Allocating workers
+
+**Economy settings → Workforce** controls hiring between sectors at the quarterly review. The factory priorities on the same page divide the industrial workforce between civilian plants, military factories and dockyards on the next shift. Values from 1 to 10 weight open positions. Filled branches return unused offers to the others. Priorities matter only during a shortage. Within a branch the upgraded machines get workers first. Each branch earns the extra output only on the upgraded shifts it can staff. A dockyard with a shortage cannot claim a bonus for workers on civilian assembly lines.
+
+The scenario assigns 90% of initial industry employment to the opening factories. The rest can work in new plants. The reference accounts for the troops on duty at the start of 2016. Rebuild that reference with `node scripts/generate-opening-service.mjs`, or compare it to the scenario with `--check`. The current register uses actual service and losses. A pending call-up can still work. At each review, jobs created or lost during the quarter affect unemployment gradually. A new empty workshop earns no additional output. In a shortage, opening a line can draw workers off more productive equipment. The map compares one order with filling the remaining slots. New positions are additional jobs. New vacancies are the increase in unfilled jobs at today's staffing level. Transfers count people moving between branches and leave total employment unchanged. The estimate uses the host's jobs and productivity when another government pays for construction.
+
+Opening factories represent industrial districts. Their initial payroll follows each district's manufacturing value in the opening year. A new workshop needs staff only for the production it adds. The map shows the resulting annual GDP change, including any lost output from moving staff. Under **Workforce** adjust the three priorities to see how much of the annual output from modernisation you would retain.
+
+Open **Factory orders** under Revenue, Spending or Workforce to compare the next 30 days of expenses and deliveries. The estimate includes work on unfinished orders, as well as work on sites abroad that you pay for. A partly paid order costs only its remaining work. An aircraft order counts wings. Partial equipment lots stay in stores until completed or issued. The estimate assumes current orders and access continue.
+
+## Following the cycle
+
+**Country → Economy → Economic cycle** retains eight quarterly readings. **Economy settings → Domestic market** compares the next reading with and without your proposed settings. On the continuous clock the projection follows daily rates through the review. Future orders, diplomatic decisions and new events can change the result.
+
+The review weighs observed growth, inflation, unemployment and disruptions by the number of days. It also considers demand, private investment and the preceding quarter. Overheating requires both strong activity and price pressure. The phase changes output, project speed, tax bases, prices, employment and stability. The listed effects replace the previous phase's effects. They do not accumulate every quarter.
+
 ## Reading an order
 
 Production covers local demand first. A buyer can cap the share of the deficit it wants to cover. A seller can cap the share of the surplus offered for sale. A named partner is exclusive and is subject to the other government's rules. Automatic restores all eligible partners at 100%. A purchase order cannot compel another country to do business or create goods. Unsold production stays at home. If a partner becomes unavailable, a standing order remains on file for the next open market. Nothing is paid just for changing a setting. If a buyer becomes a seller, the old import rule appears as paused. It can be reset independently. The same applies to a former exporter.

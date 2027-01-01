@@ -54,6 +54,35 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-workforce",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "machineShop",
+      title: "The factory floor",
+      lead: "Modernise a full region or move workers to the orders you need most.",
+      sections: [
+        { heading: "Industrial map", icon: "map", items: [
+          "Click a region to modernise one. Shift-click for all.",
+          "Each upgrade raises output by 20% without extra slots or workers.",
+        ] },
+        { heading: "Factory staffing", icon: "people", items: [
+          "In Economy settings, open Workforce and set priorities from 1 to 10.",
+          "Branches with higher priority receive more workers on the next shift.",
+        ] },
+        { heading: "Economic cycle", icon: "book", items: [
+          "Track eight quarters of growth and recession in Country.",
+          "See the forecast in Economy settings under Domestic market.",
+        ] },
+        { heading: "Factory deliveries", icon: "ship", items: [
+          "Compare costs and deliveries for the next 30 days before saving.",
+          "Resetting one tab now keeps your edits on the others.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2027-01-order-review",
     kind: "minor",
     date: "2027-01-01",

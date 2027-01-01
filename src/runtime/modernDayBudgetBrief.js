@@ -8,6 +8,7 @@ import { economicDisplayMinorValue, formatEconomicDisplayMinor } from "./economi
 import { isModernDayEconomy } from "./modernDayEconomy.js";
 import { SURPLUS_LIMIT } from "./projectAllowance.js";
 import { policyFor } from "./budgetPolicy.js";
+import { businessPhases } from "./businessCycle.js";
 import { hiringOptions } from "./workforce.js";
 import { addGameDays, compareGameDates } from "./gameDates.js";
 import { isSharedGame } from "./humanPolities.js";
@@ -29,14 +30,14 @@ function conversationAmount(value, currency) {
 // Called only after the Treasury view's owner, visibility and time checks.
 // These accounts settle by day without authored monthlyCashFlows. Giving
 // the advisor that empty field used to hide the very numbers in Country.
-export function modernDayBudgetBrief(world, game, history, compact = false) {
+export function modernDayBudgetBrief(world, game, history, compact = false, continuous = false) {
   const { owner, displayCurrency } = history;
   if (isSharedGame(game) || !isModernDayEconomy(world, { game, scenarioId:game.scenarioId ?? "default" })) return "";
   const resolve = createOwnerResolver(buildOwnerAliasMap(world.polityOverrides));
   if (!owner || owner !== resolve(toCountryName(game.country)) || world.activeInteractive) return "";
   const account = world.nationalTreasury?.accounts?.find(a => a.owner === owner);
   if (!managedPublicAccount(account) || compareGameDates(account.cashAsOfDate,game.gameDate) > 0) return "";
-  const book = budgetOutlook(world,owner,game.gameDate,modernDayFinanceView(world,owner,game.gameDate));
+  const book = budgetOutlook(world,owner,game.gameDate,modernDayFinanceView(world,owner,game.gameDate),{ continuous });
   if (!book || book.cashMinor !== account.liquidCashMinor) return "";
   const { allocation:a, bank, market, workforce, posting } = book;
   const money = n => compact ? conversationAmount(n,displayCurrency) : formatEconomicDisplayMinor(n,displayCurrency);
@@ -44,6 +45,7 @@ export function modernDayBudgetBrief(world, game, history, compact = false) {
   const controls = policyFor(world,owner);
   const adjusted = Object.fromEntries(Object.entries(controls).filter(([,n]) => n !== 100));
   const openJobs = workforce?.current;
+  const staffing = workforce?.staffing;
   const limit = a.projectLimit;
   const resources = row => ({
     demandCoveredPercent:percent(row.coverage*100),
@@ -79,6 +81,9 @@ export function modernDayBudgetBrief(world, game, history, compact = false) {
       borrowed:money(posting.borrowedMinor), repaid:money(posting.repaidMinor), changeInCash:money(posting.cashChangeMinor) } }),
     includedInSpendingPer30Days:{ defence:money(a.spending.defence), interest:money(book.interestMinor),
       ...optionalCosts({ projects:a.projectMinor, construction:a.constructionMinor, factoryOrders:a.productionMinor, projectLoans:a.serviceMinor, reparations:a.paymentsOutMinor }) },
+    ...(a.factoryPlan && { forecastFactoryOrdersNext30Days:Object.fromEntries(Object.entries(a.factoryPlan)
+      .map(([k,row]) => [({ air:"wings",sea:"ships",gear:"fieldEquipment" })[k] || k,
+        { delivered:row.delivered, spendingIncludingPartialWork:money(row.costMinor) }])) }),
     debt:{ interestPercent:book.annualRate, automaticRepaymentPercentOfSurplus:book.repayment.enabled ? book.repayment.percent : 0,
       ...(book.grace && { deadline:book.grace.deadline }), ...(book.defaulted && { defaultDate:book.defaultDate }) },
     policyRatePercent:bank.rate, automaticRate:bank.automatic,
@@ -88,8 +93,18 @@ export function modernDayBudgetBrief(world, game, history, compact = false) {
       people:openJobs.people, civiliansAtWork:openJobs.working, seeking:openJobs.seeking,
       army:openJobs.serving, unavailable:openJobs.unavailable, hiring:hiringOptions[openJobs.hiring],
       agriculture:openJobs.farm, industry:openJobs.industry, services:openJobs.services } }),
+    ...(staffing?.vacant && { factoryVacancies:staffing.vacant, staffByBranch:Object.fromEntries(
+      Object.entries(staffing.lines).filter(([,line])=>line.required).map(([k,line])=>[k,{
+        workers:line.filled, jobs:line.required, priority:line.priority, staffedPercent:percent(100*line.ratio),
+      }])) }),
+    ...(market.cycle && { economicCycle:businessPhases[market.cycle.stage].label }),
     ...(book.supplies && { supplyToday:resources(book.supplies.current) }),
     quarterlyForecast:{ date:book.nextReviewDate, monthlyTaxEffect:money(market.nextImpactMinor),
+      ...(market.projectedCycle && { economicCycle:businessPhases[market.projectedCycle.stage].label }),
+      ...(continuous && { policyRatePercent:bank.automatic ? bank.automaticRate : bank.rate,
+        gdpGrowthPercent:bank.projection.gdpGrowth, inflationPercent:bank.projection.inflation,
+        unemploymentPercent:bank.projection.unemployment, stability:market.stability,
+        seeking:workforce?.projection.seeking, factoryVacancies:workforce?.projectedStaffing?.vacant }),
       projectSpeedPercent:percent(100*market.nextCapacity),
       ...(book.supplies && { ...resources(book.supplies.projection),
         ...(book.supplies.runsOut && { firstReserveExhaustion: { date:book.supplies.runsOut, goods:book.supplies.goods } }) }),
@@ -104,6 +119,7 @@ export function modernDayBudgetBrief(world, game, history, compact = false) {
     "Use these current accounts for cash, debt and budget balance (% of revenue). The statistics sheet can show a different fiscal basis. Money uses the displayed currency. Facility fields ending in Minor use their recorded units.",
     "Quote each requested amount with currency and period. For income and spending give both totals before the net balance. The 30-day forecast includes listed costs. Net before financing is income LESS expenses, never total spending. For tomorrow's treasury quote closingCash directly. Borrowing and repayments are already included in changeInCash. Never subtract the net deficit from cash again. Keep the given precision, currency and zero values. Translate units such as million and billion into the player's language. Never expand rounded amounts into long integers. Only the last posting records completed flows. Borrowing alone does not mean default.",
     "In Economy settings, the player sets taxes, spending, the central bank rate, project limits and Workforce hiring priority. At quarterly reviews hiring moves existing workers between farming (food), industry (output and projects) and services (consumption taxes). A priority costs the other sectors workers. Industry does not itself increase consumption tax. Report only effects stated here. Mobilisation takes workers from civilian jobs.",
+    ...(staffing?.vacant ? ["A higher factory staffing priority (1 to 10) directs scarce industrial workers to that branch. Other employers may slow down. Hiring into industry takes effect at quarterly reviews."] : []),
     ...(book.supplies ? [
       "Use supplyToday for the current situation. The quarterly forecast is the expected result without intervention, including automatic stock use. The economy updates as time passes. When asked what changes, compare current and forecast values. An exhausted reserve is only one stockpile. Supplies still arrive. The productivity index is output per unit of capacity relative to the starting date, never coverage of demand. For actual shortages use demandCoveredBySectorPercent. Unmet demand means a shortage even if readiness is high. Readiness is a separate defence funding and supply factor, not a measure of stock or combat results. Never invent causes or assurances. Answer only what was asked. Do not add recommendations to factual answers.",
     ] : []),

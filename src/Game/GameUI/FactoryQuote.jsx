@@ -8,11 +8,12 @@ import { addGameDays, formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { useForcesView } from "../Map/forcesView.js";
+import { productionHold, staffedShare, staffOf } from "./factoryTiming.js";
 import { cashLabel } from "./countryAccounts.js";
 import { factoryAccess } from "./factoryAccess.js";
 
-const timeOf = (date, n, receipt, days) => n ? formatGameDateShort(addGameDays(date, n), getStoredLanguage())
-    : receipt.cost ? ">" + t("{{value}} days", { value: days }) : t("Paused");
+const timeOf = (date, n, receipt, days, site, group) => n ? formatGameDateShort(addGameDays(date, n), getStoredLanguage())
+    : productionHold(site, receipt, group) || ">" + t("{{value}} days", { value: days });
 
 function quote(world, game, view, group, kind, count) {
     if (!world || !game?.country || !industrialCampaign(world, game) || !count) return null;
@@ -34,8 +35,9 @@ function quote(world, game, view, group, kind, count) {
         const values = keys.map(k => ({ label: stores[k], amount: demand[k] / lots[k], stock: site.state[k] / lots[k] }));
         const output = estimateProduction({ ...desk, demand }, days);
         const timing = output.equipped === 0 ? t("In stock") :
-            site.air && site.state.airShare === 100 ? t("Paused") : timeOf(date, output.equipped, output.first, days);
-        return { label: t("Equipment ready"), timing, values, price: price(extra) };
+            timeOf(date, output.equipped, output.first, days, site, group);
+        return { label: t("Equipment ready"), timing, values, price: price(extra),
+            staff: output.equipped !== 0 && staffOf(output.first, group) };
     }
     const orders = group === "sea" ? desk.ships : desk.wings;
     const types = orders.length ? factoryTypes(world, country, date).types : [];
@@ -49,8 +51,8 @@ function quote(world, game, view, group, kind, count) {
     const plan = productionOrder(world, country, date, { op: "order", group, kind, count }, access, desk);
     if (!plan) return { queue, label: t("Order unavailable. Check quantity and queue space."), blocked: true };
     const output = estimateProduction(industryDesk(plan.world, country, date, access), days);
-    const timing = group === "air" && !site.state.airShare ? t("Paused") : timeOf(date, output.lines[plan.index + count - 1]?.finish, output.first, days);
-    return { queue, proposed: plan.name, label: t("Estimated completion"), timing, price: price(plan.cost) };
+    const timing = timeOf(date, output.lines[plan.index + count - 1]?.finish, output.first, days, site, group);
+    return { queue, proposed: plan.name, label: t("Estimated completion"), timing, price: price(plan.cost), staff: staffOf(output.first, group) };
 }
 
 export function useFactoryQuote(world, game, group, kind, count = 1) {
@@ -80,6 +82,9 @@ export function FactoryQuote({ value }) {
         {value.proposed && <b>+ {translateNow(value.proposed)}</b>}
         {value.price && <span>{t("Total cost")} · <b dir="ltr" title={value.price.exact}>{value.price.text}</b></span>}
         <span>{value.label}{value.timing && <> · <b>{value.timing}</b></>}</span>
+        {value.staff && value.staff.ratio < 1 && <span data-oh-part="forces.staff">
+            {t("Factory staffing")} · <b dir="ltr">{staffedShare(value.staff)}</b>
+        </span>}
         {value.timing && <span style={{ opacity: .8 }}>{t("Estimates use current supply and tax rates.")}</span>}
         <span style={{ opacity: .8 }}>{t("Actions")} → {t("Construction")} → {t("Factories")}</span>
     </div>;

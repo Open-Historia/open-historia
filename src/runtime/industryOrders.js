@@ -1,4 +1,5 @@
 /*! Open Historia — reviewed production orders in Modern Day. AGPL-3.0-or-later. */
+import { refitsLeft, upgradeKind, upgradeTitles } from "./factoryUpgrades.js";
 import { availableSlots, occupiedSlots } from "./factoryAtlas.js";
 import { resolveRegionName } from "./regionNameFixes.js";
 import { factoryRegions, buildLocation, localIndustry } from "./factoryRegions.js";
@@ -15,7 +16,7 @@ import { eraSettingOf } from "./warSettings.js";
 import { eraOf } from "./unitMotion.js";
 import { mayFieldUnitType } from "./unitTypes.js";
 
-export const factoryTitle = { civil: "Civilian factory", military: "Military factory", docks: "Dockyard" };
+export const factoryTitle = { civil: "Civilian factory", military: "Military factory", docks: "Dockyard", ...upgradeTitles };
 export const serviceTitles = { civil: "Factory construction", air: "Aircraft", sea: "Ships" };
 export const contracts = { sea: "yards", air: "hangars" };
 const validCount = n => Number.isSafeInteger(n) && n >= 1 && n <= 10000;
@@ -23,13 +24,14 @@ const target = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000;
 const policy = ({ airShare, pace, spareGear, spareVehicles }) => ({ airShare, pace, spareGear, spareVehicles });
 
 // Map shortcuts quote exactly the build that the ordinary production
-// ledger will recheck. Every plant and pending order consumes one place.
+// ledger will recheck. A refit reserves an existing line instead of a slot.
 export function constructionAt(area, kind, { control, port, fill = false }) {
   const used = occupiedSlots(area);
-  const free = availableSlots(area);
+  const refit = upgradeKind(kind);
+  const free = refit ? refitsLeft(area, refit) : availableSlots(area);
   const count = fill ? free : Math.min(1, free);
-  const valid = control && area.secure && Object.hasOwn(factories, kind) &&
-    (kind !== "docks" || (port && area.coast)) && validCount(count);
+  const valid = control && area.secure && (refit || Object.hasOwn(factories, kind)) &&
+    ((refit || kind) !== "docks" || (port && area.coast)) && validCount(count);
   const order = valid ? { op: "build", kind, count, region: area.id } : null;
   return { used, order };
 }
@@ -82,15 +84,16 @@ export function productionOrder(world, country, date, order, access, desk = null
   const { op, group, kind, count, at } = order;
   let forces = world.forces, title, name, location, cost = 0, index = -1, quantity = count;
   if (op === "build") {
-    if (typeof kind !== "string" || !Object.hasOwn(factories, kind) || !validCount(count) ||
-        (order.region === undefined && order.host)) return null;
+    const refit = upgradeKind(kind);
+    if (typeof kind !== "string" || !Object.hasOwn(factoryTitle, kind) || !validCount(count) ||
+        (order.region === undefined && (order.host || refit))) return null;
     const book = factoryRegions(world);
     if (book) {
       location = buildLocation(book, country, kind, count, order.region);
       if (!location) return null;
     } else if (order.region !== undefined) return null;
     const host = location && nameKey(location.title) !== nameKey(country) ? location.title : "";
-    if ((Object.hasOwn(order, "host") && order.host !== host) || (kind === "docks" && !hasBuildingPort(site, { host }))) return null;
+    if ((Object.hasOwn(order, "host") && order.host !== host) || ((refit || kind) === "docks" && !hasBuildingPort(site, { host }))) return null;
     const owner = host || country;
     const existing = book?.states.get(owner) ?? (host ? null : state);
     let started = 0;
@@ -109,7 +112,7 @@ export function productionOrder(world, country, date, order, access, desk = null
     state.builds.splice(index, 0, ...batch);
     title = serviceTitles.civil;
     name = factoryTitle[kind];
-    cost = priceOf("civil", count * plantWork(kind));
+    cost = priceOf("civil", count * plantWork(kind, location?.id));
   } else if (op === "order") {
     if (typeof group !== "string" || typeof kind !== "string" || !Object.hasOwn(contracts, group) || !validCount(count) || count > maximumBatch || !forces ||
         !(group === "sea" ? site.port && capacityOf(site).docks > 0 : site.air)) return null;

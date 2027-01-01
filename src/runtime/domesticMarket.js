@@ -1,6 +1,7 @@
 /*! Open Historia — the domestic economy between fiscal reviews. AGPL-3.0-or-later. */
 
-import { accumulateHiring, jobChange, recruitWorkers } from "./workforce.js";
+import { accumulateCycle, phaseOf, quarterCycle } from "./businessCycle.js";
+import { accumulateHiring, jobChange, placementRate, recruitWorkers } from "./workforce.js";
 
 // Indices describe changes since the campaign's initial conditions (100).
 // They are simulation parameters, not additional historical measurements.
@@ -24,14 +25,15 @@ export function taxBase(market, key) {
       : key === "sales" ? .65 * gap(market,"demand") : .28 * gap(market,"logistics");
   const activity = key === "sales" ? 1.4 * jobChange(market,"services")
     : key === "business" ? .75 * jobChange(market,"industry") : 0;
-  return bound(1 + (.56 * collection + base + activity) / 100, .68, 1.25);
+  const sales = key === "business" || key === "sales" ? phaseOf(market).sales : 0;
+  return bound(1 + (.56 * collection + base + activity + sales) / 100, .68, 1.25);
 }
 
 // Civil engineering, available workers and technical know-how affect actual
 // progress at the same funded share. The cost of a day remains as agreed.
 export function worksCapacity(market) {
   return round(bound(1 + (.4 * gap(market,"logistics") + .26 * gap(market,"labour") +
-    .19 * gap(market,"technology") + 1.5 * jobChange(market,"industry")) / 100, .75, 1.22));
+    .19 * gap(market,"technology") + 1.5 * jobChange(market,"industry") + phaseOf(market).projects) / 100, .75, 1.22));
 }
 
 function targets({ policy:p, sheet, forces, pool, trade, rateChange, burden, defaulted }) {
@@ -45,7 +47,9 @@ function targets({ policy:p, sheet, forces, pool, trade, rateChange, burden, def
   const turmoil = bound((48 - safe(sheet.stability,50)) / 48, 0, 1);
   const supplies = bound(-safe(trade?.gdpGrowth) / 12, 0, 1);
   const risk = bound((burden - 15) / 45, 0, 1) + (defaulted ? .65 : 0);
-  const mobilised = pool?.people ? bound((pool.serving + pool.unavailable) / pool.people * 100, 0, 30)
+  // The starting level of skills already reflects the peacetime force.
+  // New call-ups and replacements remove experienced civilian workers.
+  const mobilised = pool?.people ? bound((pool.serving + pool.unavailable - (pool.standing ?? 0)) / pool.people * 100, 0, 30)
     : sheet.population?.total > 0 ? bound(forces.personnel / sheet.population.total * 100 - 1.5, 0, 10) : 0;
   const war = forces.atWar ? 1 : 0;
   // Very large wage rises boost spending but make new hiring dearer.
@@ -71,6 +75,12 @@ function addDays(market, conditions, days) {
   const next = { days:days + (valid ? prior.days : 0) };
   const hiring = accumulateHiring(conditions.pool, valid && prior, days);
   if (hiring) next.hiring = hiring;
+  const cycle = accumulateCycle(valid && prior, conditions, days);
+  if (cycle) next.cycle = cycle;
+  const previous = valid && Number.isSafeInteger(prior.vacancies) &&
+    Math.abs(prior.vacancies) <= 6000 * prior.days ? prior.vacancies : 0;
+  const vacancies = previous + days * bound(safe(conditions.vacancies), -6000, 6000);
+  if (vacancies) next.vacancies = vacancies;
   const points = value => Math.round(bound(value,-40,40) * 1000);
   for (const k of marketKeys) next[k] = (valid ? prior[k] : 0) + days * points(values[k]);
   // Only investment responds to the interest burden. Preserve the same
@@ -93,15 +103,15 @@ function develop(market, pending) {
   return levels;
 }
 
-function outcomes(levels, shifts) {
+function outcomes(levels, shifts, phase) {
   const farm = jobChange({ shifts }, "farm"), industry = jobChange({ shifts }, "industry");
   const { demand:d, labour:l, investment:i, technology:t, logistics:r, collection:c } =
     Object.fromEntries(marketKeys.map(k => [k, levels[k]-100]));
   return {
     gdpGrowth: bound(.028*d + .043*l + .046*i + .049*t + .035*r + .07*industry, -7, 5),
-    inflation: bound(.05*d - .021*l - .034*r - .017*t - .14*farm, -3, 4),
-    unemployment: bound(-.025*d - .048*i - .028*l - .015*r, -3, 6),
-    stability: Math.round(bound(.24*d + .15*l + .11*c, -12, 10)),
+    inflation: bound(.05*d - .021*l - .034*r - .017*t - .14*farm + phase.prices, -3, 4),
+    unemployment: bound(-.025*d - .048*i - .028*l - .015*r + phase.jobs, -3, 6),
+    stability: Math.round(bound(.24*d + .15*l + .11*c + phase.stability, -12, 10)),
   };
 }
 
@@ -111,7 +121,8 @@ export function advanceMarket(market, conditions, days, bankEconomy) {
   if (!bankEconomy) return { market: { ...market, pending } };
   const levels = develop(market,pending);
   const shifts = recruitWorkers(conditions.pool, market, pending);
-  const goal = outcomes(levels, shifts);
+  const cycle = quarterCycle(market, pending, levels, conditions.review);
+  const goal = outcomes(levels, shifts, phaseOf({ cycle }));
   const effects = {}, economy = { ...bankEconomy };
   let stability = conditions.sheet.stability;
   // Apply differences only. A persistent tax or a strong workforce changes
@@ -125,5 +136,20 @@ export function advanceMarket(market, conditions, days, bankEconomy) {
     if (k === "stability") stability = value;
     else economy[k] = value;
   }
-  return { market:{ levels, effects, ...(shifts && { shifts }) }, economy, stability };
+  // New factories hire over time. A lost site releases its workforce
+  // through the same review. Carry only the part that was actually posted,
+  // so reaching full employment cannot create a future phantom layoff.
+  const prior = placementRate(market);
+  let placements = prior;
+  if ((prior || pending.vacancies) && conditions.pool && Number.isFinite(economy.unemployment)) {
+    const target = (pending.vacancies ?? 0) / (1000 * pending.days);
+    const pace = 1 - .55 ** (pending.days / 90);
+    const gap = target - prior;
+    const change = Math.abs(gap) < .00001 ? gap : gap * pace;
+    const rate = round(bound(economy.unemployment - change, 0, 100));
+    placements = bound(round(prior + economy.unemployment - rate), -6, 6);
+    economy.unemployment = rate;
+  }
+  return { market:{ levels, effects, ...(shifts && { shifts }),
+    ...(placements && { placements }), ...(cycle && { cycle }) }, economy, stability };
 }

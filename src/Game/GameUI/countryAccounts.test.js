@@ -105,6 +105,15 @@ test("production costs and account rates follow the interface language on the sa
     });
     assert.match(cashLabel(69900000000, "USD").text, /млн/);
     assert.equal(rateLabel(1.25), "1,25%");
+    assert.equal(cashLabel(-9289401, "USD").text, "-$92\u00a0894,01");
+    assert.equal(cashLabel(5n, "USD").text, "$0,05");
+    assert.equal(cashLabel("9007199254740993", "USD", true).exact, "+$90\u00a0071\u00a0992\u00a0547\u00a0409,93");
+    code = "da";
+    assert.equal(cashLabel("116640", "EUR").text, "€1.000,00");
+    code = "bn";
+    assert.equal(cashLabel("120030004", "USD").exact, "$১২,০০,৩০০.০৪");
+    code = "ar";
+    assert.equal(cashLabel("5", "USD").text, "$" + new Intl.NumberFormat("ar").format(0.05));
     code = "en";
     assert.equal(cashLabel(69900000000, "USD").text, "$699M");
     assert.equal(rateLabel(1.25), "1.25%");

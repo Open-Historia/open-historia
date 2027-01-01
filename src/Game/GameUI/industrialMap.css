@@ -74,6 +74,7 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   --dossier-muted: var(--oh-ui-muted, #a2b5c6);
   --dossier-line: var(--oh-ui-line, rgba(156, 188, 211, .21));
   --dossier-gain: #80dbb2;
+  --dossier-loss: #ffa59c;
   --dossier-gold: #efc579;
   position: fixed;
   inset: 0;
@@ -114,7 +115,7 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   left: max(4.5rem, env(safe-area-inset-left));
   top: 50%;
   transform: translateY(-50%);
-  width: min(19.75rem, 38vw);
+  width: clamp(19.25rem, 38vw, 19.75rem);
   max-height: calc(100dvh - 2.5rem);
   box-sizing: border-box;
   overflow-y: auto;
@@ -149,8 +150,8 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
 .oh-site-panel button:not(:disabled):hover, .oh-site-types button[aria-pressed="true"] { border-color: var(--dossier-accent); color: var(--dossier-accent); }
 .oh-site-panel [data-site-choose] { color: var(--dossier-ink); background: var(--dossier-gain); font-weight: 750; min-height: 2.55rem; }
 .oh-site-panel [data-site-choose]:not(:disabled):hover { color: #111924; background: #9ceac4; }
-.oh-site-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .32rem; }
-.oh-site-types button { flex-direction: column; font-size: .75rem; line-height: 1.2; justify-content: center; padding-block: .55rem; }
+.oh-site-types { display: grid; grid-template-columns: repeat(3, minmax(min-content, 1fr)); gap: .32rem; }
+.oh-site-types button { flex-direction: column; font-size: .75rem; line-height: 1.2; justify-content: center; padding: .55rem .16rem; overflow-wrap: break-word; }
 .oh-site-types button[aria-pressed="true"] { background: #244257; }
 .oh-site-country {
   display: flex;
@@ -170,6 +171,14 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   font-size: .79rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+.oh-site-find { display: flex; gap: .38rem; }
+.oh-site-find .oh-site-search { flex: 1; min-width: 0; }
+.oh-site-find [data-site-counters] { display: grid; place-items: center; min-width: 2.6rem; color: var(--dossier-muted); }
+.oh-site-find [data-site-counters][aria-pressed=true] {
+  color: var(--dossier-accent);
+  background: #244257;
+  border-color: #53738a;
 }
 .oh-site-search { position: relative; }
 .oh-site-search input { width: 100%; box-sizing: border-box; cursor: text; }
@@ -219,7 +228,7 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   }
   .oh-site-panel header { font-size: .86rem; }
   .oh-site-panel header button { min-height: 1.78rem; }
-  .oh-site-types button { padding: .33rem .24rem; gap: .25rem; font-size: .73rem; }
+  .oh-site-types button { padding: .33rem .16rem; gap: .25rem; font-size: .73rem; }
   .oh-site-types button svg { width: 17px; height: 17px; }
   .oh-site-details { gap: .3rem; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: .32rem; }
   .oh-site-details h3 { font-size: .94rem; align-self: center; }
@@ -258,3 +267,19 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   .oh-site-panel { grid-auto-rows: max-content; }
   .oh-site-place button { min-height: 2.8rem; }
 }
+
+.oh-site-mode > div { flex-wrap: wrap; }
+.oh-site-mode button { overflow-wrap: anywhere; min-width: 0; flex: 1 1 auto; }
+.oh-site-mode:has([data-site-mode=refit]) > div { flex: 1 1 auto; }
+.oh-site-details [data-site-refits] { display: grid; gap: .28rem; }
+.oh-site-details [data-site-refits] .oh-site-stat b { color: var(--dossier-gain); }
+
+.oh-site-impact { padding-block-start: .22rem; border-block-start: 1px solid var(--dossier-line); }
+.oh-site-impact table { width: 100%; border-collapse: collapse; font-size: .75rem; line-height: 1.35; }
+.oh-site-impact th, .oh-site-impact td { padding: .18rem 0; text-align: end; vertical-align: middle; }
+.oh-site-impact th:first-child { color: var(--dossier-muted); text-align: start; font-weight: normal; }
+.oh-site-impact thead th:first-child { color: var(--dossier-text); font-weight: 600; }
+.oh-site-impact td, .oh-site-impact th + th { padding-inline-start: .35rem; font-variant-numeric: tabular-nums; }
+.oh-site-impact [data-annual-gain="1"] { color: var(--dossier-gain); }
+.oh-site-impact [data-annual-gain="-1"], .oh-site-impact p { color: var(--dossier-loss); }
+.oh-site-impact p { font-size: .75rem; line-height: 1.35; margin: .25rem 0 0; }

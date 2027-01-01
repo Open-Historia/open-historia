@@ -1,4 +1,5 @@
 /*! Open Historia — building for an existing satellite. AGPL-3.0-or-later. */
+import { upgradeKind } from "./factoryUpgrades.js";
 import { nameKey } from "./forces/parties.js";
 import { managedPublicAccount, supportedSheet } from "./projectAllowance.js";
 import { LIVE_WAR_STATUSES, warSideOf } from "./warRecord.js";
@@ -43,7 +44,8 @@ export function builderHasTitle(book, country, row, recipient = "") {
     : nameKey(country) === nameKey(row.title);
 }
 
-export const projectSite = row => row.host ? JSON.stringify([row.host, row.region]) : row.region;
+export const projectSite = row => upgradeKind(row.kind) ? JSON.stringify([row.host ?? "", row.region, row.kind])
+  : row.host ? JSON.stringify([row.host, row.region]) : row.region;
 export const openForBuilding = (site, row) => !row.host || (row.region && site.access?.hosts?.includes(row.host));
 export const hasBuildingPort = (site, row) => row.host ? site.hostPorts?.includes(row.host) : site.port;
 
@@ -51,12 +53,14 @@ export const hasBuildingPort = (site, row) => row.host ? site.hostPorts?.include
 // returns, the last excess orders wait behind those already funded. A
 // completed order disappears and a plant takes its place in the region.
 export function waitingForSlot(site, order, index) {
-  const count = order.host && site.access?.waiting?.[order.region];
+  const refit = upgradeKind(order.kind);
+  const count = (refit || order.host) && site.access?.waiting?.[refit ? projectSite(order) : order.region];
   if (!count) return false;
   let later = 0;
   const queue = site.state.builds;
   for (let i = queue.length - 1; i > index; --i) {
-    if (queue[i].region === order.region && queue[i].host === order.host && ++later >= count) return false;
+    const next = queue[i];
+    if (next.region === order.region && next.host === order.host && upgradeKind(next.kind) === refit && ++later >= count) return false;
   }
   return true;
 }

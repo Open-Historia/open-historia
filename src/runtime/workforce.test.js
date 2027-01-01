@@ -16,7 +16,8 @@ import { advanceModernDayFinance, modernDayFinanceView } from "./modernDayFinanc
 import { supplyDecision } from "./supplyDecisions.js";
 import { economyStamp, policyFor, previewEconomySettings } from "./budgetPolicy.js";
 import { budgetOutlook } from "./budgetOutlook.js";
-import { bankFor } from "./monetaryPolicy.js";
+import { bankFor, previewBank } from "./monetaryPolicy.js";
+import { advanceDailyEconomy } from "./dailyEconomy.js";
 import { projectLimit } from "./projectAllowance.js";
 import { defenceIndex } from "./defenceBudget.js";
 import { hiringFor, jobChange, jobSectors, labourPool, employment, previewHiring } from "./workforce.js";
@@ -255,6 +256,7 @@ test("a blockade lasting two quarters affects hiring, the treasury and inflation
       assert.equal(outlook.supplies.projection.coverage, (100-tradeMarkets(clock).get(owner).shortage)/100);
       assert.deepEqual(outlook.workforce.projection, realized.workforce.current);
       assert.deepEqual(outlook.market.projection, realized.market.current);
+      assert.deepEqual(outlook.market.projectedCycle, realized.market.cycle);
       assert.equal(outlook.market.nextImpactMinor, realized.market.monthlyImpactMinor);
       assert.equal(outlook.bank.projection.inflation, clock.countryStats[owner].economy.inflation);
     }
@@ -286,7 +288,11 @@ test("under sanctions the advisor and the Workforce forecast share delivery rate
   assert.equal(q.demandCoveredPercent + q.unmetDemandPercent,100);
   assert.ok(q.unmetDemandPercent > supplyToday.unmetDemandPercent);
   assert.ok(q.readinessPercent < supplyToday.readinessPercent);
-  assert.ok(q.productivityIndexBase100.industry > 100);
+  // A recession can outweigh even a successful hiring policy.
+  const neutral = read(previewHiring(world,owner,"balanced"));
+  assert.ok(q.productivityIndexBase100.industry > neutral.quarterlyForecast.productivityIndexBase100.industry);
+  assert.equal(q.productivityIndexBase100.industry,Number((preview.workforce.projection.industrialOutput * 100).toFixed(3)));
+  assert.equal(q.economicCycle,"Deep recession");
   assert.ok(q.demandCoveredBySectorPercent.industry < 100);
   for (const [k,v] of Object.entries(next.bySector)) {
     assert.equal(q.demandCoveredBySectorPercent[k],Number((v*100).toFixed(3)));
@@ -297,4 +303,42 @@ test("under sanctions the advisor and the Workforce forecast share delivery rate
   assert.equal(held.quarterlyForecast.firstReserveExhaustion,undefined);
   assert.ok(held.supplyToday.unmetDemandPercent > supplyToday.unmetDemandPercent);
   assert.equal(governmentFinanceAdvisorContext(world,active,{ target:"Spain" }),"");
+});
+
+test("the clock projection includes daily inflation, jobs, the bank and a dated loss of reserves", () => {
+  const beginning = "2016-03-16";
+  const active = { ...game,gameDate:beginning };
+  const initial = post(origin,start,beginning);
+  const controlled = previewBank(initial,owner,{ rate:1.75,automatic:true });
+  let world = priceTrade({ ...controlled, blockades:[{ country:owner,pressure:.8 }], modernDayTrade:{
+    ...controlled.modernDayTrade, reserves:{[owner]:{ date:beginning,units:{ energy:1400000,metals:6000000,food:7200000 } }},
+  } });
+  const held = structuredClone(world);
+  const book = view(world,beginning);
+  const preview = budgetOutlook(world,owner,beginning,book,{ continuous:true });
+  const skip = budgetOutlook(world,owner,beginning,book);
+  const message = governmentFinanceAdvisorContext(world,active,{ continuous:true });
+  const { quarterlyForecast:q } = JSON.parse(message.split("\n").at(-1));
+  assert.deepEqual(world,held);
+  assert.equal(q.policyRatePercent,preview.bank.automaticRate);
+  assert.equal(q.inflationPercent,preview.bank.projection.inflation);
+  assert.equal(q.seeking,preview.workforce.projection.seeking);
+  const reports = [];
+  for (let i=0; i<16; i++) {
+    const from = addGameDays(beginning,i), to = addGameDays(from,1);
+    const next = advanceDailyEconomy({ world,baseWorld:world,game:{ ...active,gameDate:from },
+      scenarioId:"default",fromDate:from,toDate:to });
+    const closing = settleReserves(next,world,from,to,active,x=>x,x=>x);
+    reports.push(...closing.reports);
+    world = priceTrade(closing.world);
+  }
+  const actual = view(world,end);
+  assert.ok(reports.length);
+  assert.equal(q.firstReserveExhaustion.date,reports[0].date);
+  assert.equal(q.policyRatePercent,actual.bank.rate);
+  assert.equal(actual.market.cycle.stage,preview.market.projectedCycle.stage);
+  const { inflation, unemployment } = world.countryStats[owner].economy;
+  assert.ok(Math.abs(inflation-q.inflationPercent)<.003);
+  assert.ok(Math.abs(unemployment-q.unemploymentPercent)<.003);
+  assert.ok(Math.abs(inflation-skip.bank.projection.inflation)>.1);
 });

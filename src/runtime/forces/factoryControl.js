@@ -2,7 +2,8 @@
 import { nameKey } from "./parties.js";
 import { openForBuilding, projectSite } from "../factoryMandates.js";
 import { recordProduct } from "../industry.js";
-import { factoryArea, factoryAreaCount, emptyPlants, plantCount, plantProduct } from "../factoryAtlas.js";
+import { factoryArea, factoryAreaCount, emptyPlants, plantCount, plantKinds, plantProduct } from "../factoryAtlas.js";
+import { addEquipment, addPayroll, assignUpgrades, equipmentOf, upgradeKind } from "../factoryUpgrades.js";
 import { controlAdjustment, occupationRate } from "../factoryRegions.js";
 
 const districts = new WeakMap();
@@ -43,7 +44,13 @@ export function refreshFactoryControl(run, active) {
     const total = capacity.get(key);
     if (!total) return;
     const access = legal ? share : share * occupationRate;
-    total.product += plantProduct(row.unit ? row : { ...row, unit: factoryArea(atlas.regions[region].id).unit }) * access;
+    if (row.upgrades) {
+      addEquipment(total, row, access);
+      return;
+    }
+    const stock = row.unit ? row : { ...row, unit: factoryArea(atlas.regions[region].id).unit };
+    total.product += plantProduct(stock) * access;
+    addPayroll(total, stock, access);
     total.civil += row.civil * access;
     total.military += row.military * access;
     total.docks += row.docks * access;
@@ -59,15 +66,32 @@ export function refreshFactoryControl(run, active) {
     }
   };
   for (const [region, row] of indices(atlas)) operate(region, row);
+  // A sparse regional register keeps equipment in place when a capture
+  // or treaty changes the operator. Cap receipts since the original
+  // builder may no longer be present in the theatre.
+  const refits = [];
+  for (const [key, upgrades] of foreign?.upgrades ?? []) if (!factories.has(key)) refits.push(upgrades);
+  for (const { state } of factories.values()) if (state.upgrades) refits.push(state.upgrades);
+  const fitting = new Map();
+  for (const upgrades of refits) for (const id of Object.keys(upgrades)) {
+    if (!fitting.has(id) && factoryArea(id)) fitting.set(id, { ...factoryArea(id) });
+  }
   const added = locations => {
     if (!locations) return;
     for (const [id, row] of Object.entries(locations)) {
       const region = atlas.indexOf.get(id);
       if (region != null) operate(region, row);
+      const area = fitting.get(id);
+      if (area) for (const kind of plantKinds) area[kind] += row[kind];
     }
   };
   for (const [key, locations] of foreign?.locations ?? []) if (!factories.has(key)) added(locations);
   for (const { state } of factories.values()) added(state.locations);
+  for (const upgrades of refits) assignUpgrades(fitting, upgrades);
+  for (const [id, row] of fitting) {
+    const region = atlas.indexOf.get(id);
+    if (region != null && row.upgrades) operate(region, row);
+  }
   for (const [key, total] of capacity) {
     const site = factories.get(key);
     const full = site.access.full;
@@ -76,13 +100,13 @@ export function refreshFactoryControl(run, active) {
       const region = atlas.indexOf.get(order.region);
       const recipient = order.host ? nameKey(order.host) : key;
       if (region == null || !openForBuilding(site, order) || !factories.has(recipient) ||
-          full?.includes(order.region) || nameKey(holders.sovereign(region)) !== recipient ||
+          (!upgradeKind(order.kind) && full?.includes(order.region)) || nameKey(holders.sovereign(region)) !== recipient ||
           nameKey(holders.holder(region)) !== recipient || divided.get(region)?.some(([part]) => part !== recipient) ||
-          (order.kind === "docks" && !factoryArea(order.region)?.coast)) {
+          ((upgradeKind(order.kind) || order.kind) === "docks" && !factoryArea(order.region)?.coast)) {
         closed.push(projectSite(order));
       }
     }
     site.access = controlAdjustment(site.base, site.state, total, closed, full, site.access.hosts, site.access.waiting);
-    recordProduct(site, run.dateOf(run.day), total.product);
+    recordProduct(site, run.dateOf(run.day), total.product, total.bonus ?? 0, equipmentOf(total));
   }
 }

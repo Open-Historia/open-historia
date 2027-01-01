@@ -2,6 +2,7 @@
 import React from "react";
 import { uiString as t } from "../../runtime/translator.js";
 import { marketKeys } from "../../runtime/domesticMarket.js";
+import { CycleForecast } from "./BusinessCycle.jsx";
 import { marketForecastRow, rateLabel } from "./countryAccounts.js";
 
 export const policyHelp = {
@@ -28,6 +29,7 @@ const names = { demand: "Household demand", labour: "Workforce", logistics: "Log
 export function DomesticMarket({ current, next, compare, cash }) {
   const market = next.market;
   return <section data-oh-part="budget.market" className="oh-market">
+    <CycleForecast current={current.market} next={market} />
     <h3>{t("Quarterly forecast")}</h3>
     <p>{t("Each index starts at 100. The review weighs each policy by the days it was in force.")}</p>
     <table aria-label={t("Domestic market")}>

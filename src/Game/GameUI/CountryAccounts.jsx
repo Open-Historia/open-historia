@@ -8,6 +8,7 @@ import { useDecision } from "./useSupplyDecision.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
+import { CycleSummary } from "./BusinessCycle.jsx";
 import { WorkforceSummary } from "./Workforce.jsx";
 import { cashLabel, daysToReview, rateLabel, spendingBars } from "./countryAccounts.js";
 
@@ -335,6 +336,7 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     </dl>}
             </details>
             {debtControl ? <DebtRepayment {...debtControl} view={view} currency={currency}>{debtBook}</DebtRepayment> : debtBook()}
+            <CycleSummary market={view.market} own={cash != null} review={view.nextReviewDate} />
             <WorkforceSummary jobs={view.workforce?.current} own={cash != null} />
             {(cash != null || view.defaulted) && <DebtDeadline view={view} />}
             {days != null && <div className="oh-quarter" data-oh-part="country.quarterlyReview">

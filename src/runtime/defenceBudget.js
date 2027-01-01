@@ -52,7 +52,7 @@ const empty = () => ({ land: 0, navy: 0, air: 0, personnel: 0, operations: 0 });
 
 // Index the roster once per settlement or ranking, not once per country.
 // An authored starting unit and its enlisted successor are never billed twice.
-export function defenceIndex(world) {
+export function defenceIndex(world, { shortages = true } = {}) {
   const roster = new Map(), types = new Map(), owners = new Map();
   const resolve = createOwnerResolver(buildOwnerAliasMap(world?.polityOverrides));
   const keyOf = name => {
@@ -88,7 +88,7 @@ export function defenceIndex(world) {
       if (arm === "land") row.personnel += strength * MEN_PER_FORMATION[3];
     }
   }
-  return { roster, war, keyOf, military, unavailable: lossReader(serviceRollOf(world)), middle: middleFundingPerHead(world?.countryStats), shortages: defenceShortages(world) };
+  return { roster, war, keyOf, military, unavailable: lossReader(serviceRollOf(world)), middle: middleFundingPerHead(world?.countryStats), shortages: shortages ? defenceShortages(world) : null };
 }
 
 // Maintenance, training and spare parts. A cut bites sooner than extra

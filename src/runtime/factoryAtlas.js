@@ -41,7 +41,7 @@ const weight = row => row.civil * plantWeights.civil + row.military * plantWeigh
 // cannot reproduce a district for the price of a single factory. At standard
 // productivity, bound the added annual output of a civilian line by its
 // construction cost. Defence output uses the same relative weights.
-const newUnitLimit = 180_000_000 / plantWeights.civil;
+export const newUnitLimit = 180_000_000 / plantWeights.civil;
 export const plantProduct = row => (row.district ?? 0) + weight(row) * row.unit;
 
 const areas = new Map(), countries = new Map();

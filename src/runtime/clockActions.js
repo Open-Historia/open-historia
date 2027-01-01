@@ -16,11 +16,17 @@ const control = game => JSON.stringify([game.country, game.playerControl?.revisi
 // starting the map, the clock or its workers.
 export const clockKey = id => "oh:continuous-time:" + id;
 export const orderKey = (id, actor) => "oh:continuous-actions:" + id + ":" + actor;
+export function continuousTimeEnabled(id) {
+  if (!id) return false;
+  try { return JSON.parse(globalThis.localStorage.getItem(clockKey(id)))?.enabled === true; }
+  catch { return false; }
+}
+
 export function automaticOrdersEnabled(id, game) {
   if (!id || !game?.country || game.humanCountries?.length) return false;
   try {
-    const read = key => JSON.parse(globalThis.localStorage.getItem(key));
-    return read(clockKey(id))?.enabled === true && read(orderKey(id, control(game)))?.auto !== false;
+    return continuousTimeEnabled(id) &&
+      JSON.parse(globalThis.localStorage.getItem(orderKey(id, control(game))))?.auto !== false;
   } catch { return false; }
 }
 

@@ -2,7 +2,8 @@
 import { refreshFactoryControl } from "./factoryControl.js";
 import { reportedStrength } from "./state.js";
 import { nameKey } from "./parties.js";
-import { FULL_STRENGTH } from "./constants.js";
+import { FULL_STRENGTH, MEN_PER_FORMATION } from "./constants.js";
+import { remainingPayroll } from "../workforce.js";
 import { harboursOf } from "./sealanes.js";
 import { factoryDay, materialBalance, materials, openShift, productionTargets } from "../factoryLine.js";
 import { copySite, callupNeeds, demandFor, emptyDemand, grantFinishedPlants, recordOutput, startWork } from "../industry.js";
@@ -77,7 +78,7 @@ export function deliverStores(run) {
   let coastal;
   const transfers = [];
   const tomorrow = run.dateOf(run.day + 1);
-  for (const { site, demand, ships, wings } of active.values()) {
+  for (const [key, { site, demand, ships, wings }] of active) {
     if (!ships.length && !wings.length && !site.state.builds.length && !demand.divisions) {
       const need = productionTargets(site.state, demand);
       if (!need.gear && !need.vehicles && !demand.gear && !demand.vehicles) continue;
@@ -99,7 +100,10 @@ export function deliverStores(run) {
       }
     }
     openShift(site, today);
-    const receipt = factoryDay(site, demand, wings, ships);
+    const enlisted = run.drawn?.get(key)?.men ?? 0;
+    const losses = (run.losses?.get(key)?.strength ?? 0) * MEN_PER_FORMATION[run.era ?? 3] / FULL_STRENGTH;
+    const staff = remainingPayroll(site.labour, enlisted, losses);
+    const receipt = factoryDay(site, demand, wings, ships, undefined, staff);
     recordOutput(site, tomorrow, receipt);
     if (receipt.recipients) transfers.push(receipt);
     site.day = run.day + 1;

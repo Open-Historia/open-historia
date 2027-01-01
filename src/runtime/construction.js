@@ -1,9 +1,11 @@
 /*! Open Historia — a construction queue for each region and plant type. AGPL-3.0-or-later. */
+import { refitDays, refitScale, upgradeKind } from "./factoryUpgrades.js";
 import { hasBuildingPort, openForBuilding, projectSite, waitingForSlot } from "./factoryMandates.js";
 
 export const SHIFT = 1000;
-export const buildingDays = { civil: 180, military: 240, docks: 300 };
-export const plantWork = kind => buildingDays[kind] * SHIFT;
+export const buildingDays = { civil: 180, military: 240, docks: 300, ...refitDays };
+export const plantWork = (kind, region) => upgradeKind(kind) && region
+  ? Math.max(1, Math.floor(buildingDays[kind] * SHIFT * refitScale(region))) : buildingDays[kind] * SHIFT;
 export const SITE_LIMIT = 12;
 
 // Business is the same index as in the budget, not a statutory tax rate.
@@ -44,13 +46,13 @@ export function allocateConstruction(site, civil, speed, layout) {
   for (const line of lines) {
     const row = rows[line.at];
     const blocked = !openForBuilding(site, row) || (site.access && (!row.region || closed.has(projectSite(row))));
-    const port = row.kind === "docks" && !hasBuildingPort(site, row);
+    const port = (upgradeKind(row.kind) || row.kind) === "docks" && !hasBuildingPort(site, row);
     const candidates = line.positions.filter(i => !rows[i].paused);
     const active = candidates.filter(i => !waitingForSlot(site, rows[i], i));
     line.reason = blocked ? "control" : port ? "port" : !candidates.length || !site.state.pace ? "paused"
       : !active.length ? "slots" : !speed ? "output" : left <= 0 ? "waiting" : "";
     line.active = active;
-    const required = active.reduce((sum, i) => sum + plantWork(row.kind) - rows[i].work, 0);
+    const required = active.reduce((sum, i) => sum + plantWork(row.kind, row.region) - rows[i].work, 0);
     line.work = line.reason ? 0 : Math.min(left, SITE_LIMIT * speed, required);
     line.assigned = line.work ? line.work / speed : 0;
     line.done = 0;
@@ -63,7 +65,7 @@ export function creditConstruction(rows, line, steps) {
   line.done = steps;
   for (const index of line.active) {
     const row = rows[index];
-    const used = Math.min(steps, plantWork(row.kind) - row.work);
+    const used = Math.min(steps, plantWork(row.kind, row.region) - row.work);
     row.work += used;
     steps -= used;
     if (steps === 0) return;

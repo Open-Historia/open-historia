@@ -114,7 +114,7 @@ To rebuild the employment data, save each series from `https://api.worldbank.org
 
 ### Manufacturing and regional construction
 
-In a single-player Modern Day game, open **Country → Production → Industrial map**. Pick a civilian factory, a military factory or a dockyard. Choose a region on the map or search by name, then review the location, price, materials, expected output and completion date. The **Manufacturing** breakdown in Economy separates the output already in GDP from changes awaiting the next daily settlement.
+In a single-player Modern Day game, open **Construction → Industrial map**. See [construction, upgrades, staffing and the business cycle](industrial-trade.md#modernising-existing-factories). Pick a civilian factory, a military factory or a dockyard. Choose a region on the map or search by name, then review the location, price, materials, expected output and completion date. The **Manufacturing** breakdown in Economy separates the output already in GDP from changes awaiting the next daily settlement.
 
 - The 3,662 opening regions share the national stocks of 202 countries. The number of factories and their locations are scenario estimates. Larger towns, seats of government and ports attract more industry. Further allocations favour less crowded regions. The campaign's sea routes determine which regions can host dockyards.
 - All three types compete for the same building slots. A paused order keeps its slot. A disputed site stops charging and making progress until the builder regains full control. If a treaty gives the region to a different country, the old order stays on the former owner's list without blocking new construction. Returning work still needs room.

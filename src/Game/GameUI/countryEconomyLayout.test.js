@@ -25,6 +25,11 @@ function loadPanel(file) {
     new Function("require", "module", "exports", code)(id => imports[id] || require(id), component, component.exports);
     return component.exports;
 }
+imports["./BusinessCycle.jsx"] = loadPanel("./BusinessCycle.jsx");
+imports["./FactoryIcon.jsx"] = loadPanel("./FactoryIcon.jsx");
+imports["./industrialMap.css"] = {};
+imports["./IndustrySummary.jsx"] = loadPanel("./IndustrySummary.jsx");
+imports["./FactoryStaffing.jsx"] = loadPanel("./FactoryStaffing.jsx");
 imports["./Workforce.jsx"] = loadPanel("./Workforce.jsx");
 const { CountryAccounts } = loadPanel("./CountryAccounts.jsx");
 const date = "2016-01-01";

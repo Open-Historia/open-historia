@@ -339,7 +339,10 @@ test("factory work and stores cross fiscal reviews on the same dates as a saved 
   const full = scheduleFor(opening, owner, 0, end);
   const period = { fromDate: day(0), toDate: day(end) };
   const [site] = industryInputs(opening, game, [owner], true, true, period);
-  assert.deepEqual(site.changes.map(row => row.date), [day(91), day(182)]);
+  // The new plant starts buying inputs before the two fiscal reviews.
+  const due = full.order.site.bills.find(bill => bill.completed?.includes("military")).date;
+  assert.equal(due, day(20));
+  assert.deepEqual(site.changes.map(row => row.date), [due, day(91), day(182)]);
   const speed = site.speed;
   for (let i = 0; i < end; i++) {
     openShift(site, day(i));
@@ -363,4 +366,50 @@ test("factory work and stores cross fiscal reviews on the same dates as a saved 
   assert.equal(book(world).cashMinor, book(full.world).cashMinor);
   assert.equal(book(world).debtMinor, book(full.world).debtMinor);
   assert.equal(JSON.stringify(opening), initial);
+});
+
+test("budget deliveries include only finished orders and the cost of every paid step in the same 30 days", () => {
+  const opening = { ...withWork({ builds:[
+    { kind:"military", work:7000 }, { kind:"civil", work:plantWork("civil") - 500 },
+    { kind:"docks", work:0, paused:true },
+  ], spareGear:20000, spareVehicles:12000 }),
+    forces:normalizeForces({ v:1, formations:[] }) };
+  const pilots = decide(opening,{ op:"order", group:"air", kind:"multirole-fighter-wing", count:2 }).world;
+  const fleet = decide(pilots,{ op:"order", group:"sea", kind:"frigates", count:2 }).world;
+  const changed = reload(fleet);
+  changed.forces.yards[0].work = changed.forces.yards[0].days * SHIFT - 3;
+  const before = JSON.stringify(changed);
+  const desk = industryDesk(changed,owner,day(0));
+  const run = forecastProduction(desk,30);
+  const { allocation } = modernDayFinanceView(changed,owner,day(0));
+  const { factoryPlan:plan } = allocation;
+  assert.equal(BigInt(allocation.productionMinor),run.total);
+  assert.equal(Object.values(plan).reduce((sum,row) => sum + BigInt(row.costMinor),0n),run.total);
+  assert.deepEqual(plan.docks,{ delivered:0,costMinor:0 });
+  assert.equal(plan.civil.delivered,1);
+  assert.equal(plan.civil.costMinor,priceOf("civil",500));
+  assert.equal(plan.sea.delivered,run.ships.filter(r => r.work >= r.days*SHIFT).length);
+  assert.equal(plan.air.delivered,run.wings.filter(r => r.work >= r.days*SHIFT).length);
+  assert.ok(plan.sea.delivered >= 1);
+  assert.equal(plan.gear.delivered,Math.floor(run.site.state.gear/100));
+  assert.equal(plan.vehicles.delivered,Math.floor(run.site.state.vehicles/500));
+  assert.equal(JSON.stringify(changed),before);
+  const stalled = reload(changed);
+  stalled.modernDayTrade.industry[owner].pace = 0;
+  const held = modernDayFinanceView(stalled,owner,day(0)).allocation;
+  assert.equal(held.productionMinor,undefined);
+  assert.ok(Object.values(held.factoryPlan).every(row => !row.delivered && !row.costMinor));
+  assert.equal(modernDayFinanceView(origin,owner,day(0)).allocation.factoryPlan,undefined);
+});
+
+test("partial lots survive a save and the next delivery counts the last paid step exactly once", () => {
+  const opening = withWork({ gear:99, vehicles:499, spareGear:1, spareVehicles:1 });
+  const first = modernDayFinanceView(opening,owner,day(0)).allocation;
+  assert.deepEqual(first.factoryPlan.gear,{ costMinor:priceOf("gear",1), delivered:1 });
+  assert.deepEqual(first.factoryPlan.vehicles,{ costMinor:priceOf("vehicles",1), delivered:1 });
+  const run = forecastProduction(industryDesk(opening,owner,day(0)),30);
+  const closed = reload(postedIndustry(opening,[run.site]));
+  const later = modernDayFinanceView(closed,owner,day(30)).allocation;
+  assert.equal(later.productionMinor,undefined);
+  assert.equal(later.factoryPlan,undefined);
 });

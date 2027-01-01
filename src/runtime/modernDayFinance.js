@@ -9,11 +9,13 @@ import { accrueSecurity } from "./securityFunding.js";
 import { civil, monthlyAllocation, policyLines } from "./budgetPolicy.js";
 import { managedPublicAccount, openingAccountId, projectLimit } from "./projectAllowance.js";
 import { projectCashPlan } from "./projectEngine.js";
-import { expectedCosts } from "./industryForecast.js";
-import { postProduction, productionCalendar } from "./industryProduct.js";
+import { factoryEstimate } from "./industryForecast.js";
+import { employmentTarget, factoryStaffing } from "./factoryEmployment.js";
+import { industrialJobs, postProduction, productionCalendar } from "./industryProduct.js";
 import { productionBill } from "./industry.js";
 import { constructionCharge, constructionForecast, productionSchedule } from "./constructionBilling.js";
 import { labourPool, employment } from "./workforce.js";
+import { cycleOf } from "./businessCycle.js";
 import { advanceMarket, marketLevels, worksCapacity } from "./domesticMarket.js";
 import { accruePolicy, bankFor, bankOutlook, openingRate, policySpread, reviewBank } from "./monetaryPolicy.js";
 import { humanCountriesOf } from "./humanPolities.js";
@@ -78,7 +80,8 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const schedule = productionSchedule(world, country);
   const construction = constructionForecast(schedule, date);
   const tomorrow = constructionForecast(schedule, date, 1);
-  const production = expectedCosts(world, country, date);
+  const orders = factoryEstimate(world, country, date);
+  const production = orders?.costs;
   const dayProduction = production?.get(addGameDays(date, 1)) ?? 0n;
   const monthProduction = production ? [...production.values()].reduce((a, b) => a + b, 0n) : 0n;
   const projects = projectCashPlan(world, country, date, host);
@@ -134,6 +137,9 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const policy = budget.policy;
   const days = diffGameDays(date, pricing.nextReviewDate);
   const local = localConditions(world, country, sheet, budget, bank, last?.defaulted);
+  local.review = pricing.nextReviewDate;
+  const jobs = local.pool && industrialJobs(world, country, sheet);
+  if (jobs) local.vacancies = employmentTarget(jobs.basis, jobs.product, local.pool);
   // Use known commitments and the operating ledger for interest up
   // to the next review, without changing today's recorded principal.
   if (!last?.defaulted && !last?.distressDate && (plan || budget.balance < 0n)) {
@@ -142,6 +148,9 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const outlook = bankOutlook(openingName(world, country), bank, sheet.economy, date, pricing.nextReviewDate,
     local.burdens?.at(-1) ?? budget.burden, last);
   const forecast = advanceMarket(last?.market, local, days, outlook.projection);
+  const currentJobs = employment(local.pool, sheet.economy, last?.market);
+  const futureJobs = employment(local.pool, forecast.economy, forecast.market);
+  const staffing = staff => factoryStaffing({ ...jobs, available: staff.industry }, jobs.product, jobs.capacity);
   const later = annualBudget(sheet, opening, debt, pricing, world, country, index, forecast.market);
   const balanceBasis = {
     baseRevenue: opening.revenue,
@@ -173,6 +182,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
       overdueInMinor: overdue("receivable"), overdueOutMinor: overdue("payable"),
       military: monthlyAllocation(budget.military, BigInt(outlays.defence)), forces: budget.forces,
       constructionMinor: serialize(construction), dailyConstructionMinor: serialize(tomorrow),
+      ...(orders?.plan && { factoryPlan: orders.plan }),
       ...(monthProduction > 0n && { productionMinor: serialize(monthProduction), dailyProductionMinor: serialize(dayProduction) }),
       ...(budget.tradeTax && { tradeTaxMinor: serialize(signed(budget.tradeTax, 12n)) }),
       lostCustomsMinor: serialize(signed(budget.lostCustoms, 12n)), recentProjectMinor: last?.projectMinor ?? 0,
@@ -190,10 +200,11 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
     budgetBalance: sheet.economy.budgetBalance, balanceBasis,
     bank: { ...outlook, projection: forecast.economy },
     ...(local.pool && { workforce: {
-      current: employment(local.pool, sheet.economy, last?.market),
-      projection: employment(local.pool, forecast.economy, forecast.market),
+      current: currentJobs, projection: futureJobs,
+      ...(jobs && { staffing: staffing(currentJobs), projectedStaffing: staffing(futureJobs) }),
     } }),
     market: {
+      ...(local.pool && { cycle: cycleOf(last?.market), projectedCycle: cycleOf(forecast.market) }),
       current: marketLevels(last?.market), projection: forecast.market.levels, stability: forecast.stability,
       capacity: worksCapacity(last?.market), nextCapacity: worksCapacity(forecast.market),
       monthlyImpactMinor: serialize(signed(budget.marketRevenue, 12n)),
@@ -462,9 +473,14 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   const quarter = to === pricing.nextReviewDate
     ? reviewBank(changed.economy, bank, accrued, to, net.burdens?.at(-1) ?? budget.burden, last?.effects) : null;
   const local = localConditions(world, country, openingSheet, budget, bank, last?.defaulted);
+  local.review = pricing.nextReviewDate;
   local.burdens = net.burdens;
+  // A line paid for today opens tomorrow. Credit the jobs only from
+  // the first morning on which its workers can take a shift.
+  if (plantPlan) local.vacancies = employmentTarget(plantPlan.workforce, plantPlan.value(from), local.pool);
   const market = advanceMarket(last?.market, local, days, quarter?.economy);
-  const posted = postProduction(plantPlan, world, country, changed, last, market.market, to);
+  const industrialWorkers = plantPlan && employment(local.pool, market.economy ?? changed.economy, market.market)?.industry;
+  const posted = postProduction(plantPlan, world, country, changed, last, market.market, to, industrialWorkers);
   changed = posted.sheet;
   const closingDebt = minimum(outstanding, debtCeiling(changed.economy.gdp, debt.loans));
   const excess = positive(outstanding - closingDebt);
@@ -475,7 +491,7 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   // of a longer skip. A change in the price of an input is not a new
   // production line. Core demand persists even if all plants are lost.
   const materialDemand = quarter && plantPlan?.base > 0
-    ? Math.min(20, .25 + .75 * plantPlan.value(to) / plantPlan.base) : last?.materialDemand;
+    ? Math.min(20, .25 + .75 * (plantPlan.value(to) + plantPlan.bonus(to)) / plantPlan.base) : last?.materialDemand;
   const securityFunding = accrueSecurity(last?.securityFunding, budget.policy.security, days);
   const state = {
     ...(Number.isFinite(materialDemand) && materialDemand !== 1 && { materialDemand }),
@@ -569,7 +585,7 @@ function wartimePeriods(index, before, world, from, to) {
 // not participate in authored settlement, reviewed accounts, or custom
 // scenarios. The caller has already checked the scenario ID and start date.
 export function advanceModernDayFinance({ world, before, game, fromDate, toDate, projectSpending, dailyProjects, advanced,
-  constructionSource = before ?? world, supplyInterval }) {
+  constructionSource = before ?? world, supplyInterval, projection }) {
   if (!supportedWorld(world) || !isCanonicalGameDate(fromDate) || !isCanonicalGameDate(toDate)
     || !(diffGameDays(fromDate, toDate) > 0)) return world;
   const treasury = accountsOf(world);
@@ -615,7 +631,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
   // for the next one. Otherwise trade can depend on roster iteration order.
   const plants = productionCalendar(world, constructionSource, game, fromDate, toDate);
   const context = { before, advanced, constructionSource, index, calendar, restrictions, plants,
-    accounts, projectDebt, players, flows, income: investmentIncome(world, fromDate, toDate) };
+    accounts, projectDebt, players, flows, projection, income: investmentIncome(world, fromDate, toDate) };
   let start = fromDate, settled = world;
   while (compareGameDates(start,toDate) < 0) {
     const quarter = advanced ? toDate : nextQuarter(start);
@@ -687,7 +703,8 @@ function settleAccounts(world, fromDate, toDate, context) {
     // status. The continuous clock already has the day's active ledger.
     const key = index.keyOf(country);
     const spans = calendar?.get(key) ?? [];
-    let cursor = 0, daily = repaymentPolicy(world, country).enabled && debt.residual > 0n;
+    const trend = context.projection?.country === country ? context.projection : null;
+    let cursor = 0, daily = !!trend || (repaymentPolicy(world, country).enabled && debt.residual > 0n);
     while (compareGameDates(from, toDate) < 0) {
       const quarter = last && compareGameDates(last.nextReviewDate, from) > 0 ? last.nextReviewDate : nextQuarter(from);
       if (!quarter || compareGameDates(quarter, from) <= 0) throw new Error("Invalid fiscal quarter.");
@@ -707,7 +724,7 @@ function settleAccounts(world, fromDate, toDate, context) {
         if (compareGameDates(row.due, from) > 0 && compareGameDates(row.due, to) < 0) to = row.due;
       }
       if (daily || last?.distressDate || last?.defaulted) to = addGameDays(from, 1);
-      else if (plantPlan && !advanced) to = plantPlan.boundary(from, to, addGameDays(from, 1), world, last);
+      else if (plantPlan && !advanced) to = plantPlan.boundary(from, to, addGameDays(from, 1), world, last, openingSheet);
       if (income) for (const day of income.keys()) {
         if (day > from && day <= to) {
           const prior = addGameDays(day, -1);
@@ -717,7 +734,10 @@ function settleAccounts(world, fromDate, toDate, context) {
       const construction = constructionCharge(schedule, from, to);
       const production = productionBill(world.modernDayTrade, country, from, to);
       const { cost: projectCost = 0n, payment } = flows.period(country, from, to);
-      const result = settle({ world: embargo ? restricted : world, country, index: periodIndex, sheet, opening, debt, account,
+      // In an unpublished clock forecast the opening rates earn today's
+      // cash. The closing rates and population carry into the next day.
+      const closing = trend ? trend.advance(world, sheet, last?.market, from, to) : sheet;
+      const result = settle({ world: embargo ? restricted : world, country, index: periodIndex, sheet:closing, opening, debt, account,
         from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment,
         investment: income?.get(to), plantPlan });
       if (!result) {

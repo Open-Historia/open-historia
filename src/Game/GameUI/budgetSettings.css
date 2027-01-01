@@ -220,3 +220,91 @@
     .oh-workforce td, .oh-bank-forecast td { padding-top: .12rem; white-space: normal; overflow-wrap: anywhere; }
     .oh-workforce thead th, .oh-bank-forecast thead th { padding-top: .2rem; }
 }
+
+.oh-budget-busy { color: #b6e6ff; font-size: .79rem; overflow-wrap: anywhere; min-width: 0; }
+.oh-staff { margin-block: 1.1rem; }
+.oh-staff-head, .oh-staff-name, .oh-staff-name > span {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+    min-width: 0; gap: .38rem .75rem; overflow-wrap: anywhere;
+}
+.oh-staff-head h3 { margin: 0; }
+.oh-staff-head button { font-size: .8rem; padding: .36rem .62rem; }
+.oh-staff-line { padding-block-start: .82rem; }
+.oh-staff-name label { display: flex; align-items: center; gap: .44rem; font-size: .86rem; font-weight: 650; }
+.oh-staff-name label svg { color: #8ccbe7; flex: none; }
+.oh-staff-name > span { font-size: .78rem; color: #b4c9d8; }
+.oh-staff-name b { font-size: .85rem; color: #9bddbc; }
+.oh-staff-name s { font-size: .78rem; color: #adbed1; font-weight: 400; }
+.oh-staff [data-short=true] b, .oh-staff [data-changed=true] b { color: #f0c482; }
+.oh-staff-fill { overflow: hidden; background: #2f4457; height: 5px; border-radius: 2px; margin-block: .36rem; }
+.oh-staff-fill i { display: block; height: 100%; background: #7abf9b; }
+.oh-staff-line[data-short=true] i { background: #e2b571; }
+.oh-staff-line output { text-align: center; font-size: .82rem; color: #b7cfe1; }
+.oh-staff-line output b { color: #e7f3ff; font-size: .91rem; }
+.oh-staff-line input { min-height: 1.75rem; }
+@container (max-width: 24rem) {
+    .oh-staff-name > span { width: 100%; }
+    .oh-staff-line .oh-budget-slider { grid-template-columns: 2rem 1fr 2rem 3.6rem; }
+    .oh-staff-line button { min-height: 2rem; }
+}
+html:not([data-oh-still-interface]) .oh-staff-fill i { transition: width .17s ease-out; }
+
+.oh-market .oh-cycle { margin: .65rem 0 1.1rem; }
+.oh-cycle-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .4rem;
+    padding: .62rem 0;
+    font-size: .83rem;
+    border-block: 1px solid #314356;
+}
+.oh-cycle-options > div { display: grid; align-content: space-between; gap: .34rem; }
+.oh-cycle-options > div:not(:first-child) { border-inline-start: 1px solid #314356; padding-inline-start: .45rem; }
+.oh-cycle-options span, .oh-market .oh-cycle summary { color: #aec8da; font-size: .76rem; }
+.oh-market .oh-cycle summary { cursor: pointer; padding: .52rem 0; }
+.oh-market .oh-cycle summary:hover { color: #ebf8ff; }
+.oh-market .oh-cycle .oh-cycle-input { padding-top: .24rem; }
+.oh-market .oh-cycle details[open] { border-bottom: 1px solid #314356; padding-bottom: .65rem; }
+@media (max-width: 430px) {
+    .oh-cycle-options { font-size: .75rem; gap: .24rem; }
+    .oh-cycle-options > div:not(:first-child) { padding-inline-start: .34rem; }
+}
+
+.oh-budget-window nav button[data-edited=true] { color: #ffda92; border-color: #b69458; }
+
+.oh-order-plan {
+    margin: .55rem 0 .85rem;
+    background: #101e2b;
+    border: 1px solid #2e4659;
+    border-radius: .6rem;
+    padding: .7rem;
+    overflow-wrap: anywhere;
+}
+.oh-order-plan summary { color: #a4dffa; font-size: .84rem; font-weight: 650; cursor: pointer; }
+.oh-order-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: .35rem;
+    align-items: center;
+    font-size: .81rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    padding-block: .46rem;
+    border-bottom: 1px solid #a1c5e51d;
+}
+.oh-order-row > span:not(:first-child) { text-align: end; }
+.oh-order-titles, .oh-order-row s, .oh-order-plan small { font-size: .75rem; color: #b7cfe1; }
+.oh-order-titles { margin-top: .4rem; align-items: end; }
+.oh-order-row s { display: block; }
+.oh-order-row s + b { color: #a5e0fc; }
+.oh-order-plan small { display: block; margin-top: .55rem; line-height: 1.42; }
+
+/* Keep the controls in place while a new quote is travelling. Do not
+   show an old total next to a newly selected rate. */
+.oh-budget-wrap[aria-busy="true"] :is(.oh-budget-sum > :last-child, .oh-budget-net > div, .oh-order-row:not(.oh-order-titles) b),
+.oh-budget-wrap[aria-busy="true"] :is(.oh-market,.oh-bank-forecast) tbody td:last-child {
+    visibility: hidden;
+}
+.oh-budget-wrap[aria-busy="true"] .oh-order-row:not(.oh-order-titles) > span:not(:first-child)::after {
+    content: "…";
+}

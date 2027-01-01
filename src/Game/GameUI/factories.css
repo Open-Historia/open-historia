@@ -167,3 +167,22 @@
   .oh-plants button, .oh-plants input, .oh-plants select { min-height: 2.55rem; }
   .oh-plant-job button, .oh-plant-review header button { min-width: 2.5rem; }
 }
+
+.oh-plant-staff[data-short=true], .oh-plant-labour span:nth-child(2):not(:last-child) { color: #efbe7b; }
+.oh-plants .oh-plant-labour {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .7rem;
+  align-items: center;
+  text-align: start;
+  border-color: var(--dossier-line);
+  background: var(--dossier-ink);
+  color: var(--dossier-accent);
+  padding: .55rem .65rem;
+  overflow-wrap: anywhere;
+}
+.oh-plant-labour span:first-child { flex: 1 1 11rem; }
+.oh-plant-labour span:last-child { font-size: 1.15rem; }
+[dir=rtl] .oh-plant-labour span:last-child { transform: scaleX(-1); }
+
+.oh-plant .oh-plant-upgraded { color: var(--dossier-gain, #90e7ba); overflow-wrap: anywhere; }

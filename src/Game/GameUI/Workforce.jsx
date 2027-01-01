@@ -5,6 +5,9 @@ import { uiString as t } from "../../runtime/translator.js";
 import { hiringOptions, jobSectors } from "../../runtime/workforce.js";
 import { sectors } from "../../runtime/modernDayTrade.js";
 import { formatGameDateShort } from "../../runtime/gameDates.js";
+import { FactoryStaffing } from "./FactoryStaffing.jsx";
+import { staffedShare } from "./factoryTiming.js";
+import { factories } from "../../runtime/factoryLine.js";
 import { rateLabel } from "./countryAccounts.js";
 
 const explanations = {
@@ -51,7 +54,7 @@ export function WorkforceSummary({ jobs, own }) {
     </details>;
 }
 
-export function Workforce({ current, next, update, compare, cash, pending }) {
+export function Workforce({ world, country, currency, current, next, update, setPriorities, compare, cash, pending, orders }) {
     const { current: today, projection } = next.workforce;
     const priority = today.hiring;
     const header = <thead><tr><th /><th>{t("Today")}</th><th>{t("Unchanged")}</th><th>{t("With changes")}</th></tr></thead>;
@@ -78,6 +81,9 @@ export function Workforce({ current, next, update, compare, cash, pending }) {
         </div>
         <p aria-live="polite">{t(explanations[priority])}</p>
         <p>{t("Workers move from other sectors at each quarterly review. Every day counts.")}</p>
+        <FactoryStaffing world={world} country={country} currency={currency} current={current.workforce.staffing} draft={next.workforce.staffing}
+            change={setPriorities} disabled={pending} />
+        {orders}
         <h3>{t("Workforce")} · <b dir="ltr">{precise(today.people)}</b></h3>
         {today.estimated && <p>~ {t("Estimated labour data")}</p>}
         <div className="oh-job-counts">
@@ -88,6 +94,21 @@ export function Workforce({ current, next, update, compare, cash, pending }) {
         <table aria-label={t("Civilian employment")}>{header}
             <tbody>{jobSectors.map(k => row(k,<Key sector={k} />))}</tbody>
         </table>
+        {current.workforce.staffing && next.workforce.projectedStaffing && <>
+            <h3>{t("Factory staffing")} · {t("Quarterly forecast")}</h3>
+            <table aria-label={t("Factory staffing")} data-oh-part="budget.staffForecast">{header}
+                <tbody>{Object.entries(factories).map(([k, label]) => {
+                    const before = current.workforce.projectedStaffing.lines[k];
+                    const later = next.workforce.projectedStaffing.lines[k];
+                    const change = staffedShare(before) === staffedShare(later) ? "" : later.ratio > before.ratio ? "up" : "down";
+                    return <tr key={k}><th scope="row">{t(label)}</th>
+                        <td dir="ltr">{staffedShare(current.workforce.staffing.lines[k])}</td>
+                        <td dir="ltr">{staffedShare(before)}</td>
+                        <td dir="ltr" data-change={change}>{staffedShare(later)}</td>
+                    </tr>;
+                })}</tbody>
+            </table>
+        </>}
         <h3>{t("Output per unit of capacity")}</h3>
         <table aria-label={t("Output per unit of capacity")}>{header}
             <tbody>{Object.entries(measures).map(([k,label]) => row(k,t(label),true))}</tbody>

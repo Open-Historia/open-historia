@@ -1178,3 +1178,33 @@ button.oh-country-parliament-row {cursor:pointer;}
 .oh-auto-payment { justify-content: space-between; flex-wrap: wrap; }
 .oh-auto-debt b { color: var(--dossier-accent); }
 .oh-auto-debt small { color: var(--dossier-muted); font-size: .73rem; }
+
+/* The ledger and its budget preview share the same review readings. */
+.oh-cycle { color: inherit; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.oh-cycle [data-cycle=slump] { color: var(--dossier-loss, #ffaba0); }
+.oh-cycle [data-cycle=recession] { color: #ffb79c; }
+.oh-cycle [data-cycle=flat] { color: #e4c990; }
+.oh-cycle [data-cycle=steady] { color: var(--dossier-accent, #b2def4); }
+.oh-cycle [data-cycle=expansion] { color: var(--dossier-gain, #8fe6c0); }
+.oh-cycle [data-cycle=overheating] { color: #ffc078; }
+.oh-cycle summary > b { text-align: end; }
+.oh-cycle .oh-cycle-input, .oh-cycle-impact, .oh-cycle-past { padding-top: .75rem; }
+.oh-cycle dl { margin: .35rem 0 0; display: grid; gap: .24rem; font-size: .79rem; }
+.oh-cycle dl > div { display: flex; justify-content: space-between; gap: .5rem; }
+.oh-cycle dd { font-weight: 650; margin: 0; }
+.oh-cycle dt, .oh-cycle p, .oh-cycle small { color: var(--dossier-muted, #b9cddd); }
+.oh-cycle p { font-size: .76rem; margin: .5rem 0 0; line-height: 1.4; }
+.oh-cycle small { display: block; font-size: .75rem; }
+.oh-cycle-past ol { list-style: none; padding: 0; margin: .42rem 0 0; display: grid; gap: .35rem; }
+.oh-cycle-past li {
+  font-size: .78rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(4rem, 26%) minmax(0, 1fr);
+  gap: .45rem;
+  align-items: center;
+}
+.oh-cycle-past li:last-child { padding-top: .36rem; border-top: 1px solid var(--dossier-line); }
+.oh-cycle-past li > b { text-align: end; }
+.oh-cycle-past li > span { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.oh-cycle-past i { border-radius: 2px; background: var(--dossier-line); height: .42rem; }
+.oh-cycle-past i[data-cycle] { background: currentColor; }
