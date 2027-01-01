@@ -342,6 +342,17 @@ const normalizeDay = (value, at) => {
 export const BACKGROUND_REQUEST = "background";
 export const PLAYER_REQUEST = "player";
 
+// Some opt-in background features promise a single submission, even when
+// the provider asks for another format or another connection is available.
+// Count before sending. A lost response can still have cost the player.
+export function singleBackgroundSend() {
+    let used = false;
+    return () => {
+        if (used) throw new DOMException("Background request already sent", "AbortError");
+        used = true;
+    };
+}
+
 // Background tasks the daily cap does not count (backgroundAllowance below).
 // Idle diplomacy has a switch of its own (Settings → AI → AI requests,
 // runtime/mapSettings.js MAP_SETTING_KEYS.idleDiplomacy), and while it is on
@@ -638,4 +649,14 @@ export const setNoRequestLimit = (on) => {
 };
 export const backgroundAiAllowance = () => backgroundAllowance({ settings: requestSettings, ledger: requestLedger });
 export const requestDay = () => describeDay({ settings: requestSettings, ledger: requestLedger });
+// Only a separate, explicit decision may use the last requests reserved for
+// the player. Keep the cap shared with every other background task. The reset
+// is a real-world instant, independent of the campaign date or speed.
+export const clockOrderAllowance = (direct = false, settings = requestSettings, ledger = requestLedger) => {
+    const day = ledger.today();
+    const background = backgroundAllowance({ settings, ledger: { today: () => day } });
+    const left = settings.noRequestLimit() ? Infinity : Math.max(0, settings.dailyLimit() - day.used);
+    const reason = !left ? "daily" : direct ? "" : background.reason;
+    return { allowed: !reason, reason, left, resetAt: day.resetAt };
+};
 export const announceRequestBudgetChange = announce;

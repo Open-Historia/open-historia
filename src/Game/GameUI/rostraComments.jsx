@@ -68,7 +68,8 @@ const gameIdNow = () => {
 // are open, being written, or failed, and the press that opens them. The press
 // is what asks: the first open of a post with no comments, once, and Try again.
 export const useRostraComments = (post) => {
-  const key = commentsFlightKey(gameIdNow(), post?.id);
+  const postId = post?.id;
+  const key = commentsFlightKey(gameIdNow(), postId);
   const pending = useSyncExternalStore(commentsFlights.subscribe, () => commentsFlights.pending(key), () => false);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
@@ -81,14 +82,14 @@ export const useRostraComments = (post) => {
   const written = hasComments(post);
 
   const ask = useCallback(() => {
-    if (!post?.id || shared) return;
+    if (!postId || shared) return;
     setError("");
     commentsFlights
-      .run(key, () => generateRostraComments({ postId: post.id }))
+      .run(key, () => generateRostraComments({ postId }))
       .catch((failure) => {
         if (live.current) setError(String(failure?.message || failure || "The comments could not be loaded."));
       });
-  }, [key, post?.id, shared]);
+  }, [key, postId, shared]);
 
   const toggle = useCallback(() => {
     if (open) {

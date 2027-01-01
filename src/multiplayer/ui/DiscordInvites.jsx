@@ -70,13 +70,14 @@ export default function DiscordInvites() {
   // an invitation joined as the last name used, or "Player", unasked.
   const [name, setName] = useState(() => rememberedPlayerName());
   const available = presenceAvailable();
-  const party = discordPartyOf(shared);
+  const { token, players, seats } = discordPartyOf(shared) ?? {};
 
   // The party Discord offers friends, for as long as the player is in it.
   useEffect(() => {
+    const party = token ? { token, players, seats } : null;
     setDiscordParty(available ? party : null);
     return () => setDiscordParty(null);
-  }, [available, party?.token, party?.players, party?.seats]);
+  }, [available, token, players, seats]);
 
   // What Discord handed over.
   useEffect(() => {

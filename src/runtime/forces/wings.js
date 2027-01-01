@@ -63,6 +63,16 @@ export const wingMissionOf = (value) => {
   // (Every mission but standing down is flown at a place.)
   if (value.kind !== "grounded" && !to) return null;
   const against = clean(value.against);
+  const mark = value.clearance;
+  // Only a one-day, personally assigned observation flight can be reviewed
+  // on its return. Normal orders strip this field in cleanForcesOp.
+  const clearance = value.kind === "scout" && value.by === "player" && value.once === true && against &&
+    isRecord(mark) && clean(mark.actor) && clean(mark.warId) && clean(mark.area, 512) && clean(mark.region, 180) &&
+    Number.isSafeInteger(mark.revision) && mark.revision >= 0 ? {
+      actor: clean(mark.actor), warId: clean(mark.warId, 240), started: clean(mark.started, 40),
+      area: clean(mark.area, 512), region: clean(mark.region, 180), revision: mark.revision,
+      ...(Number.isSafeInteger(mark.mark) && mark.mark > 0 && { mark: mark.mark }),
+    } : null;
   return {
     kind: value.kind,
     by: WING_GIVERS.includes(value.by) ? value.by : "player",
@@ -74,6 +84,7 @@ export const wingMissionOf = (value) => {
     state: WING_MISSION_STATES.includes(value.state) ? value.state : "standing",
     ...(clean(value.reason, 200) ? { reason: clean(value.reason, 200) } : {}),
     ...(value.once === true ? { once: true } : {}),
+    ...(clearance && { clearance }),
   };
 };
 

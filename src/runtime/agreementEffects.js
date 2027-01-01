@@ -182,6 +182,11 @@ export const normalizeAgreementEffects = (value) => {
   };
 };
 
+// A peace clause can be hidden in a commercial treaty, or deferred
+// until it expires. Neither a turn nor an advisor can authorize one.
+export const warAgreement = agreement => ["peace_settlement", "truce"].includes(agreement?.type)
+  || AGREEMENT_EFFECT_LISTS.some(phase => asArray(agreement?.effects?.[phase]).some(effect => effect?.type === "war"));
+
 // Canonicalizes party and group names inside normalized agreement effects,
 // preserving the "breaker" placeholder. When `parties` is provided, drops any
 // effect targeting a party or group that is not a participant of the agreement.

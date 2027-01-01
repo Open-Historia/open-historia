@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CORRIDOR_COST } from "./constants.js";
-import { carriedKm, underGuns } from "./supply.js";
+import { carriedKm, consume, underGuns } from "./supply.js";
+import { wearPockets } from "./pockets.js";
 import { war, worldOf } from "./testKit.js";
 
 const legend = { A: "Aland", B: "Borduria" };
@@ -46,4 +47,49 @@ test("supply corridors: a kilometre carried within reach of the enemy's ground c
   assert.equal(carriedKm(run, "Aland", [lng, lat], [lng, lat], 10), 10 * CORRIDOR_COST);
   assert.equal(carriedKm(behind.run, "Aland", [x, y], [x, y], 10), 10);
   assert.equal(carriedKm(run, "Aland", [lng, lat], [x, y + 50], 10), 10 * (1 + (CORRIDOR_COST - 1) / 2), "one end of two");
+});
+
+const shortColumn = ({ blocked = false, foreign = false, surrounded = false, foe = false } = {}) => {
+  const lead = { id: "p", owner: "A", key: "a", lng: 0, lat: 0, region: 0, feed: 0, stock: 0, dry: 9,
+    cornered: surrounded ? "pocket" : "", pocket: surrounded ? 10 : 0, strength: 100, quality: 1.5 };
+  const back = { ...lead, id: "q", lng: .07, key: foreign ? "b" : "a", owner: foreign ? "B" : "A", feed: 1, stock: 6, dry: 0 };
+  const run = {
+    era: 3, troops: [lead, back],
+    atlas: { regionAt: lng => blocked && lng > .015 && lng < .055 ? -1 : 0 },
+    ground: { holderAt: () => foe ? "B" : "A" },
+    relations: { feeds: (a, b) => a === b, hostile: (a, b) => a !== b },
+    lose: (t, loss) => { t.strength -= loss; },
+    finish: (t, fate) => { t.gone = true; t.fate = fate; },
+    captorOf: () => "B",
+  };
+  return { run, lead, back };
+};
+
+test("a modern column can lend real supplies locally, never through an enemy or the sea", () => {
+  const { run, lead, back } = shortColumn();
+  consume(run);
+  assert.ok(lead.stock > 0);
+  assert.equal(lead.dry, 0);
+  assert.equal(lead.strength, 100);
+  assert.equal(lead.stock + back.stock, 7, "the donor pays the full ration including today's use");
+  assert.ok(back.stock >= 3);
+  for (const options of [{ blocked: true }, { foreign: true }, { foe: true }, { surrounded: true }]) {
+    const { run, lead } = shortColumn(options);
+    consume(run);
+    assert.equal(lead.stock, 0);
+  }
+});
+
+test("a modern shortage costs strength but does not surrender a column on open friendly ground", () => {
+  const { run, lead } = shortColumn({ foreign: true });
+  consume(run);
+  assert.ok(!lead.gone);
+  assert.ok(lead.strength < 100 && lead.strength > 98.5);
+  assert.equal(lead.supplyLoss, 100 - lead.strength);
+  const trap = shortColumn({ surrounded: true });
+  consume(trap.run);
+  assert.ok(!trap.lead.gone);
+  assert.equal(trap.lead.supplyLoss, 100 - trap.lead.strength);
+  wearPockets(trap.run);
+  assert.equal(trap.lead.fate, "surrendered");
 });

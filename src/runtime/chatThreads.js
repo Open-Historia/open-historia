@@ -106,6 +106,23 @@ const sameMember = (left, right) => (Boolean(asText(left?.polityKey)) && fold(le
 // Events
 // ---------------------------------------------------------------------------
 
+// A reply is requested by an explicit stamp on the outgoing player line.
+// Never infer one from its wording, the author credit or a legacy thread.
+export const isChatReplyRequest = (message) => message?.role === "user"
+    && (message.replyRequest === "letter" || message.replyRequest === "proposal");
+
+// A decision card can arrive in an ordinary thread while an answer is
+// being written. It has a stable id of its own and never answers a letter.
+// Do not look past a real reply, a new question or a change to the roster.
+export const isDiplomaticCard = line => (line?.role === "leader" || line?.role === "system")
+    && /^msg-(?:peace|call)-.+/.test(String(line.id ?? ""));
+
+export const conversationLine = (messages, end = messages?.length) => {
+    let at = (end || 0) - 1;
+    while (at >= 0 && (messages[at]?.role === "error" || isDiplomaticCard(messages[at]))) at--;
+    return at >= 0 ? messages[at] : undefined;
+};
+
 export const normalizeChatEvent = (entry, index = 0) => {
     if (!entry || typeof entry !== "object") return null;
     const kind = fold(entry.kind ?? entry.type);
@@ -147,6 +164,8 @@ export const normalizeChatEvent = (entry, index = 0) => {
             ...(asText(entry.catchUp) ? { catchUp: asText(entry.catchUp), ...(asText(entry.catchUpLabel) ? { catchUpLabel: asText(entry.catchUpLabel) } : {}) } : {}),
             // The advisor's drafted letter a player's line was sent from (GameUI/advisorDrafts.js).
             ...(asText(entry.fromDraft) ? { fromDraft: asText(entry.fromDraft) } : {}),
+            ...(isChatReplyRequest(entry) ? { replyRequest: entry.replyRequest } : {}),
+            ...(entry.role === "leader" && ["ready", "prepare", "decline"].includes(entry.accession) ? { accession: entry.accession } : {}),
             // The player's line their advisor wrote (AI/advisorCarryOut.js).
             ...(entry.byAdvisor === true ? { byAdvisor: true } : {}),
             // In a shared game, the country whose player's own device wrote this
@@ -301,7 +320,9 @@ export const eventsFromLegacyChat = (chat) => {
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
             byAdvisor: message?.byAdvisor === true,
+            accession: message?.accession,
             writtenBy: asText(message?.writtenBy),
         });
         // Reactions were a map on the message; each becomes its own event.
@@ -374,7 +395,9 @@ export const projectChatThread = (events) => {
                 ...(event.eventId ? { eventId: event.eventId } : {}),
                 ...(event.catchUp ? { catchUp: event.catchUp, ...(event.catchUpLabel ? { catchUpLabel: event.catchUpLabel } : {}) } : {}),
                 ...(event.fromDraft ? { fromDraft: event.fromDraft } : {}),
+                ...(isChatReplyRequest(event) ? { replyRequest: event.replyRequest } : {}),
                 ...(event.byAdvisor ? { byAdvisor: true } : {}),
+                ...(event.accession ? { accession: event.accession } : {}),
                 ...(event.writtenBy ? { writtenBy: event.writtenBy } : {}),
             };
             messages.push(message);
@@ -649,7 +672,9 @@ export const withUnloggedMessages = (events, messages, { threadId = "" } = {}) =
             catchUp: asText(message?.catchUp),
             catchUpLabel: asText(message?.catchUpLabel),
             fromDraft: asText(message?.fromDraft),
+            ...(isChatReplyRequest(message) ? { replyRequest: message.replyRequest } : {}),
             byAdvisor: message?.byAdvisor === true,
+            accession: message?.accession,
             writtenBy: asText(message?.writtenBy),
         });
     }

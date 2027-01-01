@@ -6,7 +6,8 @@ import { getPoliticalProfile } from "./politicalActors.js";
 import fs from "node:fs";
 import { previewPoliticalRenames } from "./politicalEventPreview.js";
 import { applyWarUpdates } from "../Game/AI/nativeWarLedger.js";
-import { applyDiplomaticUpdates } from "../Game/AI/nativeDiplomaticDirector.js";
+import { holdPlayersAgreements, holdPlayersWars } from "../Game/AI/playersWarsHold.js";
+import { applyDiplomaticUpdates, canonicalDiplomaticPolity } from "../Game/AI/nativeDiplomaticDirector.js";
 import { applyWorldStorylineUpdates } from "../Game/AI/nativeWorldDirector.js";
 import { politicalClaimRepairHoldError } from "../Game/AI/politicalClaimRepair.js";
 
@@ -76,8 +77,10 @@ const normalizeArray = value => Array.isArray(value) ? value : [];
 test("the actual segment ledger retains accepted political changes alongside native ledgers", () => {
   const code = extract("const advanceLedgerWorld = ", "\n// ---- Native country stats");
   const advance = new Function("normalizeArray", "applyWarUpdates", "applyDiplomaticUpdates", "applyWorldStorylineUpdates",
+    "holdPlayersAgreements", "holdPlayersWars", "canonicalDiplomaticPolity",
     "advancePoliticalActorPreview", "politicalClaimRepairHoldError", code + "\nreturn advanceLedgerWorld;")(
     normalizeArray, applyWarUpdates, applyDiplomaticUpdates, applyWorldStorylineUpdates,
+    holdPlayersAgreements, holdPlayersWars, canonicalDiplomaticPolity,
     advancePoliticalActorPreview, politicalClaimRepairHoldError);
   const base = initial(), snapshot = structuredClone(base);
   const a = advance(base, { events: [first] }, { stopDate: first.date, round: 2 });

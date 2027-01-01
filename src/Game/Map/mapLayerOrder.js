@@ -101,9 +101,17 @@ export const MAP_LAYER_ORDER = [
   "warroom-shade-fill",
   // And, on the forces engine, the player's ground where its supply line is not laid in full (ForcesLayers.jsx).
   "forces-supply-fill",
+  "forces-coverage-fill",
+  "forces-coverage-pulse",
+  "forces-region-edges",
+  "forces-coverage-outline",
 
   // Sovereign frontiers are presentation, but must remain above every
   // political fill and below every semantic object/label layer.
+  "industry-fill",
+  "industry-repair-fill",
+  "industry-outline",
+  "industry-repair-outline",
   "polity-boundaries-shadow",
   "polity-boundaries",
   // The same border where troops have pushed it, inside a region and round one (ForcesLayers.jsx): the map's
@@ -118,6 +126,10 @@ export const MAP_LAYER_ORDER = [
   "group-areas-outline",
   "forces-outline-casing",
   "forces-outline",
+  // A selected administrative region can also share an entire national frontier.
+  "forces-selection-shadow",
+  "forces-selection-outline",
+  "forces-reserve-post",
   // The diplomatic map over the sovereign borders: the fronts where
   // belligerents meet, the focus country's border, an institution's outline.
   "diplomatic-fronts-casing",
@@ -255,6 +267,7 @@ export const MAP_LAYER_ORDER = [
   "forces-troops-picked",
   "forces-troops-kind",
   "forces-troops-name",
+  "forces-warning",
   // ...and those going somewhere in a run being played, over those standing still (useMarchReplay.js).
   "forces-troops-lit-moving",
   "forces-troops-dug-moving",
@@ -267,6 +280,8 @@ export const MAP_LAYER_ORDER = [
   "forces-troops-picked-moving",
   "forces-troops-kind-moving",
   "forces-troops-name-moving",
+  "forces-warning-moving",
+  "forces-coverage-balance",
 
   // Transporters cross the map over the fronts they sail to (TransportLayers.jsx).
   "transports-way-casing",

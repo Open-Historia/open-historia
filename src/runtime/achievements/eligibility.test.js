@@ -111,7 +111,8 @@ test("ruling 1: the game shell starts no achievements in a shared game and hides
   const main = source("src/Game/GameUI/main.jsx");
   assert.match(main, /if \(!gameEntered \|\| !activeGame\?\.id \|\| sharedRole \|\| inSharedGame\(\)\) return undefined;\n\s+let stop = null;/);
   assert.match(main, /onOpenAchievements=\{sharedRole \|\| !gameEntered \? undefined :/);
-  assert.match(main, /<AchievementToast hidden=\{Boolean\(sharedRole\) \|\| !gameEntered \|\| showGameLoading \|\| showApiPrompt\}/);
+  assert.match(main, /<AchievementToast hidden=\{Boolean\(sharedRole\) \|\| !gameEntered \|\| showGameLoading \|\| showApiPrompt \|\| readingWarReport\}/);
+  assert.match(main, /<LazyAfterActionReports onReading=\{setReadingWarReport\}/);
 });
 
 // Review 2026-12-03, I5: a cheat's write reaches the store before its mark

@@ -2,6 +2,7 @@
 // The same parser that the Advisor panel uses still owns proposal validation.
 // No inferred operation, approval or world mutation happens here.
 import { parseAdvisorReply } from "./advisorReply.js";
+import { advisorMenuOrders } from "./advisorChoices.js";
 
 const ACTIONS_ONLY = /^```actions[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/;
 const UNRESOLVED = "The advisor's Action paperwork could not be completed for review. No Action was queued; ask for the missing proposal.";
@@ -13,7 +14,8 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
   // or ask another model to reinterpret the original operation.
   // Invalid public-statement paperwork has its own review/diagnostic route.
   // Do not turn a rejected speech into a missing Action or spend a repair call.
-  if (!canPropose || current.actionsProposal !== null || current.actionBlockProblems.length > 0 || current.publicProblems.length > 0) {
+  if (!canPropose || current.actionsProposal !== null || current.actionBlockProblems.length > 0 || current.publicProblems.length > 0
+      || current.flagDraft || current.flagProblem || current.armyDrafts?.length || current.armyProblem || current.intelligenceDrafts?.length || current.intelligenceProblems?.length) {
     return { reply: source, status: "skipped", problem: "" };
   }
   // Receipts are derived from accepted native parsing, not the advisor's claims.
@@ -25,6 +27,14 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
     institutionDrafts: current.institutionDrafts?.length ?? 0,
     publicStatements: current.publicDrafts?.filter(Boolean).length ?? 0,
   };
+  // A list of alternative packages already supplies individual, verbatim
+  // titles. Reuse normal CREATE review without a second request or a send.
+  const menu = current.carryOut === null && Object.values(delivered).every(count => !count)
+    ? advisorMenuOrders(source) : [];
+  if (menu.length) {
+    return { reply: source.trimEnd() + "\n\n```actions\n" + JSON.stringify(menu) + "\n```",
+      status: "choices", problem: "" };
+  }
   let response;
   try {
     response = String(await check({ delivered })).trim();
@@ -48,7 +58,7 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
   const proposed = parseAdvisorReply(response);
   if (!Array.isArray(proposed.actionsProposal) || proposed.actionsProposal.length === 0
       || proposed.actionBlockProblems.length || proposed.text
-      || proposed.projectsProposal || proposed.deployments?.length || proposed.institutionDrafts?.length
+      || proposed.flagDraft || proposed.flagProblem || proposed.armyDrafts?.length || proposed.armyProblem || proposed.projectsProposal || proposed.deployments?.length || proposed.institutionDrafts?.length || proposed.intelligenceDrafts?.length || proposed.intelligenceProblems?.length
       || proposed.messageDrafts?.length || proposed.publicDrafts?.length || proposed.chartConfig
       // There is no canonical planned-order reference in the bounded check.
       // It may only recover a CREATE draft, never guess an edit/remove target.

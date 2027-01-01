@@ -12,6 +12,7 @@
 // lives here and both files derive from it: a launcher added or removed moves
 // Search on its own.
 
+import { useNationalEconomy } from "./economyPanelAccess.js";
 import { isFeatureEnabled, useActiveFeatures } from "../../runtime/gameFeatures.js";
 
 // The pill itself.
@@ -28,8 +29,10 @@ export const DOCK_LAUNCHERS = ["chat", "actions", "social"];
 
 // The launchers a game shows: Rostra only while its feature is on
 // (server/gameFeatures.js socialMedia), and the dock as wide as what it holds.
-export const dockLaunchers = ({ social = true } = {}) =>
-    (social ? DOCK_LAUNCHERS : DOCK_LAUNCHERS.filter((launcher) => launcher !== "social"));
+export const dockLaunchers = ({ social = true, trade = false } = {}) => {
+    const core = social ? DOCK_LAUNCHERS : DOCK_LAUNCHERS.filter((launcher) => launcher !== "social");
+    return trade ? [...core, "trade"] : core;
+};
 
 // Sums of tenths are not exact in floating point (0.65 + 3 × 4.05 is
 // 12.799999999999999); the styles get them rounded to the thousandth.
@@ -67,7 +70,8 @@ export const dockGeometry = (buttons = DOCK_LAUNCHERS.length) => {
 // read it, so switching Rostra off closes the gap it would leave.
 export const useDockGeometry = () => {
     const social = isFeatureEnabled(useActiveFeatures(), "socialMedia");
-    const launchers = dockLaunchers({ social });
+    const trade = useNationalEconomy();
+    const launchers = dockLaunchers({ social, trade });
     return { launchers, ...dockGeometry(launchers.length) };
 };
 

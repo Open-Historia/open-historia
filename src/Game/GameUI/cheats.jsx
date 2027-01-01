@@ -1,15 +1,20 @@
 /*! Open Historia — cheats panel © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import ColorPicker from "../../runtime/ColorPicker.jsx";
+import PolitySelect from "./CheatCountryPicker.jsx";
+import { cheatCountryChoices } from "./cheatCountrySearch.js";
 import { uiString } from "../../runtime/translator.js";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { APP_HEIGHT, SAFE_RIGHT, SAFE_TOP, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { CheatsWorkspace } from "./CheatsWorkspace.jsx";
+import ArmyCheat from "./ArmyCheat.jsx";
 import { subscribeUnits, getInteractionMode, clearInteractionMode } from "../Map/unitsController.js";
 import {
     JSON_URLS,
+    getNationFlags,
     loadCountryNames,
+    getPrimedScenarioRegionCatalog,
     loadRegionCatalog,
     loadRollbackSnapshotIndex,
     readJson,
@@ -73,12 +78,17 @@ import { applyEventRowChange } from "../../runtime/eventEditorRows.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { switchPlayerControl as switchPlayerControlUnmarked } from "../../runtime/playerControlSwitch.js";
 import { createSerialQueue } from "../../runtime/serialQueue.js";
-import { annexationImpacts, countryAnnexation, regionOwnerNow } from "../../runtime/gmAnnex.js";
+import { playerWriteOptions } from "../../runtime/playerControlActions.js";
+import { administrativeUnion, transferRegion } from "./administrativeUnion.js";
+import { regionOwnerNow } from "../../runtime/gmAnnex.js";
 import { polityNameInUse } from "../../runtime/gmPolityNames.js";
 import { changedEditorFields, countryCustomStatEditFromForm, countryCustomStatFormFromSheet, countryEditorTreasuryText, countryNativeStatEditBlocker, compositionEditorKey, countryStatPatchFromForm, editorStateChanged } from "./countryEditorStats.js";
 import { loadStatSheetDefinition } from "../../runtime/statsSheet.js";
 import { isIntelligenceRated } from "../../runtime/spycraft.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
+import { getLibraryState } from "../../runtime/library.js";
+import { tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { modernEditor, patchCash, patchRevenueBalance } from "./countryEditorStats.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
 import { economicCurrencySymbol, economicDisplayUnitLabel, fromDisplayCurrency, normalizeEconomicDisplayCurrency, toDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import {
@@ -141,55 +151,52 @@ const capitalize = (text) => String(text ?? "").replace(/^./, (first) => first.t
 // border redrawn region by region — and joins the line that change is building.
 const noteGmChange = async (kind, summary, step = null) => {
     try {
-        const [world, game] = await Promise.all([readWorldState({ force: true }), readGameData({ force: true })]);
-        await writeWorldState(recordGmChange(world, {
-            kind,
-            summary,
-            round: Number(game?.round) || 0,
-            date: String(game?.gameDate || game?.startDate || ""),
-            ...(step || {}),
-        }));
+        await mutateWorldState(async world => {
+            const game = await readGameData({ force: true });
+            return recordGmChange(world, {
+                kind,
+                summary,
+                round: Number(game?.round) || 0,
+                date: String(game?.gameDate || game?.startDate || ""),
+                ...(step || {}),
+            });
+        });
     } catch (error) {
         console.warn("[cheats] the change was made, but the note for the next time skip was not:", error);
     }
 };
 
-// Through the event-impact seam, as the Region Inspector's edits and a
-// time skip's annexations go: the title moves, old claims are settled
-// and the sovereign is the new owner (runtime/gmAnnex.js).
-const annexByHand = (world, impacts, game) => applyEventImpactsToWorld({
-    world,
-    round: game?.round || 0,
-    events: [{
-        id: `admin-annex-${Date.now().toString(36)}`,
-        date: game?.gameDate || game?.startDate || "",
-        title: "Cheats annexation",
-        description: "Structured administrative annexation from the Cheats panel.",
-        importance: "minor",
-        kind: "world",
-        notable: false,
-        playerRelated: false,
-        impacts,
-        source: "manual-admin",
-    }],
-}).world;
+const transferProblem = () => uiString("No settlement was applied. Check control of the regions and both national accounts.");
 
-// Every region `source` holds, handed to `owner`: the Annex Country tool's
-// transfer, which the Puppet States tool's Annex hands its land to as well.
-// Each region's owner as the map shows it (runtime/gmAnnex.js): a hand-drawn
-// region carries its owner by name and no country code, so the code alone
-// matched nothing and reported success.
-// Of a region held in parts only its part moves (runtime/gmAnnex.js countryAnnexation).
-// Returns how many regions moved; none moved writes nothing.
-const transferWholeCountry = async (source, owner, game) => {
-    const world = await readWorldState({ force: true });
-    const { impacts, count } = countryAnnexation(world, await loadRegionCatalog(), source, owner);
-    if (count === 0) return 0;
-    await writeWorldState(annexByHand(world, impacts, game));
-    return count;
+const changeMap = async (campaign, game, decide) => {
+    await mutateWorldState(async world => {
+        if (isSimulationBusy() || getLibraryState()?.activeGameId !== campaign) throw new Error(transferProblem());
+        const current = await readGameData({ force: true });
+        const next = decide(world, current);
+        if (!next || isSimulationBusy()) throw new Error(transferProblem());
+        return next;
+    }, playerWriteOptions(game, campaign));
+};
+
+// A map click and a Puppet States annexation use the same guarded write.
+const transferWholeCountry = async (source, host, game, options) => {
+    const library = getLibraryState();
+    const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
+    const campaign = options.campaign;
+    const catalog = await loadRegionCatalog();
+    let result;
+    await changeMap(campaign, game, (world, live) => {
+        result = administrativeUnion(world, {
+            game: live, scenarioId, catalog, titles: getPrimedScenarioRegionCatalog() ?? catalog,
+            source, host, ...options,
+        });
+        return result?.world;
+    });
+    return result;
 };
 
 const TOOLS = [
+    { id: "army", title: "Division and army editor", subtitle: "Edit divisions, army assignments, commanders and reinforcements", icon: "♜" },
     { id: "master-ai", title: "GM Console", subtitle: "Master AI · AI-assisted world intervention and canonical changes", icon: "✦", badge: "AI" },
     { id: "reminders", title: "Simulation Reminders", subtitle: "Standing facts every AI in the game is told until you withdraw them — and what the next skip will hear", icon: "❖" },
     { id: "roll-back-turn", title: "Roll Back Turn", subtitle: "Restore the game to the start of an earlier turn", icon: "↶" },
@@ -230,7 +237,7 @@ const TOOL_GROUPS = [
         title: "Military",
         subtitle: "Inspect and manually manipulate forces on the map.",
         icon: "⚔",
-        tools: ["forces"],
+        tools: ["army", "forces"],
     },
     {
         id: "simulation",
@@ -365,17 +372,6 @@ const loadPolities = async () => {
     return { polities, world };
 };
 
-const PolitySelect = ({ polities, value, onChange, placeholder = "Pick a country…" }) => (
-    <select data-oh-part="cheats.countryPick" value={value} onChange={(event) => onChange(event.target.value)} style={{ ...inputStyle, colorScheme: "dark", cursor: "pointer" }}>
-    <option value="">{placeholder}</option>
-    {polities.map((polity) => (
-        <option key={polity.code} value={polity.code} style={{ background: "#18181b", color: "var(--oh-ui-text, #fff)" }}>
-        {polity.name}
-        </option>
-    ))}
-    </select>
-);
-
 const CheatsPanel = ({ open, onClose, onForceHost }) => {
     const [tool, setTool] = useState(null);
     const [category, setCategory] = useState("overview");
@@ -408,29 +404,37 @@ const CheatsPanel = ({ open, onClose, onForceHost }) => {
         if (tool === "forces" && ["deploy", "admin-place"].includes(getInteractionMode().kind)) clearInteractionMode();
     }, [tool]);
 
-    const refresh = async () => {
+    const refreshNumber = useRef(0);
+    const refresh = useCallback(async () => {
+        const request = ++refreshNumber.current;
         try {
-            const [{ polities: nextPolities }, nextGame] = await Promise.all([
+            const [{ polities: nextPolities, world }, nextGame, flags] = await Promise.all([
                 loadPolities(),
                 readGameData({ force: false }),
+                getNationFlags().catch(() => ({})),
             ]);
-            setPolities(nextPolities);
+            if (request !== refreshNumber.current) return;
+            setPolities(cheatCountryChoices(nextPolities, world, flags));
             setGame(nextGame);
         } catch (error) {
-            setStatusLine({ text: `Failed to load game data: ${error.message}`, failed: true });
+            if (request === refreshNumber.current) setStatusLine({ text: `Failed to load game data: ${error.message}`, failed: true });
         }
-    };
+    }, []);
 
     useEffect(() => {
         if (open) {
             setStatusLine({ text: "", failed: false });
             void refresh();
-        } else {
-            setTool(null);
-            setClickMode(null);
-            clickHandlerRef.current = null;
+            window.addEventListener("oh:flags-updated", refresh);
+            return () => {
+                refreshNumber.current += 1;
+                window.removeEventListener("oh:flags-updated", refresh);
+            };
         }
-    }, [open]);
+        setTool(null);
+        setClickMode(null);
+        clickHandlerRef.current = null;
+    }, [open, refresh]);
 
     useEffect(() => {
         if (!clickMode) {
@@ -661,23 +665,33 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         [polities],
     );
     const nameOfRef = useRef(nameOf);
-    nameOfRef.current = nameOf;
+    useLayoutEffect(() => { nameOfRef.current = nameOf; }, [nameOf]);
 
-    useEffect(() => {
-        if (!target) {
+    // Reset on selection, before starting the read. A failed or interrupted
+    // switch must never leave the old values editable under the new key.
+    const selectCountry = code => {
+        if (code === target) return;
+        pageScroll.current = {};
+        setTarget(code);
+        setBaseline(null);
+        setLoading(Boolean(code));
+        if (!code) {
             setForm({});
             setCustomStatForm({});
             setCapabilityForm({});
             setPoliticsForm(politicalActorToEditorState(null));
             setPoliticsDebug(null);
             setDecisionContextText("");
-            setBaseline(null);
-            return undefined;
         }
-
-        let cancelled = false;
+    };
+    const reloadCountry = () => {
         setLoading(true);
+        setReloadKey(value => value + 1);
+    };
 
+    useEffect(() => {
+        if (!target) return undefined;
+        let cancelled = false;
         Promise.all([
             readWorldState({ force: true }),
             readGameData({ force: true }),
@@ -704,6 +718,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 const perCapita = Number(sheet?.economy?.gdpPerCapita);
 
                 const treasuryCash = countryEditorTreasuryText(nationalTreasuryView(world, gameData, { target, shared: isSharedGame(gameData) }), gameData?.gameDate);
+                const library = getLibraryState();
+                const scenarioId = library?.activeGame?.scenarioId || library?.runtimeScenario?.id;
+                const modernDay = modernEditor(world, target, gameData, scenarioId, statsDefinition);
+                const resources = modernDay && !isSharedGame(gameData) ? tradeMarkets(world).get(target) : null;
                 const loadedCapabilities = countryCapabilityFormFromWorld(world, target);
                 const loadedPolitics = politicalEditorStateFromWorld(world, target);
                 const loadedForm = {
@@ -720,13 +738,14 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                     inflation: sheet?.economy?.inflation ?? "",
                     unemployment: sheet?.economy?.unemployment ?? "",
                     publicDebt: sheet?.economy?.publicDebt ?? "",
-                    budgetBalance: sheet?.economy?.budgetBalance ?? "",
+                    budgetBalance: modernDay?.balancePercent != null ? Number(modernDay.balancePercent.toFixed(5)) : sheet?.economy?.budgetBalance ?? "",
+                    ...(modernDay?.cash != null ? { treasuryCash: modernDay.cash } : {}),
                     currency: sheet?.economy?.currency || "",
                     stability: sheet?.stability ?? "",
                     sovereignty: sheet?.indices?.sovereignty ?? "",
-                    foodAutonomy: sheet?.indices?.foodAutonomy ?? "",
-                    energyAutonomy: sheet?.indices?.energyAutonomy ?? "",
-                    economicIndependence: sheet?.indices?.economicIndependence ?? "",
+                    foodAutonomy: sheet?.indices?.foodAutonomy ?? (resources ? Math.round(Math.min(100, resources.rows.food.domestic)) : ""),
+                    energyAutonomy: sheet?.indices?.energyAutonomy ?? (resources ? Math.round(Math.min(100, resources.rows.energy.domestic)) : ""),
+                    economicIndependence: sheet?.indices?.economicIndependence ?? (resources ? Math.round(resources.independence) : ""),
                     internalSecurity: sheet?.indices?.internalSecurity ?? "",
                     internationalReputation: sheet?.indices?.internationalReputation ?? "",
                     agriculture: sheet?.gdpBreakdown?.agriculture ?? "",
@@ -736,6 +755,10 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 // What the form loaded with, so a Save writes only what the
                 // player changed (countryEditorStats.js).
                 setBaseline({
+                    target,
+                    campaignId: library?.activeGameId,
+                    scenarioId,
+                    modernDay,
                     sheet,
                     componentCount: Array.isArray(sheet?.territorialComponents) ? sheet.territorialComponents.length : 0,
                     statsDefinition,
@@ -877,6 +900,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
     };
 
     const hasComponentBaseline = baseline?.statsDefinition?.custom === false && Boolean(baseline?.componentCount);
+    const hasNationalBaseline = hasComponentBaseline || Boolean(baseline?.modernDay);
     const hasCustomStatDefinition = baseline?.statsDefinition?.custom === true;
     const customHasIntelligence = hasCustomStatDefinition && (baseline.statsDefinition.sections || []).some((section) =>
         (section.stats || []).some((stat) => stat.key === "intelligenceService" && !stat.nativeMetric));
@@ -885,16 +909,13 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         catch (error) { return { error: error?.message || "Invalid political landscape." }; }
     }, [politicsForm, baseline]);
 
-    const save = () => runBusy(async () => {
-        if (!target) throw new Error("Pick a country first.");
-
-        const world = await readWorldState({ force: true });
+    const editCountry = async world => {
         const existing = world.polityOverrides?.[target] ?? {};
         // Only what the player changed since the form loaded: a turn may have
         // moved the rest meanwhile, and writing the form back undid it.
         const changed = changedEditorFields(form, baseline?.form);
+        const liveGame = await readGameData({ force: true });
         if (changed.has("gdpB")) {
-            const liveGame = await readGameData({ force: true });
             if (normalizeEconomicDisplayCurrency(liveGame?.economicDisplayCurrency) !== baseline?.economicDisplayCurrency) {
                 throw new Error("GDP display currency changed while the Country Editor was open. Reload before editing GDP.");
             }
@@ -925,9 +946,6 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         // exposed by this surface are preserved by the bridge. Left alone when
         // the political form was not touched.
         const nextPoliticalActor = politicsChanged ? applyPoliticalEditorStateToWorld(world, target, politicsForm) : null;
-        setPoliticsDebug(politicalDebugSnapshotFromWorld(world, target));
-        setDecisionContextText(buildPoliticalDecisionContext(world, target, { maxChars: 12000 })?.text || "");
-
         // Before the patch, for the one-line note the next time skip is given.
         const previousName = String(existing.name || nameOf.get(target) || target).trim();
         const sheetBefore = world.countryStats?.[target] ?? null;
@@ -961,7 +979,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         const capabilityPatch = countryCapabilityPatchFromForm({
             world, country: target, form: capabilityForm, loaded: baseline?.capabilities,
         });
-        const patch = hasCustomStatDefinition ? customEdit.patch : hasComponentBaseline
+        const patch = hasCustomStatDefinition ? customEdit.patch : hasNationalBaseline
             ? countryStatPatchFromForm({
                 form: changed.has("gdpB") && String(form.gdpB ?? "").trim() !== ""
                     ? { ...form, gdpB: fromDisplayCurrency(Number(form.gdpB) * 1e9, baseline.economicDisplayCurrency) / 1e9 }
@@ -970,6 +988,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             })
             : null;
         if (patch) {
+            if (baseline.modernDay?.balancePercent != null) patchRevenueBalance(world, target, liveGame.gameDate, patch, liveGame.country);
             nextSheet = applyCountryStatPatchToWorld(world, target, patch);
             const reputation = Number(nextSheet?.indices?.internationalReputation);
             if (Number.isFinite(reputation)) {
@@ -987,7 +1006,23 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             };
         }
         if (capabilityPatch) applyCountryCapabilityPatchToWorld(world, target, capabilityPatch);
-        await writeWorldState(world);
+        const cashChanged = changed.has("treasuryCash") && baseline.modernDay?.cash != null;
+        if (cashChanged) patchCash(world, target, liveGame, baseline.scenarioId, baseline.statsDefinition, form.treasuryCash);
+        return { colorHex, customEdit, previousName, nextName, capabilityPatch, nextSheet, headlineBefore, nextPoliticalActor, patch, cashChanged };
+    };
+
+    const save = () => runBusy(async () => {
+        if (!target || baseline?.target !== target || baseline.campaignId !== getLibraryState()?.activeGameId)
+            throw new Error("Pick a country first.");
+        // Read inside the same queue that publishes a new day. A form may
+        // remain open for several days while only one field is edited.
+        let changes;
+        await mutateWorldState(async world => {
+            changes = await editCountry(world);
+            return world;
+        }, { expectedGameId: baseline.campaignId });
+        const { colorHex, customEdit, previousName, nextName, capabilityPatch, nextSheet, headlineBefore,
+            nextPoliticalActor, patch, cashChanged } = changes;
 
         const rgb = hexToRgb(colorHex);
         if (rgb) {
@@ -1019,8 +1054,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
             nextPoliticalActor?.government?.form,
             nextPoliticalActor?.government?.ideology,
         ].map((value) => String(value || "").trim()).filter(Boolean).join(" · ");
-        const wroteStats = Boolean(patch || customEdit.intelligenceRating != null || capabilityPatch);
-        await noteGmChange(wroteStats || (!hasCustomStatDefinition && hasComponentBaseline) ? "stats" : "polity",
+        const wroteStats = Boolean(patch || cashChanged || customEdit.intelligenceRating != null || capabilityPatch);
+        await noteGmChange(wroteStats || (!hasCustomStatDefinition && hasNationalBaseline) ? "stats" : "polity",
             `Edited ${nextName} in the country editor${edits.length ? `: ${edits.join("; ")}` : ""}${politicalSummary ? `${edits.length ? "; " : ": "}Political World ${politicalSummary}` : ""}.`);
 
         if (typeof window !== "undefined") {
@@ -1030,14 +1065,14 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         }
 
         await refresh();
-        setReloadKey((value) => value + 1);
+        reloadCountry();
         return capabilityPatch
             ? `${nextName} live intelligence/military capabilities updated. Future simulation may change them naturally.`
             : hasCustomStatDefinition
             ? wroteStats
                 ? `${nextName} scenario-defined Stats updated. Any hidden population/economy backend not explicitly edited remains unchanged.`
                 : `${nextName} identity or Political World updated; no scenario-defined Stats were changed.`
-            : hasComponentBaseline
+            : hasNationalBaseline
                 ? `${nextName} updated. These values are the current baseline; future simulation can change them naturally.`
                 : `${nextName} identity updated. Generate a Stats baseline before editing standard national statistics.`;
     });
@@ -1055,6 +1090,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
         <div style={{ minWidth: 0 }}>
             <label style={{ ...labelStyle, marginTop: 0 }}>{label}</label>
             <input data-oh-part="cheats.field"
+                data-oh-stat-field={key}
                 {...props}
                 style={{ ...inputStyle, ...(props.style || {}) }}
                 value={form[key] ?? ""}
@@ -1138,8 +1174,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 return;
                             }
 
-                            pageScroll.current = {};
-                            setTarget(match.code);
+                            selectCountry(match.code);
                             setStatus(`Selected ${match.name}.`);
                             endClickMode();
                         },
@@ -1154,22 +1189,18 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 Click any owned region. The editor resolves the region's current live owner, not the map's historical provenance.
             </div>
 
-            <details data-oh-part="cheats.fold" style={{ ...editorFieldStyle, marginTop: "0.6rem", padding: "0.5rem 0.6rem" }}>
-                <summary style={{ cursor: "pointer", fontSize: "0.7rem", fontWeight: 800, ...(touch ? TOUCH_SUMMARY : null) }}>
-                    Advanced · choose from country list
-                </summary>
-                <div style={{ marginTop: "0.5rem" }}>
-                    <PolitySelect
-                        polities={polities}
-                        value={target}
-                        onChange={(code) => {
-                            pageScroll.current = {};
-                            setTarget(code);
-                            setStatus("");
-                        }}
-                    />
-                </div>
-            </details>
+            <div style={{ marginTop: "0.65rem" }}>
+                <PolitySelect
+                    polities={polities}
+                    value={target}
+                    disabled={busy}
+                    placeholder="Search countries"
+                    onChange={(code) => {
+                        selectCountry(code);
+                        setStatus("");
+                    }}
+                />
+            </div>
 
             {loading && (
                 <div style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.75rem", marginTop: "0.75rem" }}>
@@ -1177,7 +1208,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                 </div>
             )}
 
-            {target && !loading && (
+            {target && baseline?.target === target && !loading && (
                 <>
                     <div className="oh-cheats-country-tabs" role="group" aria-label="Country Editor">
                         {[["identity","Identity"],["politics","Politics"],["economy","Economy & Treasury"],["stats","Stats"],["military","Military"]].map(([id,label])=><button data-oh-part="cheats.button" type="button" key={id} aria-pressed={page===id} onClick={()=>selectPage(id)}>{uiString(label)}</button>)}
@@ -1508,9 +1539,13 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
 
                     </div>
                     {page==="economy" && !(baseline?.statsDefinition?.sections || []).some(section=>section.stats.some(stat=>stat.nativeMetric==="treasuryCash")) && <div style={{...editorFieldStyle,marginTop:"0.65rem"}}>
+                        {baseline?.modernDay?.cash != null
+                            ? pairedField(uiString("Treasury (USD, 2026)"), "treasuryCash", { type: "text", inputMode: "decimal" })
+                            : <>
                         <div style={editorSectionLabelStyle}>National Treasury (liquid cash)</div>
                         <div style={inputStyle}>{baseline?.treasuryCash ? "$"+baseline.treasuryCash : "\u2014"}</div>
                         <p style={{fontSize:"0.75rem",color:"var(--oh-ui-muted)"}}>Calculated readings and ledger-owned cash are read-only here. Native currency amounts are in modeled 2026 USD.</p>
+                        </>}
                     </div>}
                     <div hidden={page!=="stats" && page!=="economy"} data-country-page="stats-economy">
                     {hasCustomStatDefinition ? (
@@ -1579,7 +1614,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             Stats definition unavailable: {baseline.statsError} Identity and Political World editing remain available;
                             national-stat edits are disabled until the scenario Stats definition can be loaded.
                         </div>
-                    ) : !hasComponentBaseline ? (
+                    ) : !hasNationalBaseline ? (
                         <div style={{
                             background: "rgba(245,158,11,0.08)",
                             border: "1px solid rgba(245,158,11,0.24)",
@@ -1598,7 +1633,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                 <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: "0.45rem" }}>
                                     <div style={editorSectionLabelStyle}>National baseline</div>
                                     <span style={{ color: "var(--oh-ui-muted, rgba(255,255,255,0.55))", fontSize: "0.6rem" }}>
-                                        {baseline.componentCount} territorial component{baseline.componentCount === 1 ? "" : "s"}
+                                        {hasComponentBaseline && <>{baseline.componentCount} territorial component{baseline.componentCount === 1 ? "" : "s"}</>}
                                     </span>
                                 </div>
                                 <div style={{ display: "grid", gap: "0.48rem", gridTemplateColumns: "1fr 1fr" }}>
@@ -1612,7 +1647,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     {pairedField("GDP growth (%)", "gdpGrowth", { type: "number", step: "0.1" })}
                                     {pairedField("Annual population change (%) · optional", "annualGrowthRate", { type: "number", min: "-20", max: "20", step: "0.01" })}
                                 </div>
-                                <div style={{
+                                {hasComponentBaseline && <div style={{
                                     background: "rgba(59,130,246,0.07)",
                                     border: "1px solid rgba(96,165,250,0.18)",
                                     borderRadius: 8,
@@ -1623,7 +1658,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     padding: "0.5rem 0.58rem",
                                 }}>
                                     These are whole-polity targets. Changing population proportionally rescales population across every current territorial component. Changing GDP proportionally rescales each component's GDP per capita, preserving existing regional and colonial differences. The displayed GDP/capita is derived from the edited totals, and future simulation can still move all of these values naturally.
-                                </div>
+                                </div>}
                             </div>
 
                             <div hidden={page!=="economy"} style={{ ...editorFieldStyle, marginTop: "0.65rem" }}>
@@ -1636,7 +1671,8 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                                     {pairedField("Inflation (%)", "inflation", { type: "number", min: "-1000", step: "0.1" })}
                                     {pairedField("Unemployment (%)", "unemployment", { type: "number", min: "0", max: "100", step: "0.1" })}
                                     {pairedField("Public debt (% GDP)", "publicDebt", { type: "number", min: "0", step: "0.1" })}
-                                    {pairedField("Budget balance (% GDP)", "budgetBalance", { type: "number", step: "0.1" })}
+                                    {pairedField(baseline?.modernDay?.balancePercent != null
+                                        ? uiString("Budget balance (% of revenue)") : "Budget balance (% GDP)", "budgetBalance", { type: "number", step: "any" })}
                                 </div>
                             </div>
 
@@ -1713,7 +1749,7 @@ const CountryEditorView = ({ meta, header, busy, status, statusFailed, polities,
                             type="button"
                             className="oh-tap-row"
                             disabled={busy}
-                            onClick={() => setReloadKey((value) => value + 1)}
+                            onClick={reloadCountry}
                             style={buttonStyle}
                         >
                             Reset
@@ -3296,15 +3332,15 @@ const PuppetStatesView = ({ meta, header, busy, status, statusFailed, game, poli
         return `${puppet} is free of ${overlord}.`;
     });
 
-    // The ledger first, then the land, through the Annex Country transfer.
+    // A failed territorial transfer also leaves the arrangement in force.
     const annex = () => runBusy(async () => {
         const { overlord, puppet } = current;
-        await apply({ op: "annex", overlord, puppet });
+        const { world: changed, count } = await transferWholeCountry(puppet, overlord, game, {
+            campaign: getLibraryState()?.activeGameId, puppet: true,
+        });
+        setWorld(changed);
         setEditing(null);
         setArmed("");
-        const count = await transferWholeCountry(puppet, overlord, game);
-        if (!count) return `${puppet} no longer answers to ${overlord} as a puppet, but no regions were found under its name: move its land with Annex Country.`;
-        await noteGmChange("territory", `Annexed the whole of ${puppet} into ${overlord} by hand (${count} regions).`);
         return count === 1
             ? `${puppet} annexed into ${overlord} (1 region). The map updates within a few seconds.`
             : `${puppet} annexed into ${overlord} (${count} regions). The map updates within a few seconds.`;
@@ -3624,6 +3660,13 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
     const nameOf = (code) => politiesByCode.get(code)?.name || code || "unclaimed land";
 
     // ----- individual tools -----
+
+    if (tool === "army") return <>
+        {header(uiString(meta.title), uiString(meta.subtitle))}
+        <ArmyCheat polities={polities} inputStyle={inputStyle} buttonStyle={primaryButtonStyle} mutate={mutateWorldState}
+            busy={busy} runBusy={runBusy} setStatus={setStatus} />
+        {statusLine}
+    </>;
 
     if (tool === "groups" && !groupsOn) {
         return (
@@ -4878,51 +4921,42 @@ const ToolView = ({ tool, header, busy, status, statusFailed, game, polities, re
                         : `Click regions to hand to ${nameOf(owner)} — Done when finished`,
                     async (props) => {
                         try {
+                            const campaign = getLibraryState()?.activeGameId;
                             const world = await readWorldState({ force: true });
-                            const overrides = { ...world.regionOwnershipOverrides };
+                            const overrides = world.regionOwnershipOverrides ?? {};
                             if (wholeCountry) {
-                                // Resolve the clicked region's CURRENT owner. On a stock
-                                // map a region reassigned via regionOwnershipOverrides still
-                                // carries its original GID_0 in the tile, so reading the raw
-                                // property annexed the wrong country — consult the override
-                                // for this region id first.
+                                // Occupation does not change the legal owner of the clicked country.
                                 const clickedId =
                                     props.id != null
                                         ? String(props.id)
                                         : props.GID_1 != null
                                             ? String(props.GID_1)
                                             : "";
-                                // Both sides of the comparison below must be in ONE
-                                // namespace. `source` came from the click (an owner
-                                // name, or a GADM code via the tail) and `effective`
-                                // from the catalog (always a code), so a miss here
-                                // transfers nothing and reports success.
-                                const clickedGid0 = String(props.GID_0 || props.gid0 || "");
-                                const source =
-                                    (clickedId && overrides[clickedId])
-                                    || props.owner
-                                    || COUNTRY_NAMES[clickedGid0]
-                                    || clickedGid0;
-                                if (!source || source === owner) return;
-                                const count = await transferWholeCountry(source, owner, game);
-                                if (count === 0) {
+                                const previousOwner = overrides[clickedId];
+                                const source = world.regionSovereigntyOverrides?.[clickedId] || regionOwnerNow({
+                                    id: clickedId, country: props.owner, countryCode: props.GID_0 || props.gid0,
+                                }, overrides);
+                                if (!source || world.polityOverrides?.[source]?.status === "dissolved") {
                                     setStatus(`Failed: no regions of ${nameOf(source)} were found on the map, so nothing was annexed.`, "error");
                                     return;
                                 }
-                                await noteGmChange("territory", `Annexed the whole of ${nameOf(source)} into ${nameOf(owner)} by hand (${count} regions).`);
+                                if (source === owner) {
+                                    setStatus(uiString("Pick another country on map →"));
+                                    return;
+                                }
+                                const { count } = await transferWholeCountry(source, owner, game, { campaign, clickedId, previousOwner });
                                 setStatus(`${nameOf(source)} annexed into ${nameOf(owner)} (${count} regions). The map updates within a few seconds.`);
                             } else {
-                                if (!props.GID_1) return;
-                                const regionId = String(props.GID_1);
-                                const label = String(props.NAME_1 || props.GID_1);
-                                const from = regionOwnerNow({ id: regionId, country: props.owner, countryCode: props.GID_0 || props.gid0 }, overrides);
-                                if (from !== owner) {
-                                    await writeWorldState(annexByHand(world, annexationImpacts(world, [{ id: regionId, name: label, from }], owner), game));
-                                    await noteGmChange("territory", "", {
-                                        group: `regions→${owner}`,
-                                        template: `Moved {items} to ${nameOf(owner)} by hand.`,
-                                        item: label,
-                                    });
+                                const id = String(props.GID_1 ?? props.id ?? "");
+                                if (!id) return;
+                                const label = String(props.NAME_1 || id);
+                                const province = { id, name: label, country: props.owner, countryCode: props.GID_0 || props.gid0 };
+                                const expected = regionOwnerNow(province, overrides);
+                                province.sovereign = world.regionSovereigntyOverrides?.[id] || expected;
+                                if (expected !== owner || province.sovereign !== owner) {
+                                    await changeMap(campaign, game, (latest, live) => transferRegion(latest, {
+                                        game: live, owner, ownerName: nameOf(owner), province, expected,
+                                    }));
                                 }
                                 setStatus(`${label} → ${nameOf(owner)}. Keep clicking, or press Done.`);
                             }

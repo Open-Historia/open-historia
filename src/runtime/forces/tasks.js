@@ -61,13 +61,18 @@
 //
 // Pure, and runs in bare node.
 
-import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, SEEK_KM, SPREAD_KM, TAKE_KM } from "./constants.js";
+import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, MARCH_KM, SEEK_KM, SPREAD_KM, TAKE_KM, TIRED_ADVANCE, TIRED_ATTACK } from "./constants.js";
 import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
+import { followFront, held, stagingSide } from "./frontLine.js";
+import { returnToFront } from "./frontReturn.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
 import { nameKey } from "./parties.js";
+import { countryColumns } from "./countryOffensive.js";
+import { isCountryOffensive } from "./armyCommand.js";
+import { releaseTroop } from "./state.js";
 import { foeTroopsOf } from "./nearby.js";
 import { separationKm } from "./separation.js";
 import { rulesFor, takeable, whollyOurs } from "./taking.js";
@@ -120,9 +125,10 @@ const close = (run, order, state, reason) => {
   order.state = state;
   order.reason = reason;
   order.closed = run.dateOf(run.day);
-  for (const troop of order.troops) troop.orderId = "";
+  for (const troop of order.troops) releaseTroop(run, troop, order);
   run.say({ k: "order", order: order.id, owner: order.owner, state, reason, what: order.kind });
 };
+export { close as closeOrder };
 
 // The enemy a formation goes for, of those it may (`pool`, a Set), no farther off than `within`: the one it
 // was going for already, while he is still among them; else the nearest that fewer than FRONTAGE are going
@@ -379,6 +385,52 @@ const lineOrPlaceGoals = (run, order) => {
   return order.troops.map((troop, index) => spreadPlace(run, order.to, index, { far: strayOf(run, order, troop, "far"), turn: strayOf(run, order, troop, "turn") }));
 };
 
+// A country's territory can exceed the stored order's region list. Scope
+// each morning's ordinary take tasks to the current reachable front. Hold
+// disconnected columns in place, never order a sea crossing or a trespass.
+const taskOfCountry = (run, order) => {
+  if (!run.relations.hostile(order.owner, order.target)) return close(run, order, "stopped", ORDER_REASON_TEXTS.warOver);
+  const columns = countryColumns(run, order.owner, order.target, order.troops);
+  // A country order is drawn afresh each morning. Track today's bends
+  // separately so yesterday's passage never skips a new one.
+  const goals = [], slots = {}, arrows = {}, passed = {};
+  let blocked = false;
+  for (const { troops, regions } of columns) {
+    const open = regions.filter(i => !whollyOurs(run, order.owner, i));
+    if (!open.length) continue;
+    const ids = open.filter(i => takeable(run, order.owner, i)).map(i => run.atlas.regions[i].id);
+    if (!ids.length) { blocked = true; continue; }
+    goals.push(...ids);
+    const leg = { ...order, troops, regions: ids, trespass: false };
+    taskOfTake(run, leg);
+    for (const troop of troops) {
+      const here = [troop.lng, troop.lat];
+      const goal = troop.task?.goal;
+      slots[troop.id] = goal ? endOf(troop.task).slice(0, 2) : here;
+      if (!goal) continue;
+      arrows[troop.id] = [here, goal.slice(0, 2), ...(troop.task.then ?? []).map(point => point.slice(0, 2))];
+      if (troop.task.then?.length) troop.task.passing = passed;
+    }
+  }
+  if (!goals.length) {
+    if (blocked || order.troops.every(t => t.out)) return;
+    // A disconnected column can lose its last land corridor overnight.
+    // Its previous goal is still in enemy hands, so this is not a victory.
+    const cutOff = order.regions.some(id => {
+      const index = run.atlas.indexOf.get(id);
+      return index !== undefined && nameKey(run.holders.holder(index)) === nameKey(order.target)
+        && !whollyOurs(run, order.owner, index);
+    });
+    if (cutOff) return close(run, order, "stopped", ORDER_REASON_TEXTS.noWay);
+    return close(run, order, "done", ORDER_REASON_TEXTS.landHeld);
+  }
+  order.state = "under-way";
+  order.regions = goals;
+  order.arrows = arrows;
+  order.passed = passed;
+  order.slots = slots;
+};
+
 const taskOfTake = (run, order) => {
   const { atlas, ground, relations } = run;
   const { measure } = atlas;
@@ -466,7 +518,18 @@ const taskOfTake = (run, order) => {
     give(troop, prey ? [prey.lng, prey.lat] : null, prey);
   };
   // (One on an errand off its way, intent.js, is not counted in the line until it is back.)
-  const present = order.troops.filter((troop) => !troop.detour);
+  // A staff or country advance can rotate tired formations while fresh
+  // ones take their lanes. Keep their orders so they join again after rest.
+  // Forced marches and explicit objectives still follow their own pace.
+  const rotate = !forced && (order.by === "staff" || isCountryOffensive(order)) && run.input?.fatigue !== false;
+  const present = order.troops.filter(troop => {
+    if (troop.detour) return false;
+    if (rotate && !troop.drive && !troop.out && troop.tired + 2 * (TIRED_ADVANCE + TIRED_ATTACK) > 1) {
+      give(troop, null, null);
+      return false;
+    }
+    return true;
+  });
   if (places.length === 0) {
     // Every place it is measured at is held: the rest falls once nobody of the enemy's stands in it.
     huntAmong(run, present, pool, hunt);
@@ -556,12 +619,41 @@ const taskOfTake = (run, order) => {
       troop.outward = { key: outwardKey, way: [nx, ny] };
     }
     const behindOf = (gx, gy) => (gx - x) * nx + (gy - y) * ny;
+    // The near end of an empty lane is a waypoint. Let a supplied
+    // column spend its remaining time farther along that same lane.
+    // The ordinary march still checks the route, contact and barriers.
+    const sweep = goal => {
+      troop.sweepGoal = goal;
+      give(troop, goal, null);
+      if (run.era !== 3 || troop.drive || troop.feed <= 0 || troop.stock <= 0 || defenders.length ||
+          troop.task.goal !== goal || run.danger.get(troop.key)?.[goal[2]]) return;
+      const march = (MARCH_KM[troop.kind] ?? MARCH_KM.infantry)[run.era] * troop.speed;
+      const [gx, gy] = localKm(goal[0], goal[1], middle[0], middle[1], measure);
+      const walked = Math.sqrt((gx - x) * (gx - x) + (gy - y) * (gy - y));
+      if (walked + ARRIVED_KM >= march) return;
+      let next = -1;
+      let best = TAKE_KM[run.era];
+      for (let at = 0; at < places.length; at++) {
+        if (places[at][2] !== goal[2] || across[at] < from || across[at] >= upTo) continue;
+        const dx = xs[at] - gx, dy = ys[at] - gy;
+        const along = dx * nx + dy * ny;
+        const aside = Math.abs(dx * ny - dy * nx);
+        if (along <= best || aside > TAKE_KM[run.era] || dx * (gx - x) + dy * (gy - y) < 0 ||
+            chosen.some(other => near(other, xs[at], ys[at]))) continue;
+        best = along;
+        next = at;
+      }
+      if (next >= 0) {
+        troop.task.then = [places[next]];
+        chosen.push([xs[next], ys[next]]);
+      }
+    };
     const kept = troop.sweepGoal;
     if (kept && kmBetween(troop.lng, troop.lat, kept[0], kept[1], measure) > ARRIVED_KM && !friend(ground.holderAt(kept[0], kept[1], kept[2]))) {
       const [kx, ky] = localKm(kept[0], kept[1], middle[0], middle[1], measure);
       if (behindOf(kx, ky) >= -BESIDE * TAKE_KM[run.era] && !chosen.some((other) => near(other, kx, ky))) {
         chosen.push([kx, ky]);
-        give(troop, kept, null);
+        sweep(kept);
         return;
       }
     }
@@ -598,11 +690,11 @@ const taskOfTake = (run, order) => {
         nearest = at;
       }
     }
-    const goal = pick(true) >= 0 ? pick(true) : pick(false);
+    const forward = pick(true);
+    const goal = forward >= 0 ? forward : pick(false);
     if (goal >= 0) {
       chosen.push([xs[goal], ys[goal]]);
-      troop.sweepGoal = places[goal];
-      give(troop, troop.sweepGoal, null);
+      sweep(places[goal]);
       return;
     }
     // Its own lane is taken: it goes for the enemy still in those regions; else to the nearest ground still open
@@ -625,8 +717,7 @@ const taskOfTake = (run, order) => {
     }
     const goalAt = ahead >= 0 ? ahead : nearest;
     chosen.push([xs[goalAt], ys[goalAt]]);
-    troop.sweepGoal = places[goalAt];
-    give(troop, places[goalAt], null);
+    sweep(places[goalAt]);
   });
   // The reserve. It goes for the enemy still standing in those regions, as many as can still bear on each;
   // the others follow the line, each behind the formation of it nearest across the way they face, in rows a
@@ -642,14 +733,46 @@ const taskOfTake = (run, order) => {
     rows.set(lead, row);
     entry.troop.sweepGoal = null;
     // (Each a little off its place behind the line, as it comes.)
-    const back = (row + STRAY * strayOf(run, order, entry.troop, "back")) * gap;
-    if (entry.along >= lead.along - back) {
-      give(entry.troop, null, null);
-      return;
-    }
+    const stray = STRAY * strayOf(run, order, entry.troop, "back");
+    const back = (row + stray) * gap;
     const aside = STRAY * strayOf(run, order, entry.troop, "across") * gap;
-    const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
-    give(entry.troop, atlas.regionAt(place[0], place[1]) >= 0 ? place : null, null);
+    const canJoin = place => {
+      const region = atlas.regionAt(...place);
+      return region >= 0 && mayGo(run, entry.troop, order, region);
+    };
+    if (entry.along < lead.along - back && back <= 4 * gap) {
+      const place = offsetBy(lead.troop.lng, lead.troop.lat, -back * fx + aside * fy, -back * fy - aside * fx, measure);
+      if (canJoin(place)) return give(entry.troop, place, null);
+    }
+    // A long queue can project hundreds of kilometres behind the line.
+    // On a bend, a distant formation can also look ahead of its leader
+    // along the order's axis. Close up on the nearest actual stretch
+    // instead. Never pull a reserve already near the objective backwards.
+    if (!entry.spent && entry.near > 16 * gap * gap) {
+      let closest = Infinity;
+      for (const other of ranked) {
+        const dx = other.x - entry.x, dy = other.y - entry.y;
+        const square = dx * dx + dy * dy;
+        if (square < closest) { lead = other; closest = square; }
+      }
+      const km = Math.sqrt(closest);
+      const depth = (1 + (row - 1) % 3 + stray) * gap;
+      if (km > depth + gap) {
+        const dx = (entry.x - lead.x) / km, dy = (entry.y - lead.y) / km;
+        for (const distance of [depth, depth / 2, 0]) {
+          const place = offsetBy(lead.troop.lng, lead.troop.lat, dx * distance + dy * aside, dy * distance - dx * aside, measure);
+          if (!canJoin(place)) continue;
+          const holder = ground.holderAt(...place);
+          if (friend(holder)) return give(entry.troop, place, null);
+        }
+        // The leading formation may already be across the border.
+        if (km > 4 * gap) {
+          const place = [lead.troop.lng, lead.troop.lat];
+          if (canJoin(place)) return give(entry.troop, place, null);
+        }
+      }
+    }
+    give(entry.troop, null, null);
   };
   const entryOf = new Map(reserve.map((entry) => [entry.troop, entry]));
   // (Those nearest the line first, so that the rows behind it fill from the front.)
@@ -712,7 +835,31 @@ const joinWay = (run, order) => {
   }
 };
 
+// Check the remaining way after the front has had a chance to move to
+// friendly ground. Permission to transit, on its own, cannot keep a foreign
+// front open. Never recall an advance for a station already behind it.
+const lostFrontAccess = (run, order) => {
+  if (order.by !== "player" || !order.slots || order.trespass || !order.shapeAt) return false;
+  const front = order.shape === "border";
+  if (!(order.kind === "hold" && (front || (order.shape === "line" && order.frontSelection))) &&
+      !(order.kind === "move" && front && order.arrows)) return false;
+  const target = front ? order.shapeAt : "";
+  const allowed = stagingSide(run.relations, order.owner, target);
+  const closed = point => {
+    const who = held(run, ...point);
+    return !!who && !allowed(who) && !run.relations.hostile(order.owner, who);
+  };
+  return order.troops.some(troop => {
+    const arrow = order.arrows?.[troop.id];
+    if (!arrow) return !!order.slots[troop.id] && closed(order.slots[troop.id]);
+    if (troop.region >= 0 && closed([troop.lng, troop.lat])) return true;
+    return arrow.slice(1 + (order.passed?.[troop.id] ?? 0)).some(closed);
+  });
+};
+
 const taskOfPlace = (run, order, kind) => {
+  followFront(run, order);
+  if (lostFrontAccess(run, order)) return close(run, order, "stopped", ORDER_REASON_TEXTS.calledOff);
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.
@@ -999,7 +1146,7 @@ export const standApart = (run) => {
 const samePlace = (one, other) => one === other || (Array.isArray(one) && Array.isArray(other) && one[0] === other[0] && one[1] === other[1]);
 
 // The morning's reading of every order into tasks. Orders with nobody left under them are closed.
-export const assignTasks = (run) => {
+export const assignTasks = (run, staff = null) => {
   const { atlas, relations } = run;
   run.openPlaces = new Map();
   // The orders that send formations to places this morning (taskOfPlace, taskOfMan): whether they are there is told
@@ -1028,13 +1175,20 @@ export const assignTasks = (run) => {
     // as given, it was never over: nothing it named was ever taken.) Among others that take ground they go with them.
     // (Its notes say so: intent.js note.)
     if (order.kind === "take" && order.troops.every((troop) => !(troop.brush > 0))) {
+      // A country campaign must retain its scope and peace checks. If no
+      // division can occupy ground, never turn it into a free attack.
+      if (isCountryOffensive(order)) {
+        close(run, order, "stopped", ORDER_REASON_TEXTS.cannotOccupy);
+        continue;
+      }
       order.kind = "attack";
       for (const troop of order.troops) troop.mode = "attack";
       note(run, order, ORDER_NOTE_TEXTS.takesNoGround);
     }
     // On the day it is given, each of its formations sets off when it is ready: not all at once.
     if (order.troops.length > 1 && order.issued === today) for (const troop of order.troops) troop.wait = WAIT_MOST * drawFrom(`${run.seed}|${order.id}|${troop.id}|wait`);
-    if (order.kind === "take") taskOfTake(run, order);
+    if (isCountryOffensive(order)) taskOfCountry(run, order);
+    else if (order.kind === "take") taskOfTake(run, order);
     else if (order.kind === "attack") taskOfAttack(run, order);
     else if (order.kind === "move") taskOfPlace(run, order, "go");
     else if (order.kind === "withdraw") taskOfPlace(run, order, "back");
@@ -1059,7 +1213,7 @@ export const assignTasks = (run) => {
     if (best) troop.task = { kind: "hunt", goal: [best.lng, best.lat], region: -1, regions: null, prey: best, forced: false, trespass: false };
   }
   // The player's orders are an intent: each one's formations look round them as one group (intent.js).
-  intentDay(run);
+  intentDay(run, staff);
   // Those holding a line between orders give ground, slide to the fighting and come up behind a front gone on (front.js).
   holdTheLine(run);
   // Those conquering keep their rank and their room, and are pressed aside by strong defenders ahead (front.js).
@@ -1078,5 +1232,6 @@ export const assignTasks = (run) => {
   standApart(run);
   // (And none on an errand is sent past the room the player's order gives it.)
   keepToIntent(run);
+  returnToFront(run);
   arrivals(run);
 };

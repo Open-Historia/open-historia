@@ -1,5 +1,8 @@
 /*! Open Historia — portions (custom-regions tier-2 rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { IndustryLayers } from "./IndustryLayers.jsx";
+import { hasIndustrialMap, pickIndustrialRegion, watchIndustrialMap } from "./industrialMap.js";
+import { useWarRoom } from "./warRoomStore.js";
 import { markPolitiesReady } from "../../runtime/mapReadiness.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { onRegionSelected, onOceanClicked, dismissRegionPopup } from "../Selection/Regions";
@@ -29,7 +32,7 @@ import {
   reportPerfOperation,
   resolveCountryDisplayName,
 } from "../../runtime/assets.js";
-import { resolveRegionName } from "../../runtime/regionNameFixes.js";
+import { regionHit, featureHost } from "./featureHost.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { useWorkerFetchableUrl } from "./useWorkerFetchableUrl.js";
 import {
@@ -81,7 +84,7 @@ import {
 } from "./ownerColors.js";
 import GroupAreaLayers from "./GroupAreaLayers.jsx";
 import { EMPTY_GROUP_AREA_DATA } from "./vnext/groupAreas.js";
-import { fillStateOperations } from "./vnext/fillStateDiff.js";
+import { fillStateOperations, finishRegionFill, restoreBoundarySnapshot } from "./vnext/fillStateDiff.js";
 import {
   DIPLOMATIC_DIMMED_SHARE,
   DIPLOMATIC_FILL_OPACITY_STOPS,
@@ -324,7 +327,7 @@ const DISPUTED_TILE_FILL_OPACITY = POLITICAL_FILL_OPACITY;
 
 const PERF_MAP_WARN_MS = 40;
 
-const WorldMap = ({ isGlobe = false }) => {
+const WorldMap = ({ isGlobe = false, regionLookup }) => {
   const { current: map } = useMap();
   // Between a WebGL context loss and its restore MapLibre has no style, and
   // getLayer throws. A render in that window (a turn landing) must not crash;
@@ -381,8 +384,14 @@ const WorldMap = ({ isGlobe = false }) => {
   // Groups switched off for this game draw no area (server/gameFeatures.js);
   // the world keeps them for a game switched back on.
   const groupsOn = useActiveFeatures().groups?.enabled !== false;
+  // The air layer has a single label with the region and its control.
+  // Leave the player's normal label preference intact on other maps.
+  const airMap = useWarRoom(s => s.open && s.forces && s.coverage?.domain === "air");
+  // Resource districts and construction sites carry their own smaller labels.
+  // Subscribe to opening and closing only, not to pointer movement.
+  const industryMap = useSyncExternalStore(watchIndustrialMap, hasIndustrialMap, hasIndustrialMap);
   const mapDisplaySettings = {
-    hideCountryLabels: useMapSetting(MAP_SETTING_KEYS.hideCountryLabels),
+    hideCountryLabels: useMapSetting(MAP_SETTING_KEYS.hideCountryLabels) || airMap || industryMap,
     disableCurvedCountryLabels: useMapSetting(MAP_SETTING_KEYS.disableCurvedCountryLabels),
   };
 
@@ -519,7 +528,7 @@ const WorldMap = ({ isGlobe = false }) => {
   const activeRegionRenderRepair = regionRenderRepair.geometryEpoch === activeGeometryEpoch
     ? regionRenderRepair
     : EMPTY_REGION_RENDER_REPAIR;
-  const repairedRegionIds = activeRegionRenderRepair.repairedIds ?? [];
+  const repairedRegionIds = activeRegionRenderRepair.repairedIds ?? EMPTY_REGION_RENDER_REPAIR.repairedIds;
   const repairedRegionIdSet = useMemo(() => new Set(repairedRegionIds), [repairedRegionIds]);
 
   // The worker's compact metadata remains canonical. A tiny, presentation-only
@@ -848,16 +857,9 @@ const WorldMap = ({ isGlobe = false }) => {
   // ownership revision. Canonical region fills never wait for them. While an
   // owner is dirty, hide only borders/labels touching that owner; unrelated
   // cartography remains stable.
-  const ownershipPresentationTarget = useMemo(() => (
-    ownershipPresentation.holds.size > 0 && acknowledgedBoundaryOwnership != null
-      ? acknowledgedBoundaryOwnership
-      : regionOwnershipOverrides
-  ), [
-    acknowledgedBoundaryOwnership,
-    ownershipPresentation,
-    ownershipPresentationHoldEpoch,
-    regionOwnershipOverrides,
-  ]);
+  const ownershipPresentationTarget = ownershipPresentation.holds.size > 0 && acknowledgedBoundaryOwnership != null
+    ? acknowledgedBoundaryOwnership
+    : regionOwnershipOverrides;
   const ownershipPresentationDelta = useMemo(
     () => buildOwnershipPresentationDelta(
       customRegionMeta.records,
@@ -965,59 +967,31 @@ const WorldMap = ({ isGlobe = false }) => {
 
   const ownerLookupRef = useRef(new Map());
 
+  // Share the map's read-only hit test with a city or structure
+  // opened from Search. There is deliberately no synthetic click.
+  const lookupRegion = useCallback(event => {
+    // Hybrid maps use stock close-up tiles only when their catalog agrees.
+    // A fully authored map must never fall through to Earth's borders.
+    const drawn = ["custom-regions-repair-fill", "custom-regions-fill", "custom-regions-disputed-vnext"];
+    const far = ["custom-regions-repair-fill-far", "custom-regions-fill-far"];
+    const candidateLayers = (scenarioOwnsRegionGeometryAtAllZooms
+      ? [...drawn, ...far]
+      : [...drawn, "regions-fill", "regions-disputed", ...far]);
+    return regionHit(map, event, {
+      candidateLayers, canSelectRegion, lookup: ownerLookupRef.current,
+      ownership: trueOwnershipRef.current, renames: getWorldStateSnapshot()?.regionRenames,
+    });
+  }, [map, scenarioOwnsRegionGeometryAtAllZooms, canSelectRegion]);
+
+  React.useImperativeHandle(regionLookup, () => lookupRegion, [lookupRegion]);
+
   const handleRegionClick = useCallback(async (event) => {
     const unitsAt = () =>
       map.getLayer("units-fill")
         ? map.queryRenderedFeatures(event.point, { layers: ["units-fill"] })
         : [];
-
-    // Resolve the province under this click using the existing region layer
-    // stack. Fully authored worlds must never fall through to leftover GADM Earth.
-    const resolveRegionHit = () => {
-      const candidateLayers = (scenarioOwnsRegionGeometryAtAllZooms
-        ? [
-          "custom-regions-repair-fill",
-          "custom-regions-fill",
-          "custom-regions-disputed-vnext",
-          "custom-regions-repair-fill-far",
-          "custom-regions-fill-far",
-        ]
-        : [
-          "custom-regions-repair-fill",
-          "custom-regions-fill",
-          "custom-regions-disputed-vnext",
-          "regions-fill",
-          "regions-disputed",
-          "custom-regions-repair-fill-far",
-          "custom-regions-fill-far",
-        ]
-      ).filter((id) => map.getLayer(id));
-      if (!candidateLayers.length) return null;
-      const hits = map.queryRenderedFeatures(event.point, { layers: candidateLayers });
-      if (!hits.length) return null;
-      const props = hits[0].properties ?? {};
-      const regionId = String(props.GID_1 ?? props.id ?? "");
-      if (!regionId) return null;
-      const lookupOwner = ownerLookupRef.current.size
-        ? ownerLookupRef.current.get(regionId)
-        : undefined;
-      // Whose it IS, where a battlefield still draws it as another's.
-      const trueOwner = trueOwnershipRef.current?.shown?.[regionId] !== undefined
-        ? trueOwnershipRef.current.world?.[regionId]
-        : undefined;
-      const owner = trueOwner !== undefined ? trueOwner : lookupOwner !== undefined ? lookupOwner : props.owner;
-      const gid0 = String(props.gid0 ?? props.GID_0 ?? "");
-      return {
-        props,
-        regionId,
-        gid0,
-        selectable: canSelectRegion(props),
-        owner: owner ?? "",
-        regionName: resolveRegionName(regionId, props.NAME_1 ?? props.name ?? "", getWorldStateSnapshot()?.regionRenames),
-        country: props.COUNTRY ?? toCountryName(gid0),
-        lngLat: event.lngLat,
-      };
-    };
+    const resolveRegionHit = () => lookupRegion(event);
+    if (pickIndustrialRegion(resolveRegionHit, event.originalEvent, map, event.point)) return;
 
     // A city or built structure under the cursor. Query only the point glyphs,
     // not city text: a giant label bounding box should not steal a province click.
@@ -1035,12 +1009,7 @@ const WorldMap = ({ isGlobe = false }) => {
       const props = hit.properties ?? {};
       const [lng, lat] = hit.geometry?.coordinates ?? [event.lngLat.lng, event.lngLat.lat];
       const host = resolveRegionHit();
-      const hostCountry = host?.owner || (host?.owner === "" ? "" : toCountryName(host?.gid0 ?? ""));
-      // The region under it, as a region click hands it over: the card's Region
-      // row opens that region's card (Selection/Features.jsx).
-      const hostRegion = host?.selectable
-        ? { GID_0: hostCountry, COUNTRY: host.country, NAME_1: host.regionName, GID_1: host.regionId, gid0: host.gid0, owner: host.owner, lngLat: { lng, lat } }
-        : null;
+      const { hostCountry, hostRegion } = featureHost(host, { lng, lat });
       return hit.layer.id.startsWith("markers-shapes")
         ? {
           source: "marker",
@@ -1173,7 +1142,7 @@ const WorldMap = ({ isGlobe = false }) => {
       isDisputed: Boolean(props._stripes || claimants.length > 0),
       lngLat: event.lngLat,
     });
-  }, [map, regionClaimants, scenarioOwnsRegionGeometryAtAllZooms, canSelectRegion]);
+  }, [map, regionClaimants, lookupRegion]);
 
   useEffect(() => {
     if (!map) return;
@@ -1311,14 +1280,10 @@ const WorldMap = ({ isGlobe = false }) => {
     // rehydrate hands it to the rebuilt source after the restore.
     const source = mapInstance?.style ? mapInstance.getSource?.("polity-boundaries-source") : null;
     if (source) {
-      const fullSnapshot = () => ({ type: "FeatureCollection", features: [...cache.values()] });
+      const restore = () => restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
       const fallbackToSnapshot = (error) => {
         console.warn("[map] polity-boundaries-source incremental update failed; restoring current snapshot:", error);
-        try {
-          source.setData?.(fullSnapshot());
-        } catch (fallbackError) {
-          console.warn("[map] polity-boundaries-source snapshot restore failed:", fallbackError);
-        }
+        restore();
       };
       try {
         if (typeof source.updateData === "function") {
@@ -1349,7 +1314,7 @@ const WorldMap = ({ isGlobe = false }) => {
             pending?.catch?.(fallbackToSnapshot);
           }
         } else if (typeof source.setData === "function") {
-          source.setData(fullSnapshot());
+          restore();
         }
       } catch (error) {
         fallbackToSnapshot(error);
@@ -1388,10 +1353,14 @@ const WorldMap = ({ isGlobe = false }) => {
     if (resetMetadata) setCustomRegionMeta(EMPTY_CUSTOM_REGION_META);
     const mapInstance = map?.getMap ? map.getMap() : map;
     const source = mapInstance?.style ? mapInstance.getSource?.("polity-boundaries-source") : null;
+    if (!source) return;
+    const restore = () => restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
     try {
-      if (typeof source?.updateData === "function") source.updateData({ removeAll: true });
-      else source?.setData?.(EMPTY_FEATURE_COLLECTION);
-    } catch {}
+      if (typeof source.updateData === "function") source.updateData({ removeAll: true })?.catch?.(restore);
+      else restore();
+    } catch {
+      restore();
+    }
   }, [map]);
 
   // A style/projection remount recreates MapLibre source objects. Rehydrate the
@@ -1408,14 +1377,13 @@ const WorldMap = ({ isGlobe = false }) => {
       if (!source || sourceObjectsRef.current.boundary === source) return;
       sourceObjectsRef.current.boundary = source;
       const features = [...boundaryFeatureMapRef.current.values()];
-      const snapshot = { type: "FeatureCollection", features };
       const fallback = (error) => {
         console.warn("[map] Incremental boundary rehydrate failed; restoring snapshot:", error);
-        try { source.setData?.(snapshot); } catch {}
+        restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
       };
       try {
         if (typeof source.updateData === "function") source.updateData({ removeAll: true, add: features })?.catch?.(fallback);
-        else source.setData?.(snapshot);
+        else restoreBoundarySnapshot(mapInstance, sourceObjectsRef, source, boundaryFeatureMapRef.current);
       } catch (error) {
         fallback(error);
       }
@@ -2726,26 +2694,10 @@ const WorldMap = ({ isGlobe = false }) => {
         const toColor = String(feature?.properties?.toColor ?? "");
         if (!regionId || !toColor) continue;
 
-        for (const source of sourceIdsForRegion(regionId)) {
-          if (!mapInstance.getSource?.(source)) continue;
-          try {
-            mapInstance.setFeatureState(
-              { source, id: regionId },
-              { fillColor: toColor },
-            );
-          } catch {}
-        }
-        appliedCustomFillStateRef.current.set(regionId, toColor);
-
-        if (mapInstance.getSource?.("regions-source")) {
-          try {
-            mapInstance.setFeatureState(
-              { source: "regions-source", sourceLayer: "regions", id: regionId },
-              { fillColor: toColor },
-            );
-            appliedTileFillStateRef.current.set(regionId, toColor);
-          } catch {}
-        }
+        finishRegionFill(mapInstance, appliedCustomFillStateRef.current,
+          sourceIdsForRegion(regionId).map(source => ({ source })), regionId, toColor);
+        finishRegionFill(mapInstance, appliedTileFillStateRef.current,
+          [{ source: "regions-source", sourceLayer: "regions" }], regionId, toColor);
       }
     };
 
@@ -2777,8 +2729,10 @@ const WorldMap = ({ isGlobe = false }) => {
         if (mapInstance.getLayer?.("ownership-transition-sweep-fill")) {
           mapInstance.setPaintProperty("ownership-transition-sweep-fill", "fill-opacity", 0);
         }
-      } catch {}
-      try { sweep.floodLayer?.clearTransition?.(); } catch {}
+      } catch {
+        // The style was removed. Clear the slices below for the next one.
+      }
+      try { sweep.floodLayer?.clearTransition?.(); } catch { /* The layer is already detached. */ }
 
       sweep.regionIds = [];
       sweep.active = false;
@@ -2905,7 +2859,7 @@ const WorldMap = ({ isGlobe = false }) => {
           },
           onError: (error) => {
             if (token !== ownershipSweepRef.current.token) return;
-            try { floodLayer.clearTransition?.(); } catch {}
+            try { floodLayer.clearTransition?.(); } catch { /* Continue with the fallback sweep. */ }
             if (sweep.worker === worker && !fallbackSweepRequested) {
               requestLegacySweep(error);
               return;
@@ -3055,11 +3009,13 @@ const WorldMap = ({ isGlobe = false }) => {
     if (sweep.frame) cancelAnimationFrame(sweep.frame);
     if (sweep.waitFrame) cancelAnimationFrame(sweep.waitFrame);
     if (sweep.timeout) clearTimeout(sweep.timeout);
-    try { sweep.floodLayer?.clearTransition?.(); } catch {}
+    try { sweep.floodLayer?.clearTransition?.(); } catch { /* A disposed context owns no live overlay. */ }
     const mapInstance = map?.getMap ? map.getMap() : map;
     try {
       if (mapInstance?.getLayer?.(OWNERSHIP_FLOOD_LAYER_ID)) mapInstance.removeLayer(OWNERSHIP_FLOOD_LAYER_ID);
-    } catch {}
+    } catch {
+      // The map can be disposed before this component unmounts.
+    }
     sweep.floodLayer = null;
     sweep.active = false;
     ownershipPresentation.reset({ releaseHolds: false });
@@ -3630,6 +3586,10 @@ const WorldMap = ({ isGlobe = false }) => {
       )}
 
       <GroupAreaLayers data={groupAreaData} visible={Boolean(customActive && worldKnown && groupsOn)} hasMapLayer={hasMapLayer} colorOf={diplomaticGroupColors} />
+
+      <IndustryLayers local={customFlag} stock={shouldMountStockRegions} filter={unrepairedRegionFilter}
+        repair={customFlag && activeRegionRenderRepair.data.features.length > 0}
+        beforeId={hasMapLayer("polity-boundaries-shadow") ? "polity-boundaries-shadow" : undefined} />
 
       <Source id="polity-boundaries-source" type="geojson" data={EMPTY_FEATURE_COLLECTION} tolerance={0.25}>
         <Layer

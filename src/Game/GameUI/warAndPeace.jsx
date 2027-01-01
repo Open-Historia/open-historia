@@ -31,9 +31,23 @@
 // An answer is the player's own country's and nobody else's. On a page that
 // is playing a shared game it goes to the host as a request.
 
-import React, { useState } from "react";
-import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, normalizeReparations, describeReparation } from "../../runtime/peaceTerms.js";
-import { puppetKindLabel } from "../../runtime/puppets.js";
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { TERRITORY_AS_HELD, TERRITORY_RESTORED, REPARATIONS_YEARS_CAP, normalizeReparations, previousSettlement, reparationShare } from "../../runtime/peaceTerms.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { lookupLabel, uiString, translateNow } from "../../runtime/translator.js";
+import { regionNames } from "../../runtime/regionLabels.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
+import { canPauseWar, validCeasefire } from "../../runtime/ceasefire.js";
+import { OccupiedGround, PeaceChoice, CeasefireNotice, ReparationPreview, ProposedBorders, useProposedBorders } from "./PeaceTable.jsx";
+import { WarLosses } from "./ServicePanel.jsx";
+import { localConditions } from "./peaceLanguage.js";
+import { draftProblem, peaceDraft, peaceWording, termsFromForm } from "./peaceDraft.js";
+import { PeaceRegions, useRegionFields } from "./PeaceRegions.jsx";
+import { regionText } from "./peaceRegions.js";
+import { conferenceTerms, previewClaims } from "./conferenceTerms.js";
+import { ConferenceAssets, TreatyMap } from "./ConferenceChart.jsx";
+import { countryLabel } from "./countryLabel.js";
+export { termsFromForm };
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
 import { inSharedGame, requestFromHost } from "../../multiplayer/client/sharedGameBridge.js";
 import { answerDiplomacy } from "../AI/gameplayLazy.js";
@@ -45,6 +59,15 @@ const fold = (value) => clean(value).toLowerCase();
 
 // Why nothing was done, in the player's words.
 const refusalText = (error) => {
+  if (/^Failed to commit canonical turn\b/i.test(error)) return uiString("Could not confirm the save. Check the terms before trying again.");
+  if (error === "settlement-unavailable") return uiString("No settlement was applied. Check control of the regions and both national accounts.");
+  if (error === "unchanged") return "Change at least one term to send a counteroffer.";
+  if (error === "ceasefire") return uiString("Choose a ceasefire of 1 to 365 days.");
+  if (error === "payment") return "Choose 0.25–10% for 1–20 years.";
+  if (error === "conditions") return "Check the region names and conditions for duplicates or excessive length.";
+  if (error === "no-territory") return uiString("A country would lose its last region. Return land or choose annexation.");
+  if (error === "unknown-region") return uiString("Check the region name and who would own it under these borders.");
+  if (error === "invalid-terms") return "That could not be done.";
   if (error === "not-open") return "This is no longer open.";
   if (error === "not-yours") return "This is not yours to answer.";
   if (error === "played") return "That side is led by another player: make peace with them in a chat.";
@@ -63,9 +86,9 @@ export const sendPeaceAnswer = async (op, ref, terms = null, where = {}) => {
   try {
     if (inSharedGame()) {
       const answer = await requestFromHost("peace", { op, ref, terms: terms ?? {}, ...(clean(where.to) ? { to: clean(where.to) } : {}) });
-      return { ok: answer.ok === true, error: answer.ok ? "" : clean(answer.error), accepted: answer.ok === true && (op === "accept" || op === "honour"), to: "" };
+      return { ok: answer.ok === true, error: answer.ok ? "" : clean(answer.error), accepted: answer.ok === true && (op === "accept" || op === "honour" || op === "direct"), to: "" };
     }
-    return await answerDiplomacy({ op, ref, terms, to: clean(where.to), chatId: clean(where.chatId), messageId: clean(where.messageId) });
+    return await answerDiplomacy({ op, ref, terms, campaignId: where.campaignId, to: clean(where.to), chatId: clean(where.chatId), messageId: clean(where.messageId) });
   } catch (error) {
     return { ok: false, error: clean(error?.message) || "That could not be done.", accepted: false, to: "" };
   }
@@ -76,28 +99,18 @@ export { refusalText as peaceRefusalText };
 // Terms in the player's words: the ground, the land and the country handed
 // over, the money, and any other conditions.
 export const TermsText = ({ terms }) => {
-  const payment = terms?.reparations ?? null;
-  const share = payment ? Math.round(payment.share * 1000) / 10 : 0;
-  const annexed = terms?.annexed ?? null;
-  const puppet = terms?.puppet ?? null;
-  const conditions = Array.isArray(terms?.conditions) ? terms.conditions : NONE;
+  const original = Array.isArray(terms?.conditions) ? terms.conditions.join("; ") : "";
+  const translated = original && original !== localConditions(original, uiString);
   return (
-    <>
-      {annexed
-        ? <div><span data-no-translate>{annexed.country}</span> is annexed: all its land passes to <span data-no-translate>{annexed.by}</span>.</div>
-        : <div>{terms?.territory === TERRITORY_AS_HELD ? "Each side keeps the ground it holds." : "Every region goes back to whose it was before the war."}</div>}
-      {cessionsByReceiver(terms?.cessions).map(({ to, regions }) => (
-        <div key={to}>Ceded to <span data-no-translate>{to}</span>: <span data-no-translate>{regions.join(", ")}</span>.</div>
+    <div data-no-translate style={{ overflowWrap: "anywhere" }}>
+      {peaceWording(terms, uiString).map((text, index) => (
+        <div key={index} dir="auto">{text.charAt(0).toUpperCase() + text.slice(1)}{/[.!?。！？]$/.test(text) ? "" : "."}</div>
       ))}
-      {puppet ? <div><span data-no-translate>{`${puppet.subject} becomes ${puppet.overlord}'s ${puppetKindLabel(puppet.kind)}.`}</span></div> : null}
-      <div>{payment ? `${payment.payer} pays ${payment.receiver} reparations: ${share}% of its economy a year for ${payment.years} years.` : "Nobody pays reparations."}</div>
-      {conditions.length > 0 ? (
-        <div>
-          <div>And:</div>
-          {conditions.map((condition) => <div key={condition} data-no-translate>{`- ${condition}`}</div>)}
-        </div>
-      ) : null}
-    </>
+      {translated && <details style={{ marginTop: ".4rem", fontSize: ".76rem", opacity: .8 }}>
+        <summary style={{ cursor: "pointer" }}>{uiString("Original")}</summary>
+        <div dir="auto">{original}</div>
+      </details>}
+    </div>
   );
 };
 
@@ -159,16 +172,28 @@ export const CallToArmsCard = ({ call, viewer }) => {
 // AI/warAndPeace.js leavingByPeace.)
 const OFFER_STATUS_TEXT = Object.freeze({
   accepted: "Accepted: peace is made",
+  withdrawn: "Withdrawn",
   declined: "Declined",
   lapsed: "No longer on the table",
 });
+
+function BorderProblem({ plan }) {
+  const language = useRegionLanguage();
+  const region = plan.retained;
+  if (!region) return <div className="oh-peace-warning" role="alert" data-no-translate="">{refusalText(plan.error)}</div>;
+  const { label } = regionNames(region.id, region.name, { language, translate: lookupLabel });
+  return <div className="oh-peace-warning" role="alert" data-no-translate="">
+    <strong dir="ltr"><bdi>{label}</bdi> → <bdi>{countryLabel(region.to)}</bdi></strong>
+    <div>{uiString("These borders already give the region to this country. Remove the transfer or change the borders.")}</div>
+  </div>;
+}
 
 // An offer of peace, in the chat it was made in, under the message that made
 // it. Made to the player and still open: Accept / Decline. The player's own
 // terms: waiting for an answer, or what became of them.
 //   offer     a world.peaceOffers entry
 //   viewer    the player's country
-export const PeaceOfferCard = ({ offer, viewer }) => {
+export const PeaceOfferCard = ({ offer, viewer, world, onCounter, editing = false, waiting = false, replied = false, requestDecision = null }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mine = fold(offer?.from) === fold(viewer);
@@ -182,40 +207,59 @@ export const PeaceOfferCard = ({ offer, viewer }) => {
     setBusy(false);
     if (!answer.ok) setError(refusalText(answer.error));
   };
-  const state = open ? (mine ? "Waiting for their answer" : "") : OFFER_STATUS_TEXT[offer?.status] ?? "";
+  const pause = validCeasefire(offer?.terms);
+  const war = open && world?.wars?.find(w => w.id === offer.warId);
+  const borders = useProposedBorders(world, war, offer?.from, offer?.to, offer?.terms, inSharedGame());
+  const noPayment = Boolean(offer?.terms?.annexed && offer?.terms?.reparations);
+  const incompatible = noPayment || Boolean(borders?.error);
+  const state = open ? (mine ? (replied ? uiString("No formal answer yet") : "Waiting for their answer") : toMe ? uiString("Awaiting your decision") : "")
+    : pause && offer?.status === "accepted" ? uiString("Ceasefire agreed")
+    : offer?.counteredBy ? (toMe ? uiString("You made a counteroffer") : uiString("They made a counteroffer"))
+    : offer?.status === "declined" && toMe ? uiString("You declined their offer")
+    : offer?.status === "declined" && mine ? uiString("They declined your offer")
+    : OFFER_STATUS_TEXT[offer?.status] ?? "";
+  const disabled = busy || waiting || editing;
   return (
     <div data-oh-part="diplomacy.peaceOffer" role="group" data-peace-offer={offer?.id} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${open && toMe ? "rgba(43,193,243,0.55)" : "rgba(255,255,255,0.14)"}`, borderRadius: "12px", color: "#e7e9ea", display: "flex", flexDirection: "column", gap: "0.4rem", fontSize: "0.78rem", lineHeight: 1.4, margin: "0.35rem 0", opacity: open ? 1 : 0.72, padding: "0.7rem 0.85rem" }}>
       <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.64rem", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase" }}>
-        {mine ? <>Your terms of peace · <span data-no-translate>{offer?.to}</span></> : <>Peace offered · <span data-no-translate>{offer?.from}</span></>}
+        {pause ? <>{uiString("Ceasefire")} · <span>{mine ? offer?.to : offer?.from}</span></>
+          : mine ? <>Your terms of peace · <span>{offer?.to}</span></> : <>Peace offered · <span>{offer?.from}</span></>}
         {state ? <> · {state}</> : null}
       </span>
       <div style={{ color: "rgba(255,255,255,0.85)" }}><TermsText terms={offer?.terms} /></div>
+      <ProposedBorders plan={borders} />
+      {borders?.error && <BorderProblem plan={borders} />}
+      {open && noPayment && <span data-no-translate="">{uiString("Annexation rules out reparations between these countries.")}</span>}
+      {open && !incompatible && offer?.terms?.reparations && <ReparationPreview world={world} payment={offer.terms.reparations} />}
       {error ? <div role="alert" style={{ color: "#fca5a5" }}>{error}</div> : null}
+      {open && mine && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: ".4rem" }}>
+          {replied && requestDecision && !incompatible && <button data-peace-request="true" type="button" className="oh-tap"
+            disabled={disabled} onClick={requestDecision} style={{ ...buttonStyle(true), flex: "1 1 7rem" }}>
+            {uiString("Ask for a decision")}
+          </button>}
+          <button data-peace-withdraw="true" type="button" className="oh-tap" disabled={busy}
+            onClick={() => act("withdraw")} style={{ ...buttonStyle(false), flex: "0 1 auto" }}>
+            {uiString("Withdraw offer")}
+          </button>
+        </div>
+      )}
       {open && toMe ? (
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button data-oh-part="diplomacy.peaceAccept" type="button" className="oh-tap" disabled={busy} onClick={() => act("accept")} style={buttonStyle(true)}>Accept</button>
-          <button data-oh-part="diplomacy.peaceDecline" type="button" className="oh-tap" disabled={busy} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+          <button data-oh-part="diplomacy.peaceAccept" type="button" className="oh-tap" disabled={disabled || incompatible} onClick={() => act("accept")}
+            style={disabled || incompatible ? { ...buttonStyle(false), opacity: .48, cursor: "not-allowed" } : buttonStyle(true)}>Accept</button>
+          {onCounter && (
+            <button data-oh-part="diplomacy.peaceCounter" type="button" className="oh-tap" aria-expanded={editing} disabled={disabled} onClick={() => onCounter(offer)}
+              style={{ ...buttonStyle(false), flex: "1.25 1 auto", color: "#2bc1f3", borderColor: "rgba(43,193,243,.46)", background: "rgba(43,193,243,.08)" }}>Counteroffer</button>
+          )}
+          <button data-oh-part="diplomacy.peaceDecline" type="button" className="oh-tap" disabled={disabled} onClick={() => act("decline")} style={buttonStyle(false)}>Decline</button>
         </div>
       ) : null}
     </div>
   );
 };
 
-const REPARATION_CHOICES = Object.freeze([
-  { key: "none", label: "Nobody pays" },
-  { key: "they-light", label: "They pay 1% a year for 5 years" },
-  { key: "they-heavy", label: "They pay 3% a year for 10 years" },
-  { key: "we-light", label: "We pay 1% a year for 5 years" },
-  { key: "we-heavy", label: "We pay 3% a year for 10 years" },
-]);
-const paymentOf = (key, mine, theirs) => {
-  if (key === "none") return null;
-  const heavy = key.endsWith("heavy");
-  const [payer, receiver] = key.startsWith("they") ? [theirs, mine] : [mine, theirs];
-  return { payer, receiver, share: heavy ? 0.03 : 0.01, years: heavy ? 10 : 5 };
-};
-
-const fieldStyle = { backgroundColor: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "6px", color: "#e7e9ea", fontSize: "0.66rem", padding: "0.3rem 0.4rem", width: "100%" };
+const fieldStyle = { boxSizing: "border-box", minWidth: 0, backgroundColor: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.16)", borderRadius: "6px", color: "#e7e9ea", fontSize: "0.66rem", padding: "0.3rem 0.4rem", width: "100%" };
 
 // What becomes of the enemy country: "free" (nothing), "annex" (all its land is
 // the player's), or a kind of puppet of the player's (runtime/puppets.js).
@@ -226,77 +270,131 @@ const COUNTRY_CHOICES = Object.freeze([
   { key: "protectorate", label: "Their country becomes our protectorate" },
   { key: "client", label: "Their country becomes our client state" },
 ]);
-const regionNames = (text) => clean(text).split(/\s*,\s*/).map(clean).filter(Boolean);
-
-// The terms the form makes.
-//   ground, money, country    the three choices
-//   theirs, ours              regions each side cedes, by name, comma between
-//   more                      any other conditions, a line each
-export const termsFromForm = ({ viewer = "", enemy = "", ground = TERRITORY_RESTORED, money = "none", country = "free", theirs = "", ours = "", more = "" } = {}) => {
-  const mine = clean(viewer);
-  const other = clean(enemy);
-  return {
-    territory: ground,
-    reparations: paymentOf(money, mine, other),
-    ...(country === "annex" ? { annexed: { country: other, by: mine } } : {}),
-    ...(["satellite", "protectorate", "client"].includes(country) ? { puppet: { subject: other, overlord: mine, kind: country } } : {}),
-    cessions: [...regionNames(theirs).map((region) => ({ region, to: mine })), ...regionNames(ours).map((region) => ({ region, to: other }))],
-    conditions: String(more ?? "").split(/\r?\n/).map(clean).filter(Boolean),
-  };
-};
-
-// The player's own terms, put to an enemy in the chat with it. The chat sends
-// them as the player's message; that enemy's leader answers in its reply
-// (AI/warAndPeace.js answerPeaceProposal), or the player who plays it takes or
-// declines them on their card (`person`).
-//   viewer, enemy   the player's country and the enemy's
-//   person          the enemy is another player's country
-//   busy            the chat is waiting on a reply
-//   onSend          (terms) => Promise<string>: "" once they were put, else why not
-//   onCancel        closes the form
-export const PeaceTermsForm = ({ viewer, enemy, person = false, busy = false, onSend, onCancel }) => {
-  const [territory, setTerritory] = useState(TERRITORY_RESTORED);
-  const [money, setMoney] = useState("none");
-  const [country, setCountry] = useState("free");
-  const [theirs, setTheirs] = useState("");
-  const [ours, setOurs] = useState("");
-  const [more, setMore] = useState("");
+// A draft is local to one offer. No answer is recorded until Send succeeds.
+export const PeaceTermsForm = ({ viewer, enemy, world, war, date, players = NONE, person = false, busy = false, replyTo = null, settlement = false, victory = null, shapes, onSend, onCancel }) => {
+  const original = replyTo?.terms;
+  const [draft, setDraft] = useState(() => peaceDraft(viewer, enemy, original));
+  const [review, setReview] = useState(false);
+  const form = useRef(null);
+  useLayoutEffect(() => {
+    if (!settlement) return;
+    const body = form.current?.closest("[data-oh-report-body]");
+    if (body) body.scrollTop = 0;
+  }, [settlement, review]);
   const [said, setSaid] = useState("");
   const [sending, setSending] = useState(false);
+  const shared = players.length > 1 || person;
+  const regions = useRegionFields(world, war, viewer, enemy, draft, original, victory);
+  const proposed = termsFromForm({ ...draft, viewer, enemy, original,
+    ours: regions?.ours.refs ?? regionText(draft.ours), theirs: regions?.theirs.refs ?? regionText(draft.theirs) });
+  const terms = conferenceTerms(victory, regions?.choices, proposed);
+  const selected = previewClaims(victory, regions?.choices, terms);
+  const leadingAlly = Boolean(victory && viewer !== victory.winner);
+  const choiceName = choice => {
+    if (!leadingAlly || choice.key === "free") return choice.label;
+    const label = { annex: "Annex", satellite: "Puppet state", protectorate: "Protectorate", client: "Client state" };
+    return uiString(label[choice.key]) + " · " + countryLabel(viewer);
+  };
+  const allowed = choice => !victory || choice.key === "free" ||
+    (choice.key === "annex" ? victory.annexable : victory.canSubordinate);
+  const unverified = !regions && !draft.pause && !terms.annexed &&
+    [draft.ours, draft.theirs].some(field => typeof field === "object" && regionText(field));
+  const canPause = !settlement && canPauseWar(war, viewer, enemy, players);
+  const borders = useProposedBorders(world, war, viewer, enemy, terms, shared);
+  const problem = draft.pause && !canPause ? "not-open" : regions?.invalid || unverified ? "unknown-region"
+    : draftProblem(draft, terms, original) || selected?.error || borders?.error;
+  const patch = fields => { setSaid(""); setDraft({ ...draft, ...fields }); };
+  const blocked = busy || sending;
+  const field = key => ({
+    value: key === "ours" || key === "theirs" ? regionText(draft[key]) : draft[key], disabled: blocked,
+    onChange: event => patch({ [key]: event.target.value }),
+  });
   const put = async () => {
-    if (sending || busy) return;
+    if (blocked || problem) return;
+    if (settlement && !review) {
+      setReview(true);
+      return;
+    }
     setSending(true);
     setSaid("");
     try {
-      const error = await onSend?.(termsFromForm({ viewer, enemy, ground: territory, money, country, theirs, ours, more }));
+      const error = await onSend(terms, replyTo);
       if (error) setSaid(refusalText(error));
     } catch (error) {
-      setSaid(refusalText(error?.message || String(error || "")));
+      setSaid(refusalText(error?.message));
     } finally {
       setSending(false);
     }
   };
+  const noteStyle = { fontSize: ".59rem", lineHeight: 1.4, color: "var(--oh-grey-text)" };
   return (
-    <div data-oh-part="diplomacy.peaceForm" data-peace-terms-form="true" style={{ marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
-      <div style={{ fontSize: ".56rem", fontWeight: 820, color: "var(--oh-grey-text)" }}>Propose peace</div>
-      <div style={{ fontSize: ".51rem", lineHeight: 1.35, color: "rgba(255,255,255,.38)" }}>{person ? "Your terms are sent in this chat, where they accept or decline them." : "Your terms are sent in this chat. Their leader answers them in the reply: accepts, declines or offers other terms."}</div>
-      <select data-oh-part="diplomacy.peaceField" aria-label="The ground" value={territory} onChange={(event) => setTerritory(event.target.value)} style={fieldStyle}>
+    <div ref={form} data-oh-part="diplomacy.peaceForm" data-peace-terms-form="true" style={{ maxHeight: "min(50dvh, 30rem)", overflowY: "auto", flexShrink: 0, marginBottom: ".5rem", padding: ".55rem .62rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 10, background: "rgba(255,255,255,.03)", display: "flex", flexDirection: "column", gap: ".38rem" }}>
+      {settlement && review ? <div data-oh-part="warReport.review" style={{ fontSize: ".8rem", lineHeight: 1.55 }}>
+        <TermsText terms={terms} />
+        <ProposedBorders plan={borders} />
+        {selected && <ConferenceAssets world={world} review={victory} claims={selected.claims} />}
+        {terms.reparations && <ReparationPreview world={world} payment={terms.reparations} />}
+      </div> : <>
+      {original && <div style={{ padding: ".32rem .5rem", borderLeft: "2px solid #2bc1f3", color: "#d7dce0", fontSize: ".65rem", lineHeight: 1.4 }}>
+        <strong style={noteStyle}>Their terms</strong>
+        <TermsText terms={original} />
+      </div>}
+      {!settlement && (original || !canPause) && <strong style={{ fontSize: ".68rem", color: "#e7e9ea" }}>{original ? "Your counteroffer" : "Propose peace"}</strong>}
+      {canPause && <PeaceChoice draft={draft} patch={patch} date={date} disabled={blocked} />}
+      {!settlement && <OccupiedGround world={world} war={war} viewer={viewer} enemy={enemy} />}
+      {!draft.pause && <>
+      {!settlement && <>
+      {!original && <div style={noteStyle}>{person ? "Your terms are sent in this chat, where they accept or decline them." : "Your terms are sent in this chat. Their leader answers them in the reply: accepts, declines or offers other terms."}</div>}
+      <select data-oh-part="diplomacy.peaceField" aria-label="The ground" {...field("ground")} style={fieldStyle}>
         <option value={TERRITORY_RESTORED}>The old borders: every region goes back</option>
         <option value={TERRITORY_AS_HELD}>Each side keeps the ground it holds</option>
       </select>
-      <select data-oh-part="diplomacy.peaceField" aria-label="Their country" value={country} onChange={(event) => setCountry(event.target.value)} style={fieldStyle}>
-        {COUNTRY_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
+      </>}
+      {!selected && <ProposedBorders plan={borders} />}
+      {draft.ground === TERRITORY_RESTORED && previousSettlement(world, war, viewer, enemy) &&
+        <div data-no-translate="" style={{ ...noteStyle, color: "#e6c6a4" }}>{uiString("Only the borders at the start of this war will be restored. Earlier peace treaties still apply.")}</div>}
+      {!settlement && <WarLosses world={world} war={war} viewer={viewer} />}
+      <select data-oh-part="diplomacy.peaceField" aria-label="Their country" {...field("country")} style={fieldStyle}>
+        {original && peaceDraft(viewer, enemy, original).country === "keep" && <option value="keep">Keep their demand</option>}
+        {COUNTRY_CHOICES.filter(allowed).map(choice => <option key={choice.key} value={choice.key}
+          data-no-translate={leadingAlly && choice.key !== "free" ? "" : undefined}>{choiceName(choice)}</option>)}
       </select>
-      {country !== "annex" ? <input data-oh-part="diplomacy.peaceField" aria-label="Regions they cede to us" placeholder="Regions they cede to us, by name, comma between" value={theirs} onChange={(event) => setTheirs(event.target.value)} style={fieldStyle} /> : null}
-      <input data-oh-part="diplomacy.peaceField" aria-label="Regions we cede to them" placeholder="Regions we cede to them, by name, comma between" value={ours} onChange={(event) => setOurs(event.target.value)} style={fieldStyle} />
-      <select data-oh-part="diplomacy.peaceField" aria-label="Reparations" value={money} onChange={(event) => setMoney(event.target.value)} style={fieldStyle}>
-        {REPARATION_CHOICES.map((choice) => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
-      </select>
-      <textarea data-oh-part="diplomacy.peaceField" aria-label="Other conditions" placeholder="Any other conditions, a line each" rows={2} value={more} onChange={(event) => setMore(event.target.value)} style={{ ...fieldStyle, resize: "vertical" }} />
-      {said ? <div role="status" style={{ color: "#fca5a5", fontSize: ".58rem" }}>{said}</div> : null}
+      {selected && <ConferenceAssets world={world} review={victory} claims={selected.claims}
+        regions={regions} shapes={shapes} update={theirs => patch({ theirs })} blocked={blocked} editing />}
+      {selected && <ProposedBorders plan={borders} />}
+      {!terms.annexed && !settlement && <TreatyMap {...{ world, viewer, enemy, regions, patch, blocked, draft, fieldStyle }} />}
+      {!terms.annexed && settlement && (regions
+        ? <PeaceRegions label={uiString("Regions to transfer")} selection={regions.theirs}
+            blocked={blocked} update={theirs => patch({ theirs })} style={fieldStyle} />
+        : <input data-oh-part="diplomacy.peaceField" aria-label="Regions to transfer" placeholder="Regions to transfer"
+            {...field("theirs")} style={fieldStyle} />)}
+      {!terms.annexed && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: ".4rem" }}>
+        <label style={{ ...noteStyle, flex: "1.4 1 6rem", minWidth: 0 }}>
+          Reparations
+          <select data-oh-part="diplomacy.peaceField" aria-label="Reparations" {...field("money")} style={fieldStyle}>
+            <option value="none">Nobody pays</option>
+            <option value="they">They pay</option>
+            {!leadingAlly && <option value="we">We pay</option>}
+          </select>
+        </label>
+        {draft.money !== "none" && <>
+          <label style={{ ...noteStyle, flex: "1 1 4rem", minWidth: 0 }}>Share of GDP · %
+            <input data-oh-part="diplomacy.peaceField" inputMode="decimal" {...field("percent")} style={fieldStyle} />
+          </label>
+          <label style={{ ...noteStyle, flex: ".7 1 3rem", minWidth: 0 }}>Years
+            <input data-oh-part="diplomacy.peaceField" type="number" min={1} max={REPARATIONS_YEARS_CAP} {...field("years")} style={fieldStyle} />
+          </label>
+        </>}
+      </div>}
+      {terms.annexed && <span data-no-translate="" style={noteStyle}>{uiString("Annexation rules out reparations between these countries.")}</span>}
+      {terms.reparations && problem !== "payment" && <ReparationPreview world={world} payment={terms.reparations} />}
+      {!settlement && <textarea data-oh-part="diplomacy.peaceField" aria-label="Other conditions" placeholder="Any other conditions, a line each" rows={2} {...field("more")} style={{ ...fieldStyle, resize: "vertical", minHeight: "2.3rem" }} />}
+      </>}
+      </>}
+      {(said || problem) && <div role="status" style={{ ...noteStyle, ...(problem === "unchanged" ? {} : { color: "#fca5a5" }) }}>{said || refusalText(problem)}</div>}
       <div style={{ display: "flex", justifyContent: "flex-end", gap: ".35rem" }}>
-        <button data-oh-part="diplomacy.peaceCancel" type="button" className="oh-tap-row" onClick={() => onCancel?.()} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.58)", padding: ".3rem .48rem", fontSize: ".58rem", cursor: "pointer" }}>Cancel</button>
-        <button data-oh-part="diplomacy.peaceSend" type="button" className="oh-tap-row" disabled={sending || busy} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".3rem .52rem", fontSize: ".58rem", fontWeight: 800, cursor: sending || busy ? "wait" : "pointer" }}>Send terms</button>
+        <button data-oh-part="diplomacy.peaceCancel" type="button" className="oh-tap-row" disabled={sending} onClick={() => { if (review) { setReview(false); setSaid(""); } else onCancel?.(); }} style={{ border: "1px solid rgba(255,255,255,.1)", borderRadius: 8, background: "transparent", color: "rgba(255,255,255,.7)", padding: ".36rem .52rem", fontSize: ".65rem", cursor: "pointer" }}>{review ? uiString("Edit") : uiString("Cancel")}</button>
+        <button data-oh-part="diplomacy.peaceSend" type="button" className="oh-tap-row" disabled={blocked || Boolean(problem)} onClick={put} style={{ border: "1px solid #2bc1f3", borderRadius: 8, background: "#2bc1f3", color: "#04141a", padding: ".36rem .52rem", fontSize: ".65rem", fontWeight: 800, opacity: problem ? .5 : 1, cursor: blocked ? "wait" : problem ? "default" : "pointer" }}>{settlement ? uiString(review ? "Confirm settlement" : "Review terms") : original ? "Send counteroffer" : "Send terms"}</button>
       </div>
     </div>
   );
@@ -321,7 +419,7 @@ const WearyWord = ({ value }) => {
           : null;
 };
 
-export const PeaceControls = ({ war, world, viewer }) => {
+export const PeaceControls = ({ war, world, viewer, date }) => {
   const sides = [Array.isArray(war?.sideA) ? war.sideA : NONE, Array.isArray(war?.sideB) ? war.sideB : NONE];
   const mine = sides.findIndex((members) => members.some((member) => fold(member) === fold(viewer)));
   const leads = [clean(sides[0][0]), clean(sides[1][0])].filter(Boolean);
@@ -335,13 +433,15 @@ export const PeaceControls = ({ war, world, viewer }) => {
   const openChat = () => import("./chat.jsx").then((module) => module.requestDiplomaticChat(theirs)).catch(() => {});
   return (
     <div style={{ marginTop: "0.25rem" }}>
+      <CeasefireNotice war={war} date={date} />
+      {fought && <WarLosses world={world} war={war} viewer={viewer} />}
       {weary.length > 0 ? (
         <div style={{ color: "rgba(255,255,255,0.58)", fontSize: "0.61rem" }}>
           <span>War weariness: </span>
           {weary.map((entry, at) => (
             <React.Fragment key={entry.name}>
               {at > 0 ? " · " : null}
-              <span data-no-translate>{`${entry.name} ${entry.value}`}</span>
+              <span data-no-translate>{`${translateNow(entry.name)} ${entry.value}`}</span>
               {wearinessWord(entry.value) ? <> (<WearyWord value={entry.value} />)</> : null}
             </React.Fragment>
           ))}
@@ -363,9 +463,21 @@ export const ReparationsNote = ({ world, target }) => {
     <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.66rem", lineHeight: 1.45, marginTop: "0.55rem" }}>
       <div style={{ fontWeight: 800 }}>Reparations</div>
       {rows.map((entry) => {
-        if(entry.cashOutstanding===true)return <div key={entry.id}>{describeReparation(entry)}.</div>;
-        const years = Math.max(0, entry.days - entry.paidDays) / 365;
-        return <div key={entry.id}>{`${entry.payer} pays ${entry.receiver} ${Math.round(entry.share * 1000) / 10}% of its economy a year, for ${Math.round(years * 10) / 10} more years.`}</div>;
+        const parties = { payer: translateNow(entry.payer), receiver: translateNow(entry.receiver) };
+        return <div key={entry.id} data-no-translate="">
+          {entry.cashOutstanding
+            ? uiString("{{payer}} still owes {{receiver}} reparations.", parties)
+            : uiString("{{payer}} pays {{receiver}} {{rate}}% of GDP each year.", {
+              ...parties, rate: (reparationShare(entry) * 100).toLocaleString(getStoredLanguage(),
+                entry.assessment ? { maximumSignificantDigits: 4 } : { maximumFractionDigits: 2 }),
+            })}
+          {entry.assessment && !entry.cashOutstanding && <div style={{ opacity: .8 }}>
+            {uiString("Original rate on the pre-union share of GDP · {{rate}}%", {
+              rate: (entry.share * 100).toLocaleString(getStoredLanguage(), { maximumFractionDigits: 2 }),
+            })}
+          </div>}
+          <ReparationPreview world={world} payment={entry} />
+        </div>;
       })}
     </div>
   );

@@ -22,6 +22,8 @@ import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { describeUnitTypesForPrompt, normalizeUnitTypes, unitTypeOf } from "../../runtime/unitTypes.js";
 import { isPendingAction, selectFocusPowers } from "./regionFocus.js";
 import { filterChatsVisibleTo, isChatVisibleTo } from "./chatVisibility.js";
+import { audienceSeesEvent, viewerAudience } from "./audience.js";
+import { isOrderResult } from "../../runtime/clockNews.js";
 import { hasActorControl, scopedActionBundle } from "../../runtime/playerControlActions.js";
 import { buildForcePostureText } from "./forcePosture.js";
 import { regionNamer, unitHandles } from "./nameRefs.js";
@@ -36,6 +38,7 @@ import { difficultyPassage } from "../../runtime/difficulty.js";
 import { worldFileUrl } from "../../runtime/worldFiles.js";
 import { hostingSharedGame, humanCountriesOf, sharedGameHostCountry } from "../../runtime/humanPolities.js";
 import { SHARED_WORLD_TASKS, buildSharedGameDirective, joinPolityNames } from "./sharedGameDirective.js";
+import { nuclearContext } from "../../runtime/nuclearPolicy.js";
 import { buildSeatAdviceDirective } from "./seatAdvice.js";
 import { openPolls } from "../../runtime/socialFeed.js";
 import { unitsOffBattlefields } from "./frontsGate.js";
@@ -2576,6 +2579,23 @@ export const buildWorldSummary = async (bundle, regionCatalog = null, {
   ].join("\n");
 };
 
+// Separately from reveal timing, a reader needs clearance for a report.
+// Never include the original government order in a public history merely
+// because its eventual result was announced.
+export const readableEventHistory = (bundle, viewer, { publicHistory = false } = {}) => {
+  const audience = viewerAudience(viewer || []);
+  const withheld = new Set();
+  const events = normalizeArray(bundle.events).filter(event => {
+    const allowed = audienceSeesEvent(audience, event);
+    if (!allowed || (publicHistory && isOrderResult(event))) {
+      for (const id of normalizeArray(event?.impacts?.actionIds)) withheld.add(id);
+    }
+    return allowed;
+  });
+  const actions = withheld.size ? normalizeArray(bundle.actions).filter(row => !withheld.has(row?.id)) : bundle.actions;
+  return { ...bundle, actions, events };
+};
+
 export const buildPromptContext = async (bundle, {
   actionInput = "",
   actionsToConsolidate = "",
@@ -2637,7 +2657,18 @@ export const buildPromptContext = async (bundle, {
   targetDate = "",
   taskKey = "",
 } = {}) => {
+  // Identify a player's advisor before actor scoping sets chatVisibleTo. A
+  // custom leader or simulation template may ask for the same placeholder.
+  const ownAdvisor = conversation && taskKey === "advisor" && !respondingPolityName && !chatVisibleTo && !chat;
   bundle = scopedActionBundle(bundle);
+  const external = ["leader", "chatActions", "eventConsolidator"].includes(taskKey);
+  if (external || taskKey === "advisor" || chatVisibleTo) {
+    // A group conversation and a summary used by everyone get public
+    // events only. A single speaker may also know its own private reports.
+    const reader = taskKey === "advisor" ? bundle.game?.country :
+      taskKey === "leader" || !external ? chatVisibleTo : "";
+    bundle = readableEventHistory(bundle, reader, { publicHistory: external });
+  }
   if (conversation && hasActorControl(bundle.game) && !chatVisibleTo) chatVisibleTo = bundle.game.country;
   // Phase 9.5B: the save still remembers everything, but each task should only pay
   // to CONSTRUCT context it can actually see. A null requiredKeys set is the
@@ -3017,6 +3048,8 @@ export const buildPromptContext = async (bundle, {
   // The player's Rostra polls still open (runtime/socialFeed.js): the time skip
   // is then asked for the public's answer too (gameplaySchemas.js withSocialPosts).
   if (taskKey === "jumpForward" || taskKey === "autoJumpForward") {
+    const members = bundle.world?.nuclearPolicy?.members;
+    if (members?.length) result.nuclearPolicyDirective = nuclearContext(bundle.world, members.map(m => m.country)).slice(0, 2048);
     const polls = openPolls(bundle.world?.socialFeed).length;
     if (polls) result.rostraOpenPolls = String(polls);
   }
@@ -3062,7 +3095,12 @@ export const buildPromptContext = async (bundle, {
   // so it is built only when a task actually renders it.
   if (wants("forcePosture")) {
     result.forcePosture = await (async () => {
+      if (conversation && !ownAdvisor) return "";
       const world = normalizeWorldState(bundle.world);
+      if (ownAdvisor) {
+        const { describeAdvisorForces } = await import("./advisorForces.js");
+        return describeAdvisorForces({ world, game: bundle.game });
+      }
       const owners = [
         normalizeString(bundle.game?.country),
         ...normalizeArray(world.units).map((unit) => normalizeString(unit.ownerCode)),
@@ -3098,7 +3136,7 @@ export const buildPromptContext = async (bundle, {
     result.projectsSummary = buildProjectsSummaryText(bundle.world, bundle.game, {
       compact: SKIP_TASKS.has(taskKey),
       beliefsTold: WORLD_BOARD_TASKS.has(taskKey),
-      publicOnly: SKIP_TASKS.has(taskKey),
+      publicOnly: SKIP_TASKS.has(taskKey) || external,
     });
   }
 

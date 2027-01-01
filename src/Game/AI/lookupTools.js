@@ -34,6 +34,7 @@ import {
   audienceIncludes,
   audiencePolities,
   audienceSeesChat,
+  audienceSeesEvent,
   isSimulationAudience,
   normalizeAudience,
   spyAsSeenBy,
@@ -615,8 +616,9 @@ export const buildLookupContext = ({ regions = [], world = {}, cities = [], even
   const regionOfCity = (city) => placeCity(city)?.row ?? null;
   const citiesInRegion = (row) => cityRows.filter((city) => regionOfCity(city) === row);
 
+  const readers = normalizeAudience(audience);
   const eventList = (Array.isArray(events) ? events : Object.values(events ?? {}).flat())
-    .filter((event) => event && typeof event === "object");
+    .filter((event) => event && typeof event === "object" && audienceSeesEvent(readers, event));
 
   // A region an answer names from a record that keys it by id (an event's map
   // changes, a project's effects): its name, "region: X" where that could be
@@ -629,7 +631,7 @@ export const buildLookupContext = ({ regions = [], world = {}, cities = [], even
   return {
     rows, byId, regionRef, ownerRows, partRows, landless, resolveOwner, areaNamed, territoriesOf, neighboursOf, cityRows, regionOfCity, placeCity, citiesInRegion,
     world, polities, claimants, sovereignty, events: eventList, chats: array(chats), units: array(units), player: clean(player),
-    audience: normalizeAudience(audience),
+    audience: readers,
     ...(groups ? {} : { groupsOff: true }),
   };
 };

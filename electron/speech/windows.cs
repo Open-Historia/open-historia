@@ -29,6 +29,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -143,20 +144,15 @@ internal static class OhSpeech
         return tags;
     }
 
+    // Loading a method that refers to a Windows Runtime type can fail
+    // before its first instruction. Keep the entry point itself independent
+    // of those types so it can still tell the game to use its fallback.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Probe()
     {
         var parts = new List<string>();
-        string system = null;
-        try
-        {
-            foreach (string tag in TopicLanguages()) parts.Add(Json(tag));
-            system = SpeechRecognizer.SystemSpeechLanguage.LanguageTag;
-        }
-        catch (Exception error)
-        {
-            EmitError("failed", error.Message);
-            return 1;
-        }
+        foreach (string tag in TopicLanguages()) parts.Add(Json(tag));
+        string system = SpeechRecognizer.SystemSpeechLanguage.LanguageTag;
         Emit("{\"type\":\"probe\",\"languages\":[" + string.Join(",", parts) + "],\"system\":" + Json(system) + ",\"privacy\":" + PrivacyAccepted() + "}");
         return 0;
     }
@@ -177,6 +173,9 @@ internal static class OhSpeech
     private static string ErrorCode(Exception error)
     {
         uint hresult = unchecked((uint)error.HResult);
+        if (error is System.IO.FileNotFoundException || error is System.IO.FileLoadException ||
+            error is TypeLoadException || error is DllNotFoundException ||
+            hresult == 0x80040154 || hresult == 0x8007007E) return "unavailable";
         if (hresult == 0x80045509) return "privacy";
         if (hresult == 0x80070005) return "microphone";
         if (hresult == 0x8004503A || hresult == 0x80045054) return "language";
@@ -205,19 +204,10 @@ internal static class OhSpeech
         return error;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Listen(string wanted)
     {
-        string tag;
-        try
-        {
-            tag = PickLanguage(wanted);
-        }
-        catch (Exception error)
-        {
-            EmitError("failed", error.Message);
-            End();
-            return 1;
-        }
+        string tag = PickLanguage(wanted);
         if (tag == null)
         {
             EmitError("language", "Windows has no dictation language for " + wanted + ".");
@@ -310,8 +300,24 @@ internal static class OhSpeech
         Console.OutputEncoding = new UTF8Encoding(false);
         Console.InputEncoding = new UTF8Encoding(false);
         string mode = args.Length > 0 ? args[0] : "";
-        if (mode == "probe") return Probe();
-        if (mode == "listen" && args.Length > 1) return Listen(args[1]);
+        try
+        {
+            if (mode == "probe") return Probe();
+            if (mode == "listen" && args.Length > 1) return Listen(args[1]);
+        }
+        catch (Exception raw)
+        {
+            Exception error = Inner(raw);
+            string code = ErrorCode(error);
+            if (mode == "probe" && code == "unavailable")
+            {
+                Emit("{\"type\":\"probe\",\"available\":false,\"languages\":[],\"system\":null,\"privacy\":null}");
+                return 0;
+            }
+            EmitError(code, error.Message);
+            if (mode == "listen") End();
+            return 1;
+        }
         Console.Error.WriteLine("usage: oh-speech-windows probe | listen <language tag>");
         return 2;
     }

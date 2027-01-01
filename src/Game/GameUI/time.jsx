@@ -1,6 +1,8 @@
 /*! Open Historia — portions (defensive date rendering) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import "./eventsWorkspace.css";
+import { useCampaignClock } from "./campaignClock.js";
+import { ClockHud, ClockPanel, EnableClock } from "./ContinuousTime.jsx";
 import { createEventFlagLookup, eventMatchesSearch, eventReaderMode } from "./eventsWorkspace.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import dayjs from "dayjs";
@@ -45,6 +47,8 @@ import { isAuthoredEvent } from "../../runtime/translationRules.js";
 import { normalizeEventQuote } from "../../runtime/eventQuote.js";
 import { playerFacingJumpError } from "./jumpErrorCopy.js";
 import { filedFateLabel, normalizeFiledEvents } from "../../runtime/filedEvents.js";
+import { isOrderResult, mayReadEvent } from "../../runtime/clockNews.js";
+import { uiString } from "../../runtime/translator.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { isMainMenuOpen, useMainMenuOpen } from "./libraryBar";
 import { getLibraryState, useLibraryState } from "../../runtime/library.js";
@@ -74,7 +78,8 @@ import { primeRuntimeValue } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { MAP_SETTING_KEYS, getMapSettingDefaultOn, useMapSetting, useMapSettingValue } from "../../runtime/mapSettings.js";
 import { useMotionSetting } from "../../runtime/motion.js";
-import { formatGameDateReadable, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { formatGameDateReadable, formatGameDateShort, isGameDate, normalizeGameDate } from "../../runtime/gameDates.js";
 import { jumpDayStep, jumpTargetDate } from "../../runtime/jumpDates.js";
 import {
     MAP_CHANGE_KIND_LABELS,
@@ -273,12 +278,12 @@ const buttonStyle = {
 
 const formatDate = (value, pattern = "MMM D, YYYY") => {
     if (!value) {
-        return "Undated";
+        return uiString("Undated");
     }
 
     // A game date in any year, BC spelled out ("1 March 218 BC"); dayjs only
     // for values that are not game dates (timestamps).
-    const readable = formatGameDateReadable(value, pattern);
+    const readable = pattern === "MMM D, YYYY" ? formatGameDateShort(value, getStoredLanguage()) : formatGameDateReadable(value, pattern);
     if (readable) return readable;
     const parsed = dayjs(value);
     return parsed.isValid() ? parsed.format(pattern) : String(value);
@@ -294,7 +299,7 @@ const jumpLandingLabel = (from, days) =>
 
 const formatRange = (fromDate, toDate) => {
     if (!fromDate && !toDate) {
-        return "No recorded range";
+        return uiString("No recorded range");
     }
 
     if (!fromDate) {
@@ -305,7 +310,7 @@ const formatRange = (fromDate, toDate) => {
         return formatDate(fromDate);
     }
 
-    return `${formatDate(fromDate)} -> ${formatDate(toDate)}`;
+    return `${formatDate(fromDate)} → ${formatDate(toDate)}`;
 };
 
 // A unit an operation names by id only, by the name the map has for it.
@@ -449,7 +454,7 @@ const loadCountryBounds = async () => {
 
 const getMapInstance = (mapRef) => mapRef?.current?.getMap?.() ?? mapRef?.current ?? null;
 
-const focusMapOnBounds = (mapRef, bounds) => {
+const focusMapOnBounds = (mapRef, bounds, instant = false) => {
     const map = getMapInstance(mapRef);
     if (!map || !bounds) {
         return;
@@ -479,8 +484,8 @@ const focusMapOnBounds = (mapRef, bounds) => {
             [east, north],
         ],
         {
-            duration: 1800,
-            essential: true,
+            duration: instant ? 0 : 1800,
+            essential: !instant,
             maxZoom: 6.8,
             padding,
         },
@@ -677,11 +682,11 @@ const EventLinkGlyph = ({ kind, flagUrl }) => {
         : <span aria-hidden="true" style={{ opacity: 0.7 }}>{LINK_GLYPHS[kind] || "?"}</span>;
 };
 
-const LinkPill = ({ link, onFocus, flagUrl }) => (
-    <button data-oh-part="events.link"
+const LinkPill = ({ link, onFocus, flagUrl, news = false }) => (
+    <button data-oh-part={news ? "clock.newsLocation" : "events.link"}
     type="button"
     className="oh-tap-row oh-events-link"
-    title={`Show ${link.label} on the map`}
+    title={link.mapTitle || `Show ${link.label} on the map`}
     onClick={() => onFocus?.(link.bounds)}
     style={{
         alignItems: "center",
@@ -870,6 +875,11 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
             {mapChangeCount} map change{mapChangeCount === 1 ? "" : "s"}{showMapChanges ? " ▴" : " ▾"}
             </MetricPill>
         )}
+        {isOrderResult(event) && (
+            <MetricPill tone={event.audience?.length ? "default" : "accent"}>
+                <span data-oh-part="events.visibility" data-no-translate="">{uiString(event.audience?.length ? "Only you" : "Public event")}</span>
+            </MetricPill>
+        )}
         {event.source === "fallback" && (
             <MetricPill tone="accent">Fallback</MetricPill>
         )}
@@ -885,7 +895,7 @@ const EventCard = ({ event, footer = null, lookups, openMapChanges = null, onTog
                 <TagPill key={`${event.id}-${tag}`}>{tag}</TagPill>
             ))}
             {(links ?? []).map((link) => (
-                <LinkPill key={`${event.id}-link-${link.kind}-${link.label}`} link={link} onFocus={lookups?.focusLink} flagUrl={lookups?.eventFlag?.(link)} />
+                <LinkPill key={`${event.id}-link-${link.kind}-${link.label}`} link={link} news={lookups?.news} onFocus={lookups?.focusLink} flagUrl={lookups?.eventFlag?.(link)} />
             ))}
             </div>
         )}
@@ -1042,6 +1052,7 @@ const PanelChrome = ({
     onClose,
     eventMode = null,
     eventToolbar = null,
+    compact = false,
 }) => {
     const hasHeaderText = Boolean(eyebrow || title || subtitle);
 
@@ -1050,7 +1061,7 @@ const PanelChrome = ({
         className={eventMode ? "oh-events-workspace" : undefined}
         data-reading-mode={eventMode || undefined}
         data-open={eventMode ? isOpen : undefined}
-        inert={eventMode && !isOpen ? true : undefined}
+        inert={!isOpen ? true : undefined}
         style={{
             ...panelSurface,
             bottom: isOpen ? `calc(4.9rem + ${SAFE_BOTTOM})` : "-34rem",
@@ -1064,6 +1075,12 @@ const PanelChrome = ({
             left: `calc(0.5rem + ${SAFE_LEFT})`,
             maxWidth: `calc(100vw - 1rem - ${SAFE_LEFT} - ${SAFE_RIGHT})`,
             minHeight: "10rem",
+            // The clock adds a second row to the date bar. On a short
+            // phone keep its buttons clear of the panel's Close button.
+            ...(compact ? {
+                height: "auto", minHeight: 0,
+                maxHeight: `calc(${APP_HEIGHT} - 12rem - ${topOffset} - ${SAFE_BOTTOM})`,
+            } : null),
             opacity: isOpen ? 1 : 0,
             pointerEvents: isOpen ? "auto" : "none",
             transition: "bottom 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease",
@@ -1523,6 +1540,8 @@ const useRestorePointReading = (read, initial, deps) => {
 };
 
 const TimelineSkipPanel = ({
+    clockEnabled,
+    clockBlocked,
     canUndo,
     currentDate,
     error,
@@ -1590,10 +1609,10 @@ const TimelineSkipPanel = ({
     // war's own worker; typing again calls it off and begins again (AI/frontPrethink.js). Only at a war: with none
     // there is nothing to think through, and nothing is run.
     useEffect(() => {
-        if (!(Number.isFinite(customDays) && customDays >= 1) || blocked) return undefined;
+        if (clockEnabled || !(Number.isFinite(customDays) && customDays >= 1) || blocked) return undefined;
         scheduleFrontsPrethink({ days: customDays, delay: 1500 });
         return undefined;
-    }, [customDays, blocked]);
+    }, [customDays, blocked, clockEnabled]);
     const jumpOptions = [
         { label: "6 hours", sublabel: jumpLandingLabel(currentDate, 0.25), days: 0.25 },
         { label: "1 day", sublabel: jumpLandingLabel(currentDate, 1), days: 1 },
@@ -1610,7 +1629,8 @@ const TimelineSkipPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        title="Timeline"
+        title={clockEnabled ? "Continuous time" : "Timeline"}
+        compact={clockEnabled}
         topOffset={topOffset}
         >
         <div
@@ -1649,6 +1669,11 @@ const TimelineSkipPanel = ({
                 </button>
             </div>
         )}
+        {clockEnabled ? (
+            isOpen && <ClockPanel blocked={clockBlocked} date={formatGameDateShort(currentDate, getStoredLanguage())} />
+        ) : (
+        <>
+        {!sharedRound && !held && !parkedHeld && <EnableClock disabled={clockBlocked} />}
         {canUndo && (
             <>
             <button data-oh-part="timeSkip.undo"
@@ -1827,6 +1852,8 @@ const TimelineSkipPanel = ({
             </div>
         )}
         <RequestsTodayCaption />
+        </>
+        )}
         </>
         )}
         </div>
@@ -2100,18 +2127,18 @@ const OlderEventsBrowser = ({ events, lookups, focusRequest, mode }) => {
     }, [focusedId, focusRequest?.seq, pageIndex]);
     return (
         <div data-oh-part="events.archive" style={{ display: "grid", gap: "0.65rem", minWidth: 0 }}>
-            <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.74rem", lineHeight: 1.5 }}>Earlier recorded events. Reading them does not change the world or restore an old turn.</div>
-            <input data-oh-part="events.archiveSearch" aria-label="Search earlier events" placeholder="Search events..." value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
-            <select data-oh-part="events.archiveKind" aria-label="Filter earlier events by category" value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
+            <div style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.74rem", lineHeight: 1.5 }} data-no-translate="">{uiString("Reading earlier events keeps your current turn and leaves the world unchanged.")}</div>
+            <input data-oh-part="events.archiveSearch" data-no-translate="" aria-label={uiString("Search events")} placeholder={uiString("Search events...")} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%", boxSizing: "border-box", cursor: "text" }} />
+            <select data-oh-part="events.archiveKind" aria-label={uiString("All categories")} value={category} onChange={e => { setCategory(e.target.value); setPage(0); }} style={{ ...ghostButtonStyle, width: "100%" }}>
                 <option value="">All categories</option>
                 {EVENT_TAG_ENUM.map(tag => <option key={tag} value={tag}>{tag}</option>)}
             </select>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
-                <button data-oh-part="events.archiveNewer" type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }}>Newer</button>
+                <button data-oh-part="events.archiveNewer" type="button" className="oh-tap-row" disabled={!pageIndex} onClick={() => setPage(pageIndex - 1)} style={{ ...ghostButtonStyle, opacity: pageIndex ? 1 : 0.5 }} data-no-translate="">{uiString("Previous")}</button>
                 <span data-no-translate style={{ fontSize: "0.72rem" }}>{pageIndex + 1} / {pageCount}</span>
-                <button data-oh-part="events.archiveOlder" type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }}>Older</button>
+                <button data-oh-part="events.archiveOlder" type="button" className="oh-tap-row" disabled={pageIndex + 1 >= pageCount} onClick={() => setPage(pageIndex + 1)} style={{ ...ghostButtonStyle, opacity: pageIndex + 1 < pageCount ? 1 : 0.5 }} data-no-translate="">{uiString("Next")}</button>
             </div>
-            {!pageEvents.length && <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>No earlier recorded events match.</div>}
+            {!pageEvents.length && <div style={{ fontSize: "0.76rem", opacity: 0.7 }} data-no-translate="">{uiString("No matching events.")}</div>}
             <div className="oh-events-reading-grid" data-indexed={mode === "expanded"}>
                 {mode === "expanded" && <EventsIndex events={pageEvents} listRef={listRef} />}
                 <div data-oh-part="events.archiveList" ref={listRef} className="oh-events-card-list">
@@ -2276,7 +2303,7 @@ const TimelineHistoryPanel = ({
         eyebrow=""
         isOpen={isOpen}
         onClose={onClose}
-        subtitle={archiveMode ? "Earlier recorded events" : turnPicker && record ? (
+        subtitle={archiveMode ? uiString("Earlier events") : turnPicker && record ? (
             <TurnPicker
             index={turnPicker.index}
             count={turnPicker.count}
@@ -2296,7 +2323,7 @@ const TimelineHistoryPanel = ({
                     <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "expanded"} onClick={() => setReadingMode("expanded")}>Expanded</button>
                     <button data-oh-part="events.readingMode" type="button" className="oh-tap-row" aria-pressed={mode === "compact"} disabled={protectedReading} onClick={() => setReadingMode("compact")}>Compact</button>
                 </div>
-                {!live && (archiveEvents.length > 0 || archiveMode) && <button data-oh-part="events.archiveSwitch" type="button" className="oh-events-history-switch oh-tap-row" onClick={onToggleArchive}>{archiveMode ? "Back to recent turns" : "Browse earlier events"}</button>}
+                {!live && (archiveEvents.length > 0 || archiveMode) && <button data-oh-part="events.archiveSwitch" type="button" className="oh-events-history-switch oh-tap-row" data-no-translate="" onClick={onToggleArchive}>{uiString(archiveMode ? "Recent turns" : "Earlier events")}</button>}
             </div>
         }
         >
@@ -2409,7 +2436,7 @@ const TimelineHistoryPanel = ({
             live ? null : <EmptyPanelState text="No world events were recorded for this time skip." />
         ) : (
             <div data-oh-part="events.list" ref={listRef} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            {canSearch && <input data-oh-part="events.search" className="oh-events-search" aria-label="Search events" placeholder="Search events..." value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
+            {canSearch && <input data-oh-part="events.search" className="oh-events-search" data-no-translate="" aria-label={uiString("Search events")} placeholder={uiString("Search events...")} value={searchQuery} onChange={e => setSearchChoice({ recordId: record.id, query: e.target.value })} />}
             {categoryChips.length > 0 && (
                 <div data-oh-part="events.filters" className="oh-events-filters">
                 <button data-oh-part="events.filter" type="button" className="oh-tap-row" aria-pressed={!categoryFilter} onClick={() => setCategoryChoice({ recordId: record.id, tag: null })}>All events</button>
@@ -2611,6 +2638,7 @@ const DateWidget = ({
 }) => {
     // Shared store rather than three local copies on a 5s poll of their own.
     const gameData = useRuntimeState("game");
+    const { enabled: clockEnabled, available: clockAvailable } = useCampaignClock({ coarse: true });
     const events = useRuntimeState("events");
     const worldState = useRuntimeState("world");
     const { activeGame } = useLibraryState();
@@ -2648,10 +2676,10 @@ const DateWidget = ({
     const preDate = gameData?.gameDate || "";
     const preWar = Array.isArray(worldState?.battlefields) && worldState.battlefields.some((record) => record?.status === "active");
     useEffect(() => {
-        if (!preDate || !preWar) return undefined;
+        if (!preDate || !preWar || clockEnabled) return undefined;
         scheduleFrontsPrethink({ delay: 6000 });
         return () => stopFrontsPrethink();
-    }, [preDate, preWar]);
+    }, [preDate, preWar, clockEnabled]);
     const [countryBounds, setCountryBounds] = useState(new Map());
     const [countryCatalog, setCountryCatalog] = useState([]);
     const [regionBounds, setRegionBounds] = useState(new Map());
@@ -2758,7 +2786,10 @@ const DateWidget = ({
     // back more than one turn, and the engine refuses it. Re-read whenever the
     // round changes — after a jump or undo — and when a restore point is saved.
     const loadRollbackSnapshotCount = async () => undoableTurns(await loadRollbackSnapshotIndex(), { round: gameData?.round || 1, game:gameData });
-    const [undoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
+    const [savedUndoCount, setUndoCount] = useRestorePointReading(loadRollbackSnapshotCount, 0, [gameData?.round,gameData?.playerControl?.revision,gameData?.country]);
+    // Returning to classic time restores both rollback controls. A running
+    // clock must never race a second writer restoring an earlier world.
+    const undoCount = clockEnabled ? 0 : savedUndoCount;
     const openPanel = typeof onSetPanel === "function" ? activePanel : localOpenPanel;
     const isMobile = useIsMobile();
     // Wherever the « » are finger-sized (a touch screen, a phone either way
@@ -2841,6 +2872,8 @@ const DateWidget = ({
     // because nothing else re-renders this when the player finally enters the
     // game.
     const mainMenuOpen = useMainMenuOpen();
+    const clockBlocked = !clockAvailable || !gameData || mainMenuOpen || turnRunning ||
+        Boolean(held || parkedHeld || sceneInProgress || sharedDays > 0 || inSharedGame());
     const pregameAttemptedRef = React.useRef(null);
     useEffect(() => () => {
         pregameAttemptedRef.current?.abort();
@@ -2973,6 +3006,7 @@ const DateWidget = ({
         // would run a second turn from the same pre-jump world, and the later
         // write would replace the earlier. The panel greys the buttons out
         // (`busy`); this is the backstop behind them.
+        if (clockEnabled) return;
         if (!gameData || days == null || isLoading || jumpAbortRef.current) {
             return;
         }
@@ -3468,6 +3502,7 @@ const DateWidget = ({
     // the panel then shows the shorter turn, fully revealed.
     const runIntervene = async () => {
         const keep = Math.max(1, visibleEventCount);
+        if (clockEnabled) return false;
         if (isLoading || jumpAbortRef.current || !canInterveneTurn) return false;
         setIsLoading(true);
         setError("");
@@ -3509,7 +3544,11 @@ const DateWidget = ({
         [regionCatalog],
     );
 
-    const eventLookup = useMemo(() => buildEventLookup(events), [events]);
+    // The full ledger is still required for saves and rewinds. Only the
+    // reader's events belong in cards, search, source links and recaps.
+    const readerEvents = useMemo(() => (events || []).filter(event => mayReadEvent(event, gameData?.country)),
+        [events, gameData?.country]);
+    const eventLookup = useMemo(() => buildEventLookup(readerEvents), [readerEvents]);
     const lookups = useMemo(() => ({ polityLookup, regionLookup }), [polityLookup, regionLookup]);
 
     // Read-only page projection: completed scenes share the preceding Events page.
@@ -3534,7 +3573,7 @@ const DateWidget = ({
     const keptTurnCount = timelineHistory.length;
     const [archiveOpen, setArchiveOpen] = useState(false);
     const archiveMode = archiveOpen && !skipInFlight;
-    const archiveEvents = useMemo(() => olderLedgerEvents(events, worldState?.simulationHistory, unseenEventIds), [events, worldState?.simulationHistory, unseenEventIds]);
+    const archiveEvents = useMemo(() => olderLedgerEvents(readerEvents, worldState?.simulationHistory, unseenEventIds), [readerEvents, worldState?.simulationHistory, unseenEventIds]);
     const turnIndex = skipInFlight ? 0 : shownTurnIndex(turnChoice, latestTurnRecord?.id ?? null, keptTurnCount);
     const olderTurnRecord = useMemo(() => {
         if (turnIndex <= 0) return null;
@@ -3674,7 +3713,7 @@ const DateWidget = ({
         // The events THIS fallback turn produced are generic canned text (no
         // diagnostic value) — exclude them and show what actually led up to it.
         const recordEventIds = new Set(record.events.map((event) => event.id));
-        const priorEvents = events.filter((event) => !recordEventIds.has(event.id)).slice(-3);
+        const priorEvents = readerEvents.filter((event) => !recordEventIds.has(event.id)).slice(-3);
         const recentEvents = priorEvents.length
         ? priorEvents.map((event) => `- ${event.date || "undated"}: ${event.title}`)
         : "(none)";
@@ -3870,14 +3909,19 @@ const DateWidget = ({
     const worldStrikes = worldState?.strikes;
     const cardLookups = useMemo(() => ({
         ...lookups,
-        sourceEvent: (id) => id && !unseenEventIds.has(id) ? uniqueLedgerEvent(events, id) : null,
+        sourceEvent: (id) => id && !unseenEventIds.has(id) ? uniqueLedgerEvent(readerEvents, id) : null,
         openSourceEvent: (id) => showEventRef.current?.(id),
         unitName: unitNameById,
         eventFlag,
         eventLinks: (event) => deriveEventLinks(event, currentFocusContext(), {
             unitName: unitNameById,
         }),
-        focusLink: (bounds) => focusMapOnBounds(mapRef, bounds),
+        focusLink: (bounds, instant) => focusMapOnBounds(mapRef, bounds, instant),
+        followNews: (event) => {
+            const map = getMapInstance(mapRef);
+            if (!map || map.isMoving?.() || map.dragPan?.isActive?.() || map.boxZoom?.isActive?.()) return;
+            focusMapOnBounds(mapRef, deriveEventFocusBounds(event, currentFocusContext()));
+        },
         eventDocuments: (event) => documentsForEvent(documentReports, event?.id, documentPlayer),
         eventStrikes: (event) => strikesOfEvent(worldStrikes, event?.id),
         watchStrikes: (event) => {
@@ -3887,7 +3931,7 @@ const DateWidget = ({
             clearTimeout(strikeReplayTimerRef.current);
             strikeReplayTimerRef.current = window.setTimeout(() => replayStrikes({ eventId: event?.id }), bounds ? 900 : 0);
         },
-    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, events, unseenEventIds, eventFlag]);
+    }), [lookups, currentFocusContext, mapRef, documentReports, documentPlayer, worldStrikes, readerEvents, unseenEventIds, eventFlag]);
 
     // What an event tells of flying is flown as the event is read: its
     // missiles, its bombing runs (Map/StrikeLayers.jsx). One the map has only
@@ -4070,7 +4114,7 @@ const DateWidget = ({
         return () => {
             cancelled = true;
         };
-    }, [latestTurnRecord?.id, needsStaging, openPanel, skipInFlight, stagedBase.recordId, turnIndex, archiveMode]);
+    }, [latestTurnRecord, needsStaging, openPanel, skipInFlight, stagedBase.recordId, stagedBase.world, turnIndex, archiveMode]);
 
     useEffect(() => {
         // No snapshot needed while the skip writes: the world has not moved, so
@@ -4176,6 +4220,8 @@ const DateWidget = ({
     return (
         <>
         <TimelineSkipPanel
+        clockEnabled={clockEnabled}
+        clockBlocked={clockBlocked}
         canUndo={undoCount > 0}
         currentDate={currentDate}
         error={error}
@@ -4264,6 +4310,10 @@ const DateWidget = ({
                 : playerCountry
                 ? { maxWidth: "min(28rem, calc(100vw - 8rem))" }
                 : null),
+            ...(clockEnabled ? {
+                flexWrap: "wrap", height: "auto", paddingTop: "0.35rem", rowGap: "0.35rem",
+                ...(!isMobile ? { width: "min(22rem, calc(100vw - 8rem))" } : null),
+            } : null),
         }}
         >
         <button data-oh-part="hud.events"
@@ -4339,7 +4389,8 @@ const DateWidget = ({
             ...buttonStyle,
             color: openPanel === "skip" ? "#e4e4e7" : buttonStyle.color,
         }}
-        onClick={() => {
+        onClick={(event) => {
+            if (clockEnabled && event.detail > 0) event.currentTarget.blur();
             if (isLoading) {
                 setPanel("skip");
                 return;
@@ -4360,6 +4411,9 @@ const DateWidget = ({
         >
         {isLoading ? <SpinnerRing size={15} tone="rgba(255,255,255,0.28)" /> : "\u00BB"}
         </button>
+        {clockEnabled && <ClockHud EventCard={EventCard} blocked={clockBlocked} news={cardLookups} unseen={unseenEventIds}
+            cameraDisabled={disableEventCamera} panelOpen={Boolean(openPanel)}
+            newsKey={JSON.stringify([flagGameId, gameData?.country, gameData?.playerControl?.revision])} />}
         </div>
         </>
     );

@@ -64,7 +64,7 @@ const SYMBOL_ID = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const FONT_KEY = /^[A-Za-z0-9 _-]{1,40}$/;
 const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/;
 // No control characters, and nothing that could start markup.
-const PLAIN = /^[^\u0000-\u001f\u007f<>]*$/;
+const isPlain = (text) => /^[\u0020-\uffff]*$/.test(text) && !/[<>\u007f]/.test(text);
 const STROKE_JOINS = new Set(["miter", "round", "bevel"]);
 const STROKE_CAPS = new Set(["butt", "round", "square"]);
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
@@ -94,7 +94,7 @@ const integer = (value, low, high, where) => {
   return clamp(value, low, high);
 };
 const plain = (value, most, where) => {
-  if (typeof value !== "string" || !PLAIN.test(value)) refuse("bad-layer", where);
+  if (typeof value !== "string" || !isPlain(value)) refuse("bad-layer", where);
   return value.slice(0, most);
 };
 const color = (value, where) => {
@@ -477,10 +477,10 @@ export const readFlagFile = (raw) => {
   if (value.version > FLAG_FILE_VERSION) return { ok: false, code: "newer-file" };
   const name = typeof value.name === "string" ? oneLine(value.name) : "";
   if (!name) return { ok: false, code: "no-name" };
-  if (name.length > FLAG_NAME_MAX || !PLAIN.test(name)) return { ok: false, code: "bad-name" };
+  if (name.length > FLAG_NAME_MAX || !isPlain(name)) return { ok: false, code: "bad-name" };
   const author = typeof value.author === "string" ? oneLine(value.author) : "";
   if (value.author !== undefined && typeof value.author !== "string") return { ok: false, code: "bad-author" };
-  if (author.length > FLAG_AUTHOR_MAX || !PLAIN.test(author)) return { ok: false, code: "bad-author" };
+  if (author.length > FLAG_AUTHOR_MAX || !isPlain(author)) return { ok: false, code: "bad-author" };
   const design = readFlagDesign(value.design);
   if (!design.ok) return design;
   const picture = flagPictureOf(value.picture);

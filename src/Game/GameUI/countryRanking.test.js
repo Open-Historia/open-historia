@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { spendingFactor } from "../../runtime/militaryFunding.js";
 import { MANPOWER_PERCENT, MEN_AT, POWER_SCALE } from "../../runtime/militaryPower.js";
 import { TECHNOLOGY_WEIGHT_MODERN } from "../../runtime/warSettings.js";
-import { RANKING_METRICS, buildRanking, openingMetric, rankingMetricsFor, rankingValue, regionCountsOf } from "./countryRanking.js";
+import { RANKING_METRICS, buildRanking, openingMetric, rankingMetricsFor, rankingValue, regionCountsOf, searchRanking } from "./countryRanking.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const read = (name) => fs.readFileSync(path.join(here, name), "utf8").split("\r\n").join("\n");
@@ -165,12 +165,12 @@ test("the tab opens on a figure a few countries have, so a game nobody has asses
 
 test("the tab is in the Stats pane, opens a country from a row, and asks no model for anything", () => {
   const pane = read("stats.jsx");
-  assert.ok(pane.includes(">🏆 Ranking</button>"));
+  assert.ok(pane.includes('<CountrySymbol name="ranking" /><span>{uiString("Ranking")}</span>'));
   assert.ok(pane.includes("aria-pressed={statsView === \"ranking\"}"));
   assert.ok(pane.includes("{statsView === \"ranking\" && (\n                <RankingSection"));
   assert.ok(pane.includes("onPick={setTargetCountry}"));
-  // Going down the list assesses nobody: the tab loads what is there and generates nothing.
-  assert.ok(pane.includes("} else if (statsView === \"ranking\") {\n            // (Going down a ranking is not asking for each country it lists to be assessed: no request is made.)\n            void loadSheet({ generate: false });"));
+  // Both ranking and production must open existing figures without starting an assessment.
+  assert.match(pane, /else if \(statsView === "ranking" \|\| statsView === "production"\) \{[^}]*loadSheet\(\{ generate: false, previewOpening: true \}\)/);
   const section = pane.slice(pane.indexOf("const RankingSection = "), pane.indexOf("const StatsPaneBody = "));
   for (const call of ["ensureCountryAssessed", "generateCountryStatSheet", "writeWorldState("]) assert.equal(section.includes(call), false, call);
   // Names and figures are not the translator's to touch; the wording is.
@@ -196,4 +196,53 @@ test("G5M ranking uses monthly projections, excluding conflicted or absent readi
  assert.deepEqual(r.rows.map(x=>x.key),["Aland","Dorland","Borduria"]);
  assert.equal(r.rows[0].value,Math.expm1(Math.log1p(.12)/12)*100);
  assert.equal(r.rows[1].value,0);assert.equal(r.unranked,1);
+});
+
+test("economic rates are optional, ranked from highest to lowest, and include deficits and zero", () => {
+  const snapshot = { countryStats: {
+    Aland: { economy: { gdpGrowth: -1.5, inflation: -2, unemployment: 1, budgetBalance: -2.05, publicDebt: 0 } },
+    Borduria: { economy: { gdpGrowth: 0, inflation: 0, unemployment: 0, budgetBalance: 0, publicDebt: 42 } },
+    Cisland: { economy: { gdpGrowth: " ", inflation: false, publicDebt: null } },
+    Dorland: { economy: { gdpGrowth: 0, budgetBalance: 0.1 } },
+  } };
+  const ranked = key => table(buildRanking({ world: snapshot, countries, metric: metric(key) }));
+  assert.deepEqual(ranked("gdpGrowth"), [[1, "Borduria", 0], [1, "Dorland", 0], [3, "Aland", -1.5]]);
+  assert.deepEqual(ranked("budgetBalance"), [[1, "Dorland", 0.1], [2, "Borduria", 0], [3, "Aland", -2.05]]);
+  assert.deepEqual(ranked("inflation"), [[1, "Borduria", 0], [2, "Aland", -2]]);
+  assert.deepEqual(ranked("publicDebt"), [[1, "Borduria", 42], [2, "Aland", 0]]);
+  assert.deepEqual(ranked("unemployment"), [[1, "Aland", 1], [2, "Borduria", 0]]);
+  const rates = definition => rankingMetricsFor({ definition, world: snapshot }).filter(m => m.kind === "rate");
+  assert.equal(rates(null).length, 5);
+  assert.deepEqual(rates({ custom: true }), []);
+  assert.equal(rankingMetricsFor({ world: {} }).some(m => m.kind === "rate"), false);
+});
+
+test("finding a country by its translated name or scenario alias preserves world rank and missing data", () => {
+  const listed = ["France", "Kazakhstan", "China"].map(key => ({ key, label: key }));
+  const snapshot = { countryStats: {
+    France: { economy: { inflation: 2 } }, Kazakhstan: { economy: { inflation: -0.5 } },
+  }, polityOverrides: { China: { aliases: ["Middle Kingdom"] } } };
+  const ranked = buildRanking({ world: snapshot, countries: listed, metric: metric("inflation") });
+  const result = query => searchRanking(ranked, listed, query, snapshot).map(row => [row.key, row.rank, row.value]);
+  for (const q of ["Казахстан", "哈萨克斯坦", "KAZ"]) assert.deepEqual(result(q), [["Kazakhstan", 2, -0.5]]);
+  for (const q of ["Китай", "中国", "Middle Kingdom"]) assert.deepEqual(result(q), [["China", null, null]]);
+  assert.deepEqual(result("a fictional name"), []);
+  assert.equal(ranked.rows.length, 2);
+});
+
+test("an exact name leads a translated or partial ranking search without changing world ranks", () => {
+  const keys = ["Jordan", "Papua New Guinea", "Guinea-Bissau", "Guinea", "Denmark"];
+  const countries = keys.map(key => ({ key, label: ({ Jordan: "Иордания", Denmark: "Дания" })[key] ?? key }));
+  const ranking = { rows: countries.map((c, i) => ({ ...c, rank: i + 1, value: 100 - i })) };
+  const names = query => searchRanking(ranking, countries, query).map(row => row.key);
+  assert.deepEqual(names("Дания"), ["Denmark", "Jordan"]);
+  assert.deepEqual(names("Дан"), ["Denmark", "Jordan"]);
+  for (const q of ["丹麦", "덴마크", "DNK", "Denmark"]) assert.equal(names(q)[0], "Denmark");
+  assert.deepEqual(names("Guinea").slice(0, 3), ["Guinea", "Guinea-Bissau", "Papua New Guinea"]);
+  assert.deepEqual(names("Guin").slice(0, 3), ["Guinea-Bissau", "Guinea", "Papua New Guinea"]);
+  assert.deepEqual(names(" "), keys);
+  assert.equal(searchRanking(ranking, countries, "Дания")[0].rank, 5);
+  assert.deepEqual(ranking.rows.map(row => row.key), keys);
+  const sparse = { rows: ranking.rows.slice(0, -1) };
+  assert.deepEqual(searchRanking(sparse, countries, "Дания")[0], { ...countries.at(-1), rank: null, value: null });
 });

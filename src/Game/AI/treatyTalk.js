@@ -23,7 +23,7 @@
 // the words of the reply or the terms.
 
 import { AGREEMENT_TYPE_VALUES } from "./nativeDiplomaticDirector.js";
-import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects, normalizeAgreementEffects } from "../../runtime/agreementEffects.js";
+import { AGREEMENT_EFFECTS_FORMAT, canonicalizeAgreementEffects, normalizeAgreementEffects, warAgreement } from "../../runtime/agreementEffects.js";
 import { dealsBetween, groupPartyKey, hasChatDiplomaticAuthority, isGroupParty, relationBetween } from "../../runtime/groupParties.js";
 import { normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
@@ -74,6 +74,12 @@ export const readTreaty = (value, { verdict: given = "" } = {}) => {
     effects: normalizeAgreementEffects(raw.effects),
   };
 };
+
+// A government can draft a treaty in ordinary correspondence, but it
+// cannot supply both signatures. Even in response to a formal proposal,
+// a war-changing clause always needs the player's own review.
+export const treatyForReview = (treaty, proposal) => treaty?.verdict === "counter"
+  || (treaty?.verdict === "accept" && (!clean(proposal) || warAgreement(treaty)));
 
 // What a party is, in a line, for the AI writing a treaty's effects from its real means: a country's GDP,
 // debt and stability where its sheet has them, a group's forces and ground.
@@ -144,6 +150,7 @@ export const describeTreatyTalk = ({ world = {}, speaker = "", player = "", prop
     AGREEMENT_EFFECTS_FORMAT,
     describeTreatyContext(world, speaker, player, { speakerIsGroup, playerIsGroup }),
     ...(inForce.length ? [`In force between them already:`, ...inForce, breakLine] : []),
+    "A peace settlement, truce or any war clause requires separate approval. Present it as a counteroffer for review, never as already signed.",
     "The reply and the line must agree: the game signs, puts or drops the treaty from the line alone.",
   ].join("\n");
 };

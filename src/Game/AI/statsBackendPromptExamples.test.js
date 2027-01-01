@@ -68,7 +68,7 @@ test("P1D: standard territorial refresh does not instruct weak AI to propose GDP
 test("P1D: creator GM tool's optional backend description never offers zero GDP as a valid correction", () => {
   const tool = getGameplayToolForCustomStatSheet("gameMaster", [{ key: "grain", label: "Grain", kind: "number" }], { custom: true });
   const candidate = JSON.stringify(tool);
-  assert.doesNotMatch(candidate, /\\\"gdp\\\":0/);
+  assert.doesNotMatch(candidate, /\\"gdp\\":0/);
   assert.match(candidate, /2026 USD/);
 });
 

@@ -1,0 +1,112 @@
+/* Public investment desk. Same ink, brass and cool blue as the budget. */
+.oh-capital-link .oh-budget-open { background: #193744; border-color: #386677; font-size: .85rem; padding: .5rem .76rem; }
+.oh-capital-link .oh-budget-open svg { color: #85d9b8; }
+.oh-capital-link .oh-budget-open > span { font-size: 1rem; color: #a6dcd5; }
+.oh-capital {
+  box-sizing: border-box;
+  width: min(855px, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border-radius: 14px;
+  background: #101923;
+  color: #e8eef5;
+  border: 1px solid #41576c;
+  box-shadow: 0 16px 70px #0009;
+  font: inherit;
+  font-size: .87rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.oh-capital[open] { display: flex; flex-direction: column; }
+.oh-capital::backdrop { background: #020912ae; }
+.oh-capital * { box-sizing: border-box; }
+.oh-capital > header, .oh-capital > footer, .oh-holding > header, .oh-capital-actions {
+  display: flex; gap: .75rem; align-items: center; flex-wrap: wrap;
+}
+.oh-capital > header, .oh-capital > footer {
+  flex: none; padding: .8rem 1rem; background: #162331;
+}
+.oh-capital > header h2 {
+  margin: 0; font-size: 1.02rem; display: flex; gap: .55rem; align-items: center;
+}
+.oh-capital > header h2 svg { color: #82dbb5; }
+.oh-capital > header > span { margin-inline-start: auto; color: #aec0d2; }
+.oh-capital > header bdi { color: #f3cb79; margin-inline-start: .25rem; font-weight: 700; }
+.oh-capital button, .oh-capital select, .oh-capital input[type=search] {
+  font: inherit; font-size: .82rem; padding: .57rem .7rem;
+  border-radius: .46rem; border: 1px solid #385069; background: #1c2a39; color: #dae7f3;
+  cursor: pointer; min-width: 0; max-width: 100%; line-height: 1.3; white-space: normal;
+}
+.oh-capital > header button { font-size: 1.28rem; line-height: 1; background: transparent; padding: .32rem .55rem; }
+.oh-capital > footer, .oh-capital-actions { justify-content: flex-end; border-block-start: 1px solid #324559; }
+.oh-capital button:hover:enabled { color: #fff; background: #29455c; }
+.oh-capital button[aria-pressed=true] { border-color: #73c2ea; background: #1d4058; color: #b6e7ff; }
+.oh-capital button.oh-capital-primary { background: #86cee7; color: #102435; border-color: #86cee7; font-weight: 700; }
+.oh-capital button.oh-capital-primary:hover:enabled { background: #aee4f5; color: #102435; }
+.oh-capital button:disabled { opacity: .48; cursor: default; }
+.oh-capital :focus-visible { outline: 2px solid #a6daef; outline-offset: 2px; }
+.oh-capital .oh-capital-pages { display: flex; gap: 1.15rem; padding-inline: 1rem; border-bottom: 1px solid #35495d; }
+.oh-capital .oh-capital-pages button { padding: .73rem 0; background: none; border: 0; border-radius: 0; border-bottom: 2px solid transparent; }
+.oh-capital .oh-capital-pages button[aria-pressed=true] { border-bottom-color: #79c7ed; }
+.oh-capital-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 1rem; scrollbar-width: thin; }
+.oh-capital-preview { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); gap: 1.3rem; }
+.oh-capital h3, .oh-capital-options > span, .oh-capital-form label {
+  margin: 1rem 0 .45rem; color: #a8c0d3; font-size: .82rem; display: block; font-weight: 600;
+}
+.oh-capital h3:first-child { margin-block-start: 0; }
+.oh-capital p { margin: .55rem 0; }
+.oh-capital small { color: #afc0d0; line-height: 1.48; display: block; margin-top: .55rem; font-size: .76rem; }
+.oh-capital strong, .oh-capital bdi { font-variant-numeric: tabular-nums; }
+.oh-capital [role=alert], .oh-capital [data-tone=loss] strong, .oh-capital .oh-capital-amount[data-short=true] { color: #ffad93; }
+.oh-capital [data-tone=gain] strong { color: #83dcb8; }
+.oh-capital label span, .oh-capital-line, .oh-capital-host button {
+  display: flex; align-items: center; justify-content: space-between; gap: .55rem;
+}
+.oh-capital-host button, .oh-capital select, .oh-capital input { width: 100%; }
+.oh-capital-form label bdi { color: #edf2fb; }
+.oh-capital-form input[type=range] { margin: .42rem 0 0; padding: 0; cursor: pointer; accent-color: #80c6e8; }
+.oh-capital select { display: block; margin-top: .35rem; }
+.oh-capital input[type=search] { background: #101923; cursor: text; margin-block: .4rem; }
+.oh-capital-country { display: inline-flex; gap: .52rem; align-items: center; text-align: start; }
+.oh-capital-country img { width: 1.85rem; max-height: 1.3rem; object-fit: contain; border-radius: 2px; }
+.oh-capital-list { max-height: min(14rem, 30dvh); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.oh-capital-list button { background: transparent; border: none; padding: .45rem; }
+.oh-capital-list small { margin: 0; }
+.oh-capital-options > div, .oh-capital-kinds { display: grid; gap: .35rem; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.oh-capital .oh-capital-options button { padding-inline: .15rem; }
+.oh-capital-kinds { grid-template-columns: 1fr 1fr; }
+.oh-capital-kinds button { display: flex; gap: .42rem; align-items: center; text-align: start; }
+.oh-capital-kinds svg { flex: none; color: #92bece; }
+.oh-capital-forecast, .oh-holding {
+  background: #162435; padding: .94rem 1rem; border: 1px solid #33475e; border-radius: .7rem;
+}
+.oh-capital-amount { color: #f2ce87; font-size: 1.6rem; font-weight: 680; margin-bottom: .6rem; }
+.oh-capital-line { font-size: .8rem; padding-block: .47rem; border-block-end: 1px solid #a9c1db1c; }
+.oh-capital-line span { color: #beccda; }
+.oh-capital-line strong { text-align: end; }
+.oh-capital-records { display: grid; gap: .75rem; }
+.oh-holding > header { justify-content: space-between; }
+.oh-holding > header strong { color: #aedff8; font-size: .86rem; }
+.oh-holding[data-stage=counter] > header strong { color: #f0c77e; }
+.oh-holding[data-stage=operating] > header strong { color: #84dfbb; }
+.oh-capital .oh-holding h3 { margin: .65rem 0 .22rem; color: #eef4fa; font-size: .96rem; }
+.oh-holding-lines { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.3rem; }
+.oh-capital-actions { margin-top: .85rem; padding-top: .75rem; }
+.oh-capital-actions small { flex: 1 1 13rem; margin: 0; }
+.oh-capital-records summary { cursor: pointer; color: #afcddd; }
+.oh-capital-records details > article { margin-top: .7rem; }
+@media (max-width: 680px) {
+  .oh-capital { max-height: 96dvh; }
+  .oh-capital-preview, .oh-holding-lines { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+  .oh-capital h3, .oh-capital-options > span, .oh-capital-form label { margin-block-start: .65rem; }
+  .oh-capital > header, .oh-capital > footer { padding: .65rem .75rem; gap: .45rem; }
+  .oh-capital > header > span { order: 4; width: 100%; font-size: .76rem; }
+  .oh-capital > header button { margin-inline-start: auto; }
+  .oh-capital-body { padding: .72rem; }
+  .oh-capital-forecast, .oh-holding { padding: .82rem; }
+  .oh-capital button { min-height: 2.45rem; }
+  .oh-capital button.oh-capital-primary { flex: 1 1 11rem; }
+}

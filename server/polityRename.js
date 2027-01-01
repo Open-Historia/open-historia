@@ -295,7 +295,21 @@ export const renamePolityInWorld = (world, fromName, toName) => {
   put("units", mapRows(world?.units, (unit) => ({ ...unit, ownerCode: one(unit.ownerCode) })));
   put("markers", mapRows(world?.markers, (marker) => ({ ...marker, ownerCode: one(marker.ownerCode) })));
   put("spies", mapRows(world?.spies, (spy) => ({ ...spy, owner: one(spy.owner), target: one(spy.target) })));
-  put("wars", mapRows(world?.wars, (war) => ({ ...war, sideA: mapList(war.sideA, fromKey, to), sideB: mapList(war.sideB, fromKey, to) })));
+  put("wars", mapRows(world?.wars, (war) => {
+    const names = entries => mapList(entries, fromKey, to);
+    const next = { ...war, sideA: names(war.sideA), sideB: names(war.sideB) };
+    // A conference can outlive a change of government. Keep its seats
+    // current, but leave the signed articles themselves as history.
+    const result = war.outcome;
+    if (isRecord(result)) {
+      next.outcome = { ...result, lost: names(result.lost), dissolved: names(result.dissolved) };
+      if (result.chair) next.outcome.chair = one(result.chair);
+      if (result.pending) next.outcome.pending = names(result.pending);
+      if (result.signatures) next.outcome.signatures = mapRows(result.signatures,
+        entry => ({ ...entry, country: one(entry.country) }));
+    }
+    return next;
+  }));
   put("scenarioFronts", mapRows(world?.scenarioFronts, (front) => mapFront(front, fromKey, to)));
   put("startingForces", mapStartingForces(world?.startingForces, fromKey, to));
   // Keep the current obligation parties canonical without rewriting the

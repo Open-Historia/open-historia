@@ -185,6 +185,7 @@ export const warTimelineEventOpensWar = (war, history, eventId) => {
 
 // Another panel asking the Events panel to open on one event: the turn that
 // holds it, revealed through it, scrolled to and marked (time.jsx).
+export const SHOW_ORDER_RESULTS = "oh:show-order-results";
 export const SHOW_EVENT_ON_TIMELINE = "oh:show-event-on-timeline";
 
 export const showEventOnTimeline = (eventId) => {

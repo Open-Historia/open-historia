@@ -1,0 +1,33 @@
+/*! Open Historia — the war room and peace table. AGPL-3.0-or-later. */
+.oh-service {
+  border-top: 1px solid rgba(208, 211, 199, 0.18);
+  color: rgba(232, 232, 219, 0.79);
+  display: grid;
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+  gap: .12rem;
+  line-height: 1.4;
+  margin-block: .32rem;
+  padding-top: .32rem;
+}
+.oh-service-line {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .08rem .6rem;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.oh-service-line > bdi {
+  color: #eee8d8;
+  font-weight: 650;
+  margin-inline-start: auto;
+}
+.oh-service-losses strong {
+  color: #e6c6a4;
+  font-weight: 650;
+}
+.oh-service-losses small {
+  font-size: .64rem;
+  line-height: 1.35;
+}

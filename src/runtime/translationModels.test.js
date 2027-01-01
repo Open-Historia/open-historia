@@ -28,9 +28,9 @@ import {
 
 const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
-test("a model only where one reads right; the rest of the 22 have their packs alone", () => {
+test("a model only where one reads right; the rest of the 23 have their packs alone", () => {
   const covered = SHIPPED_PACK_LANGUAGES.filter((code) => translationModelFor(code));
-  assert.deepEqual(covered, ["ar", "de", "es", "fr", "id", "it", "nl", "pt", "ru", "sv", "zh"]);
+  assert.deepEqual(covered, ["ar", "da", "de", "es", "fr", "id", "it", "nl", "pt", "ru", "sv", "zh"]);
   for (const code of ["bn", "fa", "hi", "ja", "ko", "pl", "th", "tr", "uk", "ur", "vi"]) {
     assert.equal(translationModelFor(code), null, code);
   }
@@ -38,7 +38,7 @@ test("a model only where one reads right; the rest of the 22 have their packs al
   assert.equal(translationModelFor("pt-BR"), TRANSLATION_MODELS.pt, "a regional code is its language");
   assert.equal(translationModelFor(" DE "), TRANSLATION_MODELS.de);
   // Those without a pack, whose whole interface would otherwise be AI requests.
-  for (const code of ["da", "hu", "ro", "cs", "fi", "lv", "lt", "sk", "et", "el", "he", "ga", "mt"]) assert.ok(translationModelFor(code), code);
+  for (const code of ["hu", "ro", "cs", "fi", "lv", "lt", "sk", "et", "el", "he", "ga", "mt"]) assert.ok(translationModelFor(code), code);
 });
 
 test("every model is pinned, int8, 100 to 150 MB, Opus-MT as Transformers.js reads it", () => {

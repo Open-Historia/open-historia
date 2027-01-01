@@ -62,7 +62,7 @@ test("embedded Council renders the canonical background transcript instead of a 
 test("embedded Council follow-to-bottom tracks the transcript actually presented on screen", () => {
   const source = read("./chat.jsx");
   assert.match(source, /const presentedMessageCount = presentedMessages\.length;/);
-  assert.match(source, /messagesScrollRef\.current;[\s\S]*scroller\.scrollTo\(\{ top: scroller\.scrollHeight, behavior: "smooth" \}\);[\s\S]*\}, \[presentedMessageCount, isLoading, typingNext\]\);/);
+  assert.match(source, /messagesScrollRef\.current;[\s\S]*scroller\.scrollTo\(\{ top: scroller\.scrollHeight, behavior: "smooth" \}\);[\s\S]*\}, \[presentedMessageCount, isLoading, typingNext, latestPeaceId\]\);/);
   assert.doesNotMatch(source, /\}, \[messages, isLoading, typingNext\]\);/);
 });
 

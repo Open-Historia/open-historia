@@ -1,37 +1,9 @@
 /*! Open Historia — GPU ownership frontier-distance flood presentation © 2026 Open Historia contributors, AGPL-3.0-or-later (see LICENSE). */
+import { mapProgram, releaseMapHandle } from "../mapGLResources.js";
 import { politicalFillOpacityAtZoom } from "./presentationPolicy.js";
 
 export const OWNERSHIP_FLOOD_LAYER_ID = "ownership-transition-flood";
 export const MAX_ACTIVE_OWNERSHIP_FLOOD_FIELDS = 8;
-
-const compileShader = (gl, type, source) => {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader) || "unknown shader error";
-    gl.deleteShader(shader);
-    throw new Error(`Ownership flood shader compilation failed: ${log}`);
-  }
-  return shader;
-};
-
-const createProgram = (gl, vertexSource, fragmentSource) => {
-  const program = gl.createProgram();
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(program) || "unknown link error";
-    gl.deleteProgram(program);
-    throw new Error(`Ownership flood shader linking failed: ${log}`);
-  }
-  return program;
-};
 
 // --- Globe projection ---------------------------------------------------------
 // `gl_Position = u_matrix * vec4(a_pos, 0, 1)` is mercator-only: under the globe
@@ -135,8 +107,8 @@ const parseCssRgb = (value, fallback = [0.5, 0.5, 0.5]) => {
 
 const releaseField = (gl, field) => {
   if (!field) return;
-  try { if (field.texture) gl?.deleteTexture?.(field.texture); } catch {}
-  try { if (field.buffer) gl?.deleteBuffer?.(field.buffer); } catch {}
+  releaseMapHandle(gl, "deleteTexture", field.texture);
+  releaseMapHandle(gl, "deleteBuffer", field.buffer);
   field.texture = null;
   field.buffer = null;
 };
@@ -172,41 +144,50 @@ const materializeField = (gl, raw) => {
   const vertices = buildFieldVertices(raw?.bounds);
   if (!vertices.length) return null;
 
-  const texture = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(
-    gl.TEXTURE_2D,
-    0,
-    gl.RGBA,
-    width,
-    height,
-    0,
-    gl.RGBA,
-    gl.UNSIGNED_BYTE,
-    textureData,
-  );
+  let texture, buffer;
+  try {
+    texture = gl.createTexture();
+    if (!texture) throw new Error("Ownership transition texture unavailable");
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      width,
+      height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      textureData,
+    );
 
-  const buffer = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    buffer = gl.createBuffer();
+    if (!buffer) throw new Error("Ownership transition buffer unavailable");
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
 
-  return {
-    ...raw,
-    width,
-    height,
-    durationMs: Math.max(1, Number(raw?.durationMs) || 480),
-    delayMs: Math.max(0, Number(raw?.delayMs) || 0),
-    feather: Math.max(0.002, Math.min(0.28, Number(raw?.feather) || 0.028)),
-    fromRgb: parseCssRgb(raw?.fromColor),
-    toRgb: parseCssRgb(raw?.toColor),
-    texture,
-    buffer,
-  };
+    return {
+      ...raw,
+      width,
+      height,
+      durationMs: Math.max(1, Number(raw?.durationMs) || 480),
+      delayMs: Math.max(0, Number(raw?.delayMs) || 0),
+      feather: Math.max(0.002, Math.min(0.28, Number(raw?.feather) || 0.028)),
+      fromRgb: parseCssRgb(raw?.fromColor),
+      toRgb: parseCssRgb(raw?.toColor),
+      texture,
+      buffer,
+    };
+  } catch (error) {
+    // The failed field has not yet joined the list the caller can release.
+    releaseField(gl, { texture, buffer });
+    throw error;
+  }
 };
 
 export const createOwnershipFloodCustomLayer = ({
@@ -284,15 +265,16 @@ void main() {
 `;
     let program = null;
     try {
-      program = createProgram(gl, vertexSource, this._fragmentSource);
+      program = mapProgram(gl, "Ownership flood", vertexSource, this._fragmentSource);
     } catch (error) {
-      // Keep whatever already linked rather than losing the layer outright.
+      // The old shader is still valid for its own projection. Never
+      // start hiding regions with that shader on a different projection.
       this._failedProgramVariant = shaderData.variantName;
       (onError ?? this._onError)?.(error);
-      return Boolean(this._program);
+      return false;
     }
 
-    try { if (this._program) gl.deleteProgram(this._program); } catch {}
+    releaseMapHandle(gl, "deleteProgram", this._program);
     this._program = program;
     this._programVariant = shaderData.variantName;
     this._locations = {
@@ -312,7 +294,9 @@ void main() {
   startTransition(payload, callbacks = {}) {
     this.clearTransition();
     this._pendingPayload = payload;
-    this._callbacks = callbacks;
+    // A replacement may reuse the same callbacks. Give it a new identity
+    // so work already queued by the previous sweep cannot hide its fill.
+    this._callbacks = { ...callbacks };
     // Do not consume animation time while textures/buffers are still being
     // materialized. The clock starts only after the layer is ready and the
     // underlying old political fill has been hidden by Nations.
@@ -334,6 +318,20 @@ void main() {
     this._completionQueued = false;
   },
 
+  _notify(key, detail) {
+    const current = this._callbacks;
+    if (!current?.[key]) return;
+    queueMicrotask(() => {
+      if (current === this._callbacks) current[key](detail);
+    });
+  },
+
+  _finish(key, error) {
+    if (this._completionQueued) return;
+    this._completionQueued = true;
+    this._notify(key, error);
+  },
+
   _materializePending() {
     if (!this._pendingPayload || !this._gl) return;
     const rawFields = Array.isArray(this._pendingPayload?.fields)
@@ -343,31 +341,36 @@ void main() {
     try {
       for (const raw of rawFields) {
         const field = materializeField(this._gl, raw);
-        if (field) fields.push(field);
+        // The base fill is hidden for the whole sweep. A partial set
+        // leaves gaps, so ask the ordinary sweep to cover every region.
+        if (!field) throw new Error("Ownership flood contained an invalid field");
+        fields.push(field);
       }
     } catch (error) {
       for (const field of fields) releaseField(this._gl, field);
       this._pendingPayload = null;
       this._fields = [];
-      const callback = this._callbacks?.onError;
-      queueMicrotask(() => callback?.(error));
+      this._finish("onError", error);
       return;
     }
     this._pendingPayload = null;
     this._fields = fields;
     if (!fields.length) {
-      const callback = this._callbacks?.onError;
-      queueMicrotask(() => callback?.(new Error("Ownership flood contained no drawable fields")));
+      this._finish("onError", new Error("Ownership flood contained no drawable fields"));
       return;
     }
   },
 
   render(gl, args) {
+    if (!this._callbacks || this._completionQueued) return;
     const projection = projectionDataFromRenderArgs(args);
     if (!projection) return;
     // The prelude changes when the projection does, so recompile on the frame
     // the globe turns on rather than drawing mercator geometry onto a sphere.
-    if (!this._ensureProgram(gl, shaderDataFromRenderArgs(args)) || !this._locations) return;
+    if (!this._ensureProgram(gl, shaderDataFromRenderArgs(args)) || !this._locations) {
+      this._finish("onError", new Error("Ownership flood projection unavailable"));
+      return;
+    }
     if (this._pendingPayload) this._materializePending();
     if (!this._fields.length) return;
 
@@ -382,8 +385,7 @@ void main() {
       this._startedAt = now;
       if (!this._readyNotified) {
         this._readyNotified = true;
-        const callback = this._callbacks?.onReady;
-        queueMicrotask(() => callback?.());
+        this._notify("onReady");
       }
       this._map?.triggerRepaint?.();
       return;
@@ -422,11 +424,7 @@ void main() {
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
     } catch (error) {
-      if (!this._completionQueued) {
-        this._completionQueued = true;
-        const callback = this._callbacks?.onError;
-        queueMicrotask(() => callback?.(error));
-      }
+      this._finish("onError", error);
       return;
     }
 
@@ -435,16 +433,12 @@ void main() {
       return;
     }
 
-    if (!this._completionQueued) {
-      this._completionQueued = true;
-      const callback = this._callbacks?.onComplete;
-      queueMicrotask(() => callback?.());
-    }
+    this._finish("onComplete");
   },
 
   onRemove(_map, gl) {
     this.clearTransition();
-    try { if (this._program) gl.deleteProgram(this._program); } catch {}
+    releaseMapHandle(gl, "deleteProgram", this._program);
     this._program = null;
     this._programVariant = "";
     this._failedProgramVariant = "";

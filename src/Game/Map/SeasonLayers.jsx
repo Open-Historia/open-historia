@@ -13,7 +13,7 @@
 // and the scenario fights its wars with seasons and weather
 // (runtime/warSettings.js).
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { MAP_SETTING_KEYS, useMapSettingDefaultOn } from "../../runtime/mapSettings.js";
@@ -21,7 +21,7 @@ import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { warSettingsOf } from "../../runtime/warSettings.js";
 import { climateZonesOf } from "../../runtime/worldGeographyDefaults.js";
 import { GLOBE_TOP_LAT, MERCATOR_TOP_LAT, seasonTintField, seasonTintHeight } from "./seasonTint.js";
-import { SEASON_TINT_PROTOCOL, SEASON_TINT_TILE_SIZE, setSeasonTintPicture } from "./seasonTintTiles.js";
+import { SEASON_TINT_PROTOCOL, SEASON_TINT_TILE_SIZE, releaseSeasonTint, seasonTintPicture, setSeasonTintPicture, subscribeSeasonTint } from "./seasonTintTiles.js";
 import { ensureSeasonTintProtocol } from "./mapLibreSetup.js";
 import { useLayerOrder } from "./useLayerOrder.js";
 
@@ -61,27 +61,29 @@ const SeasonLayers = ({ isGlobe = false }) => {
     return made;
   }, [width, height]);
   // The picture for the date, drawn onto the canvas the map reads.
-  const [drawn, setDrawn] = useState(null);
+  const picture = useSyncExternalStore(subscribeSeasonTint, seasonTintPicture, seasonTintPicture);
+  const drawn = shown && picture?.canvas === canvas ? picture : null;
+  useEffect(() => () => releaseSeasonTint(canvas), [canvas]);
   useEffect(() => {
     if (!shown || !canvas) {
-      setDrawn(null);
+      releaseSeasonTint(canvas);
       return;
     }
     const field = seasonTintField({ zones, date, width, height, topLat });
     if (!field) {
-      setDrawn(null);
+      releaseSeasonTint(canvas);
       return;
     }
     const context = canvas.getContext("2d");
     if (!context) {
-      setDrawn(null);
+      releaseSeasonTint(canvas);
       return;
     }
     const pixels = context.createImageData(width, height);
     pixels.data.set(field.data);
     context.putImageData(pixels, 0, 0);
     // (Each picture is tiles of its own: a new number in their address.)
-    setDrawn({ number: setSeasonTintPicture(canvas, topLat) });
+    setSeasonTintPicture(canvas, topLat);
   }, [shown, canvas, zones, date, width, height, topLat]);
 
   useLayerOrder(map, LAYERS, Boolean(drawn));

@@ -10,7 +10,7 @@
 //
 // Flat shapes only: nothing is a gradient, nothing purple.
 
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 
 import { soundEffectsEnabled } from "../../../../runtime/vaultSounds.js";
 import { Brackets, FeatureCards, ICONS, Plate, Reveal, Rule, forever, motion, noticeDate, useNarrow, useStill } from "../updateKit.jsx";
@@ -179,13 +179,12 @@ const Staff = ({ still }) => (
 const Music = ({ banner, update }) => {
   const still = useStill();
   const narrow = useNarrow();
-  const keys = useRef(NOTES.map((_, at) => PITCHES[at % PITCHES.length]));
   return (
     <Plate surface={{ background: MUSIC_INK, border: `1px solid rgba(226,176,74,0.35)`, borderRadius: "16px" }}>
       <Brackets colour={MUSIC_GOLD} inset="0.7rem" length="1.6rem" thickness={1.5} />
       <Reveal delay={150} style={{ background: STAGE, borderBottom: `1px solid rgba(226,176,74,0.25)`, height: narrow ? "11rem" : "clamp(12rem, 26vw, 16rem)", overflow: "hidden", position: "relative" }}>
         <Staff still={still} />
-        {NOTES.map((note, at) => <FloatingNote key={at} narrow={narrow} note={note} pitch={keys.current[at]} still={still} />)}
+        {NOTES.map((note, at) => <FloatingNote key={at} narrow={narrow} note={note} pitch={PITCHES[at % PITCHES.length]} still={still} />)}
         <div style={{ bottom: "0.55rem", color: CREAM_SOFT, fontFamily: MUSIC_SERIF, fontSize: "0.78rem", fontStyle: "italic", pointerEvents: "none", position: "absolute", right: "0.9rem" }}>Touch the notes</div>
       </Reveal>
       <div style={{ padding: narrow ? "1.2rem 1.1rem 1.3rem" : "1.5rem 2rem 1.7rem" }}>

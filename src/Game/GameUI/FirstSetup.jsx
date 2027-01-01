@@ -24,6 +24,8 @@ import { DEFAULT_LANGUAGE, getStoredLanguage, getUiLanguageOptions, isRtlLanguag
 import { motionReduced } from "../../runtime/motion.js";
 import { switchLanguage } from "../../runtime/translator.js";
 import { DEFAULT_UI_THEME, UI_THEME_PRESETS, selectUiTheme, useUiTheme } from "../../runtime/uiTheme.js";
+import { languageFlag } from "../../runtime/languageFlags.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import "./firstSetup.css";
 
 const GREETING_MS = 4400;
@@ -93,6 +95,8 @@ const LanguagePage = ({ onChosen }) => {
             lang={option.code}
             data-no-translate
           >
+            {languageFlag(option.code) && <img className="oh-setup-language-flag" alt="" aria-hidden="true"
+              draggable="false" src={bundledFlagUrl(languageFlag(option.code))} />}
             <span className="oh-setup-language-native" dir={isRtlLanguage(option.code) ? "rtl" : "ltr"}>{option.native}</span>
             {option.native !== option.name && <span className="oh-setup-language-name">{option.name}</span>}
           </button>

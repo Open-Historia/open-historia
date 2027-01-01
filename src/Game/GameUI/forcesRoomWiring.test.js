@@ -57,7 +57,8 @@ test("what the room tells the player goes through the translation: an order refu
 });
 
 test("the commander is given the war from the head of the drawer, and the change goes where the advisor's menu's does", () => {
-  assert.match(panel, /<ForcesCommand game=\{game\} navies=\{navies\} air=\{aircraft\} \/>/);
+  assert.match(panel, /<ForcesCommand game=\{game\} navies=\{navies\} air=\{aircraft\} fighting=\{!!relations\?\.fights\(player\)\}/);
+  assert.match(panel, /divisions=\{domain === "land" \? mine : null\} orders=\{liveOrders\} select=\{pickArmy\}/);
   const command = read("forcesCommand.jsx");
   assert.match(command, /onToggle=\{\(\) => change\(\{ war: !on \}\)\}/);
   assert.match(command, /await changeAutopilot\(op\);/);
@@ -104,7 +105,11 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
     assert.match(text, /transform: out \? "translateX\(0\)" : "translateX\(-100%\)",/);
     assert.match(text, /aria-expanded=\{!tucked\}/);
     assert.match(text, /flexDirection: "column",\s*alignItems: "center",\s*gap: "0\.28rem",/);
-    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",\s*height: KEY_(?:SIZE|HEIGHT),/, "a key is a picture over a word");
+    assert.match(text, /flexDirection: "column",\s*fontFamily: [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*fontSize: "0\.5\d?rem",\s*fontWeight: 700,\s*gap: "0\.16rem",/, "a key is a picture over a word");
+    if (text === rail) {
+      assert.match(text, /minHeight: KEY_HEIGHT,/, "translated labels can grow beyond the usual key height");
+      assert.match(text, /whiteSpace: "normal", overflowWrap: "anywhere"/, "a long label wraps inside its key");
+    } else assert.match(text, /height: KEY_SIZE,/);
     assert.match(text, /role="toolbar"\s*aria-label="Troop tools"\s*aria-orientation="vertical"/);
     assert.match(text, /data-oh-war-room-rail-tab=""/);
     assert.match(text, /data-oh-war-room-hint=""/);
@@ -127,19 +132,19 @@ test("the tool bar keeps its layout: a rail at the left edge, a count at its hea
   assert.doesNotMatch(panel, /kind: "move", path:/);
   assert.match(read("../Map/ForcesTools.jsx"), /reportWarRoomWay\("move", points\.length >= 2 && length >= WAY_LEAST_PX \? points\.map\(home\) : \[home\(points\[points\.length - 1\]\)\], \{\}\);/);
   // What a key cannot do it says why, and the plate beside the rail speaks only while there is something to say.
-  assert.match(rail, /const says = shown && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
+  assert.match(rail, /const says = shown && tool !== "border" && !frontRibbon && \(turnRunning \|\| drawing \|\| !none \|\| Boolean\(notice\) \|\| supply\);/);
   assert.match(rail, /\{turnRunning && <>A turn is being resolved\. Orders are taken once it has landed\.<\/>\}/);
   assert.match(rail, /setWarRoom\(\{ rail: Math\.round\(railRef\.current\?\.getBoundingClientRect\(\)\.right \?\? 0\) \}\)/);
   // The rail only shows and asks: it writes nothing itself.
   assert.doesNotMatch(rail, /sendForcesOp|mutateWorldState|writeWorldState/);
   assert.match(panel, /<ForcesRail\s+shown=\{railShown\}\s+top=\{railTop\}/);
-  assert.match(panel, /const railShown = open && begun && \(!isMobile \|\| foldedNow\);/);
+  assert.match(panel, /const railShown = open && begun && \(!isMobile \|\| foldedNow\) && tool !== "flightRegion";/);
 });
 
 test("Advance: an arrow dragged on the map, an arrow a formation drawn while it is dragged, and one order through the same door as any order", () => {
   // "there should be an advance order that draws arrows for each troop individually" (the owner, 2026-11-26).
   assert.match(rail, /label="Advance" title="Advance: [^"]+" on=\{tool === "advance"\} disabled=\{locked \|\| none\} onClick=\{\(\) => onTool\("advance"\)\}><AdvanceArrowsIcon \/>/, "it needs formations picked out");
-  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 19\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
+  assert.match(rail, /const KEY_HEIGHT = `clamp\(2\.2rem, calc\(\(100vh - 19\.5rem\) \/ 20\), \$\{KEY_SIZE\}\)`;/, "every key still in sight, one more of them");
   const tools = read("../Map/ForcesTools.jsx");
   assert.match(tools, /const pushing = tool === "advance";/);
   assert.match(tools, /setWarRoom\(\{ advance: drawn \}\);/, "while it is dragged the room is told where");
@@ -166,7 +171,7 @@ test("the room writes through its own seam, and a shared game's host writes the 
   // (An order one of the player's generals gave for him is told as the general's: forcesGeneralWiring.test.js.)
   assert.match(writes, /if \(inSharedGame\(\)\) \{\s*const answer = await requestFromHost\("forces", \{ op: sent, \.\.\.\(general \? \{ general: true \} : \{\}\) \}\);/);
   assert.match(writes, /if \(turnRunning\(\)\) throw new Error\(FORCES_TURN_RUNNING\);/);
-  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, men, by: general \? "general" : "player", era: eraOf\(String\(game\?\.gameDate \?\? ""\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, game\?\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/);
+  assert.match(writes, /const result = applyForcesOp\(world\?\.forces, sent, \{ separateBatches: industrialCampaign\(world, game\), player: game\?\.country, date: game\?\.gameDate \|\| game\?\.startDate, fieldable, men, by: general \? "general" : "player", era: eraOf\(String\(game\?\.gameDate \?\? ""\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, game\?\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/);
   const host = read("../../multiplayer/host/gameHost.js");
   assert.match(host, /forces: async \(connection, \{ op, general \}, seat, \{ store \}\) => \{\s*if \(round\.status\(\)\.phase === "resolving"\) return "The round is being resolved: orders are taken once it has landed\.";\s*const sent = cleanForcesOp\(op\);/);
   assert.match(host, /const result = applyForcesOp\(world\?\.forces, sent, \{ player: seat\.country, date: clean\(game\?\.gameDate\), fieldable, men, by: general === true \? "general" : "player", era: eraOf\(clean\(game\?\.gameDate\), eraSettingOf\(world\)\), atWar: atWarWith\(world\?\.wars, seat\.country\), unitTypes: armsOf\(world, .*?\)\.unitTypes \}\);/, "whose formations they are is the seat's country");
@@ -310,12 +315,14 @@ test("Call up raises new formations, and is told apart from Formation in what it
   assert.match(panel, /if \(name === "callup" && getWarRoom\(\)\.tool !== "callup"\) \{\s*setPlate\(""\);\s*dropFormations\(\);/, "and Call up taken up puts away the formations waiting");
   // A click names the town of the player's they form up nearest, of those its call-ups form up in; the tool stays.
   const tools = read("../Map/ForcesTools.jsx");
-  assert.match(tools, /if \(named !== "callup"\) takeTool\("pan"\);/);
+  assert.match(tools, /if \(named !== "callup" && named !== "flightRegion"\) takeTool\("pan"\);/);
   assert.match(panel, /callUpTownNear\(stationsOf\(atlasRef\.current, playerRef\.current, \{ cities: citiesRef\.current, holderOf: holders\.holder \}\), place, atlasRef\.current\?\.measure\)/);
   // (All of one of the scenario's own troop types, where the player picks one: runtime/forces/troopTypes.js.)
-  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\), \.\.\.\(unitType \? \{ unitType \} : \{\}\) \}\)/, "and the op names no formations");
+  assert.match(panel, /act\(\{ op: "callup", count, \.\.\.\(destination && \{ destination \}\), \.\.\.\(callupTown \? \{ near: callupTown\.at \} : \{\}\), \.\.\.\(unitType \? \{ unitType \} : \{\}\) \}\)/, "and the op names no formations");
   const plates = read("forcesPlates.jsx");
-  assert.match(plates, /New formations, drafted from your country's men\. None of the formations you have now is moved\./);
+  assert.match(plates, /onCall\(count, unitType, destination\)/);
+  assert.match(plates, /data-oh-callup-destination/);
+  assert.match(plates, /data-oh-callup-rally/);
   assert.match(plates, /They form up in your towns nearest <Name>\{town\}<\/Name> as the weeks pass\./, "the town by its name");
   // The town nearest the place pointed at, of the country's own.
   const stations = [{ lng: 21, lat: 52.2, name: "Warszawa" }, { lng: 19.9, lat: 50.06, name: "Kraków" }];
@@ -325,7 +332,20 @@ test("Call up raises new formations, and is told apart from Formation in what it
 
 test("the room's store: the forces engine's tools, and what is picked out by id", () => {
   for (const tool of FORCES_TOOLS) assert.ok(WAR_ROOM_TOOLS.includes(tool));
-  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup"]);
+  openForcesRoom();
+  assert.match(rail, /label="Front" title="Front line"/);
+  assert.match(rail, /new CustomEvent\("oh:draw-front"\)/);
+  setWarRoom({ frontAvailable: true });
+  assert.equal(getWarRoom().frontAvailable, true);
+  takeTool("border");
+  setWarRoom({ border: { mode: "draw" }, clockMount: {} });
+  assert.equal(getWarRoom().tool, "border");
+  assert.equal(getWarRoom().border.mode, "draw");
+  closeWarRoom();
+  assert.equal(getWarRoom().border, null);
+  assert.equal(getWarRoom().frontAvailable, false);
+  assert.equal(getWarRoom().clockMount, null);
+  assert.deepEqual([...FORCES_TOOLS], ["move", "advance", "take", "fallback", "formation", "callup", "border", "flightRegion"]);
   closeWarRoom();
   openForcesRoom();
   assert.equal(getWarRoom().open, true);

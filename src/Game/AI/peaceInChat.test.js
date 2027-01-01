@@ -91,14 +91,14 @@ test("the war's figures are in every prompt where a country at war speaks or dec
   // A leader's reply in a one-on-one chat.
   const main = read("main.jsx");
   const leader = main.slice(main.indexOf("export async function buildDiplomaticSystemPrompt("), main.indexOf("const advisorSessions = createAdvisorSessionRegistry();"));
-  assert.ok(leader.includes("const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800 }) : \"\";"));
-  assert.ok(leader.includes("describePeaceTalk({ world: worldData, speaker, player: playerName, form: \"line\" })"));
+  assert.ok(leader.includes("const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800, date: identity.gameDate }) : \"\";"));
+  assert.ok(leader.includes("preparePeaceTalk({ world: worldData, speaker, player: playerName, form: \"decision\", date: identity.gameDate, message: playerMessage })"));
   assert.ok(leader.includes("${wars ? `\\n\\n${wars}` : \"\"}${peaceTalk ? `\\n\\n${peaceTalk}` : \"\"}"));
   const gameplay = read("gameplay.js");
   // A group chat's turn, for every AI participant.
   const batch = gameplay.slice(gameplay.indexOf("export const runChatActionBatch = async ("), gameplay.indexOf("// Once a completed turn lands, formal ballots"));
-  assert.ok(batch.includes("buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400 }),"));
-  assert.ok(batch.includes("describePeaceTalk({ world: bundle.world, speaker, player, form: \"field\" })"));
+  assert.ok(batch.includes("buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400, date: bundle.game?.gameDate }),"));
+  assert.ok(batch.includes("describePeaceTalk({ world: bundle.world, speaker, player, form: \"field\", date: bundle.game?.gameDate })"));
   assert.ok(batch.includes("payload?.[PEACE_ANSWERS_FIELD]"));
   // The pulse between rounds: the player's enemies and those beside it.
   const idle = gameplay.slice(gameplay.indexOf("export const maybeSendIdleDiplomacy = async () => {"));
@@ -127,8 +127,9 @@ test("a leader at war with the player is told what is on the table, and how to s
   const accepted = answerPeaceProposal(put, { from: "Borduria", to: "Aland", verdict: { verdict: "accept" }, players: ["Aland"], date: "1915-01-12", round: 8 });
   assert.equal(accepted.world.wars[0].status, "ended");
   const chat = read("../GameUI/chat.jsx");
-  assert.ok(chat.includes("const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage("));
-  assert.ok(chat.includes("void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })"));
+  assert.ok(chat.includes("const { reply, reaction, memorySummary, peace, treaty, decision, peaceSession } = await sendDiplomaticMessage("));
+  assert.ok(chat.includes("peace && !proposal ? { line: peace, expected: peaceSession, reply } : null"));
+  assert.match(chat, /await answerPeaceInChat\(\{\s*\.\.\.settlement, speaker: country\.name, chatId: thread\.id, messageId: replies\[0\]\.id,\s*letter: \{ campaign, game, append \}/u);
 });
 
 // "accepte" from a leader writing in French made no peace: the verdict was read
@@ -195,7 +196,9 @@ test("a skip's answer with a peace offer lands as a chat message carrying its te
   // The turn writes it so, and nowhere else does an offer come from.
   const gameplay = read("gameplay.js");
   assert.ok(gameplay.includes("const terms = peaceOffer && typeof peaceOffer === \"object\" ? termsOfLetter(peaceOffer) : null;"));
-  assert.ok(gameplay.includes("const nextChat = await opening({ ...letter, source: \"outreach\", ...(offerMessageId ? { openingMessageId: offerMessageId } : {}) }, \"\", { revealWith: lastTurnEventId });"));
+  assert.ok(gameplay.includes("const letterId = freshLetterId(offerMessageId, worldWithImpacts.peaceOffers, nextGame.gameDate);"));
+  assert.ok(gameplay.includes("messageId: letterId,"));
+  assert.ok(gameplay.includes("const nextChat = await opening({ ...letter, source: \"outreach\", ...(letterId ? { openingMessageId: letterId } : {}) }, \"\", { revealWith: lastTurnEventId });"));
   // The skip's treaty lines, with the offers its end of a player's war accepted (playersWarsHold.js), reach the turn.
   assert.ok(gameplay.includes("const toldTreaties = readTreatyLines(result.peaceTreaties);") && gameplay.includes("treaties: turnTreaties,"));
   assert.ok(gameplay.includes("peaceTreaties: merged.peaceTreaties,"));

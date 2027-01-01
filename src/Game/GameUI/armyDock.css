@@ -1,0 +1,106 @@
+/*! Open Historia — field commands. AGPL-3.0-or-later (see LICENSE). */
+.oh-army-dock {
+  position: fixed;
+  inset-inline: auto;
+  left: calc(5.8rem + env(safe-area-inset-left, 0px));
+  right: calc(var(--oh-room-size) + .75rem);
+  bottom: calc(.75rem + var(--oh-room-foot) + env(safe-area-inset-bottom, 0px));
+  z-index: 9997;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .45rem;
+  color: var(--oh-hud-text, #eef2f6);
+  font: 600 .77rem/1.25 sans-serif;
+  pointer-events: none;
+  container-type: inline-size;
+}
+.oh-army-bar, .oh-army-roster {
+  box-sizing: border-box;
+  background: rgba(25,27,32,.96);
+  border: 1px solid var(--oh-grey-border, #4a505b);
+  display: flex;
+  flex-direction: column;
+  gap: .36rem;
+  padding: .45rem;
+  max-width: 100%;
+  border-radius: .82rem;
+  box-shadow: 0 5px 24px #0005;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.oh-army-bar { width: fit-content; max-width: min(100%, 53rem); }
+.oh-army-dock :is(button,input,select) {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: .35rem; padding: .4rem .55rem;
+  border: 1px solid #ffffff1c; border-radius: .46rem;
+  background: rgba(255,255,255,.055); color: inherit;
+  font: inherit; cursor: pointer; min-width: 0; min-height: 2rem;
+  overflow-wrap: anywhere;
+}
+.oh-army-dock svg { flex: none; }
+.oh-army-dock button:disabled { opacity: .43; cursor: default; }
+.oh-army-dock button:not(:disabled):hover { background-color: #ffffff19; border-color: #ffffff5e; }
+.oh-army-dock button:is([aria-pressed=true],[aria-expanded=true],[data-over=true]),
+.oh-army-dock [data-oh-army-start]:enabled { color: #a7eaff; border-color: #2bc1f399; background-color: #2bc1f322; }
+.oh-army-dock [data-oh-army-stop]:enabled { color: #ffaba0; border-color: #ee8b7b99; background-color: #ee8b7b1c; }
+.oh-army-controls, .oh-army-carousel, .oh-army-strip, .oh-army-unit, .oh-army-choices {
+  display: flex; gap: .3rem; min-width: 0; align-items: stretch;
+}
+.oh-army-orders { justify-content: center; }
+.oh-army-controls strong { flex: 1; align-self: center; padding-inline-start: .4rem; }
+.oh-army-orders [data-oh-army-roster] { white-space: nowrap; color: #a7eaff; }
+.oh-army-orders button:has(span) { flex: 1 1 auto; }
+.oh-army-dock .oh-army-controls button:only-child { flex: 1; }
+.oh-army-strip { flex: 1; overflow-x: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.oh-army-strip .oh-army-card {
+  flex: 1 0 7.3rem; text-align: start; gap: .5rem;
+  border-inline-start: 3px solid var(--oh-army-colour); padding: .35rem .5rem;
+}
+.oh-army-card svg { color: var(--oh-army-colour); }
+.oh-army-card > span, .oh-army-unit button > span { flex: 1; min-width: 0; }
+.oh-army-dock b, .oh-army-dock small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.oh-army-dock small { color: var(--oh-hud-muted,#b3bac3); font-weight: 500; font-size: .71rem; }
+.oh-army-card i { margin-top: .24rem; width: 100%; max-width: 8rem; height: 3px; border-radius: 2px; display: block; background: #0007; }
+.oh-army-card i span { display: block; height: 100%; background: var(--oh-army-colour); border-radius: inherit; }
+.oh-army-dock [data-oh-army-create] { flex: 0 0 auto; max-width: 30%; border-style: dashed; }
+.oh-army-roster { width: min(25rem,100%); max-height: min(62dvh, calc(100dvh - var(--oh-room-foot) - 13rem)); overflow-y: auto; padding: .65rem; }
+.oh-army-roster .oh-army-controls > :is(input,select,button:has(span),button:not(:has(svg))) { flex: 1; }
+.oh-army-dock input { cursor: text; background: #0003; }
+.oh-army-dock option { background: #22242b; color: #edf2f7; }
+.oh-army-scroll { min-height: 5rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.oh-army-unit { margin-block: .2rem; }
+.oh-army-unit button:first-child { flex: 1; text-align: start; padding: .36rem .45rem; }
+.oh-army-unit i { border: 1px solid #ffffff3a; width: 1rem; height: 1rem; text-align: center; font-style: normal; border-radius: .2rem; }
+.oh-army-choices { flex-wrap: wrap; max-height: 6rem; overflow-y: auto; flex: none; }
+.oh-army-roster > small { white-space: normal; }
+.oh-army-dock[data-phone=true] { left: 4.1rem; right: .3rem; bottom: calc(.28rem + var(--oh-room-foot)); z-index: 10031; }
+.oh-army-dock[data-short=true] { align-items: flex-start; }
+@container (max-width: 44rem) {
+  .oh-army-orders button:not([data-oh-army-roster]) span { display: none; }
+  .oh-army-bar { width: 100%; }
+  .oh-army-dock[data-short=true] .oh-army-bar { width: auto; }
+  .oh-army-orders button { padding: .36rem; }
+  .oh-army-dock [data-oh-army-create] span { display: none; }
+  .oh-army-strip .oh-army-card { flex-basis: 6.4rem; gap: .25rem; padding: .32rem; }
+  .oh-army-card svg { width: 19px; }
+  .oh-army-roster { max-height: calc(100dvh - var(--oh-room-foot) - 8rem); padding: .38rem; }
+}
+@container (max-width: 20rem) {
+  .oh-army-orders { gap: .12rem; }
+  .oh-army-bar { padding: .26rem; }
+  .oh-army-orders button { padding: .21rem; }
+  .oh-army-orders button svg { width: 14px; }
+}
+.oh-army-country {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem .6rem;
+  flex-wrap: wrap;
+  padding: .23rem .55rem;
+  color: #ffcd91;
+  font-size: .75rem;
+  overflow-wrap: anywhere;
+}
+.oh-army-country span { color: #d3dae0; font-variant-numeric: tabular-nums; }

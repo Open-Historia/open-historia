@@ -44,15 +44,18 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
+import { rosterRoom } from "./production.js";
+import { deliveredUnit } from "../industry.js";
+import { workDone } from "../factoryLine.js";
 import { weaponOn } from "./arms.js";
-import { FULL_STRENGTH, LINE_WORKS_AT } from "./constants.js";
+import { FULL_STRENGTH, HANGARS_MOST, LINE_WORKS_AT } from "./constants.js";
 import { AIRFIELD_OFF_KM } from "../warSettings.js";
 import { drawFrom, kmBetween } from "./globe.js";
 import { sheetOf } from "./nearby.js";
 import { nameKey } from "./parties.js";
 import { landingDue } from "./naval.js";
 import { findsFrom, foundBy } from "./sight.js";
-import { FULL_READY, wingMissionOf, wingRecord } from "./wings.js";
+import { FULL_READY, WINGS_MOST, wingMissionOf, wingRecord } from "./wings.js";
 
 export const AIR_SUPPORT = 0.25;
 export const AIR_INTERDICT = 0.2;
@@ -102,6 +105,10 @@ export const fliesOver = (run, region) => {
 //   airfields   the designer's word on airfields (runtime/warSettings.js airfieldsOf)
 export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, airfields = [] } = {}) => {
   run.airfieldMarks = list(airfields);
+  run.airQualityOf = owner => {
+    const quality = typeof qualityOf === "function" ? Number(qualityOf(owner)) : 1;
+    return quality > 0 ? quality : 1;
+  };
   run.wings = [];
   run.wingById = new Map();
   run.airPaths = [];
@@ -109,15 +116,14 @@ export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, air
   for (const record of list(stored?.wings)) {
     const wing = wingRecord(record);
     if (!wing) continue;
-    const fig = run.arms.of(wing.unitType) ?? run.arms.airRole(wing.kind, wing.owner);
+    const fig = run.arms.wing(wing);
     if (!fig || fig.base !== "air") continue;
-    const quality = typeof qualityOf === "function" ? Number(qualityOf(wing.owner)) : 1;
     const flying = {
       ...wing,
       key: nameKey(wing.owner),
       fig,
-      unitType: wing.unitType || fig.id,
-      quality: quality > 0 ? quality : 1,
+      unitType: fig.id,
+      quality: run.airQualityOf(wing.owner),
       baseLng: wing.base[0],
       baseLat: wing.base[1],
       lng: wing.base[0],
@@ -145,7 +151,11 @@ export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, air
 export const layDownWings = (run, owner, count, { type = "", near = null, days = null } = {}) => {
   const figures = run.arms.of(type);
   const asked = Math.max(0, Math.round(Number(count) || 0));
-  if (!figures || figures.base !== "air" || !(asked > 0)) return 0;
+  if (!figures || figures.base !== "air" || !(asked > 0) || run.hangars.length + asked > HANGARS_MOST) return 0;
+  if (run.factories?.has(nameKey(owner))) {
+    if (run.hangars.length + asked > rosterRoom(run.wings, WINGS_MOST)) return 0;
+    days = figures.days;
+  }
   for (let at = 0; at < asked; at += 1) run.hangars.push({ owner, unitType: figures.id, since: run.dateOf(run.day), days: Math.max(0, Math.round(days ?? figures.days ?? 0)), began: run.day, ...(Array.isArray(near) ? { near } : {}) });
   return asked;
 };
@@ -155,22 +165,32 @@ export const layDownWings = (run, owner, count, { type = "", near = null, days =
 export const launchWings = (run) => {
   if (!(run.hangars?.length > 0)) return;
   const kept = [];
+  let room = rosterRoom(run.wings, WINGS_MOST);
   for (const entry of run.hangars) {
-    if (run.day - entry.began < entry.days) {
+    const factory = run.factories?.get(nameKey(entry.owner));
+    if (room <= 0 || (factory ? entry.paused || !factory.air || !workDone(entry) : run.day - entry.began < entry.days)) {
       kept.push(entry);
       continue;
     }
     const seat = run.capitalRegionOf?.(entry.owner) ?? -1;
     const near = entry.near ?? (seat >= 0 ? run.atlas.regions[seat].at : null);
-    const field = near ? nearestAirfield(run, entry.owner, near) : null;
     const figures = run.arms.of(entry.unitType);
-    if (!field || !figures) continue;
+    const field = near ? nearestAirfield(run, entry.owner, near, { anywhere: figures?.basing === "anywhere" }) : null;
+    if (!field || !figures) {
+      if (factory) kept.push(entry);
+      continue;
+    }
     const wing = wingRecord({ id: `w${run.next}`, owner: entry.owner, kind: figures.role || "fighter", unitType: figures.id, base: field, strength: FULL_STRENGTH });
-    if (!wing) continue;
+    if (!wing) {
+      if (factory) kept.push(entry);
+      continue;
+    }
     run.next += 1;
-    const flying = { ...wing, key: nameKey(wing.owner), fig: figures, quality: 1, baseLng: field[0], baseLat: field[1], lng: field[0], lat: field[1], aloft: false, flew: false, gone: false };
+    const flying = { ...wing, key: nameKey(wing.owner), fig: figures, quality: run.airQualityOf(wing.owner), baseLng: field[0], baseLat: field[1], lng: field[0], lat: field[1], aloft: false, flew: false, gone: false };
     run.wings.push(flying);
+    room--;
     run.wingById.set(flying.id, flying);
+    if (factory) deliveredUnit(factory, run.dateOf(run.day + 1), "air", entry.unitType);
     run.say({ k: "wing raised", id: flying.id, owner: flying.owner });
   }
   run.hangars = kept;
@@ -422,7 +442,7 @@ const hitTroops = (run, wing, region, through) => {
   const below = run.troops.filter((troop) => !troop.gone && troop.region === region && !troop.aboard && run.relations.hostile(wing.owner, troop.owner));
   if (below.length === 0) return "missed";
   const pool = BOMB_TROOPS * gun.power * through;
-  for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)));
+  for (const troop of below) run.lose(troop, Math.min(troop.strength, (pool / below.length) * (troop.works > 0 || troop.lineLevel > 0 ? SHELTERED : 1)), wing.owner);
   return "hit";
 };
 
@@ -533,7 +553,8 @@ export const addPath = (run, { kind, owner, victim = "", from, to, result, by = 
     return same;
   }
   if (paths.length >= AIR_PATHS_MOST) return null;
-  const path = { d: run.day, k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}), ...(seenBy.length > 0 ? { w: seenBy } : {}) };
+  const date = run.dateOf?.(run.day);
+  const path = { d: run.day, ...(date ? { date } : {}), k: kind, o: owner, ...(victim ? { v: victim } : {}), f, t, r: result, n: 1, ...(by ? { by } : {}), ...(place ? { p: place } : {}), ...(seenBy.length > 0 ? { w: seenBy } : {}) };
   paths.push(path);
   return path;
 };
@@ -586,7 +607,10 @@ export const wingsEvening = (run) => {
   for (const wing of run.wings) {
     if (wing.gone) continue;
     // (A mission of one day, an event's strike, is over: the wing is its staff's again.)
-    if (wing.mission?.once && wing.mission.state === "standing") wing.mission = { ...wing.mission, state: "done" };
+    if (wing.mission?.once && wing.mission.state === "standing") {
+      const missed = wing.mission.clearance && !(wing.flew && wing.aloft);
+      wing.mission = { ...wing.mission, state: missed ? "stopped" : "done" };
+    }
     if (!(wing.strength >= 1)) {
       wing.gone = true;
       run.say({ k: "wing lost", id: wing.id, owner: wing.owner });

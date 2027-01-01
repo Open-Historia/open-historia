@@ -12,8 +12,10 @@
 // - suitable for the Stats -> Current Conflicts panel
 
 import { normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
+import { tradeAfterPeace } from "../../runtime/modernDayTrade.js";
+import { holdingFire } from "../../runtime/ceasefire.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
-import { isBoundToDefend } from "../../runtime/alliances.js";
+import { defenceAccess } from "../../runtime/alliances.js";
 import {
   LIVE_WAR_STATUSES,
   MAX_WAR_SIDE_MEMBERS,
@@ -459,7 +461,7 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
       note: (startNote ? startNote.cause : normalizeString(update.note)) || normalizeString(war.note),
       sourceEventIds: [...normalizeArray(war.sourceEventIds), ...eventIds],
       storylineIds: [...normalizeArray(war.storylineIds), ...storylineIds],
-      lastUpdatedDate: eventDate || war.lastUpdatedDate,
+      lastUpdatedDate: op === "resume" && war.ceasefireUntil ? war.ceasefireUntil : eventDate || war.lastUpdatedDate,
       updatedRound: turn,
     });
     if (!normalized) return { error: `War ${war.id} became invalid after ${op}.` };
@@ -488,6 +490,11 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
     }
     const [sideA, sideB] = warSidesOf(update.actors, update.opponents);
     if (!sideA.length || !sideB.length) return { error: `War ${asked} start requires non-empty opposing actors and opponents.` };
+    for (const paused of map.values()) {
+      if (!holdingFire(paused, eventDate)) continue;
+      if (sideA.some(a => warSideOf(paused, a) && sideB.some(b => warSideOf(paused, b)
+          && warSideOf(paused, a) !== warSideOf(paused, b)))) return { war: paused };
+    }
     return open({ sideA, sideB, title: startNote.title, cause: startNote.cause, renews: prior ? prior.id : normalizeString(update.renews) });
   }
 
@@ -542,6 +549,7 @@ const applyUpdateToWarMap = ({ map, update, date = "", round = 0, linkedEvents =
     return save({ ...prior, status: "ceasefire" });
   }
   if (op === "resume") {
+    if (holdingFire(prior, eventDate)) return { war: prior };
     if (prior.status === "active") return { war: prior };
     if (prior.status === "ended") {
       return open({ sideA: prior.sideA, sideB: prior.sideB, title: prior.title, cause: normalizeString(update.note), renews: prior.id });
@@ -603,6 +611,7 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
   const outcome = { changed: 0 };
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return outcome;
   const gm = authority === "gm";
+  const access = defenceAccess(world);
   const events = Array.isArray(candidate.events) ? candidate.events : [];
   const isEvent = (event) => Boolean(event) && typeof event === "object" && !Array.isArray(event);
   const wars = normalizedWars(world);
@@ -813,7 +822,7 @@ export const interpretWarLedger = (candidate, { world = {}, authority = "skip" }
       // war, which it is entering. France back in against Germany beside the
       // United Kingdom had a second war of its own, off their front (#1090).
       // Nobody else's war is assumed: without such a bond it stays its own.
-      const allied = (mine, side) => mine.some((name) => side.some((ally) => isBoundToDefend(world, name, ally) || isBoundToDefend(world, ally, name)));
+      const allied = (mine, side) => mine.some((name) => side.some((ally) => access(name, ally)));
       const against = (mine, theirs, side, enemy) => theirs.every((name) => holds(enemy, name)) && !mine.some((name) => holds(enemy, name)) && allied(mine, side);
       const enters = (entry) => against(update.actors, update.opponents, entry.sideA, entry.sideB)
         || against(update.actors, update.opponents, entry.sideB, entry.sideA)
@@ -1181,7 +1190,8 @@ export const applyWarUpdates = ({ world, updates, events = [], stopDate = "", ro
   // the world kept (runtime/warRecord.js normalizeWarRecords).
   const wars = normalizeWarRecords([...map.values()], { keep: referencedWarIds(nextWorld) });
 
-  return { world: { ...nextWorld, wars }, wars, appliedIds };
+  const after = { ...nextWorld, wars };
+  return { world: appliedIds.length ? tradeAfterPeace(nextWorld, after) : after, wars, appliedIds };
 };
 
 // A war that ended lately stays in view for two rounds, so the model knows the
@@ -1225,6 +1235,7 @@ export const buildCanonicalWarContext = (world, { round = 0 } = {}) => {
   return [
     ...current.map((war) =>
       `- ${war.id} | ${war.status.toUpperCase()} | SIDE A: ${war.sideA.join(", ")} | SIDE B: ${war.sideB.join(", ")} | started ${war.startedDate || "unknown"}` +
+      (war.ceasefireUntil ? " | no fighting until " + war.ceasefireUntil : "") +
       (war.note ? ` | latest: ${war.note}` : ""),
     ),
     ...endedLines,

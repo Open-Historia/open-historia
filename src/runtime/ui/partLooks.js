@@ -277,7 +277,7 @@ const nodeAt = (raw, budget) => {
   const r = [number(raw.r[0], -8000, 8000), number(raw.r[1], -8000, 8000), number(raw.r[2], 0, 8000), number(raw.r[3], 0, 8000)];
   if (typeof raw.x === "string") return { x: raw.x.slice(0, LOOK_LIMITS.text), r, ...(raw.m ? { m: 1 } : {}), ...(Number(raw.o) > 0 && Number(raw.o) < 1 ? { o: Number(raw.o) } : {}) };
   const s = stylesAt(raw.s, [...BOX, ...LETTERS, ...(raw.t === "svg" ? SHAPE : [])]);
-  if (raw.t === "svg") return { t: "svg", r, s, v: typeof raw.v === "string" && /^[\d\s.\-]{1,60}$/.test(raw.v) ? raw.v : `0 0 ${r[2]} ${r[3]}`, c: shapesAt(raw.c, budget) };
+  if (raw.t === "svg") return { t: "svg", r, s, v: typeof raw.v === "string" && /^[\d\s.-]{1,60}$/.test(raw.v) ? raw.v : `0 0 ${r[2]} ${r[3]}`, c: shapesAt(raw.c, budget) };
   if (raw.t === "img") {
     const picture = typeof raw.p === "string" && (RASTER.test(raw.p) || sameSitePicture(raw.p)) && raw.p.length <= LOOK_LIMITS.picture ? raw.p : "";
     return picture ? { t: "img", r, s, p: picture } : { r, s };

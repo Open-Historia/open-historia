@@ -118,10 +118,8 @@ const PolitiesPanel = ({
   // A scan of ~3,500 lightweight feature properties is cheap and, unlike a memo
   // keyed only on region COUNT, it notices ownership changes where the count stays
   // exactly the same.
-  const usageRows = useMemo(
-    () => api?.listPolityUsage?.() || [],
-    [api, regionEpoch, refreshNonce],
-  );
+  const revision = useMemo(() => ({ api, regionEpoch, refreshNonce }), [api, regionEpoch, refreshNonce]);
+  const usageRows = useMemo(() => revision.api?.listPolityUsage?.() || [], [revision]);
   const usage = useMemo(() => {
     const map = new globalThis.Map();
     for (const row of usageRows) map.set(row.key, row);
@@ -211,9 +209,8 @@ const PolitiesPanel = ({
   // The regions the selected country owns, for the list under its name: a scan
   // of the region features, keyed like usageRows so it follows ownership edits.
   const ownedRegions = useMemo(
-    () => (current?.key ? api?.listOwnerRegions?.(current.key) || [] : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api, current?.key, regionEpoch, refreshNonce],
+    () => (current?.key ? revision.api?.listOwnerRegions?.(current.key) || [] : []),
+    [revision, current?.key],
   );
 
   useEffect(() => {
@@ -843,7 +840,7 @@ const PolitiesPanel = ({
 
           <div>
             <div style={{ fontSize: 10.5, color: "rgba(255,255,255,0.48)", marginBottom: 4 }}>Tags</div>
-            <TagField value={tags?.[current.key] || []} suggestions={TAG_SUGGESTIONS} onChange={(next) => setTags?.(current.key, next)} />
+            <TagField key={current.key} value={tags?.[current.key] || []} suggestions={TAG_SUGGESTIONS} onChange={(next) => setTags?.(current.key, next)} />
           </div>
             </div>
           )}

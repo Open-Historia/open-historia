@@ -24,13 +24,16 @@
 // Pure: takes a world and returns one.
 
 import { applyCountryStatPatchToWorld, statEffectPatch } from "../../runtime/gameState.js";
-import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { bilateralWars, hasWarClause, warReferences } from "../../runtime/warClauses.js";
+import { pauseUntil } from "../../runtime/ceasefire.js";
+import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { agreementPaymentQuote, agreementPaymentOccurrence } from "../../runtime/agreementPaymentSource.js";
 import { applyGroupOps, normalizeGroupAreas, normalizeGroups } from "../../runtime/groups.js";
 import { normalizeMilitaryStats } from "../../runtime/militaryStats.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { statMeasure } from "../../runtime/projectEngine.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
+import { DAYS_PER_MONTH } from "../../runtime/agreementEffectLimits.js";
 import { BREAKER, MONTHS_A_YEAR, normalizeAgreementEffects, scaleOfList } from "../../runtime/agreementEffects.js";
 import { dealsBetween, groupPartyKey, isDirectedGroupDeal, relationBetween } from "../../runtime/groupParties.js";
 import { applyWarUpdates } from "./nativeWarLedger.js";
@@ -47,7 +50,7 @@ const figure = (value) => {
 const live = (agreement) => fold(agreement?.status || "active") === "active";
 const turnOf = (round) => Math.max(0, Math.trunc(figure(round)));
 
-export const DAYS_PER_MONTH = 30;
+export { DAYS_PER_MONTH };
 
 // ---- the systems an effect moves ------------------------------------------------------------
 
@@ -197,21 +200,22 @@ const withArea = (world, effect, regions) => {
 };
 
 // The wars fought between just two, one on each side.
-const warsBetweenOnly = (world, a, b) => list(world?.wars).filter((war) => {
-  if (!["active", "ceasefire"].includes(fold(war?.status || "active"))) return false;
-  const sideA = list(war?.sideA).map(fold);
-  const sideB = list(war?.sideB).map(fold);
-  if (sideA.length !== 1 || sideB.length !== 1) return false;
-  return (sideA[0] === fold(a) && sideB[0] === fold(b)) || (sideA[0] === fold(b) && sideB[0] === fold(a));
-});
-
-const withWar = (world, agreement, op, { date = "", round = 0 } = {}) => {
+const withWar = (world, agreement, op, { date = "", round = 0, phase } = {}) => {
   const [a, b] = list(agreement.parties);
-  const ids = warsBetweenOnly(world, a, b)
-    .filter((war) => (op === "ceasefire" ? fold(war?.status) === "active" : true))
-    .map((war) => clean(war.id))
-    .filter(Boolean);
+  const started = agreement.startedDate;
+  const ids = bilateralWars(world?.wars, a, b)
+    .filter(war => agreement.warReferences
+      ? agreement.warReferences.some(ref => ref.id === war.id && ref.start === (war.startedDate || ""))
+      : !started || !war.startedDate || compareGameDates(war.startedDate, started) <= 0)
+    .filter(war => op !== "ceasefire" || fold(war.status || "active") === "active")
+    .map(war => war.id);
   if (!ids.length) return world;
+  const term = normalizeAgreementEffects(agreement.effects)?.months;
+  if (op === "ceasefire" && term && phase === "onSign") {
+    const from = isCanonicalGameDate(started) && compareGameDates(started, date) <= 0 ? started : date;
+    const wars = pauseUntil(world.wars, new Set(ids), from, term * DAYS_PER_MONTH, round);
+    return wars === world.wars ? world : { ...world, wars };
+  }
   return applyWarUpdates({
     world,
     updates: ids.map((id) => ({ id, op, actors: [], opponents: [], eventIds: [], baselineDate: clean(date, 40), note: clean(agreement.title) })),
@@ -260,7 +264,7 @@ export const applyAgreementEffect = (world, agreement, effect, { scale = "once",
     case "area":
       return scale === "once" && isAgreementParty(world, agreement, named.group) ? withArea(world, named, regions) : world;
     case "war":
-      return scale === "once" ? withWar(world, agreement, named.op, { date, round }) : world;
+      return scale === "once" ? withWar(world, agreement, named.op, { date, round, phase }) : world;
     default:
       return world;
   }
@@ -328,6 +332,11 @@ export const settleAgreementStarts = (world, { date = "", round = 0, regions = [
       if (prior.id === agreement.id || !live(prior) || prior.type !== agreement.type || !sameAgreementParties(prior, agreement)) continue;
       if (normalizeAgreementEffects(prior.effects) && prior.effectsApplied !== true) continue;
       next = replaceAgreement(next, { ...endedRecord(prior, { date, round }), endApplied: true });
+    }
+    if (hasWarClause(agreement) && !agreement.warReferences) {
+      const covered = warReferences(next.wars, first, second).filter(ref => !ref.start ||
+        !agreement.startedDate || compareGameDates(ref.start, agreement.startedDate) <= 0);
+      next = replaceAgreement(next, { ...agreement, warReferences: covered });
     }
     next = applyAgreementEffectList(next, agreement, "onSign", { date, round, regions, onPayment });
     const done = { ...(list(next.agreements).find((entry) => entry?.id === agreement.id) ?? agreement), effectsApplied: true };

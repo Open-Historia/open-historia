@@ -1,10 +1,14 @@
 /*! Open Historia — portions (mobile HUD wiring + advisor/forces launchers) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { useWorldPressSession } from "./worldPress.js";
+import { useOpeningPower } from "./useOpeningPower.js";
+import { useCampaignClock, useCampaignClockSession } from "./campaignClock.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GenerationRatingToast } from "./generationRatingToast.jsx";
 import { AchievementToast } from "./achievements/AchievementToast.jsx";
 import { OPEN_ACHIEVEMENTS_EVENT } from "../../runtime/achievements/events.js";
 import { SettingsButton, SettingsMenu } from "./settings";
 import { Presence } from "./presence.jsx";
+import { onBorderReview } from "./borderReview.js";
 import { LibraryTopBar, TOP_BAR_OFFSET, openLibraryTab, useMainMenuOpen } from "./libraryBar";
 import { ApiSetupPrompt } from "./apiSetupPrompt.jsx";
 import { GameLoadingScreen, LOADING_CEILING_MS, useGameLoading } from "./gameLoadingScreen.jsx";
@@ -244,7 +248,7 @@ const AdvisorDockIcon = () => (
 );
 
 const AdvisorButton = ({ isAdvisorOpen, isMobile, dockStyle, onToggle }) => (
-  <button data-oh-part="hud.advisor"
+  <button data-oh-part="hud.advisor" aria-expanded={isAdvisorOpen}
     type="button"
     title="Advisor"
     aria-label="Advisor"
@@ -421,6 +425,7 @@ const Main = ({
   };
   const [isInteractiveOpen, setIsInteractiveOpen] = useState(false);
   const [isAchievementsOpen, setIsAchievementsOpen] = useState(false);
+  const [readingWarReport, setReadingWarReport] = useState(false);
   const [shouldLoadAchievements, setShouldLoadAchievements] = useState(false);
   const [loreCampaignId, setLoreCampaignId] = useState("");
   const [isAdvisorOpen, setIsAdvisorOpen] = useState(false);
@@ -445,6 +450,7 @@ const Main = ({
   // Operations is its second tab, which the advisor's board card opens. A new
   // object each time, so asking twice for the same tab still switches to it.
   const [actionsTab, setActionsTab] = useState(null);
+  const [tradeFocus, focusTrade] = useState(null);
   const [shouldLoadAdvisor, setShouldLoadAdvisor] = useState(false);
   const [shouldLoadCountry, setShouldLoadCountry] = useState(false);
   const [isFullscreenEnabled, setIsFullscreenEnabled] = useState(false);
@@ -530,6 +536,9 @@ const Main = ({
   // its letters, sheets and its turn to pay for a round. It used to be told it
   // played on the host's key, with nothing to set up.
   const sharedRole = useSyncExternalStore(subscribeSharedGameRole, sharedGameRole, sharedGameRole);
+  const soloReady = gameEntered && !hasNoGames && !mainMenuOpen && !showGameLoading && !sharedRole && !!liveGameDate;
+  useOpeningPower(activeGame?.id, activeGame?.scenarioId || runtimeScenario?.id, soloReady);
+  useCampaignClockSession(activeGame?.id, soloReady);
   const sharedRules = useSyncExternalStore(subscribeSharedGameRole, sharedGameSettings, sharedGameSettings);
   // Who plays what, for the corner button's Players (GameMenuDropdown.jsx);
   // empty in single player, where the button opens the game menu at once.
@@ -537,6 +546,8 @@ const Main = ({
   const [isGameMenuDropOpen, setIsGameMenuDropOpen] = useState(false);
   const closeGameMenuDrop = useCallback(() => setIsGameMenuDropOpen(false), []);
   const providerReady = aiSetup.ready;
+  useWorldPressSession(activeGame?.id, gameEntered && !hasNoGames && !mainMenuOpen && !sharedRole,
+    liveGameDate, playedCountry, providerReady);
   const showApiPrompt = loaded && Boolean(activeGame?.id) && !mainMenuOpen && !providerReady
     && apiPromptAnsweredFor !== String(activeGame?.id) && !isSettingsOpen && !showGameLoading
     && (sharedRole !== "guest" || Boolean(sharedRules));
@@ -601,6 +612,7 @@ const Main = ({
   // the player has "Countries write to me between time skips" off (Settings →
   // AI → AI requests); on, the background daily cap does not stop it
   // (AI/requestBudget.js UNCAPPED_BACKGROUND_TASKS).
+  const { enabled: continuous } = useCampaignClock({ coarse: true });
   const idleDiplomacyOn = useMapSettingDefaultOn(MAP_SETTING_KEYS.idleDiplomacy);
   useEffect(() => {
     // The main menu owns Scenario Workshop / Map Editor as overlays while the
@@ -613,6 +625,9 @@ const Main = ({
     if (hasNoGames || mainMenuOpen || !gameEntered) return undefined;
     // The player's switch is off: no pulse is scheduled.
     if (!idleDiplomacyOn) return undefined;
+    // The clock reports world changes directly. Avoid the wall-clock request
+    // loop, including while paused. Actual conversations keep their reply queue.
+    if (continuous) return undefined;
     const activity = createPlayerActivity();
     const listenerOptions = { capture: true, passive: true };
     for (const type of PLAYER_ACTIVITY_EVENTS) window.addEventListener(type, activity.note, listenerOptions);
@@ -628,7 +643,7 @@ const Main = ({
       clearInterval(iv);
       for (const type of PLAYER_ACTIVITY_EVENTS) window.removeEventListener(type, activity.note, listenerOptions);
     };
-  }, [idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered]);
+  }, [idleDiplomacyOn, hasNoGames, mainMenuOpen, gameEntered, continuous]);
 
   // Spy reports, on the same rhythm and with the same guards: a roll each
   // minute the tab is visible, at odds that work out to roughly one report
@@ -720,6 +735,12 @@ const Main = ({
     setIsAdvisorOpen(true);
     if (typeof seedPrompt === "string" && seedPrompt) setPendingAdvisorPrompt(seedPrompt);
   }, []);
+
+  const openCountryAdvisor = useCallback((text) => {
+    if (!activeGame?.id || !playedCountry || sharedRole || !gameEntered || mainMenuOpen) return;
+    openAdvisor();
+    setPendingAdvisorPrompt({ text, campaignId: activeGame.id, country: playedCountry, actorEpoch: playerActorEpoch });
+  }, [openAdvisor, activeGame?.id, playedCountry, sharedRole, gameEntered, mainMenuOpen, playerActorEpoch]);
 
   // The drawer's width and the offset of the HUD beside it both read one CSS
   // variable, so they are always laid out from the same number in the same
@@ -847,6 +868,19 @@ const Main = ({
   const musicScene = musicSceneOf({ inMenu: mainMenuOpen || hasNoGames, loading: showGameLoading && !reopening, atWar: atWar || inWar, war: battlefieldShown && (atWar || inWar) });
   useEffect(() => { setMusicScene(musicScene); }, [musicScene]);
   const closeWarRoomPanel = useCallback(() => setIsWarRoomOpen(false), []);
+  const [borderRequest, setBorderRequest] = useState(null);
+  useEffect(() => onBorderReview(request => {
+    if (!forcesRoom || mainMenuOpen || request.campaign !== activeGame?.id || request.player !== playedCountry) return false;
+    setBorderRequest(request);
+    setShouldLoadWarRoom(true);
+    setIsAdvisorOpen(false);
+    setIsCountryOpen(false);
+    setIsWarRoomOpen(true);
+    return true;
+  }), [forcesRoom, mainMenuOpen, activeGame?.id, playedCountry]);
+  useEffect(() => {
+    if (!isWarRoomOpen || mainMenuOpen || borderRequest?.campaign !== activeGame?.id) setBorderRequest(null);
+  }, [isWarRoomOpen, mainMenuOpen, borderRequest, activeGame?.id]);
   const toggleWarRoom = () => {
     setShouldLoadWarRoom(true);
     setIsAdvisorOpen(false);
@@ -861,6 +895,8 @@ const Main = ({
       transition: `transform ${ADVISOR_SLIDE}`,
     }), [advisorCssWidth, rightDrawerOpen, isMobile]);
   const toggleBottomPanel = useCallback((panelName) => {
+    focusTrade(null);
+    setActionsTab(last => last?.mode?.region ? { ...last, mode: 2 } : last);
     setActiveBottomPanel((currentPanel) => (
       currentPanel === panelName ? null : panelName
     ));
@@ -917,8 +953,36 @@ const Main = ({
       setActionsTab({tab:"projects",finance:true,campaignId:activeGame.id,country:playedCountry,actorEpoch:playerActorEpoch});
       setActiveBottomPanel("actions");
     };
+    const openProduction = ({ detail }) => {
+      if (!gameEntered || mainMenuOpen || sharedRole || !activeGame?.id || !playedCountry ||
+          detail?.country !== playedCountry) return;
+      setIsCountryOpen(false);
+      setActionsTab({ tab: "projects", production: detail, campaignId: activeGame.id, country: playedCountry,
+        actorEpoch: playerActorEpoch });
+      setActiveBottomPanel("actions");
+    };
+    const openLedger = ({ detail }) => {
+      if (!gameEntered || mainMenuOpen || sharedRole || !activeGame?.id || !playedCountry ||
+          detail?.country !== playedCountry || !["construction", "investments", "trade"].includes(detail.tab)) return;
+      setIsCountryOpen(false);
+      openCountryPanel(null);
+      if (detail.tab === "trade") {
+        focusTrade({ key: detail.mode, campaignId: activeGame.id, epoch: playerActorEpoch, owner: playedCountry });
+        setActiveBottomPanel("trade");
+        return;
+      }
+      setActionsTab(previous => ({ tab: detail.tab, mode: detail.mode, campaignId: activeGame.id, country: playedCountry,
+        actorEpoch: playerActorEpoch, sequence: (previous?.sequence || 0) + 1 }));
+      setActiveBottomPanel("actions");
+    };
+    window.addEventListener("oh:open-economy-panel", openLedger);
     window.addEventListener("oh:open-government-finances",openFinance);
-    return ()=>window.removeEventListener("oh:open-government-finances",openFinance);
+    window.addEventListener("oh:open-production-project", openProduction);
+    return () => {
+      window.removeEventListener("oh:open-economy-panel", openLedger);
+      window.removeEventListener("oh:open-government-finances",openFinance);
+      window.removeEventListener("oh:open-production-project", openProduction);
+    };
   },[gameEntered,mainMenuOpen,sharedRole,activeGame?.id,playedCountry,playerActorEpoch]);
 
   useEffect(() => {
@@ -1031,6 +1095,8 @@ const Main = ({
               onTogglePanel={toggleBottomPanel}
               mapRef={mapRef}
               actionsTab={actionsTab}
+              tradeResource={tradeFocus && tradeFocus.campaignId === activeGame?.id && tradeFocus.epoch === playerActorEpoch &&
+                tradeFocus.owner === playedCountry ? tradeFocus.key : null}
             />
             <MapModeSelector dockStyle={advisorDockStyle} />
             <Other
@@ -1064,12 +1130,13 @@ const Main = ({
         <WarRoomButton open={warRoomShown} isMobile={isMobile} onToggle={toggleWarRoom} />
       )}
       <Suspense fallback={null}>
-        <LazyAfterActionReports />
+        <LazyAfterActionReports onReading={setReadingWarReport} />
       </Suspense>
       <Suspense fallback={null}>
         {shouldLoadWarRoom && forcesRoom && (
           <LazyForcesRoomPanel
             open={warRoomShown}
+            borderRequest={borderRequest}
             onClose={closeWarRoomPanel}
             width={advisorCssWidth}
             onResize={handleAdvisorResize}
@@ -1119,6 +1186,7 @@ const Main = ({
             open={isCountryOpen}
             onClose={() => setIsCountryOpen(false)}
             requestedTarget={pendingCountryTarget}
+            onOpenAdvisor={openCountryAdvisor}
             onConsumeTarget={consumeCountryTarget}
             width={advisorCssWidth}
             onResize={handleAdvisorResize}
@@ -1153,7 +1221,7 @@ const Main = ({
       {/* Shared games earn no achievements: no toast and no panel there. An
           unlock made while the game is loading, or while the AI setup prompt
           covers it, waits until the map can be seen. */}
-      <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt} top={TOP_BAR_OFFSET} />
+      <AchievementToast hidden={Boolean(sharedRole) || !gameEntered || showGameLoading || showApiPrompt || readingWarReport} top={TOP_BAR_OFFSET} />
       {/* What the scenario's scripted events and the game's mods say and ask, and the mods' panels. */}
       {gameEntered && !sharedRole ? (
         <Suspense fallback={null}>

@@ -1,4 +1,9 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { mergeDiplomaticSnapshot } from "../../runtime/mergeDiplomaticSnapshot.js";
+import { appendDiplomaticReply, appendPeaceLetter, clearReplyRequest, createReplyQueue, matchQuestion, replyScope, unansweredLine } from "./diplomaticReplies.js";
+import { matchesCountrySearch, orderedCountryMatches } from "../../runtime/countrySearch.js";
+import { chatArtworkFeed, useChatArtwork } from "./chatArtwork.js";
+import { useCommittedRef } from "../../runtime/useCommittedRef.js";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
@@ -9,31 +14,36 @@ import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import OFFICIAL_COUNTRY_CODES_BY_NAME from "../../runtime/generated/officialCountryAliases.js";
 import ReactDOM from "react-dom";
 import { sendDiplomaticMessage, startDiplomaticChat, loadDiplomaticHistory } from "../AI/main.jsx";
-import { SharedGameRefusal, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
+import { SharedGameRefusal, writeTableReply, answerDiplomacy, answerPeaceInChat, answerTreatyInChat, checkDemandReply, ensureCountryAssessed, playerTreaty, processPendingEventOutreach, runChatActionBatch } from "../AI/gameplayLazy.js";
 import { AgreementsInForce, ProposalBox, ProposeDealButton, TreatyCard, treatyReasonText } from "./treatyCards.jsx";
+import { commitExchange } from "../AI/negotiatedPatch.js";
 import { groupBannerDataUrl, pickableGroupsOf } from "./groupBanner.js";
 import { dealsBetween, hasChatDiplomaticAuthority } from "../../runtime/groupParties.js";
 import { chatWithEndedGroupsOnly, findGroupKey } from "../../runtime/groups.js";
-import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer } from "./warAndPeace.jsx";
+import { CeasefireNotice } from "./PeaceTable.jsx";
+import { validCeasefire } from "../../runtime/ceasefire.js";
+import { CallToArmsCard, PeaceOfferCard, PeaceTermsForm, sendPeaceAnswer, peaceRefusalText } from "./warAndPeace.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT } from "./advisorDoneLook.js";
 import { TreatyForm, TreatyOfferCard, sendTreaty, treatyOffersForThread } from "./treaties.jsx";
-import { describeTerms, warBetween } from "../../runtime/peaceTerms.js";
-import { peaceOffersForThread, placePeaceOffers } from "./peacePlacement.js";
-import { createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
+import { countryComposer } from "./countryActions.js";
+import { peaceContact, warBetween } from "../../runtime/peaceTerms.js";
+import { peaceWording } from "./peaceDraft.js";
+import { peaceOffersForThread, placePeaceOffers, spokeAfterOffer } from "./peacePlacement.js";
+import { isChatReplyRequest, createPlayerPollEvent, eventsFromLegacyChat, projectChatThread } from "../../runtime/chatThreads.js";
 import { openDemandOf, placeDemandCards, playerAnswerEvent, playerDemandEvent } from "../../runtime/demandCheck.js";
 import { describeChatCutIn, planChatReveal, randomChatRevealPauseMs } from "../AI/chatActions.js";
 import { logForNextStep, startChatReveal } from "./chatReveal.js";
 import { campaignChanged } from "../../runtime/campaignGuard.js";
 import { assertNoTurnRunning, isChatGenerationLikely, subscribeChatGeneration } from "../AI/simulationStatus.js";
 import {
-    COLLECTION_FOCI, MAX_ACTIVE_SPIES, OPERATION_INSTRUCTIONS_MAX, OPERATION_KINDS, activeSpies, cancelOperation, deploySpy, expelSpy,
-    foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, orderOperation,
-    recallSpy, redactExchange, setCoverStory, setSpyFocus, signalClarity, turnSpy,
+    COLLECTION_FOCI, MAX_ACTIVE_SPIES, OPERATION_INSTRUCTIONS_MAX, OPERATION_KINDS, activeSpies,
+    foreignSpies, intelligenceOf, normalizeIntercepts, normalizeSpies, operationCaptureChance, operationSuccessChance, redactExchange, signalClarity,
 } from "../../runtime/spycraft.js";
-import { isSeal, newSeal, openExchange, openPoliticalAssessment } from "../../runtime/spySeal.js";
-import { useActiveFeatures } from "../../runtime/gameFeatures.js";
+import { isSeal, openExchange, openPoliticalAssessment } from "../../runtime/spySeal.js";
+import { isActiveFeatureEnabled, useActiveFeatures } from "../../runtime/gameFeatures.js";
 import { Actions } from "./actions";
 import { Social } from "./social.jsx";
+import { TradeDock } from "./TradeDesk.jsx";
 import { DOCK_BOTTOM_REM, DOCK_GAP_REM, DOCK_HEIGHT_REM, DOCK_LEFT_REM, useDockGeometry } from "./hudDock.js";
 import { documentsReadableBy, isDocumentExchange } from "../../runtime/reportDelivery.js";
 import { Presence } from "./presence.jsx";
@@ -52,17 +62,26 @@ import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { fetchCommunityFlags, loadCommunityFlagDataUrl } from "../../runtime/communityFlags.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { getLibraryState } from "../../runtime/library.js";
-import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, writeWorldState, applyProjectOpsToWorld, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
+import { MAP_SETTING_KEYS, setMapSettingValue } from "../../runtime/mapSettings.js";
+import { setDiplomaticMapState } from "../../runtime/diplomaticMapSettings.js";
+import { readChatsState, readGameData, writeChatsState, mutatePlayerChatsState, readWorldState, readWorldStateView, viewAsSeen, mergeChatKnowledgeCursors } from "../../runtime/gameState.js";
 import { describeRole, livePuppetsFor, puppetKindLabel } from "../../runtime/puppets.js";
 import { buildThreadCatchUp } from "../AI/conversationCatchUp.js";
-import { spyOperationOps } from "../../runtime/projects.js";
+import { conversationStamp } from "./conversationStamp.js";
+import { applyDeskIntelligence, commitIntelligenceOrder } from "./advisorIntelligenceCommit.js";
+import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
-import { chatTextDirection } from "../../runtime/i18n.js";
-import { uiString } from "../../runtime/translator.js";
+import { chatTextDirection, getStoredLanguage } from "../../runtime/i18n.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
+import { isWarOrderText, readWarOrder, subjectWars, warOrderChoice } from "../../runtime/puppetWar.js";
+import { SubjectWarOrders } from "./SubjectWarOrders.jsx";
 import { compareGameDates, formatGameDateReadable, normalizeGameDate, parseGameDate } from "../../runtime/gameDates.js";
 import { getRuntimeSlice, refreshRuntimeState, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { hasActorControl, playerChatsFor, playerWriteOptions, mergeActorChatSnapshot } from "../../runtime/playerControlActions.js";
+import { securityProvision } from "../../runtime/securityFunding.js";
+import { OPERATION_LABELS, operationOutcomeText } from "../../runtime/spyOrderReports.js";
+import { useOperationsReport } from "./useOperationsReport.js";
+import { hasActorControl, playerChatsFor, playerWriteOptions } from "../../runtime/playerControlActions.js";
 import { UNSEEN_EVENTS_CHANGED, withoutUnseenChats, withoutUnseenIntercepts, withoutUnseenMessages } from "../../runtime/unseenEvents.js";
 import { unseenEventIdsFor, useUnseenEventIds } from "./useUnseenEvents.js";
 import InstitutionsWorkspace, { Emblem as InstitutionEmblem, Facts as InstitutionFacts, SmallPill as InstitutionPill } from "./InstitutionsWorkspace.jsx";
@@ -72,7 +91,7 @@ import { commitInstitutionalPlayerMessage } from "../../runtime/institutionalGov
 import { buildPlayerPoliticalKnowledgeView } from "../../runtime/politicalKnowledge.js";
 import { commitInstitutionLifecycleCommand, institutionLifecycleCasesForPolity, institutionLifecycleConversationState, institutionPortfolioForPolity } from "../../runtime/institutionLifecycle.js";
 import { buildLifecycleReplyRevealPlan, shouldPresentCommittedLifecycleTurn } from "./institutionLifecyclePresentation.js";
-import { inSharedGame, requestFromHost, sharedGamePeople, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
+import { inSharedGame, isSharedMultiplayerSession, requestFromHost, sharedGamePeople, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
 import { afterSharedSay, followSharedThread, pendingSharedThread, sayRequestFor, sharedFollowStep } from "../../multiplayer/client/sharedThreads.js";
 import { ownReplyAsked } from "../../multiplayer/client/ownReplies.js";
 import { SAY_MAX_CHARS } from "../../multiplayer/game/messages.js";
@@ -103,10 +122,10 @@ const sameChatId = (a, b) => a != null && b != null && String(a) === String(b);
 
 // Whether the save landed: a failed one is said in the panel and kept in
 // memory for its Retry.
-const saveAllChats = async (chats, game, campaignId) => {
+const saveAllChats = async (chats, game, campaignId, previous) => {
     try {
         if (inSharedGame()) await writeChatsState(chats);
-        else await mutatePlayerChatsState(current=>hasActorControl(game) ? mergeActorChatSnapshot(current,chats) : chats,
+        else await mutatePlayerChatsState(current => mergeDiplomaticSnapshot(current, chats, previous),
             playerWriteOptions(game,campaignId));
         return true;
     } catch (err) {
@@ -299,7 +318,7 @@ const useLandHolders = (active) => {
 
 const resolveFlagImageUrl = ({ code, name } = {}) => {
     if (!code && !name) return Promise.resolve(null);
-    const key = `${code ?? ""}::${name ?? ""}`;
+    const key = JSON.stringify([code ?? "", name ?? ""]);
     if (flagUrlCache.has(key)) return flagUrlCache.get(key);
 
     const promise = Promise.all([getScenarioFlagMap(), getWorldForFlags()])
@@ -328,41 +347,24 @@ const resolveFlagImageUrl = ({ code, name } = {}) => {
     return promise;
 };
 
-// Resolved URLs are cached for the session, so they have to be dropped when the
-// answer can change: the author saves a flag (assets.js dispatches this on the
-// flags write) or another save becomes active (its own flags, its own world).
-if (typeof window !== "undefined") {
-    const dropFlagCaches = () => {
-        flagUrlCache.clear();
-        nationFlagsPromise = null;
-    };
-    window.addEventListener("oh:flags-updated", dropFlagCaches);
-    window.addEventListener("oh:active-game-changed", dropFlagCaches);
-}
+const flagFeed = chatArtworkFeed("oh:flags-updated", () => {
+    flagUrlCache.clear();
+    nationFlagsPromise = null;
+    communityFlagsPromise = null;
+});
+const colorFeed = chatArtworkFeed("oh:colors-updated");
+const readFlag = (key) => resolveFlagImageUrl(JSON.parse(key));
+const readFlagGroup = async (key) => Object.fromEntries(await Promise.all(
+    JSON.parse(key).map(async (country) => [country.name, await resolveFlagImageUrl(country)]),
+));
 
-const useCountryFlagUrl = ({ code, name } = {}) => {
-    const [url, setUrl] = useState(null);
-    useEffect(() => {
-        let cancelled = false;
-        setUrl(null);
-        resolveFlagImageUrl({ code, name }).then((resolved) => { if (!cancelled) setUrl(resolved); });
-        return () => { cancelled = true; };
-    }, [code, name]);
-    return url;
-};
+const useCountryFlagUrl = ({ code, name } = {}) => useChatArtwork(
+    flagFeed, code || name ? JSON.stringify({ code, name }) : null, readFlag,
+);
 
 const useCountryFlagUrls = (countries) => {
-    const depsKey = countries.map(c => `${c.name}:${c.code ?? ""}`).join(",");
-    const [urls, setUrls] = useState({});
-    useEffect(() => {
-        let cancelled = false;
-        Promise.all(
-            countries.map(({ name, code }) => resolveFlagImageUrl({ code, name }).then((url) => [name, url])),
-        ).then((entries) => { if (!cancelled) setUrls(Object.fromEntries(entries)); });
-        return () => { cancelled = true; };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [depsKey]);
-    return urls;
+    const key = countries.length ? JSON.stringify(countries.map(({ name, code }) => ({ name, code }))) : null;
+    return useChatArtwork(flagFeed, key, readFlagGroup) ?? {};
 };
 
 // Renders the resolved flag image, or the fallback glyph while unresolved/unmatched.
@@ -414,21 +416,8 @@ const nationColorFromCode = (code, map) => {
     return null;
 };
 
-const useNationColor = (code) => {
-    const [color, setColor] = useState(null);
-    useEffect(() => {
-        if (!code) {
-            setColor(null);
-            return;
-        }
-        let cancelled = false;
-        getNationColors().then(map => {
-            if (!cancelled) setColor(nationColorFromCode(code, map));
-        });
-            return () => { cancelled = true; };
-    }, [code]);
-    return color;
-};
+const readNationColor = async (code) => nationColorFromCode(code, await getNationColors());
+const useNationColor = (code) => useChatArtwork(colorFeed, code, readNationColor);
 
 // ── ThinkingDots ──────────────────────────────────────────────────────────────
 
@@ -909,7 +898,7 @@ const MessageBubble = ({ msg, onRetry, compact = false, showTime = true }) => {
 
         {isPlayer && msg.catchUpLabel && (
             <div title={msg.catchUp || ""} style={{ color: "rgba(255,255,255,0.42)", fontSize: "0.66rem", marginBottom: "0.25rem", textAlign: "right" }}>
-                ⏳ {msg.catchUpLabel}
+                ⏳ <span data-no-translate="">{conversationStamp(msg.catchUpLabel, getStoredLanguage(), uiString)}</span>
             </div>
         )}
 
@@ -1073,6 +1062,175 @@ const LifecycleOutcomePanel = ({ cases = [], institution = null, concluded = fal
 // turn that produced it (runtime/campaignGuard.js).
 const activeCampaignNow = () => String(getLibraryState()?.activeGameId ?? "").trim();
 
+// The answer belongs to the stored question. Neither a component unmount nor
+// opening a different country's live history can move it to another thread.
+const soloReplies = createReplyQueue();
+
+// A declaration can be reviewed while the chat is closed. Keep its original
+// lock while that particular correspondent is replying in the background.
+export const useCountryReplyBusy = (target, game, world) => {
+    const chats = useRuntimeState("chat");
+    const campaign = activeCampaignNow();
+    const scopes = useMemo(() => !target || !game ? [] : playerChatsFor(chats, game, world)
+        .filter(row => row.status !== "closed" && !row.institutionId && !row.lifecycleInstitutionId
+            && row.countries?.length === 1 && row.countries[0]?.name?.toLowerCase() === target.toLowerCase())
+        .map(row => replyScope(campaign, game, row.id)), [target, game, world, chats, campaign]);
+    return useSyncExternalStore(soloReplies.subscribe, () => scopes.some(key => {
+        const job = soloReplies.get(key);
+        return job?.pending || job?.sending;
+    }), () => false);
+};
+const requestStoredReply = (chat, line, game, campaign, manual = false) => {
+    if (!campaign || !line || !game?.country || game.humanCountries?.length || inSharedGame()) return;
+    const player = game.country;
+    const key = replyScope(campaign, game, chat.id);
+    const current = () => !inSharedGame() && activeCampaignNow() === campaign
+        && key === replyScope(campaign, getRuntimeSlice("game"), chat.id);
+    const write = mutate => mutatePlayerChatsState((rows, date) => current() ? mutate(rows, date) : null, playerWriteOptions(game, campaign));
+    return soloReplies.run(key, line, async () => {
+        if (!current()) return null;
+        let saved = false;
+        try {
+            const rows = await loadAllChats({ force: true });
+            if (!current()) return null;
+            if (!rows) throw new Error("The reply could not be saved.");
+            const thread = matchQuestion(rows, chat, line, player);
+            const asked = unansweredLine(thread, player);
+            if (!asked || (!manual && !isChatReplyRequest(asked))) return null;
+            const countries = thread.countries.filter(row => !countryMatchesIdentity(row, player));
+            if (!countries.length) return null;
+            const country = countries[0];
+            const time = asked.time || game.gameDate;
+            const proposal = asked.replyRequest === "proposal" || (manual && soloReplies.get(key)?.proposal === true);
+            const unseen = unseenEventIdsFor(getRuntimeSlice("world"));
+            const history = withoutUnseenMessages(thread.messages.slice(0, thread.messages.findIndex(row => row.id === asked.id)), unseen);
+            const makeLine = (speaker, code, text, summary) => ({
+                id: "msg-" + crypto.randomUUID(), role: "leader", speaker, code, text, time,
+                ...(summary ? { memorySummary: summary } : {}),
+            });
+            const store = async (replies, reaction = "", decision = null, settlement = null) => {
+                if (!current()) return null;
+                if (!replies.length || replies.some(row => !row.text?.trim())) throw new Error("No one replied to this message.");
+                const append = (latest, date, applied = true, reason = "") => {
+                    if (!current()) return null;
+                    // During a reveal, keep the player's visible date. In an
+                    // open calendar the answer belongs to its delivery day.
+                    const hidden = unseen?.size || unseenEventIdsFor(getRuntimeSlice("world"))?.size;
+                    if (!applied) {
+                        // A withdrawn or replaced offer has no signed answer
+                        // and cannot enter the next turn's diplomatic memory.
+                        const problem = reason === "unknown cession" ? "unknown-region" : reason;
+                        const border = problem === "unknown-region" || problem === "no-territory";
+                        if (!border && reason !== "changed" && reason !== "not a canonical diplomatic party") {
+                            throw new Error("The reply could not be saved.");
+                        }
+                        const text = border ? peaceRefusalText(problem) : uiString("This is no longer open.");
+                        const notice = { id: replies[0].id, role: "system", text, time };
+                        return appendDiplomaticReply(latest, thread, asked, player, [notice], "", hidden ? time : date);
+                    }
+                    return appendDiplomaticReply(latest, thread, asked, player, replies, reaction, hidden ? time : date);
+                };
+                let outcome;
+                if (settlement && countries.length === 1) {
+                    const result = await answerPeaceInChat({
+                        ...settlement, speaker: country.name, chatId: thread.id, messageId: replies[0].id,
+                        letter: { campaign, game, append },
+                    });
+                    outcome = result.chats ?? null;
+                } else if (decision && countries.length === 1) {
+                    outcome = await commitExchange({
+                        game, campaign, target: country.name, ask: asked, answer: replies[0],
+                        decision: decision.value, append, current,
+                    });
+                }
+                const updated = outcome === undefined ? await write(append) : outcome;
+                if (!updated || !current()) return null;
+                const delivered = updated.find(row => row.id === thread.id);
+                if (!delivered?.messages?.some(row => row.id === replies[0].id)) throw new Error("The reply could not be saved.");
+                saved = true;
+                window.dispatchEvent(new CustomEvent("oh:diplomacy-chats-updated", { detail: { source: "reply", chatId: thread.id } }));
+                return delivered;
+            };
+            // Joint letters get one conversational group request, never a set
+            // of independent side effects or one paid request per government.
+            if (countries.length > 1) {
+                const { lines } = await writeTableReply({ chat: thread, playerCountry: player, playerMessage: asked.text,
+                    governments: countries.map(row => row.name) });
+                const replies = lines.map(row => makeLine(row.speaker, countries.find(c => c.name === row.speaker)?.code || "", row.text));
+                return await store(replies) ? "" : null;
+            }
+            const { reply, reaction, memorySummary, peace, treaty, decision, peaceSession } = await sendDiplomaticMessage(asked.text, country.name, countries, {
+                chatId: thread.id, catchUp: asked.catchUp || "", proposal, messageTime: time, priorMessages: history,
+            });
+            // A model can return just a peace or treaty decision. Keep the
+            // existing decision path, with a durable anchor for the card.
+            const visible = reply?.trim() || (peace || treaty ? uiString("Diplomacy") : "");
+            const leaderMessage = makeLine(country.name, country.code || "", visible, memorySummary);
+            const delivered = await store([leaderMessage], reaction,
+                proposal || peace || treaty || asked.demand ? null : { value: decision },
+                peace && !proposal ? { line: peace, expected: peaceSession, reply } : null);
+            if (!delivered || !current()) return null;
+            const failed = error => logDebugEvent("diplomacy", "Could not apply a diplomatic reply.", error, { problem: true });
+            if (treaty && (!peace || proposal)) {
+                void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, expected: peaceSession, proposal: proposal ? asked.text : "" }).catch(failed);
+            }
+            if (!peace && delivered.status !== "closed" && puppetMarkersFor(getRuntimeSlice("world"), player)[country.name]?.theyAre) {
+                void checkDemandReply({ chat: delivered, speaker: country.name, reply, answering: asked.text,
+                    messageId: leaderMessage.id, time: delivered.messages.find(row => row.id === leaderMessage.id)?.time || time }).then(events => {
+                    if (!events?.length || !current()) return;
+                    return write(latest => {
+                        const live = latest.find(row => row.id === chat.id && row.status !== "closed");
+                        if (!live?.messages.some(row => row.id === leaderMessage.id)) return null;
+                        const log = live.events?.length ? live.events : eventsFromLegacyChat(live);
+                        return latest.map(row => row === live ? { ...live, events: [...log, ...events] } : row);
+                    });
+                }).catch(failed);
+            }
+            return "";
+        } catch (error) {
+            if (!current()) return null;
+            logDebugEvent("diplomacy", "Diplomatic reply stopped.", error, { problem: true });
+            if (saved) return "";
+            await write(rows => clearReplyRequest(rows, chat, line, player))
+                .catch(reason => logDebugEvent("diplomacy", "Could not clear the reply request.", reason, { problem: true }));
+            if (error?.message === "settlement-unavailable" || /^Failed to commit canonical turn\b/i.test(error?.message)) {
+                return peaceRefusalText(error.message);
+            }
+            return error?.message === "The reply could not be saved." ? error.message : "No one replied to this message.";
+        }
+    }, manual);
+};
+
+// The HUD lives above the panel. Store changes start the reply even when
+// the Advisor posted a letter before the player ever opened Diplomacy.
+const useSoloReplies = (mainMenuOpen) => {
+    const game = useRuntimeState("game", selectGameIdentity);
+    const campaign = activeCampaignNow();
+    useEffect(() => {
+        if (!campaign || mainMenuOpen || !game.country || game.humanCountries?.length || inSharedGame()) return;
+        const scan = rows => {
+            if (!Array.isArray(rows) || campaign !== activeCampaignNow() || inSharedGame()) return;
+            for (const chat of playerChatsFor(rows, game, getRuntimeSlice("world"))) {
+                const line = unansweredLine(chat, game.country);
+                if (isChatReplyRequest(line)) void requestStoredReply(chat, line, game, campaign);
+            }
+        };
+        const unsubscribe = subscribeRuntime("chat", scan);
+        // The Advisor can post while the diplomacy drawer has never mounted.
+        // Refresh from disk on its explicit delivery receipt as well. If the
+        // store already published that write, the same id shares its worker.
+        const posted = event => {
+            if (event.detail?.source === "advisor") void refreshRuntimeState(["chat"]);
+        };
+        window.addEventListener("oh:diplomacy-chats-updated", posted);
+        return () => {
+            unsubscribe();
+            window.removeEventListener("oh:diplomacy-chats-updated", posted);
+        };
+    }, [campaign, game, mainMenuOpen]);
+};
+
+
 // ── Country selector ──────────────────────────────────────────────────────────
 
 const CountryTile = ({ country, flagUrl, isSelected, onToggle }) => (
@@ -1122,11 +1280,10 @@ const CountrySelectorModal = ({
                 .filter(([alias]) => alias.startsWith(query))
                 .map(([, code]) => code))
             : new Set();
-        return uniqueCountries.filter((country) => (
-            country.name.toLowerCase().includes(query)
-            || String(country.code || "").toLowerCase().includes(query)
-            || aliasCodes.has(resolveStockCountryCode(country.code || country.name))
-        ));
+        return orderedCountryMatches(uniqueCountries, query, country => ({
+            name: country.name, code: country.code,
+            include: aliasCodes.has(resolveStockCountryCode(country.code || country.name)),
+        }));
     }, [uniqueCountries, search]);
     const filteredFlagUrls = useCountryFlagUrls(filtered);
     const selectedFlagUrls = useCountryFlagUrls(selected);
@@ -1258,7 +1415,7 @@ const selectCallsToArms = (world) => (Array.isArray(world?.callsToArms) ? world.
 const selectWars = (world) => (Array.isArray(world?.wars) ? world.wars : NO_PEACE_ROWS);
 const selectTreatyOffers = (world) => (Array.isArray(world?.treatyOffers) ? world.treatyOffers : NO_PEACE_ROWS);
 
-const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete, onBack, onSharedThreadOpened = null, onMessagesUpdate, onThreadUpdate, unread = false, onToggleRead, draft = "", draftFrom = "", onDraftApplied, onInstitutionNavigate, onLifecycleResult, onInstitutionBusinessOpened, embeddedInstitution = false, puppetMarkers = {}, availableCountries = [] }) => {    // Two-step delete, matching the list row. Disarms on blur so a half-pressed
+const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete, onBack, onSharedThreadOpened = null, onMessagesUpdate, onThreadUpdate, unread = false, onToggleRead, draft = "", draftFrom = "", onDraftApplied, countryAction, onCountryActionApplied, onInstitutionNavigate, onLifecycleResult, onInstitutionBusinessOpened, embeddedInstitution = false, puppetMarkers = {}, availableCountries = [] }) => {    // Two-step delete, matching the list row. Disarms on blur so a half-pressed
     // delete never sits waiting to catch a later click.
     const [confirmingDelete, setConfirmingDelete] = useState(false);
     useTouchDisarm(confirmingDelete, setConfirmingDelete);
@@ -1286,7 +1443,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const isInstitutionCouncil = isInstitutional && !isLifecycleConversation;
     // A player's advisor in a shared game, bringing their government's secrets
     // (multiplayer/host/advisorDesk.js): theirs to read, not a government to write to.
-    const isAdvisorDesk = chat?.source === "advisor";
+    // In solo, "advisor" is also the origin of an ordinary outgoing
+    // diplomatic letter. Its recipient remains available for conversation.
+    const isAdvisorDesk = chat?.source === "advisor" && inSharedGame();
     // Ordinary multi-party diplomacy already has a canonical poll event log;
     // expose it to the human too. Institution Councils use their separate formal
     // governance/ballot system and lifecycle hearings are membership workflows,
@@ -1329,7 +1488,17 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // what the leader is sent. The stored thread keeps it all along.
     const unseen = useUnseenEventIds();
     const [visibleMessageLimit, setVisibleMessageLimit] = useState(CHAT_INITIAL_RENDER_WINDOW);
-    const [isLoading, setIsLoading]             = useState(false);
+    const [localLoading, setIsLoading] = useState(false);
+    const replyGame = useRuntimeState("game", selectGameIdentity);
+    const replyCampaign = activeCampaignNow();
+    const scope = replyScope(replyCampaign, replyGame, chat.id);
+    const job = useSyncExternalStore(soloReplies.subscribe, () => soloReplies.get(scope), () => null);
+    const solo = !inSharedGame() && !replyGame.humanCountries?.length && !isInstitutional && !isLifecycleConversation;
+    const unanswered = solo ? unansweredLine({ ...chat, messages }, playerCountry) : null;
+    const isLoading = localLoading || (solo && Boolean(job?.pending || job?.sending));
+    // Keep the draft mounted until the outgoing write actually succeeds.
+    // In particular a failed save must not turn a truce into a peace treaty.
+    const savingLetter = solo && Boolean(job?.sending);
     // A shared game whose host has each player's own device answer for the
     // AI's governments (ownTableReplies.js): the reply this device is writing
     // for this thread, or what stopped it. Not `isLoading`: the thread goes on
@@ -1355,7 +1524,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     const [pollQuestion, setPollQuestion] = useState("");
     const [pollOptionsText, setPollOptionsText] = useState("Yes\nNo\nAbstain");
     const [pollError, setPollError] = useState("");
-    const [speakingCountry, setSpeakingCountry] = useState(null);
     const [lifecycleCaseOverrides, setLifecycleCaseOverrides] = useState({});
     const [lifecycleRevealInProgress, setLifecycleRevealInProgress] = useState(false);
     const [stagedLifecycleSpeaker, setStagedLifecycleSpeaker] = useState(null);
@@ -1439,6 +1607,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // A Council or accession table takes the group path even with one AI member
     // (submitPlayerText), where no demand is read, so none is offered there.
     const oneOnOne = !isGroup && !isInstitutional && !isLifecycleConversation;
+    // An accepted union retires the counterpart in the same write as its
+    // final reply. Leave the exchange visible until the player goes back.
+    const closedDirect = oneOnOne && chat.status === "closed";
     const theyAre = oneOnOne ? puppetMarkers[countries[0]?.name]?.theyAre ?? "" : "";
     // The composer offers "make this a demand" only to an Overlord writing to
     // its own Puppet; an Overlord's demands of the player arrive on their own.
@@ -1449,10 +1620,24 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // thread with the enemy the player's own terms, put from the composer.
     const peaceOffersAll = useRuntimeState("world", selectPeaceOffers);
     const warsAll = useRuntimeState("world", selectWars);
-    const peaceCounterpart = oneOnOne && !isAdvisorDesk ? counterparts[0] ?? null : null;
+    const peaceCounterpart = oneOnOne && !closedDirect && !isAdvisorDesk ? counterparts[0] ?? null : null;
     const peaceWar = peaceCounterpart ? warBetween(warsAll, playerCountry, peaceCounterpart.name) : null;
     // (In a shared game the enemy may be another player's country: they take or decline the terms themselves.)
     const sharedPeople = useSyncExternalStore(subscribeSharedGameRole, sharedGamePeople, sharedGamePeople);
+    const subjectName = canDemand && peaceCounterpart ? peaceCounterpart.name : "";
+    const orders = useMemo(() => subjectName && !unseen.size
+        ? subjectWars(world, playerCountry, subjectName, sharedPeople) : null,
+        [world, playerCountry, subjectName, sharedPeople, unseen.size]);
+    const [review, setReview] = useState(null);
+    const [orderBusy, setOrderBusy] = useState(false);
+    const [orderFailed, setOrderFailed] = useState(false);
+    const ordering = useRef(false);
+    const orderNames = () => [orders.target, translateNow(orders.target)];
+    const orderSnapshot = (command) => ({ ...orders, command, campaignId: activeCampaignNow() });
+    const openOrders = (command = "") => {
+        setOrderFailed(false);
+        setReview(orderSnapshot(command));
+    };
     const peaceWithPerson = Boolean(peaceCounterpart) && sharedPeople.some((name) => name.toLowerCase() === String(peaceCounterpart.name ?? "").trim().toLowerCase());
     const threadOffers = useMemo(() => peaceOffersForThread({
         offers: peaceOffersAll,
@@ -1475,8 +1660,25 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         };
     }, [callsAll, presentedMessages, playerCountry, peaceCounterpart]);
     const myOpenTerms = threadOffers.some((offer) => offer.status === "open" && String(offer.from).trim().toLowerCase() === String(playerCountry ?? "").trim().toLowerCase());
-    const canProposePeace = Boolean(peaceWar) && !myOpenTerms;
     const [peaceFormOpen, setPeaceFormOpen] = useState(false);
+    const [counterId, setCounterId] = useState("");
+    const incomingPeace = threadOffers.filter(offer => offer.status === "open" && String(offer.to).trim().toLowerCase() === String(playerCountry).trim().toLowerCase());
+    // A reply arrives first and its card can follow in a later world write.
+    // Include the card in the scroll target, even with no new line of chat.
+    const latestPeaceId = incomingPeace.at(-1)?.id ?? "";
+    const countering = incomingPeace.find(offer => offer.id === counterId);
+    const negotiator = peaceContact(peaceWar, playerCountry, peaceCounterpart?.name, sharedPeople);
+    const differentTable = negotiator && negotiator.toLowerCase() !== String(peaceCounterpart?.name ?? "").trim().toLowerCase();
+    const canProposePeace = Boolean(peaceWar) && !myOpenTerms && !incomingPeace.length && !differentTable;
+    const openPeaceTable = () => requestDiplomaticChat({
+        targetType: "private", name: negotiator,
+        countryAction: { actor: playerCountry, target: negotiator, form: "peace",
+            campaign: activeCampaignNow(), revision: getRuntimeSlice("game")?.playerControl?.revision ?? 0 },
+    });
+    const closePeaceForm = () => {
+        setCounterId("");
+        setPeaceFormOpen(false);
+    };
     // TREATIES, in the one-on-one chat between two players of a shared game (treaties.jsx): the treaties between them
     // at the foot of the thread, and Treaty in the composer while they are not at war and none waits.
     const treatyOffersAll = useRuntimeState("world", selectTreatyOffers);
@@ -1501,6 +1703,16 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     }, [treatyCounterpart, treatyOffersAll, playerCountry, chat?.id]);
     const agreementsInForce = useMemo(() => (treatyCounterpart ? dealsBetween(world, playerCountry, treatyCounterpart) : []), [treatyCounterpart, world, playerCountry]);
     const [proposalOpen, setProposalOpen] = useState(false);
+    useEffect(() => {
+        if (!countryAction) return;
+        const form = countryComposer(countryAction, {
+            player: playerCountry, counterpart: peaceCounterpart?.name, canProposePeace, canProposeTreaty, treatyCounterpart, peaceWar,
+        });
+        if (form === "peace") setPeaceFormOpen(true);
+        if (form === "treaty") setTreatyFormOpen(true);
+        if (form === "deal") setProposalOpen(true);
+        onCountryActionApplied?.();
+    }, [countryAction, playerCountry, peaceCounterpart, canProposePeace, canProposeTreaty, treatyCounterpart, peaceWar, onCountryActionApplied]);
     // The proposals the player sent from the box, by their words: the reply to one is asked as a proposal's.
     const proposalsRef = useRef(new Set());
     const [demandBusy, setDemandBusy] = useState(false);
@@ -1553,7 +1765,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
     const handleAddMembers = (newSelected) => {
         setShowAddMemberModal(false);
-        if (!newSelected?.length) return;
+        if (closedDirect || !newSelected?.length) return;
         if (inSharedGame()) {
             void askHostForThread({ op: "add", members: newSelected.map((country) => country.name).filter(Boolean) });
             return;
@@ -1578,7 +1790,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
     // textarea is rows={1}, so without this a letter would sit in a one-line box.
     const fitComposer = React.useCallback(() => {
         const el = composerRef.current;
-        if (!el) return;
+        // A translated hint can wrap after the reply has restored the box.
+        // Let the browser track that, width changes and drafts where supported.
+        if (!el || globalThis.CSS?.supports?.("field-sizing", "content")) return;
         el.style.height = "auto";
         // scrollHeight measures the PADDING box, but styles.css sets
         // `* { box-sizing: border-box }`, so a height of scrollHeight leaves the
@@ -1623,7 +1837,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
     // Covers the changes onInput never sees: a draft arriving, and the box being
     // emptied on send (which would otherwise leave it standing at letter height).
-    useEffect(() => { fitComposer(); }, [playerInput, fitComposer]);
+    useLayoutEffect(() => { fitComposer(); }, [playerInput, isLoading, fitComposer]);
 
     useEffect(() => {
         const saved = chat.messages ?? [];
@@ -1681,13 +1895,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         messagesRef.current = incoming;
         setMessages(incoming);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [chat.messages]);
+    }, [chat.messages, isLoading]);
 
         useEffect(() => {
             const scroller = messagesScrollRef.current;
             if (!scroller) return;
             scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
-        }, [presentedMessageCount, isLoading, typingNext]);
+        }, [presentedMessageCount, isLoading, typingNext, latestPeaceId]);
         // The same when this device starts writing a reply in a shared game, or
         // stops with something to say about it (ownTableReplies.js): the bubble
         // is under the last line.
@@ -1826,94 +2040,13 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
 
         const isPlayerCountry = (country) => countryMatchesIdentity(country, playerCountry);
 
+        // A retry refers to the same stored message, never another send.
         const fetchLeaderResponse = async (country, playerMessage) => {
-            if (isPlayerCountry(country)) {
-                return;
-            }
-            // In a shared game the host says who answers a line (sayToHost,
-            // answerAgainOnHost): a reply written here is the host's never.
-            if (inSharedGame()) {
-                await answerAgainOnHost(playerMessage);
-                return;
-            }
-            setIsLoading(true);
-            setSpeakingCountry(country);
-            // The player's message as stored: the catch-up it was sent with
-            // (AI/conversationCatchUp.js), and the moment it was asked from — a
-            // reply is dated with its question. A retry finds the same one.
-            const asked = [...messagesRef.current].reverse().find((msg) => msg.role === "user" && msg.text === playerMessage);
-            const repliedOn = asked?.time || gameDate;
-            try {
-                const proposal = proposalsRef.current.has(playerMessage);
-                const { reply, reaction, memorySummary, peace, treaty } = await sendDiplomaticMessage(playerMessage, country.name, countries, { chatId: chat.id, catchUp: asked?.catchUp || "", proposal, messageTime: repliedOn });
-                // The thread's rolling durable memory rides on the reply that
-                // produced it, so a reopened thread, the advisor's one-off sends
-                // and the world director read the same continuity. Its id is set
-                // here so a demand this reply makes can be attached to it.
-                const leaderMessage = {
-                    id: newThreadId("msg"),
-                    role: "leader", speaker: country.name, code: country.code, text: reply, time: repliedOn,
-                    ...(memorySummary ? { memorySummary } : {}),
-                };
-
-                if (reaction) {
-                    const msgs = [...messagesRef.current];
-                    const lastUserIdx = msgs.map(m => m.role).lastIndexOf("user");
-                    if (lastUserIdx !== -1) {
-                        msgs[lastUserIdx] = {
-                            ...msgs[lastUserIdx],
-                            reactions: { ...(msgs[lastUserIdx].reactions ?? {}), [country.name]: { emoji: reaction, code: country.code } },
-                        };
-                    }
-                    pushMessages([...msgs, leaderMessage]);
-                } else {
-                    pushMessages([...messagesRef.current, leaderMessage]);
-                }
-                // Did this reply make, answer or settle a demand? Only asked in
-                // the one-on-one thread between the player and their own Overlord
-                // or Puppet — everywhere else checkDemandReply returns at once,
-                // without a request. It runs after the reply is shown, so the
-                // player is never kept waiting for it; a failure records nothing.
-                if (!isGroup && theyAre) {
-                    void checkDemandReply({
-                        chat: { ...(chatRef.current ?? chat), messages: messagesRef.current },
-                        speaker: country.name,
-                        reply,
-                        answering: playerMessage,
-                        messageId: leaderMessage.id,
-                        time: repliedOn,
-                    })
-                        .then((events) => appendThreadEvents(events))
-                        .catch((error) => logDebugEvent("diplomacy", `Demand check on ${country.name}'s reply failed; nothing recorded.`, error));
-                }
-                // What the leader decided of peace with the player, its reply's
-                // hidden PEACE line: carried out by the game, its offer shown on
-                // this reply. No request: the line came with the reply.
-                if (peace && !isGroup) {
-                    void answerPeaceInChat({ speaker: country.name, line: peace, chatId: chat.id, messageId: leaderMessage.id })
-                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on peace could not be carried out.`, error));
-                }
-                if (proposal) proposalsRef.current.delete(playerMessage);
-                // What the leader decided of a treaty, its hidden TREATY line (AI/treatyTalk.js): the treaty
-                // written as the game models it, signed, put as a counter-offer, refused or broken. No request.
-                if (treaty && !isGroup) {
-                    void answerTreatyInChat({ speaker: country.name, line: treaty, chatId: chat.id, proposal: proposal ? playerMessage : "" })
-                        .catch((error) => logDebugEvent("diplomacy", `${country.name}'s word on a treaty could not be carried out.`, error));
-                }
-            } catch (err) {
-                pushMessages([...messagesRef.current, {
-                    role: "error", speaker: country.name, code: country.code, text: err.message, time: repliedOn,
-                    // Everything handleRetry needs to re-issue this exact turn.
-                    // Plain data so it survives a save/reload of the chat.
-                    retry: {
-                        country: { name: country.name, code: country.code ?? "" },
-                        playerMessage,
-                    },
-                }]);
-            } finally {
-                setIsLoading(false);
-                setSpeakingCountry(null);
-            }
+            if (isPlayerCountry(country)) return;
+            if (inSharedGame()) return answerAgainOnHost(playerMessage);
+            const source = { ...chat, messages: messagesRef.current };
+            const line = unansweredLine(source, playerCountry);
+            if (line?.text === playerMessage) await requestStoredReply(source, line, replyGame, replyCampaign, !isChatReplyRequest(line));
         };
 
         // A GROUP turn in one request (AI/chatActions.js): every AI participant
@@ -2149,7 +2282,6 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 return true;
             } finally {
                 setIsLoading(false);
-                setSpeakingCountry(null);
             }
         };
 
@@ -2315,17 +2447,28 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             }
         };
 
-        // The player's terms of peace (PeaceTermsForm): kept with the war first,
-        // so the leader's prompt has them, then said in the thread, which asks
-        // for the leader's reply as any message does. Resolves "" once they are
-        // put, else why not.
-        const proposePeaceHere = async (terms) => {
-            if (!peaceWar || isLoading) return "no-war";
+        // In solo play the letter and the offer it carries are one write.
+        // A shared game's host owns the proposal and broadcasts the card.
+        const proposePeaceHere = async (terms, replyTo) => {
+            if (isLoading || writingOwnReply) return "That could not be done.";
+            if (replyTo && replyTo.id !== countering?.id) return "not-open";
+            if (!replyTo && !canProposePeace) return "no-war";
             const messageId = newThreadId("msg");
-            const put = await sendPeaceAnswer("propose", peaceWar.id, terms, { chatId: chat.id, messageId, to: peaceCounterpart?.name });
+            const op = replyTo ? "counter" : "propose";
+            const ref = replyTo?.id ?? peaceWar.id;
+            const to = replyTo?.from ?? peaceCounterpart?.name;
+            const wording = peaceWording(terms, uiString).join("; ");
+            const text = validCeasefire(terms)
+                ? uiString("We propose a {{days}}-day ceasefire. Neither side gives up land.", { days: terms.ceasefireDays })
+                : replyTo ? uiString("We propose different terms: {{terms}}.", { terms: wording })
+                : uiString("We propose peace on these terms: {{terms}}.", { terms: wording });
+            if (solo && !isGroup) {
+                return submitPlayerText(text, { id: messageId, peace: { op, ref, terms, to }, onSent: closePeaceForm });
+            }
+            const put = await sendPeaceAnswer(op, ref, terms, { chatId: chat.id, messageId, to });
             if (!put.ok) return put.error || "That could not be done.";
-            setPeaceFormOpen(false);
-            await submitPlayerText(uiString("We propose peace on these terms: {{terms}}.", { terms: describeTerms(terms) }), { id: messageId });
+            closePeaceForm();
+            await submitPlayerText(text, { id: messageId, keepComposer: true });
             return "";
         };
 
@@ -2355,9 +2498,61 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             return why;
         };
 
-        const handlePlayerSubmit = async () => {
+        const confirmOrder = async (war, pending = review) => {
+            if (ordering.current || !pending || isLoading || writingOwnReply) return;
+            ordering.current = true;
+            setOrderBusy(true);
+            try {
+                const result = await sendPeaceAnswer("direct", war.id, { review: war.review },
+                    { to: pending.target, campaignId: pending.campaignId });
+                if (campaignChanged(pending.campaignId, activeCampaignNow())) return;
+                if (!result.ok || !result.accepted) {
+                    setReview(pending);
+                    setOrderFailed(true);
+                    return;
+                }
+                setReview(null);
+                if (pending.command) {
+                    // Record the exchange together, only after the actual join.
+                    // A shared game's private mail is owned by its host.
+                    if (!inSharedGame()) {
+                        const fromDraft = draftFromRef.current;
+                        const title = translateNow(war.title) || war.enemies.map(translateNow).join(", ");
+                        pushMessages([...messagesRef.current, {
+                            id: newThreadId("msg"), role: "user", speaker: playerCountry, text: pending.command, time: gameDate,
+                            ...(fromDraft ? { fromDraft } : {}),
+                        }, {
+                            id: newThreadId("msg"), role: "leader", speaker: pending.target, code: peaceCounterpart?.code,
+                            text: uiString("We have joined {{war}} on your side.", { war: title }), time: gameDate,
+                        }]);
+                    }
+                    setPlayerInput((value) => value.trim() === pending.command ? "" : value);
+                    setMakeDemand(false);
+                }
+            } finally {
+                ordering.current = false;
+                setOrderBusy(false);
+            }
+        };
+
+        const handlePlayerSubmit = async (asMessage = false) => {
             const text = playerInput.trim();
-            if (!text || isLoading || writingOwnReply) return;
+            if (closedDirect || !text || isLoading || writingOwnReply) return;
+            if (ordering.current) return;
+            const command = orders && asMessage !== true && readWarOrder(text, orderNames());
+            if (command) {
+                const war = warOrderChoice(orders, command, translateNow);
+                if (!war) openOrders(text);
+                else if (war.review) await confirmOrder(war, orderSnapshot(text));
+                else {
+                    // Already on our side: the live badge is the receipt.
+                    setReview(null);
+                    setPlayerInput("");
+                    setMakeDemand(false);
+                }
+                return;
+            }
+            setReview(null);
             const fromDraft = draftFromRef.current;
             draftFromRef.current = "";
             // In a shared game the line is the host's to take: the composer
@@ -2402,8 +2597,10 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // player's terms of peace, kept with the war, name it).
         // `fromDraft`: the id of the advisor's drafted letter the line was sent from.
         // `demand`: in a shared game, the demand the line makes or answers, which the host enters with it.
-        const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null } = {}) => {
-            if (!text || isLoading || writingOwnReply) return;
+        const submitPlayerText = async (text, { onSent = null, id = "", fromDraft = "", demand = null, poll = null, peace = null, keepComposer = Boolean(peace) } = {}) => {
+            const unavailable = peace ? "It could not be sent." : undefined;
+            if (closedDirect || !text || isLoading || writingOwnReply) return unavailable;
+            if (peace && (!solo || isGroup || !peace.to || inSharedGame())) return unavailable;
             // Speaking while the table is still talking cuts it off.
             cutIn();
             // In a shared game the host keeps every thread and answers for the AI
@@ -2418,36 +2615,84 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             // What the world did since this thread last spoke, told to the
             // leaders with the player's line and kept on it (AI/conversationCatchUp.js
             // buildThreadCatchUp), dated from the moment the player is looking at.
-            const moment = await readSeenChatMoment(gameDate);
-            const catchUp = buildLeaderCatchUp(messagesRef.current, chat, playerCountry, moment);
-            const messageId = id || newThreadId("msg");
-            const nextMessages = [...messagesRef.current, {
-                id: messageId, role: "user", speaker: playerCountry, text, time: moment.date || gameDate,
-                ...(fromDraft ? { fromDraft } : {}),
-                ...(catchUp.text ? { catchUp: catchUp.text, catchUpLabel: catchUp.label } : {}),
-            }];
-            pushMessages(nextMessages);
-            onSent?.({ messageId, time: moment.date || gameDate });
-            // Groups and institution conversations have one canonical response path:
-            // runChatActionBatch decides who speaks, reacts, votes or stays silent in
-            // the same AI request that writes the turn. There is no legacy sequential
-            // group-chat fallback. A one-on-one thread has exactly one AI counterpart,
-            // so native code selects it directly and makes only the diplomacy request.
-            // An institution's Council is never that, even with one AI member: it
-            // has an agenda, a charter and votes, which only the batch can act on.
-            if (isGroup || isInstitutional || isLifecycleConversation) {
-                await runGroupTurn(text, nextMessages);
-                return;
+            if (solo && !soloReplies.reserve(scope)) return unavailable;
+            try {
+                const moment = await readSeenChatMoment(gameDate);
+                const catchUp = buildLeaderCatchUp(messagesRef.current, chat, playerCountry, moment);
+                const messageId = id || newThreadId("msg");
+                const nextMessages = [...messagesRef.current, {
+                    id: messageId, role: "user", speaker: playerCountry, text, time: moment.date || gameDate,
+                    ...(fromDraft ? { fromDraft } : {}),
+                    ...(catchUp.text ? { catchUp: catchUp.text, catchUpLabel: catchUp.label } : {}),
+                }];
+
+                // Groups and institution conversations have one canonical response path:
+                // runChatActionBatch decides who speaks, reacts, votes or stays silent in
+                // the same AI request that writes the turn. There is no legacy sequential
+                // group-chat fallback. A one-on-one thread has exactly one AI counterpart,
+                // so native code selects it directly and makes only the diplomacy request.
+                // An institution's Council is never that, even with one AI member: it
+                // has an agenda, a charter and votes, which only the batch can act on.
+                if (isGroup || isInstitutional || isLifecycleConversation) {
+                    pushMessages(nextMessages);
+                    onSent?.({ messageId, time: moment.date || gameDate });
+                    await runGroupTurn(text, nextMessages);
+                    return;
+                }
+                const counterpart = countries.find((country) => !isPlayerCountry(country));
+                if (peace && !countryMatchesIdentity(counterpart, peace.to)) return unavailable;
+                if (!counterpart) {
+                    pushMessages([...nextMessages, { role: "error", speaker: "System", text: "This chat has no valid counterpart.", time: gameDate }]);
+                    return;
+                }
+                logDebugEvent("diplomacy",
+                    `Player sent in chat #${chat.id}; one-on-one counterpart: ${counterpart.name}.`,
+                    undefined, { verbose: true });
+                // Save just the outgoing line, serialized with other writers.
+                // A render of this panel might never happen again after Send.
+                const proposal = !keepComposer && proposalsRef.current.delete(text);
+                const outgoing = { ...nextMessages.at(-1), replyRequest: proposal ? "proposal" : "letter" };
+                let saved;
+                try {
+                    if (peace) {
+                        const put = await answerDiplomacy({
+                            ...peace, campaignId: replyCampaign, chatId: chat.id, messageId,
+                            letter: {
+                                game: replyGame,
+                                append: (rows, date, applied) => applied
+                                    ? appendPeaceLetter(rows, chat, outgoing, playerCountry, peace.to, date) : null,
+                            },
+                        });
+                        if (!put.ok) return put.error || unavailable;
+                        saved = put.chats;
+                    } else saved = await mutatePlayerChatsState(rows => {
+                        const live = rows.find(row => sameChatId(row.id, chat.id));
+                        if (!live || live.status === "closed" || live.messages.some(row => row.id === outgoing.id)) return null;
+                        return promoteChatActivity(rows, chat.id, [...live.messages, outgoing]);
+                    }, playerWriteOptions(replyGame, replyCampaign));
+                } catch (error) {
+                    logDebugEvent("diplomacy", "Could not save an outgoing diplomatic letter.", error, { problem: true });
+                }
+                const stored = saved?.find(row => sameChatId(row.id, chat.id));
+                if (!stored) {
+                    if (proposal) proposalsRef.current.add(text);
+                    if (peace) return unavailable;
+                    if (!keepComposer) {
+                        setPlayerInput(current => current || text);
+                        if (!draftFromRef.current) draftFromRef.current = fromDraft;
+                    }
+                    setMessages([...messagesRef.current, { role: "error", text: uiString("It could not be sent."), time: gameDate }]);
+                    return;
+                }
+                recordRecentDiplomaticOutgoing(chat.id);
+                messagesRef.current = stored.messages;
+                setMessages(stored.messages);
+                onSent?.({ messageId, time: moment.date || gameDate });
+                await fetchLeaderResponse(counterpart, text);
+                return "";
+            } finally {
+                if (solo) soloReplies.release(scope);
             }
-            const counterpart = countries.find((country) => !isPlayerCountry(country));
-            if (!counterpart) {
-                pushMessages([...nextMessages, { role: "error", speaker: "System", text: "This chat has no valid counterpart.", time: gameDate }]);
-                return;
-            }
-            logDebugEvent("diplomacy",
-                `Player sent in chat #${chat.id}; one-on-one counterpart: ${counterpart.name}.`,
-                undefined, { verbose: true });
-            await fetchLeaderResponse(counterpart, text);
         };
 
         const handleLifecycleContinue = async () => {
@@ -2528,9 +2773,9 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
         // One-request lifecycle turns ask every unresolved government at the table
         // in the same model call. Do not pretend the first roster entry alone is
         // "thinking" while that grouped request is in flight.
-        const lifecycleGroupThinking = isLifecycleConversation && isLoading && !speakingCountry && !stagedLifecycleSpeaker && countries.length > 1;
-        const ordinaryGroupThinking = isGroup && !isLifecycleConversation && isLoading && !speakingCountry;
-        const typingSpeaker = stagedLifecycleSpeaker ?? speakingCountry ?? (!lifecycleGroupThinking && !ordinaryGroupThinking ? countries[0] : null);
+        const lifecycleGroupThinking = isLifecycleConversation && isLoading && !stagedLifecycleSpeaker && countries.length > 1;
+        const ordinaryGroupThinking = isGroup && !isLifecycleConversation && isLoading;
+        const typingSpeaker = stagedLifecycleSpeaker ?? (!lifecycleGroupThinking && !ordinaryGroupThinking ? countries[0] : null);
         // What the reveal has reached, each with its place in the stored thread
         // (a retry replays the stored message at that index).
         const shownEntries = presentedMessages
@@ -2554,7 +2799,17 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
             drawnIds: visibleEntries.map(({ msg }) => String(msg?.id ?? "")),
             waitingIds: presentedMessages.filter((msg) => unseen.has(String(msg?.eventId ?? ""))).map((msg) => String(msg?.id ?? "")),
         });
-        const renderPeaceCard = (offer) => <PeaceOfferCard key={offer.id} offer={offer} viewer={playerCountry} />;
+        const renderPeaceCard = (offer) => (
+            <PeaceOfferCard key={offer.id} offer={offer} world={world} viewer={playerCountry}
+                waiting={isLoading || writingOwnReply} editing={offer.id === countering?.id}
+                replied={!isLoading && !peaceWithPerson && spokeAfterOffer(offer, shownEntries, isIncomingDiplomaticMessage)}
+                requestDecision={!isGroup && !peaceWithPerson && !isAdvisorDesk && !isLifecycleConversation && !isInstitutional
+                    ? () => submitPlayerText(uiString("Please give a formal answer to the proposal on the table."), { keepComposer: true }) : null}
+                onCounter={!isAdvisorDesk && !isLifecycleConversation && !isInstitutional ? (entry) => {
+                    setPeaceFormOpen(false);
+                    setCounterId(entry.id);
+                } : null} />
+        );
         const renderDemandCard = (demand) => (
             <DemandCard
                 key={demand.id}
@@ -2606,7 +2861,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 <div data-oh-part="diplomacy.threadHeader" data-diplomacy-header="modern" style={{ display: "flex", alignItems: "center",
                     // On touch the gaps close up too: four thumb-sized buttons
                     // .72rem apart left a phone's thread title under 60px.
-                    gap: isTouch ? ".35rem" : ".72rem", padding: isTouch ? ".35rem 1rem" : ".72rem 1rem", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,.07))", background: "var(--oh-ui-header, rgba(15,15,18,.26))", flexShrink: 0 }}>
+                    gap: isTouch ? ".35rem" : "var(--oh-thread-gap, .72rem)",
+                    paddingBlock: isTouch ? ".35rem" : ".72rem", paddingInline: "var(--oh-thread-edge, 1rem)", borderBottom: "1px solid var(--oh-ui-line, rgba(255,255,255,.07))", background: "var(--oh-ui-header, rgba(15,15,18,.26))", flexShrink: 0 }}>
                 <button data-oh-part="diplomacy.back" className="oh-tap" onClick={onBack} aria-label="Back to diplomacy" style={{ background: "none", border: "none", cursor: "pointer", color: "rgba(255,255,255,.58)", display: "flex", padding: ".26rem", borderRadius: 7 }}><BackIcon /></button>
                 <div style={{ display: "inline-flex", alignItems: "center", minWidth: headerCountries.length > 1 ? "2.5rem" : "1.55rem", paddingRight: headerCountries.length > 1 ? ".2rem" : 0, flexShrink: 0 }}>
                     {headerCountries.map((country, index) => (
@@ -2634,7 +2890,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         </div>
                     ) : (
                         <div style={{ display: "flex", alignItems: "center", gap: ".4rem" }}>
-                            <div data-oh-part="diplomacy.threadTitle" style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
+                            <div data-oh-part="diplomacy.threadTitle" title={displayThreadTitle} style={{ fontWeight: 750, fontSize: ".93rem", color: "rgba(255,255,255,.95)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{displayThreadTitle}</div>
                             {!isInstitutional && !isLifecycleConversation && (
                                 <button data-oh-part="diplomacy.rename"
                                     className="oh-tap"
@@ -2654,7 +2910,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         {isLifecycleConversation ? (lifecycleNegotiationConcluded ? "Institution membership negotiation · concluded" : "Institution membership negotiation") : isGroup ? `${participantCount}-party diplomatic channel` : "Direct diplomatic channel"}
                     </div>
                 </div>
-                {!isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
+                {!closedDirect && !isInstitutional && !isLifecycleConversation && availableCountries.length > 0 && (
                     <button data-oh-part="diplomacy.addCountry"
                         className="oh-tap"
                         onClick={() => setShowAddMemberModal(true)}
@@ -2664,7 +2920,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.12)"; e.currentTarget.style.color = "white"; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; e.currentTarget.style.color = "rgba(255,255,255,0.85)"; }}
                     >
-                        <PlusIcon /> Add Country
+                        <PlusIcon /><span className="oh-thread-add-label">Add Country</span>
                     </button>
                 )}
                 <button data-oh-part="diplomacy.markRead" className="oh-tap" onClick={() => onToggleRead?.()} title={unread ? "Mark as read" : "Mark as unread"} aria-label={unread ? "Mark as read" : "Mark as unread"} style={{ display: "flex", alignItems: "center", background: "none", border: "1px solid transparent", cursor: "pointer", color: "rgba(96,165,250,.7)", padding: ".3rem", borderRadius: 7, lineHeight: 1 }}><EnvelopeIcon filled={unread} /></button>
@@ -2754,6 +3010,21 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 : isLoading && ordinaryGroupThinking
                     ? <GroupThinkingBubble count={countries.length} />
                     : isLoading && typingSpeaker && <TypingBubble speaker={typingSpeaker.name} code={typingSpeaker.code} />}
+            {solo && isLoading && !localLoading && !typingSpeaker && !ordinaryGroupThinking && (
+                <div data-oh-part="diplomacy.awaitingReply" role="status" style={{ fontSize: ".7rem", color: "var(--oh-grey-muted)" }}>{uiString("Waiting for a reply…")}</div>
+            )}
+            {unanswered && !isLoading && !typingNext && !messages.at(-1)?.retry && (
+                <div data-oh-part="diplomacy.unanswered" data-no-translate style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: ".55rem", margin: ".55rem 0", padding: ".65rem .75rem", borderRadius: 9, background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)" }}>
+                    <span role="status" style={{ flex: "1 1 11rem", color: "var(--oh-grey-muted)", fontSize: ".72rem", lineHeight: 1.4 }}>
+                        {job?.id === unanswered.id && job.error ? uiString(job.error) : uiString("No reply yet. Request one without sending your message again.")}
+                    </span>
+                    <button className="oh-tap-row" data-oh-part="diplomacy.requestReply" type="button"
+                        onClick={() => void requestStoredReply(chat, unanswered, replyGame, replyCampaign, true)}
+                        style={{ border: "1px solid var(--oh-grey-border-strong)", borderRadius: 8, cursor: "pointer", padding: ".45rem .65rem", color: "var(--oh-grey-text)", background: "var(--oh-grey-selected)", fontSize: ".73rem", fontWeight: 700 }}>
+                        {uiString("Request reply")}
+                    </button>
+                </div>
+            )}
             {!isLoading && typingNext && (
                 <TypingBubble speaker={typingNext.speaker} code={typingNext.code} label="Typing" hint="Send a message now to cut in: what is still to come will not be said." />
             )}
@@ -2784,8 +3055,8 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 <div data-advisor-desk="true" style={{ padding: ".62rem 1rem .76rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: "rgba(13,13,16,.46)", color: "rgba(255,255,255,.5)", fontSize: ".66rem", lineHeight: 1.45, flexShrink: 0 }}>
                     Your advisor brings you what your government learns in secret. Act on it with your orders.
                 </div>
-            ) : !isLoading ? (
-                <div data-oh-part="diplomacy.composer" data-diplomacy-composer="modern" style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
+            ) : !closedDirect && (!isLoading || savingLetter) ? (
+                <div data-oh-part="diplomacy.composer" data-diplomacy-composer="modern" inert={savingLetter || undefined} style={{ padding: isInstitutionCouncil ? ".65rem 1rem .8rem" : ".72rem 1rem .82rem", borderTop: "1px solid rgba(255,255,255,0.08)", background: isInstitutionCouncil ? "transparent" : "var(--oh-ui-header, rgba(13,13,16,.56))", flexShrink: 0 }}>
                 {isInstitutionCouncil && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".6rem", marginBottom: ".38rem" }}>
                     <span style={{ fontSize: ".52rem", fontWeight: 850, letterSpacing: ".07em", color: "rgba(255,255,255,.4)", textTransform: "uppercase" }}>Council message</span>
                     <button type="button" className="oh-tap-row" onClick={() => onInstitutionNavigate?.("agenda")} style={{ border: 0, background: "transparent", color: "rgba(231,231,234,.72)", cursor: "pointer", fontSize: ".58rem", fontWeight: 800 }}>Formal business →</button>
@@ -2835,7 +3106,19 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                         ))}
                     </div>
                 )}
-                {canProposePeace && peaceFormOpen && <PeaceTermsForm viewer={playerCountry} enemy={peaceCounterpart?.name} person={peaceWithPerson} busy={isLoading} onSend={proposePeaceHere} onCancel={() => setPeaceFormOpen(false)} />}
+                {orders && <SubjectWarOrders current={orders} review={review} busy={orderBusy || isLoading || writingOwnReply}
+                    error={orderFailed} onOpen={() => openOrders(isWarOrderText(playerInput, orderNames()) ? playerInput.trim() : "")} onConfirm={confirmOrder} onCancel={() => setReview(null)}
+                    onSend={review?.command && review.command === playerInput.trim() ? () => handlePlayerSubmit(true) : null} />}
+                <CeasefireNotice war={peaceWar} date={gameDate} />
+                {differentTable && !unseen.size && !myOpenTerms && !incomingPeace.length && (
+                    <button className="oh-tap-row oh-peace-handoff" data-no-translate="" type="button" onClick={openPeaceTable}>
+                        {uiString("Peace talks · {{country}}", { country: translateNow(negotiator) })}
+                    </button>
+                )}
+                {(countering || (canProposePeace && peaceFormOpen)) && (
+                    <PeaceTermsForm key={countering?.id ?? peaceWar?.id ?? chat.id} world={world} war={peaceWar} date={gameDate} players={sharedPeople} viewer={playerCountry} enemy={countering?.from ?? peaceCounterpart?.name}
+                        replyTo={countering} person={peaceWithPerson} busy={isLoading || writingOwnReply} onSend={proposePeaceHere} onCancel={closePeaceForm} />
+                )}
                 {canProposeTreaty && treatyFormOpen && <TreatyForm busy={isLoading} onSend={proposeTreatyHere} onCancel={() => setTreatyFormOpen(false)} />}
                 {treatyCounterpart && proposalOpen && <ProposalBox counterpart={treatyCounterpart} busy={isLoading} onSend={sendProposal} onCancel={() => setProposalOpen(false)} />}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -2875,7 +3158,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                     // pushed the send button out of the bottom. There it stops at a
                     // quarter of the visible height (never under one line) and
                     // scrolls past that.
-                    style={{ flex: 1, backgroundColor: isInstitutionCouncil ? "rgba(0,0,0,0.2)" : "rgba(9,9,12,.58)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "12px", color: "white", fontSize: "0.875rem", padding: ".62rem .78rem", resize: "none", outline: "none", fontFamily: "sans-serif", lineHeight: "1.5", maxHeight: isTouch ? `max(2.75rem, min(12rem, calc(${APP_HEIGHT} / 4)))` : "12rem", overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent", boxShadow: "inset 0 1px 0 rgba(255,255,255,.025)", transition: "border-color 0.2s, background-color .2s" }}
+                    style={{ flex: 1, minWidth: 0, fieldSizing: "content", backgroundColor: isInstitutionCouncil ? "rgba(0,0,0,0.2)" : "rgba(9,9,12,.58)", border: "1px solid rgba(255,255,255,0.12)", borderRadius: "12px", color: "white", fontSize: "0.875rem", padding: ".62rem .78rem", resize: "none", outline: "none", fontFamily: "sans-serif", lineHeight: "1.5", maxHeight: isTouch ? `max(2.75rem, min(12rem, calc(${APP_HEIGHT} / 4)))` : "12rem", overflowY: "auto", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.22) transparent", boxShadow: "inset 0 1px 0 rgba(255,255,255,.025)", transition: "border-color 0.2s, background-color .2s" }}
                     onFocus={e => e.target.style.borderColor = isInstitutionCouncil ? "rgba(255,255,255,.42)" : "rgba(59,130,246,0.6)"}
                     onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.15)"}
                     />
@@ -2889,7 +3172,7 @@ const ConversationView = ({ chat, playerCountry, gameDate, world = {}, onDelete,
                 </div>
             ) : null}
 
-            <Presence open={showAddMemberModal}>
+            <Presence open={!closedDirect && showAddMemberModal}>
                 <CountrySelectorModal
                     countries={availableCountries.filter((c) => !countries.some((existing) => (existing?.name || "").toLowerCase() === (c?.name || "").toLowerCase()))}
                     groups={groupsOnHere ? pickableGroupsOf(world, playerCountry).filter((group) => !countries.some((existing) => (existing?.name || "").toLowerCase() === group.name.toLowerCase())) : []}
@@ -3538,13 +3821,6 @@ const FOCUS_LABELS = Object.freeze({
     politics: "Internal politics",
 });
 
-const OPERATION_LABELS = Object.freeze({
-    sabotage: "Sabotage",
-    recruit: "Recruit",
-    assassinate: "Assassinate",
-    operation: "Other operation",
-});
-
 const OPERATION_PLACEHOLDERS = Object.freeze({
     sabotage: "What to sabotage, e.g. the naval yards at Kiel",
     recruit: "Whom to recruit, e.g. a senior rocket engineer",
@@ -3555,24 +3831,13 @@ const OPERATION_PLACEHOLDERS = Object.freeze({
 const successLabel = (chance) => (chance >= 0.7 ? "Good" : chance >= 0.45 ? "Even" : chance >= 0.25 ? "Poor" : "Slim");
 const captureLabel = (chance) => (chance >= 0.45 ? "High" : chance >= 0.2 ? "Moderate" : "Low");
 
-const operationOutcomeText = (record) => {
-    if (record.outcome === "foiled") return "Failed: the agent reports it could not be done";
-    if (!record.caught) return record.outcome === "success" ? "Succeeded, and was never traced" : "Failed, and nobody noticed";
-    if (!record.identified) {
-        return record.outcome === "success"
-            ? "Succeeded, but the agent was caught and died in custody without giving you away"
-            : "Failed: the agent was caught and died in custody without giving you away";
-    }
-    return record.outcome === "success" ? "Succeeded, but the agent was caught and identified" : "Failed: the agent was caught and identified";
-};
-
 const operationTone = (record) => {
     if (record.outcome === "success" && !record.caught) return "#86efac";
     if (record.caught) return "#fca5a5";
     return "rgba(255,255,255,.55)";
 };
 
-const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle }) => {
+const NetworkOrders = ({ spy, reportDate, myIntel, targetIntel, draft, onDraft, onFocus, onOrder, onCancel, inputStyle }) => {
     const kind = draft?.kind || "sabotage";
     const text = draft?.text || "";
     const assets = spy.assets?.length ?? 0;
@@ -3596,7 +3861,7 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
                 <div style={{ display: "flex", alignItems: "center", gap: ".5rem", padding: ".42rem .5rem", borderRadius: 7, background: "rgba(245,158,11,.07)", border: "1px solid rgba(245,158,11,.22)" }}>
                     <div style={{ flex: 1, minWidth: 0, fontSize: ".62rem", lineHeight: 1.45, color: "rgba(255,255,255,.7)" }}>
                         <strong style={{ color: "#fde68a" }}>{OPERATION_LABELS[spy.mission.kind]}</strong>{" — "}<span data-no-translate>{spy.mission.instructions}</span>
-                        <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>
+                        {!reportDate && <div style={{ color: "rgba(255,255,255,.4)" }}>Carried out during the next time skip.</div>}
                     </div>
                     <button data-oh-part="intel.cancelOrder" className="oh-tap-row" onClick={onCancel} style={spyBtn(false)}>Cancel order</button>
                 </div>
@@ -3627,8 +3892,22 @@ const NetworkOrders = ({ spy, myIntel, targetIntel, draft, onDraft, onFocus, onO
     );
 };
 
-const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOpen = true }) => {
+// The built-in service has a local rating, or the ordinary native
+// capability until assessed. Opening a dossier is not an explicit request
+// to generate a full country sheet. Custom and shared worlds keep their rules.
+const readService = (country, reason) => {
+    const game = getRuntimeSlice("game");
+    const world = getRuntimeSlice("world");
+    const library = getLibraryState();
+    const scenarioId = library.activeGame?.scenarioId || library.runtimeScenario?.id;
+    if (!isSharedMultiplayerSession() && !game?.humanCountries?.length && tradeEnabled(world, { game, scenarioId })) return;
+    void ensureCountryAssessed(country, { reason });
+};
+
+const SpyView = ({ playerCountry, countries, loadingCountries, panelOpen = true }) => {
     const world                       = useRuntimeState("world");
+    const identity                    = useRuntimeState("game", selectGameIdentity);
+    const reportDate                  = useOperationsReport(identity, world);
     const filedIntercepts             = useRuntimeState("intercepts", normalizeIntercepts);
     const unseen                      = useUnseenEventIds();
     const intercepts                  = useMemo(() => withoutUnseenIntercepts(filedIntercepts, unseen), [filedIntercepts, unseen]);
@@ -3639,7 +3918,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const [error, setError]           = useState("");
     const [section, setSection]       = useState("overview");
     const [countryQuery, setCountryQuery] = useState("");
-    const [selectedCountry, setSelectedCountry] = useState("");
+    const [requestedTarget, setSelectedCountry] = useState("");
     const [expandedReport, setExpandedReport] = useState("");
     // On a phone, Back closes the target picker before the panel under it
     // (runtime/backToClose.js). Only while the panel shows: a closed panel keeps
@@ -3650,7 +3929,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     const isMobile = useIsMobile();
 
     useEffect(() => { void refreshRuntimeState(["world", "intercepts"]); }, []);
-    useEffect(() => { void ensureCountryAssessed(playerCountry, { reason: "intelligence workspace" }); }, [playerCountry]);
+    useEffect(() => { readService(playerCountry, "intelligence workspace"); }, [playerCountry]);
 
     useEffect(() => {
         let live = true;
@@ -3670,6 +3949,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     }, [intercepts, world?.spySeal]);
 
     const myIntel = intelligenceOf(world, playerCountry);
+    const funded = securityProvision(world, playerCountry);
     const spies = activeSpies(world).filter((spy) => !spy.owner || spy.owner === playerCountry);
     const foreign = foreignSpies(world, playerCountry);
     const visibleForeign = foreign.filter((spy) => spy.status !== "active");
@@ -3690,11 +3970,11 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         .filter((country) => !sameCountry(country.name, playerCountry))
         .sort((a, b) => String(a.name).localeCompare(String(b.name))), [countries, playerCountry]);
 
-    useEffect(() => {
-        if (selectedCountry && countryRows.some((country) => sameCountry(country.name, selectedCountry))) return;
-        const preferred = spies[0]?.target || Object.keys(intercepts || {})[0] || countryRows[0]?.name || "";
-        setSelectedCountry(preferred);
-    }, [selectedCountry, countryRows, spies, intercepts]);
+    // A previous target may have left the map. A stale report cannot
+    // select an annexed country or our own state for a new assignment.
+    const selectedCountry = [requestedTarget, spies[0]?.target, Object.keys(intercepts || {})[0]]
+        .map((name) => name && countryRows.find((country) => sameCountry(country.name, name))?.name)
+        .find(Boolean) || countryRows[0]?.name || "";
 
     // Refused while a turn runs: the turn writes back the world it read, and a
     // deployed, expelled or recalled agent would be undone when it landed. Every
@@ -3706,38 +3986,39 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const answer = await requestFromHost("agent", { target: "", spy: "", story: "", ...fields });
         if (!answer.ok) throw new Error(answer.error || "The host did not take the order.");
     };
-    const commitSpies = async (next) => {
+    const giveOrder = async (request, selected) => {
+        if (inSharedGame()) return askHostForAgent(request);
         assertNoTurnRunning();
-        const fresh = await readWorldState({ force: true });
-        const committed = { ...fresh, spies: next, spySeal: isSeal(fresh?.spySeal) ? fresh.spySeal : newSeal() };
-        const ops = spyOperationOps(next, committed.projects, { date: gameDate, playerPolity: playerCountry, recoveryArchive: committed.projectRecoveryArchive });
-        const toWrite = ops.length
-            ? applyProjectOpsToWorld({ actor: "engine", date: gameDate, ops, playerCountry, world: committed }).world
-            : committed;
-        await writeWorldState(toWrite);
+        const options = playerWriteOptions(identity, activeCampaignNow());
+        const expelId = request.op === "expel" && !isSharedMultiplayerSession() ? request.spy : "";
+        await commitIntelligenceOrder(options, expelId, (latest, live) => {
+            assertNoTurnRunning();
+            if (inSharedGame() || campaignChanged(options.expectedGameId, activeCampaignNow()) ||
+                live.country !== playerCountry || !isActiveFeatureEnabled("espionage")) {
+                throw new Error("Intelligence order unavailable.");
+            }
+            return applyDeskIntelligence(latest, live, request, selected);
+        });
     };
 
     const handleExpel = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "expel", spy: spy.id });
-            else await commitSpies(expelSpy(world, spy.id, { date: gameDate }));
-            void ensureCountryAssessed(spy.owner, { reason: "foreign agent expelled" });
+            await giveOrder({ op: "expel", spy: spy.id }, spy);
+            readService(spy.owner, "foreign agent expelled");
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleTurn = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) });
-            else await commitSpies(turnSpy(world, spy.id, { date: gameDate, coverStory: storyDraft[spy.id] || "" }));
-            void ensureCountryAssessed(spy.owner, { reason: "foreign agent turned" });
+            await giveOrder({ op: "turn", spy: spy.id, story: String(storyDraft[spy.id] || "").slice(0, 300) }, spy);
+            readService(spy.owner, "foreign agent turned");
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleStory = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) });
-            else await commitSpies(setCoverStory(world, spy.id, storyDraft[spy.id] ?? spy.coverStory));
+            await giveOrder({ op: "story", spy: spy.id, story: String(storyDraft[spy.id] ?? spy.coverStory ?? "").slice(0, 300) }, spy);
             setSavedFlash(spy.id);
             setTimeout(() => setSavedFlash((current) => (current === spy.id ? "" : current)), 1800);
         } catch (err) { setError(err?.message || String(err)); }
@@ -3746,25 +4027,22 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         setChoosing(false); setError("");
         const target = selected?.[0]?.name;
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "deploy", target: String(target || "") });
-            else await commitSpies(deploySpy(world, target, { date: gameDate, playerPolity: playerCountry }));
+            await giveOrder({ op: "deploy", target: String(target || "") });
             setSelectedCountry(target || "");
             setSection("countries");
-            void ensureCountryAssessed(target, { reason: "agent deployed" });
+            readService(target, "agent deployed");
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleRecall = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "recall", spy: spy.id });
-            else await commitSpies(recallSpy(world, spy.id));
+            await giveOrder({ op: "recall", spy: spy.id }, spy);
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleFocus = async (spy, focus) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "focus", spy: spy.id, target: focus });
-            else await commitSpies(setSpyFocus(world, spy.id, focus));
+            await giveOrder({ op: "focus", spy: spy.id, target: focus }, spy);
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleOrder = async (spy) => {
@@ -3773,16 +4051,14 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
         const kind = draft.kind || "sabotage";
         const instructions = String(draft.text || "").trim().slice(0, OPERATION_INSTRUCTIONS_MAX);
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: kind, story: instructions });
-            else await commitSpies(orderOperation(world, spy.id, { kind, instructions, date: gameDate }));
+            await giveOrder({ op: "mission", spy: spy.id, target: kind, story: instructions }, spy);
             setOrderDraft((current) => ({ ...current, [spy.id]: { kind, text: "" } }));
         } catch (err) { setError(err?.message || String(err)); }
     };
     const handleCancelOrder = async (spy) => {
         setError("");
         try {
-            if (inSharedGame()) await askHostForAgent({ op: "mission", spy: spy.id, target: "" });
-            else await commitSpies(cancelOperation(world, spy.id));
+            await giveOrder({ op: "mission", spy: spy.id, target: "" }, spy);
         } catch (err) { setError(err?.message || String(err)); }
     };
 
@@ -3817,7 +4093,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
     operationLog.slice(0, 3).forEach((record) => recentItems.push({ kind: "operation", title: `${OPERATION_LABELS[record.kind]} · ${record.target}`, meta: record.date || "", text: operationOutcomeText(record) }));
     recentItems.sort((a, b) => String(b.meta || "").localeCompare(String(a.meta || "")));
 
-    const filteredCountries = countryRows.filter((country) => String(country.name || "").toLowerCase().includes(countryQuery.trim().toLowerCase()));
+    const filteredCountries = orderedCountryMatches(countryRows, countryQuery);
     const selectedCountryRecord = countryByName(selectedCountry || filteredCountries[0]?.name || "");
     const selectedSpy = spies.find((spy) => sameCountry(spy.target, selectedCountryRecord?.name));
     const selectedRawEntry = intercepts[selectedCountryRecord?.name] || Object.entries(intercepts).find(([target]) => sameCountry(target, selectedCountryRecord?.name))?.[1] || null;
@@ -3876,7 +4152,10 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
             {section === "overview" && (
                 <div data-intelligence-section="overview" style={{ flex: 1, overflowY: "auto", scrollbarWidth: "none", padding: ".8rem 1rem", display: "flex", flexDirection: "column", gap: ".75rem" }}>
                     <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(4, minmax(0, 1fr))", gap: ".55rem" }}>
-                        <IntelligenceStatCard label="Service capability" value={intelligenceCapabilityLabel(myIntel)} hint="National intelligence capability" tone="neutral" />
+                        <IntelligenceStatCard label="Service capability" value={intelligenceCapabilityLabel(myIntel)}
+                            hint={funded === null ? "National intelligence capability" : <span data-no-translate data-oh-part="intel.funding" style={{ fontSize: ".69rem", color: "#b2def4", lineHeight: 1.4 }}>
+                                <bdi dir="ltr">{myIntel}/100</bdi><br />{uiString("Security")} · {uiString("Last 30 days")} <bdi dir="ltr">{Number(funded.toFixed(1))}%</bdi>
+                            </span>} tone="neutral" />
                         <IntelligenceStatCard label="Active networks" value={spies.length} hint={`${MAX_ACTIVE_SPIES - spies.length} field slots available`} tone="green" />
                         <IntelligenceStatCard label="Current reports" value={currentReportCount} hint="Latest political assessments retained" />
                         <IntelligenceStatCard label="Counterintel alerts" value={visibleForeign.length} hint="Detected or turned foreign agents" tone={visibleForeign.length ? "amber" : "neutral"} />
@@ -3959,6 +4238,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                         <div><div style={{ fontSize: ".72rem", fontWeight: 750 }}>Field networks</div><div style={{ fontSize: ".58rem", color: "rgba(255,255,255,.35)" }}>Persistent HUMINT networks also appear as covert Projects.</div></div>
                         <div style={{ fontSize: ".7rem", fontWeight: 800 }}>{spies.length}/{MAX_ACTIVE_SPIES}</div>
                     </div>
+                    {reportDate && <div data-no-translate data-oh-part="intel.reportDate" style={{ fontSize: ".69rem", color: "#b2def4", paddingInline: ".22rem" }}>{reportDate}</div>}
                     {spies.length === 0 ? <div style={{ fontSize: ".68rem", color: "rgba(255,255,255,.34)", padding: ".25rem" }}>No networks are currently in the field.</div> : spies.map((spy) => (
                         <div key={spy.id} style={{ ...panel, padding: ".55rem .7rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
@@ -3968,6 +4248,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             </div>
                             <NetworkOrders
                                 spy={spy}
+                                reportDate={reportDate}
                                 myIntel={myIntel}
                                 targetIntel={intelligenceOf(world, spy.target)}
                                 draft={orderDraft[spy.id]}
@@ -4000,7 +4281,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
                             {record.instructions && <div data-no-translate style={{ marginTop: ".12rem", fontSize: ".6rem", color: "rgba(255,255,255,.45)" }}>{record.instructions}</div>}
                             <div style={{ marginTop: ".18rem", fontSize: ".6rem", color: operationTone(record) }}>{operationOutcomeText(record)}</div>
                         </div>
-                    )) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No operations have been carried out yet. Give a network an order and it acts during the next time skip.</div>}
+                    )) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.54)" }}>{reportDate ? uiString("No reports yet.") : "No operations have been carried out yet. Give a network an order and it acts during the next time skip."}</div>}
                     <div style={{ ...subhead, marginTop: ".15rem" }}>Counterintelligence cases</div>
                     {visibleForeign.length ? visibleForeign.map(renderCounterintelCase) : <div style={{ ...panel, padding: ".7rem", fontSize: ".66rem", color: "rgba(255,255,255,.34)" }}>No detected foreign agents currently require action.</div>}
                     {caughtUnknown.map((spy) => (
@@ -4025,7 +4306,7 @@ const SpyView = ({ playerCountry, gameDate, countries, loadingCountries, panelOp
 
                     <div style={{ ...subhead, marginTop: ".2rem" }}>Intercepted traffic</div>
                     {Object.values(intercepts).some((entry) => (entry?.exchanges || []).some((exchange) => !isDocumentExchange(exchange))) ? Object.entries(intercepts).flatMap(([target, entry]) => (entry.exchanges || []).filter((exchange) => !isDocumentExchange(exchange)).map((exchange) => (
-                        <button data-oh-part="intel.intercept" key={`${target}-${exchange.id}`} className="oh-tap-row" onClick={() => { setOpen({ target, exchange }); void ensureCountryAssessed(target, { reason: "intercept read" }); }} style={{ ...panel, padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".55rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
+                        <button data-oh-part="intel.intercept" key={`${target}-${exchange.id}`} className="oh-tap-row" onClick={() => { setOpen({ target, exchange }); readService(target, "intercept read"); }} style={{ ...panel, padding: ".58rem .7rem", display: "flex", alignItems: "center", gap: ".55rem", color: "white", cursor: "pointer", textAlign: "left", fontFamily: "sans-serif" }}>
                             <span aria-hidden="true" style={{ fontSize: ".9rem" }}>{isDocumentExchange(exchange) ? "📄" : "📡"}</span>
                             <span style={{ flex: 1, minWidth: 0 }}><strong style={{ display: "block", fontSize: ".69rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{target} ↔ {exchange.counterpart}</strong><span style={{ display: "block", marginTop: ".1rem", fontSize: ".59rem", color: "rgba(255,255,255,.4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{exchange.subject}{exchange.date ? ` · ${exchange.date}` : ""}</span></span>
                         </button>
@@ -4074,13 +4355,11 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const [chatsLoadFailed, setChatsLoadFailed]   = useState(false);
     const [chatsSaveFailed, setChatsSaveFailed]   = useState(false);
     const [chatsRetrying, setChatsRetrying]       = useState(false);
-    const chatsLoadFailedRef = useRef(false);
-    chatsLoadFailedRef.current = chatsLoadFailed;
-    const chatsRef = useRef(chats);
-    chatsRef.current = chats;
-    const persistChats = (list) => {
+    const chatsLoadFailedRef = useCommittedRef(chatsLoadFailed);
+    const chatsRef = useCommittedRef(chats);
+    const persistChats = (list, previous) => {
         if (chatsLoadFailedRef.current) return;
-        void saveAllChats(list,identity,campaignId).then((ok) => setChatsSaveFailed(!ok));
+        void saveAllChats(list,identity,campaignId,previous).then((ok) => setChatsSaveFailed(!ok));
     };
     // The list could be read at last (a Retry, or the store's own read): the
     // chats begun meanwhile, kept in memory and unsaved, join it and are saved
@@ -4110,6 +4389,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // A letter the advisor drafted, waiting for the conversation it belongs to to
     // mount. Tied to a chat id so navigating to a DIFFERENT chat never inherits it.
     const [composerDraft, setComposerDraft]       = useState(null);
+    const [countryAction, setCountryAction] = useState(null);
     const [hasLoadedInitialData, setHasLoadedInitialData] = useState(false);
     // The threads as the player has been shown them (runtime/unseenEvents.js): a
     // thread an unseen event opened, or a letter one delivered, arrives when the
@@ -4228,8 +4508,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const searchedChats = visibleChats.filter((chat) => {
         const query = contactQuery.toLocaleLowerCase().trim();
         if (!query) return true;
-        return [chat.title, ...(chat.countries || []).map((country) => country.name || country.code)]
-            .some((value) => String(value || "").toLocaleLowerCase().includes(query));
+        return String(chat.title || "").toLocaleLowerCase().includes(query)
+            || (chat.countries || []).some((country) => matchesCountrySearch(query, country.name, country.code));
     });
 
     // Single writer for a chat's read state: updates BOTH the persisted baseline
@@ -4298,11 +4578,11 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     // read yet, and marks the thread new when it arrives.
     const shownActiveCount = shownVersion(activeChat)?.messages?.length ?? 0;
     useEffect(() => {
-        if (!activeChat) return;
+        if (!isOpen || !activeChat) return;
         if (heldUnreadId === String(activeChat.id)) return;
         setChatReadState(shownVersion(activeChat), true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeChat?.id, shownActiveCount, heldUnreadId]);
+    }, [isOpen, activeChat?.id, shownActiveCount, heldUnreadId]);
 
     // Leaving a chat ends the hold — the next visit is an ordinary read.
     useEffect(() => {
@@ -4379,6 +4659,10 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         if (identity.gameDate) setGameDate(identity.gameDate);
     }, [isOpen, identity]);
 
+    // Keep a single live subscription while days advance. Its listener
+    // needs the currently committed diplomacy and campaign, including when
+    // control changes or an earlier read of the inbox is being retried.
+    const inboxRef = useCommittedRef({ identity, worldSnapshot, adoptRecoveredChats, campaignId });
     // Chats created OUTSIDE this panel — a jump's diplomatic invitations, the
     // idle outreach drip — used to be invisible until a full page reload (the
     // list loaded exactly once). The store publishes the stored list while the
@@ -4391,12 +4675,14 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         const sync = (saved) => {
             if (cancelled) return;
             if (!Array.isArray(saved)) { setFreshSinceOpen(true); return; }
-            saved=playerChatsFor(saved,identity,worldSnapshot);
+            const latest = inboxRef.current;
+            if (campaignChanged(latest.campaignId, activeCampaignNow())) return;
+            saved = playerChatsFor(saved, latest.identity, latest.worldSnapshot);
             // A list the store read (or was written) is the player's: saving
             // is safe again, and what was begun while it could not be read
             // joins it.
             if (chatsLoadFailedRef.current) {
-                adoptRecoveredChats(saved);
+                latest.adoptRecoveredChats(saved);
                 setFreshSinceOpen(true);
                 return;
             }
@@ -4427,7 +4713,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen, hasLoadedInitialData,identity.country,identity.playerControl?.revision,worldSnapshot.polityOverrides]);
+    }, [isOpen, hasLoadedInitialData, identity.country, identity.playerControl?.revision,
+        worldSnapshot.polityOverrides, campaignId, inboxRef, chatsLoadFailedRef]);
 
     const landHolders = useLandHolders(showSelector);
     // The groups the player may talk to (groupBanner.js), while groups are on for this game.
@@ -4469,7 +4756,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         if (newMessages?.at(-1)?.role === "user") recordRecentDiplomaticOutgoing(chatId);
         setChats(prev => {
             const updated = promoteChatActivity(prev, chatId, newMessages);
-            persistChats(updated);
+            persistChats(updated, prev);
             const touched = updated.find((chat) => sameChatId(chat.id, chatId));
             setActiveChat(ac => sameChatId(ac?.id, chatId) ? (touched || ac) : ac);
             return updated;
@@ -4487,7 +4774,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 : c));
             // Institutional one-request turns are already committed atomically
             // with their legal governance/world/event changes in gameplay.js.
-            if (!committed) persistChats(updated);
+            if (!committed) persistChats(updated, prev);
             setActiveChat((ac) => (sameChatId(ac?.id, chatId) ? updated.find((c) => sameChatId(c.id, chatId)) ?? ac : ac));
             return updated;
         });
@@ -4647,7 +4934,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             return;
         }
         const newChat = { id: newChatId(), ...(hasActorControl(identity)?{player:identity.country}:{}), countries: selected, messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
-        setChats(prev => { const u = [newChat, ...prev]; persistChats(u); return u; });
+        setChats(prev => { const u = [newChat, ...prev]; persistChats(u, prev); return u; });
         setShowSelector(false);
         setActiveChat(newChat);
     };
@@ -4677,7 +4964,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         }
         setChats(prev => {
             const updated = prev.map(chat => sameChatId(chat.id, id) ? { ...chat, status: "closed" } : chat);
-            persistChats(updated);
+            persistChats(updated, prev);
             return updated;
         });
         if (sameChatId(activeChat?.id, id)) setActiveChat(null);
@@ -4716,6 +5003,13 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         setShowSelector(false);
         const targetType = String(request?.targetType || "private").trim().toLowerCase();
 
+        if (targetType === "intelligence") {
+            if (espionageOn) {
+                setActiveChat(null);
+                setView("spy");
+            }
+            return;
+        }
         if (targetType === "institution-council" || targetType === "institution-lifecycle") {
             const institutionId = String(request?.institutionId || "").trim().toLowerCase();
             const caseId = String(request?.caseId || "").trim();
@@ -4761,6 +5055,10 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
 
         const country = { name: String(request?.name || request?.country || "").trim(), code: request?.code || "" };
         if (!country.name) return;
+        const requested = request.countryAction;
+        if (requested && (requested.actor !== identity.country || requested.campaign !== campaignId
+            || requested.revision !== (identity.playerControl?.revision ?? 0))) return;
+        const openForm = id => setCountryAction(requested?.form ? { ...requested, chatId: id } : null);
         // The advisor knows a polity by name only; the flag and the nation colour
         // both key off the code, so fill it in from the loaded roster rather than
         // opening a chat wearing the fallback white flag.
@@ -4779,6 +5077,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             if (existing) {
                 setView("chats");
                 setActiveChat(existing);
+                openForm(existing.id);
                 if (draftText) setComposerDraft({ chatId: existing.id, text: draftText, fromDraft });
                 return prev;
             }
@@ -4789,14 +5088,16 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 const pending = pendingSharedThread([{ name: country.name, code }]);
                 setView("chats");
                 setActiveChat(pending);
+                openForm(pending.id);
                 if (draftText) setComposerDraft({ chatId: pending.id, text: draftText, fromDraft });
                 return prev;
             }
             const newChat = { id: newChatId(), ...(hasActorControl(identity)?{player:identity.country}:{}), countries: [{ name: country.name, code }], messages: [], status: "open", activityOrdinal: nextChatActivityOrdinal(chatsRef.current) };
             const u = [newChat, ...prev];
-            persistChats(u);
+            persistChats(u, prev);
             setView("chats");
             setActiveChat(newChat);
+            openForm(newChat.id);
             if (draftText) setComposerDraft({ chatId: newChat.id, text: draftText, fromDraft });
             return u;
         });
@@ -4912,6 +5213,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                 unread={unreadIds.has(String(activeChat.id))} onToggleRead={() => toggleActiveChatRead(activeChat)}
                 draft={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.text : ""}
                 draftFrom={sameChatId(composerDraft?.chatId, activeChat.id) ? composerDraft.fromDraft || "" : ""}
+                countryAction={sameChatId(countryAction?.chatId, activeChat.id) ? countryAction : null}
+                onCountryActionApplied={() => setCountryAction(null)}
                 onDraftApplied={() => setComposerDraft(null)}
                 availableCountries={availableCountries}
                 onInstitutionNavigate={(section) => { const institutionId = activeChat.institutionId || activeChat.lifecycleInstitutionId; if (institutionId) navigateInstitution(institutionId, section); }} onLifecycleResult={adoptInstitutionalResult} onInstitutionBusinessOpened={runInstitutionCouncilTurn} />
@@ -4949,7 +5252,7 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                     </div>
                 </div>
                 {currentView === "spy" ? (
-                    <SpyView playerCountry={playerCountry} gameDate={gameDate} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
+                    <SpyView playerCountry={playerCountry} countries={countries} loadingCountries={loadingCountries} panelOpen={isOpen} />
                 ) : currentView === "institutions" ? (
                     <InstitutionsWorkspace
                         panelOpen={isOpen}
@@ -4959,6 +5262,14 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
                         chats={chats}
                         unreadIds={unreadIds}
                         onAdoptResult={adoptInstitutionalResult}
+                        onShowOnMap={(institutionId) => {
+                            setMapSettingValue(MAP_SETTING_KEYS.mapMode, "diplomatic");
+                            setDiplomaticMapState({
+                                mode: "diplomatic", view: "blocs", institution: institutionId,
+                                legendOpen: true, highlight: null,
+                            });
+                            onClose();
+                        }}
                         onOpenCouncil={openInstitutionCouncil}
                         onOpenLifecycleChat={openInstitutionLifecycleChat}
                         onRequestCouncilTurn={runInstitutionCouncilTurn}
@@ -5051,6 +5362,7 @@ const Chat = ({ hovered, setHovered, isOpen, onToggle }) => {
     // The bell and the toasts portal to document.body above the main menu's
     // layer, so they would sit on the home screen unless told not to.
     const mainMenuOpen = useMainMenuOpen();
+    useSoloReplies(mainMenuOpen);
     const [isGenerating, setIsGenerating] = useState(false);
     const setChatOpen = () => { onToggle(); };
     // Incoming diplomacy notifications: a toast and a chime for a foreign message
@@ -5929,7 +6241,7 @@ const DiplomacyDockIcon = () => (
     </svg>
 );
 
-const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actionsTab = null }) => {
+const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actionsTab = null, tradeResource }) => {
     const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hoveredChat, setHoveredChat]       = useState(false);
     const [hoveredActions, setHoveredActions] = useState(false);
@@ -5951,9 +6263,10 @@ const Toolbar = memo(({ onOpenAdvisor, activePanel, onTogglePanel, mapRef, actio
         <Chat key={actorEpoch} hovered={canHover && hoveredChat} setHovered={setHoveredChat} isOpen={activePanel === "chat"} onToggle={() => onTogglePanel("chat")} />
         {/* Projects & Operations is the Actions panel's second tab (actions.jsx);
             the advisor opens it there with actionsTab. */}
-        <Actions onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
+        <Actions onOpenTime={() => onTogglePanel("skip")} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} requestedTab={actionsTab} hovered={canHover && hoveredActions} setHovered={setHoveredActions} isOpen={activePanel === "actions"} onToggle={() => onTogglePanel("actions")} />
         {/* Rostra, the social network (social.jsx), in the slot Projects had. */}
         {dock.launchers.includes("social") && <Social hovered={canHover && hoveredSocial} setHovered={setHoveredSocial} isOpen={activePanel === "social"} onToggle={() => onTogglePanel("social")} />}
+        {dock.launchers.includes("trade") && <TradeDock key={"trade-" + actorEpoch} mapRef={mapRef} initial={tradeResource} open={activePanel === "trade"} toggle={() => onTogglePanel("trade")} />}
         </div>
     );
 });

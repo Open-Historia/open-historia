@@ -1,6 +1,10 @@
 /*! Open Historia — Country Editor: what a Save writes © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { flattenStatSheetRows, readCustomStatNumber, readCompositionValue, NATIONAL_NATIVE_METRICS } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
+import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
+import { budgetBalanceFromRevenue, modernDayFinanceView, writeModernDayCash } from "../../runtime/modernDayFinance.js";
+import { parseTreasuryMajorInput } from "../../runtime/nationalTreasuryView.js";
+import { isSharedGame } from "../../runtime/humanPolities.js";
 
 // The Country Editor (Cheats) loads a country's sheet into a form once, and a
 // turn may change the country while the form is open. A Save therefore writes
@@ -23,6 +27,40 @@ export const changedEditorFields = (form = {}, loaded = {}) => {
 
 // Whether a structured editor state (the Political World form) was edited.
 export const editorStateChanged = (current, loaded) => JSON.stringify(current ?? null) !== JSON.stringify(loaded ?? null);
+
+// Only the shipped campaign has a national baseline before any territorial
+// assessment. Never unlock another scenario, a missing sheet or a projection.
+export const modernEditor = (world, country, game, scenarioId, definition) => {
+    const sheet = world?.countryStats?.[country];
+    if (definition?.custom !== false || !isModernDayEconomy(world, { game, scenarioId, custom: definition.custom }) ||
+        !(sheet?.population?.total > 0) || !(sheet.economy?.gdp > 0) || sheet.customStats ||
+        sheet.continuity?.progressionBlocked) return null;
+    const view = modernDayFinanceView(world, country, game.gameDate, undefined, game.country);
+    const ownCash = game.country === country && !isSharedGame(game) && view?.canEditCash;
+    return {
+        balancePercent: view?.balancePercent,
+        ...(ownCash ? { cash: countryEditorTreasuryText({ status: "opening", asOfDate: game.gameDate, liquidCashMinor: view.cashMinor }, game.gameDate) } : {}),
+    };
+};
+
+// Reproduce an explicit percentage in the displayed unit, leaving untouched
+// native values alone even when other fields were changed in the same form.
+export const patchRevenueBalance = (world, country, date, patch, host = country) => {
+    if (patch?.economy?.budgetBalance == null) return;
+    const sheet = world.countryStats[country];
+    const adjusted = { ...sheet, economy: { ...sheet.economy, ...patch.economy, budgetBalance: sheet.economy.budgetBalance } };
+    // A foreign investment and its local tax need both national accounts
+    // when the displayed share of revenue is converted back to a GDP share.
+    const view = modernDayFinanceView({ ...world, countryStats: { ...world.countryStats, [country]: adjusted } }, country, date, undefined, host);
+    if (!view) throw new Error("The scenario Statistics definition changed while this editor was open. Reload before editing statistics.");
+    patch.economy.budgetBalance = budgetBalanceFromRevenue(view, patch.economy.budgetBalance);
+};
+
+export const patchCash = (world, country, game, scenarioId, definition, text) => {
+    if (modernEditor(world, country, game, scenarioId, definition)?.cash == null)
+        throw new Error("This treasury cannot be edited.");
+    writeModernDayCash(world, country, parseTreasuryMajorInput(text), game.gameDate);
+};
 
 const INDEX_FIELDS = [
     ["sovereignty", "Sovereignty"],

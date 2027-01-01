@@ -1,0 +1,188 @@
+/* Open Historia — the production desk uses the Country palette. */
+.oh-plants {
+  margin-top: .65rem;
+  display: grid;
+  gap: .55rem;
+  line-height: 1.34;
+  color: var(--dossier-text);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.oh-plants small { color: var(--dossier-muted); font-size: .73rem; }
+.oh-plants button, .oh-plants input, .oh-plants select {
+  font: inherit;
+  color: var(--dossier-text);
+  border: 1px solid var(--dossier-line);
+  border-radius: .45rem;
+  margin: 0;
+  min-width: 0;
+  padding: .36rem .5rem;
+  min-height: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+.oh-plants button { font-weight: 650; }
+.oh-plants input, .oh-plants select { background: var(--dossier-ink); }
+.oh-plants button:not(:disabled):hover { border-color: var(--dossier-accent); background: var(--dossier-highlight, #265171); }
+.oh-plants button:disabled { opacity: .48; cursor: default; }
+.oh-plants :is(input, select):focus-visible { outline: 2px solid var(--dossier-accent); outline-offset: 1px; }
+.oh-plant-grid, .oh-plant-actions, .oh-plant-costs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .4rem;
+}
+.oh-plant {
+  display: flex;
+  flex-direction: column;
+  border-radius: .5rem;
+  padding: .6rem;
+  gap: .3rem;
+  background: var(--dossier-ink);
+  border: 1px solid var(--dossier-line);
+  --branch: var(--dossier-accent);
+}
+.oh-plant[data-factory=military] { --branch: #dfab66; }
+.oh-plant[data-factory=docks] { --branch: #74bbb7; }
+.oh-plant > span:first-child, .oh-plant-toolbar, .oh-plant-review header, .oh-plant-quote,
+.oh-plant-job, .oh-plant-estimate, .oh-plant-pick label, .oh-plant-settings label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .45rem;
+}
+.oh-plant > span:first-child { color: var(--branch); font-size: 1.35rem; }
+.oh-plant > strong { flex: 1; }
+.oh-plant > small { line-height: 1.28; }
+.oh-plant-track {
+  display: block;
+  background: var(--dossier-line);
+  border-radius: 2px;
+  height: 4px;
+  overflow: hidden;
+  margin-block: .17rem;
+}
+.oh-plant-track > i { display: block; height: 100%; background: var(--branch, var(--dossier-accent)); }
+.oh-plant-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.oh-plant-actions button { display: flex; align-items: center; justify-content: center; gap: .35rem; padding-block: .52rem; }
+.oh-plant-actions svg { flex-shrink: 0; color: var(--dossier-accent); }
+.oh-plant-costs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: .55rem;
+  border: 1px solid var(--dossier-line);
+  background: var(--dossier-ink);
+  border-radius: .5rem;
+}
+.oh-plant-costs div { display: flex; flex-direction: column; justify-content: space-between; gap: .28rem; }
+.oh-plant-costs div span, .oh-plant-estimate { font-size: .73rem; color: var(--dossier-muted); }
+.oh-plant-costs div:first-child b { color: var(--dossier-accent); }
+.oh-plant-costs small, .oh-plant-breakdown { grid-column: 1/-1; }
+.oh-plant-breakdown { border-top: 1px solid var(--dossier-line); padding-top: .33rem; }
+.oh-plant-breakdown summary {
+  cursor: pointer;
+  font-size: .76rem;
+  color: var(--dossier-accent);
+  width: fit-content;
+}
+.oh-plant-costs .oh-plant-breakdown div {
+  padding-top: .32rem;
+  flex-direction: row;
+  align-items: baseline;
+  gap: .5rem;
+}
+.oh-plant-rate { display: block; margin-top: .2rem; }
+.oh-plant-costs [role=status], .oh-plants [data-short=true] { color: var(--dossier-negative, #ffae99); }
+.oh-plant-stores {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: .48rem .3rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  padding-block: .55rem;
+  border-block: 1px solid var(--dossier-line);
+}
+.oh-plant-stores :is(b, strong) { text-align: start; }
+.oh-plant-stores strong, .oh-plant-estimate b { color: var(--dossier-accent); }
+.oh-plant-review, .oh-plant-settings, .oh-plant-orders {
+  display: grid;
+  gap: .5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.oh-plant-review {
+  padding: .7rem;
+  border-radius: .55rem;
+  background: var(--dossier-surface);
+  border: 1px solid var(--dossier-accent);
+  scroll-margin-block: .6rem;
+}
+.oh-plant-review header { font-size: .91rem; }
+.oh-plant-review input { width: 7rem; max-width: 55%; }
+.oh-plants .oh-plant-settings select { width: 7rem; max-width: 45%; margin-top: 0; flex: 0 0 7rem; }
+.oh-plant-settings > b { margin-top: .25rem; }
+.oh-plant-pick { display: flex; flex-direction: column; align-items: stretch; gap: .6rem; }
+.oh-plants .oh-plant-pick select { width: 100%; margin-top: 0; }
+.oh-plant-pick label { justify-content: space-between; }
+.oh-plant-pick input { width: 4.5rem; }
+.oh-plant-quote, .oh-plant-toolbar, .oh-plant-estimate { flex-wrap: wrap; }
+.oh-plant-quote { padding-block: .2rem; }
+.oh-plant-review .oh-production-confirm { background: var(--dossier-highlight, #265171); border-color: var(--dossier-accent); }
+.oh-plant-orders { margin-top: .15rem; }
+.oh-plant-job {
+  padding: .55rem .65rem;
+  border-radius: .45rem;
+  background: var(--dossier-ink);
+}
+.oh-plant-job > span { flex: 1; min-width: 0; }
+.oh-plant-job small { display: block; margin-block: .18rem; }
+.oh-plant-job > div { display: flex; gap: .25rem; }
+.oh-plant-job [data-factory-toggle="resume"] { color: var(--dossier-accent); font-size: .73rem; }
+.oh-plant-job button, .oh-plant-review header button { min-width: 2rem; padding-inline: .25rem; }
+@container (max-width: 26rem) {
+  .oh-plant { padding: .45rem; }
+  .oh-plant-grid { gap: .23rem; }
+  .oh-plant-costs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .oh-plant-job, .oh-plant-review { padding: .5rem; }
+  .oh-plant-job > div { display: grid; grid-template-columns: repeat(2, auto); }
+  .oh-plant-actions button { padding-inline: .28rem; }
+  .oh-plant-actions svg { width: 17px; }
+  .oh-plant-stores { font-size: .75rem; }
+}
+@container (max-width: 23rem) {
+  .oh-plant-grid { grid-template-columns: minmax(0, 1fr); gap: .36rem; }
+  .oh-plant { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.65fr) minmax(0, 1.15fr); align-items: center; column-gap: .55rem; }
+  .oh-plant > span:first-child { font-size: 1.14rem; gap: .2rem; }
+  .oh-plant > strong { min-width: 0; }
+  .oh-plant > strong:last-child { grid-column: 2 / -1; }
+  .oh-plant > button[data-factory-build] { grid-column: 3; grid-row: 1 / span 2; padding-inline: .2rem; }
+  .oh-plant > small { grid-column: 2; }
+  .oh-plant-stores { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+  .oh-production-options button[data-production-mode] { flex-basis: auto; font-size: .73rem; padding-inline: .18rem; }
+}
+@container (max-width: 20rem) {
+  .oh-production-options[role=group] { flex-wrap: wrap; }
+  .oh-production-options button[data-production-mode]:nth-child(3) { flex-basis: 100%; }
+  .oh-plant-job { flex-wrap: wrap; }
+  .oh-plant-actions { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  .oh-plants button, .oh-plants input, .oh-plants select { min-height: 2.55rem; }
+  .oh-plant-job button, .oh-plant-review header button { min-width: 2.5rem; }
+}
+
+.oh-plant-staff[data-short=true], .oh-plant-labour span:nth-child(2):not(:last-child) { color: #efbe7b; }
+.oh-plants .oh-plant-labour {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .7rem;
+  align-items: center;
+  text-align: start;
+  border-color: var(--dossier-line);
+  background: var(--dossier-ink);
+  color: var(--dossier-accent);
+  padding: .55rem .65rem;
+  overflow-wrap: anywhere;
+}
+.oh-plant-labour span:first-child { flex: 1 1 11rem; }
+.oh-plant-labour span:last-child { font-size: 1.15rem; }
+[dir=rtl] .oh-plant-labour span:last-child { transform: scaleX(-1); }
+
+.oh-plant .oh-plant-upgraded { color: var(--dossier-gain, #90e7ba); overflow-wrap: anywhere; }

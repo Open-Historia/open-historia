@@ -125,7 +125,7 @@ test("the polity lifecycle: create, rename re-keys the country, dissolve waits f
   assert.ok(world.polityOverrides.Ruritania, "the record survives so old history still folds onto it");
 });
 
-test("a dissolved polity leaves its wars and takes its units off the map", () => {
+test("a dissolved polity leaves its wars and passes units to its sole heir without their orders", () => {
   const world = normalizeWorldState({
     ...baseWorld(),
     wars: [
@@ -153,6 +153,27 @@ test("a dissolved polity leaves its wars and takes its units off the map", () =>
   assert.equal(wars["war-2"].status, "active", "a coalition fights on without it");
   assert.deepEqual(wars["war-2"].sideB, ["Borduria"]);
   assert.deepEqual(wars["war-3"], world.wars.find((war) => war.id === "war-3"), "a war it was not in is untouched");
+  assert.deepEqual(next.units.map(({ id, ownerCode }) => [id, ownerCode]),
+    [["u-rur", "Borduria"], ["u-bor", "Borduria"]]);
+  assert.deepEqual(next.pendingUnitOrders, []);
+});
+
+test("partition never assigns all units to one claimant", () => {
+  const next = apply(normalizeWorldState({
+    ...baseWorld(),
+    units: [
+      { id: "u-rur", name: "1st Wing", type: "air", ownerCode: "Ruritania", lng: 10, lat: 50 },
+      { id: "u-bor", name: "2nd Wing", type: "air", ownerCode: "Borduria", lng: 11, lat: 51 },
+    ],
+    pendingUnitOrders: [{ unitId: "u-rur", kind: "move", toLng: 20, toLat: 45, issuedRound: 1 }],
+  }), {
+    regionTransfers: [
+      { regionId: "r1", fromCode: "Ruritania", toCode: "Borduria" },
+      { regionId: "r2", fromCode: "Ruritania", toCode: "Syldavia" },
+    ],
+    polityChanges: [{ operation: "dissolve", code: "Ruritania" }],
+  });
+  assert.equal(next.polityOverrides.Ruritania.status, "dissolved");
   assert.deepEqual(next.units.map((unit) => unit.id), ["u-bor"]);
   assert.deepEqual(next.pendingUnitOrders, []);
 });

@@ -302,7 +302,7 @@ test("the engine runs after the events are tallied and before they are applied, 
   assert.match(functionBody("finishTimelineJump"), /\brequestedDays: context\.safeDays,/);
 });
 
-test("every other place that applies events is one the engine has no part in", () => {
+test("every place that applies events accounts for when the military engine runs", () => {
   // A new caller has to be thought about: whether game days pass through it
   // (then the engine must run, as in applySimulationResult), or whether it only
   // replays events that already carry the engine's operations, or passes no time.
@@ -320,8 +320,13 @@ test("every other place that applies events is one the engine has no part in", (
   };
   walk(root);
   assert.deepEqual(callers.sort(), [
+    // A confirmed accession transfers ownership on the current date without advancing time.
+    "Game/AI/accessionPatch.js:1",
     // The Projects board's operations, an event at a time: no time passes.
     "Game/AI/boardPassApply.js:1",
+    // The clock first runs a military day in the worker. Only its native
+    // battlefield operations are then applied, once, to the forecast.
+    "Game/AI/continuousForces.js:1",
     // applySimulationResult (the engine runs before it; a round stopped by
     // Intervene, a held turn and a kept one all come through it again), the
     // Game Master's Apply (no time passes: what it changes on a battlefield the
@@ -334,8 +339,10 @@ test("every other place that applies events is one the engine has no part in", (
     // other's is ceded or handed back. No time passes; the war it ends is
     // closed on its battlefields by the engine at its next run.
     "Game/AI/warAndPeace.js:1",
-    // The Game Master's tools: no time passes.
-    "Game/GameUI/cheats.jsx:4",
+    // The Game Master's tools, including individual transfers and
+    // complete unions in a single transaction. No time passes.
+    "Game/GameUI/administrativeUnion.js:1",
+    "Game/GameUI/cheats.jsx:3",
     // The reveal of a turn: the first events of a turn already applied, on its
     // restore point. They carry the engine's operations.
     "Game/GameUI/time.jsx:2",

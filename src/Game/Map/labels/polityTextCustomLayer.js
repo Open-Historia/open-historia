@@ -1,4 +1,5 @@
 import { MercatorCoordinate } from "maplibre-gl";
+import { mapProgram, releaseMapHandle } from "../mapGLResources.js";
 import {
   canonicalSingleArcFromPolyline,
   cumulativeArcLengths,
@@ -22,35 +23,6 @@ import { optimizeTerritorialArcPlacement } from "./polityTextPlacement.js";
 export const POLITY_TEXT_RENDERER_LAYER_ID = "polity-text-renderer";
 const RASTER_FONT_SIZE_PX = 128;
 const GPU_UPLOADS_PER_FRAME = 12;
-
-const compileShader = (gl, type, source) => {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader) || "unknown shader error";
-    gl.deleteShader(shader);
-    throw new Error(`Polity text shader compilation failed: ${log}`);
-  }
-  return shader;
-};
-
-const createProgram = (gl, vertexSource, fragmentSource) => {
-  const program = gl.createProgram();
-  const vertex = compileShader(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const log = gl.getProgramInfoLog(program) || "unknown link error";
-    gl.deleteProgram(program);
-    throw new Error(`Polity text shader linking failed: ${log}`);
-  }
-  return program;
-};
 
 // ------------- Projection -------------
 const PROJECTION_VERTEX_INPUT = "a_pos";
@@ -298,7 +270,7 @@ const bindRibbon = (gl, entry, locations) => {
     gl.bindVertexArray(entry.ribbonArray);
     return;
   }
-  if (entry.ribbonArray) gl.deleteVertexArray(entry.ribbonArray);
+  releaseMapHandle(gl, "deleteVertexArray", entry.ribbonArray);
   entry.ribbonArray = gl.createVertexArray();
   entry.ribbonArrayFor = locations;
   gl.bindVertexArray(entry.ribbonArray);
@@ -311,12 +283,10 @@ const bindRibbon = (gl, entry, locations) => {
 
 const releaseEntryGpuResources = (gl, entry) => {
   if (!entry) return;
-  if (gl && !gl.isContextLost?.()) {
-    try { if (entry.ribbonArray) gl.deleteVertexArray(entry.ribbonArray); } catch { /* the context is gone */ }
-    try { if (entry.ribbonBuffer) gl.deleteBuffer(entry.ribbonBuffer); } catch {}
-    try { if (entry.lineBuffer) gl.deleteBuffer(entry.lineBuffer); } catch {}
-    try { if (entry.texture) gl.deleteTexture(entry.texture); } catch {}
-  }
+  releaseMapHandle(gl, "deleteVertexArray", entry.ribbonArray);
+  releaseMapHandle(gl, "deleteBuffer", entry.ribbonBuffer);
+  releaseMapHandle(gl, "deleteBuffer", entry.lineBuffer);
+  releaseMapHandle(gl, "deleteTexture", entry.texture);
   entry.ribbonArray = null;
   entry.ribbonArrayFor = null;
   entry.ribbonBuffer = null;
@@ -593,17 +563,13 @@ const ensureEntryGpuResources = (gl, entry, { debugBaseline = false } = {}) => {
   const canvas = labelRasterCanvas(entry);
   if (!canvas) return false;
 
-  const ribbonBuffer = gl.createBuffer();
-  const lineBuffer = debugBaseline ? gl.createBuffer() : null;
-  const texture = gl.createTexture();
-  if (!ribbonBuffer || !texture || (debugBaseline && !lineBuffer)) {
-    if (ribbonBuffer) gl.deleteBuffer(ribbonBuffer);
-    if (lineBuffer) gl.deleteBuffer(lineBuffer);
-    if (texture) gl.deleteTexture(texture);
-    return false;
-  }
-
+  let ribbonBuffer, lineBuffer, texture;
   try {
+    ribbonBuffer = gl.createBuffer();
+    lineBuffer = debugBaseline ? gl.createBuffer() : null;
+    texture = gl.createTexture();
+    if (!ribbonBuffer || !texture || (debugBaseline && !lineBuffer)) return false;
+
     gl.bindBuffer(gl.ARRAY_BUFFER, ribbonBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, entry.ribbonVertices, gl.STATIC_DRAW);
 
@@ -631,15 +597,12 @@ const ensureEntryGpuResources = (gl, entry, { debugBaseline = false } = {}) => {
     // polityTextRasterLifetime.js).
     releaseLabelRasterCanvas(entry);
     return true;
-  } catch (error) {
-    gl.deleteBuffer(ribbonBuffer);
-    if (lineBuffer) gl.deleteBuffer(lineBuffer);
-    gl.deleteTexture(texture);
-    entry.ribbonBuffer = null;
-    entry.lineBuffer = null;
-    entry.texture = null;
-    throw error;
   } finally {
+    if (!entry.texture) {
+      releaseMapHandle(gl, "deleteBuffer", ribbonBuffer);
+      releaseMapHandle(gl, "deleteBuffer", lineBuffer);
+      releaseMapHandle(gl, "deleteTexture", texture);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -762,13 +725,13 @@ export const createPolityTextCustomLayer = ({
       let textureProgram = null;
       let lineProgram = null;
       try {
-        textureProgram = createProgram(gl, buildTextureVertexSource(shaderData), TEXTURE_FRAGMENT_SOURCE);
+        textureProgram = mapProgram(gl, "Polity text", buildTextureVertexSource(shaderData), TEXTURE_FRAGMENT_SOURCE);
         lineProgram = debugBaseline
-          ? createProgram(gl, buildLineVertexSource(shaderData), LINE_FRAGMENT_SOURCE)
+          ? mapProgram(gl, "Polity text", buildLineVertexSource(shaderData), LINE_FRAGMENT_SOURCE)
           : null;
       } catch (error) {
-        if (textureProgram) gl.deleteProgram(textureProgram);
-        if (lineProgram) gl.deleteProgram(lineProgram);
+        releaseMapHandle(gl, "deleteProgram", textureProgram);
+        releaseMapHandle(gl, "deleteProgram", lineProgram);
         this._failedProgramVariant = shaderData.variantName;
         console.warn("[map] PTR could not compile shaders for projection variant", {
           variantName: shaderData.variantName,
@@ -777,8 +740,8 @@ export const createPolityTextCustomLayer = ({
         return false;
       }
 
-      if (this._textureProgram) gl.deleteProgram(this._textureProgram);
-      if (this._lineProgram) gl.deleteProgram(this._lineProgram);
+      releaseMapHandle(gl, "deleteProgram", this._textureProgram);
+      releaseMapHandle(gl, "deleteProgram", this._lineProgram);
 
       this._textureProgram = textureProgram;
       this._lineProgram = lineProgram;
@@ -1039,8 +1002,8 @@ export const createPolityTextCustomLayer = ({
         this._visibleEntries = new Array(this._drawOrder.length);
         this._visibleOpacity = new Float32Array(this._drawOrder.length);
       }
-      if (this._textureProgram) gl.deleteProgram(this._textureProgram);
-      if (this._lineProgram) gl.deleteProgram(this._lineProgram);
+      releaseMapHandle(gl, "deleteProgram", this._textureProgram);
+      releaseMapHandle(gl, "deleteProgram", this._lineProgram);
       this._map = null;
       this._gl = null;
       this._textureProgram = null;

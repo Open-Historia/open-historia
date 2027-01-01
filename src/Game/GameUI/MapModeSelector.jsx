@@ -72,7 +72,7 @@ export const MapModeSelector = memo(function MapModeSelector({ dockStyle = DEFAU
           bar is open (search.jsx: 5rem up, 3rem tall); on a wider screen it rides over the switch, beside the
           advisor's and the country's buttons. */}
       {legendShown && isMobile && (
-        <div style={{ position: "fixed", right: `calc(0.5rem + ${SAFE_RIGHT})`, bottom: `calc(8.4rem + ${SAFE_BOTTOM})`, zIndex: 9997 }}>
+        <div data-oh-phone-legend="" style={{ position: "fixed", right: `calc(0.5rem + ${SAFE_RIGHT})`, bottom: `calc(8.4rem + ${SAFE_BOTTOM})`, zIndex: 9997 }}>
           <DiplomaticLegend isMobile />
         </div>
       )}

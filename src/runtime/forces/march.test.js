@@ -5,6 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { war, worldOf } from "./testKit.js";
+import { paceIn } from "./march.js";
+import { kmBetween } from "./globe.js";
 
 const worn = (line) => line.worn.reduce((sum, value) => sum + value, 0);
 
@@ -72,4 +74,76 @@ test("what does not march is given no order that sends it anywhere, in a run as 
   run.step();
   const old = run.orders.find((order) => order.id === "o-old");
   assert.equal(old.state, "stopped", "the old order with nobody left under it is closed");
+});
+
+const openRoad = ({ kind = "armor", era = 3, defender = -1, take = false, country = false, seed = "adv0" } = {}) => {
+  const world = worldOf({ layout: ["ABBBBBBBBB"], legend: { A: "Aland", B: "Borduria" },
+    wars: [war("Aland", "Borduria")], players: ["Aland", "Borduria"], step: 0.6, era, seed });
+  const unit = world.stand("Aland", 0, 0, { east: 0.37, mode: "attack", kind });
+  if (defender > 0) world.stand("Borduria", 0, defender, { mode: "guard" });
+  const regions = Array.from({ length: 9 }, (_, i) => world.id(0, i + 1));
+  const front = country ? { shape: "border", shapeAt: "Borduria", target: "Borduria", by: "player" } : {};
+  world.order({ owner: "Aland", units: [unit.id], ...front, ...(take ? { kind: "take", regions } : { kind: "move", to: world.place(0, 9) }) });
+  const run = world.begin();
+  const troop = run.troops.find(t => t.id === unit.id);
+  run.step();
+  return { world, run, troop };
+};
+
+test("a modern column uses road pace across empty ground, still needs supply and cannot charge through defenders", () => {
+  for (const kind of ["infantry", "armor", "artillery"]) {
+    const { world, run, troop } = openRoad({ kind });
+    assert.ok(troop.moved > (kind === "armor" ? 70 : 36));
+    assert.equal(troop.task.kind, "go");
+    const ahead = world.region(0, 8);
+    assert.ok(paceIn(run, troop, ahead) > 0);
+    troop.stock = 0;
+    assert.equal(paceIn(run, troop, ahead), 0);
+    assert.equal(run.holders.holder(ahead), "Borduria");
+    const stopped = openRoad({ kind, defender: 1 }).troop;
+    assert.ok(stopped.wary && stopped.moved < 15);
+  }
+  assert.ok(openRoad({ era: 2 }).troop.moved < 44);
+  const { troop } = openRoad({ defender: 3 });
+  assert.ok(troop.wary && troop.region < 3, "slows on the approach, within the same day");
+});
+
+test("an empty lane can continue through its entry on the same day, within the assigned region", () => {
+  const { run, troop } = openRoad({ take: true, country: true, seed: "adv3" });
+  run.step();
+  const { goal, then, regions } = troop.task;
+  assert.equal(then?.length, 1);
+  assert.ok(regions.has(goal[2]));
+  assert.equal(then[0][2], goal[2]);
+  assert.ok(kmBetween(troop.lng, troop.lat, goal[0], goal[1], run.atlas.measure) > 8);
+  assert.ok(troop.moved < 100);
+  assert.equal(run.orders[0].passed[troop.id], 1);
+  assert.deepEqual(run.orders[0].slots[troop.id], then[0].slice(0, 2));
+  run.step();
+  assert.equal(run.orders[0].passed?.[troop.id], undefined, "a new day has its own bends");
+  const blocked = openRoad({ take: true, seed: "adv3", defender: 1 });
+  assert.equal(blocked.troop.task.then, undefined);
+  assert.ok(blocked.troop.wary);
+});
+
+test("reloading a crossing over a mapped headland is not a landing or an incursion", async () => {
+  const { borderRelations } = await import("./activeFighting.js");
+  const { readGround, bodyReport } = await import("./report.js");
+  const { normalizeForces } = await import("./state.js");
+  const owner = "Aland", host = "Borduria";
+  const kit = worldOf({ layout: ["AA~~~~~", "AA~~~BB", "AA~~~~~"], legend: { A: owner, B: host }, players: [owner] });
+  const soldier = kit.stand(owner, 1, 5, { east: -0.49, mode: "conquer", state: "at-sea" });
+  kit.forces = normalizeForces(JSON.parse(JSON.stringify(kit.forces)));
+  assert.equal(kit.forces.formations[0].state, "at-sea");
+  const ground = readGround(kit.input());
+  const world = { forces: kit.forces, wars: [] };
+  assert.equal(borderRelations(world, ground).hostile(owner, host), false);
+  assert.deepEqual(bodyReport(ground, [soldier], world).regions, []);
+  const run = kit.begin();
+  assert.equal(run.troops[0].region, -1, "the route may graze the coast but the formation is still at sea");
+  run.step();
+  run.step();
+  assert.deepEqual(run.result().incursions, []);
+  assert.equal(run.holders.holder(kit.region(1, 5)), host);
+  assert.equal(run.ground.shareOf(kit.region(1, 5), name => name === owner), 0);
 });

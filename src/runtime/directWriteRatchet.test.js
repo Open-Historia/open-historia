@@ -55,15 +55,15 @@ const ALLOWED = {
     "writeCanonicalTurnState": 2, "writeJson(flags)": 2,
   },
   // The player's own panels. Phase 0 step 2 turns these into intents.
-  // alpha: annexing by hand goes through annexByHand (one more world write).
+  // Annexing a country or an individual region uses a guarded mutation.
   "Game/GameUI/cheats.jsx": {
-    "writeWorldState": 18, "writeGameData": 1, "writeEventsState": 1,
+    "writeWorldState": 14, "writeGameData": 1, "writeEventsState": 1,
     "writeJson(citiesGeojson)": 1, "writeJson(colors)": 2, "writeJson(regionsGeojson)": 1,
   },
   // Unit commands now use the canonical mutation queue and paired atomic commits.
   // M3C removes both direct Advisor Actions and Projects whole-document writes.
   // Keep both forbidden; Project edits now use the canonical world write queue.
-  "Game/GameUI/chat.jsx": { "writeChatsState": 1, "writeWorldState": 1 },
+  "Game/GameUI/chat.jsx": { "writeChatsState": 1 },
   "Game/GameUI/actions.jsx": { "writeWorldState": 1 },
   // Projects now use mutateWorldState. No direct write is allowed (default 0).
   // alpha: starting a game as a group gives it its colour and flag, as a faction's does.

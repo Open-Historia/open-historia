@@ -80,6 +80,20 @@ test("a later order takes formations from an earlier one, which is closed once n
   assert.equal(closed.closed, "1941-06-25");
 });
 
+test("clearing a selection stops its attack while the rest keep their orders", () => {
+  const { forces, ids } = army();
+  const issued = applyForcesOp(forces, { op: "order", kind: "take", units: ids.slice(0, 3), regions: ["Hill"] }, context);
+  const clear = { op: "release", units: [ids[0]], defend: true };
+  assert.deepEqual(cleanForcesOp(clear), clear);
+  const after = applyForcesOp(issued.forces, clear, context).forces;
+  assert.equal(after.formations[0].order, "");
+  assert.equal(after.formations[0].mode, "defend");
+  assert.equal(after.formations[1].order, issued.order.id);
+  assert.equal(after.formations[1].mode, "conquer");
+  assert.equal(after.orders[0].state, "standing");
+  assert.deepEqual(after.formations[3], forces.formations[3]);
+});
+
 test("formations released leave their order, and an order called off leaves its formations under none", () => {
   const { forces, ids } = army();
   const given = applyForcesOp(forces, { op: "order", kind: "move", units: ids.slice(0, 3), to: [3, 1] }, context);

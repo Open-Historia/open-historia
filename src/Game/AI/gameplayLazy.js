@@ -103,7 +103,7 @@ export const declineInteractiveOffer = hostOnly(async (...args) => (await gamepl
 // request (GameUI/warAndPeace.jsx).
 export const answerDiplomacy = hostOnly(async (...args) => (await gameplay()).answerDiplomacy(...args));
 // A letter the advisor sends in the player's name while carrying out a task
-// (advisorCarryOut.js), with no reply asked for.
+// (advisorCarryOut.js). The solo HUD requests replies from the saved thread.
 export const postAdvisorLetter = hostOnly(async (...args) => (await gameplay()).postAdvisorLetter(...args));
 // A deal the advisor proposes while carrying out a task, through the chat's Propose deal door.
 export const proposeAdvisorDeal = hostOnly(async (...args) => (await gameplay()).proposeAdvisorDeal(...args));

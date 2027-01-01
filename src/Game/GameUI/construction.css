@@ -1,0 +1,137 @@
+/* Open Historia — construction lines inherit the country ledger's colours. */
+.oh-builder-count, .oh-building-lines, .oh-building {
+  display: grid;
+  gap: .38rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.oh-builder-count {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: .68rem;
+  border-radius: .55rem;
+  background: var(--dossier-ink);
+  align-items: center;
+}
+.oh-builder-count > span, .oh-building-lines > header, .oh-building header,
+.oh-building footer, .oh-building footer > div {
+  display: flex;
+  gap: .38rem;
+  align-items: center;
+}
+.oh-builder-count > span { font-weight: 650; }
+.oh-builder-count > span svg { flex: 0 0 auto; color: var(--dossier-accent); }
+.oh-builder-count > strong { color: var(--dossier-gain); font-size: 1.02rem; }
+.oh-builder-count small { grid-column: 1 / -1; }
+.oh-building-lines > header { margin-block: .4rem .1rem; justify-content: space-between; flex-wrap: wrap; }
+.oh-building-lines > header b { color: var(--dossier-muted); font-weight: 550; font-size: .79rem; }
+.oh-building {
+  --plant-ink: var(--dossier-gain);
+  border: 1px solid var(--dossier-line);
+  border-inline-start: .2rem solid var(--plant-ink);
+  padding: .66rem .8rem;
+  border-radius: .6rem;
+  background: var(--dossier-ink);
+}
+.oh-building[data-kind="military"] { --plant-ink: #e2b16d; }
+.oh-building[data-kind="docks"] { --plant-ink: var(--dossier-accent); }
+.oh-building > header > svg { flex: none; color: var(--plant-ink); width: 1.6rem; height: 1.6rem; margin-inline-end: .3rem; }
+.oh-building header > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.oh-building header small { display: block; margin-top: .13rem; }
+.oh-building header > b { color: var(--plant-ink); font-size: 1.05rem; }
+.oh-building footer { justify-content: space-between; flex-wrap: wrap; }
+.oh-building footer > span { color: var(--dossier-muted); font-size: .78rem; }
+.oh-building footer b { color: var(--dossier-text); }
+.oh-building footer > div { gap: .26rem; margin-inline-start: auto; }
+.oh-building footer button { padding: .2rem; min-width: 1.94rem; font-size: .9rem; }
+.oh-building footer button:last-child { color: #ffaba4; }
+.oh-building button.oh-line-trim {
+  justify-self: start;
+  padding: 0;
+  min-height: 1.2rem;
+  font-weight: 550;
+  font-size: .72rem;
+  background: none;
+  border: 0;
+  color: var(--dossier-muted);
+  text-decoration: underline;
+  text-underline-offset: .2rem;
+}
+.oh-building > small { color: var(--dossier-gold); }
+.oh-line-reader { min-width: 0; }
+.oh-plants .oh-line-reader .oh-line-progress {
+  display: flex;
+  background: none;
+  border: none;
+  gap: .22rem;
+  width: 100%;
+  padding: .35rem 0;
+  min-height: 1.5rem;
+  cursor: help;
+}
+.oh-line-progress > span {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  background: var(--dossier-line);
+  border-radius: .2rem;
+  overflow: hidden;
+  height: .86rem;
+}
+.oh-line-progress > span[data-active="true"] { box-shadow: inset 0 0 0 1px var(--plant-ink); }
+.oh-line-progress > span[data-pointed="true"] { outline: 1px solid var(--dossier-text); outline-offset: 1px; }
+.oh-line-progress i {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  background-color: var(--plant-ink);
+  transition: width .4s ease-out;
+}
+.oh-line-progress .oh-shift { opacity: .58; transition: none; }
+.oh-line-progress .oh-shift[data-running="true"] {
+  min-width: 2px;
+  border-inline-end: 2px solid white;
+  animation: oh-working-day 1.6s ease-in-out infinite alternate;
+}
+@keyframes oh-working-day {
+  from { opacity: .48; }
+  to { opacity: .93; }
+}
+.oh-line-estimate {
+  pointer-events: none;
+  position: fixed;
+  z-index: 10188;
+  background: var(--oh-ui-bg, #111924);
+  color: var(--oh-ui-text, #eef3f7);
+  border: 1px solid var(--oh-ui-line, #3e5261);
+  border-radius: .63rem;
+  padding: .8rem;
+  box-shadow: 0 .45rem 1.45rem #0005;
+  box-sizing: border-box;
+  width: min(21rem, calc(100vw - 1.5rem));
+  font: .81rem/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.oh-line-estimate > strong { color: var(--oh-ui-accent, #8acde6); display: block; margin-bottom: .35rem; }
+.oh-line-estimate > div { display: flex; justify-content: space-between; gap: .6rem; }
+.oh-line-estimate > div b { text-align: end; }
+.oh-line-estimate small { display: block; margin-top: .22rem; color: #efc579; font-size: .77rem; }
+.oh-site-hover { font-size: .79rem; color: var(--dossier-gold); }
+.oh-site-hover span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.oh-plant-actions button small { display: block; font-size: .68rem; margin-top: .18rem; font-weight: 450; }
+.oh-line-progress[data-still="true"] i { transition: none; }
+
+.oh-plant-costs button.oh-production-link {
+  display: inline;
+  padding: .2rem .25rem;
+  background: transparent;
+  border: 0;
+  color: var(--dossier-accent);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.oh-plants .oh-builder-count .oh-building-labour { color: #efbe7b; }

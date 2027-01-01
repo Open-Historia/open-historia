@@ -76,6 +76,7 @@ import { ashore } from "./ashore.js";
 import { mayStand, paceIn } from "./march.js";
 import { fileNearby, foesNear } from "./nearby.js";
 import { takeable } from "./taking.js";
+import { coordinateOrders } from "./staffCoordination.js";
 import { ORDER_NOTE_TEXTS, orderWords } from "./orderWords.js";
 
 const RAD = 3.141592653589793 / 180;
@@ -234,6 +235,10 @@ export const intentMorning = (run) => {
     const atGrips = Boolean(prey) && !prey.gone && troop.fought && kmBetween(troop.lng, troop.lat, prey.lng, prey.lat, measure) <= CONTACT_KM[era];
     let over = !order || troop.orderId !== errand.order || troop.out || troop.region < 0 || !keen(troop) || troop.strength < ATTACK_STOP || !(troop.stock > 0)
       || (run.day - errand.day >= DETOUR_DAYS_MOST && !atGrips) || errand.km >= budget - 1e-9 || (!strays(troop) && offWay(measure, errand.way, [troop.lng, troop.lat]) > corridor);
+    if (errand.focus && (errand.focus.gone || errand.focus.out || !run.relations.atWar(troop.owner)
+        || (!errand.focus.cornered && !errand.focus.exposed)
+        || (prey && !run.relations.hostile(troop.owner, prey.owner))
+        || (errand.kind === "ring" && !run.relations.hostile(troop.owner, errand.focus.owner)))) over = true;
     if (prey?.gone) {
       if (order && (troop.fought || kmBetween(troop.lng, troop.lat, prey.lng, prey.lat, measure) <= 2 * CONTACT_KM[era])) {
         const place = placeName(run, prey.lng, prey.lat);
@@ -273,7 +278,11 @@ const rejoin = (run, order, troop) => {
 
 // After the orders are read into tasks: every group of a player's order looks round it, sends those it can spare on
 // the errands worth running, keeps those on an errand at it, and holds its front together.
-export const intentDay = (run) => {
+export const intentDay = (run, staff = null) => {
+  if (staff && run.fidelity !== TRIAL_FIDELITY) coordinateOrders(run, staff, {
+    budget: detourKm(run.era), corridor: corridorKm(run.era), offWay, crossingHeld, crossingOf,
+    isIntent, note, placeName, resistanceAt, ringOf, troopsNear, walkable, wayOf,
+  });
   // (The regions each country's orders to take name: those are their business, not an errand of another order's.)
   const named = new Map();
   for (const order of run.orders) {
@@ -322,6 +331,15 @@ const groupDay = (run, order, named) => {
     // (Theirs, and those of the group already at grips with him.)
     let ours = 0;
     for (const troop of keenOnes) if (troop.detour?.prey === prey || (presses(troop) && kmBetween(troop.lng, troop.lat, prey.lng, prey.lat, measure) <= reach)) ours += attackOf(troop);
+    if (hunters.some(troop => troop.detour.focus)) {
+      // Neighbouring groups share this assessment. A single column might
+      // not have the odds on its own. Count each supporter just once.
+      for (const other of troopsNear(run, prey.lng, prey.lat, detourKm(era))) {
+        if (other.owner !== owner || other.orderId === order.id || !fit(other)) continue;
+        if (other.detour?.prey === prey || other.task?.prey === prey
+            || other.fought && kmBetween(other.lng, other.lat, prey.lng, prey.lat, measure) <= reach) ours += attackOf(other);
+      }
+    }
     const odds = hunters.some((troop) => troop.detour.kind === "strike") ? STAFF_ATTACK_ODDS : SUPPORT_ODDS;
     if (ours >= odds * resistanceAt(run, owner, prey)) continue;
     for (const troop of hunters) {

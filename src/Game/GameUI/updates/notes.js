@@ -54,6 +54,1043 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-treasury",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Treasury in 30 days",
+      items: [
+        "See when borrowing will start and how a budget change affects cash.",
+        "Investment income and returned capital now appear separately, even across a long skip.",
+        "Projects funded from the surplus can use investment profits on the day they arrive.",
+        "Your selected currency applies as soon as the game opens.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-desktop-beta",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Desktop beta",
+      items: [
+        "The installer and game window now show the name Open Historia Beta.",
+        "On Windows, setup checks the copy in the selected folder.",
+        "If that copy is running, save your game, close it and choose Retry.",
+        "Windows setup remembers your privacy choices when you go back or reinstall.",
+        "Country and Institutions now show the same membership types and roles.",
+        "If Windows dictation is missing, voice input switches to the fallback.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-reserve-offers",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Buy extra supplies",
+      items: [
+        "Check today's supply and see who will deliver each part of your order.",
+        "Buy the remaining supply even when it covers less than a week.",
+        "Each sale now reduces what other buyers can order from that supplier today.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-stored-supplies",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Strategic reserves",
+      items: [
+        "Open Construction and select a reserve to protect it.",
+        "Check stored energy in TWh and see when supplies may run out.",
+        "Changes in demand now affect days of cover without changing the amount in storage.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-workforce",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "machineShop",
+      title: "The factory floor",
+      lead: "Modernise a full region or move workers to the orders you need most.",
+      sections: [
+        { heading: "Industrial map", icon: "map", items: [
+          "Click a region to modernise one. Shift-click for all.",
+          "Each upgrade raises output by 20% without extra slots or workers.",
+        ] },
+        { heading: "Factory staffing", icon: "people", items: [
+          "In Economy settings, open Workforce and set priorities from 1 to 10.",
+          "Branches with higher priority receive more workers on the next shift.",
+        ] },
+        { heading: "Economic cycle", icon: "book", items: [
+          "Track eight quarters of growth and recession in Country.",
+          "See the forecast in Economy settings under Domestic market.",
+        ] },
+        { heading: "Factory deliveries", icon: "ship", items: [
+          "Compare costs and deliveries for the next 30 days before saving.",
+          "Resetting one tab now keeps your edits on the others.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2027-01-order-review",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Automatic actions",
+      items: [
+        "Search orders and select which ones to retry. Check the maximum number of paid requests before you confirm.",
+        "Unselected orders stay in the queue.",
+        "Orders now recognise local and renamed regions on the map.",
+        "Add the country in parentheses to distinguish regions with the same name.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-regional-resources",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "resources",
+      title: "Resource map",
+      lead: "Open the map from Trade or Construction to see where your factories get their supplies.",
+      sections: [
+        { heading: "Estimated annual output", icon: "map", items: [
+          "Choose a resource and click a region to see its share of national production.",
+          "Jump to your main supplier or the largest producer.",
+        ] },
+        { heading: "If deliveries stop", icon: "gear", items: [
+          "Preview the effect on prices, imports and factory output.",
+          "Switch countries to compare costs without changing your orders.",
+        ] },
+        { heading: "Automatic actions", icon: "note", items: [
+          "Reopen your campaign on this device without losing reports ready for midnight.",
+          "The order counter now distinguishes orders you can recheck from those that need a time skip.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2027-01-construction-trade",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "freight",
+      title: "Construction",
+      lead: "Open Construction and Investments beside Projects.",
+      sections: [
+        { heading: "Industrial map", icon: "map", items: [
+          "Click anywhere in a region to build one. Shift-click to fill free slots.",
+          "Up to 12 civilian factories per region and building type.",
+        ] },
+        { heading: "Factory construction", icon: "gear", items: [
+          "Higher corporate taxes leave fewer factories for construction.",
+          "Check each progress bar for costs, delays and the finish date.",
+        ] },
+      ],
+    }, {
+      theme: "freight",
+      scene: "harbour",
+      title: "Trade",
+      lead: "Open Trade beside Rostra to choose suppliers and set export limits.",
+      sections: [
+        { heading: "Factory inputs", icon: "ship", items: [
+          "Local resources and imports determine how fast factories work.",
+          "Order aircraft from military factories and ships from dockyards.",
+        ] },
+        { heading: "Automatic actions", icon: "people", items: [
+          "Recheck pending orders without skipping time.",
+          "Review front orders before any divisions move.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2027-01-war-reactions",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "assembly",
+      title: "International response",
+      lead: "See who might impose sanctions before you declare war.",
+      sections: [
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Democracies can sanction the aggressor or call for restraint when trade is at stake.",
+          "Governments review their decisions every 90 days.",
+        ] },
+        { heading: "Resources", icon: "ship", items: [
+          "Search by country to see who kept trade open and why.",
+          "Track cancelled orders and the cost of finding new buyers.",
+        ] },
+      ],
+    }, {
+      theme: "assembly",
+      scene: "industry",
+      title: "Building in puppet states",
+      lead: "Choose a puppet state on the industrial map to build factories and dockyards there.",
+      sections: [
+        { heading: "Industrial map", icon: "map", items: [
+          "Search by country or region. Both governments share the same building slots.",
+          "Click to build one. Shift-click to fill free slots.",
+        ] },
+        { heading: "Factory construction", icon: "gear", items: [
+          "You supply the labour and funds. The host gains the production capacity and GDP.",
+          "Construction requires full control. Paid work is kept.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-orders-and-borders",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    banners: [{
+      theme: "exchange",
+      title: "Markets and investment",
+      lead: "Countries buy what they lack from suppliers with a surplus.",
+      sections: [
+        { heading: "Resource market", icon: "ship", items: [
+          "Compare energy output, consumption, prices and sales.",
+          "Sanctions interrupt deliveries. Reserves can cover the gap.",
+        ] },
+        { heading: "Investments", icon: "book", items: [
+          "Invest at home or negotiate ownership and taxes abroad.",
+          "Fill free building slots with Shift-click.",
+          "The central bank can adjust rates by more than two points per quarter.",
+        ] },
+      ],
+    }, {
+      theme: "exchange",
+      scene: "chart",
+      title: "Orders and borders",
+      lead: "Check your next orders and see what each side has captured.",
+      sections: [
+        { heading: "War room", icon: "plane", items: [
+          "Queue an Advisor suggestion with one click.",
+          "Search wings by base or mission and check their range.",
+          "Draw fronts on allied ground with permission to attack from there.",
+          "Losses now reflect how many troops are actually fighting.",
+        ] },
+        { heading: "World map", icon: "map", items: [
+          "Set the terms of peace on the map. War sanctions end with the war.",
+          "Troops in transit no longer claim land when you reload.",
+          "Country names stay on land as borders change.",
+          "The editor keeps unfinished tags when you switch regions.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-conference",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    banners: [{
+      theme: "conference",
+      title: "Peace conference",
+      lead: "After a coalition victory, set terms for each defeated country.",
+      sections: [
+        { heading: "Regions to transfer", icon: "map", items: [
+          "Choose regions on the map and see their factories and dockyards.",
+          "Find regions by their original name or a translation in your language.",
+          "Open a city from Search to see its region.",
+          "Each selected region goes to the power that controls it. The rest go back.",
+        ] },
+        { heading: "Peace treaty", icon: "book", items: [
+          "In peace talks, trade regions and compare the factories each side gains or loses.",
+          "Sign one treaty and leave the others for later.",
+          "Read all the signed treaties in the war report.",
+          "Fixed frozen budgets when a country kept only part of a region.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-armistice",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    banners: [{
+      theme: "armistice",
+      title: "At the negotiating table",
+      lead: "Offer a ceasefire for up to a year or negotiate a lasting peace.",
+      sections: [
+        { heading: "Ceasefire", icon: "flag", items: [
+          "Choose the number of days. Both sides hold their positions.",
+          "Check the date fighting can resume in the chat or the Country panel.",
+        ] },
+        { heading: "Peace treaty", icon: "people", items: [
+          "See how much land each side has lost and what reparations could cost.",
+          "Choose regions to exchange and preview the new borders.",
+          "Withdraw an offer or ask for a decision if the reply leaves it open.",
+        ] },
+        { heading: "Victory", icon: "book", items: [
+          "If you conquer a country on your own, set peace terms in the war report.",
+          "Full annexation combines both economies, treasuries and public debts.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-industry-map",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "industrialRegions",
+      title: "Industry on the map",
+      lead: "Open Production to choose where to build factories and dockyards.",
+      sections: [
+        { heading: "Economy", icon: "map", items: [
+          "Each region has limited space. Dockyards need a coast.",
+          "Occupation shifts part of a region’s output to the occupier and affects GDP.",
+        ] },
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Governments weigh your terms against their losses, supplies and the latest fighting.",
+          "A country may make concessions to survive or refuse a pause while it has the advantage.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-factories",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "factories",
+      title: "Factories and dockyards",
+      lead: "Open Production in the Country panel to plan construction and equip your forces.",
+      sections: [
+        { heading: "Production queue", icon: "gear", items: [
+          "Civilian factories build new plants and dockyards.",
+          "Set priorities and check delivery dates, material use and daily costs.",
+        ] },
+        { heading: "Armed forces", icon: "plane", items: [
+          "Military factories equip divisions, replace losses and build aircraft.",
+          "Order ships at a port and follow their progress in the War Room.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-workforce",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "workforce",
+      title: "Workforce and strategic reserves",
+      lead: "Set hiring priorities and decide who moves your reserves.",
+      sections: [
+        { heading: "Workforce", icon: "people", items: [
+          "See civilian jobs, unemployment and army service in Economy.",
+          "Compare food, industry and tax forecasts before workers change sectors.",
+          "New loans start costing interest the next day, even during time skips.",
+        ] },
+        { heading: "Nuclear arsenal", icon: "map", items: [
+          "Choose air, land or sea and select a region on the map.",
+          "The commander can move reserves. Each strike needs your approval.",
+        ] },
+        { heading: "Reports", icon: "book", items: [
+          "The staff counts units already under orders.",
+          "Read staff replies when you return to the War Room.",
+          "Open a news story from the headline under the clock.",
+          "The advisor distinguishes cash movements from forecasts.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-crisis-diplomacy",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "relief",
+      title: "Nuclear policy and crisis relief",
+      lead: "Nuclear powers start with different reserves in 2016.",
+      sections: [
+        { heading: "Nuclear arsenal", icon: "map", items: [
+          "Manage air, land and sea reserves and their costs in the War Room.",
+          "Choose a region on the map. A nuclear strike requires air control, a flight and your confirmation.",
+        ] },
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Agree on six months of mutual restraint in the War Room.",
+          "A crisis can trigger sanctions. Affected countries can fund emergency aid.",
+        ] },
+        { heading: "Army", icon: "people", items: [
+          "Divisions spend less time waiting for the next day’s movement.",
+          "Training and research projects now recognise existing military ratings.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-clock-queue",
+    kind: "minor",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      title: "Orders in continuous time",
+      items: [
+        "Queued orders resume automatically after reset.",
+        "Check the reset time or confirm an earlier run in Actions.",
+        "Unsent orders are now separate from failed requests.",
+        "Modern divisions advance faster across undefended ground.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-reserves",
+    kind: "major",
+    date: "2026-12-30",
+    channel: "beta",
+    banners: [{
+      theme: "reserves",
+      title: "Reserves and recovery",
+      lead: "Choose a country and set the difficulty before you start.",
+      sections: [
+        { heading: "Call up", icon: "people", items: [
+          "Check your reserves and losses on both sides.",
+          "Occupation and earlier losses limit recruitment.",
+        ] },
+        { heading: "Command", icon: "flag", items: [
+          "Commanders rotate tired divisions and react to encirclement.",
+          "A late reply can no longer end a different war.",
+        ] },
+        { heading: "Nuclear deterrence", icon: "book", items: [
+          "Review the consequences of escalation or disarmament.",
+          "Fund repairs to restore damaged industry.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-command-map",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      theme: "patrols",
+      title: "Borders and patrols",
+      lead: "See who controls the skies and seas, then send reinforcements where they are needed.",
+      sections: [
+        { heading: "Air and sea", icon: "plane", items: [
+          "Compare control across whole seas, countries or states.",
+          "Flashing zones warn of fighting and weak cover.",
+        ] },
+        { heading: "Army orders", icon: "map", items: [
+          "Choose an army for new divisions or keep them in reserve.",
+          "Give the chief of staff a country name to plan an advance.",
+        ] },
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Neighbours can ask about troop movements and respond to declarations of war.",
+          "Only you can authorize peace, even on autopilot.",
+          "Preview a new flag and map color with your Advisor.",
+        ] },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-peace-budgets",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Budgets after peace",
+      items: [
+        "Modern Day keeps national budgets running after verified border changes.",
+        "Reparations move between treasuries from the day after peace.",
+        "Your budget shows payments and arrears separately.",
+        "Automatic project limits follow the surplus after reparations.",
+        "You can set sanctions during a war and preview their effect when trade resumes.",
+        "Hover over public debt for shortcuts or set automatic payments. A countdown gives you a year to avert default.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-diplomatic-calendar",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Decisions between turns",
+      items: [
+        "Peace offers and calls to arms now pause the clock.",
+        "Joining or ending a war updates trade and the news immediately.",
+        "Intelligence missions and organization deadlines now follow the calendar.",
+        "Shortages affect military readiness. Security spending affects intelligence.",
+        "Army orders confirmed through the Advisor leave naval and air command unchanged.",
+        "Modern Day now rates each country’s power at the start.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-peace-borders",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Borders after peace",
+      items: [
+        "When both sides keep their ground, divided regions keep the agreed border.",
+        "Updating the regional records no longer announces another capture.",
+        "The economy no longer treats land kept by agreement as occupied.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-cabinet",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      theme: "cabinet",
+      title: "Budget, command and world news",
+      lead: "Follow events abroad while the clock runs. Open the news archive to choose a month or a quarter of detailed reports.",
+      sections: [
+        {
+          heading: "Domestic market",
+          icon: "gear",
+          items: [
+            "Compare wages, taxes and spending before the next quarterly review. Military costs are under Spending.",
+            "Projects can follow the daily surplus. Removing a limit lets work resume.",
+            "Right-click public debt to repay $1 billion. Hold Shift to repay up to $100 billion.",
+          ],
+        },
+        {
+          heading: "Front lines",
+          icon: "map",
+          items: [
+            "A country front follows the ground you hold. A line you draw stays in place.",
+            "Enemy occupation limits call-ups and replacements. Existing divisions stay in service.",
+            "With Offensive line, click an opponent to advance across the country or drag with the right button to draw a goal.",
+          ],
+        },
+        {
+          heading: "Command",
+          icon: "flag",
+          items: [
+            "Hand over command to replace your orders. A manual order takes back just that service.",
+            "In Cheats, edit strength, supply, fatigue and fortifications for an entire army at once.",
+          ],
+        },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-central-bank",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Economy and events",
+      items: [
+        "Open Country → Economy → Policy rate to adjust the rate or let the bank manage it.",
+        "Check the cost of borrowing and the forecast for inflation, growth and unemployment before you confirm.",
+        "Open Projects next to Central bank to set a 30-day spending limit. There is no limit by default.",
+        "Expand the daily balance to see project payments, borrowing and the last treasury settlement.",
+        "Surplus domestic production now fills strategic reserves automatically.",
+        "Find action results in Events. Only you can read your private reports.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-industry",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      theme: "industry",
+      title: "Industry and continuous time",
+      lead: "Run orders while the clock advances. Plan up to four expansions in Country → Production and track them in Projects.",
+      sections: [
+        {
+          heading: "Automatic actions",
+          icon: "note",
+          items: [
+            "Review older orders in Actions. New orders run in the background, with results in your news at midnight.",
+            "Orders that need a time skip stay marked in the list.",
+          ],
+        },
+        {
+          heading: "Construction queue",
+          icon: "gear",
+          items: [
+            "Start work in Economy → Resources. Pay daily for 90 days. Reorder or cancel waiting projects in Production.",
+            "Open public debt in Economy to repay it early.",
+          ],
+        },
+        {
+          heading: "Strategic reserves",
+          icon: "ship",
+          items: [
+            "Stock up before a crisis. Reserves can automatically cover shortages.",
+            "Shortages of energy or metals slow industrial production.",
+          ],
+        },
+      ],
+    }],
+  },
+  {
+    id: "2026-12-staff",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Chief of staff",
+      items: [
+        "Expand domestic production in Country → Production. Track funded expansions in Projects.",
+        "Give joint orders in your own words. New divisions follow their army’s last active order.",
+        "Agreements reached in private chats can now take effect or enter the action queue.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-resources",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Resources and trade",
+      items: [
+        "Manage taxes and spending. Review the impact on the treasury and military readiness before confirming.",
+        "Impose or lift sanctions from a country’s card. Review their effect on both economies first.",
+        "War halts all deliveries between opposing sides. Other suppliers can still trade.",
+        "Read full reports from abroad as time passes. Search past events by country.",
+        "Create and edit armies in Cheats. Reassign divisions without clearing their orders.",
+        "Fixed false stall warnings and attacks continuing after peace.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-country-finance",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Country",
+      items: [
+        "The Country panel keeps economic edits and shows daily cash flow and debt costs.",
+        "Deficits use cash first, then add to debt. Interest can lead to default and restructuring.",
+        "Borrowing costs are reviewed each quarter.",
+        "Open a country on the map or in the Country panel to start a chat, propose a deal or negotiate peace. The Declare war button has moved from chat to the country details.",
+        "Language selection now shows flags and the game includes a Danish interface.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-monthly-command",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "War Room",
+      items: [
+        "Draw an offensive line to preview each division’s route before starting. Clear orders to reassign selected divisions.",
+        "Divisions abroad can return to a home front after peace.",
+        "The chief of staff can prepare joint orders for the army, fleets and air force. Review them together or choose which ones to issue.",
+      ],
+    }, {
+      title: "World news",
+      items: [
+        "At normal speed, a day takes 60 seconds. Press Space to pause or resume.",
+        "Schedule world events one or three months ahead. Their effects appear on the day they happen.",
+        "Modern Day now starts with economic data, political groups and a treasury for every country.",
+        "The Country panel counts down to the next daily update.",
+        "Peace offers now show additional terms in your language where available.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-hourly-front",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Front lines and coverage",
+      items: [
+        "Naval and air coverage now shows strong areas in green and weak areas in red.",
+        "Advances update each hour without replaying earlier days at midnight.",
+        "Fixed offensive lines staying unavailable during active fighting.",
+        "Modern Day starts with debt, budget balance, stability and reputation for every country.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-fronts-and-coverage",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "War Room",
+      items: [
+        "Click a country or draw a front to position selected divisions. Draw an offensive line and start when ready.",
+        "Armies can take new divisions automatically. Generals adjust plans to available forces and supplies.",
+        "View naval and air coverage on the map. Warning markers show where troops need support.",
+      ],
+    }, {
+      title: "World news",
+      items: [
+        "Continuous time now reports battles, agreements and economic changes in the news feed.",
+        "Open the news feed beside the clock.",
+        "Modern Day economies update daily as wars, blockades and trade affect them.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-clock-letters",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Advisor letters",
+      items: [
+        "The Advisor can send letters even when the clock advances while a reply is being prepared.",
+        "Letters to one or more countries use the date they are sent.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-army-dock",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Army bar",
+      items: [
+        "Select armies or form new ones directly on the map.",
+        "Draw an offensive line to spread advancing divisions along it.",
+        "Each army keeps its front plan when you reopen the War Room.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-front-lines",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Front line",
+      items: [
+        "Drag a front line across your own territory.",
+        "Draw from the front line into enemy territory.",
+        "After peace or a ceasefire, attacks stop and withdrawals continue.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-border-plans",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [{
+      title: "Border plan",
+      items: [
+        "In single player, open Border plan in the War Room.",
+        "Select a neighbour to line up available divisions along the border.",
+        "Draw an arrow to preview the advance. Troops move only after confirmation.",
+        "Ask the Advisor to prepare a border plan, then review it in the War Room.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-continuous-time",
+    kind: "major",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        theme: "continuousTime",
+        title: "Continuous time",
+        lead: "Stay on the map and keep chatting while your troops move.",
+        sections: [
+          {
+            heading: "On the map",
+            icon: "map",
+            items: [
+              "In a single-player game, open the time panel and turn on Continuous time.",
+              "Use a time skip to resolve queued actions. The clock leaves them in the queue.",
+            ],
+          },
+          {
+            heading: "Speed",
+            icon: "gear",
+            items: [
+              "Each game loads paused. Choose 1×, 2×, 3× or 4×.",
+              "Use the pause button or press Space to pause or resume.",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-peace-counteroffers",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Negotiating peace",
+        items: [
+          "Reply to a peace offer with terms of your own.",
+          "Compare both sets of terms before you send yours.",
+          "A counteroffer keeps talks open without ending the war.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-cheat-country-search",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Country search in Cheats",
+        items: [
+          "Type part of a country’s name in your language to filter the list.",
+          "Flags appear beside country names.",
+          "Use ↑ and ↓ to browse, Enter to select and Esc to close the list.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-peace-initiative",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Peace offers in diplomatic chat",
+        items: [
+          "A country losing a war can now approach you first with its own peace terms.",
+          "You decide whether to accept or decline.",
+          "Pending offers won’t be sent again.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-peace-pressure",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Peace talks under pressure",
+        items: [
+          "After major territorial losses, governments are more willing to negotiate peace along current borders.",
+          "They can suggest milder terms instead of rejecting an offer.",
+          "Opening talks does not trigger an automatic surrender.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-country-flags",
+    kind: "minor",
+    date: "2026-12-29",
+    channel: "beta",
+    banners: [
+      {
+        title: "Flags for every Modern Day country",
+        items: [
+          "Restored six missing flags, including Transnistria's.",
+          "Northern Cyprus now shows the correct flag in new and saved games.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-subject-orders",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Orders to join a war",
+      items: [
+        "Bring a puppet state or protectorate into your war from its private chat.",
+        "Type “Join the war” in chat. If there are several wars, name the opponent or choose from the list.",
+        "Client states and other players still decide for themselves.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-opening-economy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "The world economy at a glance",
+      items: [
+        "Modern Day starts with GDP and GDP per capita for all 202 countries.",
+        "Search the rankings or jump to your country to compare growth, inflation and unemployment.",
+        "You can read starting figures offline and request the rest when you need them.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-domestic-economy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Economy and society",
+      items: [
+        "In single player, open Politics to see GDP growth, inflation and unemployment for your country.",
+        "Compare figures with the previous reading and see which ones put pressure on society.",
+        "Ask advisor prepares a question with the figures. You can edit it before sending.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-delivery",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Advisor orders and letters",
+      items: [
+        "The Advisor waits for a busy turn before applying decisions.",
+        "When the turn changes, review the orders and unsent letters before confirming them.",
+        "The report now separates completed and unfinished tasks.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-army-tools",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Army orders and the division editor",
+      items: [
+        "The Advisor now sees your War Room totals, current orders and available reserve.",
+        "Check which divisions an order affects before confirming it in the Advisor chat.",
+        "Air placement cards show the request status and let you withdraw pending requests.",
+        "In single player, open Cheats to edit divisions. Saving a cheat disables achievements for that game.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-diplomatic-replies",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Replies to diplomatic letters",
+      items: [
+        "When the Advisor sends an ordinary letter, it now asks the recipient for a reply.",
+        "In single player, you can close the chat or switch to another country while you wait.",
+        "For an older unanswered letter, choose Request reply without sending the letter again.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-repeats",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Reviewing repeated actions",
+      items: [
+        "The Advisor checks the queue and recent turns before suggesting new actions.",
+        "Repeated actions show whether they were already queued or processed.",
+        "Choose Ask for new options to prepare a follow-up you can edit before sending.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-diplomacy",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Your Advisor and the Intelligence desk",
+      items: [
+        "Ask your chief Advisor about members, invitations and votes in an organization.",
+        "Review a membership request or a reply to an invitation before confirming it.",
+        "In single player, review Intelligence orders in the Advisor chat and confirm each one separately.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-modern-alliances",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Alliances on the world map",
+      items: [
+        "Modern Day starts with military alliances, defence agreements and international organizations.",
+        "Open an organization and choose Show on the map to see its members.",
+        "The map now shows military cooperation separately from alliances.",
+        "Ask your chief Advisor to draft a new organization and review the invitations before sending them.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-country-search",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Multilingual country search",
+      items: [
+        "Search for a country in another language without changing your interface language.",
+        "Try the first few letters in diplomacy, intelligence or the country picker.",
+        "The same names also work on the map and in Rostra.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-advisor-project-stats",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Project benefits in Advisor drafts",
+      items: [
+        "The Advisor now sees your country’s current figures when drafting a project.",
+        "The Advisor can see which scores have already reached their maximum.",
+        "When revising a plan, the Advisor gets the same figures for both one-time and monthly benefits.",
+      ],
+    }],
+  },
+  {
+    id: "2026-12-project-budget-check",
+    kind: "minor",
+    date: "2026-12-28",
+    channel: "beta",
+    banners: [{
+      title: "Project budgets in Advisor drafts",
+      items: [
+        "The Advisor can see how much your country can spend on one project each month.",
+        "If a draft exceeds its spending limit, the Advisor gets both amounts when revising the plan.",
+        "Project estimates and budget checks now round the national limit down to the same cent.",
+      ],
+    }],
+  },
+  {
     id: "2026-12-memory-fix",
     kind: "minor",
     date: "2026-12-27",

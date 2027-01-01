@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { fillStateOperations } from "./vnext/fillStateDiff.js";
 import { buildDiplomaticView } from "../../runtime/diplomaticViews.js";
+import { institutionsForMap } from "../../runtime/diplomaticWorldSlices.js";
 import {
   DEFAULT_DIPLOMATIC_SETTINGS,
   getDiplomaticMapState,
@@ -90,6 +91,38 @@ test("the choices are kept for each game, and a new game opens on the political 
   loadDiplomaticMapStateForGame("g2", { storage });
   assert.equal(getDiplomaticMapState().mode, "political");
   assert.equal(getDiplomaticMapState().focus, "");
+});
+
+test("the public institution's map link opens its own bloc and clears a previous war highlight", () => {
+  const workspace = read("../GameUI/InstitutionsWorkspace.jsx");
+  assert.match(workspace, /data-institution-map-link=""[\s\S]*?onShowOnMap\(institution\.id\)/);
+  const chat = read("../GameUI/chat.jsx");
+  assert.match(chat, /onShowOnMap=[\s\S]*?setMapSettingValue\(MAP_SETTING_KEYS\.mapMode, "diplomatic"\)[\s\S]*?view: "blocs", institution: institutionId,[\s\S]*?legendOpen: true, highlight: null,[\s\S]*?onClose\(\)/);
+  const legend = read("../GameUI/DiplomaticLegend.jsx");
+  assert.match(legend, /value=\{entry\.id\}.*lookupLabel\(entry\.label\) \|\| entry\.label/);
+
+  const storage = memoryStorage();
+  loadDiplomaticMapStateForGame("bloc-test", { storage });
+  setDiplomaticMapState({ view: "wars", focusWar: "war", legendOpen: false, highlight: { id: "war" } }, { storage });
+  setDiplomaticMapState({ mode: "diplomatic", view: "blocs", institution: "alliance", legendOpen: true, highlight: null }, { storage });
+  const state = getDiplomaticMapState();
+  assert.equal(state.focusWar, "");
+  assert.equal(state.highlight, null);
+  assert.equal(readDiplomaticSettings(storage, "bloc-test").institution, "alliance");
+  assert.equal(readDiplomaticSettings(storage, "bloc-test").legendOpen, true);
+
+  const institutions = institutionsForMap({ byId: {
+    alliance: { shortName: "CSTO", members: [{ polity: "Russia" }, { polity: "Kazakhstan" }] },
+    home: { shortName: "EU", members: [{ polity: "France" }] },
+    closed: { status: "dissolved", members: [] },
+  } });
+  const built = diplomaticViewFor({
+    view: state.view, institutionId: state.institution, player: "France",
+    institutions, landed: ["France", "Russia", "Kazakhstan"],
+  });
+  assert.deepEqual(built.institutions.map(entry => entry.id), ["alliance", "home"]);
+  assert.equal(built.areaOf("Kazakhstan"), "CSTO");
+  assert.equal(built.areaOf("France"), "");
 });
 
 test("hatching: an image a marking, drawn again from its id alone", () => {

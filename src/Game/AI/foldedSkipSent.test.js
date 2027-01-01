@@ -138,5 +138,5 @@ test("a skip asked the old way keeps no request for checks after it", () => {
   const gameplay = fs.readFileSync(new URL("./gameplay.js", import.meta.url), "utf8").split("\r\n").join("\n");
   assert.match(gameplay, /if \(state\.folded === undefined\) state\.folded = true;\n/);
   assert.equal(/reserve\?\.\("review"/.test(gameplay), false);
-  assert.match(gameplay, /state\.folded = false;\n[^\n]*\n          keepForRefusedSkip\(state\.requests\?\.budget\);/);
+  assert.match(gameplay, /state\.folded = false;\n[^\n]*\n {10}keepForRefusedSkip\(state\.requests\?\.budget\);/);
 });

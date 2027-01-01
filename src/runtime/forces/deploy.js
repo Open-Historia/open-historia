@@ -28,7 +28,7 @@ import { ringClosed } from "./intent.js";
 import { ATTACKING_KINDS, DEFENDING_KINDS, formationKindOf } from "./formationNames.js";
 import { linkPlace } from "./atlas.js";
 import { bearingOf, cosine, homeLng, kmBetween, localKm, pointBetween, sine, unwrapLng } from "./globe.js";
-import { nameKey } from "./parties.js";
+import { incursionsOf, nameKey } from "./parties.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const RAD = 3.141592653589793 / 180;
@@ -313,6 +313,16 @@ export const giveDueParts = (run) => {
     return counted > 0 && gone / counted >= when.km;
   };
   run.formationParts = waiting.filter((entry) => {
+    // A follow-up wave may still be waiting when the sides make peace.
+    // Leave it under its holding order. A war on a different front gives
+    // the staff no reason to carry out yesterday's attack on a neutral.
+    if (entry.by === "staff" && (entry.order.kind === "take" || entry.order.kind === "attack")) {
+      const reading = {
+        owner: entry.owner, modes: ["attack"], relations: run.warRelations,
+        atlas: run.atlas, holders: run.holders,
+      };
+      if (!run.warRelations.atWar(entry.owner) || incursionsOf(entry.order, reading).length) return false;
+    }
     if (entry.day > run.day && !ready(entry)) return true;
     const units = entry.units.filter((id) => {
       const troop = byId.get(id);
@@ -337,11 +347,13 @@ const GOING = new Set(["take", "attack", "move"]);
 // The layout of a formation asked for (the story's: runtime/forceOrders.js), where the scene allows it: one of the
 // aim's own, that can be laid out there, and, of an attack, with a part that goes for him (a pincer at one region
 // alone has no flanks to go round, and would only dig in). Else null, and the scene's own choice is laid out.
-const askedLayout = (scene, wanted) => {
+export const askedLayout = (scene, wanted) => {
   const kind = formationKindOf(wanted);
   if (!scene || !kind) return null;
   const attacking = scene.aim !== "defend";
   if (!(attacking ? ATTACKING_KINDS : DEFENDING_KINDS).includes(kind)) return null;
+  if (kind === "pincer" && list(scene.targets).length < 3) return null;
+  if (["feint", "echelon-left", "echelon-right"].includes(kind) && list(scene.targets).length < 2) return null;
   const layout = layOutFormation(scene, kind);
   if (!layout) return null;
   return !attacking || layout.parts.some((part) => GOING.has(part.order.kind)) ? layout : null;

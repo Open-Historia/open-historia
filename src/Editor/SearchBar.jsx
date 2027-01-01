@@ -56,33 +56,37 @@ const formatPop = (n) => {
   return String(n);
 };
 
+const emptyResults = { custom: [], regions: [], world: [] };
 const SearchBar = ({ api, features, polities, setSelection, onAddCity, placement = "up", fill = false }) => {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [results, setResults] = useState({ custom: [], regions: [], world: [] });
+  const [answer, setAnswer] = useState(null);
+  const term = query.trim().toLowerCase();
+  const canSearch = term.length >= 2 || /\p{Script=Han}/u.test(term);
+  // Never leave an earlier query's buttons live during the debounce.
+  const results = answer?.query === term ? answer : emptyResults;
   const boxRef = useRef(null);
 
   // Debounced search across the three indexes.
   useEffect(() => {
-    const q = query.trim().toLowerCase();
-    if (q.length < 2) {
-      setResults({ custom: [], regions: [], world: [] });
-      return undefined;
-    }
+    if (!open || !canSearch) return;
+    const q = term;
     let cancelled = false;
     const t = setTimeout(async () => {
       const custom = (features || [])
         .filter((f) => Array.isArray(f.coord) && String(f.name || "").toLowerCase().includes(q))
         .slice(0, 6);
       const regions = api ? api.queryRegions(q, 5, { polities }) : [];
+      // Places on this map should not have to wait for the world index.
+      if (custom.length || regions.length) setAnswer({ query: q, custom, regions, world: [] });
       const world = await searchSeedCities(q, 8);
-      if (!cancelled) setResults({ custom, regions, world });
+      if (!cancelled) setAnswer({ query: q, custom, regions, world });
     }, 180);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [query, features, polities, api]);
+  }, [open, canSearch, term, features, polities, api]);
 
   // Close when clicking anywhere outside the search box.
   useEffect(() => {
@@ -126,7 +130,7 @@ const SearchBar = ({ api, features, polities, setSelection, onAddCity, placement
         )}
       </div>
 
-      {open && query.trim().length >= 2 && (
+      {open && canSearch && results !== emptyResults && (
         <div
           style={{
             ...panelSurface,

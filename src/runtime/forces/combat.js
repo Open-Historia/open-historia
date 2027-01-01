@@ -54,7 +54,8 @@
 //
 // Pure, and runs in bare node.
 
-import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, STILL_EDGE, STILL_KM, STRETCH_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, GONE_AT, assaultLossPerDay } from "./constants.js";
+import { ADVANCE_KM, ATTACK_COST, ATTACK_STOP, BREAK_AT, CONTACT_KM, DEFENDER_EDGE, FIGHT_LOSS, FULL_STRENGTH, STILL_EDGE, STILL_KM, STRETCH_KM, GIVE_FROM_ODDS, GIVE_GAIN, GIVE_SOFTNESS, FLANK_REAR_COS, FLANK_SIDE_COS, FLANKED_DEFENCE, FRONTAGE, SURROUNDED_DEFENCE, KIND_ATTACK, KIND_DEFENCE, LINE_FULL_KM, LUCK, ODDS_LEAST, ODDS_MOST, POCKET_ATTACK, POCKET_DEFENCE, PURSUIT_SHARE, STARVED_ATTACK, STARVED_DEFENCE, STRAIT_ATTACK, TERRAIN_DEFENCE_PER_LEVEL, THIN_LEAST, GONE_AT, assaultLossPerDay } from "./constants.js";
+import { localSupport } from "./combatSupport.js";
 import { guardLeft, punchLeft } from "./conditions.js";
 import { worksOf } from "./march.js";
 import { worldOf } from "./core/worlds.js";
@@ -63,6 +64,18 @@ import { keepRunApart } from "./separation.js";
 import { DRIVE_TILT } from "./tilt.js";
 import { stockFactor } from "./supply.js";
 import { siegeWorth, wearLines, worksDefence } from "./works.js";
+
+// The odds calculation floors damage per encounter. In a crowded modern
+// battle one unit can make dozens of contacts, even though its attack was
+// divided between them. Share its capacity to inflict casualties across
+// that same frontage, including return fire. The rest of the line still
+// affects movement, supply, relief and the outcome of the engagement.
+const fireShare = (from, upon, support) => {
+  const fronts = Math.max(FRONTAGE, from.pairs);
+  const available = Math.min(1, from.strength / FULL_STRENGTH) * FRONTAGE / fronts;
+  const protection = Math.max(1, Math.min(2, upon.quality / from.quality)) * (support.get(upon) ?? 1);
+  return available / protection;
+};
 
 const tiredFactor = (troop) => punchLeft(troop.tired);
 // Shut in a pocket a formation fights at a share of itself (pockets.js).
@@ -186,12 +199,15 @@ const fightInCore = (run) => {
   const members = fight.pairs(world, rules, store.forces, numbers.map(Number));
   // What those in a pair fight with: by the formulae the commanders read too.
   c = fight.columns(count, regionCount);
+  const support = run.era === 3 ? new Map() : null;
   const skyKnown = new Uint8Array(regionCount);
   for (let k = 1; k <= members[0]; k += 1) {
     const at = members[k];
     const troop = troops[at];
-    c.attack[at] = attackOf(troop);
-    c.defence[at] = defenceOf(run, troop, false);
+    const depth = localSupport(run, troop);
+    if (support && depth > 1) support.set(troop, depth);
+    c.attack[at] = attackOf(troop) * depth;
+    c.defence[at] = defenceOf(run, troop, false) * (1 + (depth - 1) / 2);
     const [ready, works, ground] = standingOf(run, troop);
     c.ready[at] = ready;
     c.works[at] = works;
@@ -243,6 +259,19 @@ const fightInCore = (run) => {
   const toll = new Map();
   const tolls = out[k++];
   for (let at = 0; at < tolls; at += 1, k += 2) toll.set(troops[out[k]], out[k + 1]);
+  if (support) {
+    // Preserve the original processing order and adjust both the formation
+    // ledger and each battle report before the core checks for a retreat.
+    for (const troop of toll.keys()) toll.set(troop, 0);
+    for (const pair of struck) {
+      const { a, b } = pair;
+      const losses = noted.get(pair);
+      losses[0] *= fireShare(b, a, support);
+      losses[1] *= fireShare(a, b, support);
+      if (losses[0]) toll.set(a, toll.get(a) + losses[0]);
+      if (losses[1]) toll.set(b, toll.get(b) + losses[1]);
+    }
+  }
   return { live, struck, blows, toll, noted };
 };
 

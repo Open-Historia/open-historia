@@ -704,14 +704,14 @@
     }).join("") + "</div>";
     html += '<div class="gx-dos-title econ">👥 Population</div><div class="gx-dos-card"><div class="k">Total population</div><div class="pop">' + v.population.toFixed(1) + "M</div></div>";
     html += '<div class="gx-dos-title econ">📈 Economy</div><div class="gx-dos-econ">' + [
-      ["GDP", "$" + v.gdp.toFixed(2) + "T", "Growth " + signed(v.growth, 1) + "% · 2026-USD eq.", "#34d399"],
+      ["GDP", "$" + v.gdp.toFixed(2) + "T", "Growth " + signed(v.growth, 1) + "% · 2016-USD eq.", "#34d399"],
       ["GDP/capita", "$" + (Math.round(v.gdpc / 10) * 10).toLocaleString("en"), "Whole polity", "#e7e7e9"],
       ["Inflation", v.inflation.toFixed(1) + "%", "", "#34d399"],
       ["Unemployment", v.unemployment.toFixed(1) + "%", "", "#34d399"],
       ["Public debt", v.debt.toFixed(1) + "%", "of GDP", "#34d399"],
       ["Budget balance", signed(v.balance, 1) + "%", (v.balance < 0 ? "Deficit" : "Surplus") + " · of GDP", v.balance < 0 ? "#f87171" : "#34d399"]
     ].map(function (c) { return '<div class="cell"><div class="k">' + c[0] + '</div><div class="v" style="color:' + c[3] + '">' + c[1] + "</div>" + (c[2] ? '<div class="s">' + c[2] + "</div>" : "") + "</div>"; }).join("") + "</div>";
-    html += '<div class="gx-dos-currency">Domestic currency: EUR · GDP accounting shown in 2026-USD-equivalent values.</div>';
+    html += '<div class="gx-dos-currency">Domestic currency: EUR · GDP accounting shown in 2016-USD-equivalent values.</div>';
     html += '<div class="gx-dos-card gdp"><div class="t">GDP breakdown</div><div class="stack"><i style="width:2%;background:#22c55e"></i><i style="width:19%;background:#3b82f6"></i><i style="width:79%;background:#f59e0b"></i></div>' +
       '<div class="legend"><span><i style="background:#22c55e"></i>Agriculture 2%</span><span><i style="background:#3b82f6"></i>Industry 19%</span><span><i style="background:#f59e0b"></i>Services 79%</span></div></div>';
     var weariness = T >= 1 && T < 5 ? 4 : 0;
@@ -785,24 +785,36 @@
   METRIC_GROUPS.forEach(function (g) { g[2].forEach(function (m) { METRICS[m[0]] = m; }); });
   var UNIT_LABELS = { gdp: "GDP · 2016-USD equivalent", gdpPerCapita: "GDP per capita · 2016-USD equivalent", population: "Population", percent: "Percent", index: "Index · 0–100", sector: "Share of GDP · %" };
   var advanced = { open: false, range: "all", sel: ["gdp"], hover: -1 };
-  function compact(v) {
-    var a = Math.abs(v);
-    return a >= 1e12 ? (v / 1e12).toFixed(2) + "T" : a >= 1e9 ? (v / 1e9).toFixed(1) + "B" : a >= 1e6 ? (v / 1e6).toFixed(1) + "M" : a >= 1e3 ? (v / 1e3).toFixed(1) + "K" : String(Math.round(v));
+  // Keep the chart separate from Rostra's reaction counter. Give the
+  // axis enough precision to distinguish neighbouring ticks on short ranges.
+  function metricNumber(value, step, digits) {
+    if (step > 0) digits = Math.min(3, Math.max(digits, Math.ceil(-Math.log10(step))));
+    var label = value.toFixed(digits);
+    return Number(label) === 0 ? label.replace(/^-/, "") : label;
   }
-  function formatMetric(key, v) {
+  function metricAmount(v, step) {
+    var a = Math.abs(v);
+    var unit = a >= 1e12 ? 1e12 : a >= 1e9 ? 1e9 : a >= 1e6 ? 1e6 : a >= 1e3 ? 1e3 : 1;
+    var suffix = { 1e12: "T", 1e9: "B", 1e6: "M", 1e3: "K", 1: "" };
+    return metricNumber(v / unit, step / unit, unit === 1e12 ? 2 : unit === 1 ? 0 : 1) + suffix[unit];
+  }
+  function formatMetric(key, v, step) {
     var unit = METRICS[key][3];
-    if (unit === "gdp") return "$" + compact(v);
+    if (unit === "gdp") return "$" + metricAmount(v, step);
     if (unit === "gdpPerCapita") return "$" + Math.round(v).toLocaleString("en");
-    if (unit === "population") return compact(v);
-    if (unit === "percent") return (key === "gdpGrowth" || key === "budgetBalance" ? (v >= 0 ? "+" : "") : "") + v.toFixed(1) + "%";
+    if (unit === "population") return metricAmount(v, step);
+    if (unit === "percent") {
+      var text = metricNumber(v, step, 1);
+      return ((key === "gdpGrowth" || key === "budgetBalance") && Number(text) > 0 ? "+" : "") + text + "%";
+    }
     if (key === "stability") return String(Math.round(v));
-    return unit === "sector" ? v.toFixed(1) + "%" : Math.round(v) + "%";
+    return unit === "sector" ? metricNumber(v, step, 1) + "%" : Math.round(v) + "%";
   }
   function formatDelta(key, d) {
     var unit = METRICS[key][3], sign = d > 0 ? "+" : d < 0 ? "−" : "";
-    if (unit === "gdp") return sign + "$" + compact(Math.abs(d));
+    if (unit === "gdp") return sign + "$" + metricAmount(Math.abs(d));
     if (unit === "gdpPerCapita") return sign + "$" + Math.round(Math.abs(d)).toLocaleString("en");
-    if (unit === "population") return sign + compact(Math.abs(d));
+    if (unit === "population") return sign + metricAmount(Math.abs(d));
     if (unit === "percent" || unit === "sector") return sign + Math.abs(d).toFixed(1) + " pp";
     return sign + Math.abs(Math.round(d));
   }
@@ -845,7 +857,7 @@
     for (var g = 0; g <= 4; g += 1) {
       var v = lo + (hi - lo) * g / 4, y = Y(v);
       svg += '<line x1="' + P.left + '" x2="' + (W - P.right) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="rgba(255,255,255,0.08)"' + (g ? ' stroke-dasharray="3 6"' : "") + "/>";
-      svg += '<text x="' + (P.left - 12) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="rgba(255,255,255,0.42)" font-size="12" font-weight="600">' + formatMetric(keys[0], v) + "</text>";
+      svg += '<text x="' + (P.left - 12) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" fill="rgba(255,255,255,0.42)" font-size="12" font-weight="600">' + formatMetric(keys[0], v, (hi - lo) / 4) + "</text>";
     }
     var step = Math.max(1, Math.ceil(samples.length / 5)), lastTick = -1e9;
     samples.forEach(function (s, i) {
@@ -904,6 +916,9 @@
   }
   function setAdvanced(open) {
     advanced.open = open;
+    // The chapter cards sit above the stage while scrolling. Lower them
+    // while the fullscreen chart is open, without moving the story clock.
+    el.root.closest(".stage")?.classList.toggle("showing-stats", open);
     advanced.hover = -1;
     el.advanced.hidden = !open;
     state.keys.advanced = "";
@@ -1275,7 +1290,7 @@
     var letters = words.length > 1 ? [words[0], words[words.length - 1]] : words;
     return letters.map(function (w) { return Array.from(w)[0] || ""; }).join("").toUpperCase() || "?";
   }
-  function compact(value) {
+  function reactionCount(value) {
     var n = Math.max(0, Math.round(value || 0));
     if (n < 1000) return String(n);
     var shown = n < 1e6 ? n / 1e3 : n / 1e6;
@@ -1336,8 +1351,8 @@
     var fresh = !social.drawn[p.id];
     return '<article class="rs-post' + (fresh ? " fresh" : "") + '">' + avatar(p) + '<div class="rs-main"><div class="rs-top"><b>' + esc(p.author) + "</b>" + (mine ? '<span class="rs-you">You</span>' : "") + "<small>" + postDate(p.date) + "</small></div>" +
       (meta || p.poll ? '<div class="rs-meta">' + (p.poll ? '<span class="rs-pollchip">Poll</span>' : "") + "<span>" + esc(meta) + "</span></div>" : "") + '<div class="rs-text">' + esc(p.text) + "</div>" + (p.poll ? pollCard(p, T) : "") + (p.quote ? quotedPost(findPost(feed, p.quote)) : "") +
-      '<div class="rs-acts"><button type="button" class="rs-act" data-rs="quote" data-id="' + p.id + '" title="Quote this post" aria-label="Quote this post">' + QUOTE_ICON + "<span>" + compact(e.quotes) + "</span></button>" +
-      (e.waiting ? '<span class="rs-wait">The world answers with the next time skip.</span>' : '<span class="rs-count" title="Reposts">' + REPOST_ICON + "<span>" + compact(e.reposts) + '</span></span><span class="rs-count" title="Likes">' + HEART_ICON + "<span>" + compact(e.likes) + "</span></span>") +
+      '<div class="rs-acts"><button type="button" class="rs-act" data-rs="quote" data-id="' + p.id + '" title="Quote this post" aria-label="Quote this post">' + QUOTE_ICON + "<span>" + reactionCount(e.quotes) + "</span></button>" +
+      (e.waiting ? '<span class="rs-wait">The world answers with the next time skip.</span>' : '<span class="rs-count" title="Reposts">' + REPOST_ICON + "<span>" + reactionCount(e.reposts) + '</span></span><span class="rs-count" title="Likes">' + HEART_ICON + "<span>" + reactionCount(e.likes) + "</span></span>") +
       "</div></div></article>";
   }
   function composerHtml(feed) {
@@ -1358,7 +1373,7 @@
     var key = place + ":" + i;
     var liked = social.liked[key];
     return '<div class="rs-post rs-person"><span class="rs-pav" style="background:' + hue + '">' + esc(initials(p[0])) + '</span><div class="rs-main"><div class="rs-top"><b>' + esc(p[0]) + "</b><em>@" + esc(p[1]) + " · " + p[3] + '</em></div><div class="rs-about">' + esc(p[2]) + '</div><div class="rs-text">' + esc(p[4].replace("{place}", place)) + "</div>" +
-      '<div class="rs-pacts"><span>' + REPLY_ICON + "</span><span>" + REPOST_ICON + '</span><button type="button" class="rs-like' + (liked ? " on" : "") + '" data-rs="like" data-key="' + esc(key) + '">' + HEART_ICON + "<span>" + compact(p[5] + (liked ? 1 : 0)) + "</span></button></div></div></div>";
+      '<div class="rs-pacts"><span>' + REPLY_ICON + "</span><span>" + REPOST_ICON + '</span><button type="button" class="rs-like' + (liked ? " on" : "") + '" data-rs="like" data-key="' + esc(key) + '">' + HEART_ICON + "<span>" + reactionCount(p[5] + (liked ? 1 : 0)) + "</span></button></div></div></div>";
   }
   function searchHtml(feed, T) {
     var q = (fields["rs-search"] || "").trim().toLowerCase();

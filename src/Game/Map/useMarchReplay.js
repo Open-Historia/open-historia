@@ -16,8 +16,12 @@
 // event: forcesReveal.js); the counters then stand where they were that day,
 // every one of them drawn, until it is sent on.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { replayFrame, splitMoving, waysOf } from "./forcesMarchReplay.js";
+import { useCampaignClock } from "../GameUI/campaignClock.js";
+import { clockCounters } from "./clockFront.js";
+import { useMotionReduced } from "../../runtime/motion.js";
+import { onHourFrame, onMarchFrame, readFraction, readHourFrame, readMarch, subscribeMarch } from "./clockMarch.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { FRAMES_PER_SECOND_TOUCH, arrive, frameOf, isFresh, noteFrameCost, onPlaying, playingOf, runKeyOf } from "./forcesPlay.js";
 
@@ -133,5 +137,29 @@ export const useMarchReplay = ({ map, forces, troops, drawing }) => {
     redrawRef.current();
   }, [troops]);
 
-  return shown;
+  // Only the moving source needs refreshing when the campaign minute changes.
+  // Leave the normal skip replay entirely in charge while it is showing.
+  const day = useSyncExternalStore(subscribeMarch, readMarch, readMarch);
+  const reduce = useMotionReduced("troops");
+  const { enabled } = useCampaignClock({ coarse: true });
+  const continuous = enabled && drawing && !held;
+  const counters = useMemo(() => continuous ? clockCounters(troops) : null, [continuous, troops]);
+  const routes = day?.clock === forces?.clock ? day?.routes : null;
+  const live = useMemo(() => {
+    if (!routes?.size || !counters?.moving.features.length) return null;
+    const frame = () => replayFrame(counters.moving, routes, reduce ? readHourFrame()?.at ?? 0 : readFraction());
+    return { frame, still: counters.still, moving: frame() };
+  }, [counters, routes, reduce]);
+  useEffect(() => {
+    if (!live || !map?.getSource) return undefined;
+    const draw = () => {
+      if (document.hidden) return;
+      try { map.getSource(MOVING_TROOP_SOURCE)?.setData(live.frame()); }
+      catch { /* The map is between styles. */ }
+    };
+    const stop = reduce ? onHourFrame(draw) : onMarchFrame(draw);
+    document.addEventListener("visibilitychange", draw);
+    return () => { stop(); document.removeEventListener("visibilitychange", draw); };
+  }, [map, live, reduce]);
+  return live ?? counters ?? shown;
 };

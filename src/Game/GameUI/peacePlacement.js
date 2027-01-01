@@ -52,3 +52,15 @@ export const placePeaceOffers = ({ offers = [], drawnIds = [], waitingIds = [] }
   }
   return { byMessage, stranded };
 };
+
+// A spoken reply and a signature are distinct. A missing anchor, an
+// unseen message or a reply in another thread cannot answer this offer.
+export function spokeAfterOffer(offer, entries, incoming) {
+  if (!offer?.messageId || offer.status !== "open" || !offer.to) return false;
+  let found = false;
+  for (const { msg } of entries) {
+    if (msg?.id === offer.messageId) found = true;
+    else if (found && incoming(msg) && fold(msg.speaker) === fold(offer.to)) return true;
+  }
+  return false;
+}

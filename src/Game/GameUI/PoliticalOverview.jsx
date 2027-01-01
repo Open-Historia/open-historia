@@ -9,6 +9,7 @@
 import React, { useEffect, useMemo, useState, useRef, useId } from "react";
 import { createPortal } from "react-dom";
 import { useBackToClose } from "../../runtime/backToClose.js";
+import { DomesticEconomy } from "./DomesticEconomy.jsx";
 import { countryParliament, countrySupportSegments } from "./countryParliament.js";
 import { buildExecutiveOfficePresentation, buildGovernmentPartyPresentation, buildPoliticalLandscapeViews } from "../../runtime/politicalPresentation.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
@@ -16,6 +17,7 @@ import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 import { uiString } from "../../runtime/translator.js";
+import { institutionCaseLabel, institutionKindLabel, institutionPortfolioStatus } from "./institutionMembershipPresentation.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value.map(clean).filter(Boolean) : (clean(value) ? [clean(value)] : []));
@@ -115,6 +117,24 @@ const ParliamentDetail = ({ chamber, legislature, onClose }) => {
   </dialog>,document.body);
 };
 
+// A small seating plan on the main page uses the very same public seats
+// and colours as the detailed chamber. One path per group bounds DOM cost.
+const ChamberPreview = ({ chamber }) => {
+  const paths = useMemo(() => {
+    const groups = new Map();
+    for (const dot of chamber.dots) {
+      const group = dot.partyIndex === null
+        ? chamber.groups.find(row => row.key === (dot.seatKind || "unspecified")) : chamber.groups[dot.partyIndex];
+      if (group) groups.set(group, (groups.get(group) || "") + "M" + dot.x + " " + dot.y + "h.01");
+    }
+    return [...groups];
+  }, [chamber]);
+  return <svg className="oh-chamber-preview" role="img" aria-label={uiString("Parliamentary seating diagram")} viewBox="0 0 320 166"
+    strokeLinecap="round" strokeWidth={Math.min(10, 112 / Math.sqrt(chamber.capacity))}>
+    {paths.map(([group, d]) => <path key={group.key} d={d} stroke={groupColor(group)}><title>{groupName(group)} · {group.seats}</title></path>)}
+  </svg>;
+};
+
 const LegislatureOverview = ({ profile }) => {
   const chamber = useMemo(()=>countryParliament(profile),[profile]);
   const [open,setOpen]=useState(false);
@@ -125,6 +145,7 @@ const LegislatureOverview = ({ profile }) => {
     <div className="oh-country-legislature-body">
       {chamber.valid ? <>
         <div className="oh-country-legislature-top">
+          {chamber.dots && <ChamberPreview chamber={chamber} />}
           <div><small>{chamber.electoral?"Governing coalition":"Legislative seats"}</small><div className="oh-country-legislature-value"><strong data-no-translate>{chamber.electoral?(chamber.coalitionSeats==null?"\u2014":(chamber.coalitionPartial?"\u2265 ":"")+chamber.coalitionSeats):chamber.capacity}</strong>{chamber.electoral&&<span data-no-translate>/ {chamber.capacity}</span>}</div></div>
           {chamber.electoral&&<div className="oh-country-legislature-threshold"><strong>{uiString("Majority: {{count}} seats",{count:chamber.majority})}</strong><small data-majority={chamber.majorityStatus}>{majorityLabel(chamber.majorityStatus)}</small></div>}
         </div>
@@ -432,14 +453,6 @@ const InstitutionPortfolio = ({ rows = [] }) => {
   const [showAll, setShowAll] = useState(false);
   const items = Array.isArray(rows) ? rows : [];
   if (!items.length) return null;
-  const lifecycleLabel = (entry) => {
-    const current = entry?.member;
-    if (current) return `${current.status || "member"}${current.role && current.role !== "member" ? ` / ${current.role}` : ""}`;
-    const last = [...(entry?.history || [])].reverse().find(Boolean);
-    if (!last) return "historical";
-    if (["left", "withdrawn", "expelled"].includes(last.action)) return `former member · ${last.action}`;
-    return last.action || "historical";
-  };
   return (
     <section data-oh-part="country.institutionLedger" className="oh-country-institution-ledger">
       <div className="oh-country-institution-heading">
@@ -453,27 +466,35 @@ const InstitutionPortfolio = ({ rows = [] }) => {
         {(showAll ? items : items.slice(0, INSTITUTIONS_SHOWN)).map((entry) => {
           const institution = entry?.institution || {};
           const pending = (entry?.cases || []).filter((item) => ["pending", "negotiating", "pending-approval"].includes(String(item?.status || "").toLowerCase()));
-          const recent = [...(entry?.history || [])].reverse()[0];
+          const since = entry?.member?.sinceDate;
+          const changed = !entry?.member && entry?.history?.at(-1)?.date;
+          const details = [
+            since && uiString("since {{sinceDate}}", { sinceDate: formatGameDateReadable(since) || since }),
+            changed && uiString("last change {{date}}", { date: formatGameDateReadable(changed) || changed }),
+            pending.length > 0 && uiString("Pending") + " (" + pending.length + ")",
+          ].filter(Boolean);
           return (
             <div key={institution.id || institution.name} className="oh-country-institution-row" data-active={entry?.member ? "true" : "false"}>
               <span className="oh-country-institution-dot" aria-hidden="true" />
               <div className="oh-country-institution-main">
                 <div className="oh-country-institution-name">{institution.name || institution.id}</div>
                 <div className="oh-country-institution-meta">
-                  {[entry?.member?.sinceDate ? `since ${(formatGameDateReadable(entry.member.sinceDate) || entry.member.sinceDate)}` : "", pending.length ? `${pending.length} pending lifecycle matter${pending.length === 1 ? "" : "s"}` : "", recent?.date && !entry?.member ? `last change ${(formatGameDateReadable(recent.date) || recent.date)}` : ""].filter(Boolean).join(" · ") || (institution.kind || "institution")}
+                  {details.join(" · ") || uiString(institutionKindLabel(institution.kind))}
                 </div>
                 {pending.slice(0, 2).map((item) => (
-                  <div key={item.id} className="oh-country-institution-pending">• {item.kind} · {item.status}{item.requestedStatus ? ` · ${item.requestedStatus}` : ""}</div>
+                  <div key={item.id} className="oh-country-institution-pending">
+                    • {[item.kind, item.status, item.requestedStatus].filter(Boolean).map(value => uiString(institutionCaseLabel(value))).join(" · ")}
+                  </div>
                 ))}
               </div>
-              <span className="oh-country-institution-status">{lifecycleLabel(entry)}</span>
+              <span className="oh-country-institution-status">{institutionPortfolioStatus(entry, uiString)}</span>
             </div>
           );
         })}
       </div>
       {items.length > INSTITUTIONS_SHOWN && (
         <button data-oh-part="country.institutionsMore" onClick={() => setShowAll((open) => !open)} className="oh-country-institution-more" type="button">
-          {showAll ? "Show fewer" : `Show all (${items.length})`}
+          {showAll ? uiString("Show fewer") : uiString("Show all") + " (" + items.length + ")"}
         </button>
       )}
     </section>
@@ -516,7 +537,7 @@ const IntelligenceAssessment = ({ intelligence }) => {
   );
 };
 
-export default function PoliticalOverview({ profile, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
+export default function PoliticalOverview({ profile, economy, onOpenAdvisor, fallbackGovernment = "", fallbackLeader = "", intelligence = null, institutions = [], onCompile = null, compiling = false, compileError = "", compileOnce = false }) {
   const views = useMemo(() => buildPoliticalLandscapeViews(profile), [profile]);
   const polityKey = clean(profile?.polityKey || profile?.name);
   const [viewChoice, setViewChoice] = useState({ polityKey: "", value: "" });
@@ -532,17 +553,13 @@ export default function PoliticalOverview({ profile, fallbackGovernment = "", fa
     setHoveredId("");
   };
 
-  useEffect(() => {
-    setSelectedId("");
-    setHoveredId("");
-  }, [profile?.polityKey]);
-
   const goals = list(profile?.goals).slice(0, 5);
 
   return (
     <div className="oh-country-politics-page" style={{ marginTop: "0.85rem" }}>
       <GovernmentOverview profile={profile} fallbackGovernment={fallbackGovernment} fallbackLeader={fallbackLeader} />
       <LegislatureOverview key={polityKey} profile={profile}/>
+      {economy && <DomesticEconomy economy={economy} onOpenAdvisor={onOpenAdvisor} />}
       <PartiesCompile profile={profile} onCompile={onCompile} compiling={compiling} error={compileError} once={compileOnce} />
 
       {landscape?.entries.length > 0 && (

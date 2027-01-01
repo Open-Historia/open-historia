@@ -32,8 +32,9 @@
 // The rail only shows and asks: what a key does is the panel's (forcesRoom.jsx),
 // which sends every change through runtime/forcesWrites.js.
 
+import { RailButton, RailHelp } from "./RailHelp.jsx";
 import React, { useEffect, useRef, useState } from "react";
-import { setWarRoom } from "../Map/warRoomStore.js";
+import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
 import { SAFE_BOTTOM, SAFE_LEFT } from "../../runtime/mobileUi.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
 import { ALARM, BONE, BONE_FAINT, BONE_SOFT, RED, RED_BRIGHT, STEEL, linkStyle, plateStyle, stencilStyle } from "./warRoomLook.js";
@@ -42,7 +43,9 @@ import { AircraftIcon, FallBackIcon, FleetIcon, FortifyIcon, HoldIcon, Icon, RAI
 const KEY_SIZE = "3.05rem";
 // A key is as tall as it is wide where the screen has the height for all of them, and lower where it has not:
 // every key is in sight on a laptop's screen, and none has to be found by scrolling a rail with no scroll bar.
-const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 19), ${KEY_SIZE})`;
+const KEY_HEIGHT = `clamp(2.2rem, calc((100vh - 19.5rem) / 20), ${KEY_SIZE})`;
+
+const FrontIcon = () => <Icon><path d="M3 16Q7 7 12 11T21 8M6 12 4 9M12 11l1-4M18 11l-2-3" /><circle cx="3" cy="16" r="1.5" /><circle cx="21" cy="8" r="1.5" /></Icon>;
 
 // Three arrows pushing forward, each from its own place and each as far: an advance, a formation an arrow.
 const AdvanceArrowsIcon = () => <Icon><path d="M5.5 20.5v-9M3 14l2.5-2.5L8 14" /><path d="M12 17V5M9.5 7.5L12 5l2.5 2.5" /><path d="M18.5 21v-9M16 14.5l2.5-2.5 2.5 2.5" /></Icon>;
@@ -82,22 +85,22 @@ const keyLook = (on, disabled) => ({
   fontSize: "0.5rem",
   fontWeight: 700,
   gap: "0.16rem",
-  height: KEY_HEIGHT,
+  minHeight: KEY_HEIGHT,
   justifyContent: "center",
-  letterSpacing: "0.03em",
+  letterSpacing: "-0.03em",
   lineHeight: 1,
   opacity: disabled ? 0.5 : 1,
-  padding: "0.2rem 0.05rem",
+  padding: "0.2rem 0",
   textTransform: "uppercase",
   width: KEY_SIZE,
 });
 
 // `on` is given for a tool, which is in hand or not; an order is a key that is only pressed.
-const RailKey = ({ label, title, on, disabled = false, onClick, children }) => (
-  <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" style={keyLook(on === true, disabled)}>
+const RailKey = ({ label, title, on, disabled = false, onClick, children, front = false }) => (
+  <RailButton front={front} className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} data-oh-war-room-key="" data-oh-front-tool={front ? "" : undefined} style={keyLook(on === true, disabled)}>
     {children}
-    <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap" }}>{label}</span>
-  </button>
+    <span style={{ maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere", textWrap: "balance", hyphens: "auto" }}>{label}</span>
+  </RailButton>
 );
 
 const Rule = () => <div aria-hidden="true" style={{ background: "var(--oh-grey-border)", flex: "0 0 auto", height: "1px", margin: "0.12rem 0.2rem", width: "calc(100% - 0.4rem)" }} />;
@@ -141,9 +144,12 @@ const plateBeside = (isMobile) => ({
 //   supply       the map shades the supply lines; onSupply, shown or not; unlaid, how many regions of the player's
 //                ground have no line laid in full
 //   foot         how much of the screen's foot the drawer covers, in px (a phone's folded drawer)
-const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, supplyKm2 = null, foot = 0 }) => {
+const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, notice, onTool, mode = "", onMode = () => {}, onRelease, onClear, plate = "", onPlate = () => {}, formations = 0, canFortify = false, drafted = false, formed = false, navies = true, fleets = 0, canOrderShips = false, fleetsOut = false, onFleets = () => {}, station = "", aircraft = true, wings = 0, canOrderAircraft = false, aircraftOut = false, onAircraft = () => {}, supply = false, onSupply = () => {}, unlaid = 0, supplyKm2 = null, foot = 0 }) => {
   const none = picked.length === 0;
   const drawing = tool !== "pan";
+  const frontAvailable = useWarRoom((state) => state.frontAvailable);
+  const drawingFront = useWarRoom((state) => state.tool === "border" && state.border?.mode === "front");
+  const frontRibbon = useWarRoom(state => state.planControls?.open && state.planControls?.pending);
   // Tucked away against the edge, should the player want the map under it. It comes out again each time the room is opened.
   const [tucked, setTucked] = useState(false);
   const [wasShown, setWasShown] = useState(shown);
@@ -171,7 +177,7 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
     };
   }, [out]);
 
-  const says = shown && (turnRunning || drawing || !none || Boolean(notice) || supply);
+  const says = shown && tool !== "border" && !frontRibbon && (turnRunning || drawing || !none || Boolean(notice) || supply);
   return (
     <>
       <div
@@ -222,7 +228,9 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
             display: "flex", flex: "0 0 auto", fontSize: "0.86rem", fontWeight: 700, height: "1.45rem", justifyContent: "center", width: KEY_SIZE,
           }}
         >{picked.length}</div>
+        <RailHelp shown={out} isMobile={isMobile}>
         <RailKey label="Select" title="Select formations: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
+        <RailKey front label="Front" title="Front line" on={drawingFront} disabled={locked || !frontAvailable} onClick={() => window.dispatchEvent(new CustomEvent("oh:draw-front"))}><FrontIcon /></RailKey>
         <RailKey label="Move" title="Move: draw the way the formations picked out are to go, and they go along it to its end" on={tool === "move"} disabled={locked || none} onClick={() => onTool("move")}><RouteIcon /></RailKey>
         <RailKey label="Advance" title="Advance: drag an arrow on the map, and each formation picked out pushes that way, as far, along its own arrow" on={tool === "advance"} disabled={locked || none} onClick={() => onTool("advance")}><AdvanceArrowsIcon /></RailKey>
         <RailKey label="Formation" title="Formation: draw a line or a ring on the map, and the formations picked out, or else those nearest it, form up in it" on={tool === "formation" || formed} disabled={locked} onClick={() => onTool("formation")}><FormationIcon /></RailKey>
@@ -244,13 +252,14 @@ const ForcesRail = ({ shown, top, isMobile, tool, picked, locked, turnRunning, n
         <RailKey label="Call up" title="Call up: raise new formations from your country's men, in your own towns" on={tool === "callup"} disabled={locked} onClick={() => onTool("callup")}><CallUpIcon /></RailKey>
         <RailKey label="Army" title="Army: put the formations picked out under one general" on={plate === "army"} disabled={locked || none} onClick={() => onPlate("army")}><ArmyIcon /></RailKey>
         {/* The wings: their missions, their bases and the factories (warRoomWings.jsx). */}
-        {aircraft && <RailKey label="Wings" title="Your wings: send them on missions, move their bases, build aircraft" on={aircraftOut || tool === "aircraft"} disabled={wings === 0} onClick={onAircraft}><AircraftIcon /></RailKey>}
+        {aircraft && <RailKey label="Wings" title="Your wings: send them on missions, move their bases, build aircraft" on={aircraftOut || tool === "aircraft"} disabled={wings === 0 && !canOrderAircraft} onClick={onAircraft}><AircraftIcon /></RailKey>}
         <Rule />
         {/* What is built and what sails: a fortified line drawn on the map (its level is chosen once it is drawn), and the fleets. */}
         <RailKey label="Fortify" title="Fortify: draw a line to be built, then choose how strong it is to be" on={tool === "fortify" || drafted} disabled={locked || !canFortify} onClick={() => onTool("fortify")}><FortifyIcon /></RailKey>
-        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0} onClick={onFleets}><FleetIcon /></RailKey>}
+        {navies && <RailKey label="Fleets" title="Fleets: command your fleets at sea" on={fleetsOut || tool === "fleet"} disabled={fleets === 0 && !canOrderShips} onClick={onFleets}><FleetIcon /></RailKey>}
         {/* How far the supply lines are laid, shaded on the map. */}
         <RailKey label="Supply" title="Supply: shade where your ground is stretched thin or cut off, and where the enemy's is cut off" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
+        </RailHelp>
       </div>
 
       {/* The tab that tucks the rail against the edge and brings it out again. */}

@@ -15,6 +15,8 @@ import { gameDateYear } from "../../runtime/gameDates.js";
 import { publishCustomCityIndex } from "../../runtime/placeSearch.js";
 import { DEFAULT_LANGUAGE, getStoredLanguage } from "../../runtime/i18n.js";
 import { lookupLabel } from "../../runtime/translator.js";
+import { addLocalCitySpellings } from "../../runtime/regionLabels.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
 import {
     EMPTY_CITY_FEATURE_COLLECTION,
     addCityNameTranslations,
@@ -377,7 +379,8 @@ const useGameYear = () => {
 // queues a name for the AI: every player of a language needs the same few
 // thousand names, so they ship in the packs (scripts/i18n/build-catalog.mjs).
 // Rebuilt when translations land.
-const useCityNameTranslations = (source, customData) => {
+const useCityNameTranslations = (source, customData, fictionalWorld) => {
+    const language = useRegionLanguage();
     const { current: mapRef } = useMap();
     const [labelEpoch, setLabelEpoch] = useState(0);
     const [stockTranslations, setStockTranslations] = useState(null);
@@ -390,12 +393,14 @@ const useCityNameTranslations = (source, customData) => {
     const customTranslations = React.useMemo(() => {
         if (source !== "custom") return null;
         const translations = new Map();
-        const names = (customData?.features ?? []).map((feature) => cityFeatureName(feature?.properties));
+        const points = customData?.features ?? [];
+        const names = points.map((feature) => cityFeatureName(feature?.properties));
         addCityNameTranslations(translations, names, lookupLabel);
+        if (!fictionalWorld) addLocalCitySpellings(translations, points, names, language);
         return translations;
         // labelEpoch rebuilds the names once translations land.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [customData, labelEpoch, source]);
+    }, [customData, labelEpoch, source, fictionalWorld, language]);
 
     // The stock names are in the tiles, so they are read as the tiles load.
     useEffect(() => {
@@ -441,12 +446,15 @@ const Cities = () => {
     // world.customCities marks scenarios whose maps carry their own era-accurate
     // city set (presets, editor maps). Consumed from the shared world-state hook,
     // which follows world writes, rather than a read of its own.
-    const { customCities: customFlag, cityRenames, cityPopulations, capitalNames, retiredCapitalNames } = useWorldState();
-    const [customData, setCustomData] = useState(null);
-    // Whether the asset arrived, not whether it held any cities.
-    const [customRead, setCustomRead] = useState(false);
+    const { customCities: customFlag, cityRenames, cityPopulations, capitalNames, retiredCapitalNames, fictionalWorld } = useWorldState();
     const [cityEditorEpoch, setCityEditorEpoch] = useState(0);
     const citiesGeojsonUrl = JSON_URLS.citiesGeojson;
+    const request = React.useMemo(() => customFlag ? { url: citiesGeojsonUrl, epoch: cityEditorEpoch } : null,
+        [customFlag, citiesGeojsonUrl, cityEditorEpoch]);
+    const [loaded, setLoaded] = useState(null);
+    const customData = request && loaded?.request === request ? loaded.data : null;
+    // Whether the asset arrived, not whether it held any cities.
+    const customRead = Boolean(customData && loaded.read);
     const pop = React.useMemo(() => cityPopulationExpr(cityPopulations, cityRenames), [cityPopulations, cityRenames]);
     // A city a country has made its capital is starred as the map's own are.
     const stockCapital = React.useMemo(() => capitalExpr(capitalNames ? capitalNames.split("\n") : [], cityRenames, isStockCapital, retiredCapitalNames ? retiredCapitalNames.split("\n") : []), [capitalNames, cityRenames, retiredCapitalNames]);
@@ -456,8 +464,8 @@ const Cities = () => {
     const gameYear = useGameYear();
     const datedData = React.useMemo(() => withPopulationsForYear(customData, gameYear), [customData, gameYear]);
     useEffect(() => {
-        if (datedData && datedData !== customData && customCityFeatureCount(datedData) > 0) publishCustomCityIndex(datedData);
-    }, [datedData, customData]);
+        publishCustomCityIndex(datedData && customCityFeatureCount(datedData) > 0 ? datedData : null);
+    }, [datedData]);
 
     // Cheats 2.0 can authoritatively edit the scenario city asset while the game is
     // already open. Listen for that narrow editor signal rather than polling a ~MB
@@ -472,16 +480,9 @@ const Cities = () => {
     // The city set itself is static per scenario except for explicit editor writes.
     // Those writes bump cityEditorEpoch so the map refetches the canonical asset.
     useEffect(() => {
+        if (!request) return undefined;
+        const { url: citiesGeojsonUrl } = request;
         let cancelled = false;
-        if (!customFlag) {
-            setCustomData(null);
-            setCustomRead(false);
-            publishCustomCityIndex(null);
-            return undefined;
-        }
-
-        setCustomData(null);
-        setCustomRead(false);
         readJson(citiesGeojsonUrl, { defaultValue: EMPTY_CITY_FEATURE_COLLECTION, force: true })
             .then((data) => {
                 if (cancelled) return;
@@ -489,10 +490,7 @@ const Cities = () => {
                 const count = customCityFeatureCount(normalized);
                 // The empty default is served on failure too, so counting can't tell.
                 const read = jsonReadSucceeded(citiesGeojsonUrl);
-                setCustomData(normalized);
-                // Names for the place search; stock cities are OSM's already.
-                publishCustomCityIndex(count > 0 ? normalized : null);
-                setCustomRead(read);
+                setLoaded({ request, data: normalized, read });
 
                 if (import.meta.env?.DEV) {
                     console.info(`[cities] custom city asset loaded: ${count} point features`);
@@ -507,22 +505,20 @@ const Cities = () => {
             .catch((error) => {
                 if (cancelled) return;
                 console.warn("[cities] failed to load scenario cities.geojson; using stock fallback.", error);
-                setCustomData(EMPTY_CITY_FEATURE_COLLECTION);
-                publishCustomCityIndex(null);
-                setCustomRead(false);
+                setLoaded({ request, data: EMPTY_CITY_FEATURE_COLLECTION, read: false });
             });
 
         return () => {
             cancelled = true;
         };
-    }, [customFlag, citiesGeojsonUrl, cityEditorEpoch]);
+    }, [request]);
 
     const source = resolveCityLayerSource({
         customCities: customFlag,
         collection: customData,
         readSucceeded: customRead,
     });
-    const translations = useCityNameTranslations(source, customData);
+    const translations = useCityNameTranslations(source, customData, fictionalWorld);
     const label = React.useMemo(() => cityLabelExpression(cityRenames, translations), [cityRenames, translations]);
     if (source === "loading") return null;
     if (source === "custom") return <CustomCities data={datedData} label={label} pop={pop} capital={customCapital} />;

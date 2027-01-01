@@ -1,0 +1,3282 @@
+AFG.10_1	afgho	Ghor
+AFG.11_1	afhel	Hilmand
+AFG.12_1	afher	Hirat
+AFG.13_1	afjow	Jawzjan
+AFG.14_1	afkab	Kabul
+AFG.15_1	afkan	Kandahar
+AFG.16_1	afkap	Kapisa
+AFG.17_1	afkho	Khost
+AFG.18_1	afknr	Kunar
+AFG.19_1	afkdz	Kunduz
+AFG.1_1	afbds	Badakhshan
+AFG.20_1	aflag	Laghman
+AFG.21_1	aflog	Logar
+AFG.22_1	afnan	Nangarhar
+AFG.23_1	afnim	Nimroz
+AFG.24_1	afnur	Nuristan
+AFG.25_1	afpka	Paktika
+AFG.26_1	afpia	Paktya
+AFG.27_1	afpan	Panjshir
+AFG.28_1	afpar	Parwan
+AFG.29_1	afsam	Samangan
+AFG.2_1	afbdg	Badghis
+AFG.30_1	afsar	Sari Pul
+AFG.31_1	aftak	Takhar
+AFG.32_1	afuru	Uruzgan
+AFG.33_1	afwar	Wardak
+AFG.34_1	afzab	Zabul
+AFG.3_1	afbgl	Baghlan
+AFG.4_1	afbal	Balkh
+AFG.5_1	afbam	Bamyan
+AFG.6_1	afday	Daykundi
+AFG.7_1	affra	Farah
+AFG.8_1	affyb	Faryab
+AFG.9_1	afgha	Ghazni
+AGO.10_1	aohui	Huíla
+AGO.11_1	aolua	Luanda
+AGO.12_1	aolno	Lunda Norte
+AGO.13_1	aolsu	Lunda Sul
+AGO.14_1	aomal	Malanje
+AGO.15_1	aomox	Moxico
+AGO.16_1	aonam	Namibe
+AGO.17_1	aouig	Uíge
+AGO.18_1	aozai	Zaire
+AGO.1_1	aobgo	Bengo
+AGO.2_1	aobgu	Benguela
+AGO.3_1	aobie	Bié
+AGO.4_1	aocab	Cabinda
+AGO.5_1	aoccu	Cuando Cubango
+AGO.6_1	aocno	Cuanza Norte
+AGO.7_1	aocus	Cuanza Sul
+AGO.8_1	aocnn	Cunene
+AGO.9_1	aohua	Huambo
+ALB.10_1	al10	Shkodër
+ALB.11_1	al11	Tiranë
+ALB.12_1	al12	Vlorë
+ALB.1_1	al01	Berat
+ALB.2_1	al09	Dibër
+ALB.3_1	al02	Durrës
+ALB.4_1	al03	Elbasan
+ALB.5_1	al04	Fier
+ALB.6_1	al05	Gjirokastër
+ALB.7_1	al06	Korçë
+ALB.8_1	al07	Kukës
+ALB.9_1	al08	Lezhë
+AND.1_1	ad07	Andorra la Vella
+AND.2_1	ad02	Canillo
+AND.3_1	ad03	Encamp
+AND.4_1	ad08	Escaldes-Engordany
+AND.5_1	ad04	La Massana
+AND.6_1	ad05	Ordino
+AND.7_1	ad06	Sant Julià de Lòria
+ARE.1_1	aeaz	Abu Dhabi
+ARE.2_1	aeaj	Ajman
+ARE.3_1	aedu	Dubai
+ARE.4_1	aefu	Fujairah
+ARE.5_1	aerk	Ras Al-Khaimah
+ARE.6_1	aesh	Sharjah
+ARE.7_1	aeuq	Umm al-Qaywayn
+ARG.10_1	ary	Jujuy
+ARG.11_1	arl	La Pampa
+ARG.12_1	arf	La Rioja
+ARG.13_1	arm	Mendoza
+ARG.14_1	arn	Misiones
+ARG.15_1	arq	Neuquén
+ARG.16_1	arr	Río Negro
+ARG.17_1	ara	Salta
+ARG.18_1	arj	San Juan
+ARG.19_1	ard	San Luis
+ARG.1_1	arb	Buenos Aires
+ARG.20_1	arz	Santa Cruz
+ARG.21_1	ars	Santa Fe
+ARG.22_1	arg	Santiago del Estero
+ARG.23_1	arv	Tierra del Fuego
+ARG.24_1	art	Tucumán
+ARG.2_1	ark	Catamarca
+ARG.3_1	arh	Chaco
+ARG.4_1	aru	Chubut
+ARG.5_1	arc	Ciudad de Buenos Aires
+ARG.6_1	arx	Córdoba
+ARG.7_1	arw	Corrientes
+ARG.8_1	are	Entre Ríos
+ARG.9_1	arp	Formosa
+ARM.10_1	amtv	Tavush
+ARM.11_1	amvd	Vayots Dzor
+ARM.1_1	amag	Aragatsotn
+ARM.2_1	amar	Ararat
+ARM.3_1	amav	Armavir
+ARM.4_1	amer	Erevan
+ARM.5_1	amgr	Gegharkunik
+ARM.6_1	amkt	Kotayk
+ARM.7_1	amlo	Lori
+ARM.8_1	amsh	Shirak
+ARM.9_1	amsu	Syunik
+ATG.1_1	ag10	Barbuda
+ATG.2_1	ag11	Redonda
+ATG.3_1	ag03	Saint George
+ATG.4_1	ag04	Saint John
+ATG.5_1	ag05	Saint Mary
+ATG.6_1	ag06	Saint Paul
+ATG.7_1	ag07	Saint Peter
+ATG.8_1	ag08	Saint Philip
+AUS.10_1	auvic	Victoria
+AUS.11_1	auwa	Western Australia
+AUS.2_1	auact	Australian Capital Territory
+AUS.5_1	aunsw	New South Wales
+AUS.6_1	aunt	Northern Territory
+AUS.7_1	auqld	Queensland
+AUS.8_1	ausa	South Australia
+AUS.9_1	autas	Tasmania
+AUT.1_1	at1	Burgenland
+AUT.2_1	at2	Kärnten
+AUT.3_1	at3	Niederösterreich
+AUT.4_1	at4	Oberösterreich
+AUT.5_1	at5	Salzburg
+AUT.6_1	at6	Steiermark
+AUT.7_1	at7	Tirol
+AUT.8_1	at8	Vorarlberg
+AUT.9_1	at9	Wien
+AZE.1_1	azabs	Absheron
+AZE.7_1	aznv	Nakhchivan
+BDI.10_1	biki	Kirundo
+BDI.11_1	bima	Makamba
+BDI.12_1	bimu	Muramvya
+BDI.13_1	bimy	Muyinga
+BDI.14_1	bimw	Mwaro
+BDI.15_1	bing	Ngozi
+BDI.16_1	birt	Rutana
+BDI.17_1	biry	Ruyigi
+BDI.1_1	bibb	Bubanza
+BDI.2_1	bibm	Bujumbura Mairie
+BDI.3_1	bibl	Bujumbura Rural
+BDI.4_1	bibr	Bururi
+BDI.5_1	bica	Cankuzo
+BDI.6_1	bici	Cibitoke
+BDI.7_1	bigi	Gitega
+BDI.8_1	bikr	Karuzi
+BDI.9_1	biky	Kayanza
+BEL.1_1	bebru	Bruxelles
+BEL.2_1	bevlg	Vlaanderen
+BEL.3_1	bewal	Wallonie
+BEN.10_1	bjou	Ouémé
+BEN.11_1	bjpl	Plateau
+BEN.12_1	bjzo	Zou
+BEN.1_1	bjal	Alibori
+BEN.2_1	bjak	Atakora
+BEN.3_1	bjaq	Atlantique
+BEN.4_1	bjbo	Borgou
+BEN.5_1	bjco	Collines
+BEN.6_1	bjdo	Donga
+BEN.7_1	bjko	Kouffo
+BEN.8_1	bjli	Littoral
+BEN.9_1	bjmo	Mono
+BES.1_1	bqbo	Bonaire
+BES.2_1	bqsa	Saba
+BES.3_1	bqse	Sint Eustatius
+BFA.10_1	bf10	Nord
+BFA.11_1	bf11	Plateau-Central
+BFA.12_1	bf12	Sahel
+BFA.13_1	bf13	Sud-Ouest
+BFA.1_1	bf01	Boucle du Mouhoun
+BFA.2_1	bf02	Cascades
+BFA.3_1	bf04	Centre-Est
+BFA.4_1	bf05	Centre-Nord
+BFA.5_1	bf06	Centre-Ouest
+BFA.6_1	bf07	Centre-Sud
+BFA.7_1	bf03	Centre
+BFA.8_1	bf08	Est
+BFA.9_1	bf09	Haut-Bassins
+BGD.1_1	bda	Barisal
+BGD.2_1	bdb	Chittagong
+BGD.3_1	bdc	Dhaka
+BGD.4_1	bdd	Khulna
+BGD.5_1	bde	Rajshahi
+BGD.6_1	bdf	Rangpur
+BGD.7_1	bdg	Sylhet
+BGD.8_1	bdh	Mymensingh
+BGR.10_1	bg12	Montana
+BGR.11_1	bg13	Pazardzhik
+BGR.12_1	bg14	Pernik
+BGR.13_1	bg15	Pleven
+BGR.14_1	bg16	Plovdiv
+BGR.15_1	bg17	Razgrad
+BGR.16_1	bg18	Ruse
+BGR.17_1	bg27	Shumen
+BGR.18_1	bg19	Silistra
+BGR.19_1	bg20	Sliven
+BGR.1_1	bg01	Blagoevgrad
+BGR.20_1	bg21	Smolyan
+BGR.21_1	bg23	Sofia
+BGR.22_1	bg24	Stara Zagora
+BGR.23_1	bg25	Targovishte
+BGR.24_1	bg03	Varna
+BGR.25_1	bg04	Veliko Tarnovo
+BGR.26_1	bg05	Vidin
+BGR.27_1	bg06	Vratsa
+BGR.28_1	bg28	Yambol
+BGR.2_1	bg02	Burgas
+BGR.3_1	bg08	Dobrich
+BGR.4_1	bg07	Gabrovo
+BGR.5_1	bg22	Grad Sofiya
+BGR.6_1	bg26	Haskovo
+BGR.7_1	bg09	Kardzhali
+BGR.8_1	bg10	Kyustendil
+BGR.9_1	bg11	Lovech
+BHR.1_1	bh13	Capital
+BHR.3_1	bh15	Muharraq
+BHR.4_1	bh17	Northern
+BHR.5_1	bh14	Southern
+BHS.10_1	bsck	Crooked Island
+BHS.11_1	bseg	East Grand Bahama
+BHS.12_1	bsex	Exuma
+BHS.13_1	bsgc	Grand Cay
+BHS.14_1	bshi	Harbour Island
+BHS.15_1	bsht	Hope Town
+BHS.16_1	bsin	Inagua
+BHS.17_1	bsli	Long Island
+BHS.18_1	bsmc	Mangrove Cay
+BHS.19_1	bsmg	Mayaguana
+BHS.1_1	bsak	Acklins
+BHS.20_1	bsmi	Moore's Island
+BHS.21_1	bsnp	New Providence
+BHS.22_1	bsno	North Abaco
+BHS.23_1	bsns	North Andros
+BHS.24_1	bsne	North Eleuthera
+BHS.25_1	bsri	Ragged Island
+BHS.26_1	bsrc	Rum Cay
+BHS.27_1	bsss	San Salvador
+BHS.28_1	bsso	South Abaco
+BHS.29_1	bssa	South Andros
+BHS.2_1	bsby	Berry Islands
+BHS.30_1	bsse	South Eleuthera
+BHS.31_1	bssw	Spanish Wells
+BHS.32_1	bswg	West Grand Bahama
+BHS.3_1	bsbi	Biminis
+BHS.4_1	bsbp	Black Point
+BHS.5_1	bsci	Cat Island
+BHS.6_1	bsco	Central Abaco
+BHS.7_1	bscs	Central Andros
+BHS.8_1	bsce	Central Eleuthera
+BHS.9_1	bsfp	City of Freeport
+BIH.1_1	babrc	Brčko
+BIH.2_1	babih	Federacija Bosna i Hercegovina
+BIH.3_1	basrp	Repuplika Srpska
+BLR.1_1	bybr	Brest
+BLR.2_1	byho	Gomel
+BLR.3_1	byhr	Grodno
+BLR.4_1	byma	Mogilev
+BLR.5_1	bymi	Minsk
+BLR.6_1	byvi	Vitebsk
+BLR.7_1	byhm	Minsk
+BLZ.1_1	bzbz	Belize
+BLZ.2_1	bzcy	Cayo
+BLZ.3_1	bzczl	Corozal
+BLZ.4_1	bzow	Orange Walk
+BLZ.5_1	bzsc	Stann Creek
+BLZ.6_1	bztol	Toledo
+BOL.1_1	boh	Chuquisaca
+BOL.2_1	boc	Cochabamba
+BOL.3_1	bob	Beni
+BOL.4_1	bol	La Paz
+BOL.5_1	boo	Oruro
+BOL.6_1	bon	Pando
+BOL.7_1	bop	Potosí
+BOL.8_1	bos	Santa Cruz
+BOL.9_1	bot	Tarija
+BRA.10_1	brma	Maranhão
+BRA.11_1	brms	Mato Grosso do Sul
+BRA.12_1	brmt	Mato Grosso
+BRA.13_1	brmg	Minas Gerais
+BRA.14_1	brpa	Pará
+BRA.15_1	brpb	Paraíba
+BRA.16_1	brpr	Paraná
+BRA.17_1	brpe	Pernambuco
+BRA.18_1	brpi	Piauí
+BRA.19_1	brrj	Rio de Janeiro
+BRA.1_1	brac	Acre
+BRA.20_1	brrn	Rio Grande do Norte
+BRA.21_1	brrs	Rio Grande do Sul
+BRA.22_1	brro	Rondônia
+BRA.23_1	brrr	Roraima
+BRA.24_1	brsc	Santa Catarina
+BRA.25_1	brsp	São Paulo
+BRA.26_1	brse	Sergipe
+BRA.27_1	brto	Tocantins
+BRA.2_1	bral	Alagoas
+BRA.3_1	brap	Amapá
+BRA.4_1	bram	Amazonas
+BRA.5_1	brba	Bahia
+BRA.6_1	brce	Ceará
+BRA.7_1	brdf	Distrito Federal
+BRA.8_1	bres	Espírito Santo
+BRA.9_1	brgo	Goiás
+BRB.10_1	bb10	Saint Philip
+BRB.11_1	bb11	Saint Thomas
+BRB.1_1	bb01	Christ Church
+BRB.2_1	bb02	Saint Andrew
+BRB.3_1	bb03	Saint George
+BRB.4_1	bb04	Saint James
+BRB.5_1	bb05	Saint John
+BRB.6_1	bb06	Saint Joseph
+BRB.7_1	bb07	Saint Lucy
+BRB.8_1	bb08	Saint Michael
+BRB.9_1	bb09	Saint Peter
+BRN.1_1	bnbe	Belait
+BRN.2_1	bnbm	Brunei and Muara
+BRN.3_1	bnte	Temburong
+BRN.4_1	bntu	Tutong
+BTN.10_1	bt23	Punakha
+BTN.11_1	bt45	Samdrup Jongkhar
+BTN.12_1	bt14	Samtse
+BTN.13_1	bt31	Sarpang
+BTN.14_1	bt15	Thimphu
+BTN.15_1	bt41	Trashigang
+BTN.16_1	bt32	Trongsa
+BTN.17_1	bt21	Tsirang
+BTN.18_1	bt24	Wangdue Phodrang
+BTN.19_1	btty	Trashi Yangtse
+BTN.1_1	bt33	Bumthang
+BTN.20_1	bt34	Zhemgang
+BTN.2_1	bt12	Chhukha
+BTN.3_1	bt22	Dagana
+BTN.4_1	btga	Gasa
+BTN.5_1	bt13	Haa
+BTN.6_1	bt44	Lhuentse
+BTN.7_1	bt42	Monggar
+BTN.8_1	bt11	Paro
+BTN.9_1	bt43	Pema Gatshel
+BWA.10_1	bwlo	Lobatse
+BWA.11_1	bwne	North-East
+BWA.12_1	bwnw	North-West
+BWA.13_1	bwsp	Selibe Phikwe
+BWA.14_1	bwse	South-East
+BWA.15_1	bwso	Southern
+BWA.16_1	bwst	Sowa
+BWA.1_1	bwce	Central
+BWA.2_1	bwch	Chobe
+BWA.3_1	bwfr	Francistown
+BWA.4_1	bwga	Gaborone
+BWA.5_1	bwgh	Ghanzi
+BWA.6_1	bwjw	Jwaneng
+BWA.7_1	bwkg	Kgalagadi
+BWA.8_1	bwkl	Kgatleng
+BWA.9_1	bwkw	Kweneng
+CAF.10_1	cfkb	Nana-Grébizi
+CAF.11_1	cfnm	Nana-Mambéré
+CAF.12_1	cfmp	Ombella-M'Poko
+CAF.13_1	cfuk	Ouaka
+CAF.14_1	cfop	Ouham-Pendé
+CAF.15_1	cfac	Ouham
+CAF.16_1	cfse	Sangha-Mbaéré
+CAF.17_1	cfvk	Vakaga
+CAF.1_1	cfbb	Bamingui-Bangoran
+CAF.2_1	cfbgf	Bangui
+CAF.3_1	cfbk	Basse-Kotto
+CAF.4_1	cfhm	Haut-Mbomou
+CAF.5_1	cfhk	Haute-Kotto
+CAF.6_1	cfkg	Kémo
+CAF.7_1	cflb	Lobaye
+CAF.8_1	cfhs	Mambéré-Kadéï
+CAF.9_1	cfmb	Mbomou
+CAN.10_1	cape	Prince Edward Island
+CAN.11_1	caqc	Québec
+CAN.12_1	cask	Saskatchewan
+CAN.13_1	cayt	Yukon
+CAN.1_1	caab	Alberta
+CAN.2_1	cabc	British Columbia
+CAN.3_1	camb	Manitoba
+CAN.4_1	canb	New Brunswick
+CAN.5_1	canl	Newfoundland and Labrador
+CAN.6_1	cant	Northwest Territories
+CAN.7_1	cans	Nova Scotia
+CAN.8_1	canu	Nunavut
+CAN.9_1	caon	Ontario
+CHE.10_1	chgr	Graubünden
+CHE.11_1	chju	Jura
+CHE.12_1	chlu	Lucerne
+CHE.13_1	chne	Neuchâtel
+CHE.14_1	chnw	Nidwalden
+CHE.15_1	chow	Obwalden
+CHE.16_1	chsg	Sankt Gallen
+CHE.17_1	chsh	Schaffhausen
+CHE.18_1	chsz	Schwyz
+CHE.19_1	chso	Solothurn
+CHE.1_1	chag	Aargau
+CHE.20_1	chtg	Thurgau
+CHE.21_1	chti	Ticino
+CHE.22_1	chur	Uri
+CHE.23_1	chvs	Valais
+CHE.24_1	chvd	Vaud
+CHE.25_1	chzg	Zug
+CHE.26_1	chzh	Zürich
+CHE.2_1	char	Appenzell Ausserrhoden
+CHE.3_1	chai	Appenzell Innerrhoden
+CHE.4_1	chbl	Basel-Landschaft
+CHE.5_1	chbs	Basel-Stadt
+CHE.6_1	chbe	Bern
+CHE.7_1	chfr	Fribourg
+CHE.8_1	chge	Genève
+CHE.9_1	chgl	Glarus
+CHL.10_1	cllr	Los Ríos
+CHL.11_1	clma	Magallanes y Antártica Chilena
+CHL.12_1	clml	Maule
+CHL.13_1	clnb	Ñuble
+CHL.14_1	clrm	Santiago Metropolitan
+CHL.15_1	clta	Tarapacá
+CHL.16_1	clvs	Valparaíso
+CHL.1_1	clai	Aysén del General Ibañez del Cam
+CHL.2_1	clan	Antofagasta
+CHL.3_1	clar	Araucanía
+CHL.4_1	clap	Arica y Parinacota
+CHL.5_1	clat	Atacama
+CHL.6_1	clbi	Bío-Bío
+CHL.7_1	clco	Coquimbo
+CHL.8_1	clli	Libertador General Bernardo O'Hi
+CHL.9_1	clll	Los Lagos
+CHN.10_1	cnhe	Hebei
+CHN.11_1	cnhl	Heilongjiang
+CHN.12_1	cnha	Henan
+CHN.13_1	cnhb	Hubei
+CHN.14_1	cnhn	Hunan
+CHN.15_1	cnjs	Jiangsu
+CHN.16_1	cnjx	Jiangxi
+CHN.17_1	cnjl	Jilin
+CHN.18_1	cnln	Liaoning
+CHN.19_1	cnnm	Nei Mongol
+CHN.1_1	cnah	Anhui
+CHN.20_1	cnnx	Ningxia Hui
+CHN.21_1	cnqh	Qinghai
+CHN.22_1	cnsn	Shaanxi
+CHN.23_1	cnsd	Shandong
+CHN.24_1	cnsh	Shanghai
+CHN.25_1	cnsx	Shanxi
+CHN.26_1	cnsc	Sichuan
+CHN.27_1	cntj	Tianjin
+CHN.28_1	cnxj	Xinjiang Uygur
+CHN.29_1	cnxz	Xizang
+CHN.2_1	cnbj	Beijing
+CHN.30_1	cnyn	Yunnan
+CHN.31_1	cnzj	Zhejiang
+CHN.3_1	cncq	Chongqing
+CHN.4_1	cnfj	Fujian
+CHN.5_1	cngs	Gansu
+CHN.6_1	cngd	Guangdong
+CHN.7_1	cngx	Guangxi
+CHN.8_1	cngz	Guizhou
+CHN.9_1	cnhi	Hainan
+CHN.HKG	cnhk	Hong Kong
+CHN.MAC	cnmo	Macau
+CIV.10_1	cisv	Savanes
+CIV.11_1	civb	Vallée du Bandama
+CIV.12_1	ciwr	Woroba
+CIV.13_1	ciym	Yamoussoukro
+CIV.14_1	cizz	Zanzan
+CIV.1_1	ciab	Abidjan
+CIV.2_1	cibs	Bas-Sassandra
+CIV.3_1	cicm	Comoé
+CIV.4_1	cidn	Denguélé
+CIV.5_1	cigd	Gôh-Djiboua
+CIV.6_1	cilc	Lacs
+CIV.7_1	cilg	Lagunes
+CIV.8_1	cimg	Montagnes
+CIV.9_1	cism	Sassandra-Marahoué
+CMR.10_1	cmsu	Sud
+CMR.1_1	cmad	Adamaoua
+CMR.2_1	cmce	Centre
+CMR.3_1	cmes	Est
+CMR.4_1	cmen	Extrême-Nord
+CMR.5_1	cmlt	Littoral
+CMR.6_1	cmnw	Nord-Ouest
+CMR.7_1	cmno	Nord
+CMR.8_1	cmou	Ouest
+CMR.9_1	cmsw	Sud-Ouest
+COD.10_1	cdkn	Kinshasa
+COD.11_1	cdbc	Kongo-Central
+COD.12_1	cdkg	Kwango
+COD.13_1	cdkl	Kwilu
+COD.14_1	cdlo	Lomami
+COD.15_1	cdlu	Lualaba
+COD.16_1	cdmn	Mai-Ndombe
+COD.17_1	cdma	Maniema
+COD.18_1	cdmo	Mongala
+COD.19_1	cdnk	Nord-Kivu
+COD.1_1	cdbu	Bas-Uele
+COD.20_1	cdnu	Nord-Ubangi
+COD.21_1	cdsa	Sankuru
+COD.22_1	cdsk	Sud-Kivu
+COD.23_1	cdsu	Sud-Ubangi
+COD.24_1	cdta	Tanganyika
+COD.25_1	cdto	Tshopo
+COD.26_1	cdtu	Tshuapa
+COD.2_1	cdeq	Équateur
+COD.3_1	cdhk	Haut-Katanga
+COD.4_1	cdhl	Haut-Lomami
+COD.5_1	cdhu	Haut-Uele
+COD.6_1	cdit	Ituri
+COD.7_1	cdkc	Kasaï-Central
+COD.8_1	cdke	Kasaï-Oriental
+COD.9_1	cdks	Kasaï
+COG.10_1	cg16	Pointe Noire
+COG.11_1	cg12	Pool
+COG.12_1	cg13	Sangha
+COG.1_1	cg11	Bouenza
+COG.2_1	cgbzv	Brazzaville
+COG.3_1	cg15	Cuvette-Ouest
+COG.4_1	cg8	Cuvette
+COG.5_1	cg5	Kouilou
+COG.6_1	cg2	Lékoumou
+COG.7_1	cg7	Likouala
+COG.8_1	cg9	Niari
+COG.9_1	cg14	Plateaux
+COL.10_2	cocas	Casanare
+COL.11_2	cocau	Cauca
+COL.12_2	coces	Cesar
+COL.13_2	cocho	Chocó
+COL.14_2	cocor	Córdoba
+COL.15_2	cocun	Cundinamarca
+COL.16_2	cogua	Guainía
+COL.17_2	coguv	Guaviare
+COL.18_2	cohui	Huila
+COL.19_2	colag	La Guajira
+COL.1_2	coama	Amazonas
+COL.20_2	comag	Magdalena
+COL.21_2	comet	Meta
+COL.22_2	conar	Nariño
+COL.23_2	consa	Norte de Santander
+COL.24_2	coput	Putumayo
+COL.25_2	coqui	Quindío
+COL.26_2	coris	Risaralda
+COL.27_1	cosap	San Andrés y Providencia
+COL.28_2	cosan	Santander
+COL.29_2	cosuc	Sucre
+COL.2_2	coant	Antioquia
+COL.30_2	cotol	Tolima
+COL.31_2	covac	Valle del Cauca
+COL.32_2	covau	Vaupés
+COL.33_2	covid	Vichada
+COL.3_2	coara	Arauca
+COL.4_2	coatl	Atlántico
+COL.5_2	codc	Bogotá D.C.
+COL.6_2	cobol	Bolívar
+COL.7_2	coboy	Boyacá
+COL.8_2	cocal	Caldas
+COL.9_2	cocaq	Caquetá
+COM.1_1	kma	Nzwani
+COM.2_1	kmg	Njazídja
+COM.3_1	kmm	Mwali
+CPV.10_1	cvrs	Ribeira Grande de Santiago
+CPV.11_1	cvsl	Sal
+CPV.12_1	cvca	Santa Catarina
+CPV.13_1	cvcf	Santa Catarina do Fogo
+CPV.14_1	cvcr	Santa Cruz
+CPV.15_1	cvsd	São Domingos
+CPV.16_1	cvsf	São Filipe
+CPV.17_1	cvso	São Lourenço dos Órgãos
+CPV.18_1	cvsm	São Miguel
+CPV.19_1	cvss	São Salvador do Mundo
+CPV.1_1	cvbv	Boa Vista
+CPV.20_1	cvsv	São Vicente
+CPV.21_1	cvta	Tarrafal
+CPV.22_1	cvts	Tarrafal de São Nicolau
+CPV.2_1	cvbr	Brava
+CPV.3_1	cvma	Maio
+CPV.4_1	cvmo	Mosteiros
+CPV.5_1	cvpa	Paúl
+CPV.6_1	cvpn	Porto Novo
+CPV.7_1	cvpr	Praia
+CPV.8_1	cvrb	Ribeira Brava
+CPV.9_1	cvrg	Ribeira Grande
+CRI.1_1	cra	Alajuela
+CRI.2_1	crc	Cartago
+CRI.3_1	crg	Guanacaste
+CRI.4_1	crh	Heredia
+CRI.5_1	crl	Limón
+CRI.6_1	crp	Puntarenas
+CRI.7_1	crsj	San José
+CUB.10_1	cu10	Las Tunas
+CUB.11_1	cu04	Matanzas
+CUB.12_1	cu16	Mayabeque
+CUB.13_1	cu01	Pinar del Río
+CUB.14_1	cu07	Sancti Spíritus
+CUB.15_1	cu13	Santiago de Cuba
+CUB.16_1	cu05	Villa Clara
+CUB.1_1	cu09	Camagüey
+CUB.2_1	cu08	Ciego de Ávila
+CUB.3_1	cu06	Cienfuegos
+CUB.4_1	cu03	Ciudad de la Habana
+CUB.5_1	cu12	Granma
+CUB.6_1	cu14	Guantánamo
+CUB.7_1	cu11	Holguín
+CUB.8_1	cu99	Isla de la Juventud
+CYP.1_1	cy04	Famagusta
+CYP.2_1	cy03	Larnaca
+CYP.3_1	cy02	Limassol
+CYP.4_1	cy01	Nicosia
+CYP.5_1	cy05	Paphos
+CZE.10_1	cz32	Plzeňský
+CZE.11_1	cz10	Prague
+CZE.12_1	cz20	Středočeský
+CZE.13_1	cz42	Ústecký
+CZE.14_1	cz72	Zlínský
+CZE.1_1	cz31	Jihočeský
+CZE.2_1	cz64	Jihomoravský
+CZE.3_1	cz41	Karlovarský
+CZE.4_1	cz63	Kraj Vysočina
+CZE.5_1	cz52	Královéhradecký
+CZE.6_1	cz51	Liberecký
+CZE.7_1	cz80	Moravskoslezský
+CZE.8_1	cz71	Olomoucký
+CZE.9_1	cz53	Pardubický
+DEU.10_1	denw	Nordrhein-Westfalen
+DEU.11_1	derp	Rheinland-Pfalz
+DEU.12_1	desl	Saarland
+DEU.13_1	dest	Sachsen-Anhalt
+DEU.14_1	desn	Sachsen
+DEU.15_1	desh	Schleswig-Holstein
+DEU.16_1	deth	Thüringen
+DEU.1_1	debw	Baden-Württemberg
+DEU.2_1	deby	Bayern
+DEU.3_1	debe	Berlin
+DEU.4_1	debb	Brandenburg
+DEU.5_1	dehb	Bremen
+DEU.6_1	dehh	Hamburg
+DEU.7_1	dehe	Hessen
+DEU.8_1	demv	Mecklenburg-Vorpommern
+DEU.9_1	deni	Niedersachsen
+DJI.1_2	djas	Ali Sabieh
+DJI.2_1	djdi	Dikhil
+DJI.3_1	djdj	Djiboutii
+DJI.4_1	djob	Obock
+DJI.5_1	djta	Tadjoura
+DJI.6_1	djar	Arta
+DMA.10_1	dm11	Saint Peter
+DMA.1_1	dm02	Saint Andrew
+DMA.2_1	dm03	Saint David
+DMA.3_1	dm04	Saint George
+DMA.4_1	dm05	Saint John
+DMA.5_1	dm06	Saint Joseph
+DMA.6_1	dm07	Saint Luke
+DMA.7_1	dm08	Saint Mark
+DMA.8_1	dm09	Saint Patrick
+DMA.9_1	dm10	Saint Paul
+DNK.1_1	dk84	Hovedstaden
+DNK.2_1	dk82	Midtjylland
+DNK.3_1	dk81	Nordjylland
+DNK.4_1	dk85	Sjælland
+DNK.5_1	dk83	Syddanmark
+DOM.10_1	do10	Independencia
+DOM.11_1	do11	La Altagracia
+DOM.12_1	do07	La Estrelleta
+DOM.13_1	do12	La Romana
+DOM.14_1	do13	La Vega
+DOM.15_1	do14	María Trinidad Sánchez
+DOM.16_1	do28	Monseñor Nouel
+DOM.17_1	do15	Monte Cristi
+DOM.18_1	do29	Monte Plata
+DOM.19_1	do16	Pedernales
+DOM.1_1	do02	Azua
+DOM.20_1	do17	Peravia
+DOM.21_1	do18	Puerto Plata
+DOM.22_1	do19	Salcedo
+DOM.23_1	do20	Samaná
+DOM.24_1	do21	San Cristóbal
+DOM.25_1	do31	San José de Ocoa
+DOM.26_1	do22	San Juan
+DOM.27_1	do23	San Pedro de Macorís
+DOM.28_1	do24	Sánchez Ramírez
+DOM.29_1	do26	Santiago Rodríguez
+DOM.2_1	do03	Bahoruco
+DOM.30_1	do25	Santiago
+DOM.31_1	do32	Santo Domingo
+DOM.32_1	do27	Valverde
+DOM.3_1	do04	Barahona
+DOM.4_1	do05	Dajabón
+DOM.5_1	do01	Distrito Nacional
+DOM.6_1	do06	Duarte
+DOM.7_1	do08	El Seybo
+DOM.8_1	do09	Espaillat
+DOM.9_1	do30	Hato Mayor
+DZA.10_1	dz09	Blida
+DZA.11_1	dz34	Bordj Bou Arréridj
+DZA.12_1	dz10	Bouira
+DZA.13_1	dz35	Boumerdès
+DZA.14_1	dz02	Chlef
+DZA.15_1	dz25	Constantine
+DZA.16_1	dz17	Djelfa
+DZA.17_1	dz32	El Bayadh
+DZA.18_1	dz39	El Oued
+DZA.19_1	dz36	El Tarf
+DZA.1_1	dz01	Adrar
+DZA.20_1	dz47	Ghardaïa
+DZA.21_1	dz24	Guelma
+DZA.22_1	dz33	Illizi
+DZA.23_1	dz18	Jijel
+DZA.24_1	dz40	Khenchela
+DZA.25_1	dz03	Laghouat
+DZA.26_1	dz28	M'Sila
+DZA.27_1	dz29	Mascara
+DZA.28_1	dz26	Médéa
+DZA.29_1	dz43	Mila
+DZA.2_1	dz44	Aïn Defla
+DZA.30_1	dz27	Mostaganem
+DZA.31_1	dz45	Naâma
+DZA.32_1	dz31	Oran
+DZA.33_1	dz30	Ouargla
+DZA.34_1	dz04	Oum el Bouaghi
+DZA.35_1	dz48	Relizane
+DZA.36_1	dz20	Saïda
+DZA.37_1	dz19	Sétif
+DZA.38_1	dz22	Sidi Bel Abbès
+DZA.39_1	dz21	Skikda
+DZA.3_1	dz46	Aïn Témouchent
+DZA.40_1	dz41	Souk Ahras
+DZA.41_1	dz11	Tamanghasset
+DZA.42_1	dz12	Tébessa
+DZA.43_1	dz14	Tiaret
+DZA.44_1	dz37	Tindouf
+DZA.45_1	dz42	Tipaza
+DZA.46_1	dz38	Tissemsilt
+DZA.47_1	dz15	Tizi Ouzou
+DZA.48_1	dz13	Tlemcen
+DZA.4_1	dz16	Alger
+DZA.5_1	dz23	Annaba
+DZA.6_1	dz05	Batna
+DZA.7_1	dz08	Béchar
+DZA.8_1	dz06	Béjaïa
+DZA.9_1	dz07	Biskra
+ECU.10_1	ecg	Guayas
+ECU.11_1	eci	Imbabura
+ECU.12_1	ecl	Loja
+ECU.13_1	ecr	Los Rios
+ECU.14_1	ecm	Manabi
+ECU.15_1	ecs	Morona Santiago
+ECU.16_1	ecn	Napo
+ECU.17_1	ecd	Orellana
+ECU.18_1	ecy	Pastaza
+ECU.19_1	ecp	Pichincha
+ECU.1_1	eca	Azuay
+ECU.20_1	ecse	Santa Elena
+ECU.21_1	ecsd	Santo Domingo de los Tsachilas
+ECU.22_1	ecu	Sucumbios
+ECU.23_1	ect	Tungurahua
+ECU.24_1	ecz	Zamora Chinchipe
+ECU.2_1	ecb	Bolivar
+ECU.3_1	ecf	Cañar
+ECU.4_1	ecc	Carchi
+ECU.5_1	ech	Chimborazo
+ECU.6_1	ecx	Cotopaxi
+ECU.7_1	eco	El Oro
+ECU.8_1	ece	Esmeraldas
+ECU.9_1	ecw	Galápagos
+EGY.10_1	egmn	Al Minya
+EGY.11_1	egc	Al Qahirah
+EGY.12_1	egkb	Al Qalyubiyah
+EGY.13_1	eglx	Al Uqsur
+EGY.14_1	egwad	Al Wadi al Jadid
+EGY.15_1	egsuz	As Suways
+EGY.16_1	egshr	Ash Sharqiyah
+EGY.17_1	egasn	Aswan
+EGY.18_1	egast	Asyut
+EGY.19_1	egbns	Bani Suwayf
+EGY.1_1	egdk	Ad Daqahliyah
+EGY.20_1	egpts	Bur Sa`id
+EGY.21_1	egdt	Dumyat
+EGY.22_1	egjs	Janub Sina'
+EGY.23_1	egkfs	Kafr ash Shaykh
+EGY.24_1	egmt	Matrouh
+EGY.25_1	egkn	Qina
+EGY.26_1	egsin	Shamal Sina'
+EGY.27_1	egshg	Suhaj
+EGY.2_1	egba	Al Bahr al Ahmar
+EGY.3_1	egbh	Al Buhayrah
+EGY.4_1	egfym	Al Fayyum
+EGY.5_1	eggh	Al Gharbiyah
+EGY.6_1	egalx	Al Iskandariyah
+EGY.7_1	egis	Al Isma`iliyah
+EGY.8_1	eggz	Al Jizah
+EGY.9_1	egmnf	Al Minufiyah
+ERI.1_1	erma	Maekel
+ERI.2_1	ersk	Semenawi Keyih Bahri
+ERI.3_1	erdk	Debubawi Keyih Bahri
+ERI.4_1	ergb	Gash Barka
+ERI.5_1	erdu	Debub
+ERI.6_1	eran	Anseba
+ESP.10_1	esvc	Comunidad Valenciana
+ESP.11_1	esex	Extremadura
+ESP.12_1	esga	Galicia
+ESP.13_1	esib	Islas Baleares
+ESP.14_1	escn	Islas Canarias
+ESP.15_1	esri	La Rioja
+ESP.16_1	espv	País Vasco
+ESP.17_1	esas	Principado de Asturias
+ESP.18_1	esmc	Región de Murcia
+ESP.1_1	esan	Andalucía
+ESP.2_1	esar	Aragón
+ESP.3_1	escb	Cantabria
+ESP.4_1	escm	Castilla-La Mancha
+ESP.5_1	escl	Castilla y León
+ESP.6_1	esct	Cataluña
+ESP.7_1	esce+esml	Ceuta y Melilla
+ESP.8_1	esmd	Comunidad de Madrid
+ESP.9_1	esnc	Comunidad Foral de Navarra
+EST.10_1	ee64	Põlva
+EST.11_1	ee71	Rapla
+EST.12_1	ee74	Saare
+EST.13_1	ee79	Tartu
+EST.14_1	ee81	Valga
+EST.15_1	ee84	Viljandi
+EST.16_1	ee87	Võru
+EST.1_1	ee37	Harju
+EST.2_1	ee39	Hiiu
+EST.3_1	ee45	Ida-Viru
+EST.4_1	ee52	Järva
+EST.5_1	ee50	Jõgeva
+EST.6_1	ee60	Lääne-Viru
+EST.7_1	ee56	Lääne
+EST.8_1	ee68	Pärnu
+ETH.10_1	etsn	Southern Nations, Nationalities
+ETH.11_1	etti	Tigray
+ETH.1_1	etaa	Addis Abeba
+ETH.2_1	etaf	Afar
+ETH.3_1	etam	Amhara
+ETH.4_1	etbe	Benshangul-Gumaz
+ETH.5_1	etdd	Dire Dawa
+ETH.6_1	etga	Gambela Peoples
+ETH.7_1	etha	Harari People
+ETH.8_1	etor	Oromia
+ETH.9_1	etso	Somali
+FIN.2_1	fi10	Lapland
+FJI.1_1	fjc	Central
+FJI.2_1	fje	Eastern
+FJI.3_1	fjn	Northern
+FJI.4_1	fjr	Rotuma
+FJI.5_1	fjw	Western
+FRA.10_1	frnaq	Nouvelle-Aquitaine
+FRA.11_1	frocc	Occitanie
+FRA.12_1	frpdl	Pays de la Loire
+FRA.13_1	frpac	Provence-Alpes-Côte d'Azur
+FRA.1_1	frara	Auvergne-Rhône-Alpes
+FRA.2_1	frbfc	Bourgogne-Franche-Comté
+FRA.3_1	frbre	Bretagne
+FRA.4_1	frcvl	Centre-Val de Loire
+FRA.5_1	fr20r	Corse
+FRA.6_1	frges	Grand Est
+FRA.7_1	frhdf	Hauts-de-France
+FRA.8_1	fridf	Île-de-France
+FRA.9_1	frnor	Normandie
+FSM.1_1	fmtrk	Chuuk
+FSM.2_1	fmksa	Kosrae
+FSM.3_1	fmpni	Pohnpei
+FSM.4_1	fmyap	Yap
+GAB.1_1	ga1	Estuaire
+GAB.2_1	ga2	Haut-Ogooué
+GAB.3_1	ga3	Moyen-Ogooué
+GAB.4_1	ga4	Ngounié
+GAB.5_1	ga5	Nyanga
+GAB.6_1	ga6	Ogooué-Ivindo
+GAB.7_1	ga7	Ogooué-Lolo
+GAB.8_1	ga8	Ogooué-Maritime
+GAB.9_1	ga9	Wouleu-Ntem
+GBR.1_1	gbeng	England
+GBR.2_1	gbnir	Northern Ireland
+GBR.3_1	gbsct	Scotland
+GBR.4_1	gbwls	Wales
+GEO.10_1	gesj	Samtskhe-Javakheti
+GEO.11_1	gesk	Shida Kartli
+GEO.12_1	getb	Tbilisi
+GEO.1_1	geab	Abkhazia
+GEO.2_1	geaj	Ajaria
+GEO.3_1	gegu	Guria
+GEO.4_1	geim	Imereti
+GEO.5_1	geka	Kakheti
+GEO.6_1	gekk	Kvemo Kartli
+GEO.7_1	gemm	Mtskheta-Mtianeti
+GEO.8_1	gerl	Racha-Lechkhumi-Kvemo Svaneti
+GEO.9_1	gesz	Samegrelo-Zemo Svaneti
+GHA10_2	ghot	Oti
+GHA11_2	ghsv	Savannah
+GHA12_2	ghue	Upper East
+GHA13_2	ghuw	Upper West
+GHA14_2	ghtv	Volta
+GHA15_2	ghwp	Western
+GHA16_2	ghwn	Western North
+GHA1_2	ghaf	Ahafo
+GHA2_2	ghah	Ashanti
+GHA3_2	ghbo	Bono
+GHA4_2	ghbe	Bono East
+GHA5_2	ghcp	Central
+GHA6_2	ghep	Eastern
+GHA7_2	ghaa	Greater Accra
+GHA8_2	ghne	North East
+GHA9_2	ghnp	Northern
+GIN.1_1	gnb	Boké
+GIN.2_1	gnc	Conakry
+GIN.3_1	gnf	Faranah
+GIN.4_1	gnk	Kankan
+GIN.5_1	gnd	Kindia
+GIN.6_1	gnl	Labé
+GIN.7_1	gnm	Mamou
+GIN.8_1	gnn	Nzérékoré
+GMB.1_1	gmb	Banjul
+GMB.2_1	gml	Lower River
+GMB.3_1	gmm	Maccarthy Island
+GMB.4_1	gmn	North Bank
+GMB.5_1	gmu	Upper River
+GMB.6_1	gmw	Western
+GNB.1_1	gwba	Bafatá
+GNB.2_1	gwbm	Biombo
+GNB.3_1	gwbs	Bissau
+GNB.4_1	gwbl	Bolama
+GNB.5_1	gwca	Cacheu
+GNB.6_1	gwga	Gabú
+GNB.7_1	gwoi	Oio
+GNB.8_1	gwqu	Quinara
+GNB.9_1	gwto	Tombali
+GNQ.1_1	gqan	Annobón
+GNQ.2_1	gqbn	Bioko Norte
+GNQ.3_1	gqbs	Bioko Sur
+GNQ.4_1	gqcs	Centro Sur
+GNQ.5_1	gqkn	Kié-Ntem
+GNQ.6_1	gqli	Litoral
+GNQ.7_1	gqwn	Wele-Nzas
+GRC.2_1	gr69	Athos
+GRC.3_1	gri	Attica
+GRC.4_1	grm	Crete
+GRD.1_1	gd10	Carriacou
+GRD.2_1	gd01	Saint Andrew
+GRD.3_1	gd02	Saint David
+GRD.4_1	gd03	Saint George
+GRD.5_1	gd04	Saint John
+GRD.6_1	gd05	Saint Mark
+GRD.7_1	gd06	Saint Patrick
+GRL.1_1	glku	Kujalleq
+GRL.3_1	glqa	Qaasuitsup
+GRL.4_1	glqe	Qeqqata
+GRL.5_1	glsm	Sermersooq
+GTM.10_1	gt21	Jalapa
+GTM.11_1	gt22	Jutiapa
+GTM.12_1	gt17	Petén
+GTM.13_1	gt09	Quezaltenango
+GTM.14_1	gt14	Quiché
+GTM.15_1	gt11	Retalhuleu
+GTM.16_1	gt03	Sacatepéquez
+GTM.17_1	gt12	San Marcos
+GTM.18_1	gt06	Santa Rosa
+GTM.19_1	gt07	Sololá
+GTM.1_1	gt16	Alta Verapaz
+GTM.20_1	gt10	Suchitepéquez
+GTM.21_1	gt08	Totonicapán
+GTM.22_1	gt19	Zacapa
+GTM.2_1	gt15	Baja Verapaz
+GTM.3_1	gt04	Chimaltenango
+GTM.4_1	gt20	Chiquimula
+GTM.5_1	gt02	El Progreso
+GTM.6_1	gt05	Escuintla
+GTM.7_1	gt01	Guatemala
+GTM.8_1	gt13	Huehuetenango
+GTM.9_1	gt18	Izabal
+GUY.10_1	gyut	Upper Takutu-Upper Essequibo
+GUY.1_1	gyba	Barima-Waini
+GUY.2_1	gycu	Cuyuni-Mazaruni
+GUY.3_1	gyde	Demerara-Mahaica
+GUY.4_1	gyeb	East Berbice-Corentyne
+GUY.5_1	gyes	Essequibo Islands-West Demerara
+GUY.6_1	gyma	Mahaica-Berbice
+GUY.7_1	gypm	Pomeroon-Supenaam
+GUY.8_1	gypt	Potaro-Siparuni
+GUY.9_1	gyud	Upper Demerara-Berbice
+HND.10_1	hnin	Intibucá
+HND.11_1	hnib	Islas de la Bahía
+HND.12_1	hnlp	La Paz
+HND.13_1	hnle	Lempira
+HND.14_1	hnoc	Ocotepeque
+HND.15_1	hnol	Olancho
+HND.16_1	hnsb	Santa Bárbara
+HND.17_1	hnva	Valle
+HND.18_1	hnyo	Yoro
+HND.1_1	hnat	Atlántida
+HND.2_1	hnch	Choluteca
+HND.3_1	hncl	Colón
+HND.4_1	hncm	Comayagua
+HND.5_1	hncp	Copán
+HND.6_1	hncr	Cortés
+HND.7_1	hnep	El Paraíso
+HND.8_1	hnfm	Francisco Morazán
+HND.9_1	hngd	Gracias a Dios
+HRV.10_1	hr20	Medimurska
+HRV.11_1	hr14	Osjecko-Baranjska
+HRV.12_1	hr11	Požeško-Slavonska
+HRV.13_1	hr08	Primorsko-Goranska
+HRV.14_1	hr15	Šibensko-Kninska
+HRV.15_1	hr03	Sisacko-Moslavacka
+HRV.16_1	hr17	Splitsko-Dalmatinska
+HRV.17_1	hr05	Varaždinska
+HRV.18_1	hr10	Viroviticko-Podravska
+HRV.19_1	hr16	Vukovarsko-Srijemska
+HRV.1_1	hr07	Bjelovarska-Bilogorska
+HRV.20_1	hr13	Zadarska
+HRV.21_1	hr01	Zagrebačka
+HRV.2_1	hr12	Brodsko-Posavska
+HRV.3_1	hr19	Dubrovacko-Neretvanska
+HRV.4_1	hr21	Grad Zagreb
+HRV.5_1	hr18	Istarska
+HRV.6_1	hr04	Karlovacka
+HRV.7_1	hr06	Koprivničko-Križevačka
+HRV.8_1	hr02	Krapinsko-Zagorska
+HRV.9_1	hr09	Licko-Senjska
+HTI.10_1	htsd	Sud
+HTI.1_1	htce	Centre
+HTI.2_1	htga	Grand'Anse
+HTI.3_1	htar	L'Artibonite
+HTI.4_1	htni	Nippes
+HTI.5_1	htne	Nord-Est
+HTI.6_1	htno	Nord-Ouest
+HTI.7_1	htnd	Nord
+HTI.8_1	htou	Ouest
+HTI.9_1	htse	Sud-Est
+HUN.10_1	huhe	Heves
+HUN.11_1	hujn	Jász-Nagykun-Szolnok
+HUN.12_1	huke	Komárom-Esztergom
+HUN.13_1	huno	Nógrád
+HUN.14_1	hupe	Pest
+HUN.15_1	huso	Somogy
+HUN.16_1	husz	Szabolcs-Szatmár-Bereg
+HUN.17_1	huto	Tolna
+HUN.18_1	huva	Vas
+HUN.19_1	huve	Veszprém
+HUN.1_1	hubk	Bács-Kiskun
+HUN.20_1	huza	Zala
+HUN.2_1	huba	Baranya
+HUN.3_1	hube	Békés
+HUN.4_1	hubz	Borsod-Abaúj-Zemplén
+HUN.5_1	hubu	Budapest
+HUN.6_1	hucs	Csongrád
+HUN.7_1	hufe	Fejér
+HUN.8_1	hugs	Gyor-Moson-Sopron
+HUN.9_1	huhb	Hajdú-Bihar
+IDN.10_1	idjt	Jawa Tengah
+IDN.11_1	idji	Jawa Timur
+IDN.12_1	idkb	Kalimantan Barat
+IDN.13_1	idks	Kalimantan Selatan
+IDN.14_1	idkt	Kalimantan Tengah
+IDN.16_1	idkr	Kepulauan Riau
+IDN.17_1	idla	Lampung
+IDN.18_1	idmu	Maluku Utara
+IDN.19_1	idma	Maluku
+IDN.1_1	idac	Aceh
+IDN.20_1	idnb	Nusa Tenggara Barat
+IDN.21_1	idnt	Nusa Tenggara Timur
+IDN.22_1	idpb	Papua Barat
+IDN.23_1	idpa	Papua
+IDN.24_1	idri	Riau
+IDN.25_1	idsr	Sulawesi Barat
+IDN.26_1	idsn	Sulawesi Selatan
+IDN.27_1	idst	Sulawesi Tengah
+IDN.28_1	idsg	Sulawesi Tenggara
+IDN.29_1	idsa	Sulawesi Utara
+IDN.2_1	idba	Bali
+IDN.30_1	idsb	Sumatera Barat
+IDN.31_1	idss	Sumatera Selatan
+IDN.32_1	idsu	Sumatera Utara
+IDN.33_1	idyo	Yogyakarta
+IDN.34_1	idki	Kalimantan Timur
+IDN.35_1	idku	Kalimantan Utara
+IDN.3_1	idbb	Bangka Belitung
+IDN.4_1	idbt	Banten
+IDN.5_1	idbe	Bengkulu
+IDN.6_1	idgo	Gorontalo
+IDN.7_1	idjk	Jakarta Raya
+IDN.8_1	idja	Jambi
+IDN.9_1	idjb	Jawa Barat
+IND.10_1	inga	Goa
+IND.11_1	ingj	Gujarat
+IND.12_1	inhr	Haryana
+IND.13_1	inhp	Himachal Pradesh
+IND.15_1	injh	Jharkhand
+IND.16_1	inka	Karnataka
+IND.17_1	inkl	Kerala
+IND.18_1	inld	Lakshadweep
+IND.19_1	inmp	Madhya Pradesh
+IND.1_1	inan	Andaman and Nicobar
+IND.20_1	inmh	Maharashtra
+IND.21_1	inmn	Manipur
+IND.22_1	inml	Meghalaya
+IND.23_1	inmz	Mizoram
+IND.24_1	innl	Nagaland
+IND.25_1	indl	NCT of Delhi
+IND.26_1	inod	Odisha
+IND.27_1	inpy	Puducherry
+IND.28_1	inpb	Punjab
+IND.29_1	inrj	Rajasthan
+IND.2_1	inap	Andhra Pradesh
+IND.30_1	insk	Sikkim
+IND.31_1	intn	Tamil Nadu
+IND.32_1	ints	Telangana
+IND.33_1	intr	Tripura
+IND.34_1	inup	Uttar Pradesh
+IND.35_1	inuk	Uttarakhand
+IND.36_1	inwb	West Bengal
+IND.3_1	inar	Arunachal Pradesh
+IND.4_1	inas	Assam
+IND.5_1	inbr	Bihar
+IND.6_1	inch	Chandigarh
+IND.7_1	incg	Chhattisgarh
+IND.8_1	indn	Dadra and Nagar Haveli
+IND.9_1	indd	Daman and Diu
+IRL.10_1	iekk	Kilkenny
+IRL.11_1	iels	Laois
+IRL.12_1	ielm	Leitrim
+IRL.13_1	ielk	Limerick
+IRL.14_1	ield	Longford
+IRL.15_1	ielh	Louth
+IRL.16_1	iemo	Mayo
+IRL.17_1	iemh	Meath
+IRL.18_1	iemn	Monaghan
+IRL.19_1	ieoy	Offaly
+IRL.1_1	iecw	Carlow
+IRL.20_1	iern	Roscommon
+IRL.21_1	ieso	Sligo
+IRL.22_1	ieta	Tipperary
+IRL.23_1	iewd	Waterford
+IRL.24_1	iewh	Westmeath
+IRL.25_1	iewx	Wexford
+IRL.26_1	ieww	Wicklow
+IRL.2_1	iecn	Cavan
+IRL.3_1	iece	Clare
+IRL.4_1	ieco	Cork
+IRL.5_1	iedl	Donegal
+IRL.6_1	ied	Dublin
+IRL.7_1	ieg	Galway
+IRL.8_1	ieky	Kerry
+IRL.9_1	ieke	Kildare
+IRN.10_1	ir24	Hamadan
+IRN.11_1	ir23	Hormozgan
+IRN.12_1	ir05	Ilam
+IRN.13_1	ir15	Kerman
+IRN.14_1	ir17	Kermanshah
+IRN.15_1	ir10	Khuzestan
+IRN.16_1	ir18	Kohgiluyeh and Buyer Ahmad
+IRN.17_1	ir16	Kordestan
+IRN.18_1	ir20	Lorestan
+IRN.19_1	ir22	Markazi
+IRN.1_1	ir32	Alborz
+IRN.20_1	ir21	Mazandaran
+IRN.21_1	ir31	North Khorasan
+IRN.22_1	ir28	Qazvin
+IRN.23_1	ir26	Qom
+IRN.24_1	ir30	Razavi Khorasan
+IRN.25_1	ir12	Semnan
+IRN.26_1	ir13	Sistan and Baluchestan
+IRN.27_1	ir29	South Khorasan
+IRN.28_1	ir07	Tehran
+IRN.29_1	ir02	West Azarbaijan
+IRN.2_1	ir03	Ardebil
+IRN.30_1	ir25	Yazd
+IRN.31_1	ir11	Zanjan
+IRN.3_1	ir06	Bushehr
+IRN.4_1	ir08	Chahar Mahall and Bakhtiari
+IRN.5_1	ir01	East Azarbaijan
+IRN.6_1	ir04	Esfahan
+IRN.7_1	ir14	Fars
+IRN.8_1	ir19	Gilan
+IRN.9_1	ir27	Golestan
+IRQ.10_1	iqbg	Baghdad
+IRQ.11_1	iqdq	Dhi-Qar
+IRQ.12_1	iqda	Dihok
+IRQ.13_1	iqdi	Diyala
+IRQ.14_1	iqka	Karbala'
+IRQ.15_1	iqma	Maysan
+IRQ.16_1	iqni	Ninawa
+IRQ.17_1	iqsd	Sala ad-Din
+IRQ.18_1	iqwa	Wasit
+IRQ.1_1	iqan	Al-Anbar
+IRQ.2_1	iqba	Al-Basrah
+IRQ.3_1	iqmu	Al-Muthannia
+IRQ.4_1	iqqa	Al-Qadisiyah
+IRQ.5_1	iqna	An-Najaf
+IRQ.6_1	iqar	Arbil
+IRQ.7_1	iqsu	As-Sulaymaniyah
+IRQ.8_1	iqki	At-Ta'mim
+IRQ.9_1	iqbb	Babil
+ISL.1_1	is7	Austurland
+ISL.2_1	is6	Norðurland eystra
+ISL.3_1	is1	Höfuðborgarsvæði
+ISL.4_1	is5	Norðurland vestra
+ISL.5_1	is8	Suðurland
+ISL.6_1	is2	Suðurnes
+ISL.7_1	is4	Vestfirðir
+ISL.8_1	is3	Vesturland
+ISR.2_1	ild	HaDarom
+ISR.3_1	ilha	Haifa
+ISR.4_1	ilm	HaMerkaz
+ISR.5_1	ilz	HaZafon
+ISR.6_1	iljm	Jerusalem
+ISR.7_1	ilta	Tel Aviv
+ITA.10_1	it25	Lombardia
+ITA.11_1	it57	Marche
+ITA.12_1	it67	Molise
+ITA.13_1	it21	Piemonte
+ITA.14_1	it88	Sardegna
+ITA.15_1	it82	Sicily
+ITA.16_1	it52	Toscana
+ITA.17_1	it32	Trentino-Alto Adige
+ITA.18_1	it55	Umbria
+ITA.19_1	it23	Valle d'Aosta
+ITA.1_1	it65	Abruzzo
+ITA.20_1	it34	Veneto
+ITA.2_1	it75	Apulia
+ITA.3_1	it77	Basilicata
+ITA.4_1	it78	Calabria
+ITA.5_1	it72	Campania
+ITA.6_1	it45	Emilia-Romagna
+ITA.7_1	it36	Friuli-Venezia Giulia
+ITA.8_1	it62	Lazio
+ITA.9_1	it42	Liguria
+JAM.10_1	jm08	Saint James
+JAM.11_1	jm05	Saint Mary
+JAM.12_1	jm03	Saint Thomas
+JAM.13_1	jm07	Trelawny
+JAM.14_1	jm10	Westmoreland
+JAM.1_1	jm13	Clarendon
+JAM.2_1	jm09	Hanover
+JAM.3_1	jm01	Kingston
+JAM.4_1	jm12	Manchester
+JAM.5_1	jm04	Portland
+JAM.6_1	jm02	Saint Andrew
+JAM.7_1	jm06	Saint Ann
+JAM.8_1	jm14	Saint Catherine
+JAM.9_1	jm11	Saint Elizabeth
+JOR.10_1	joma	Mafraq
+JOR.11_1	joat	Tafilah
+JOR.12_1	joaz	Zarqa
+JOR.1_1	joaj	Ajlun
+JOR.2_1	joam	Amman
+JOR.3_1	joaq	Aqaba
+JOR.4_1	joba	Balqa
+JOR.5_1	joir	Irbid
+JOR.6_1	joja	Jarash
+JOR.7_1	joka	Karak
+JOR.8_1	jomn	Ma`an
+JOR.9_1	jomd	Madaba
+JPN.10_1	jp10	Gunma
+JPN.11_1	jp34	Hiroshima
+JPN.12_1	jp01	Hokkaido
+JPN.13_1	jp28	Hyōgo
+JPN.14_1	jp08	Ibaraki
+JPN.15_1	jp17	Ishikawa
+JPN.16_1	jp03	Iwate
+JPN.17_1	jp37	Kagawa
+JPN.18_1	jp46	Kagoshima
+JPN.19_1	jp14	Kanagawa
+JPN.1_1	jp23	Aichi
+JPN.20_1	jp39	Kochi
+JPN.21_1	jp43	Kumamoto
+JPN.22_1	jp26	Kyoto
+JPN.23_1	jp24	Mie
+JPN.24_1	jp04	Miyagi
+JPN.25_1	jp45	Miyazaki
+JPN.26_1	jp20	Nagano
+JPN.27_1	jp42	Naoasaki
+JPN.28_1	jp29	Nara
+JPN.29_1	jp15	Niigata
+JPN.2_1	jp05	Akita
+JPN.30_1	jp44	Oita
+JPN.31_1	jp33	Okayama
+JPN.32_1	jp47	Okinawa
+JPN.33_1	jp27	Osaka
+JPN.34_1	jp41	Saga
+JPN.35_1	jp11	Saitama
+JPN.36_1	jp25	Shiga
+JPN.37_1	jp32	Shimane
+JPN.38_1	jp22	Shizuoka
+JPN.39_1	jp09	Tochigi
+JPN.3_1	jp02	Aomori
+JPN.40_1	jp36	Tokushima
+JPN.41_1	jp13	Tokyo
+JPN.42_1	jp31	Tottori
+JPN.43_1	jp16	Toyama
+JPN.44_1	jp30	Wakayama
+JPN.45_1	jp06	Yamagata
+JPN.46_1	jp35	Yamaguchi
+JPN.47_1	jp19	Yamanashi
+JPN.4_1	jp12	Chiba
+JPN.5_1	jp38	Ehime
+JPN.6_1	jp18	Fukui
+JPN.7_1	jp40	Fukuoka
+JPN.8_1	jp07	Fukushima
+JPN.9_1	jp21	Gifu
+KAZ.10_1	kz39	Qostanay
+KAZ.11_1	kz43	Qyzylorda
+KAZ.12_1	kzyuz	South Kazakhstan
+KAZ.13_1	kz27	West Kazakhstan
+KAZ.14_1	kz31	Zhambyl
+KAZ.1_1	kz19	Almaty
+KAZ.2_1	kz11	Aqmola
+KAZ.3_1	kz15	Aqtöbe
+KAZ.4_1	kz23	Atyrau
+KAZ.5_1	kz63	East Kazakhstan
+KAZ.6_1	kz47	Mangghystau
+KAZ.7_1	kz59	North Kazakhstan
+KAZ.8_1	kz55	Pavlodar
+KAZ.9_1	kz35	Qaraghandy
+KEN.10_1	ke10	Kajiado
+KEN.11_1	ke11	Kakamega
+KEN.12_1	ke12	Kericho
+KEN.13_1	ke13	Kiambu
+KEN.14_1	ke14	Kilifi
+KEN.15_1	ke15	Kirinyaga
+KEN.16_1	ke16	Kisii
+KEN.17_1	ke17	Kisumu
+KEN.18_1	ke18	Kitui
+KEN.19_1	ke19	Kwale
+KEN.1_1	ke01	Baringo
+KEN.20_1	ke20	Laikipia
+KEN.21_1	ke21	Lamu
+KEN.22_1	ke22	Machakos
+KEN.23_1	ke23	Makueni
+KEN.24_1	ke24	Mandera
+KEN.25_1	ke25	Marsabit
+KEN.26_1	ke26	Meru
+KEN.27_1	ke27	Migori
+KEN.28_1	ke28	Mombasa
+KEN.29_1	ke29	Murang'a
+KEN.2_1	ke02	Bomet
+KEN.30_1	ke30	Nairobi
+KEN.31_1	ke31	Nakuru
+KEN.32_1	ke32	Nandi
+KEN.33_1	ke33	Narok
+KEN.34_1	ke34	Nyamira
+KEN.35_1	ke35	Nyandarua
+KEN.36_1	ke36	Nyeri
+KEN.37_1	ke37	Samburu
+KEN.38_1	ke38	Siaya
+KEN.39_1	ke39	Taita Taveta
+KEN.3_1	ke03	Bungoma
+KEN.40_1	ke40	Tana River
+KEN.41_1	ke41	Tharaka-Nithi
+KEN.42_1	ke42	Trans Nzoia
+KEN.43_1	ke43	Turkana
+KEN.44_1	ke44	Uasin Gishu
+KEN.45_1	ke45	Vihiga
+KEN.46_1	ke46	Wajir
+KEN.47_1	ke47	West Pokot
+KEN.4_1	ke04	Busia
+KEN.5_1	ke05	Elgeyo-Marakwet
+KEN.6_1	ke06	Embu
+KEN.7_1	ke07	Garissa
+KEN.8_1	ke08	Homa Bay
+KEN.9_1	ke09	Isiolo
+KGZ.1_1	kgb	Batken
+KGZ.2_1	kggb	Biškek
+KGZ.3_1	kgc	Chüy
+KGZ.4_1	kgj	Jalal-Abad
+KGZ.5_1	kgn	Naryn
+KGZ.6_1	kggo	Osh (city)
+KGZ.7_1	kgo	Osh
+KGZ.8_1	kgt	Talas
+KGZ.9_1	kgy	Ysyk-Köl
+KHM.10_1	kh23	Kep
+KHM.11_1	kh10	Krâchéh
+KHM.12_1	kh24	Krong Pailin
+KHM.13_1	kh18	Krong Preah Sihanouk
+KHM.14_1	kh11	Môndól Kiri
+KHM.15_1	kh22	Otdar Mean Chey
+KHM.16_1	kh12	Phnom Penh
+KHM.17_1	kh15	Pouthisat
+KHM.18_1	kh13	Preah Vihéar
+KHM.19_1	kh14	Prey Vêng
+KHM.1_1	kh1	Bântéay Méanchey
+KHM.20_1	kh16	Rôtânôkiri
+KHM.21_1	kh17	Siemréab
+KHM.22_1	kh19	Stœng Trêng
+KHM.23_1	kh20	Svay Rieng
+KHM.24_1	kh21	Takêv
+KHM.25_1	kh25	Tbong Khmum
+KHM.2_1	kh2	Batdâmbâng
+KHM.3_1	kh3	Kâmpóng Cham
+KHM.4_1	kh4	Kâmpóng Chhnang
+KHM.5_1	kh5	Kâmpóng Spœ
+KHM.6_1	kh6	Kâmpóng Thum
+KHM.7_1	kh7	Kâmpôt
+KHM.8_1	kh8	Kândal
+KHM.9_1	kh9	Kaôh Kong
+KNA.10_1	kn10	Saint Paul Charlestown
+KNA.11_1	kn11	Saint Peter Basseterre
+KNA.12_1	kn12	Saint Thomas Lowland
+KNA.13_1	kn13	Saint Thomas Middle Island
+KNA.14_1	kn15	Trinity Palmetto Point
+KNA.1_1	kn01	Christ Church Nichola Town
+KNA.2_1	kn02	Saint Anne Sandy Point
+KNA.3_1	kn03	Saint George Basseterre
+KNA.4_1	kn04	Saint George Gingerland
+KNA.5_1	kn05	Saint James Windward
+KNA.6_1	kn06	Saint John Capisterre
+KNA.7_1	kn07	Saint John Figtree
+KNA.8_1	kn08	Saint Mary Cayon
+KNA.9_1	kn09	Saint Paul Capisterre
+KOR.10_1	kr48	Gyeongsangnam-do
+KOR.11_1	kr28	Incheon
+KOR.12_1	kr49	Jeju
+KOR.13_1	kr45	Jeollabuk-do
+KOR.14_1	kr46	Jeollanam-do
+KOR.15_1	kr50	Sejong
+KOR.16_1	kr11	Seoul
+KOR.17_1	kr31	Ulsan
+KOR.1_1	kr26	Busan
+KOR.2_1	kr43	Chungcheongbuk-do
+KOR.3_1	kr44	Chungcheongnam-do
+KOR.4_1	kr27	Daegu
+KOR.5_1	kr30	Daejeon
+KOR.6_1	kr42	Gangwon-do
+KOR.7_1	kr29	Gwangju
+KOR.8_1	kr41	Gyeonggi-do
+KOR.9_1	kr47	Gyeongsangbuk-do
+KWT.1_1	kwah	Al Ahmadi
+KWT.2_1	kwfa	Al Farwaniyah
+KWT.3_1	kwja	Al Jahrah
+KWT.4_1	kwku	Al Kuwayt
+KWT.5_1	kwha	Hawalli
+KWT.6_1	kwmu	Mubarak Al-Kabeer
+LAO.10_1	laph	Phôngsali
+LAO.11_1	lasl	Saravan
+LAO.12_1	lasv	Savannakhét
+LAO.13_1	lavt	Vientiane [prefecture]
+LAO.14_1	lavi	Vientiane
+LAO.15_1	laxa	Xaignabouri
+LAO.16_1	laxs	Xaisômboun
+LAO.17_1	laxe	Xékong
+LAO.18_1	laxi	Xiangkhoang
+LAO.1_1	laat	Attapu
+LAO.2_1	labk	Bokeo
+LAO.3_1	labl	Bolikhamxai
+LAO.4_1	lach	Champasak
+LAO.5_1	laho	Houaphan
+LAO.6_1	lakh	Khammouan
+LAO.7_1	lalm	Louang Namtha
+LAO.8_1	lalp	Louangphrabang
+LAO.9_1	laou	Oudômxai
+LBN.1_1	lbak	Akkar
+LBN.2_1	lbbh	Baalbak - Hermel
+LBN.3_1	lbba	Beirut
+LBN.4_1	lbbi	Bekaa
+LBN.5_1	lbjl	Mount Lebanon
+LBN.6_1	lbna	Nabatiyeh
+LBN.7_1	lbas	North
+LBN.8_1	lbja	South
+LBR.10_1	lrmy	Maryland
+LBR.11_1	lrmo	Montserrado
+LBR.12_1	lrni	Nimba
+LBR.13_1	lrri	Rivercess
+LBR.14_1	lrrg	River Gee
+LBR.15_1	lrsi	Sinoe
+LBR.1_1	lrbm	Bomi
+LBR.2_1	lrbg	Bong
+LBR.3_1	lrgp	Gbapolu
+LBR.4_1	lrcm	Grand Cape Mount
+LBR.5_1	lrgb	Grand Bassa
+LBR.6_1	lrgg	Grand Gedeh
+LBR.7_1	lrgk	Grand Kru
+LBR.8_1	lrlo	Lofa
+LBR.9_1	lrmg	Margibi
+LBY.10_1	lynq	An Nuqat al Khams
+LBY.11_1	lyza	Az Zawiyah
+LBY.12_1	lyba	Benghazi
+LBY.13_1	lydr	Darnah
+LBY.14_1	lygt	Ghat
+LBY.15_1	lymi	Misratah
+LBY.16_1	lymq	Murzuq
+LBY.17_1	lynl	Nalut
+LBY.18_1	lysb	Sabha
+LBY.19_1	lysr	Surt
+LBY.1_1	lybu	Al Butnan
+LBY.20_1	lytb	Tripoli
+LBY.21_1	lywd	Wadi al Hayat
+LBY.22_1	lyws	Wadi ash Shati'
+LBY.2_1	lyja	Al Jabal al Akhdar
+LBY.3_1	lyjg	Al Jabal al Gharbi
+LBY.4_1	lyji	Al Jifarah
+LBY.5_1	lyju	Al Jufrah
+LBY.6_1	lykf	Al Kufrah
+LBY.7_1	lymj	Al Marj
+LBY.8_1	lymb	Al Marqab
+LBY.9_1	lywa	Al Wahat
+LCA.10_1	lc11	Vieux Fort
+LCA.1_1	lc01	Anse-la-Raye
+LCA.2_1	lc12	Canaries
+LCA.3_1	lc02	Castries
+LCA.4_1	lc03	Choiseul
+LCA.5_1	lc05	Dennery
+LCA.6_1	lc06	Gros Islet
+LCA.7_1	lc07	Laborie
+LCA.8_1	lc08	Micoud
+LCA.9_1	lc10	Soufrière
+LIE.10_1	li10	Triesenberg
+LIE.11_1	li11	Valduz
+LIE.1_1	li01	Balzers
+LIE.2_1	li02	Eschen
+LIE.3_1	li03	Gamprin
+LIE.4_1	li04	Mauren
+LIE.5_1	li05	Planken
+LIE.6_1	li06	Ruggell
+LIE.7_1	li07	Schaan
+LIE.8_1	li08	Schellenberg
+LIE.9_1	li09	Triesen
+LKA.10_1	lk13	Kalutara
+LKA.11_1	lk21	Kandy
+LKA.12_1	lk92	Kegalle
+LKA.13_1	lk42	Kilinochchi
+LKA.14_1	lk61	Kurunegala
+LKA.15_1	lk43	Mannar
+LKA.16_1	lk22	Matale
+LKA.17_1	lk32	Matara
+LKA.18_1	lk82	Moneragala
+LKA.19_1	lk45	Mullaitivu
+LKA.1_1	lk52	Ampara
+LKA.20_1	lk23	Nuwara Eliya
+LKA.21_1	lk72	Polonnaruwa
+LKA.22_1	lk62	Puttalam
+LKA.23_1	lk91	Ratnapura
+LKA.24_1	lk53	Trincomalee
+LKA.25_1	lk44	Vavuniya
+LKA.2_1	lk71	Anuradhapura
+LKA.3_1	lk81	Badulla
+LKA.4_1	lk51	Batticaloa
+LKA.5_1	lk11	Colombo
+LKA.6_1	lk31	Galle
+LKA.7_1	lk12	Gampaha
+LKA.8_1	lk33	Hambantota
+LKA.9_1	lk41	Jaffna
+LSO.10_1	lsk	Thaba-Tseka
+LSO.1_1	lsd	Berea
+LSO.2_1	lsb	Butha-Buthe
+LSO.3_1	lsc	Leribe
+LSO.4_1	lse	Mafeteng
+LSO.5_1	lsa	Maseru
+LSO.6_1	lsf	Mohale's Hoek
+LSO.7_1	lsj	Mokhotlong
+LSO.8_1	lsh	Qacha's Nek
+LSO.9_1	lsg	Quthing
+LTU.10_1	ltvl	Vilniaus
+LTU.1_1	ltal	Alytaus
+LTU.2_1	ltku	Kauno
+LTU.3_1	ltkl	Klaipedos
+LTU.4_1	ltmr	Marijampoles
+LTU.5_1	ltpn	Panevezio
+LTU.6_1	ltsa	Šiauliai
+LTU.7_1	ltta	Taurages
+LTU.8_1	ltte	Telšiai
+LTU.9_1	ltut	Utenos
+LUX.1_1	ludi	Diekirch
+LUX.2_1	lugr	Grevenmacher
+LUX.3_1	lulu	Luxembourg
+LVA.3_1	lvrix	Riga
+MAR.11_1	ma07	Rabat - Salé - Zemmour - Zaer
+MAR.12_1	ma13	Souss - Massa - Draâ
+MAR.13_1	ma12	Tadla - Azilal
+MAR.14_1	ma01	Tanger - Tétouan
+MAR.15_1	ma03	Taza - Al Hoceima - Taounate
+MAR.1_1	ma09	Chaouia - Ouardigha
+MAR.2_1	ma10	Doukkala - Abda
+MAR.3_1	ma05	Fès - Boulemane
+MAR.4_1	ma02	Gharb - Chrarda - Béni Hssen
+MAR.5_1	ma08	Grand Casablanca
+MAR.6_1	ma14	Guelmim - Es-Semara
+MAR.8_1	ma11	Marrakech - Tensift - Al Haouz
+MAR.9_1	ma06	Meknès - Tafilalet
+MDA.10_1	mdcu	Chişinău
+MDA.11_1	mdcm	Cimişlia
+MDA.12_1	mdcr	Criuleni
+MDA.13_1	mddo	Donduseni
+MDA.14_1	mddr	Drochia
+MDA.15_1	mddu	Dubăsari
+MDA.16_1	mded	Edineţ
+MDA.17_1	mdfa	Făleşti
+MDA.18_1	mdfl	Floreşti
+MDA.19_1	mdga	Găgăuzia
+MDA.1_1	mdan	Anenii Noi
+MDA.20_1	mdgl	Glodeni
+MDA.21_1	mdhi	Hîncesti
+MDA.22_1	mdia	Ialoveni
+MDA.23_1	mdle	Leova
+MDA.24_1	mdni	Nisporeni
+MDA.25_1	mdoc	Ocniţa
+MDA.26_1	mdor	Orhei
+MDA.27_1	mdre	Rezina
+MDA.28_1	mdri	Rîşcani
+MDA.29_1	mdsi	Sîngerei
+MDA.2_1	mdba	Bălţi
+MDA.30_1	mdsd	Şoldăneşti
+MDA.31_1	mdso	Soroca
+MDA.32_1	mdsv	Ştefan Voda
+MDA.33_1	mdst	Străşeni
+MDA.34_1	mdta	Taraclia
+MDA.35_1	mdte	Teleneşti
+MDA.36_1	mdsn	Transnistria
+MDA.37_1	mdun	Ungheni
+MDA.3_1	mdbs	Basarabeasca
+MDA.4_1	mdbd	Bender
+MDA.5_1	mdbr	Briceni
+MDA.6_1	mdca	Cahul
+MDA.7_1	mdcl	Calarasi
+MDA.8_1	mdct	Cantemir
+MDA.9_1	mdcs	Causeni
+MDG.1_1	mgt	Antananarivo
+MDG.2_1	mgd	Antsiranana
+MDG.3_1	mgf	Fianarantsoa
+MDG.4_1	mgm	Mahajanga
+MDG.5_1	mga	Toamasina
+MEX.10_1	mxdur	Durango
+MEX.11_1	mxgua	Guanajuato
+MEX.12_1	mxgro	Guerrero
+MEX.13_1	mxhid	Hidalgo
+MEX.14_1	mxjal	Jalisco
+MEX.15_1	mxmex	México
+MEX.16_1	mxmic	Michoacán
+MEX.17_1	mxmor	Morelos
+MEX.18_1	mxnay	Nayarit
+MEX.19_1	mxnle	Nuevo León
+MEX.1_1	mxagu	Aguascalientes
+MEX.20_1	mxoax	Oaxaca
+MEX.21_1	mxpue	Puebla
+MEX.22_1	mxque	Querétaro
+MEX.23_1	mxroo	Quintana Roo
+MEX.24_1	mxslp	San Luis Potosí
+MEX.25_1	mxsin	Sinaloa
+MEX.26_1	mxson	Sonora
+MEX.27_1	mxtab	Tabasco
+MEX.28_1	mxtam	Tamaulipas
+MEX.29_1	mxtla	Tlaxcala
+MEX.2_1	mxbcs	Baja California Sur
+MEX.30_1	mxver	Veracruz
+MEX.31_1	mxyuc	Yucatán
+MEX.32_1	mxzac	Zacatecas
+MEX.3_1	mxbcn	Baja California
+MEX.4_1	mxcam	Campeche
+MEX.5_1	mxchp	Chiapas
+MEX.6_1	mxchh	Chihuahua
+MEX.7_1	mxcoa	Coahuila
+MEX.8_1	mxcol	Colima
+MEX.9_1	mxcmx	Distrito Federal
+MHL.10_1	mhlae	Lae
+MHL.11_1	mhlib	Lib
+MHL.12_1	mhlik	Likiep
+MHL.13_1	mhmaj	Majuro
+MHL.14_1	mhmal	Maloelap
+MHL.15_1	mhmej	Mejit
+MHL.16_1	mhmil	Mili
+MHL.17_1	mhnmk	Namorik
+MHL.18_1	mhnmu	Namu
+MHL.1_1	mhall	Ailinglaplap
+MHL.20_1	mhuja	Ujae
+MHL.21_1	mhuti	Utirik
+MHL.22_1	mhwth	Wotho
+MHL.23_1	mhwtj	Wotje
+MHL.2_1	mhalk	Ailuk
+MHL.3_1	mharn	Arno
+MHL.4_1	mhaur	Aur
+MHL.5_1	mhebo	Ebon
+MHL.6_1	mheni	Enewetok
+MHL.7_1	mhjab	Jabat
+MHL.8_1	mhjal	Jaluit
+MHL.9_1	mhkwa	Kwajalein
+MKD.10_1	mk815	Čair
+MKD.11_1	mk109	Čaška
+MKD.12_1	mk814	Centar
+MKD.13_1	mk313	Centar župa
+MKD.14_1	mk210	Češinovo-Obleševo
+MKD.15_1	mk816	Čučer Sandevo
+MKD.16_1	mk303	Debar
+MKD.18_1	mk203	Delčevo
+MKD.19_1	mk502	Demir Hisar
+MKD.1_1	mk801	Aerodrom
+MKD.20_1	mk103	Demir Kapija
+MKD.21_1	mk503	Dolneni
+MKD.23_1	mk804	Gazi Baba
+MKD.24_1	mk405	Gevgelija
+MKD.25_1	mk805	Gjorče Petrov
+MKD.26_1	mk604	Gostivar
+MKD.27_1	mk102	Gradsko
+MKD.28_1	mk807	Ilinden
+MKD.29_1	mk606	Jegunovtse
+MKD.2_1	mk802	Aracinovo
+MKD.30_1	mk205	Karbinci
+MKD.31_1	mk808	Karpoš
+MKD.32_1	mk104	Kavadartsi
+MKD.33_1	mk307	Kičevo
+MKD.34_1	mk809	Kisela Voda
+MKD.35_1	mk206	Kočani
+MKD.36_1	mk407	Konče
+MKD.37_1	mk701	Kratovo
+MKD.38_1	mk702	Kriva Palanka
+MKD.39_1	mk504	Krivogaštani
+MKD.3_1	mk201	Berovo
+MKD.40_1	mk505	Kruševo
+MKD.41_1	mk703	Kumanovo
+MKD.43_1	mk704	Lipkovo
+MKD.44_1	mk105	Lozovo
+MKD.45_1	mk207	Makedonska Kamenica
+MKD.46_1	mk308	Makedonski Brod
+MKD.47_1	mk50	Mavrovo and Rostuša
+MKD.48_1	mk506	Mogila
+MKD.49_1	mk106	Negotino
+MKD.4_1	mk501	Bitola
+MKD.50_1	mk507	Novatsi
+MKD.51_1	mk408	Novo Selo
+MKD.52_1	mk310	Ohrid
+MKD.54_1	mk208	Pehčevo
+MKD.55_1	mk810	Petrovec
+MKD.56_1	mk311	Plasnica
+MKD.57_1	mk508	Prilep
+MKD.58_1	mk209	Probištip
+MKD.59_1	mk409	Radoviš
+MKD.5_1	mk401	Bogdanci
+MKD.60_1	mk705	Rankovce
+MKD.61_1	mk509	Resen
+MKD.62_1	mk107	Rosoman
+MKD.63_1	mk811	Saraj
+MKD.64_1	mk812	Sopište
+MKD.65_1	mk406	Star Dojran
+MKD.66_1	mk706	Staro Nagoričane
+MKD.67_1	mk211	Štip
+MKD.68_1	mk312	Struga
+MKD.69_1	mk410	Strumitsa
+MKD.6_1	mk601	Bogovinje
+MKD.70_1	mk813	Studeničani
+MKD.71_1	mk817	Šuto Orizari
+MKD.72_1	mk108	Sveti Nikole
+MKD.73_1	mk608	Tearce
+MKD.74_1	mk609	Tetovo
+MKD.75_1	mk403	Valandovo
+MKD.76_1	mk404	Vasilevo
+MKD.77_1	mk101	Veles
+MKD.78_1	mk301	Vevčani
+MKD.79_1	mk202	Vinitsa
+MKD.7_1	mk402	Bosilovo
+MKD.81_1	mk603	Vrapčište
+MKD.83_1	mk806	Zelenikovo
+MKD.84_1	mk605	Želino
+MKD.85_1	mk204	Zrnovci
+MKD.8_1	mk602	Brvenica
+MKD.9_1	mk803	Butel
+MLI.1_1	mlbko	Bamako
+MLI.2_1	ml7	Gao
+MLI.3_1	ml1	Kayes
+MLI.4_1	ml8	Kidal
+MLI.5_1	ml2	Koulikoro
+MLI.6_1	ml5	Mopti
+MLI.7_1	ml4	Ségou
+MLI.8_1	ml3	Sikasso
+MLI.9_1	ml6	Timbuktu
+MMR.10_1	mm18	Naypyitaw
+MMR.11_1	mm16	Rakhine
+MMR.12_1	mm01	Sagaing
+MMR.13_1	mm17	Shan
+MMR.14_1	mm05	Tanintharyi
+MMR.15_1	mm06	Yangon
+MMR.1_1	mm07	Ayeyarwady
+MMR.2_1	mm02	Bago
+MMR.3_1	mm14	Chin
+MMR.4_1	mm11	Kachin
+MMR.5_1	mm12	Kayah
+MMR.6_1	mm13	Kayin
+MMR.7_1	mm03	Magway
+MMR.8_1	mm04	Mandalay
+MMR.9_1	mm15	Mon
+MNE.10_1	me10	Kotor
+MNE.11_1	me11	Mojkovac
+MNE.12_1	me12	Nikšic
+MNE.13_1	me13	Plav
+MNE.14_1	me14	Pljevlja
+MNE.15_1	me15	Plužine
+MNE.16_1	me16	Podgorica
+MNE.17_1	me17	Rožaje
+MNE.18_1	me18	Šavnik
+MNE.19_1	me19	Tivat
+MNE.1_1	me01	Andrijevica
+MNE.20_1	me20	Ulcinj
+MNE.21_1	me21	Žabljak
+MNE.2_1	me02	Bar
+MNE.3_1	me03	Berane
+MNE.4_1	me04	Bijelo Polje
+MNE.5_1	me05	Budva
+MNE.6_1	me06	Cetinje
+MNE.7_1	me07	Danilovgrad
+MNE.8_1	me08	Herceg Novi
+MNE.9_1	me09	Kolašin
+MNG.10_1	mn065	Govi-Altay
+MNG.11_1	mn064	Govisümber
+MNG.12_1	mn039	Hentiy
+MNG.13_1	mn043	Hovd
+MNG.14_1	mn041	Hövsgöl
+MNG.15_1	mn053	Ömnögovi
+MNG.16_1	mn035	Orhon
+MNG.17_1	mn055	Övörhangay
+MNG.18_1	mn049	Selenge
+MNG.19_1	mn051	Sühbaatar
+MNG.1_1	mn073	Arhangay
+MNG.20_1	mn047	Töv
+MNG.21_1	mn1	Ulaanbaatar
+MNG.22_1	mn046	Uvs
+MNG.2_1	mn071	Bayan-Ölgiy
+MNG.3_1	mn069	Bayanhongor
+MNG.4_1	mn067	Bulgan
+MNG.5_1	mn037	Darhan-Uul
+MNG.6_1	mn061	Dornod
+MNG.7_1	mn063	Dornogovi
+MNG.8_1	mn059	Dundgovi
+MNG.9_1	mn057	Dzavhan
+MOZ.10_1	mzt	Tete
+MOZ.11_1	mzq	Zambezia
+MOZ.1_1	mzp	Cabo Delgado
+MOZ.2_1	mzg	Gaza
+MOZ.3_1	mzi	Inhambane
+MOZ.4_1	mzb	Manica
+MOZ.5_1	mzmpm	Maputo City
+MOZ.6_1	mzl	Maputo
+MOZ.7_1	mzn	Nampula
+MOZ.8_1	mza	Nassa
+MOZ.9_1	mzs	Sofala
+MRT.11_1	mr09	Tagant
+MRT.12_1	mr11	Tiris Zemmour
+MRT.13_1	mr06	Trarza
+MRT.1_1	mr07	Adrar
+MRT.2_1	mr03	Assaba
+MRT.3_1	mr05	Brakna
+MRT.4_1	mr08	Dakhlet Nouadhibou
+MRT.5_1	mr04	Gorgol
+MRT.6_1	mr10	Guidimaka
+MRT.7_1	mr01	Hodh ech Chargui
+MRT.8_1	mr02	Hodh el Gharbi
+MRT.9_1	mr12	Inchiri
+MUS.10_1	muro	Rodriguez
+MUS.11_1	mucc	Saint Brandon
+MUS.12_1	musa	Savanne
+MUS.1_1	muag	Agalega Islands
+MUS.2_1	mubl	Black River
+MUS.3_1	mufl	Flacq
+MUS.4_1	mugp	Grand Port
+MUS.5_1	mumo	Moka
+MUS.6_1	mupa	Pamplemousses
+MUS.7_1	mupw	Plaines Wilhems
+MUS.8_1	mupl	Port Louis
+MUS.9_1	murr	Rivière du Rempart
+MWI.10_1	mwlk	Likoma
+MWI.11_1	mwli	Lilongwe
+MWI.12_1	mwmh	Machinga
+MWI.13_1	mwmg	Mangochi
+MWI.14_1	mwmc	Mchinji
+MWI.15_1	mwmu	Mulanje
+MWI.16_1	mwmw	Mwanza
+MWI.17_1	mwmz	Mzimba
+MWI.18_1	mwne	Neno
+MWI.19_1	mwnb	Nkhata Bay
+MWI.1_1	mwba	Balaka
+MWI.20_1	mwnk	Nkhotakota
+MWI.21_1	mwns	Nsanje
+MWI.22_1	mwnu	Ntcheu
+MWI.23_1	mwni	Ntchisi
+MWI.24_1	mwph	Phalombe
+MWI.25_1	mwru	Rumphi
+MWI.26_1	mwsa	Salima
+MWI.27_1	mwth	Thyolo
+MWI.28_1	mwzo	Zomba
+MWI.2_1	mwbl	Blantyre
+MWI.3_1	mwck	Chikwawa
+MWI.4_1	mwcr	Chiradzulu
+MWI.5_1	mwct	Chitipa
+MWI.6_1	mwde	Dedza
+MWI.7_1	mwdo	Dowa
+MWI.8_1	mwkr	Karonga
+MWI.9_1	mwks	Kasungu
+MYS.10_1	my09	Perlis
+MYS.11_1	my07	Pulau Pinang
+MYS.12_1	my16	Putrajaya
+MYS.13_1	my12	Sabah
+MYS.14_1	my13	Sarawak
+MYS.15_1	my10	Selangor
+MYS.16_1	my11	Trengganu
+MYS.1_1	my01	Johor
+MYS.2_1	my02	Kedah
+MYS.3_1	my03	Kelantan
+MYS.4_1	my14	Kuala Lumpur
+MYS.5_1	my15	Labuan
+MYS.6_1	my04	Melaka
+MYS.7_1	my05	Negeri Sembilan
+MYS.8_1	my06	Pahang
+MYS.9_1	my08	Perak
+NAM.10_1	naon	Oshana
+NAM.11_1	naot	Oshikoto
+NAM.12_1	naod	Otjozondjupa
+NAM.13_1	naca	Zambezi
+NAM.1_1	naka	!Karas
+NAM.2_1	naer	Erongo
+NAM.3_1	naha	Hardap
+NAM.5_1	nakh	Khomas
+NAM.6_1	naku	Kunene
+NAM.7_1	naow	Ohangwena
+NAM.8_1	naoh	Omaheke
+NAM.9_1	naos	Omusati
+NER.1_1	ne1	Agadez
+NER.2_1	ne2	Diffa
+NER.3_1	ne3	Dosso
+NER.4_1	ne4	Maradi
+NER.5_1	ne8	Niamey
+NER.6_1	ne5	Tahoua
+NER.7_1	ne6	Tillabéry
+NER.8_1	ne7	Zinder
+NGA.10_1	ngde	Delta
+NGA.11_1	ngeb	Ebonyi
+NGA.12_1	nged	Edo
+NGA.13_1	ngek	Ekiti
+NGA.14_1	ngen	Enugu
+NGA.15_1	ngfc	Federal Capital Territory
+NGA.16_1	nggo	Gombe
+NGA.17_1	ngim	Imo
+NGA.18_1	ngji	Jigawa
+NGA.19_1	ngkd	Kaduna
+NGA.1_1	ngab	Abia
+NGA.20_1	ngkn	Kano
+NGA.21_1	ngkt	Katsina
+NGA.22_1	ngke	Kebbi
+NGA.23_1	ngko	Kogi
+NGA.24_1	ngkw	Kwara
+NGA.25_1	ngla	Lagos
+NGA.26_1	ngna	Nasarawa
+NGA.27_1	ngni	Niger
+NGA.28_1	ngog	Ogun
+NGA.29_1	ngon	Ondo
+NGA.2_1	ngad	Adamawa
+NGA.30_1	ngos	Osun
+NGA.31_1	ngoy	Oyo
+NGA.32_1	ngpl	Plateau
+NGA.33_1	ngri	Rivers
+NGA.34_1	ngso	Sokoto
+NGA.35_1	ngta	Taraba
+NGA.36_1	ngyo	Yobe
+NGA.37_1	ngza	Zamfara
+NGA.3_1	ngak	Akwa Ibom
+NGA.4_1	ngan	Anambra
+NGA.5_1	ngba	Bauchi
+NGA.6_1	ngby	Bayelsa
+NGA.7_1	ngbe	Benue
+NGA.8_1	ngbo	Borno
+NGA.9_1	ngcr	Cross River
+NIC.11_1	nile	León
+NIC.12_1	nimd	Madriz
+NIC.13_1	nimn	Managua
+NIC.14_1	nims	Masaya
+NIC.15_1	nimt	Matagalpa
+NIC.16_1	nins	Nueva Segovia
+NIC.17_1	nisj	Río San Juan
+NIC.18_1	niri	Rivas
+NIC.1_1	nian	Atlántico Norte
+NIC.2_1	nias	Atlántico Sur
+NIC.3_1	nibo	Boaco
+NIC.4_1	nica	Carazo
+NIC.5_1	nici	Chinandega
+NIC.6_1	nico	Chontales
+NIC.7_1	nies	Estelí
+NIC.8_1	nigr	Granada
+NIC.9_1	niji	Jinotega
+NLD.10_1	nlov	Overijssel
+NLD.11_1	nlut	Utrecht
+NLD.12_1	nlze	Zeeland
+NLD.14_1	nlzh	Zuid-Holland
+NLD.1_1	nldr	Drenthe
+NLD.2_1	nlfl	Flevoland
+NLD.3_1	nlfr	Fryslân
+NLD.4_1	nlge	Gelderland
+NLD.5_1	nlgr	Groningen
+NLD.7_1	nlli	Limburg
+NLD.8_1	nlnb	Noord-Brabant
+NLD.9_1	nlnh	Noord-Holland
+NOR.10_1	no18	Nordland
+NOR.11_1	no05	Oppland
+NOR.12_1	no03	Oslo
+NOR.13_1	no11	Rogaland
+NOR.14_1	no14	Sogn og Fjordane
+NOR.15_1	no16	Sør-Trøndelag
+NOR.16_1	no08	Telemark
+NOR.17_1	no19	Troms
+NOR.18_1	no10	Vest-Agder
+NOR.19_1	no07	Vestfold
+NOR.1_1	no02	Akershus
+NOR.2_1	no01	Ãstfold
+NOR.3_1	no09	Aust-Agder
+NOR.4_1	no06	Buskerud
+NOR.5_1	no20	Finnmark
+NOR.6_1	no04	Hedmark
+NOR.7_1	no12	Hordaland
+NOR.8_1	no15	Møre og Romsdal
+NOR.9_1	no17	Nord-Trøndelag
+NPL.1_1	np1	Central
+NRU.10_1	nr10	Ijuw
+NRU.11_1	nr11	Meneng
+NRU.12_1	nr12	Nibok
+NRU.13_1	nr13	Uaboe
+NRU.14_1	nr14	Yaren
+NRU.1_1	nr01	Aiwo
+NRU.2_1	nr02	Anabar
+NRU.3_1	nr03	Anetan
+NRU.4_1	nr04	Anibare
+NRU.5_1	nr05	Baiti
+NRU.6_1	nr06	Boe
+NRU.7_1	nr07	Buada
+NRU.8_1	nr08	Denigomodu
+NRU.9_1	nr09	Ewa
+NZL.11_1	nzntl	Northland
+NZL.12_1	nzota	Otago
+NZL.14_1	nzstl	Southland
+NZL.15_1	nztki	Taranaki
+NZL.16_1	nztas	Tasman
+NZL.17_1	nzwko	Waikato
+NZL.18_1	nzwgn	Wellington
+NZL.19_1	nzwtc	West Coast
+NZL.1_1	nzauk	Auckland
+NZL.2_1	nzbop	Bay of Plenty
+NZL.3_1	nzcan	Canterbury
+NZL.4_1	nzcit	Chatham Islands
+NZL.5_1	nzgis	Gisborne
+NZL.6_1	nzhkb	Hawke's Bay
+NZL.7_1	nzmwt	Manawatu-Wanganui
+NZL.8_1	nzmbh	Marlborough
+NZL.9_1	nznsn	Nelson
+OMN.10_1	ommu	Musandam
+OMN.11_1	omma	Muscat
+OMN.1_1	omda	Ad Dakhliyah
+OMN.2_1	ombs	Al Batinah North
+OMN.3_1	ombj	Al Batinah South
+OMN.4_1	ombu	Al Buraymi
+OMN.5_1	omza	Al Dhahira
+OMN.6_1	omwu	Al Wusta
+OMN.7_1	omss	Ash Sharqiyah North
+OMN.8_1	omsj	Ash Sharqiyah South
+OMN.9_1	omzu	Dhofar
+PAK.2_1	pkba	Balochistan
+PAK.3_1	pkta	Federally Administered Tribal Ar
+PAK.4_1	pkis	Islamabad
+PAK.5_1	pkkp	Khyber-Pakhtunkhwa
+PAK.7_1	pkpb	Punjab
+PAK.8_1	pksd	Sindh
+PAN.10_1	panb	Ngöbe Buglé
+PAN.11_1	pa10	Panamá Oeste
+PAN.12_1	pa8	Panamá
+PAN.13_1	pa9	Veraguas
+PAN.1_1	pa1	Bocas del Toro
+PAN.2_1	pa4	Chiriquí
+PAN.3_1	pa2	Coclé
+PAN.4_1	pa3	Colón
+PAN.5_1	pa5	Darién
+PAN.6_1	paem	Emberá
+PAN.7_1	pa6	Herrera
+PAN.8_1	paky	Kuna Yala
+PAN.9_1	pa7	Los Santos
+PER.10_1	pehuc	Huánuco
+PER.11_1	peica	Ica
+PER.12_1	pejun	Junín
+PER.13_1	pelal	La Libertad
+PER.14_1	pelam	Lambayeque
+PER.15_1	pelma	Lima Province
+PER.16_1	pelim	Lima
+PER.17_1	pelor	Loreto
+PER.18_1	pemdd	Madre de Dios
+PER.19_1	pemoq	Moquegua
+PER.1_1	peama	Amazonas
+PER.20_1	pepas	Pasco
+PER.21_1	pepiu	Piura
+PER.22_1	pepun	Puno
+PER.23_1	pesam	San Martín
+PER.24_1	petac	Tacna
+PER.25_1	petum	Tumbes
+PER.26_1	peuca	Ucayali
+PER.2_1	peanc	Ancash
+PER.3_1	peapu	Apurímac
+PER.4_1	peare	Arequipa
+PER.5_1	peaya	Ayacucho
+PER.6_1	pecaj	Cajamarca
+PER.7_1	pecal	Callao
+PER.8_1	pecus	Cusco
+PER.9_1	pehuv	Huancavelica
+PHL.10_1	phban	Bataan
+PHL.11_1	phbtn	Batanes
+PHL.12_1	phbtg	Batangas
+PHL.13_1	phben	Benguet
+PHL.14_1	phbil	Biliran
+PHL.15_1	phboh	Bohol
+PHL.16_1	phbuk	Bukidnon
+PHL.17_1	phbul	Bulacan
+PHL.18_1	phcag	Cagayan
+PHL.19_1	phcan	Camarines Norte
+PHL.1_1	phabr	Abra
+PHL.20_1	phcas	Camarines Sur
+PHL.21_1	phcam	Camiguin
+PHL.22_1	phcap	Capiz
+PHL.23_1	phcat	Catanduanes
+PHL.24_1	phcav	Cavite
+PHL.25_1	phceb	Cebu
+PHL.26_1	phcom	Compostela Valley
+PHL.27_1	phdav	Davao del Norte
+PHL.28_1	phdas	Davao del Sur
+PHL.29_1	phdao	Davao Oriental
+PHL.2_1	phagn	Agusan del Norte
+PHL.30_1	phdin	Dinagat Islands
+PHL.31_1	pheas	Eastern Samar
+PHL.32_1	phgui	Guimaras
+PHL.33_1	phifu	Ifugao
+PHL.34_1	philn	Ilocos Norte
+PHL.35_1	phils	Ilocos Sur
+PHL.36_1	phili	Iloilo
+PHL.37_1	phisa	Isabela
+PHL.38_1	phkal	Kalinga
+PHL.39_1	phlun	La Union
+PHL.3_1	phags	Agusan del Sur
+PHL.40_1	phlag	Laguna
+PHL.41_1	phlan	Lanao del Norte
+PHL.42_1	phlas	Lanao del Sur
+PHL.43_1	phley	Leyte
+PHL.44_1	phmag	Maguindanao
+PHL.45_1	phmad	Marinduque
+PHL.46_1	phmas	Masbate
+PHL.47_1	ph00	Metropolitan Manila
+PHL.48_1	phmsc	Misamis Occidental
+PHL.49_1	phmsr	Misamis Oriental
+PHL.4_1	phakl	Aklan
+PHL.50_1	phmou	Mountain Province
+PHL.51_1	phnec	Negros Occidental
+PHL.52_1	phner	Negros Oriental
+PHL.53_1	phnco	North Cotabato
+PHL.54_1	phnsa	Northern Samar
+PHL.55_1	phnue	Nueva Ecija
+PHL.56_1	phnuv	Nueva Vizcaya
+PHL.57_1	phmdc	Occidental Mindoro
+PHL.58_1	phmdr	Oriental Mindoro
+PHL.59_1	phplw	Palawan
+PHL.5_1	phalb	Albay
+PHL.60_1	phpam	Pampanga
+PHL.61_1	phpan	Pangasinan
+PHL.62_1	phque	Quezon
+PHL.63_1	phqui	Quirino
+PHL.64_1	phriz	Rizal
+PHL.65_1	phrom	Romblon
+PHL.66_1	phwsa	Samar
+PHL.67_1	phsar	Sarangani
+PHL.68_1	phsig	Siquijor
+PHL.69_1	phsor	Sorsogon
+PHL.6_1	phant	Antique
+PHL.70_1	phsco	South Cotabato
+PHL.71_1	phsle	Southern Leyte
+PHL.72_1	phsuk	Sultan Kudarat
+PHL.73_1	phslu	Sulu
+PHL.74_1	phsun	Surigao del Norte
+PHL.75_1	phsur	Surigao del Sur
+PHL.76_1	phtar	Tarlac
+PHL.77_1	phtaw	Tawi-Tawi
+PHL.78_1	phzmb	Zambales
+PHL.79_1	phzan	Zamboanga del Norte
+PHL.7_1	phapa	Apayao
+PHL.80_1	phzas	Zamboanga del Sur
+PHL.81_1	phzsi	Zamboanga Sibugay
+PHL.8_1	phaur	Aurora
+PHL.9_1	phbas	Basilan
+PLW.10_1	pw222	Ngardmau
+PLW.11_1	pw224	Ngatpang
+PLW.12_1	pw226	Ngchesar
+PLW.13_1	pw227	Ngeremlengui
+PLW.14_1	pw228	Ngiwal
+PLW.15_1	pw350	Peleliu
+PLW.16_1	pw370	Sonsorol
+PLW.1_1	pw002	Aimeliik
+PLW.2_1	pw004	Airai
+PLW.3_1	pw010	Angaur
+PLW.4_1	pw050	Hatohobei
+PLW.5_1	pw100	Kayangel
+PLW.6_1	pw150	Koror
+PLW.7_1	pw212	Melekeok
+PLW.8_1	pw214	Ngaraard
+PLW.9_1	pw218	Ngarchelong
+PNG.10_1	pgjwk	Jiwaka
+PNG.11_1	pgmpm	Madang
+PNG.12_1	pgmrl	Manus
+PNG.13_1	pgmba	Milne Bay
+PNG.14_1	pgmpl	Morobe
+PNG.15_1	pgncd	National Capital District
+PNG.16_1	pgnik	New Ireland
+PNG.17_1	pgnpp	Oro
+PNG.18_1	pgsan	Sandaun
+PNG.19_1	pgshm	Southern Highlands
+PNG.1_1	pgnsb	Bougainville
+PNG.20_1	pgwbk	West New Britain
+PNG.21_1	pgwhm	Western Highlands
+PNG.22_1	pgwpd	Western
+PNG.2_1	pgcpm	Central
+PNG.3_1	pgcpk	Chimbu
+PNG.4_1	pgebr	East New Britain
+PNG.5_1	pgesw	East Sepik
+PNG.6_1	pgehg	Eastern Highlands
+PNG.7_1	pgepw	Enga
+PNG.8_1	pggpk	Gulf
+PNG.9_1	pghla	Hela
+POL.10_1	pl20	Podlaskie
+POL.11_1	pl22	Pomorskie
+POL.12_1	pl24	Śląskie
+POL.13_1	pl26	Świętokrzyskie
+POL.14_1	pl28	Warmińsko-Mazurskie
+POL.15_1	pl30	Wielkopolskie
+POL.16_1	pl32	Zachodniopomorskie
+POL.1_1	pl02	Dolnośląskie
+POL.2_1	pl04	Kujawsko-Pomorskie
+POL.3_1	pl10	Łódzkie
+POL.4_1	pl06	Lubelskie
+POL.5_1	pl08	Lubuskie
+POL.6_1	pl12	Małopolskie
+POL.7_1	pl14	Mazowieckie
+POL.8_1	pl16	Opolskie
+POL.9_1	pl18	Podkarpackie
+PRK.10_1	kp02	P'yŏngan-namdo
+PRK.11_1	kp01	P'yŏngyang
+PRK.12_1	kp13	Rasŏn
+PRK.13_1	kp10	Ryanggang
+PRK.1_1	kp04	Chagang-do
+PRK.2_1	kp09	Hamgyŏng-bukto
+PRK.3_1	kp08	Hamgyŏng-namdo
+PRK.4_1	kp06	Hwanghae-bukto
+PRK.5_1	kp05	Hwanghae-namdo
+PRK.6_1	kp15	Kaesŏng
+PRK.7_1	kp07	Kangwŏn-do
+PRK.9_1	kp03	P'yŏngan-bukto
+PRT.10_1	pt09	Guarda
+PRT.11_1	pt10	Leiria
+PRT.12_1	pt11	Lisboa
+PRT.13_1	pt30	Madeira
+PRT.14_1	pt12	Portalegre
+PRT.15_1	pt13	Porto
+PRT.16_1	pt14	Santarém
+PRT.17_1	pt15	Setúbal
+PRT.18_1	pt16	Viana do Castelo
+PRT.19_1	pt17	Vila Real
+PRT.1_1	pt01	Aveiro
+PRT.20_1	pt18	Viseu
+PRT.2_1	pt20	Azores
+PRT.3_1	pt02	Beja
+PRT.4_1	pt03	Braga
+PRT.5_1	pt04	Bragança
+PRT.6_1	pt05	Castelo Branco
+PRT.7_1	pt06	Coimbra
+PRT.8_1	pt07	Évora
+PRT.9_1	pt08	Faro
+PRY.10_1	py1	Concepción
+PRY.11_1	py3	Cordillera
+PRY.12_1	py4	Guairá
+PRY.13_1	py7	Itapúa
+PRY.14_1	py8	Misiones
+PRY.15_1	py12	Ñeembucú
+PRY.16_1	py9	Paraguarí
+PRY.17_1	py15	Presidente Hayes
+PRY.18_1	py2	San Pedro
+PRY.1_1	py16	Alto Paraguay
+PRY.2_1	py10	Alto Paraná
+PRY.3_1	py13	Amambay
+PRY.4_1	pyasu	Asunción
+PRY.5_1	py19	Boquerón
+PRY.6_1	py5	Caaguazú
+PRY.7_1	py6	Caazapá
+PRY.8_1	py14	Canindeyú
+PRY.9_1	py11	Central
+PSE.1_1	psgza	Gaza
+QAT.1_1	qada	Ad Dawhah
+QAT.2_1	qaza	Al Daayen
+QAT.3_1	qakh	Al Khor
+QAT.4_1	qawa	Al Wakrah
+QAT.5_1	qara	Ar Rayyan
+QAT.6_1	qams	Madinat ash Shamal
+QAT.7_1	qaus	Umm Salal
+ROU.10_1	rob	Bucharest
+ROU.11_1	robz	Buzău
+ROU.12_1	rocl	Călărași
+ROU.13_1	rocs	Caraș-Severin
+ROU.14_1	rocj	Cluj
+ROU.15_1	roct	Constanța
+ROU.16_1	rocv	Covasna
+ROU.17_1	rodb	Dâmbovița
+ROU.18_1	rodj	Dolj
+ROU.19_1	rogl	Galați
+ROU.1_1	roab	Alba
+ROU.20_1	rogr	Giurgiu
+ROU.21_1	rogj	Gorj
+ROU.22_1	rohr	Harghita
+ROU.23_1	rohd	Hunedoara
+ROU.24_1	rois	Iași
+ROU.25_1	roil	Ialomița
+ROU.26_1	roif	Ilfov
+ROU.27_1	romm	Maramureș
+ROU.28_1	romh	Mehedinți
+ROU.29_1	roms	Mureș
+ROU.2_1	roar	Arad
+ROU.30_1	ront	Neamț
+ROU.31_1	root	Olt
+ROU.32_1	roph	Prahova
+ROU.33_1	rosj	Sălaj
+ROU.34_1	rosm	Satu Mare
+ROU.35_1	rosb	Sibiu
+ROU.36_1	rosv	Suceava
+ROU.37_1	rotr	Teleorman
+ROU.38_1	rotm	Timiș
+ROU.39_1	rotl	Tulcea
+ROU.3_1	roag	Argeș
+ROU.40_1	rovl	Vâlcea
+ROU.41_1	rovs	Vaslui
+ROU.42_1	rovn	Vrancea
+ROU.4_1	robc	Bacău
+ROU.5_1	robh	Bihor
+ROU.6_1	robn	Bistrița-Năsăud
+ROU.7_1	robt	Botoșani
+ROU.8_1	robv	Brașov
+ROU.9_1	robr	Brăila
+RUS.10_1	ruce	Chechnya
+RUS.11_1	ruche	Chelyabinsk
+RUS.12_1	ruchu	Chukot
+RUS.13_1	rucu	Chuvash
+RUS.14_1	ruspe	City of St. Petersburg
+RUS.15_1	ruda	Dagestan
+RUS.16_1	rual	Gorno-Altay
+RUS.17_1	ruin	Ingush
+RUS.18_1	ruirk	Irkutsk
+RUS.19_1	ruiva	Ivanovo
+RUS.1_1	ruad	Adygey
+RUS.20_1	rukb	Kabardin-Balkar
+RUS.21_1	rukgd	Kaliningrad
+RUS.22_1	rukl	Kalmyk
+RUS.23_1	ruklu	Kaluga
+RUS.24_1	rukam	Kamchatka
+RUS.25_1	rukc	Karachay-Cherkess
+RUS.26_1	rukr	Karelia
+RUS.27_1	rukem	Kemerovo
+RUS.28_1	rukha	Khabarovsk
+RUS.29_1	rukk	Khakass
+RUS.2_1	rualt	Altay
+RUS.30_1	rukhm	Khanty-Mansiy
+RUS.31_1	rukir	Kirov
+RUS.32_1	ruko	Komi
+RUS.33_1	rukos	Kostroma
+RUS.34_1	rukda	Krasnodar
+RUS.35_1	rukya	Krasnoyarsk
+RUS.36_1	rukgn	Kurgan
+RUS.37_1	rukrs	Kursk
+RUS.38_1	rulen	Leningrad
+RUS.39_1	rulip	Lipetsk
+RUS.3_1	ruamu	Amur
+RUS.40_1	rumag	Magadan
+RUS.41_1	rume	Mariy-El
+RUS.42_1	rumo	Mordovia
+RUS.43_1	rumow	Moscow City
+RUS.44_1	rumos	Moskva
+RUS.45_1	rumur	Murmansk
+RUS.46_1	runen	Nenets
+RUS.47_1	runiz	Nizhegorod
+RUS.48_1	ruse	North Ossetia
+RUS.49_1	rungr	Novgorod
+RUS.4_1	ruark	Arkhangel'sk
+RUS.50_1	runvs	Novosibirsk
+RUS.51_1	ruoms	Omsk
+RUS.52_1	ruorl	Orel
+RUS.53_1	ruore	Orenburg
+RUS.54_1	rupnz	Penza
+RUS.55_1	ruper	Perm'
+RUS.56_1	rupri	Primor'ye
+RUS.57_1	rupsk	Pskov
+RUS.58_1	ruros	Rostov
+RUS.59_1	rurya	Ryazan'
+RUS.5_1	ruast	Astrakhan'
+RUS.60_1	rusa	Sakha
+RUS.61_1	rusak	Sakhalin
+RUS.62_1	rusam	Samara
+RUS.63_1	rusar	Saratov
+RUS.64_1	rusmo	Smolensk
+RUS.65_1	rusta	Stavropol'
+RUS.66_1	rusve	Sverdlovsk
+RUS.67_1	rutam	Tambov
+RUS.68_1	ruta	Tatarstan
+RUS.69_1	rutom	Tomsk
+RUS.6_1	ruba	Bashkortostan
+RUS.70_1	rutul	Tula
+RUS.71_1	ruty	Tuva
+RUS.72_1	rutve	Tver'
+RUS.73_1	rutyu	Tyumen'
+RUS.74_1	ruud	Udmurt
+RUS.75_1	ruuly	Ul'yanovsk
+RUS.76_1	ruvla	Vladimir
+RUS.77_1	ruvgg	Volgograd
+RUS.78_1	ruvlg	Vologda
+RUS.79_1	ruvor	Voronezh
+RUS.7_1	rubel	Belgorod
+RUS.80_1	ruyan	Yamal-Nenets
+RUS.81_1	ruyar	Yaroslavl'
+RUS.82_1	ruyev	Yevrey
+RUS.83_1	ruzab	Zabaykal'ye
+RUS.8_1	rubry	Bryansk
+RUS.9_1	rubu	Buryat
+RWA.1_1	rw03	Amajyaruguru
+RWA.2_1	rw05	Amajyepfo
+RWA.3_1	rw02	Iburasirazuba
+RWA.4_1	rw04	Iburengerazuba
+RWA.5_1	rw01	Umujyi wa Kigali
+SAU.10_1	sa09	Jizan
+SAU.11_1	sa02	Makkah
+SAU.12_1	sa10	Najran
+SAU.13_1	sa07	Tabuk
+SAU.1_1	sa14	'Asir
+SAU.2_1	sa11	Al Bahah
+SAU.3_1	sa08	Al Hudud ash Shamaliyah
+SAU.4_1	sa12	Al Jawf
+SAU.5_1	sa03	Al Madinah
+SAU.6_1	sa05	Al Qassim
+SAU.7_1	sa01	Ar Riyad
+SAU.8_1	sa04	Ash-Sharqīyah
+SAU.9_1	sa06	Ḥaʼil
+SDN.10_1	sdno	Northern
+SDN.11_1	sdrs	Red Sea
+SDN.12_1	sdnr	River Nile
+SDN.13_1	sdsi	Sennar
+SDN.14_1	sdds	South Darfur
+SDN.15_1	sdks	South Kurdufan
+SDN.16_1	sddw	West Darfur
+SDN.17_1	sdgk	West Kurdufan
+SDN.18_1	sdnw	White Nile
+SDN.1_1	sdgz	Al Jazirah
+SDN.2_1	sdgd	Al Qadarif
+SDN.3_1	sdnb	Blue Nile
+SDN.4_1	sddc	Central Darfur
+SDN.5_1	sdde	East Darfur
+SDN.6_1	sdka	Kassala
+SDN.7_1	sdkh	Khartoum
+SDN.8_1	sddn	North Darfur
+SDN.9_1	sdkn	North Kurdufan
+SEN.10_1	snsl	Saint-Louis
+SEN.11_1	snse	Sédhiou
+SEN.12_1	sntc	Tambacounda
+SEN.13_1	snth	Thiès
+SEN.14_1	snzg	Ziguinchor
+SEN.1_1	sndk	Dakar
+SEN.2_1	sndb	Diourbel
+SEN.3_1	snfk	Fatick
+SEN.4_1	snka	Kaffrine
+SEN.5_1	snkl	Kaolack
+SEN.6_1	snke	Kédougou
+SEN.7_1	snkd	Kolda
+SEN.8_1	snlg	Louga
+SEN.9_1	snmt	Matam
+SGP.4_1	sg02	North-East
+SHN.1_1	shac	Ascension
+SHN.2_1	shhl	Saint Helena
+SLB.10_1	sbwe	Western
+SLB.1_1	sbce	Central
+SLB.2_1	sbch	Choiseul
+SLB.3_1	sbgu	Guadalcanal
+SLB.4_1	sbct	Honiara
+SLB.5_1	sbis	Isabel
+SLB.6_1	sbmk	Makira Ulawa
+SLB.7_1	sbml	Malaita
+SLB.8_1	sbrb	Rennell and Bellona
+SLB.9_1	sbte	Temotu
+SLE.1_1	sle	Eastern
+SLE.2_1	sln	Northern
+SLE.3_1	sls	Southern
+SLE.4_1	slw	Western
+SLV.10_1	svss	San Salvador
+SLV.11_1	svsv	San Vicente
+SLV.12_1	svsa	Santa Ana
+SLV.13_1	svso	Sonsonate
+SLV.14_1	svus	Usulután
+SLV.1_1	svah	Ahuachapán
+SLV.2_1	svca	Cabañas
+SLV.3_1	svch	Chalatenango
+SLV.4_1	svcu	Cuscatlán
+SLV.5_1	svli	La Libertad
+SLV.6_1	svpa	La Paz
+SLV.7_1	svun	La Unión
+SLV.8_1	svmo	Morazán
+SLV.9_1	svsm	San Miguel
+SMR.1_1	sm01	Acquaviva
+SMR.2_1	sm06	Borgo Maggiore
+SMR.3_1	sm02	Chiesanuova
+SMR.4_1	sm03	Domagnano
+SMR.5_1	sm04	Faetano
+SMR.6_1	sm05	Fiorentino
+SMR.7_1	sm08	Montegiardino
+SMR.8_1	sm07	San Marino
+SMR.9_1	sm09	Serravalle
+SOM.10_1	sojh	Jubbada Hoose
+SOM.11_1	somu	Mudug
+SOM.12_1	sonu	Nugaal
+SOM.13_1	sosa	Sanaag
+SOM.14_1	sosd	Shabeellaha Dhexe
+SOM.15_1	sosh	Shabeellaha Hoose
+SOM.16_1	soso	Sool
+SOM.17_1	soto	Togdheer
+SOM.18_1	sowo	Woqooyi Galbeed
+SOM.1_1	soaw	Awdal
+SOM.2_1	sobk	Bakool
+SOM.3_1	sobn	Banaadir
+SOM.4_1	sobr	Bari
+SOM.5_1	soby	Bay
+SOM.6_1	soga	Galguduud
+SOM.7_1	soge	Gedo
+SOM.8_1	sohi	Hiiraan
+SOM.9_1	sojd	Jubbada Dhexe
+SRB.10_1	rs20	Nišavski
+SRB.11_1	rs24	Pčinjski
+SRB.12_1	rs22	Pirotski
+SRB.13_1	rs10	Podunavski
+SRB.14_1	rs13	Pomoravski
+SRB.15_1	rs19	Rasinski
+SRB.16_1	rs18	Raški
+SRB.17_1	rs01	Severno-Bački
+SRB.18_1	rs03	Severno-Banatski
+SRB.19_1	rs02	Srednje-Banatski
+SRB.1_1	rs14	Borski
+SRB.20_1	rs07	Sremski
+SRB.21_1	rs12	Šumadijski
+SRB.22_1	rs21	Toplički
+SRB.23_1	rs15	Zaječarski
+SRB.24_1	rs05	Zapadno-Bački
+SRB.25_1	rs16	Zlatiborski
+SRB.2_1	rs11	Braničevski
+SRB.3_1	rs00	Grad Beograd
+SRB.4_1	rs23	Jablanički
+SRB.5_1	rs06	Južno-Bački
+SRB.6_1	rs04	Južno-Banatski
+SRB.7_1	rs09	Kolubarski
+SRB.8_1	rs08	Mačvanski
+SRB.9_1	rs17	Moravički
+SSD.10_1	ssew	West Equatoria
+SSD.1_1	ssec	Central Equatoria
+SSD.2_1	ssee	Eastern Equatoria
+SSD.3_1	ssjg	Jungoli
+SSD.4_1	sslk	Lakes
+SSD.5_1	ssbn	North Bahr-al-Ghazal
+SSD.6_1	ssuy	Unity
+SSD.7_1	ssnu	Upper Nile
+SSD.8_1	sswr	Warap
+SSD.9_1	ssbw	West Bahr-al-Ghazal
+STP.1_1	stp	Príncipe
+STP.2_1	sts	São Tomé
+SUR.10_1	srwa	Wanica
+SUR.1_1	srbr	Brokopondo
+SUR.2_1	srcm	Commewijne
+SUR.3_1	srcr	Coronie
+SUR.4_1	srma	Marowijne
+SUR.5_1	srni	Nickerie
+SUR.6_1	srpr	Para
+SUR.7_1	srpm	Paramaribo
+SUR.8_1	srsa	Saramacca
+SUR.9_1	srsi	Sipaliwini
+SVK.1_1	skbc	Banskobystrický
+SVK.2_1	skbl	Bratislavský
+SVK.3_1	skki	Košický
+SVK.4_1	skni	Nitriansky
+SVK.5_1	skpv	Prešovský
+SVK.6_1	sktc	Trenčiansky
+SVK.7_1	skta	Trnavský
+SVK.8_1	skzi	Žilinský
+SWE.10_1	sebd	Norrbotten
+SWE.11_1	set	Orebro
+SWE.12_1	see	Östergötland
+SWE.13_1	sem	Skåne
+SWE.14_1	sed	Södermanland
+SWE.15_1	seab	Stockholm
+SWE.16_1	sec	Uppsala
+SWE.17_1	ses	Värmland
+SWE.18_1	seac	Västerbotten
+SWE.19_1	sey	Västernorrland
+SWE.1_1	sek	Blekinge
+SWE.20_1	seu	Västmanland
+SWE.21_1	seo	Västra Götaland
+SWE.2_1	sew	Dalarna
+SWE.3_1	sex	Gävleborg
+SWE.4_1	sei	Gotland
+SWE.5_1	sen	Halland
+SWE.6_1	sez	Jämtland
+SWE.7_1	sef	Jönköping
+SWE.8_1	seh	Kalmar
+SWE.9_1	seg	Kronoberg
+SWZ.1_1	szhh	Hhohho
+SWZ.2_1	szlu	Lubombo
+SWZ.3_1	szma	Manzini
+SWZ.4_1	szsh	Shiselweni
+SYC.10_1	sc10	Belombre
+SYC.11_1	sc11	Cascade
+SYC.12_1	sc16	English River
+SYC.13_1	sc12	Glacis
+SYC.15_1	sc14	Grand'Anse Praslin
+SYC.16_1	sc15	La Digue and Inner Islands
+SYC.17_1	sc24	Les Mamelles
+SYC.18_1	sc17	Mont Buxton
+SYC.19_1	sc18	Mont Fleuri
+SYC.1_1	sc01	Anse aux Pins
+SYC.21_1	sc19	Plaisance
+SYC.22_1	sc20	Pointe La Rue
+SYC.23_1	sc21	Port Glaud
+SYC.24_1	sc25	Roche Caïman
+SYC.25_1	sc22	Saint Louis
+SYC.26_1	sc23	Takamaka
+SYC.2_1	sc02	Anse Boileau
+SYC.3_1	sc03	Anse Étoile
+SYC.4_1	sc05	Anse Royale
+SYC.5_1	sc04	Au Cap
+SYC.6_1	sc06	Baie Lazare
+SYC.7_1	sc07	Baie Sainte Anne
+SYC.8_1	sc08	Beau Vallon
+SYC.9_1	sc09	Bel Air
+SYR.10_1	syid	Idlib
+SYR.11_1	syla	Lattakia
+SYR.12_1	syqu	Quneitra
+SYR.13_1	syrd	Rif Dimashq
+SYR.14_1	syta	Tartus
+SYR.1_1	syha	Al Ḥasakah
+SYR.2_1	syhl	Aleppo
+SYR.3_1	syra	Ar Raqqah
+SYR.4_1	sysu	As Suwayda'
+SYR.5_1	sydi	Damascus
+SYR.6_1	sydr	Dar`a
+SYR.7_1	sydy	Dayr Az Zawr
+SYR.8_1	syhm	Hamah
+SYR.9_1	syhi	Hims
+TCD.10_1	tdlc	Lac
+TCD.11_1	tdlo	Logone Occidental
+TCD.12_1	tdlr	Logone Oriental
+TCD.13_1	tdma	Mandoul
+TCD.14_1	tdme	Mayo-Kebbi Est
+TCD.15_1	tdmo	Mayo-Kebbi Ouest
+TCD.16_1	tdmc	Moyen-Chari
+TCD.17_1	tdod	Ouaddaï
+TCD.18_1	tdsa	Salamat
+TCD.19_1	tdsi	Sila
+TCD.1_1	tdbg	Barh el Ghazel
+TCD.20_1	tdta	Tandjilé
+TCD.21_1	tdti	Tibesti
+TCD.22_1	tdnd	Ville de N'Djamena
+TCD.23_1	tdwf	Wadi Fira
+TCD.2_1	tdba	Batha
+TCD.3_1	tdbo	Borkou
+TCD.4_1	tdcb	Chari-Baguirmi
+TCD.5_1	tdee	Ennedi Est
+TCD.6_1	tdeo	Ennedi Ouest
+TCD.7_1	tdgr	Guéra
+TCD.8_1	tdhl	Hadjer-Lamis
+TCD.9_1	tdka	Kanem
+TGO.1_1	tgc	Centre
+TGO.2_1	tgk	Kara
+TGO.3_1	tgm	Maritime
+TGO.4_1	tgp	Plateaux
+TGO.5_1	tgs	Savanes
+THA.10_1	th50	Chiang Mai
+THA.11_1	th57	Chiang Rai
+THA.12_1	th20	Chon Buri
+THA.13_1	th86	Chumphon
+THA.14_1	th46	Kalasin
+THA.15_1	th62	Kamphaeng Phet
+THA.16_1	th71	Kanchanaburi
+THA.17_1	th40	Khon Kaen
+THA.18_1	th81	Krabi
+THA.19_1	th52	Lampang
+THA.1_1	th37	Amnat Charoen
+THA.20_1	th51	Lamphun
+THA.21_1	th42	Loei
+THA.22_1	th16	Lop Buri
+THA.23_1	th58	Mae Hong Son
+THA.24_1	th44	Maha Sarakham
+THA.25_1	th49	Mukdahan
+THA.26_1	th26	Nakhon Nayok
+THA.27_1	th73	Nakhon Pathom
+THA.28_1	th48	Nakhon Phanom
+THA.29_1	th30	Nakhon Ratchasima
+THA.2_1	th15	Ang Thong
+THA.30_1	th60	Nakhon Sawan
+THA.31_1	th80	Nakhon Si Thammarat
+THA.33_1	th96	Narathiwat
+THA.34_1	th39	Nong Bua Lam Phu
+THA.35_1	th43	Nong Khai
+THA.36_1	th12	Nonthaburi
+THA.37_1	th13	Pathum Thani
+THA.38_1	th94	Pattani
+THA.39_1	th82	Phangnga
+THA.3_1	th10	Bangkok Metropolis
+THA.40_1	th93	Phatthalung
+THA.41_1	th56	Phayao
+THA.42_1	th67	Phetchabun
+THA.43_1	th76	Phetchaburi
+THA.44_1	th66	Phichit
+THA.45_1	th65	Phitsanulok
+THA.46_1	th14	Phra Nakhon Si Ayutthaya
+THA.47_1	th54	Phrae
+THA.48_1	th83	Phuket
+THA.49_1	th25	Prachin Buri
+THA.4_1	th38	Bueng Kan
+THA.50_1	th77	Prachuap Khiri Khan
+THA.51_1	th85	Ranong
+THA.52_1	th70	Ratchaburi
+THA.53_1	th21	Rayong
+THA.54_1	th45	Roi Et
+THA.55_1	th27	Sa Kaeo
+THA.56_1	th47	Sakon Nakhon
+THA.57_1	th11	Samut Prakan
+THA.58_1	th74	Samut Sakhon
+THA.59_1	th75	Samut Songkhram
+THA.5_1	th31	Buri Ram
+THA.60_1	th19	Saraburi
+THA.61_1	th91	Satun
+THA.62_1	th33	Si Sa Ket
+THA.63_1	th17	Sing Buri
+THA.64_1	th90	Songkhla
+THA.65_1	th64	Sukhothai
+THA.66_1	th72	Suphan Buri
+THA.67_1	th84	Surat Thani
+THA.68_1	th32	Surin
+THA.69_1	th63	Tak
+THA.6_1	th24	Chachoengsao
+THA.70_1	th92	Trang
+THA.71_1	th23	Trat
+THA.72_1	th34	Ubon Ratchathani
+THA.73_1	th41	Udon Thani
+THA.74_1	th61	Uthai Thani
+THA.75_1	th53	Uttaradit
+THA.76_1	th95	Yala
+THA.77_1	th35	Yasothon
+THA.7_1	th18	Chai Nat
+THA.8_1	th36	Chaiyaphum
+THA.9_1	th22	Chanthaburi
+TJK.1_1	tjdu	Dushanbe
+TJK.2_1	tjgb	Gorno-Badakhshan
+TJK.3_1	tjkt	Khatlon
+TJK.4_1	tjsu	Sughd
+TJK.5_1	tjra	Districts of Republican Subordin
+TKM.1_1	tma	Ahal
+TKM.2_1	tms	Aşgabat
+TKM.3_1	tmb	Balkan
+TKM.4_1	tml	Lebap
+TKM.5_1	tmm	Mary
+TKM.6_1	tmd	Daşoguz
+TLS.10_1	tlli	Liquiçá
+TLS.11_1	tlmt	Manatuto
+TLS.12_1	tlmf	Manufahi
+TLS.13_1	tlvi	Viqueque
+TLS.1_1	tlal	Aileu
+TLS.2_1	tlan	Ainaro
+TLS.3_1	tloe	Ambeno
+TLS.4_1	tlba	Baucau
+TLS.5_1	tlbo	Bobonaro
+TLS.6_1	tlco	Covalima
+TLS.7_1	tldi	Dili
+TLS.8_1	tler	Ermera
+TLS.9_1	tlla	Lautém
+TON.1_1	to01	'Eua
+TON.2_1	to02	Ha'apai
+TON.3_1	to03	Niuas
+TON.4_1	to04	Tongatapu
+TON.5_1	to05	Vava'u
+TTO.10_1	ttsfo	San Fernando
+TTO.11_1	ttsjl	San Juan-Laventille
+TTO.12_1	ttsge	Sangre Grande
+TTO.13_1	ttsip	Siparia
+TTO.14_1	tttob	Tobago
+TTO.15_1	tttup	Tunapuna/Piarco
+TTO.1_1	ttari	Arima
+TTO.2_1	ttcha	Chaguanas
+TTO.3_1	ttctt	Couva-Tabaquite-Talparo
+TTO.4_1	ttdmn	Diego Martin
+TTO.5_1	ttmrc	Mayaro/Rio Claro
+TTO.6_1	ttped	Penal-Debe
+TTO.7_1	ttptf	Point Fortin
+TTO.8_1	ttpos	Port of Spain
+TTO.9_1	ttprt	Princes Town
+TUN.10_1	tn73	Kebili
+TUN.11_1	tn33	Le Kef
+TUN.12_1	tn53	Mahdia
+TUN.13_1	tn14	Manubah
+TUN.14_1	tn82	Médenine
+TUN.15_1	tn52	Monastir
+TUN.16_1	tn21	Nabeul
+TUN.17_1	tn61	Sfax
+TUN.18_1	tn43	Sidi Bou Zid
+TUN.19_1	tn34	Siliana
+TUN.1_1	tn12	Ariana
+TUN.20_1	tn51	Sousse
+TUN.21_1	tn83	Tataouine
+TUN.22_1	tn72	Tozeur
+TUN.23_1	tn11	Tunis
+TUN.24_1	tn22	Zaghouan
+TUN.2_1	tn31	Béja
+TUN.3_1	tn13	Ben Arous (Tunis Sud)
+TUN.4_1	tn23	Bizerte
+TUN.5_1	tn81	Gabès
+TUN.6_1	tn71	Gafsa
+TUN.7_1	tn32	Jendouba
+TUN.8_1	tn41	Kairouan
+TUN.9_1	tn42	Kassérine
+TUR.10_1	tr08	Artvin
+TUR.11_1	tr09	Aydin
+TUR.12_1	tr10	Balikesir
+TUR.13_1	tr74	Bartın
+TUR.14_1	tr72	Batman
+TUR.15_1	tr69	Bayburt
+TUR.16_1	tr11	Bilecik
+TUR.17_1	tr12	Bingöl
+TUR.18_1	tr13	Bitlis
+TUR.19_1	tr14	Bolu
+TUR.1_1	tr01	Adana
+TUR.20_1	tr15	Burdur
+TUR.21_1	tr16	Bursa
+TUR.22_1	tr17	Çanakkale
+TUR.23_1	tr18	Çankiri
+TUR.24_1	tr19	Çorum
+TUR.25_1	tr20	Denizli
+TUR.26_1	tr21	Diyarbakir
+TUR.27_1	tr81	Düzce
+TUR.28_1	tr22	Edirne
+TUR.29_1	tr23	Elazığ
+TUR.2_1	tr02	Adiyaman
+TUR.30_1	tr24	Erzincan
+TUR.31_1	tr25	Erzurum
+TUR.32_1	tr26	Eskisehir
+TUR.33_1	tr27	Gaziantep
+TUR.34_1	tr28	Giresun
+TUR.35_1	tr29	Gümüshane
+TUR.36_1	tr30	Hakkari
+TUR.37_1	tr31	Hatay
+TUR.38_1	tr76	Iğdır
+TUR.39_1	tr32	Isparta
+TUR.3_1	tr03	Afyon
+TUR.40_1	tr34	Istanbul
+TUR.41_1	tr35	Izmir
+TUR.42_1	tr46	K. Maras
+TUR.43_1	tr78	Karabük
+TUR.44_1	tr70	Karaman
+TUR.45_1	tr36	Kars
+TUR.46_1	tr37	Kastamonu
+TUR.47_1	tr38	Kayseri
+TUR.48_1	tr79	Kilis
+TUR.49_1	tr71	Kinkkale
+TUR.4_1	tr04	Agri
+TUR.50_1	tr39	Kirklareli
+TUR.51_1	tr40	Kirsehir
+TUR.52_1	tr41	Kocaeli
+TUR.53_1	tr42	Konya
+TUR.54_1	tr43	Kütahya
+TUR.55_1	tr44	Malatya
+TUR.56_1	tr45	Manisa
+TUR.57_1	tr47	Mardin
+TUR.58_1	tr33	Mersin
+TUR.59_1	tr48	Mugla
+TUR.5_1	tr68	Aksaray
+TUR.60_1	tr49	Mus
+TUR.61_1	tr50	Nevsehir
+TUR.62_1	tr51	Nigde
+TUR.63_1	tr52	Ordu
+TUR.64_1	tr80	Osmaniye
+TUR.65_1	tr53	Rize
+TUR.66_1	tr54	Sakarya
+TUR.67_1	tr55	Samsun
+TUR.68_1	tr63	Sanliurfa
+TUR.69_1	tr56	Siirt
+TUR.6_1	tr05	Amasya
+TUR.70_1	tr57	Sinop
+TUR.71_1	tr73	Sirnak
+TUR.72_1	tr58	Sivas
+TUR.73_1	tr59	Tekirdag
+TUR.74_1	tr60	Tokat
+TUR.75_1	tr61	Trabzon
+TUR.76_1	tr62	Tunceli
+TUR.77_1	tr64	Usak
+TUR.78_1	tr65	Van
+TUR.79_1	tr77	Yalova
+TUR.7_1	tr06	Ankara
+TUR.80_1	tr66	Yozgat
+TUR.81_1	tr67	Zinguldak
+TUR.8_1	tr07	Antalya
+TUR.9_1	tr75	Ardahan
+TUV.1_1	tvfun	Funafuti
+TUV.2_1	tvnmg	Nanumanga
+TUV.3_1	tvnma	Nanumea
+TUV.5_1	tvnit	Niutao
+TUV.6_1	tvnui	Nui
+TUV.7_1	tvnkf	Nukufetau
+TUV.8_1	tvnkl	Nukulaelae
+TUV.9_1	tvvai	Vaitupu
+TWN.2_1	twkhh	Kaohsiung
+TWN.3_1	twnwt	New Taipei
+TWN.4_1	twtxg	Taichung
+TWN.5_1	twtnn	Tainan
+TWN.6_1	twtpe	Taipei
+TZA.10_1	tz12	Lindi
+TZA.11_1	tz26	Manyara
+TZA.12_1	tz13	Mara
+TZA.13_1	tz14	Mbeya
+TZA.14_1	tz16	Morogoro
+TZA.15_1	tz17	Mtwara
+TZA.16_1	tz18	Mwanza
+TZA.17_1	tz29	Njombe
+TZA.18_1	tz06	Kaskazini Pemba
+TZA.19_1	tz10	Kusini Pemba
+TZA.1_1	tz01	Arusha
+TZA.20_1	tz19	Pwani
+TZA.21_1	tz20	Rukwa
+TZA.22_1	tz21	Ruvuma
+TZA.23_1	tz22	Shinyanga
+TZA.24_1	tz30	Simiyu
+TZA.25_1	tz23	Singida
+TZA.26_1	tz24	Tabora
+TZA.27_1	tz25	Tanga
+TZA.28_1	tz07	Kaskazini Unguja
+TZA.29_1	tz11	Kusini Unguja
+TZA.2_1	tz02	Dar es Salaam
+TZA.30_1	tz15	Mjini Magharibi
+TZA.31_1	tz31	Songwe
+TZA.3_1	tz03	Dodoma
+TZA.4_1	tz27	Geita
+TZA.5_1	tz04	Iringa
+TZA.6_1	tz05	Kagera
+TZA.7_1	tz28	Katavi
+TZA.8_1	tz08	Kigoma
+TZA.9_1	tz09	Kilimanjaro
+UGA.10_1	ug203	Iganga
+UGA.11_1	ug204	Jinja
+UGA.12_1	ug404	Kabale
+UGA.13_1	ug405	Kabarole
+UGA.14_1	ug213	Kaberamaido
+UGA.15_1	ug101	Kalangala
+UGA.16_1	ug102	Kampala
+UGA.17_1	ug205	Kamuli
+UGA.18_1	ug413	Kamwenge
+UGA.19_1	ug414	Kanungu
+UGA.1_1	ug301	Adjumani
+UGA.20_1	ug206	Kapchorwa
+UGA.21_1	ug406	Kasese
+UGA.22_1	ug207	Katakwi
+UGA.23_1	ug112	Kayunga
+UGA.25_1	ug103	Kiboga
+UGA.26_1	ug408	Kisoro
+UGA.27_1	ug305	Kitgum
+UGA.28_1	ug306	Kotido
+UGA.29_1	ug208	Kumi
+UGA.2_1	ug302	Apac
+UGA.30_1	ug415	Kyenjojo
+UGA.33_1	ug307	Lira
+UGA.34_1	ug104	Luwero
+UGA.35_1	ug105	Masaka
+UGA.36_1	ug409	Masindi
+UGA.37_1	ug214	Mayuge
+UGA.38_1	ug209	Mbale
+UGA.39_1	ug410	Mbarara
+UGA.3_1	ug303	Arua
+UGA.40_1	ug308	Moroto
+UGA.41_1	ug309	Moyo
+UGA.42_1	ug106	Mpigi
+UGA.43_1	ug107	Mubende
+UGA.44_1	ug108	Mukono
+UGA.45_1	ug311	Nakapiripirit
+UGA.46_1	ug109	Nakasongola
+UGA.47_1	ug310	Nebbi
+UGA.48_1	ug411	Ntungamo
+UGA.49_1	ug312	Pader
+UGA.4_1	ug201	Bugiri
+UGA.50_1	ug210	Pallisa
+UGA.51_1	ug110	Rakai
+UGA.52_1	ug412	Rukungiri
+UGA.53_1	ug111	Sembabule
+UGA.54_1	ug215	Sironko
+UGA.55_1	ug211	Soroti
+UGA.56_1	ug212	Tororo
+UGA.57_1	ug113	Wakiso
+UGA.58_1	ug313	Yumbe
+UGA.5_1	ug401	Bundibugyo
+UGA.6_1	ug402	Bushenyi
+UGA.7_1	ug202	Busia
+UGA.8_1	ug304	Gulu
+UGA.9_1	ug403	Hoima
+UKR.10_1	ua68	Khmel'nyts'kyy
+UKR.11_1	ua30	Kiev City
+UKR.12_1	ua32	Kiev
+UKR.13_1	ua35	Kirovohrad
+UKR.14_1	ua46	L'viv
+UKR.15_1	ua09	Luhans'k
+UKR.16_1	ua48	Mykolayiv
+UKR.17_1	ua51	Odessa
+UKR.18_1	ua53	Poltava
+UKR.19_1	ua56	Rivne
+UKR.1_1	ua71	Cherkasy
+UKR.20_1	ua40	Sevastopol'
+UKR.21_1	ua59	Sumy
+UKR.22_1	ua61	Ternopil'
+UKR.23_1	ua21	Zakarpattia
+UKR.24_1	ua05	Vinnytsya
+UKR.25_1	ua07	Volyn
+UKR.26_1	ua23	Zaporizhia
+UKR.27_1	ua18	Zhytomyr
+UKR.2_1	ua74	Chernihiv
+UKR.3_1	ua77	Chernivtsi
+UKR.4_1	ua43	Crimea
+UKR.5_1	ua12	Dnipropetrovs'k
+UKR.6_1	ua14	Donets'k
+UKR.7_1	ua26	Ivano-Frankivs'k
+UKR.8_1	ua63	Kharkiv
+UKR.9_1	ua65	Kherson
+UMI.1_1	um81	Baker
+UMI.2_1	um84	Howland
+UMI.3_1	um86	Jarvis island
+UMI.4_1	um67	Johnston
+UMI.5_1	um89	Kingman Reef
+UMI.6_1	um71	Midway
+UMI.7_1	um76	Navassa
+UMI.8_1	um95	Palmyra
+UMI.9_1	um79	Wake
+URY.10_2	uymo	Montevideo
+URY.11_2	uypa	Paysandú
+URY.12_2	uyrn	Río Negro
+URY.13_2	uyrv	Rivera
+URY.14_2	uyro	Rocha
+URY.15_2	uysa	Salto
+URY.16_2	uysj	San José
+URY.17_2	uyso	Soriano
+URY.18_2	uyta	Tacuarembó
+URY.19_2	uytt	Treinta y Tres
+URY.1_2	uyar	Artigas
+URY.2_2	uyca	Canelones
+URY.3_2	uycl	Cerro Largo
+URY.4_2	uyco	Colonia
+URY.5_2	uydu	Durazno
+URY.6_2	uyfs	Flores
+URY.7_2	uyfd	Florida
+URY.8_2	uyla	Lavalleja
+URY.9_2	uyma	Maldonado
+USA.10_1	usfl	Florida
+USA.11_1	usga	Georgia
+USA.12_1	ushi	Hawaii
+USA.13_1	usid	Idaho
+USA.14_1	usil	Illinois
+USA.15_1	usin	Indiana
+USA.16_1	usia	Iowa
+USA.17_1	usks	Kansas
+USA.18_1	usky	Kentucky
+USA.19_1	usla	Louisiana
+USA.1_1	usal	Alabama
+USA.20_1	usme	Maine
+USA.21_1	usmd	Maryland
+USA.22_1	usma	Massachusetts
+USA.23_1	usmi	Michigan
+USA.24_1	usmn	Minnesota
+USA.25_1	usms	Mississippi
+USA.26_1	usmo	Missouri
+USA.27_1	usmt	Montana
+USA.28_1	usne	Nebraska
+USA.29_1	usnv	Nevada
+USA.2_1	usak	Alaska
+USA.30_1	usnh	New Hampshire
+USA.31_1	usnj	New Jersey
+USA.32_1	usnm	New Mexico
+USA.33_1	usny	New York
+USA.34_1	usnc	North Carolina
+USA.35_1	usnd	North Dakota
+USA.36_1	usoh	Ohio
+USA.37_1	usok	Oklahoma
+USA.38_1	usor	Oregon
+USA.39_1	uspa	Pennsylvania
+USA.3_1	usaz	Arizona
+USA.40_1	usri	Rhode Island
+USA.41_1	ussc	South Carolina
+USA.42_1	ussd	South Dakota
+USA.43_1	ustn	Tennessee
+USA.44_1	ustx	Texas
+USA.45_1	usut	Utah
+USA.46_1	usvt	Vermont
+USA.47_1	usva	Virginia
+USA.48_1	uswa	Washington
+USA.49_1	uswv	West Virginia
+USA.4_1	usar	Arkansas
+USA.50_1	uswi	Wisconsin
+USA.51_1	uswy	Wyoming
+USA.5_1	usca	California
+USA.6_1	usco	Colorado
+USA.7_1	usct	Connecticut
+USA.8_1	usde	Delaware
+USA.9_1	usdc	District of Columbia
+UZB.10_1	uzsa	Samarqand'
+UZB.11_1	uzsi	Sirdaryo
+UZB.12_1	uzsu	Surxondaryo
+UZB.13_1	uztk	Toshkent Shahri
+UZB.14_1	uzto	Toshkent
+UZB.1_1	uzan	Andijon
+UZB.2_1	uzbu	Buxoro
+UZB.3_1	uzfa	Farg'ona
+UZB.4_1	uzji	Jizzax
+UZB.5_1	uzqr	Qaraqalpaqstan
+UZB.6_1	uzqa	Qashqadaryo
+UZB.7_1	uzxo	Xorazm
+UZB.8_1	uzng	Namangan
+UZB.9_1	uznw	Navoiy
+VCT.1_1	vc01	Charlotte
+VCT.2_1	vc06	Grenadines
+VCT.3_1	vc02	Saint Andrew
+VCT.4_1	vc03	Saint David
+VCT.5_1	vc04	Saint George
+VCT.6_1	vc05	Saint Patrick
+VEN.10_1	vew	Dependencias Federales
+VEN.11_1	vea	Distrito Capital
+VEN.12_1	vei	Falcón
+VEN.13_1	vej	Guárico
+VEN.14_1	vek	Lara
+VEN.15_1	vel	Mérida
+VEN.16_1	vem	Miranda
+VEN.17_1	ven	Monagas
+VEN.18_1	veo	Nueva Esparta
+VEN.19_1	vep	Portuguesa
+VEN.1_1	vez	Amazonas
+VEN.20_1	ver	Sucre
+VEN.21_1	ves	Táchira
+VEN.22_1	vet	Trujillo
+VEN.23_1	vex	Vargas
+VEN.24_1	veu	Yaracuy
+VEN.25_1	vev	Zulia
+VEN.2_1	veb	Anzoátegui
+VEN.3_1	vec	Apure
+VEN.4_1	ved	Aragua
+VEN.5_1	vee	Barinas
+VEN.6_1	vef	Bolívar
+VEN.7_1	veg	Carabobo
+VEN.8_1	veh	Cojedes
+VEN.9_1	vey	Delta Amacuro
+VNM.10_1	vn58	Bình Phước
+VNM.11_1	vn40	Bình Thuận
+VNM.12_1	vnct	Cần Thơ
+VNM.13_1	vn59	Cà Mau
+VNM.14_1	vn04	Cao Bằng
+VNM.15_1	vn33	Đắk Lắk
+VNM.16_1	vn72	Đắk Nông
+VNM.17_1	vn39	Đồng Nai
+VNM.18_1	vn45	Đồng Tháp
+VNM.19_1	vndn	Đà Nẵng
+VNM.1_1	vn44	An Giang
+VNM.20_1	vn71	Điện Biên
+VNM.21_1	vn30	Gia Lai
+VNM.22_1	vn61	Hải Dương
+VNM.23_1	vnhp	Hải Phòng
+VNM.24_1	vn73	Hậu Giang
+VNM.25_1	vnsg	Hồ Chí Minh
+VNM.26_1	vn03	Hà Giang
+VNM.27_1	vnhn	Hà Nội
+VNM.28_1	vn63	Hà Nam
+VNM.29_1	vn23	Hà Tĩnh
+VNM.2_1	vn55	Bạc Liêu
+VNM.30_1	vn14	Hoà Bình
+VNM.31_1	vn66	Hưng Yên
+VNM.32_1	vn34	Khánh Hòa
+VNM.33_1	vn47	Kiên Giang
+VNM.34_1	vn28	Kon Tum
+VNM.35_1	vn09	Lạng Sơn
+VNM.36_1	vn01	Lai Châu
+VNM.37_1	vn35	Lâm Đồng
+VNM.38_1	vn02	Lào Cai
+VNM.39_1	vn41	Long An
+VNM.3_1	vn54	Bắc Giang
+VNM.40_1	vn67	Nam Định
+VNM.41_1	vn22	Nghệ An
+VNM.42_1	vn18	Ninh Bình
+VNM.43_1	vn36	Ninh Thuận
+VNM.44_1	vn68	Phú Thọ
+VNM.45_1	vn32	Phú Yên
+VNM.46_1	vn24	Quảng Bình
+VNM.47_1	vn27	Quảng Nam
+VNM.48_1	vn29	Quảng Ngãi
+VNM.49_1	vn13	Quảng Ninh
+VNM.4_1	vn53	Bắc Kạn
+VNM.50_1	vn25	Quảng Trị
+VNM.51_1	vn52	Sóc Trăng
+VNM.52_1	vn05	Sơn La
+VNM.53_1	vn37	Tây Ninh
+VNM.54_1	vn26	Thừa Thiên Huế
+VNM.55_1	vn20	Thái Bình
+VNM.56_1	vn69	Thái Nguyên
+VNM.57_1	vn21	Thanh Hóa
+VNM.58_1	vn46	Tiền Giang
+VNM.59_1	vn51	Trà Vinh
+VNM.5_1	vn56	Bắc Ninh
+VNM.60_1	vn07	Tuyên Quang
+VNM.61_1	vn49	Vĩnh Long
+VNM.62_1	vn70	Vĩnh Phúc
+VNM.63_1	vn06	Yên Bái
+VNM.6_1	vn50	Bến Tre
+VNM.7_1	vn43	Bà Rịa - Vũng Tàu
+VNM.8_1	vn31	Bình Định
+VNM.9_1	vn57	Bình Dương
+VUT.1_1	vumap	Malampa
+VUT.2_1	vupam	Penama
+VUT.3_1	vusam	Sanma
+VUT.4_1	vusee	Shefa
+VUT.5_1	vutae	Tafea
+VUT.6_1	vutob	Torba
+WLF.1_1	wfal	Alo
+WLF.2_1	wfsg	Singave
+WLF.3_1	wfuv	Uvéa
+WSM.10_1	wsvf	Va'a-o-Fonoti
+WSM.11_1	wsvs	Vaisigano
+WSM.1_1	wsaa	A'ana
+WSM.2_1	wsal	Aiga-i-le-Tai
+WSM.3_1	wsat	Atua
+WSM.4_1	wsfa	Fa'asaleleaga
+WSM.5_1	wsge	Gaga'emauga
+WSM.6_1	wsgi	Gagaifomauga
+WSM.7_1	wspa	Palauli
+WSM.8_1	wssa	Satupa'itea
+WSM.9_1	wstu	Tuamasaga
+YEM.10_1	yeam	Amran
+YEM.11_1	yedh	Dhamar
+YEM.12_1	yehd	Hadramawt
+YEM.13_1	yehj	Hajjah
+YEM.14_1	yeib	Ibb
+YEM.15_1	yela	Lahij
+YEM.16_1	yema	Ma'rib
+YEM.17_1	yera	Raymah
+YEM.18_1	yesd	Sa`dah
+YEM.19_1	yesn	San`a'
+YEM.1_1	yead	`Adan
+YEM.20_1	yesh	Shabwah
+YEM.21_1	yeta	Ta`izz
+YEM.2_1	yeab	Abyan
+YEM.3_1	yeba	Al Bayda'
+YEM.4_1	yeda	Al Dali'
+YEM.5_1	yehu	Al Hudaydah
+YEM.6_1	yeja	Al Jawf
+YEM.7_1	yemr	Al Mahrah
+YEM.8_1	yemw	Al Mahwit
+YEM.9_1	yesa	Amanat Al Asimah
+Z01.14_1	injk	Jammu and Kashmir
+Z06.1_1	pkjk	Azad Kashmir
+Z06.6_1	pkgb	Gilgit-Baltistan
+ZAF.1_1	zaec	Eastern Cape
+ZAF.2_1	zafs	Free State
+ZAF.3_1	zagp	Gauteng
+ZAF.4_1	zakzn	KwaZulu-Natal
+ZAF.5_1	zalp	Limpopo
+ZAF.6_1	zamp	Mpumalanga
+ZAF.7_1	zanw	North West
+ZAF.8_1	zanc	Northern Cape
+ZAF.9_1	zawc	Western Cape
+ZMB.10_1	zm01	Western
+ZMB.1_1	zm02	Central
+ZMB.2_1	zm08	Copperbelt
+ZMB.3_1	zm03	Eastern
+ZMB.4_1	zm04	Luapula
+ZMB.5_1	zm09	Lusaka
+ZMB.6_1	zm10	Muchinga
+ZMB.7_1	zm06	North-Western
+ZMB.8_1	zm05	Northern
+ZMB.9_1	zm07	Southern
+ZWE.10_1	zwmi	Midlands
+ZWE.1_1	zwbu	Bulawayo
+ZWE.2_1	zwha	Harare
+ZWE.3_1	zwma	Manicaland
+ZWE.4_1	zwmc	Mashonaland Central
+ZWE.5_1	zwme	Mashonaland East
+ZWE.6_1	zwmw	Mashonaland West
+ZWE.7_1	zwmv	Masvingo
+ZWE.8_1	zwmn	Matabeleland North
+ZWE.9_1	zwms	Matabeleland South

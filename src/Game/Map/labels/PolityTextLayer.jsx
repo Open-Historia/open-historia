@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { POLITY_TEXT_RENDERER_LAYER_ID } from "./polityTextCustomLayer.js";
 import { createPolityTextRuntime } from "./polityTextSync.js";
 import { projectionOf } from "../../../runtime/mapProjection.js";
@@ -50,7 +50,8 @@ export default function PolityTextLayer({
 }) {
   const runtimeRef = useRef(null);
   const latestRecordsRef = useRef(records);
-  latestRecordsRef.current = records;
+  // Only a committed set of names may be drawn by a map style callback.
+  useLayoutEffect(() => { latestRecordsRef.current = records; }, [records]);
   const latestVisibilityRef = useRef(visibility);
 
   useEffect(() => {
@@ -59,14 +60,15 @@ export default function PolityTextLayer({
     // The per-label logs are for debugging the renderer, not every mount.
     const diagnostics = mode !== "ptr1" || isPolityTextPtr1DebugEnabled();
 
+    const mountedRecords = latestRecordsRef.current;
     const requestedProbe = {
       requested: true,
       mounted: false,
       mode,
       layerId: POLITY_TEXT_RENDERER_LAYER_ID,
       fontFamilies: [...(fontFamilies ?? [])],
-      recordCount: mode === "ptr1" ? records.length : 1,
-      owners: mode === "ptr1" ? records.map((record) => record.owner) : ["Russian Federation"],
+      recordCount: mode === "ptr1" ? mountedRecords.length : 1,
+      owners: mode === "ptr1" ? mountedRecords.map((record) => record.owner) : ["Russian Federation"],
       isGlobe: Boolean(isGlobe),
       projection: projectionOf(mapInstance) || "unknown",
     };
@@ -134,7 +136,11 @@ export default function PolityTextLayer({
       mapInstance.off?.("projectiontransition", onMapReady);
       try {
         if (mapInstance.getLayer?.(POLITY_TEXT_RENDERER_LAYER_ID)) mapInstance.removeLayer(POLITY_TEXT_RENDERER_LAYER_ID);
-      } catch {}
+      } catch (error) {
+        // A style rebuild can remove the old layer before React unmounts.
+        // Still clear status, probes and the disposed runtime below.
+        if (mapInstance.style) console.warn("[map] Could not remove the country labels", error);
+      }
       onStatusChange?.({
         requested: false,
         mounted: false,

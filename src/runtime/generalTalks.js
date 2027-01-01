@@ -29,6 +29,9 @@ import { formationKindOf } from "./forces/formationNames.js";
 export const TALK_LINES_KEPT = 40;
 // The talk with all of a player's generals together (Game/AI/armyGeneral.js councilBriefing): no army's own.
 export const COUNCIL_TALK = "council";
+// Separate national staff correspondence from the generals, including
+// campaigns without a named army and campaigns where control changes.
+export const chiefTalk = country => "chief:" + String(country || "").trim().slice(0, 34);
 export const TALK_TEXT_MOST = 2400;
 export const TALK_ARMIES_KEPT = 60;
 const ORDERS_MOST = 16;
@@ -98,7 +101,7 @@ export const withTalkLines = (talks, armyId, lines, { armies = null } = {}) => {
   if (armies) {
     const there = new Set(list(armies).map((id) => clean(id, 40)));
     // (The talk with all the generals together is no army's, and is kept while there are any: COUNCIL_TALK.)
-    for (const id of Object.keys(all)) if (!there.has(id) && !(id === COUNCIL_TALK && there.size > 0)) delete all[id];
+    for (const id of Object.keys(all)) if (!id.startsWith("chief:") && !there.has(id) && !(id === COUNCIL_TALK && there.size > 0)) delete all[id];
   }
   return all;
 };

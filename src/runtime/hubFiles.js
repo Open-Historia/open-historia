@@ -131,7 +131,7 @@ const normalizeIndexPost = (raw) => {
     comments: wholeCount(source.comments),
     // When the scenario begins, as the hub's check read it (hubPosts.js startDate): the Community tab's Start date
     // filter. Left out here, every post had none, and any range showed nothing.
-    ...(typeof source.scenario_date === "string" && source.scenario_date.length <= 40 && !/[\u0000-\u001f]/.test(source.scenario_date)
+    ...(typeof source.scenario_date === "string" && source.scenario_date.length <= 40 && /^[\u0020-\uffff]*$/.test(source.scenario_date)
       ? { scenario_date: source.scenario_date }
       : {}),
     // The languages the scenario ships its own text in (server/scenarioLanguages.js),

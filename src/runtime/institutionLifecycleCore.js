@@ -1261,6 +1261,15 @@ const caseHasLapsed = (institution, entry, date) => {
   return days !== null && days >= INSTITUTION_LIFECYCLE_CASE_EXPIRY_DAYS;
 };
 
+// The continuous clock can check the same deadlines without cloning a
+// campaign (including its map and army) on days when nothing is due.
+export const institutionBusinessDue = (world, date) =>
+  Object.values(world?.institutions?.byId ?? {}).some(body =>
+    institutionPendingLifecycleCases(body).some(entry =>
+      entry.kind === "withdrawal" && entry.effectiveDate
+        ? noticeHasRun(entry.effectiveDate, date)
+        : caseHasLapsed(body, entry, date)));
+
 const lapsedAction = (kind) => (["invitation", "founding-invitation"].includes(kind) ? "invitation-lapsed"
   : kind === "application" ? "application-lapsed"
     : "motion-lapsed");

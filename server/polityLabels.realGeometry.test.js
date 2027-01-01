@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import polygonClipping from "polygon-clipping";
 
 import { aggregatePolityGeometry } from "../src/Game/Map/vnext/polityGeometry.js";
 import { buildPolityLabelCollections } from "../src/Game/Map/vnext/polityLabels.js";
@@ -414,9 +415,90 @@ test("CP4.2 containment validator does not treat a duplicated closing vertex as 
     "a diagonal crossing the concave void must not be accepted as an interior baseline");
 });
 
-// Remaining geometry-v2 acceptance criteria belong to CP5/CP6.
-test.todo("real geometry: equivalent owner surfaces remain stable across administrative subdivision changes");
-test.todo("real geometry: overview/detail presentations simplify one placement instead of relocating it");
+// Compare in pixels at the same zoom. The renderer works in Web Mercator,
+// where half a line's length need not be half its longitude/latitude span.
+const screenPoint = ([lng, lat]) => [
+  (lng * 8192) / 360,
+  (Math.asinh(Math.tan(lat * Math.PI / 180)) * 8192) / (2 * Math.PI),
+];
+const separation = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+const subdivide = (polygon) => {
+  const x = polygon[0].map(([lng]) => lng);
+  const west = Math.min(...x), east = Math.max(...x);
+  if (east - west <= 0.25 || east - west > 100) return [polygon];
+  const cut = west + (east - west) * 0.47;
+  const clipBetween = (a, b) => polygonClipping.intersection([polygon], [
+    [[a, -90], [b, -90], [b, 90], [a, 90], [a, -90]],
+  ]);
+  return [...clipBetween(west - 1, cut), ...clipBetween(cut, east + 1)];
+};
+
+test("real geometry: equivalent owner surfaces remain stable across administrative subdivision changes", () => {
+  const regions = MODERN_REGIONS.features.filter((feature) => (
+    REPRESENTATIVE_OWNERS.includes(feature.properties.owner)
+      || ["Philippines", "Solomon Islands", "United Kingdom", "Japan"].includes(feature.properties.owner)
+  ));
+  const layout = (features) => buildPolityLabelCollections(
+    aggregatePolityGeometry({ type: "FeatureCollection", features }),
+  ).pointLabelData.features;
+  const before = layout(regions);
+  const districts = regions.flatMap((region) => featurePolygons(region).flatMap(subdivide)
+    .map((coordinates) => ({ ...region, geometry: { type: "Polygon", coordinates } })));
+  assert.ok(districts.length > regions.length * 1.5);
+  const after = layout(districts);
+  assert.equal(after.length, before.length);
+  for (const { properties, geometry } of before) {
+    const { owner, rotation, presentation, labelSiteRole } = properties;
+    const updated = after.find((point) => point.properties.owner === owner);
+    assert.ok(updated, `missing label for ${owner} after subdivision`);
+    const drift = separation(screenPoint(geometry.coordinates), screenPoint(updated.geometry.coordinates));
+    assert.ok(drift < 1, `${owner} moved ${drift} pixels`);
+    const angle = Math.abs(rotation - updated.properties.rotation);
+    assert.ok(Math.min(angle, 180 - angle) < 1, `${owner} changed angle by ${angle} degrees`);
+    assert.equal(updated.properties.presentation, presentation, owner);
+    assert.equal(updated.properties.labelSiteRole, labelSiteRole, owner);
+  }
+});
+
+test("real geometry: overview/detail presentations simplify one placement instead of relocating it", () => {
+  const world = aggregatePolityGeometry(MODERN_REGIONS);
+  const { pointLabelData, lineLabelData } = buildPolityLabelCollections(world);
+  const points = new Map(pointLabelData.features.map((feature) => [feature.properties.owner, feature]));
+  assert.ok(lineLabelData.features.length > 50);
+  for (const line of lineLabelData.features) {
+    const { owner } = line.properties;
+    const point = points.get(owner);
+    assert.equal(point?.properties.presentation, "overview", owner);
+    assert.equal(line.properties.presentation, "detail", owner);
+    const path = line.geometry.coordinates.map(screenPoint);
+    const lengths = path.slice(1).map((end, index) => separation(path[index], end));
+    let remaining = lengths.reduce((sum, length) => sum + length, 0) / 2;
+    const i = lengths.findIndex((length) => {
+      if (length && remaining <= length) return true;
+      remaining -= length;
+      return false;
+    });
+    assert.ok(i >= 0, `missing path for ${owner}`);
+    const center = path[i].map((v, j) => v + (path[i + 1][j] - v) * remaining / lengths[i]);
+    assert.ok(separation(center, screenPoint(point.geometry.coordinates)) < 0.5, owner);
+  }
+});
+
+test("real geometry: a large or finely divided dependency cannot move the primary label overseas", () => {
+  const bounds = [
+    ["United States", -125, 25, -67, 49],
+    ["France", -5, 42, 8, 52],
+    ["Denmark", 8, 54, 13, 58],
+    ["United Kingdom", -6, 50, 2, 59],
+  ];
+  const labels = buildPolityLabelCollections(aggregatePolityGeometry(MODERN_REGIONS));
+  for (const [owner, west, south, east, north] of bounds) {
+    const [lng, lat] = primaryLabelFor(labels, owner).geometry.coordinates;
+    assert.ok(lng >= west && lng <= east && lat >= south && lat <= north,
+      `${owner} primary label moved overseas to ${lng}, ${lat}`);
+  }
+});
 
 test("PTR-1.5 publishes a bold typography envelope independent of the conservative legacy corridor", () => {
   const checks = [

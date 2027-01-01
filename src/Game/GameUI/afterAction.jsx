@@ -12,13 +12,25 @@
 // each turn's run came to (runtime/forces/warLog.js; afterActionData.js
 // forcesReportsFor).
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLibraryState, useActiveGameCountry } from "../../runtime/library.js";
-import { battlefieldSideOf, foldBattlefieldName } from "../../runtime/fronts/record.js";
-import { formatGameDateReadable } from "../../runtime/gameDates.js";
+import { battlefieldSideOf } from "../../runtime/fronts/record.js";
+import { formatGameDateReadable, formatGameDateShort } from "../../runtime/gameDates.js";
+import { getStoredLanguage } from "../../runtime/i18n.js";
+import { lookupLabel, uiString } from "../../runtime/translator.js";
+import { PeaceTermsForm, TermsText } from "./warAndPeace.jsx";
+import { peaceWording } from "./peaceDraft.js";
+import { pendingVictories, settlementWar } from "../../runtime/victorySettlement.js";
+import { soloSettlement } from "../AI/victoryPatch.js";
+import { getNationFlags } from "../../runtime/assets.js";
+import { resolvePolityFlag } from "../../runtime/polityFlags.js";
+import { bundledFlagUrl } from "../../runtime/countryFlags.js";
+import { conferenceBadge, useConferenceShapes } from "./ConferenceChart.jsx";
+import { confirmVictory } from "../AI/gameplay.js";
+import { countryLabel } from "./countryLabel.js";
 import { SAFE_BOTTOM, SAFE_TOP } from "../../runtime/mobileUi.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
-import { allReportsFor, daysFought, isRecentReport, reportKey, talliesOf, turningPointsOf } from "./afterActionData.js";
+import { allReportsFor, closingTreaties, daysFought, isRecentReport, reportKey, reportRef, requestedReport, seenReport, talliesOf, turningPointsOf } from "./afterActionData.js";
 import { placeName } from "./warRoomData.js";
 import { AMBER, BONE, BONE_FAINT, BONE_SOFT, RED, STEEL, keyStyle, linkStyle, plateStyle, rivetStyle, stencilStyle, trayStyle } from "./warRoomTheme.js";
 import { useTurnRunning } from "./useTurnRunning.js";
@@ -45,8 +57,22 @@ const markSeen = (key) => {
 const TONE_OWN = AMBER;
 const TONE_ENEMY = "#e0454d";
 
-const Who = ({ name }) => <span data-no-translate style={{ color: BONE, fontWeight: 700 }}>{name}</span>;
-const Place = ({ at }) => <span data-no-translate>{placeName(at) || at}</span>;
+const reportDate = date => {
+  const language = getStoredLanguage();
+  return (language === "en" ? formatGameDateReadable(date) : formatGameDateShort(date, language)) || date;
+};
+const placeLabel = at => {
+  const name = placeName(at) || at;
+  return lookupLabel(name) || name;
+};
+function seaLabel(at) {
+  if (!at || at === "at sea") return uiString("At sea");
+  if (at.startsWith("off ")) return uiString("off {{name}}", { name: placeLabel(at.slice(4)) });
+  return placeLabel(at.replace(/^in the /u, ""));
+}
+
+const Who = ({ name }) => <bdi data-no-translate style={{ color: BONE, fontWeight: 700 }}>{name}</bdi>;
+const Place = ({ at }) => <bdi data-no-translate>{placeLabel(at)}</bdi>;
 
 // One turning point, in words.
 const Moment = ({ moment, names }) => {
@@ -72,14 +98,43 @@ const Moment = ({ moment, names }) => {
     case "assault": return <>{who} stormed {at}.</>;
     case "bombed": return <>{who} bombed {at} from the air.</>;
     // (A war fought on the forces engine: runtime/forces/warLog.js.)
-    case "region": return <>{who} took the whole of {at}.</>;
+    case "region": return <span data-no-translate>{uiString("{{who}} took the whole of {{at}}.", {
+      who: names[moment.s], at: placeLabel(moment.at),
+    })}</span>;
     case "ring": return <>{who} closed a ring round ground of {enemy} near {at}, and it fell.</>;
     case "battle": return Number(moment.days) > 0 ? <>{who} attacked at {at}, a fight of {moment.days} days.</> : <>{who} attacked at {at}.</>;
     // (A battle at sea won, where naval.js tells it: "in the Baltic", "off Danzig", "at sea".)
-    case "sea": return Number(moment.sunk) > 0 ? <>{who} beat the fleets of {enemy} {at}, and sank {moment.sunk}.</> : <>{who} beat the fleets of {enemy} {at}.</>;
+    case "sea": return <span data-no-translate>
+      {uiString("{{winner}} wins a naval battle against {{loser}}.", {
+        winner: names[moment.s], loser: names[1 - moment.s],
+      })} <bdi>{seaLabel(moment.at)}</bdi>
+      {Number(moment.sunk) > 0 && <> · {uiString("Fleets sunk")} {moment.sunk.toLocaleString(getStoredLanguage())}</>}
+    </span>;
     default: return null;
   }
 };
+
+// Use the report's counts. An absent loss record is not a recorded zero.
+function Tally({ side, tally, name, forces }) {
+  const language = getStoredLanguage();
+  const towns = tally.towns.slice(0, 4).map(town => placeLabel(town.at));
+  const rows = [
+    [uiString("Towns taken"), tally.towns.length, towns.length && towns.join(", ") + (tally.towns.length > 4 ? "…" : "")],
+    [uiString("Whole regions taken"), forces?.regions?.[side] || null],
+    [uiString("Lines breached"), tally.breached || null],
+    [uiString("Surrenders"), tally.surrendered || null],
+    [uiString("Troop losses"), forces?.lost?.[side] || null, null, true],
+  ];
+  return <section data-no-translate className="oh-war-tally">
+    <Who name={name} />
+    {rows.map(([label, amount, detail, estimate]) => Number.isFinite(amount) && (
+      <div key={label}>
+        <span>{label}{detail ? <small>{detail}</small> : null}</span>
+        <bdi>{estimate && "≈ "}{amount.toLocaleString(language)}</bdi>
+      </div>
+    ))}
+  </section>;
+}
 
 // Each side's formations as the war went, a line a side.
 const StrengthChart = ({ strength, tones }) => {
@@ -101,9 +156,17 @@ const StrengthChart = ({ strength, tones }) => {
 };
 
 //   record   the closed battlefield; mine, the country the player plays; onClose
-export const AfterActionReport = ({ record, mine, onClose }) => {
+export const AfterActionReport = ({ record, mine, treaties = [], decision, onClose }) => {
   const side = battlefieldSideOf(record, mine);
-  const names = record.sides.map((members) => members[0] ?? "");
+  // Chronicle strengths and casualties are recorded by side. Never label
+  // a whole coalition's numbers as losses suffered by its first member.
+  const list = new Intl.ListFormat(getStoredLanguage(), { type: "conjunction" });
+  const names = record.sides.map(members => list.format(members.map(countryLabel)));
+  const body = useRef(null);
+  const numberSigned = treaties.length;
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [record.warId, record.closedDate, numberSigned]);
   const tones = [0, 1].map((at) => (side < 0 ? (at === 0 ? BONE : BONE_SOFT) : at === side ? TONE_OWN : TONE_ENEMY));
   const points = useMemo(() => turningPointsOf(record.chronicle), [record]);
   const tallies = useMemo(() => talliesOf(record.chronicle), [record]);
@@ -135,10 +198,10 @@ export const AfterActionReport = ({ record, mine, onClose }) => {
             <div style={{ ...stencilStyle, color: BONE_SOFT, fontSize: "0.68rem", letterSpacing: "0.2em" }}>After-action report</div>
             <div data-no-translate style={{ ...stencilStyle, color: BONE, fontSize: "1.15rem", letterSpacing: "0.12em", marginTop: "0.15rem", overflowWrap: "anywhere" }}>{record.name}</div>
             <div style={{ color: BONE_SOFT, fontSize: "0.74rem", marginTop: "0.2rem" }}>
-              <span data-no-translate>{record.sides[0].join(", ")}</span> against <span data-no-translate>{record.sides[1].join(", ")}</span>
+              <span data-no-translate>{record.sides[0].map(countryLabel).join(", ")}</span> {["ru", "uk"].includes(getStoredLanguage()) ? "—" : uiString("against")} <span data-no-translate>{record.sides[1].map(countryLabel).join(", ")}</span>
             </div>
             <div style={{ color: BONE_FAINT, fontSize: "0.7rem", marginTop: "0.12rem" }}>
-              {formatGameDateReadable(record.openedDate) || record.openedDate} to {formatGameDateReadable(record.closedDate) || record.closedDate}
+              <bdi data-no-translate>{reportDate(record.openedDate)} – {reportDate(record.closedDate)}</bdi>
               {days !== null && <> · {days} days</>}
             </div>
           </div>
@@ -146,7 +209,18 @@ export const AfterActionReport = ({ record, mine, onClose }) => {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>
           </button>
         </div>
-        <div style={{ overflowY: "auto", padding: "0.7rem 1.1rem 1rem" }}>
+        <div ref={body} data-oh-report-body="" style={{ overflowY: "auto", padding: "0.7rem 1.1rem 1rem" }}>
+          {decision}
+          {treaties.map(treaty => (
+            <section key={treaty.id} data-no-translate data-oh-part="warReport.peace" style={{ ...trayStyle(false), padding: ".55rem .65rem",
+              borderInlineStart: "2px solid " + AMBER, marginBottom: ".6rem", color: BONE_SOFT, fontSize: ".76rem", lineHeight: 1.45 }}>
+              <div style={{ ...stencilStyle, color: AMBER, fontSize: ".68rem", marginBottom: ".25rem" }}>
+                {uiString("Peace treaty")}{(treaties.length > 1 || decision) && <> · {countryLabel(treaty.to)}</>}
+                {treaty.date !== record.closedDate && <> · {reportDate(treaty.date)}</>}
+              </div>
+              <TermsText terms={treaty.terms} />
+            </section>
+          ))}
           {first && last && (
             <div style={{ ...trayStyle(false), padding: "0.45rem 0.55rem" }}>
               <div style={{ ...stencilStyle, fontSize: "0.66rem" }}>Strength</div>
@@ -159,30 +233,20 @@ export const AfterActionReport = ({ record, mine, onClose }) => {
               ))}
             </div>
           )}
+          {!record.noLog && <>
           <div style={{ ...stencilStyle, fontSize: "0.7rem", marginTop: "0.8rem" }}>Turning points</div>
           {points.length === 0 && <div style={{ color: BONE_SOFT, fontSize: "0.74rem", marginTop: "0.3rem" }}>Nothing that turned the war was kept of it.</div>}
           <ol style={{ listStyle: "none", margin: "0.3rem 0 0", padding: 0 }}>
             {points.map((moment) => (
               <li key={`${moment.order}`} style={{ borderLeft: `2px solid ${tones[moment.s] ?? BONE_FAINT}`, color: BONE_SOFT, fontSize: "0.76rem", lineHeight: 1.4, marginTop: "0.35rem", paddingLeft: "0.55rem" }}>
-                <div style={{ color: BONE_FAINT, fontSize: "0.66rem" }}>{formatGameDateReadable(moment.d) || moment.d}</div>
+                <div style={{ color: BONE_FAINT, fontSize: "0.66rem" }}><bdi data-no-translate>{reportDate(moment.d)}</bdi></div>
                 <Moment moment={moment} names={names} />
               </li>
             ))}
           </ol>
           <div style={{ ...stencilStyle, fontSize: "0.7rem", marginTop: "0.8rem" }}>What each side came to</div>
-          {[0, 1].map((at) => (
-            <div key={at} style={{ color: BONE_SOFT, fontSize: "0.74rem", lineHeight: 1.45, marginTop: "0.3rem" }}>
-              <Who name={names[at]} />:{" "}
-              {tallies[at].towns.length > 0
-                ? <>took {tallies[at].towns.length} {tallies[at].towns.length === 1 ? <>town</> : <>towns</>} (<span data-no-translate>{tallies[at].towns.slice(0, 4).map((town) => placeName(town.at) || town.at).join(", ")}</span>{tallies[at].towns.length > 4 && <> and more</>})</>
-                : <>took no town</>}
-              {tallies[at].breached > 0 && <>; broke through a fortified line {tallies[at].breached === 1 ? <>once</> : <>{tallies[at].breached} times</>}</>}
-              {tallies[at].surrendered > 0 && <>; had troops surrounded and surrender {tallies[at].surrendered === 1 ? <>once</> : <>{tallies[at].surrendered} times</>}</>}
-              {record.forces?.regions?.[at] > 0 && <>; took {record.forces.regions[at]} {record.forces.regions[at] === 1 ? <>region</> : <>regions</>} whole</>}
-              {record.forces?.lost?.[at] > 0 && <>; lost about {Number(record.forces.lost[at]).toLocaleString()} men</>}
-              .
-            </div>
-          ))}
+          {[0, 1].map(at => <Tally key={at} side={at} tally={tallies[at]} name={names[at]} forces={record.forces} />)}
+          </>}
           <div style={{ marginTop: "0.9rem" }}>
             <button type="button" className="oh-tap" onClick={onClose} style={keyStyle(false, false)}>Close</button>
           </div>
@@ -192,9 +256,78 @@ export const AfterActionReport = ({ record, mine, onClose }) => {
   );
 };
 
+function VictoryConference({ world, war, seats, campaign, game, busy }) {
+  const [picked, choose] = useState("");
+  const [flags, setFlags] = useState({});
+  useEffect(() => {
+    let current = true;
+    const load = () => getNationFlags().then(value => { if (current) setFlags(value); });
+    load();
+    window.addEventListener("oh:flags-updated", load);
+    return () => { current = false; window.removeEventListener("oh:flags-updated", load); };
+  }, []);
+  const current = seats.find(item => item.loser === picked);
+  const conference = Boolean(war.outcome.chair);
+  const signed = war.outcome.signatures?.length || 0;
+  const country = name => {
+    const url = bundledFlagUrl(resolvePolityFlag({ polity: name, world, flags }).imageUrl);
+    return <span className="oh-conference-country">
+      {url && <img alt="" src={url} onError={e => { e.currentTarget.hidden = true; }} />}
+      <bdi>{countryLabel(name)}</bdi>
+    </span>;
+  };
+  return <section data-oh-part="warReport.victory" className="oh-war-victory" style={trayStyle(false)}>
+    <div data-no-translate className="oh-war-victory-heading" style={{ ...stencilStyle, color: AMBER }}>
+      {conference ? <>{uiString("Peace conference")} · {signed} / {signed + seats.length}</> :
+        <>{uiString("Victory")} · {countryLabel(seats[0].winner)} — {countryLabel(seats[0].loser)}</>}
+    </div>
+    {!current && !conference && <div data-no-translate>{uiString("Choose the regions to keep. The rest return to the defeated country.")}</div>}
+    {!current && seats.map(item => (
+      <div key={item.loser} className={conference ? "oh-conference-seat" : undefined} data-no-translate="">
+        {conference && <div>
+          <strong>{country(item.loser)}</strong>
+          <div className="oh-conference-pair">{uiString("Leading power")} · {countryLabel(item.beneficiary)}</div>
+        </div>}
+        <button data-oh-part="warReport.choose" data-country={item.loser} className="oh-tap" type="button" disabled={busy}
+          style={keyStyle(false, busy)} onClick={() => choose(item.loser)}>{uiString("Set peace terms")}</button>
+      </div>
+    ))}
+    {current && <VictoryDecision key={current.stamp} world={world} war={war} victory={current}
+      campaign={campaign} game={game} busy={busy} back={() => choose("")} country={country} />}
+  </section>;
+}
+
+function VictoryDecision({ world, war, victory, campaign, game, busy, back, country }) {
+  const { winner, loser, stamp, ranked, control, beneficiary } = victory;
+  const articleWar = useMemo(() => settlementWar(war, loser), [war, loser]);
+  const shapes = useConferenceShapes(victory.areas);
+  const apply = async terms => {
+    const ok = await confirmVictory({ campaign, game, decision: { warId: war.id, winner, loser, stamp, terms },
+      words: read => peaceWording(read, uiString) });
+    return ok ? "" : uiString("No settlement was applied. Check control of the regions and both national accounts.");
+  };
+  const digits = new Intl.NumberFormat(getStoredLanguage(), { maximumFractionDigits: 2 });
+  return <>
+    {war.outcome.chair ? <div data-no-translate="" className="oh-conference-summary">
+      <strong>{country(loser)}</strong>
+      <span>{uiString("Leading power")} · {countryLabel(beneficiary)}</span>
+      <div className="oh-conference-control">
+        {ranked.map(name => <span key={name}>
+          {conferenceBadge(victory, name)}{country(name)} <b>{digits.format(control.get(name))}</b>
+        </span>)}
+      </div>
+      <small>{uiString("Each selected region goes to the power that controls it. The rest go back.")}</small>
+      {!victory.annexable && <small>{uiString("Annexation requires one power to control every region.")}</small>}
+      {victory.divided > 0 && <small>{uiString("Divided regions return intact.")}</small>}
+    </div> : <div data-no-translate>{uiString("Choose the regions to keep. The rest return to the defeated country.")}</div>}
+    <PeaceTermsForm settlement victory={victory} shapes={shapes} viewer={beneficiary} enemy={loser} world={world} war={articleWar}
+      date={game.gameDate} busy={busy} onSend={apply} onCancel={back} />
+  </>;
+}
+
 // Puts the report of a battlefield the player fought on before the player once, as it closes, and opens one when
 // asked (OPEN_REPORT_EVENT). Not while a turn is being worked out and shown.
-export const AfterActionReports = () => {
+export const AfterActionReports = ({ onReading }) => {
   const world = useRuntimeState("world");
   const game = useRuntimeState("game");
   const { activeGame } = useLibraryState();
@@ -203,51 +336,69 @@ export const AfterActionReports = () => {
   // A report asked for by name, and how many have been closed (what was seen is read again then).
   const [asked, setAsked] = useState(null);
   const [closed, setClosed] = useState(0);
-  const reports = useMemo(() => allReportsFor(world, mine), [world?.battlefields, world?.forcesWarLog, world?.wars, mine]);
+  const reports = useMemo(() => allReportsFor(world, mine), [world, mine]);
   const campaign = activeGame?.id ?? "";
   // A war just over: its report, once.
   const due = useMemo(() => {
     if (turnRunning) return null;
     const seen = new Set(readSeen());
-    return reports.find((record) => !seen.has(reportKey(campaign, record)) && isRecentReport(record, game?.gameDate)) ?? null;
+    return reports.find((record) => !seen.has(reportKey(campaign, record)) &&
+      !seen.has(seenReport(campaign, record)) && isRecentReport(record, game?.gameDate)) ?? null;
     // (`closed` reads what was seen again.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reports, campaign, game?.gameDate, turnRunning, closed]);
   // One asked for.
   useEffect(() => {
-    const open = (event) => setAsked(foldBattlefieldName(event?.detail?.name));
+    const open = (event) => setAsked(event?.detail ?? null);
     window.addEventListener(OPEN_REPORT_EVENT, open);
     return () => window.removeEventListener(OPEN_REPORT_EVENT, open);
   }, []);
-  const record = asked ? reports.find((entry) => foldBattlefieldName(entry.name) === asked) ?? null : due;
+  const record = requestedReport(reports, asked) ?? due;
+  // A victory can unlock an achievement on the same day. Let the
+  // notification wait until the player has finished reading the report.
+  const reading = Boolean(record);
+  useLayoutEffect(() => {
+    if (!reading) return;
+    onReading?.(true);
+    return () => onReading?.(false);
+  }, [onReading, reading]);
   if (!record) return null;
   const close = () => {
-    markSeen(reportKey(campaign, record));
+    markSeen(seenReport(campaign, record));
     setAsked(null);
     setClosed((count) => count + 1);
   };
-  return <AfterActionReport record={record} mine={mine} onClose={close} />;
+  const war = world.wars?.find(row => row.id === record.warId && row.endedDate === record.closedDate);
+  const seats = soloSettlement(game) && game.country === mine ? pendingVictories(world, war, mine) : [];
+  const decision = seats.length > 0 && <VictoryConference key={campaign + reportRef(record)} world={world}
+    war={war} game={game} seats={seats} campaign={campaign} busy={turnRunning} />;
+  return <AfterActionReport record={record} mine={mine} decision={decision} treaties={closingTreaties(world, record, mine)} onClose={close} />;
 };
 
 // The reports there are for the country shown, to read again (the Diplomacy pane: stats.jsx).
-export const WarReportsList = ({ world, country, style = null }) => {
-  const reports = useMemo(() => allReportsFor(world, country), [world?.battlefields, world?.forcesWarLog, world?.wars, country]);
+export const WarReportsList = ({ world, country, target = country, style = null }) => {
+  const reports = useMemo(() => allReportsFor(world, country, target), [world, country, target]);
+  const mine = useActiveGameCountry();
+  const game = useRuntimeState("game");
+  const canSign = soloSettlement(game) && game.country === mine && mine === country;
   if (reports.length === 0) return null;
   return (
     <div data-oh-war-reports="" style={style}>
       <div style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.72rem", fontWeight: 800, padding: "0.55rem 0.65rem" }}>War reports</div>
       {reports.map((record) => (
-        <div key={record.name} style={{ alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.5rem", justifyContent: "space-between", padding: "0.45rem 0.65rem" }}>
+        <div key={reportRef(record)} style={{ alignItems: "center", borderTop: "1px solid rgba(255,255,255,0.07)", display: "flex", gap: "0.5rem", justifyContent: "space-between", padding: "0.45rem 0.65rem" }}>
           <div style={{ minWidth: 0 }}>
             <div data-no-translate style={{ color: "rgba(255,255,255,0.86)", fontSize: "0.72rem", fontWeight: 750 }}>{record.name}</div>
-            <div style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.61rem", marginTop: "0.14rem" }}>Ended {formatGameDateReadable(record.closedDate) || record.closedDate}</div>
+            <div style={{ color: "rgba(255,255,255,0.38)", fontSize: "0.61rem", marginTop: "0.14rem" }}>Ended <bdi data-no-translate>{reportDate(record.closedDate)}</bdi></div>
           </div>
           <button
             type="button"
             className="oh-tap-row"
-            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_REPORT_EVENT, { detail: { name: record.name } }))}
+            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_REPORT_EVENT, { detail: { name: record.name, ref: reportRef(record) } }))}
             style={{ ...linkStyle, color: "#2bc1f3", fontSize: "0.66rem" }}
-          >Read the report</button>
+          >{canSign && world.wars?.some(w => w.id === record.warId &&
+            w.endedDate === record.closedDate && pendingVictories(world, w, country).length > 0)
+            ? uiString("Set peace terms") : uiString("Read the report")}</button>
         </div>
       ))}
     </div>

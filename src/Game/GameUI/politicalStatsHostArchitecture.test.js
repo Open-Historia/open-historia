@@ -13,7 +13,7 @@ test("Beta custom Stats hosts a separate Political Actors knowledge projection",
 });
 
 test("opened political intelligence crosses the gameplay lazy boundary", () => {
-  const lazy = fs.readFileSync(new URL("..\/AI\/gameplayLazy.js", import.meta.url), "utf8");
+  const lazy = fs.readFileSync(new URL("../AI/gameplayLazy.js", import.meta.url), "utf8");
   assert.match(lazy, /readOpenedIntercepts/);
 });
 

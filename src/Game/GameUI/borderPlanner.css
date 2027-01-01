@@ -1,0 +1,68 @@
+/*! Open Historia — War Room front drawing and review. AGPL-3.0-or-later (see LICENSE). */
+.oh-front-clock:not(:empty) { flex: none; padding: .6rem .9rem 0; }
+.oh-front-clock[data-folded=true]:not(:empty) { padding-block: .4rem; }
+.oh-front-clock .oh-clock-hud { border: 0; padding-top: 0; }
+.oh-front-ribbon {
+  position: fixed;
+  top: calc(3.65rem + env(safe-area-inset-top, 0px));
+  left: calc(5.8rem + env(safe-area-inset-left, 0px));
+  right: calc(var(--oh-room-size, 0px) + .75rem);
+  z-index: 9997;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  color: var(--oh-hud-text, #eef2f6);
+  font: 500 .78rem/1.35 sans-serif;
+}
+.oh-front-ribbon section {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .35rem .65rem;
+  padding: .5rem .65rem;
+  max-width: min(100%, 48rem);
+  max-height: 28dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: rgba(25,27,32,.96);
+  border: 1px solid var(--oh-grey-border, #4a505b);
+  border-radius: .82rem;
+  box-shadow: 0 5px 24px #0005;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+}
+.oh-front-ribbon svg { flex: none; color: #f4c65e; }
+.oh-front-ribbon [role=status] { flex: 1 1 12rem; }
+.oh-front-ribbon [data-oh-front-ready] { color: #96e5ff; flex: 0 1 auto; }
+.oh-front-ribbon :is(button,input) {
+  min-width: 0;
+  min-height: 2rem;
+  padding: .34rem .5rem;
+  border-radius: .46rem;
+  background: rgba(255,255,255,.065);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--oh-grey-border, #484c54);
+  cursor: pointer;
+}
+.oh-front-ribbon button { font-weight: 650; }
+.oh-front-ribbon button[data-oh-front-start] { background: #2bc1f322; border-color: #2bc1f399; }
+.oh-front-ribbon button:enabled:hover {
+  background: rgba(255,255,255,.12);
+  border-color: var(--oh-ui-accent, #2bc1f3);
+}
+.oh-front-ribbon :disabled { opacity: .48; cursor: default; }
+.oh-front-ribbon input { width: 4rem; cursor: text; text-align: center; }
+@media (pointer:coarse) {
+  .oh-front-ribbon :is(button,input) { min-height: 2.45rem; }
+}
+.oh-front-ribbon[data-mobile=true] {
+  top: calc(.5rem + env(safe-area-inset-top, 0px));
+  left: calc(4.8rem + env(safe-area-inset-left, 0px));
+  right: calc(.4rem + env(safe-area-inset-right, 0px));
+}
+.oh-front-ribbon[data-mobile=true] section { gap: .28rem .46rem; padding: .36rem .45rem; }
+.oh-front-ribbon[data-mobile=true] [role=status] { flex-basis: 9rem; }
+.oh-front-ribbon[data-mobile=true] [data-oh-front-ready] { flex-basis: auto; }

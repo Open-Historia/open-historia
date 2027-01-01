@@ -107,6 +107,17 @@ export const readinessEventShiftIssue = (world, change) => {
   return readinessTargetIssue(world, change.code);
 };
 
+// Project admission may inherit only an actual scenario rating of the same
+// active polity. It must not import a group with a colliding display name.
+export const projectMilitaryBaseline = (world, name) => {
+  const identity = resolvePolityIdentity(name, world, { allowUnknown: false, requireActive: false, allowStockBase: true });
+  const owner = canonicalOwnerName(name, buildOwnerAliasMap(world?.polityOverrides));
+  if (!identity.resolved || identity.resolved !== owner) return null;
+  const record = world?.polityOverrides?.[owner];
+  if (!record?.military || ["dissolved", "dormant"].includes(record.status)) return null;
+  return record.military;
+};
+
 export const readinessTargetIssue = (world, name) => {
   const identity = resolvePolityIdentity(name, world, { allowUnknown: false, requireActive: false, allowStockBase: true });
   const owner = canonicalOwnerName(name, buildOwnerAliasMap(world?.polityOverrides));

@@ -4,6 +4,7 @@
  */
 
 import ColorPicker from "../runtime/ColorPicker.jsx";
+import { useCommittedRef } from "../runtime/useCommittedRef.js";
 import { useEffect, useId, useRef, useState } from "react";
 
 // Small form-field building blocks + color helpers for the editor panels.
@@ -143,8 +144,7 @@ export const TagField = ({ value, onChange, suggestions = [], placeholder = "add
   };
   // The listeners below are bound once; route through a ref so they always see the
   // latest tags (a stale closure would drop tags added earlier this session).
-  const commitRef = useRef(commit);
-  commitRef.current = commit;
+  const commitRef = useCommittedRef(commit);
 
   // Commit a half-typed tag on a pointer-down ANYWHERE outside the field — the map
   // included — and when the field unmounts (e.g. you click another region). Without
@@ -153,20 +153,23 @@ export const TagField = ({ value, onChange, suggestions = [], placeholder = "add
   // never fired and the tag was silently lost. A capture-phase listener runs first,
   // before that preventDefault.
   useEffect(() => {
+    // React detaches both refs before a passive cleanup. Keep the actual
+    // input so a keyboard change of selection can still finish its draft.
+    const input = inputRef.current;
+    const wrap = wrapRef.current;
+    const flush = () => {
+      if (input?.value.trim()) commitRef.current(input.value);
+    };
     const onPointerDown = (e) => {
-      const input = inputRef.current;
-      const wrap = wrapRef.current;
-      if (input && wrap && input.value.trim() && !wrap.contains(e.target)) {
-        commitRef.current(input.value);
-      }
+      if (wrap && !wrap.contains(e.target)) flush();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       // Flush a pending tag on unmount so switching regions mid-type never drops it.
-      if (inputRef.current?.value.trim()) commitRef.current(inputRef.current.value);
+      flush();
     };
-  }, []);
+  }, [commitRef]);
 
   return (
     <span ref={wrapRef} style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%" }}>

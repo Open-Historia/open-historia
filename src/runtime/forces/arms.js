@@ -95,6 +95,12 @@ export const armsReader = (types) => {
     of: (id) => byId.get(id) ?? null,
     // A fleet's figures: its type's; else those of the type of its role its country may field; else a plain ship's.
     ship: (fleet) => byId.get(fleet?.unitType) ?? roleType("naval", roleOf(fleet?.kind), fleet?.owner) ?? plainOf(roleOf(fleet?.kind)),
+    // Older scenarios and individual reinforcements can name a role
+    // without an explicit air type. Resolve it for all orders and views.
+    wing: (wing) => {
+      const typed = byId.get(wing?.unitType);
+      return typed?.base === "air" ? typed : roleType("air", wing?.kind, wing?.owner);
+    },
     // The sea type of a role a country may field, or null: its figures.
     seaRole: (role, owner) => roleType("naval", role, owner),
     airRole: (role, owner) => roleType("air", role, owner),

@@ -40,7 +40,7 @@ const fold = (value) => str(value).toLowerCase();
 export const AI_FLAG_NAME_MAX = 200;
 
 // The creator, loaded only when an answer designs a flag.
-const designWithCreator = async (svg) => (await import("../Editor/FlagCreator/flagcraft.js")).designOfSvg(svg);
+export const designWithCreator = async (svg) => (await import("../Editor/FlagCreator/flagcraft.js")).designOfSvg(svg);
 
 // The country a change's flag goes on: the new name of a rename (the flags are
 // re-keyed to it before these apply), otherwise the polity it addresses.

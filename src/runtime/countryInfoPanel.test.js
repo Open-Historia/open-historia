@@ -252,3 +252,11 @@ test("the briefing cache keeps the newest entries within its bound", () => {
   cache.clear();
   assert.equal(cache.size, 0);
 });
+
+test("regions with identical labels count separately while duplicate map rows count once", () => {
+  const regions = ["BLR.5_1", "BLR.7_1"].map(id => ({ id, country: "Belarus", name: "Minsk" }));
+  const common = { catalog: [...regions, regions[0]], polityKey: "Belarus" };
+  assert.deepEqual(classifyPolityRegions(common).sovereign, ["Minsk", "Minsk"]);
+  const nameOf = id => id === regions[0].id ? "Минская область" : "Минск";
+  assert.deepEqual(classifyPolityRegions({ ...common, nameOf }).sovereign, ["Минская область", "Минск"]);
+});

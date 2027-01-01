@@ -7,7 +7,9 @@
 // speak to him from the war room's drawer (forcesRoom.jsx), which this fills
 // while it is open:
 //
-//   one thing said     is one request (AI/gameplay.js askArmyGeneral). He is
+//   /status            reads the current roster locally (generalStatus.js)
+//   /orders            opens the joint command desk for this army
+//   other messages     cost one request each (AI/gameplay.js askArmyGeneral). He is
 //                      told the engine's own reading of his army and the ground
 //                      it stands on, made that moment (runtime/forces/briefing.js)
 //   what he does       the orders in his answer are sent as the room's own keys
@@ -25,13 +27,16 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { askArmyGeneral, askGeneralsTogether } from "../AI/gameplayLazy.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
-import { inSharedGame } from "../../multiplayer/client/sharedGameBridge.js";
+import { inSharedGame, isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { sendForcesOp } from "../../runtime/forcesWrites.js";
+import { ChiefOfStaff } from "./ChiefOfStaff.jsx";
 import { FormationWords } from "./forcesDeployedWords.jsx";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { mutateWorldState } from "../../runtime/gameState.js";
 import { keepTalk, readTalk } from "../../runtime/generalTalks.js";
+import { uiString } from "../../runtime/translator.js";
+import { generalStatus, isGeneralStatus, isJointCommand } from "./generalStatus.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { useTouchPrimary } from "../../runtime/mobileUi.js";
 import { ALARM, AMBER, BONE, BONE_SOFT, keyStyle, linkStyle, stencilStyle, trayStyle } from "./warRoomLook.js";
@@ -95,7 +100,7 @@ const NoteWords = ({ note }) => {
 //   locked       nothing can be ordered now (a turn is being resolved, or the room is busy)
 //   turnRunning  whether it is a turn being resolved that locks it
 //   onClose      back to the room
-const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = false, onClose }) => {
+const ForcesGeneralPanel = ({ army, world, game, command, locked = false, turnRunning = false, onClose }) => {
   const touch = useTouchPrimary();
   const shared = inSharedGame();
   // (Which game it is, for a shared game's talk, which is kept on this page under it.)
@@ -103,6 +108,8 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
   const armyId = army?.id ?? "";
   // All of the player's generals at once (its talk kept as COUNCIL_TALK).
   const council = army?.council === true;
+  const joint = !!command?.ground && !isSharedMultiplayerSession() && !game?.humanCountries?.length;
+  const [showJoint, setShowJoint] = useState(false);
   const [lines, setLines] = useState(() => readTalk({ world, shared, campaign, armyId }));
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -128,10 +135,19 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
   useEffect(() => {
     linesRef.current = lines;
   });
+  const player = game?.country;
+  const forces = world?.forces;
+  const gameDate = game?.gameDate;
   const send = useCallback(async () => {
     const text = draft.trim();
     if (!text || busy || locked || !armyId) return;
-    const date = clean(game?.gameDate);
+    if (joint && isJointCommand(text)) {
+      setShowJoint(true);
+      setDraft("");
+      setProblem("");
+      return;
+    }
+    const date = clean(gameDate);
     const before = linesRef.current;
     const mine = { who: "commander", text, date };
     const controller = new AbortController();
@@ -142,10 +158,13 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
     setDraft("");
     let answer = null;
     try {
-      // (All of them at once: one request for all, never one each.)
-      answer = council
-        ? await askGeneralsTogether({ text, talk: before, signal: controller.signal })
-        : await askArmyGeneral({ armyId, text, talk: before, signal: controller.signal });
+      answer = generalStatus({ text, armyId, player, forces }, uiString);
+      if (!answer) {
+        // All of them at once still make one request for all, never one each.
+        answer = council
+          ? await askGeneralsTogether({ text, talk: before, signal: controller.signal })
+          : await askArmyGeneral({ armyId, text, talk: before, signal: controller.signal });
+      }
     } catch (error) {
       // Nothing came of it: what was written is back in the box, and nothing is kept.
       if (mounted.current) {
@@ -181,7 +200,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
     } catch (error) {
       if (mounted.current) setProblem(String(error?.message || error));
     }
-  }, [draft, busy, locked, armyId, council, game?.gameDate, shared, campaign]);
+  }, [draft, busy, locked, armyId, council, gameDate, player, forces, shared, campaign, joint]);
 
   const cancel = () => controllerRef.current?.abort(new DOMException("Cancelled.", "AbortError"));
   const cannotSend = busy || locked || !draft.trim();
@@ -206,6 +225,11 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
           </div>
         </div>
       </div>
+
+      {joint && <div style={{ padding: "0.45rem 0.85rem 0", maxHeight: "48%", overflowY: "auto" }}>
+        <ChiefOfStaff {...command} open={showJoint} setOpen={setShowJoint} world={world} game={game} picked={council ? [] : army.ids}
+          locked={locked || busy} />
+      </div>}
 
       {/* What has been said. */}
       <div role="log" aria-live="polite" style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "0.7rem 0.85rem 0.6rem 1rem" }}>
@@ -257,6 +281,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
           value={draft}
           rows={2}
           disabled={busy}
+          title={`/status · ${uiString("Summary")}${joint ? `  /orders · ${uiString("Chief of staff")}` : ""}`}
           placeholder={council ? "Speak to all your generals" : "Speak to the general"}
           aria-label={council ? "Speak to all your generals" : "Speak to the general"}
           dir="auto"
@@ -269,7 +294,7 @@ const ForcesGeneralPanel = ({ army, world, game, locked = false, turnRunning = f
           style={{ background: "rgba(0,0,0,0.22)", border: "1px solid var(--oh-grey-border)", borderRadius: "8px", boxSizing: "border-box", color: BONE, fontFamily: "inherit", fontSize: "0.82rem", lineHeight: 1.4, outline: "none", padding: "0.45rem 0.55rem", resize: "vertical", width: "100%" }}
         />
         <div style={{ alignItems: "center", display: "flex", gap: "0.6rem", marginTop: "0.4rem" }}>
-          <button type="button" className="oh-tap" disabled={cannotSend} onClick={send} title="One request to your AI model" style={keyStyle(false, cannotSend)}>Send</button>
+          <button type="button" className="oh-tap" disabled={cannotSend} onClick={send} title={joint && isJointCommand(draft) ? uiString("Chief of staff") : isGeneralStatus(draft, uiString) ? uiString("Summary") : uiString("One request to your AI model")} style={keyStyle(false, cannotSend)}>Send</button>
           {busy && <button type="button" onClick={cancel} style={linkStyle}>Cancel</button>}
         </div>
       </div>

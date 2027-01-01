@@ -12,76 +12,21 @@
 // chats, so the stores have no migrations. A version that changes a shape
 // deletes the database and starts again (the name carries the version).
 
+import { openDeviceRows, request } from "./deviceRows.js";
+
 // i18n-ignore: storage names.
 export const EVENT_VECTOR_DB = "oh-event-vectors-v1";
 export const CHAT_VECTOR_DB = "oh-chat-vectors-v1";
 const STORE = "vectors";
-const BY_GAME = "byGame";
 
 export const vectorKey = (gameId, eventId) => `${gameId}:${eventId}`;
 export const chatVectorKey = (gameId, chatId, chunk) => `${gameId}:${chatId}:${chunk}`;
-
-const request = (operation) =>
-  new Promise((resolve, reject) => {
-    operation.onsuccess = () => resolve(operation.result);
-    operation.onerror = () => reject(operation.error);
-  });
-
-// One database of vectors by game: opened on first use, closed when a newer
-// version replaces it.
-const openVectorDatabase = (idb, name) => {
-  let opening = null;
-  const db = () => {
-    if (!opening) {
-      opening = new Promise((resolve, reject) => {
-        const open = idb.open(name, 1);
-        open.onupgradeneeded = () => {
-          const database = open.result;
-          if (!database.objectStoreNames.contains(STORE)) {
-            database.createObjectStore(STORE).createIndex(BY_GAME, "gameId", { unique: false });
-          }
-        };
-        open.onsuccess = () => {
-          const database = open.result;
-          // Deleted elsewhere (a newer version's store replacing it): let it.
-          database.onversionchange = () => {
-            database.close();
-            opening = null;
-          };
-          resolve(database);
-        };
-        open.onerror = () => reject(open.error);
-        open.onblocked = () => reject(new Error("The related-events store is open elsewhere."));
-      }).catch((error) => {
-        opening = null;
-        throw error;
-      });
-    }
-    return opening;
-  };
-  const store = async (mode) => (await db()).transaction(STORE, mode).objectStore(STORE);
-  return {
-    store,
-    rowsOf: async (gameId) => (await request((await store("readonly")).index(BY_GAME).getAll(String(gameId)))) || [],
-    async removeGame(gameId) {
-      const objects = await store("readwrite");
-      const keys = await request(objects.index(BY_GAME).getAllKeys(String(gameId)));
-      await Promise.all((keys || []).map((key) => request(objects.delete(key))));
-    },
-    async close() {
-      if (!opening) return;
-      const database = await opening.catch(() => null);
-      database?.close();
-      opening = null;
-    },
-  };
-};
 
 // `idb`: the IndexedDB to use (the tests pass a fake). Null where there is none:
 // the feature then finds nothing, quietly.
 export const openEventVectorStore = (idb = globalThis.indexedDB) => {
   if (!idb) return null;
-  const base = openVectorDatabase(idb, EVENT_VECTOR_DB);
+  const base = openDeviceRows(idb, EVENT_VECTOR_DB, STORE);
   return Object.freeze({
     // Every vector of a game: Map(eventId → { hash, vector }).
     async readGame(gameId) {
@@ -113,7 +58,7 @@ export const openEventVectorStore = (idb = globalThis.indexedDB) => {
 // (chatArchive.js chatChunkKey), the ids the search ranks.
 export const openChatVectorStore = (idb = globalThis.indexedDB) => {
   if (!idb) return null;
-  const base = openVectorDatabase(idb, CHAT_VECTOR_DB);
+  const base = openDeviceRows(idb, CHAT_VECTOR_DB, STORE);
   return Object.freeze({
     // Every chunk vector of a game: Map("chatId:chunk" → { chatId, chunk, hash, vector }).
     async readGame(gameId) {

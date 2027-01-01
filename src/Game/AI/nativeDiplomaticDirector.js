@@ -266,7 +266,8 @@ const normalizeAgreementStatus = (value, fallback = "active") => {
   return AGREEMENT_STATUS_SET.has(status) ? status : fallback;
 };
 
-const normalizedRelations = (world) => array(normalizeWorldState(world)?.relations)
+const normalizedRelations = (world) => relationsIn(normalizeWorldState(world));
+const relationsIn = (world) => array(world?.relations)
   .map((entry) => entry && typeof entry === "object"
     ? { ...entry, status: normalizeRelationStatus(entry.status, entry.score) }
     : null)
@@ -553,8 +554,10 @@ export const pregameAgreementBaselineCompatibilityError = (expected, actual, wor
 
 const relationMapFromWorld = (world) => {
   const map = new Map();
-  for (const relation of normalizedRelations(world)) {
-    const key = relationPairKey(relation.a, relation.b, world);
+  // The world normalizer has already resolved and deduplicated these
+  // identities. Do not rebuild its index twice per record on every day.
+  for (const relation of relationsIn(world)) {
+    const key = relationPairKey(relation.a, relation.b);
     if (key) map.set(key, relation);
   }
   return map;
@@ -1254,8 +1257,12 @@ const citedEventIds = (causalEvents) => unique(causalEvents.map((event) => clean
 // `stopDate` (the skip's, the GM's game date): the answer said it, and the
 // numbers it was written with are what was missing, not the change. It cites no
 // event. A record is never tied to an event by what its words share with one.
-export const applyRelationUpdates = ({ world, updates, events = [], stopDate = "", round = 0, limit } = {}) => {
-  const nextWorld = normalizeWorldState(world);
+export const applyRelationUpdates = ({ world, ...options } = {}) =>
+  applySettledRelationUpdates({ ...options, world: normalizeWorldState(world) });
+
+// A continuous day already holds a normalized world. Share precisely the
+// skip's relation rules without decoding the entire map and all formations.
+export const applySettledRelationUpdates = ({ world: nextWorld, updates, events = [], stopDate = "", round = 0, limit }) => {
   const map = relationMapFromWorld(nextWorld);
   const decoded = bindRelationUpdatesToEvents(updates, events, { limit });
   const applied = [];
@@ -2147,6 +2154,7 @@ const politySetKey = (value) => lower(value);
 // buildJumpStaticRules), and takes it out of the slice it is sent.
 export const DIPLOMATIC_SLICE_RULES = [
   "A Puppet is a SEPARATE COUNTRY: it holds its own territory and its own sovereignty, and only its will is directed. A COVERT subordination is known only to the two parties and anyone listed; a covert Puppet speaking to anyone else must present itself as fully independent. Loyalty is never public knowledge, not even for an open arrangement.",
+  "An active satellite follows its overlord's government orders. A protectorate follows orders on foreign affairs and defence but governs itself at home. In those areas a direct instruction to a non-player subject is a decision, even in plain correspondence. Apply feasible effects through the appropriate records, respecting the existing war sides. Never duplicate a completed order or take over another human player's decisions. A client keeps discretion.",
   "Sparse-ledger rule: an untracked pair is NOT secretly hostile and is NOT a numeric score of zero. It only means no material bilateral state has yet been canonically recorded.",
   "Formal commitments and bilateral warmth are different facts. An alliance may be strained; friendly countries may have no alliance.",
   "world.wars remains the sole authority for actual belligerency. A hostile relation does not itself start a war. An alliance, a mutual defence agreement or a guarantee binds: when a party is attacked the game itself enters the others in that war, and one that will not come has broken the treaty and pays for it in reputation.",

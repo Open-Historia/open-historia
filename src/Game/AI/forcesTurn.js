@@ -29,7 +29,9 @@
 //
 // Nothing here needs the map or the model, and it loads in plain Node.
 
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { ceasefireDaysLeft, resumeCeasefires } from "../../runtime/ceasefire.js";
+import { openFactories } from "../../runtime/forces/production.js";
 import { forcesSpan } from "../../runtime/forces/span.js";
 import { airWorth, fieldedLandWorth, mixOf, readMilitary } from "../../runtime/fronts/military.js";
 import { fliesAsAircraft } from "../../runtime/strikes.js";
@@ -37,7 +39,7 @@ import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { airfieldsOf } from "../../runtime/warSettings.js";
-import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
+import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { forcesEdgeOf, forcesRethinkOf } from "../../runtime/forces/edge.js";
@@ -45,6 +47,7 @@ import { FAIR_EDGE } from "../../runtime/forces/tilt.js";
 import { normalizeWarOutcomes } from "../../runtime/warOutcomes.js";
 import { copier, sizeOf } from "../../runtime/forces/copy.js";
 import { createForcesRun, endedRun } from "../../runtime/forces/run.js";
+import { seaResult } from "../../runtime/forces/naval.js";
 import { readyForcesCore } from "../../runtime/forces/core/forcesCoreReady.js";
 import { createStaff, plainStaff } from "../../runtime/forces/staff.js";
 import { createAdvice, normalizeAdvised } from "../../runtime/forces/advised.js";
@@ -148,17 +151,24 @@ const MANPOWER_SHARE = 0.12;
 // 0 ("land 0 is no army"). It is given no peacetime army (begin.js), calls up nobody (run.js callUp, its staff's, the
 // story's and the war room's alike: ops.js reserveLeft), stands nobody up on a scenario's front (scenarioFronts.js),
 // and what its author placed is all it has, never brought back up to strength.
-//   readers    peopleOf, militaryOf (frontTurn.js frontWorldReaders)
+//   readers    peopleOf, militaryOf, recruitmentAccess (frontTurn.js frontWorldReaders)
 //   military   whether the scenario counts countries' own military figures
 //   share      the scenario's share, in percent (warSettings `manpowerShare`), or null for MANPOWER_SHARE
-export const menOfPeople = (readers = {}, { military = true, share = null } = {}) => (owner) => {
+//   standing   opening strengths and old roster migrations use the full population.
+//              Only fresh call-ups and replacements depend on current control.
+export const menOfPeople = (readers = {}, { military = true, share = null, standing = false } = {}) => (owner) => {
   const figures = military ? readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(owner) : null) : null;
   if (figures && !(figures.land > 0)) return 0;
   const people = typeof readers.peopleOf === "function" ? Number(readers.peopleOf(owner)) : 0;
   if (!(people > 0)) return Infinity;
   const base = Number(share) > 0 ? Number(share) / 100 : MANPOWER_SHARE;
   const own = figures ? figures.manpowerShare : 0;
-  return people * (own > 0 ? Math.max(base, own / 100) : base);
+  const available = standing ? 1 : readers.recruitmentAccess?.(owner) ?? 1;
+  const pool = people * (own > 0 ? Math.max(base, own / 100) : base);
+  // Past casualties are charged against the same national pool as the
+  // roster. Reopening the campaign must not make them eligible again.
+  const lost = readers.lostFromService?.(owner) ?? 0;
+  return Math.max(0, Math.floor(pool * available) - lost);
 };
 // The engine's own reports gather the changes of hands of so many days into one event.
 export const REPORT_DAYS = 30;
@@ -203,18 +213,41 @@ export const forcesMoments = ({ events = [], warsBefore = [], warsAfter = null, 
     return day === null ? 0 : Math.max(0, Math.min(Math.max(0, days - 1), day));
   };
   // The wars: each record the ledger added or changed takes effect on its own day, in the order of those days.
-  if (Array.isArray(warsAfter)) {
+  // A shift starts on day zero. Expiry at the closing boundary
+  // belongs to the next run. Do not clamp it onto this run's last day.
+  const due = list(warsBefore).filter(war => {
+    const left = ceasefireDaysLeft(war, fromDate);
+    return left !== null && left < days && days > 0;
+  });
+  if (Array.isArray(warsAfter) || due.length) {
+    // A report of fighting on or after expiry is evidence of the
+    // resumption, not its date. Let the scheduled morning below own
+    // that transition, even if a different side also joined the war.
+    const dated = new Map(list(warsBefore).filter(war => war?.status === "ceasefire" && war.ceasefireUntil)
+      .map(war => [war.id, war.ceasefireUntil]));
+    const after = (Array.isArray(warsAfter) ? warsAfter : list(warsBefore)).map(war =>
+      war?.status === "active" && dated.has(war.id)
+        ? { ...war, status: "ceasefire", ceasefireUntil: dated.get(war.id) } : war);
     const before = new Map(list(warsBefore).map((war) => [clean(war?.id), JSON.stringify([war?.status, war?.sideA, war?.sideB])]));
-    const changed = warsAfter.filter((war) => before.get(clean(war?.id)) !== JSON.stringify([war?.status, war?.sideA, war?.sideB]))
-      .map((war) => ({ war, day: dayOn(war?.status === "ended" ? war?.endedDate || war?.lastUpdatedDate : before.has(clean(war?.id)) ? war?.lastUpdatedDate || war?.startedDate : war?.startedDate || war?.lastUpdatedDate) }))
-      .sort((one, other) => one.day - other.day);
+    const changed = after.filter((war) => before.get(clean(war?.id)) !== JSON.stringify([war?.status, war?.sideA, war?.sideB]))
+      .map((war) => ({ war, day: dayOn(war?.status === "ended" ? war?.endedDate || war?.lastUpdatedDate : before.has(clean(war?.id)) ? war?.lastUpdatedDate || war?.startedDate : war?.startedDate || war?.lastUpdatedDate) }));
+    for (const war of due) {
+      const day = dayOn(war.ceasefireUntil);
+      if (!changed.some(change => !change.war && change.day === day)) changed.push({ day });
+    }
+    const gone = list(warsBefore).filter((war) => !after.some((other) => clean(other?.id) === clean(war?.id)));
     let standing = list(warsBefore);
-    for (const { war, day } of changed) {
-      standing = [...standing.filter((other) => clean(other?.id) !== clean(war?.id)), war];
+    if (gone.length) {
+      standing = standing.filter(war => !gone.includes(war));
+      moments.push({ day: 0, wars: standing });
+    }
+    for (const { war, day } of changed.sort((a, b) => a.day - b.day)) {
+      if (war) standing = [...standing.filter((other) => clean(other?.id) !== clean(war?.id)), war];
+      const step = due.length ? resumeCeasefires(standing, addGameDays(fromDate, day)) : standing;
+      if (!war && step === standing) continue;
+      standing = step;
       moments.push({ day, wars: standing });
     }
-    const gone = list(warsBefore).filter((war) => !warsAfter.some((other) => clean(other?.id) === clean(war?.id)));
-    if (gone.length > 0) moments.push({ day: 0, wars: warsAfter });
   }
   for (const event of list(events)) {
     if (clean(event?.source) === FORCES_MARK) continue;
@@ -375,7 +408,7 @@ export const theatreLinksOf = ({ moments = [], atlas, readers = {}, cities = [],
 //   within   one theatre of a war fought in theatres (runtime/forces/theatres.js: { keys | rest, not }): what happens on
 //            the period's days to its own countries alone (momentWithin), and what the story told their staffs. The
 //            run's input is restricted to it besides (theatres.js restrictInput: runTurnTheatre)
-export const forcesInput = ({ within = null, advised = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, mechanics = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false, airTransport = true } = {}) => {
+export const forcesInput = ({ within = null, advised = null, industry = null, world = {}, atlas, cities = [], readers = {}, fromDate = "", requestedDays = 0, toDate = "", seed = "", era = 2, players = [], events = [], warsAfter = null, postures = [], access = null, seaOpen = null, seaWorthOf = null, seas = [], military = true, manpowerShare = null, mechanics = null, terrainAreas = [], weather = null, script = [], command = null, drawFills = false, recordTracks = false, spies = [], difficulty = "", outcomes = [], edgeOf = null, orderOwners = null, operations = null, navies = false, air = false, airTransport = true } = {}) => {
   const span = forcesSpan({ fromDate, toDate, requestedDays, events });
   // (The ships and aircraft the war is fought with are the scenario's unit types, an old save's carried-over set among
   // them, and its merchant shipping: runtime/unitTypeSets.js.)
@@ -420,6 +453,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
   // (Those the story told anything of their own in the period: no lead member's word directs them.)
   const told = new Set(moments.filter((moment) => moment.order).map((moment) => nameKey(moment.order.country)));
   const militaryOf = (name) => readMilitary(typeof readers.militaryOf === "function" ? readers.militaryOf(name) : null);
+  const readiness = readers.defenceReadinessOf ?? (() => 1);
   const groupAreas = isRecord(readers.groupAreas) ? readers.groupAreas : {};
   const underArms = new Map();
   const menOf = menOfPeople(readers, { military, share: manpowerShare });
@@ -443,7 +477,9 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     theatreLinks: () => theatreLinksOf({ moments, atlas, readers, cities, seas, operations, spies }),
     atlas,
     forces: world.forces,
+    ...(industry && { industry }),
     wars: warsOf(world.wars),
+    peaceTreaties: world.peaceTreaties,
     drawFills: drawFills === true,
     // (A turn's war is worked out in full, always: the coarse way is a training copy's alone, planner.js.)
     fidelity: FULL_FIDELITY,
@@ -464,7 +500,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     capitalOf: typeof readers.capitalOf === "function" ? readers.capitalOf : null,
     access,
     seaOpen,
-    seaWorthOf,
+    seaWorthOf: readers.defenceReadinessOf && seaWorthOf ? owner => seaWorthOf(owner) * readiness(owner, "navy") : seaWorthOf,
     seas,
     navies: navies === true,
     // The war in the air (forces/airWar.js): the wings are the forces' own (forces/wings.js); what each country's
@@ -472,7 +508,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     shipping: arms.shipping,
     airfields: airfieldsOf(world),
     airTransport: airTransport !== false,
-    airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1),
+    airOf: (owner) => (military ? airWorth(militaryOf(owner)) || 1 : 1) * readiness(owner, "air"),
     fortifications: world.fortifications,
     terrainAreas,
     // (Whether troops tire: the scenario's fatigue switch. run.js)
@@ -488,7 +524,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // (The seasons and weather, where the scenario has them: { seed, zones, freezing }. runtime/forces/conditions.js skyOn)
     weather,
     // (A country that keeps no army, land 0, has only what its author placed: they fight at the land arm's least.)
-    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1),
+    qualityOf: (owner) => (military ? fieldedLandWorth(militaryOf(owner)) || 1 : 1) * readiness(owner, "land"),
     // (The scenario's own unit types: a formation of a troop type fights, moves and takes ground as its type says,
     // and a call-up may be of one. runtime/forces/troopTypes.js)
     unitTypes: arms.unitTypes,
@@ -500,7 +536,7 @@ export const forcesInput = ({ within = null, advised = null, world = {}, atlas, 
     // runtime/forces/muster.js calledUp of no table.)
     musterOf: mechanics?.muster === false ? null : readers.musterOf,
     // The men it can still call on: all its people can give, less those under arms already.
-    menLeft: (owner) => Math.max(0, menOf(owner) - (underArms.get(fold(owner)) ?? 0)),
+    menLeft: (owner) => Math.max(0, menOf(owner) - Math.round(underArms.get(fold(owner)) ?? 0)),
     players,
     // (Of them, those whose advisor commands their war, and how their players' decisions are read as the run goes.)
     advised: normalizeAdvised(advised),
@@ -591,21 +627,19 @@ const createWarCount = (run, era) => {
   const effort = new Map();
   const worn = new Map();
   const entryOf = (map, troop, made) => map.get(troop.key) ?? map.set(troop.key, made(troop.owner)).get(troop.key);
-  let before = new Map();
+  let before = [];
   return {
-    // Before the day: each formation's strength, for what the day's hunger took.
     morning: () => {
-      before = new Map();
-      for (const troop of run.troops) if (!troop.gone) before.set(troop, troop.strength);
+      before = run.troops.filter(troop => !troop.gone);
+      for (const troop of before) troop.supplyLoss = 0;
     },
     evening: () => {
       const atWar = new Set();
-      for (const [troop, had] of before) {
-        // (Hunger takes STARVING_LOSS a day from one that has run dry, and all that is left of one that gives up for it.)
-        if (troop.dry > 0) {
-          const lost = troop.gone ? had : Math.min(had, STARVING_LOSS);
-          if (lost > 0) entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).lost += lost;
-        }
+      for (const troop of before) {
+        // Count only the loss actually charged at supply settlement. A unit
+        // destroyed earlier in combat may also have been short of supply.
+        const lost = troop.supplyLoss;
+        if (lost > 0) entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).lost += lost;
         if (troop.gone || !run.relations.atWar(troop.owner)) continue;
         atWar.add(troop.key);
         const done = entryOf(effort, troop, (name) => ({ name, advanced: 0, troopDays: 0, warDays: 0 }));
@@ -720,6 +754,78 @@ const runTurnWhole = async ({ pause = null, pauseEvery = 10, onDay = null, check
     fights: (owner) => fought.run.relations.fights(owner),
     ...(fought.every > 0 ? { kept: { checkpoints: fought.checkpoints, peak: fought.peak } } : {}),
   }));
+};
+
+// A clock run lives in the worker. Keep the terrain, staffs and orders in
+// memory between mornings. Only the day's reports start over. In particular
+// `drawn` is part of the engine's reserve calculation and must stay cumulative.
+export const openForcesClock = (given, funding) => {
+  const readers = { ...given.readers };
+  const input = forcesInput({ ...given, readers });
+  const run = createForcesRun(input);
+  const drawn = new Map();
+  return {
+    release: () => run.release(),
+    supply(next, industry, peopleOf) {
+      // Refresh the census only. The opening service roll and cumulative
+      // new recruits still count against that day's pool exactly once.
+      if (peopleOf) readers.peopleOf = peopleOf;
+      // Only accepted days carry stock, progress and paid shifts forward.
+      // Refresh inputs even when the defence appropriation is unchanged.
+      run.factories = openFactories(industry, run.day);
+      // The readers in this run close over this exact map. Reset countries
+      // leaving shortage as well as those whose cover has just run out.
+      const changed = new Set();
+      for (const key of funding.keys()) if (!next.has(key)) changed.add(key);
+      for (const [key, value] of next) {
+        const old = funding.get(key);
+        if (!old || old.land !== value.land || old.navy !== value.navy || old.air !== value.air) changed.add(key);
+      }
+      if (!changed.size) return;
+      for (const key of changed) {
+        if (next.has(key)) funding.set(key, next.get(key));
+        else funding.delete(key);
+      }
+      run.refreshReadiness(changed);
+    },
+    step() {
+      const day = run.day;
+      if (day > 0) {
+        run.openBattles.clear();
+        run.losses.clear();
+        run.attrition.clear();
+        run.blockadeLog.clear();
+        for (const key of ["battles", "seaBattles", "seaLog", "airPaths", "flips", "captures", "log", "incidents", "fillsMade"]) run[key] = [];
+      }
+      const lostWings = run.wings.filter(wing => wing.gone).length;
+      const count = createWarCount(run, run.era);
+      count.morning();
+      run.step();
+      count.evening();
+      input.standing?.endPeace?.(owner => run.relations.atWar(owner));
+      const result = run.result();
+      result.days = 1;
+      // The blockade log covers this day alone. seaResult divides by the
+      // length of the reporting period, not the age of the campaign.
+      if (day > 0) {
+        result.seas = seaResult({ ...run, day: 1 });
+        result.forces.seas = normalizeForces({ v: result.forces.v, formations: [], seas: result.seas }).seas;
+      }
+      if (result.air) result.air.lost -= lostWings;
+      result.incursions = result.incursions.filter(entry => entry.date === input.dateOf(day));
+      for (const row of result.drawn) {
+        const total = row.men;
+        row.men -= drawn.get(row.owner) ?? 0;
+        drawn.set(row.owner, total);
+      }
+      result.drawn = result.drawn.filter(row => row.men > 0);
+      // Troops stood down before the run began are returned exactly once.
+      const today = day ? { ...given, fromDate: input.dateOf(day), world: {} } : given;
+      return finishTurn(today, { ...input, dateOf: n => input.dateOf(day + n) }, result, {
+        count: count.write(1), foughtIn: new Set(), fights: owner => run.relations.atWar(owner),
+      });
+    },
+  };
 };
 
 // A run of a turn's war stepped to its last day, checkpointed as runTurnForces says, and counted (createWarCount).

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { AIR_INTERDICT, AIR_SUPPORT } from "./airWar.js";
+import { AIR_INTERDICT, AIR_SUPPORT, launchWings } from "./airWar.js";
 import { airlift, airliftMost, storyBomb, yearOf } from "./air.js";
 import { carryOutStoryOrder } from "./storyOrders.js";
 import { forceOrderLine, readForceOrder } from "../forceOrders.js";
@@ -30,6 +30,34 @@ const types = normalizeUnitTypes([
 ]);
 const id = (name) => types.find((type) => type.name === name).id;
 const input = (more = {}) => ({ arms: false, unitTypes: types, ...more });
+
+test("changes of supply keep orders and positions, reach all three services, and apply to new wings", t => {
+  const world = worldOf({ layout: strait(), legend, step: 1, wars: [war("Aland", "Isla")] });
+  const soldier = world.stand("Aland", 0, 0);
+  world.stand("Isla", 1, 10);
+  world.order({ owner: "Aland", kind: "take", units: [soldier.id], regions: [world.id(1, 1)] });
+  world.fleet("Aland", 0, 2, { unitType: id("Cruiser") });
+  world.wing("Aland", 0, 0, { unitType: id("Fighter") });
+  let factor = 1;
+  const run = world.begin(input({ qualityOf: () => factor, seaWorthOf: () => .9 * factor, airOf: () => .8 * factor }));
+  t.after(() => run.release());
+  const land = run.troops[0], ship = run.fleets[0];
+  const order = [land.orderId, land.lng, land.lat, land.strength, land.stock];
+  assert.ok(order[0]);
+  assert.deepEqual(carryOutStoryOrder(run, `raise~Aland~1~${world.id(1, 1)}~Bomber`), { done: true, laid: 1 });
+  for (const scale of [.8, .8, 1, .95, 1]) {
+    factor = scale;
+    run.refreshReadiness(new Set(["aland"]));
+    if (run.hangars.length) {
+      run.day = run.hangars[0].began + run.hangars[0].days;
+      launchWings(run);
+    }
+    assert.equal(run.wings.length, 2);
+    assert.deepEqual([land.quality, ship.quality, ...run.wings.map(wing => wing.quality)], [scale, .9 * scale, .8 * scale, .8 * scale]);
+    assert.deepEqual([land.orderId, land.lng, land.lat, land.strength, land.stock], order);
+    assert.equal(run.troops[1].quality, 1);
+  }
+});
 
 // Aland's two formations attack Borduria's two, with what flies over them.
 const attack = (days, wings = []) => {
@@ -519,4 +547,50 @@ test("a wing the designer put on a named carrier boards that very ship, though t
   const { wingsFromUnits } = await import("./airForces.js");
   const [later] = wingsFromUnits({ ...forces, wings: [] }, { atlas: world.atlas, units, ships: formerUnits, holderOf, unitTypes: types });
   assert.equal(later.fleets.find((fleet) => fleet.id === later.wings[0].deck)?.name, "Ark Royal");
+});
+
+test("a multi-day lift does not land in a country flown over when the game reloads", () => {
+  const lifters = normalizeUnitTypes([{ name: "Transport", base: "air", role: "transport", range: 600, carries: { what: "troops", count: 3 } }]);
+  const world = worldOf({ layout: ["AAAAAABBBBAAAAA"], legend, step: 1 });
+  const wing = world.wing("Aland", 0, 5, { unitType: lifters[0].id, kind: "transport" });
+  const unit = world.stand("Aland", 0, 0, { mode: "conquer" });
+  const opts = { arms: false, unitTypes: lifters, players: ["Aland", "Borduria"] };
+  const run = world.begin(opts);
+  const target = { region: world.region(0, 12), at: world.place(0, 12) };
+  assert.equal(airlift(run, "Aland", run.troops, target).flown.length, 1);
+  run.step();
+  world.forces = JSON.parse(JSON.stringify(run.result().forces));
+  const resumed = world.begin(opts);
+  const f = resumed.troops.find(row => row.id === unit.id);
+  assert.equal(f.state, "flying");
+  assert.equal(f.region, -1);
+  assert.equal(f.flight?.wing, wing.id);
+  assert.equal(resumed.holders.holder(resumed.atlas.regionAt(f.lng, f.lat)), "Borduria");
+  resumed.step();
+  assert.equal(f.region, target.region);
+  assert.deepEqual(resumed.result().incursions, []);
+});
+
+test("lost and obsolete airlift orders return home without landing in a neutral country", () => {
+  const lifters = normalizeUnitTypes([{ name: "Transport", base: "air", role: "transport", range: 600, carries: { what: "troops", count: 3 } }]);
+  const world = worldOf({ layout: ["AAAABBBBII"], legend });
+  const wing = owner => world.wing(owner, 0, owner === "Aland" ? 2 : 5, { unitType: lifters[0].id, kind: "transport" });
+  const home = wing("Aland"), foreign = wing("Borduria");
+  const route = { wing: home.id, destination: world.id(0, 8), to: world.place(0, 8) };
+  // No destination (an older save), revoked landing rights, wrong wing, and mismatched coordinates.
+  for (const airRoute of [undefined, route, { ...route, wing: foreign.id }, { ...route, destination: world.id(0, 0) }]) {
+    world.stand("Aland", 0, 4, { state: "flying", mode: "conquer", airRoute });
+  }
+  const opts = { arms: false, unitTypes: lifters, players: Object.values(legend) };
+  const without = world.begin(opts);
+  for (const troop of without.troops) {
+    assert.equal(troop.region, -1);
+    assert.equal(without.holders.holder(troop.flight.region), "Aland");
+    assert.notEqual(troop.flight.wing, foreign.id);
+  }
+  without.step();
+  for (const troop of without.troops) assert.equal(without.holders.holder(troop.region), "Aland");
+  assert.deepEqual(without.result().incursions, []);
+  const allowed = world.begin({ ...opts, access: (owner, host) => owner === "Aland" && host === "Isla" });
+  assert.equal(allowed.troops[1].flight.region, world.region(0, 8));
 });

@@ -24,6 +24,7 @@
 // every label, beside the battlefields' own arrows.
 
 import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCommittedRef } from "../../runtime/useCommittedRef.js";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { SEEN_MARGIN, arrowColoursOf, forcesArrowFeatures, forcesArrowStage } from "./forcesArrows.js";
@@ -66,8 +67,7 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const stage = useMemo(() => forcesArrowStage(forces), [forces]);
   const colours = useMemo(() => arrowColoursOf(colorOf), [colorOf]);
-  const coloursRef = useRef(colours);
-  coloursRef.current = colours;
+  const coloursRef = useCommittedRef(colours);
   const repaintRef = useRef(() => {});
   const present = Boolean(forces);
   const tracks = forces?.tracks ?? null;
@@ -236,7 +236,7 @@ const ForcesArrows = ({ forces = null, colorOf = null, beforeId = undefined }) =
       repaintRef.current = () => {};
       if (probe && window.__OH_FORCES_ARROWS__ === probe) delete window.__OH_FORCES_ARROWS__;
     };
-  }, [map, stage, key, pace]);
+  }, [map, stage, key, pace, coloursRef]);
 
   // A country's colour changed (the diplomatic map, a group's own): the arrows as they stand, in the new colours.
   useEffect(() => {

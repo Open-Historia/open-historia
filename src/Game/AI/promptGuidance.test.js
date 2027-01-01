@@ -77,8 +77,8 @@ test("leader diplomacy defaults do not force grammatical person or canned accept
   assert.doesNotMatch(leader, /ALWAYS CONSIDER propositions and deals more often from the player/i);
   assert.match(leader, /do not favor or reject them merely because they come from the player/i);
   assert.match(leader, /do not force one grammatical person/i);
-  assert.match(leader, /Do not manufacture threats or \"consequences\" because a proposal is refused/i);
-  assert.match(leader, /do not manufacture celebration, gratitude, \"cheers\", or respect because one is accepted/i);
+  assert.match(leader, /Do not manufacture threats or "consequences" because a proposal is refused/i);
+  assert.match(leader, /do not manufacture celebration, gratitude, "cheers", or respect because one is accepted/i);
 });
 
 test("an unedited pack composes the shipped prompt byte for byte", () => {

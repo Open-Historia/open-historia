@@ -159,8 +159,8 @@ test("both shared-game sends shut the composer until the ack and follow a thread
   const poll = chat.slice(chat.indexOf("const handlePlayerCreatePoll = async "), chat.indexOf("const current = chatRef.current ?? chat;", chat.indexOf("const handlePlayerCreatePoll = async ")));
   assert.match(poll, /const taken = await submitPlayerText\(line, \{ poll:[\s\S]*if \(taken === true\) \{\s*setPollComposerOpen\(false\);/);
   assert.equal((chat.match(/requestFromHost\("say"/g) ?? []).length, 1, "no other path says a line to the host");
-  // The composer is only drawn while nothing is loading.
-  assert.match(chat, /\) : !isLoading \? \(\s*<div(?: data-oh-part="[\w.]+")? data-diplomacy-composer="modern"/);
+  // The composer stays hidden for closed threads and while waiting for the host.
+  assert.match(chat, /\) : !closedDirect && \(!isLoading \|\| savingLetter\) \? \(\s*<div(?: data-oh-part="[\w.]+")? data-diplomacy-composer="modern" inert=\{savingLetter \|\| undefined\}/);
   // The list says why the player is back there.
   assert.match(chat, /sharedFollowStep\(followThread, \{ activeChat, chats \}\)/);
   assert.match(chat, /data-shared-thread-late="true"/);

@@ -32,7 +32,7 @@
 
 import { FRONT_EFFORTS, FRONT_ORDERS, FRONT_RESULTS, REINFORCE_MOST, REINFORCE_ORDER } from "../../runtime/fronts/constants.js";
 import { TRANSPORT_ORDERS } from "../../runtime/fronts/transports.js";
-import { STRIKE_COUNT_MOST, STRIKE_WEAPONS } from "../../runtime/strikes.js";
+import { isNuclear, STRIKE_COUNT_MOST, STRIKE_WEAPONS } from "../../runtime/strikes.js";
 
 export const FRONT_ORDERS_FIELD = "frontOrders";
 export const FRONT_ORDER_SEPARATOR = "~";
@@ -253,6 +253,17 @@ export const decodeEventStrikes = (value, eventId = "") => {
     return { ...record, eventIndexes: [], eventIds: clean(eventId) ? [clean(eventId)] : [] };
   });
 };
+
+// A narrative pass cannot charge a reserve, approve an exchange, or
+// independently turn a report into a second use. Check both formats before
+// any of an event's consequences run. Campaigns without policy keep their
+// existing story and scenario rules.
+export function unconfirmedUse(world, events, orders) {
+  if (!world?.nuclearPolicy) return false;
+  const nuclear = row => isNuclear(row?.weapon);
+  return asArray(events).some(event => decodeEventStrikes(event?.impacts?.strikes).some(nuclear)) ||
+    decodeFrontOrders(orders, { limit: Infinity }).some(nuclear);
+}
 
 // The records tied to the ids of the events they named by number. A record that
 // already carries ids crossed a pass with them, and its old numbers are never

@@ -36,7 +36,7 @@ export const resolvePanelPolity = (country, world) => {
 // `includeUncatalogued` also lists regions the overrides name but the catalog
 // lacks, by id. Only for the merged catalog: against a rendered partition such
 // a row is a region the map does not draw.
-export const classifyPolityRegions = ({ catalog = [], world = {}, polityKey = "", includeUncatalogued = false } = {}) => {
+export const classifyPolityRegions = ({ catalog = [], world = {}, polityKey = "", includeUncatalogued = false, nameOf } = {}) => {
   const key = clean(polityKey);
   const sovereign = [];
   const controlledForeign = [];
@@ -52,12 +52,15 @@ export const classifyPolityRegions = ({ catalog = [], world = {}, polityKey = ""
   // controlled, not sovereign, each with how much of the region it is ("Ohio (36%)").
   const land = landShares(world, (id) => clean(world?.groupAreas?.[id]) || clean(ownership[id]));
 
-  const classify = (regionId, regionName, baseOwner) => {
+  const classify = (regionId, sourceName, baseOwner) => {
     const controller = ownership[regionId] != null ? owner(ownership[regionId]) : baseOwner;
     const legalOwner = sovereignty[regionId] != null ? owner(sovereignty[regionId]) : controller;
+    if (seen.has(regionId)) return;
     seen.add(regionId);
-    if (legalOwner === key) sovereign.push(regionName);
     const parts = land.get(regionId);
+    if (!parts && controller !== key && legalOwner !== key) return;
+    const regionName = nameOf?.(regionId, sourceName) || resolveName(regionId, sourceName);
+    if (legalOwner === key) sovereign.push(regionName);
     if (parts) {
       const mine = parts.filter((part) => owner(part.name) === key).reduce((sum, part) => sum + part.percent, 0);
       if (mine > 0 && legalOwner && legalOwner !== key) controlledForeign.push(mine >= 100 ? regionName : `${regionName} (${mine}%)`);
@@ -74,20 +77,17 @@ export const classifyPolityRegions = ({ catalog = [], world = {}, polityKey = ""
   for (const region of Array.isArray(catalog) ? catalog : []) {
     const id = clean(region?.id);
     if (!id) continue;
-    classify(id, resolveName(id, region?.name), owner(regionBaseOwner(region)));
+    classify(id, region?.name, owner(regionBaseOwner(region)));
   }
 
   if (includeUncatalogued) {
     for (const regionId of new Set([...Object.keys(ownership), ...Object.keys(sovereignty)])) {
-      if (!seen.has(regionId)) classify(regionId, resolveName(regionId, regionId), "");
+      if (!seen.has(regionId)) classify(regionId, regionId, "");
     }
   }
 
-  return {
-    sovereign: [...new Set(sovereign)],
-    controlledForeign: [...new Set(controlledForeign)],
-    occupiedSovereign: [...new Set(occupiedSovereign)],
-  };
+  // Two regions can legitimately share a name (Minsk city and province).
+  return { sovereign, controlledForeign, occupiedSovereign };
 };
 
 // Every polity name the world or the stock map knows: the save's keys, names

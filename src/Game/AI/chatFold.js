@@ -6,6 +6,7 @@
 
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { nextChatActivityOrdinal } from "../../runtime/chatInboxOrder.js";
+import { isChatReplyRequest } from "../../runtime/chatThreads.js";
 
 const clean = (value) => String(value ?? "").trim();
 const asArray = (value) => (Array.isArray(value) ? value : []);
@@ -78,8 +79,13 @@ const appendMessages = (messages, incoming) => {
   const out = [...asArray(messages)];
   for (const msg of asArray(incoming)) {
     const previous = out[out.length - 1];
-    // The first copy stays: the skip folds its own outreach first, so a peace
-    // offer's letter keeps the message id the offer is shown on.
+    // Two outgoing letters can say the same thing. Their pending replies
+    // belong to the individual message ids, as do the buttons on peace
+    // offers and calls to arms. A retry keeps one copy, even after a reply.
+    if ((isChatReplyRequest(msg) || /^msg-(?:peace|call|declaration|border)-/.test(clean(msg?.id))) && clean(msg?.id)) {
+      if (!out.some(line => clean(line?.id) === clean(msg.id))) out.push(msg);
+      continue;
+    }
     if (previous && clean(msg?.text) && sameLineKey(previous) === sameLineKey(msg)) continue;
     out.push(msg);
   }
@@ -172,7 +178,7 @@ export const foldGeneratedChatsIntoStorage = (storageChats, builtChats, { stampT
     const owner = clean(built.player).toLowerCase();
     const existingIdx = key ? chats.findIndex((chat) =>
       chat.status !== "closed"
-      && !isLifecycleNegotiationChat(chat)
+      && !chat.institutionId && !isLifecycleNegotiationChat(chat)
       && clean(chat.player).toLowerCase() === owner
       && chatParticipantKey(chat.countries) === key) : -1;
     if (existingIdx !== -1) {
@@ -184,7 +190,7 @@ export const foldGeneratedChatsIntoStorage = (storageChats, builtChats, { stampT
       continue;
     }
     const createdIdx = key ? created.findIndex((chat) =>
-      !isLifecycleNegotiationChat(chat)
+      !chat.institutionId && !isLifecycleNegotiationChat(chat)
       && clean(chat.player).toLowerCase() === owner
       && chatParticipantKey(chat.countries) === key) : -1;
     if (createdIdx !== -1) {

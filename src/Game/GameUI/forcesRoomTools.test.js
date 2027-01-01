@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { alliesOf, armiesOf, basesOf, boundsOf, goingHome, homewardOrder, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { alliesOf, armiesOf, basesOf, boundsOf, goingHome, homewardOrder, standDownRoster, sendBackOrder, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { applyForcesOp } from "../../runtime/forces/ops.js";
 import { emptyForces, withFormations } from "../../runtime/forces/state.js";
 
@@ -171,12 +171,33 @@ test("Stand down: a key on the rail, a plate that withdraws home or disbands (as
   const panel = read("forcesRoom.jsx");
   const plates = read("forcesPlates.jsx");
   assert.match(rail, /<RailKey label="Withdraw" title="[^"]+" on=\{plate === "standdown"\} disabled=\{locked \|\| formations === 0\} onClick=\{\(\) => onPlate\("standdown"\)\}>/, "it needs no formation picked out");
-  assert.match(panel, /const units = pickedOwn\.length > 0 \? pickedOwn : mine\.map\(\(formation\) => formation\.id\);\s*if \(await act\(\{ op: "standdown", units \}\)\)/, "the existing op, for those picked out or for all");
-  assert.match(panel, /homewardOrder\(pickedOwn\.length > 0 \? pickedBody : mine, homeTowns, view\?\.atlas\?\.measure\)/);
+  assert.match(panel, /plate === "standdown" \? standDownRoster\(/);
+  assert.match(panel, /<StandDownPlate\s+key=\{roster.confirmationKey\}/);
+  assert.match(panel, /const \{ units \} = roster;\s*if \(await act\(\{ op: "standdown", units \}\)\)/);
   assert.match(panel, /await giveOrders\(\[\{ kind: homeward\.kind, units: homeward\.units, to: homeward\.to, slots: homeward\.slots \}\]\);/, "through the same door as any order");
   assert.match(panel, /const back = sendBackOrder\(order\.ids, readSentHome\(gameKey\)\);\s*if \(!\(await act\(\{ op: "cancel", order: order\.id \}\)\)\) return;\s*if \(back\) await giveOrder\(back\);/);
   assert.match(panel, /\{home && <button[^>]*onClick=\{\(\) => sendBack\(order\)\}[^>]*>Send back<\/button>\}/);
   assert.match(panel, /if \(order\.kind === "withdraw" && home\) return <>Withdraw home<\/>;/);
   assert.match(plates, /\{!sure && <button[^>]*onClick=\{\(\) => setSure\(true\)\}[^>]*>Stand them down<\/button>\}/, "asked twice, in the page");
   assert.doesNotMatch(plates, /window\.confirm|confirm\(/);
+});
+
+test("confirmation belongs to the unit IDs, campaign and selection, never just the count", () => {
+  const mine = ["one", "two"].map((id, i) => ({ id, lng: i + 1, lat: 5 }));
+  const roster = (selected, changes) => standDownRoster({
+    campaign: "one", player: "A", mine, selected, picked: selected.map((row) => row.id), towns: TOWNS, ...changes,
+  });
+  const a = roster([mine[0]]);
+  const b = roster([mine[1]]);
+  assert.notEqual(a.confirmationKey, b.confirmationKey);
+  assert.deepEqual(a.units, ["one"]);
+  assert.deepEqual(b.homeward.units, b.units);
+  assert.deepEqual(roster([]).units, ["one", "two"]);
+  assert.notEqual(roster([]).confirmationKey, roster(mine).confirmationKey);
+  assert.equal(roster(mine).confirmationKey, roster([...mine].reverse()).confirmationKey);
+  assert.notEqual(roster([]).confirmationKey, roster([], { campaign: "two" }).confirmationKey);
+  assert.notEqual(roster([]).confirmationKey, roster([], { player: "B" }).confirmationKey);
+  const stale = roster([], { picked: ["gone"] });
+  assert.deepEqual(stale.units, []);
+  assert.equal(stale.homeward, null);
 });

@@ -92,7 +92,7 @@ export const buildActionOutcomeAssociationPlan = ({ actions, events, maxEvents =
     "Candidate events:",
     eventBlock,
     "",
-    `Return {\"associations\":[]} when none of these events answers any listed order.`,
+    `Return {"associations":[]} when none of these events answers any listed order.`,
   ].join("\n");
 
   return {

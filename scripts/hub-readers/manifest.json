@@ -6,7 +6,7 @@
   "src/runtime/language/problems.js"
  ],
  "files": {
-  "server/flagFile.js": "dfca13460fede9cf992c037f1793c1af0279e8739e88a34a3ce6fef18e717d48",
+  "server/flagFile.js": "7b83c803444c454cf0ede52056fe64d1fb64866fd748d17c4246ee10f2bfb1ae",
   "server/nameKey.js": "4e1929a82958eae9fdfbc818fa71793dbce3cee1628bb8a95937406bb1c57b88",
   "src/runtime/achievements/definitions.js": "b3de6391404b389bf7c2ae43631d4552ed4083fa5a35d9ca569c69b1115eb08e",
   "src/runtime/achievements/interpreter.js": "c053285b3a24f10b1809f4e699d80c39e501be68711a773ef5dbec0864e25f69",

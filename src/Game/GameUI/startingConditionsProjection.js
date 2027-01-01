@@ -1,4 +1,5 @@
 /*! Read-only projection of the existing playable-country options. */
+import { matchesCountrySearch, orderedCountryMatches } from "../../runtime/countrySearch.js";
 export function selectedStartingPolity(options,value){
  const key=String(value??"").trim();
  if(!key)return null;
@@ -9,5 +10,6 @@ export function selectedStartingPolity(options,value){
 }
 export function filterStartingPolities(options,query){
  const terms=String(query??"").trim().toLowerCase().split(/\s+/u).filter(Boolean);
- return options.filter(option=>terms.every(term=>(option.name+" "+option.code).toLowerCase().includes(term)));
+ if(terms.length===1)return orderedCountryMatches(options,terms[0]);
+ return options.filter(option=>terms.every(term=>matchesCountrySearch(term,option.name,option.code)));
 }

@@ -1,4 +1,5 @@
 /*! Military scenario dossier; one native profile draft, no separate simulation state. */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React,{useEffect,useMemo,useState} from "react";
 import {uiString} from "../../runtime/translator.js";
 import {loadScenarioDetails,saveScenario} from "../../runtime/library.js";
@@ -89,7 +90,7 @@ export default function DesignerMilitaryForces({details,form,definition,onDetail
  const select=row=>navigation.requestNavigation(()=>{setSelected(militaryEntryId(row));reset(row);});
  const change=(key,value)=>{if(!blocked){setDraft(old=>({...old,[key]:value}));setMessage("");}};
  const needsRating=row=>wantsRating(row.military,{includeReadiness:readinessBindingEnabled(definition)&&!row.group});
- const filtered=rows.filter(row=>(kind==="all"||(kind==="groups")===row.group)&&(rating==="all"||(rating==="missing")===needsRating(row))&&row.name.toLowerCase().includes(query.trim().toLowerCase()));
+ const filtered=rows.filter(row=>(kind==="all"||(kind==="groups")===row.group)&&(rating==="all"||(rating==="missing")===needsRating(row))&&matchesCountrySearch(query,row.name,row.code));
  const count=rows.filter(row=>!needsRating(row)).length;
  const flag=entry&&!entry.group?flags(entry.key):null;
  return <div className="oh-politics-workbench oh-military-forces">

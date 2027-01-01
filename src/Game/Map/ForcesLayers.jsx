@@ -41,6 +41,7 @@
 // unit counters.
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { TheaterLayer, WarningLayer } from "./TheaterLayer.jsx";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { getNationColors } from "../../runtime/assets.js";
 import { useDiplomaticMapState, useDiplomaticView } from "./useDiplomaticView.js";
@@ -57,9 +58,11 @@ import { DIPLOMATIC_DIMMED_SHARE, DIPLOMATIC_FILL_OPACITY_STOPS, POLITICAL_FILL_
 import { GROUP_AREA_TINT_OPACITY } from "./GroupAreaLayers.jsx";
 import { getGroundHeldIds, setForcesGroundIds, subscribeGroundHeldIds } from "./frontGround.js";
 import { forcesGroundSettled, getForcesGround, setForcesGroundFocus, setForcesGroundJobs, subscribeForcesGround } from "./forcesGround.js";
+import { onHourFrame, readHourFrame } from "./clockMarch.js";
+import { groundForHour, hourOrders, mapRecord, occupationHours } from "./clockFront.js";
 import { groundAt, groundJobs } from "./forcesGroundJobs.js";
 import SeaAirMarks from "./SeaAirMarks.jsx";
-import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures } from "./forcesFeatures.js";
+import { MODE_COLOURS, armyFeatures, baseFeatures, formationFeatures, groundFeatures, orderFeatures, visibleMapForces } from "./forcesFeatures.js";
 import { CLOSE_IN_MS, closedAt, closingOf, fillingFeatures, fillingPockets, netsFor } from "./forcesFilling.js";
 import { savedGround } from "../../runtime/forces/tree/saved.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
@@ -76,6 +79,7 @@ import { eraSettingOf } from "../../runtime/warSettings.js";
 import { tellForcesView, useForcesView } from "./forcesView.js";
 import { useEveryTroopShown } from "./troopDetail.js";
 import { useWarRoom } from "./warRoomStore.js";
+import { hasIndustrialMap, watchIndustrialMap } from "./industrialMap.js";
 
 const EMPTY = Object.freeze({ type: "FeatureCollection", features: [] });
 const NO_FORMATIONS = Object.freeze([]);
@@ -150,7 +154,6 @@ const selectForces = (world) => {
   }
   return read;
 };
-const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 
 const ForcesLayers = () => {
@@ -158,9 +161,15 @@ const ForcesLayers = () => {
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const allowed = useMemo(() => forcesAllowed(), []);
   const player = useActiveGameCountry();
-  const world = useRuntimeState("world", selectWorld);
+  const world = useRuntimeState("world");
   const game = useRuntimeState("game", selectGame);
-  const forces = useRuntimeState("world", selectForces);
+  const allForces = useRuntimeState("world", selectForces);
+  const last = world?.simulationHistory?.[0];
+  const forces = useMemo(() => mapRecord(visibleMapForces(allForces, player, world?.unitTypes), last),
+    [allForces, player, world?.unitTypes, last]);
+  const frame = useSyncExternalStore(onHourFrame, readHourFrame, readHourFrame);
+  const hourly = frame && frame.day.clock === forces?.clock ? frame : null;
+  const deployed = useMemo(() => hourOrders(forces, hourly), [forces, hourly]);
   const formations = forces?.formations ?? NO_FORMATIONS;
   const view = useForcesView();
   const { polityOverrides, groups } = useWorldState();
@@ -170,6 +179,11 @@ const ForcesLayers = () => {
   const diplomaticView = useDiplomaticView();
   const roomOpen = useWarRoom((state) => state.open && state.forces);
   const picked = useWarRoom((state) => state.picked);
+  // Keep the ground itself and the active branch visible. A landing,
+  // troop selection or a land tool still needs the actual counters.
+  const industryMap = useSyncExternalStore(watchIndustrialMap, hasIndustrialMap, hasIndustrialMap);
+  const overview = useWarRoom(s => s.open && s.forces && !!s.coverage &&
+    !s.picked?.length && ["pan", "fleet", "aircraft"].includes(s.tool)) || industryMap;
   const pointedOrder = useWarRoom((state) => state.pointedOrder);
   const pointedArmy = useWarRoom((state) => state.pointedArmy);
   const everyTroopWanted = useEveryTroopShown();
@@ -252,6 +266,7 @@ const ForcesLayers = () => {
     () => takingKept({ days: begun ? days : null, tracks, formations, era, skip: handedOver, skipKey: handedKey, atlas: view?.atlas ?? null }),
     [begun, days, tracks, formations, era, handedOver, handedKey, view?.atlas],
   );
+  const changes = useMemo(() => occupationHours(hourly?.day, formations, era), [hourly?.day, formations, era]);
   const runRegions = useMemo(() => new Set(taking.regions.keys()), [taking]);
   useEffect(() => {
     if (!begun || !view?.atlas) {
@@ -263,9 +278,10 @@ const ForcesLayers = () => {
     // which runs before this one, and the render after reads that day. Its end was asked for first, drawn as the end
     // before the troops had moved, and held up the asking for its first day behind it.)
     if (groundDayOf(runKey) !== groundDay) return;
-    const shown = new Map([...groundNow].filter(([id]) => !handedOver(id) || runRegions.has(id)));
+    const morning = new Map([...groundNow].filter(([id]) => !handedOver(id) || runRegions.has(id)));
+    const shown = groundForHour(morning, changes, hourly?.hour, id => view.groupOf(id) || view.landOf(id));
     setForcesGroundJobs(groundJobs({ atlas: view.atlas, ground: shown, landOf: view.landOf, groupOf: view.groupOf, isGroup: view.isGroup, also: runRegions }), groundDay, { atlas: view.atlas }, runKey);
-  }, [begun, view, groundNow, handedOver, runRegions, groundDay, runKey]);
+  }, [begun, view, groundNow, handedOver, runRegions, groundDay, runKey, changes, hourly?.hour]);
   // The regions on the screen are worked out first.
   useEffect(() => {
     if (!map?.on || !begun) return undefined;
@@ -293,14 +309,14 @@ const ForcesLayers = () => {
   const hidden = useSyncExternalStore(subscribeGroundHeldIds, getGroundHeldIds, getGroundHeldIds);
   const groundData = useMemo(() => groundFeatures(ground, { hidden, landColor: colors.land, groupColor: colors.group }), [ground, hidden, colors]);
 
-  const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const troopData = useMemo(() => (begun ? formationFeatures(forces, { colorOf: colors.counter, player, fieldAlerts: roomOpen }) : EMPTY), [begun, forces, colors, player, roomOpen]);
   // Each counter is drawn where its formation stands, at every zoom: the engine never lets two stand on one place
   // (runtime/forces/separation.js), so none is drawn anywhere else for it not to cover another.
   // A skip that lands is played: each counter goes the way its formation went in the run, at the head of its arrow
   // (useMarchReplay.js), none with Reduce motion on. Until it has, the counters are drawn as the run began.
-  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun });
+  const troopShown = useMarchReplay({ map, forces: begun ? forces : null, troops: troopData, drawing: begun && !overview });
   const baseData = useMemo(() => (begun ? baseFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
-  const armyData = useMemo(() => (begun ? armyFeatures(forces, { colorOf: colors.counter, player }) : EMPTY), [begun, forces, colors, player]);
+  const armyData = useMemo(() => (begun ? armyFeatures(deployed, { colorOf: colors.counter, player }) : EMPTY), [begun, deployed, colors, player]);
   // The army mark the pointer is over, by its key: lit, as one the war room points at is.
   const [hoveredArmy, setHoveredArmy] = useState("");
   useEffect(() => {
@@ -315,8 +331,8 @@ const ForcesLayers = () => {
     };
   }, [map, begun]);
   const orderData = useMemo(
-    () => (begun && roomOpen && view?.atlas ? orderFeatures(forces, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
-    [begun, roomOpen, forces, player, view],
+    () => (begun && roomOpen && view?.atlas ? orderFeatures(deployed, { player, placeOf: (id) => view.atlas.regions[view.atlas.indexOf.get(id)]?.at ?? null }) : EMPTY),
+    [begun, roomOpen, deployed, player, view],
   );
 
   // A scenario's own lighter fill ramp, while its relief tiles are shown (Nations.jsx draws its fills by the same).
@@ -637,10 +653,11 @@ const ForcesLayers = () => {
           paint={{ "line-color": ["get", "color"], "line-width": OUTLINE_WIDTH, "line-opacity": 0.95 }}
         />
       </Source>
-      <ForcesArrows forces={begun ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
+      <ForcesArrows forces={begun && !overview ? forces : null} colorOf={colors.counter} beforeId={lineBefore} />
       {/* Harbours, airfields, wings and the day's fire between ships, shore and air (SeaAirMarks.jsx). */}
-      <SeaAirMarks forces={begun ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
-      <Source id="forces-orders-source" type="geojson" data={orderData}>
+      {roomOpen && begun && <TheaterLayer beforeId={lineBefore} />}
+      <SeaAirMarks forces={begun && !industryMap ? forces : null} colorOf={colors.counter} player={player} beforeId={lineBefore} />
+      <Source id="forces-orders-source" type="geojson" data={overview ? EMPTY : orderData}>
         <Layer
           id="forces-orders-casing"
           type="line"
@@ -680,7 +697,7 @@ const ForcesLayers = () => {
         />
       </Source>
       {/* A country's bases, from too far off for the counters of those stationed in them. */}
-      <Source id="forces-bases-source" type="geojson" data={baseData}>
+      <Source id="forces-bases-source" type="geojson" data={overview ? EMPTY : baseData}>
         <Layer
           id="forces-bases"
           type="circle"
@@ -713,7 +730,7 @@ const ForcesLayers = () => {
         />
       </Source>
       {/* Every country's armies in the field, from too far off for their counters: a mark an army with its count. */}
-      <Source id="forces-armies-source" type="geojson" data={armyData}>
+      <Source id="forces-armies-source" type="geojson" data={overview ? EMPTY : armyData}>
         <Layer
           id="forces-armies-lit"
           type="circle"
@@ -756,7 +773,7 @@ const ForcesLayers = () => {
       {/* The counters: those that stand still all through a run being played, set once, and those that go somewhere
           in it, handed to the map frame by frame (useMarchReplay.js). Each with the same layers. */}
       {[[TROOP_SOURCE, troopShown.still, ""], [MOVING_TROOP_SOURCE, troopShown.moving, "-moving"]].map(([sourceId, data, suffix]) => (
-        <Source key={sourceId} id={sourceId} type="geojson" data={data}>
+        <Source key={sourceId} id={sourceId} type="geojson" data={overview ? EMPTY : data}>
           <Layer
             id={`forces-troops-lit${suffix}`}
             type="circle"
@@ -926,6 +943,7 @@ const ForcesLayers = () => {
             }}
             paint={{ "text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.85)", "text-halo-width": 1.2 }}
           />
+          {roomOpen && <WarningLayer sourceId={sourceId} suffix={suffix} beforeId={troopBefore} />}
         </Source>
       ))}
     </>

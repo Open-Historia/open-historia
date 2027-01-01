@@ -85,8 +85,9 @@ test("institution memberships become a ledger without losing status, history or 
   assert.match(politics, /className="oh-country-institution-row"/);
   assert.match(politics, /className="oh-country-institution-meta"/);
   assert.match(politics, /\(showAll \? items : items\.slice\(0, INSTITUTIONS_SHOWN\)\)\.map/);
-  assert.match(politics, /\{lifecycleLabel\(entry\)\}/);
-  assert.match(politics, /formatGameDateReadable\(entry\.member\.sinceDate\)/);
+  assert.match(politics, /\{institutionPortfolioStatus\(entry, uiString\)\}/);
+  assert.match(politics, /const since = entry\?\.member\?\.sinceDate/);
+  assert.match(politics, /formatGameDateReadable\(since\)/);
   assert.match(politics, /pending\.slice\(0, 2\)\.map/);
   assert.match(politics, /setShowAll\(\(open\) => !open\)/);
   assert.match(css, /\.oh-country-institution-row\s*\{/);

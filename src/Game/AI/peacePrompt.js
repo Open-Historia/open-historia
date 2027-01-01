@@ -39,15 +39,15 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const fold = (value) => clean(value).toLowerCase();
 const list = (value) => (Array.isArray(value) ? value : []);
 
-const ALLIANCE_RULE = "Alliances bind, and the game acts on them. When a war begins, the country it was begun against is joined, as the period ends and by the game itself, by those bound to defend it: the other parties of an active alliance or mutual defence agreement, the guarantor of a guarantee, and the full members of a security alliance or defence pact it belongs to. Write no join for them. An ally that will not come breaks the treaty: tell that in an event and end or suspend the agreement in the same answer, and the game takes it off the breaker's reputation. A country a person plays is asked by the game and answers for itself.";
-const WEARY_RULE = "The game keeps how weary of its war each country is, from 0 (fresh) to 100 (spent): it rises with time, the men called up, ground lost and a blockade. Tell it at home, the more the higher: shortages, strikes, desertion, a government pressed to end the war. Its armies recover more slowly for it; the game does that. Once its wars are over it falls away, a little every month: a country at peace that is still weary is recovering from the war it fought, not fighting one.";
+const ALLIANCE_RULE = "Alliances bind, and the game acts on them. On an attack the game adds the defender's active allies, mutual defence partners, guarantors and full security alliance or defence pact members at period end. Write no join for them. An ally that will not come breaks the treaty: tell that in an event and end or suspend the agreement in the same answer, and the game takes it off the breaker's reputation. A country a person plays is asked by the game and answers for itself.";
+const WEARY_RULE = "The game keeps how weary of its war each country is, from 0 (fresh) to 100 (spent): time, mobilisation, land lost and blockades raise it and delay recovery. Show the human cost with shortages, strikes, desertion and pressure for peace. Afterwards it fades gradually, a country at peace that is still weary is recovering from the war it fought.";
 // "make sure propoganda can lower war wearyness, and let the ai know that" (the owner, 2026-12-15).
 const PROPAGANDA_RULE = `Propaganda lowers weariness. A government that works on its people at home in this period (a press campaign, rallies, films, posters, censoring the losses; a player's order to do so, or a government nobody plays that would) gets a line in ${PROPAGANDA_FIELD}: country | points | what was done, and an event that tells it. Points are how much weariness it takes off, on the same 0 to 100 scale, yours alone to judge by how much was done, for how long, and how well it lands with a people in that state; the game takes them off after the rest of the period's weariness. A player's country gets a line only for its player's order.`;
 const PEACE_RULE = [
-  `A war can end on terms: who keeps the ground, whether one side pays the other reparations, a share of its economy a year (at most ${Math.round(REPARATIONS_SHARE_CAP * 100)}%) for some years (at most ${REPARATIONS_YEARS_CAP}), and whatever else the two agree: one of them annexed whole, regions ceded, one made the other's puppet, any other condition. The game carries out a peace on terms, but never decides one: whether a country wants peace, when, and on what terms is yours to judge, from its figures under [War Situation] and its own interests and character. A weary or losing country may still fight on, and a strong one may still want peace.`,
+  `Terms can change borders or sovereignty and set reparations up to ${Math.round(REPARATIONS_SHARE_CAP * 100)}% per year for ${REPARATIONS_YEARS_CAP} years. The game carries out a peace on terms, but never decides one: whether a country wants peace, when, and on what terms is yours to judge, from its figures under [War Situation] and its own interests and character. A weary or losing country may still fight on, and a strong one may still want peace.`,
   "A country nobody plays that offers a player peace does it in a letter: an entry of diplomaticOutreach from that country to the player, its leader's own words in openingMessage, with peaceOffer holding the terms (territory; reparationsPayer empty when nobody pays, else the payer with reparationsPercent and reparationsYears; moreTerms for any other term, written as in a peaceTreaties line). The player accepts or declines it in that chat. Write no event that the peace was made: it is made when the player accepts.",
   `Two countries nobody plays that make peace in this period: a line in ${PEACE_TREATIES_FIELD} for each, offering country | accepting country | terms, the terms ${TERMS_FORM}, and an event that tells it. The game ends the war on those terms, so write no warUpdates end for it.`,
-  `A war a player fights ends only by a peace that player makes or accepts: never end it yourself, nor write a ceasefire in it, nor take a player's country out of it, and tell no peace, armistice or surrender in it. A player's order to end their war is their offer of peace: write its end as a warUpdates line that names by number the event carrying the order out (that event lists the order in impacts.actionIds), the event telling the offer being made, and the game puts it to the other side, the war going on until that side accepts. Its government may accept in this same answer: a line in ${PEACE_TREATIES_FIELD}, the player's country | the accepting country | the terms offered, and an event that tells it. To bring a player to peace, a country offers it in a letter. When an event of yours ends a war between countries nobody plays any other way, say its terms in the event.`,
+  `A war a player fights ends only by a peace that player makes or accepts. Never impose peace, surrender, withdrawal or a ceasefire. A player's order to end their war is their offer of peace only for a personal, explicit settlement order. Link warUpdates end to the numbered event of the offer with impacts.actionIds. Never infer it from a truce, military order, advisor action, chat or withdrawal. The war continues until the recipient accepts. To accept an outstanding player offer, write ${PEACE_TREATIES_FIELD} with player country | recipient | terms offered and an event. Otherwise send your offer by letter. For non-player wars ending by other means give terms in the event.`,
 ].join(" ");
 
 // The block; "" when the world gives it nothing to say.
@@ -62,13 +62,16 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
   const bonds = describeBonds(world, [...fighting, ...human], { most: 8 });
   // (A peace made since the last period was told: at the end of the last turn, or by a player's answer since.)
   const treaties = normalizePeaceTreaties(world?.peaceTreaties).filter((treaty) => treaty.round >= round);
-  const offers = normalizePeaceOffers(world?.peaceOffers).filter((offer) => offer.status === "open");
+  const outstanding = normalizePeaceOffers(world?.peaceOffers).filter((offer) => offer.status === "open");
+  const offers = outstanding.filter(offer => !offer.terms.ceasefireDays);
+  const pauses = outstanding.filter(offer => offer.terms.ceasefireDays);
+  const ceasefires = list(world.wars).filter(war => war.status === "ceasefire" && war.ceasefireUntil);
   const calls = normalizeCallsToArms(world?.callsToArms).filter((call) => call.status === "open");
   // (Turned down lately: a country that offered may want to know before it offers again.)
   const declined = normalizePeaceOffers(world?.peaceOffers).filter((offer) => offer.status === "declined" && round - (offer.answeredRound ?? offer.round) <= DECLINED_TOLD_ROUNDS);
   const owed = normalizeReparations(world?.reparations);
   const weary = normalizeWarWeariness(world?.warWeariness).filter((entry) => entry.value >= WEARY_TOLD_FROM).sort((a, b) => b.value - a.value || a.country.localeCompare(b.country));
-  if (wars.length === 0 && bonds.length === 0 && treaties.length === 0 && owed.length === 0 && weary.length === 0) return "";
+  if (!wars.length && !bonds.length && !treaties.length && !owed.length && !weary.length && !ceasefires.length && !outstanding.length) return "";
   // Every country at war, the players' enemies and the players first: their
   // figures, for the skip to judge their diplomacy by.
   const enemiesOfPlayers = wars.flatMap((war) => {
@@ -80,7 +83,7 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
   const lines = [PEACE_BLOCK_HEADING];
   if (bonds.length > 0 || wars.length > 0) lines.push(ALLIANCE_RULE);
   if (wars.length > 0 || weary.length > 0) lines.push(WEARY_RULE, PROPAGANDA_RULE);
-  if (wars.length > 0 || treaties.length > 0) lines.push(PEACE_RULE);
+  if (wars.length > 0 || treaties.length > 0 || offers.length > 0) lines.push(PEACE_RULE);
   // Peace terms, calls to arms and alliance obligations are authoritative
   // turn instructions. Keep their existing priority; size the optional war
   // figures to the room they actually leave, instead of constructing a full
@@ -96,6 +99,10 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
       lines.push(line);
     }
   };
+  section("Temporary ceasefires. No combat or territorial changes before the date given. Combat can resume automatically on that date. Do not write an end or resume record.",
+    ceasefires.map(war => list(war.sideA).join(", ") + " / " + list(war.sideB).join(", ") + " until " + war.ceasefireUntil));
+  section("Unsigned ceasefires stay in the chat. Never accept these as final peace.",
+    pauses.map(offer => offer.from + " to " + offer.to + " for " + offer.terms.ceasefireDays + " days."));
   section("Peace made by the game or a player since the last period (the war is already ended in the ledger: tell each early in this answer as an event, write no warUpdates for it, and tell no fighting in that war after it; the land its terms hand over has passed already, and the conditions after its and: are yours to carry out in this answer):", treaties.filter((treaty) => !treaty.left).map((treaty) => `${treaty.title || treaty.warId}: ${treaty.from} and ${treaty.to} made peace on ${treaty.date}; ${describeTerms(treaty.terms)}.`));
   // (A separate peace: those who made it left a war that goes on for the rest, warAndPeace.js leavingByPeace.)
   section("Separate peace made since the last period (whoever left the war is already out of it in the ledger, and the war goes on for the rest: tell each early in this answer as an event, write no warUpdates for it, and tell no fighting between a country that left and the side it fought; the land its terms hand over has passed already, and the conditions after its and: are yours to carry out in this answer):", treaties.filter((treaty) => treaty.left).map((treaty) => `${treaty.title || treaty.warId}: ${treaty.from} and ${treaty.to} made peace on ${treaty.date}, and ${treaty.left.join(" and ")} left the war; ${describeTerms(treaty.terms)}.`));
@@ -110,7 +117,7 @@ export const buildPeaceBlock = ({ world = {}, game = {}, players = [], max = PEA
   section("Reparation obligations (the game settles them; describe consequences without booking the same payments again as cash, debt or fiscal Actions):", owed.map((entry) => `${describeReparation(entry)}.`));
   section("Bound to defend:", bonds.map((line) => `${line}.`));
   const situationRoom = Math.min(WAR_STATS_MAX, Math.max(0, room() - 1));
-  const situation = situationRoom > 0 ? buildWarStatsBlock({ world, countries: situationCountries, max: situationRoom }) : "";
+  const situation = situationRoom > 0 ? buildWarStatsBlock({ world, countries: situationCountries, max: situationRoom, date: game.gameDate }) : "";
   // Reserve for the war block before lower-priority weariness summaries.
   warReserve = situation && situation.length <= situationRoom ? situation.length + 1 : 0;
   // (Countries at war have theirs in the situation below; the rest are told here.)

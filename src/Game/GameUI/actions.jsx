@@ -1,5 +1,7 @@
 /*! Open Historia — portions (panel sizing on small screens) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import React from "react";
+import { useCampaignClock } from "./campaignClock.js";
+import { ClockActions, LiveOrderBadge, OrderStage } from "./ClockActions.jsx";
 import { APP_HEIGHT, APP_HEIGHT_VAR, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import "./governmentPortfolio.css";
@@ -36,6 +38,10 @@ import { useFailureReportButton } from "../../runtime/saveDebugLog.js";
 import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFellBack } from "./actionSuggestions.js";
 import { refusedOrdersKey } from "./overdueOrders.js";
 import { filedFateLabel } from "../../runtime/filedEvents.js";
+import { ownSupplyWork } from "./supplyProjects.js";
+import { useNationalEconomy } from "./economyPanelAccess.js";
+import { EconomicPanel } from "./EconomicPanel.jsx";
+import { FactoryIcon } from "./FactoryIcon.jsx";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
@@ -456,6 +462,7 @@ const ActionItem = ({ action, displayCurrency, onDelete, onEdit, editBlock = "",
             {"✕"}
             </button>
         </div>
+        <OrderStage id={normalized.id} />
         {normalized.fiscalIntent&&<span style={{fontSize:"0.72rem",color:"var(--oh-ui-muted, rgba(255,255,255,0.65))"}}>{fiscalTermsLabel(normalized.fiscalIntent,displayCurrency)}</span>}
         {showTitle && (
             <div data-no-translate style={{ fontSize: "0.92rem", fontWeight: 750, lineHeight: 1.4, overflowWrap: "anywhere" }}>
@@ -909,6 +916,8 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
 const ACTIONS_TABS = [
     ["actions", "Actions"],
     ["projects", "Projects"],
+    ["construction", "Construction"],
+    ["investments", "Investments"],
 ];
 
 // The tab counts the open projects the player can see: other countries run
@@ -1042,15 +1051,20 @@ const PanelResizeHandle = ({ panelRef, height, onCommit, touch, shown = true }) 
 
 // `requestedTab`: { tab } from outside (the advisor's board card opens the
 // Projects tab); a new object each time, so the same tab can be asked for twice.
-const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = null }) => {
+const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requestedTab = null }) => {
+    const { enabled: continuous } = useCampaignClock({ coarse: true });
     const [tab, setTab] = React.useState("actions");
+    const economic = useNationalEconomy();
     // The board is drawn from the first time its tab is opened and then kept,
     // so its search and its ticked tags survive a look at the orders.
     const [boardOpened, setBoardOpened] = React.useState(false);
     const boardProjects = useRuntimeState("world", selectProjects);
     React.useEffect(() => {
-        if (requestedTab?.tab === "actions" || requestedTab?.tab === "projects") setTab(requestedTab.tab);
+        if (ACTIONS_TABS.some(([name]) => name === requestedTab?.tab)) setTab(requestedTab.tab);
     }, [requestedTab]);
+    React.useEffect(() => {
+        if (!economic && (tab === "construction" || tab === "investments")) setTab("actions");
+    }, [economic, tab]);
     React.useEffect(() => {
         if (tab === "projects") setBoardOpened(true);
     }, [tab]);
@@ -1059,12 +1073,17 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     const [fiscalDraft,setFiscalDraft]=React.useState(null);
     const game = useRuntimeState("game", selectGameHeader);
     const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
+    const { country: actorCountry, humanCountries, playerControl } = game;
     const campaignId=getLibraryState()?.activeGameId;
     const writeOptions=()=>playerWriteOptions(game,campaignId);
     const country = game.country || "your nation";
+    const activeSupply = useRuntimeState("world", world => {
+        const work = ownSupplyWork(world, game.country);
+        return (work?.active ? 1 + work.queue.length : 0) + (work?.capital?.filter(r => !r.opened).length ?? 0);
+    }, game.country);
     const projectCount = React.useMemo(
-        () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length,
-        [boardProjects, game.country],
+        () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length + activeSupply,
+        [boardProjects, game.country, activeSupply],
     );
     // Full display name for the header, never the code.
     const countryDisplayName = useCountryDisplayName(country);
@@ -1146,7 +1165,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         const actionsSignature = (list) => list.map((a) => `${a.id}:${a.title}:${a.text}:${a.chatStarter || ""}:${a.status}:${a.overdue === true ? "overdue" : ""}`).join("|");
         const unsubscribe = subscribeRuntime("actions", (saved) => {
             if (cancelled || !Array.isArray(saved)) return;
-            const visible=playerActionsFor(saved,game,{polityOverrides:actorAliases});
+            const visible = playerActionsFor(saved, { country: actorCountry, humanCountries, playerControl }, { polityOverrides: actorAliases });
             setActions((prev) => (actionsSignature(visible) === actionsSignature(prev) ? prev : visible));
         });
 
@@ -1154,7 +1173,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen, game.country, game.playerControl?.revision, actorAliases]);
+    }, [isOpen, actorCountry, humanCountries, playerControl, actorAliases]);
 
     // After a jump, applySimulationResult re-marks last round's actions
     // "resolved" (submittedActions filters those out). The first value only
@@ -1328,6 +1347,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         // is safe. If it became a physical order, use the atomic path on retry.
         const done = await persistChange((stored) => {
             const taken = removeOrderFrom(stored, removed?.id);
+            if (taken.removed?.status === "resolved") return { next: null, outcome: ORDER_GONE };
             if (movesUnit(taken.removed)) return {next:null,outcome:ORDER_NOT_REMOVED};
             if (taken.removed?.fiscalIntent && isSimulationBusy()) return {next:null,outcome:TURN_RUNNING_NOTE};
             return taken;
@@ -1410,7 +1430,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         setSuggestionError("");
         try {
             // Saved on the world, which is where the list above reads it from.
-            const result = await generateActionSuggestions({ force: true });
+            const result = await generateActionSuggestions({ force: true, continuous });
             setSuggestionFallback(result?.source === "fallback"
                 ? { reason: result.fallbackReason, rawResponse: result.rawResponse }
                 : null);
@@ -1435,7 +1455,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     return (
         <div data-oh-part="actions.window"
         ref={panelRef}
-        className="oh-government-portfolio"
+        className="oh-government-portfolio" data-ledgers={economic || undefined}
         inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",
@@ -1481,11 +1501,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         }}
         >
         <div data-oh-part="actions.tabs" role="tablist" style={{ display: "flex", gap: ".35rem", minWidth: 0, overflowX: "auto", scrollbarWidth: "none" }}>
-        {ACTIONS_TABS.map(([key, label]) => {
+        {ACTIONS_TABS.slice(0, economic ? 4 : 2).map(([key, label]) => {
             const active = tab === key;
             return (
                 <button data-oh-part="actions.tab"
-                key={key}
+                key={key} data-actions-tab={key}
                 type="button"
                 role="tab"
                 aria-selected={active}
@@ -1493,8 +1513,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
                 onClick={() => setTab(key)}
                 style={{ alignItems: "center", background: active ? "var(--oh-ui-active, var(--oh-grey-selected))" : "rgba(255,255,255,.025)", border: "1px solid " + (active ? "var(--oh-ui-accent, var(--oh-grey-border-strong))" : "rgba(255,255,255,.07)"), borderRadius: "8px", color: active ? "white" : "rgba(255,255,255,0.48)", cursor: "pointer", display: "flex", flex: "0 0 auto", fontFamily: "sans-serif", fontSize: ".8rem", fontWeight: 750, gap: ".38rem", padding: isTouch ? ".3rem .62rem" : ".36rem .74rem", whiteSpace: "nowrap" }}
                 >
-                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}>{key === "projects" ? <ProjectsTabIcon /> : <OrdersTabIcon />}</span>
-                <span>{label}</span>
+                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}>{key === "projects" ? <ProjectsTabIcon /> :
+                    key === "construction" ? <FactoryIcon kind="civil" /> :
+                    key === "investments" ? <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 19V5M3 19H22M6 14l5-5 3 3 7-8m-6 0h6v6" /></svg>
+                    : <OrdersTabIcon />}</span>
+                <span data-no-translate="">{uiString(label)}</span>
                 {key === "projects" && projectCount > 0 && (
                     <span data-no-translate style={{ alignItems: "center", background: active ? "rgba(255,255,255,.14)" : "rgba(255,255,255,.08)", borderRadius: 999, color: active ? "#fff" : "rgba(255,255,255,0.6)", display: "inline-flex", fontSize: ".57rem", fontWeight: 800, height: "1.05rem", justifyContent: "center", minWidth: "1.05rem", padding: "0 .25rem" }}>{projectCount}</span>
                 )}
@@ -1531,16 +1554,22 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         </button>
         </div>
 
+        {economic && isOpen && (tab === "construction" || tab === "investments") &&
+            <EconomicPanel key={tab} tab={tab} request={requestedTab} mapRef={mapRef} />}
+
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
-            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef} financeRequest={requestedTab?.finance===true?requestedTab:null} />
+            <ProjectsBoard isOpen={isOpen && tab === "projects"} onOpenAdvisor={onOpenAdvisor} mapRef={mapRef}
+                productionRequest={requestedTab?.production ? requestedTab : null}
+                financeRequest={requestedTab?.finance===true?requestedTab:null} />
             </div>
         )}
 
         {tab === "actions" && (
         <>
         <div data-oh-part="actions.body" className="oh-government-scroll" style={{ display: "flex", flexDirection: "column", gap: "0.875rem", padding: "0.875rem clamp(0.7rem, 2vw, 1.25rem)", flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <ClockActions onOpenTime={onOpenTime} />
 
         <StandingGoal country={game.country} round={game.round} gameDate={game.gameDate} isOpen={isOpen} open={layout.goalOpen} onToggle={() => dispatchLayout({ type: "goal" })} />
 
@@ -1555,7 +1584,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
         // queued actions right from that conversation (see advisor.jsx), so this
         // is the more direct route into the same plan-the-turn workflow the AI
         // suggestions above offer.
-        onClick={() => onOpenAdvisor(uiString("Let's brainstorm a plan of concrete actions for this round. Ask me what I'm trying to accomplish, then propose specific ones we can queue."))}
+        onClick={() => onOpenAdvisor(uiString("Suggest practical actions I can queue now."))}
         style={{
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
             border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.2))",
@@ -1842,7 +1871,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenAdvisor, mapRef, requestedTab = n
     );
 };
 
-const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHovered, isOpen, onToggle }) => {
+const Actions = ({ onOpenTime, onOpenAdvisor, mapRef, requestedTab = null, hovered, setHovered, isOpen, onToggle }) => {
     const actorEpoch=useRuntimeState("game",game=>game?.playerControl?.revision??0);
     const [hasOpened, setHasOpened] = React.useState(false);
 
@@ -1859,6 +1888,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
             key={actorEpoch}
             isOpen={isOpen}
             onClose={onToggle}
+            onOpenTime={onOpenTime}
             onOpenAdvisor={onOpenAdvisor}
             mapRef={mapRef}
             requestedTab={requestedTab}
@@ -1868,6 +1898,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         type="button"
         title="Actions and Projects"
         style={{
+            position: "relative",
             alignItems: "center",
             background: isOpen
             ? "var(--oh-ui-glass-active, rgba(59,130,246,0.16))"
@@ -1894,6 +1925,7 @@ const Actions = ({ onOpenAdvisor, mapRef, requestedTab = null, hovered, setHover
         onClick={onToggle}
         >
         <SparkleIcon />
+        <LiveOrderBadge />
         </button>
         </>
     );

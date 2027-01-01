@@ -51,6 +51,7 @@ import {
   setStoredLanguage,
   syncLanguageFromServer,
 } from "./i18n.js";
+import { loadRegionLabels } from "./regionLabels.js";
 import { createDateLocalizer } from "./localDates.js";
 import { createPhraseBook, fillSlots } from "./phraseBook.js";
 import { loadPromptTranslations, setPromptTranslations } from "./promptTranslations.js";
@@ -1231,11 +1232,27 @@ export const enqueueEventStrings = (events) => {
 // local translation never hides the pack's; and what this device learned that
 // the server lacks (an earlier save that failed) is sent to it again.
 const loadServerPack = async () => {
+  const started = generation, code = language;
+  const response = fetch(`/api/lang/${code}`).catch(() => null);
+  // A proposal can arrive from the calendar before anything has been
+  // translated on this device. These phrases use the normal phrase book
+  // even where most of the UI is handled by the translation model.
+  if (!packed) {
+    const vocabulary = await import("./negotiationWords.js").catch(() => null);
+    if (started !== generation) return;
+    const words = vocabulary?.negotiationWords?.[code];
+    if (words && Object.hasOwn(vocabulary.negotiationWords, code)) {
+      serverPack = words;
+      book.setAll(words);
+      shippedKeys = new Set(Object.keys(words));
+    }
+  }
   try {
-    const response = await fetch(`/api/lang/${language}`);
-    if (!response.ok) return;
-    const pack = await response.json();
-    if (!pack || typeof pack !== "object") return;
+    const result = await response;
+    if (!result?.ok || started !== generation) return;
+    const data = await result.json();
+    if (!data || typeof data !== "object" || started !== generation) return;
+    const pack = packed ? data : { ...data, ...serverPack };
     serverPack = pack;
     book.setAll(pack);
     for (const [source, translated] of learned) {
@@ -1345,7 +1362,7 @@ const startInLanguage = (code) => {
 
   void (async () => {
     // Server pack first (cheap, instant), then wait out the loading screen.
-    await loadServerPack();
+    await Promise.all([loadServerPack(), loadRegionLabels(code)]);
     if (aiSettingOn()) await loadShippedKeys(run);
     if (run !== generation) return;
     if (aiInUse()) layBook();

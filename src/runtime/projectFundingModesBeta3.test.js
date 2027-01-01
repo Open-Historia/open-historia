@@ -82,5 +82,6 @@ test("scenario editor saves an explicit author choice and new games copy it from
 test("the Projects panel passes scenario funding policy to the engine's reduced world view", () => {
   const panel = readFileSync(new URL("../Game/GameUI/projects.jsx", import.meta.url), "utf8");
   assert.match(panel, /const projectFundingMode = useRuntimeState\("world", selectProjectFundingMode\)/);
-  assert.match(panel, /const engineWorld = useMemo\(\(\) => \(\{ countryStats, projects, projectFundingMode, nationalTreasury: treasury \}\)/);
+  assert.match(panel, /const engineWorld = useMemo\(\(\) => \(\{ \.\.\.budgetRules, countryStats, projects, projectFundingMode, nationalTreasury: treasury \}\)/);
+  assert.match(panel, /projectLimits: world\?\.modernDayFinance\?\.projectLimits/);
 });

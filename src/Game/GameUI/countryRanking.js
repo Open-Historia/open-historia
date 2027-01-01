@@ -18,6 +18,7 @@
 //
 // No React here, so node can test it. The tab is in stats.jsx.
 
+import { orderedCountryMatches } from "../../runtime/countrySearch.js";
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
@@ -28,13 +29,21 @@ import { landAmount, landIn, landShares } from "../../runtime/dividedRegions.js"
 import { buildOwnerAliasMap, createOwnerResolver, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
+import { tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { defenceIndex } from "../../runtime/defenceBudget.js";
+import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 
 // What a figure is, for how it is written: a count of people or things, money,
 // money a head, a value out of a hundred, or a weight.
 export const RANKING_METRICS = Object.freeze([
   { key: "population", label: "Population", kind: "number", sheet: true },
-  { key: "gdp", label: "Economy", kind: "money", sheet: true },
-  { key: "gdpPerCapita", label: "Wealth per person", kind: "money each", sheet: true },
+  { key: "gdp", label: "GDP", kind: "money", sheet: true },
+  { key: "gdpPerCapita", label: "GDP per capita", kind: "money each", sheet: true },
+  { key: "gdpGrowth", label: "GDP growth", kind: "rate", sheet: true },
+  { key: "inflation", label: "Inflation", kind: "rate", sheet: true },
+  { key: "unemployment", label: "Unemployment", kind: "rate", sheet: true },
+  { key: "publicDebt", label: "Public debt (% of GDP)", kind: "rate", sheet: true },
+  { key: "budgetBalance", label: "Budget balance (% of GDP)", kind: "rate", sheet: true },
   { key: "military", label: "Military power", kind: "weight", sheet: false },
   { key: "regions", label: "Land held", kind: "count", sheet: false },
   { key: "stability", label: "Stability", kind: "index", sheet: true },
@@ -49,7 +58,7 @@ const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const lower = (value) => clean(value).toLowerCase();
 const record = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
 const finite = (value) => {
-  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
   const read = Number(value);
   return Number.isFinite(read) ? read : null;
 };
@@ -58,10 +67,20 @@ const finite = (value) => {
 //   definition   the scenario's sheet (runtime/statsSheet.js): { custom, sections }
 //   rows         its values flattened (flattenStatSheetRows), for a sheet of its own
 //   world        to leave out a figure nobody has (war weariness in a world at peace)
-export const rankingMetricsFor = ({ definition = null, rows = [], world = null } = {}) => {
+export const rankingMetricsFor = ({ definition = null, rows = [], world = null, revenueBudget = false } = {}) => {
   const weary = Array.isArray(world?.warWeariness) && world.warWeariness.length > 0;
   const standing = RANKING_METRICS.filter((metric) => metric.key !== "weariness" || weary);
-  if (!definition?.custom) return standing;
+  if (!definition?.custom) {
+    if (revenueBudget) standing.push(
+      { key: "independence", label: "Economic independence", kind: "index", sheet: true, market: true },
+      { key: "pressure", label: "Sanctions pressure", kind: "index", sheet: true, market: true },
+      { key: "competitiveness", label: "Competitiveness", kind: "index", sheet: true, market: true },
+    );
+    const sheets = Object.values(record(world?.countryStats));
+    return standing.filter(metric => metric.kind !== "rate" || sheets.some(sheet => finite(sheet?.economy?.[metric.key]) !== null))
+      .map(metric => revenueBudget && metric.key === "budgetBalance"
+        ? { ...metric, label: "Budget balance (% of revenue)", revenueBudget: true } : metric);
+  }
   const own = (Array.isArray(rows) ? rows : [])
     .filter((row) => clean(row?.key) && clean(row?.label) && row.nativeMetric !== "treasuryCash" && row.kind!=="composition")
     .map((row) => ({ key: `${CUSTOM_PREFIX}${row.key}`, label: clean(row.label), kind: row.kind === "index" || row.kind === "percentage" ? "index" : "number", sheet: true, stat: row }));
@@ -112,6 +131,10 @@ const peopleOf = (world, key) => {
 //             whole ranking; worked out for the one country when not given)
 export const rankingValue = (metric, world, key, context = {}) => {
   const sheet = record(record(world?.countryStats)[key]);
+  if (metric?.market) {
+    const market = (context.markets ?? tradeMarkets(world)).get(key);
+    return finite(metric.key === "pressure" ? market?.sanctionsPressure : market?.[metric.key]);
+  }
   const held = context.regions?.get(lower(key)) ?? 0;
   switch (metric?.key) {
     case "population":
@@ -124,6 +147,13 @@ export const rankingValue = (metric, world, key, context = {}) => {
       const each = finite(sheet.economy?.gdpPerCapita);
       return each !== null && each > 0 ? each : null;
     }
+    case "gdpGrowth":
+    case "inflation":
+    case "unemployment":
+    case "publicDebt":
+      return finite(sheet.economy?.[metric.key]);
+    case "budgetBalance":
+      return metric.revenueBudget ? finite(modernDayFinanceView(world, key, null, context.defence, context.host)?.balancePercent) : finite(sheet.economy?.budgetBalance);
     case "stability":
       return finite(sheet.stability);
     case "regions":
@@ -163,8 +193,8 @@ export const rankingValue = (metric, world, key, context = {}) => {
 
 // The figure the tab opens on: the first a few countries have, so that a game
 // in which nobody has been assessed yet does not open on an empty list.
-export const openingMetric = ({ world = {}, countries = [], metrics = [], catalog = [] } = {}) => {
-  const ranked = (metric) => buildRanking({ world, countries, metric, catalog }).rows.length;
+export const openingMetric = ({ world = {}, countries = [], metrics = [], catalog = [], host = "" } = {}) => {
+  const ranked = (metric) => buildRanking({ world, countries, metric, catalog, host }).rows.length;
   return metrics.find((metric) => ranked(metric) >= 3) ?? metrics.find((metric) => ranked(metric) > 0) ?? metrics[0] ?? null;
 };
 
@@ -177,8 +207,11 @@ export const openingMetric = ({ world = {}, countries = [], metrics = [], catalo
 //   rows       [{ key, label, value, rank }] best first; countries level on the figure share a rank
 //   unranked   how many countries the game has no such figure for
 //   most       the largest figure, for a bar
-export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [] } = {}) => {
+export const buildRanking = ({ world = {}, countries = [], metric = null, catalog = [], host = "" } = {}) => {
   const context = {
+    host,
+    markets: metric?.market ? tradeMarkets(world) : null,
+    defence: metric?.revenueBudget ? defenceIndex(world) : undefined,
     regions: regionCountsOf(catalog, world),
     middle: middleFundingPerHead(record(world?.countryStats)),
     military: metric?.key === "military" || ["militaryPower", "militaryReadiness"].includes(metric?.stat?.nativeMetric) ? militaryLookup(world) : null,
@@ -201,4 +234,15 @@ export const buildRanking = ({ world = {}, countries = [], metric = null, catalo
     return { ...row, rank };
   });
   return { rows, unranked, total: rows.length + unranked, most: rows.length > 0 ? Math.max(...rows.map((row) => Math.abs(row.value))) : 0 };
+};
+
+// Filter after ranking, so finding one country never promotes it to first
+// place. A country without this reading can still be found and opened.
+export const searchRanking = (ranking, countries, query, world) => {
+  const ranked = new Set(ranking.rows.map(row => row.key));
+  const extra = countries.filter(row => !ranked.has(row.key))
+    .map(row => ({ ...row, rank: null, value: null }));
+  return orderedCountryMatches([...ranking.rows, ...extra], query, row => ({
+    name: row.label, code: row.key, aliases: world?.polityOverrides?.[row.key]?.aliases,
+  }));
 };

@@ -84,6 +84,18 @@ export const polityMatches = (entry, polity) => {
   return fold(entry.name) === wanted || fold(entry.code) === wanted;
 };
 
+// Events have a public default and an optional distribution list. Every
+// participant in a shared briefing must be allowed to read the event.
+export const audienceSeesEvent = (audience, event) => {
+  if (isSimulationAudience(audience)) return true;
+  const list = event?.audience;
+  if (list == null) return true;
+  if (!Array.isArray(list)) return false;
+  if (!list.length) return true;
+  const readers = audiencePolities(audience);
+  return readers.length > 0 && readers.every(reader => list.some(entry => polityMatches(entry, reader)));
+};
+
 // Is any polity of this audience among `participants`?
 export const audienceAmong = (audience, participants) => {
   if (isSimulationAudience(audience)) return true;

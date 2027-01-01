@@ -267,6 +267,10 @@ export const settleOrders = (actions, events, { round } = {}) => {
   });
 };
 
+export const isRecentlySettled = (action, round) => asText(action?.status) === "resolved"
+  && Number.isInteger(action?.resolvedRound) && Number.isInteger(round)
+  && action.resolvedRound >= round - 1;
+
 // The order already given under this title: one still queued, or one carried
 // out in the last two skips. The advisor re-queued orders word for word when the
 // player only asked how things stood; a second copy is not a second order. An
@@ -277,11 +281,9 @@ export const settleOrders = (actions, events, { round } = {}) => {
 export const repeatedOrder = (actions, title, { round } = {}) => {
   const wanted = fold(title).replace(/\s+/g, " ").trim();
   if (!wanted) return null;
-  const recent = (action) => Number.isInteger(action?.resolvedRound)
-    && Number.isInteger(round) && action.resolvedRound >= round - 1;
   return asArray(actions).find((action) =>
     fold(action?.title).replace(/\s+/g, " ").trim() === wanted
-    && (asText(action?.status) === "planned" || (asText(action?.status) === "resolved" && recent(action)))) || null;
+    && (asText(action?.status) === "planned" || isRecentlySettled(action, round))) || null;
 };
 
 // --- The filler filter ---

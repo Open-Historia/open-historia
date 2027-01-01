@@ -24,6 +24,7 @@
 // The map as the engine knows it (runtime/forces/atlas.js) is built once for a
 // map from its regions' own shapes and kept while it is played.
 
+import { postedIndustry } from "../../runtime/industry.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { isConstrainedDevice } from "../../runtime/deviceProfile.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
@@ -33,6 +34,7 @@ import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { advisedForces } from "./advisorAutopilot.js";
 import { waterTypeIds } from "../../runtime/regionTypes.js";
 import { seaMarksOf, warSettingsOf } from "../../runtime/warSettings.js";
+import { DAY_MS } from "../../runtime/continuousClock.js";
 import { createWorkerRest } from "../../runtime/workerRest.js";
 import { berthFleets, placedLandOf } from "../../runtime/forces/begin.js";
 import { buildAtlas } from "../../runtime/forces/atlas.js";
@@ -148,7 +150,7 @@ export const scenarioFrontForces = async ({ world = {}, game = {}, campaignId = 
     era: setting.era,
     // (A side's member that keeps no army is given none on the line: forcesTurn.js menOfPeople. Nor is one whose army
     // the scenario's author placed: it stands only what he placed, forces/begin.js placedArmsOf.)
-    menOf: setting.menOf,
+    menOf: setting.standingMenOf ?? setting.menOf,
     asPlaced: placedLandOf(world),
   });
 };
@@ -232,6 +234,9 @@ const abortError = () => new DOMException("Timeline jump cancelled.", "AbortErro
 // its story it is kept longer, for its checkpoints; ended all the same, the applied run fights the war whole.
 const REST_MS = 30 * 1000;
 const REST_WAITING_MS = 10 * 60 * 1000;
+// At normal speed the next military day starts after a minute. Keep the
+// map through that boundary, still releasing it on idle or memory pressure.
+const CLOCK_REST_MS = DAY_MS[1] + REST_MS;
 let turnWorker = null;
 let workerBroken = false;
 let workerRuns = 0;
@@ -332,12 +337,12 @@ const fightAway = async (kind, args, how) => {
   workerRest.begin();
   try {
     // (A forecast lets the last one's checkpoints go as it begins, an applied run as it ends: forcesTurnCore.js.)
-    if (kind !== "rehearse") forecastWaits = false;
+    if (kind !== "rehearse" && kind !== "clock") forecastWaits = false;
     const away = await fightInWorker(kind, args, how);
     if (kind === "forecast") forecastWaits = Boolean(away?.value);
     return away;
   } finally {
-    workerRest.end(forecastWaits ? REST_WAITING_MS : REST_MS);
+    workerRest.end(forecastWaits ? REST_WAITING_MS : kind === "clock" ? CLOCK_REST_MS : REST_MS);
   }
 };
 const fightInWorker = async (kind, args, { front, world, loadRegions, signal = null, onDay = null }) => {
@@ -428,6 +433,17 @@ const fightSomewhere = async (kind, doing, args, { world, game, campaignId, load
   return doing({ ...shared, atlas, pause: pauseFor(signal), onDay });
 };
 
+// The clock may run behind an open map. It must never fall back to fighting
+// a day synchronously in the renderer when a worker is unavailable.
+export const runClockInWorker = async ({ world, game, campaignId, loadRegions, signal }) => {
+  const fought = await fightSomewhere("clock", null, { world, game, campaignId },
+    { world, game, campaignId, loadRegions, signal, pageToo: false });
+  if (!fought || fought === NOT_FOUGHT) throw new Error("The military clock requires a worker and a readable map.");
+  return fought;
+};
+
+export const releaseClockWorker = () => turnWorker?.postMessage({ kind: "releaseClock" });
+
 // The last periods fought ahead of their story, kept while the same turn is
 // being asked for: a request that is retried finds its period fought.
 const FORESEEN_KEPT = 2;
@@ -448,7 +464,7 @@ export const forecastTurnForces = async ({ world = {}, game = {}, campaignId = "
   // (With what the war at sea and in the air reads: the blockades the world records, the seas it names, the old list
   // of units carried over once and its air units (wings from now: runtime/forces/airForces.js), and whether the wars have navies and aircraft;
   // and the weather and the ground's going: the climate zones and the water that freezes, and the region types.)
-  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, readings.airTransport, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
+  const key = [clean(campaignId), round, fromDate, target, Number(requestedDays) || 0, hashOf(JSON.stringify([world?.forces ?? null, world?.modernDayTrade ?? null, world?.modernDayFinance ?? null, world?.wars ?? null, world?.regionOwnershipOverrides ?? null, world?.groupAreas ?? null, world?.fortifications ?? null, readings.espionage ? list(world?.spies).map((spy) => [spy?.owner, spy?.target, spy?.status]) : [], clean(game?.difficulty), advisedForces(game, humanCountriesOf(game)), readings.operations, world?.blockades ?? null, world?.seas ?? null, world?.formerUnits ?? null, readings.air ? world?.units ?? null : null, readings.navies, readings.air, readings.airTransport, warSettingsOf(world).mechanics.weather === true ? [world?.climateZones ?? null, world?.freezingRegions ?? null] : null, world?.regionTypes ?? null]))].join("|");
   if (foreseen.has(key)) return foreseen.get(key);
   try {
     const startedAt = Date.now();
@@ -543,7 +559,7 @@ export const applyTurnForces = async ({ baseGame = {}, baseWorld = {}, campaignI
     console.info(`[OH forces] ${line}`);
     logDebugEvent("turn", `Forces: ${line}`, { flips: result.flips.length, reports: attached.reports.length, incidents: result.incidents.length, resumedFrom: fought.resumedFrom, fought: fought.days, ms: Date.now() - startedAt }, { verbose: true });
     // (What the sea and air did rides in result.forces: its fleets, wings, minefields and the paths of their fire.)
-    return { ...result, events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
+    return { ...result, ...(warsAfter && { warsAfter }), events: attached.events, resumedFrom: fought.resumedFrom, fought: fought.days };
   } catch (error) {
     if (signal?.aborted || error?.name === "AbortError") throw error;
     console.warn("[forces] the forces engine could not be run for this turn; the turn goes on without it and the armies stand as they were.", error);
@@ -577,7 +593,7 @@ export const withForcesWar = (fronts, turnForces) => {
 export const withTurnForces = (world, turnForces) => {
   if (!turnForces?.forces) return world;
   return {
-    ...world,
+    ...postedIndustry(world, turnForces.production),
     forces: turnForces.forces,
     fortifications: turnForces.fortifications ?? world.fortifications,
     battlefields: [],

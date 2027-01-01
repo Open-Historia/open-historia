@@ -1,0 +1,113 @@
+/*! Open Historia — War Room policy review. AGPL-3.0-or-later. */
+.oh-doctrine {
+  margin-block: .38rem;
+  background: var(--oh-ui-overlay-card, rgba(20, 24, 28, .67));
+  border: 1px solid var(--oh-ui-line, rgba(255,255,255,.13));
+  border-radius: 9px;
+  color: var(--oh-ui-text, #dfdfd9);
+  font-size: .75rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.oh-doctrine summary { padding: .5rem .65rem; cursor: pointer; font-weight: 650; }
+.oh-doctrine-marks { display: inline-flex; gap: .15rem; vertical-align: middle; margin-inline-start: .55rem; }
+.oh-doctrine-marks i { width: .62rem; height: .47rem; background: #d3d5d329; border-radius: 2px; }
+.oh-doctrine-marks [data-full="true"] { background: #eab562; }
+.oh-doctrine-note { color: #efc88b; flex-basis: 100%; }
+.oh-doctrine-body, .oh-doctrine-review, .oh-doctrine-pacts {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: .44rem;
+}
+.oh-doctrine-pacts {
+  border-block-start: 1px solid var(--oh-ui-line, rgba(255,255,255,.13));
+  margin-block-start: .15rem; padding-block-start: .5rem;
+}
+.oh-doctrine .oh-service-line > bdi:first-child { margin-inline-start: 0; }
+.oh-doctrine .oh-service-line > bdi[dir="ltr"] { font-variant-numeric: tabular-nums; }
+.oh-doctrine select {
+  color-scheme: dark;
+  color: var(--oh-ui-text, #ececeb);
+  background: #23282c;
+  border: 1px solid rgba(255,255,255,.17);
+  border-radius: 6px;
+  min-width: 6.5rem;
+  max-width: 100%;
+  flex: 1 1 7rem;
+  padding: .36rem;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.oh-doctrine-body { padding: 0 .65rem .65rem; color: var(--oh-ui-muted, #c0c5ca); }
+.oh-doctrine-body strong, .oh-doctrine-body b, .oh-doctrine-effects > bdi { color: var(--oh-ui-text, #ececeb); }
+.oh-doctrine-effects { background: rgba(0,0,0,.2); border-radius: 6px; padding: .42rem .5rem; font-variant-numeric: tabular-nums; }
+.oh-doctrine-effects > bdi { font-weight: 700; }
+.oh-doctrine-body .oh-doctrine-warning { color: #ffaba0; }
+.oh-doctrine-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.oh-doctrine button {
+  background: rgba(255,255,255,.06);
+  color: var(--oh-ui-text, #ececeb);
+  padding: .4rem .58rem;
+  border: 1px solid rgba(255,255,255,.17);
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+.oh-doctrine button:is([data-oh-doctrine="use"], [data-danger="true"]) {
+  border-color: #b66b5a99; color: #ffc0ad; background: #96362533;
+}
+.oh-doctrine button:disabled { opacity: .48; cursor: default; }
+.oh-doctrine label { display: flex; gap: .42rem; align-items: flex-start; cursor: pointer; }
+.oh-doctrine input[type="checkbox"] { margin-top: .15rem; flex-shrink: 0; }
+.oh-doctrine :is(button, summary, select):focus-visible { outline: 2px solid #65cfee; }
+@media (pointer: coarse) {
+  .oh-doctrine :is(summary, button, label, select) { min-height: 44px; box-sizing: border-box; }
+}
+
+.oh-arsenal-tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
+.oh-arsenal-tabs button { flex: 1 1 4.1rem; padding: .38rem .34rem; line-height: 1.28; }
+.oh-arsenal-tabs button[data-oh-doctrine="flight"] { color: #ffbdab; }
+.oh-arsenal-list, .oh-flight-plan { display: grid; grid-template-columns: minmax(0, 1fr); gap: .34rem; }
+.oh-arsenal-list button, .oh-flight-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, .8fr);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  gap: .5rem;
+}
+.oh-arsenal-list button > span:last-child, .oh-flight-area > span:last-child { text-align: end; }
+.oh-arsenal-list small, .oh-flight-area small { display: block; font-size: .68rem; font-weight: normal; opacity: .9; }
+.oh-doctrine .oh-arsenal-list [aria-pressed="true"], .oh-arsenal-tabs button[aria-pressed="true"] {
+  border-color: #eab56299; background: #eab56217; color: #ffd594;
+}
+.oh-arsenal-pledge { border-top: 1px solid #ffffff24; padding-top: .5rem; }
+.oh-flight-area { grid-template-columns: minmax(0, 1fr) minmax(0, .62fr); }
+.oh-flight-plan > select { width: 100%; }
+.oh-flight-plan label { align-items: center; flex-wrap: wrap; }
+.oh-flight-area:hover, .oh-arsenal-list button:hover:not(:disabled) { background: #ffffff19; }
+.oh-doctrine :is(button, select, bdi) { overflow-wrap: anywhere; min-width: 0; }
+.oh-doctrine .oh-doctrine-actions > button { flex: 1 1 6rem; }
+.oh-doctrine [data-oh-doctrine="disarm"] { color: #ffb6a2; }
+
+.oh-map-selection { font-size: .73rem; line-height: 1.3; color: #ffda92; }
+.oh-doctrine .oh-region-choice { border-color: #eab562aa; color: #ffda92; background: #eab56219; }
+.oh-doctrine .oh-region-choice[aria-pressed="true"] { border-color: #ffffff55; color: inherit; background: transparent; }
+.oh-flight-area > span { min-width: 0; }
+
+.oh-post-choice { display: grid; gap: .38rem; min-width: 0; }
+.oh-post-choice small { display: block; opacity: .8; }
+.oh-post-choice .oh-arsenal-tabs button { font-size: .73rem; font-weight: 600; }
+.oh-post-choice .oh-arsenal-tabs button bdi { font-weight: 850; }
+.oh-reserve-unit { display: flex; align-items: center; gap: .28rem; flex-wrap: wrap; }
+.oh-reserve-unit > span { margin-inline-end: auto; }
+.oh-reserve-unit button { min-width: 2rem; font-variant-numeric: tabular-nums; }
+.oh-reserve-unit button[aria-pressed="true"] { border-color: #86cec8; color: #b6ede9; background: #54cbc123; }
+.oh-reserve-unit button[data-moving="true"] { border-style: dashed; color: #f0c894; }
+.oh-doctrine [data-oh-part="command.post"] .oh-service-line { flex-wrap: wrap; column-gap: .5rem; }
+.oh-doctrine [data-oh-part="command.post"] .oh-service-line + .oh-service-line { margin-top: .35rem; }
+.oh-doctrine [data-oh-doctrine="locate"] { padding: .2rem .48rem; margin-inline-start: auto; }
+.oh-doctrine .oh-flight-area > span:only-child { grid-column: 1 / -1; text-align: start; }
+.oh-doctrine-body > .oh-arsenal-tabs { container-type: inline-size; }
+@container (max-width: 23rem) {
+  .oh-doctrine-body > .oh-arsenal-tabs > button { flex-basis: calc(50% - .25rem); }
+}

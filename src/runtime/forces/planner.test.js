@@ -1,10 +1,12 @@
 // Run: node --test src/runtime/forces/planner.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
+import { STAFF_EVERY_DAYS, STALL_DAYS } from "./constants.js";
+import { ORDER_REASON_TEXTS, orderWords } from "./orderWords.js";
 import { DETAIL_NAMES, FEATURE_NAMES, HABITS, JOINT_NAMES, LAND_PLANS, PLANS, WEIGHT_NAMES, choosePlan, copyOf, createCommander, detailOf, rehearsePlans, shortlistOf, situationOf, standingOf, valueOf, worthOf } from "./planner.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
-import { createStaff } from "./staff.js";
+import { createStaff, readWar } from "./staff.js";
 import { normalizeForces } from "./state.js";
 import { war, worldOf } from "./testKit.js";
 
@@ -179,6 +181,26 @@ test("in training the commander can be made to give what the teacher found best,
   assert.equal(mine.values.length, LAND_PLANS.length);
 });
 
+test("a crowded drive opens supporting sectors only on the chosen enemy's permitted frontier", () => {
+  const kit = worldOf({ layout: ["AAB", "AAB", "AAB", "AAC", "AAD"],
+    legend: { ...legend, C: "Calida", D: "Doria" }, wars: [...atWar, war("Aland", "Calida")] });
+  for (let i = 0; i < 120; i++) kit.stand("Aland", i % 3, 1, { north: (i % 7 - 3) * .03 });
+  const run = kit.begin();
+  const reading = readWar(run, "Aland");
+  const targets = reading.targets.filter(t => !t.lawful);
+  assert.equal(targets.length, 4);
+  const primary = run.holders.holder(targets.sort((a, b) => a.region - b.region)[0].region);
+  assert.equal(primary, "Borduria");
+  PLANS.find(p => p.name === "thrust").give(run, "Aland", reading);
+  const orders = openOrders(run, "Aland").filter(o => o.kind === "take");
+  const aims = new Set(orders.flatMap(o => o.regions));
+  assert.deepEqual(aims, new Set([0, 1, 2].map(row => kit.id(row, 2))));
+  const units = orders.flatMap(o => o.troops.map(t => t.id));
+  assert.equal(new Set(units).size, units.length);
+  assert.ok(units.length > 60);
+  assert.equal(reading.free.length, 0);
+});
+
 test("the basic strategies it is measured against each always do their one thing", () => {
   assert.deepEqual(Object.keys(HABITS), ["advance", "dig", "encircle", "straight", "plain"]);
   const kinds = (habit) => {
@@ -307,4 +329,64 @@ test("a copy of a war whose lines count for nothing has none", () => {
   const copy = copyOf(begin({ fortifications, walls: false }), both, { staff: createStaff() });
   assert.equal(copy.input.walls, false);
   assert.equal(copy.lines.length, 0);
+});
+
+test("the commander skips impossible manoeuvres and uses its next eligible plan", () => {
+  const { begin } = theatre({ deep: false });
+  const policy = { plans: ["pincer", "gap", "advance", "hold"], weights: [[4], [3], [2], [1]] };
+  const heard = [];
+  const run = begin();
+  createCommander({ policy, tell: (entry) => heard.push(entry) })(run, "Aland");
+  assert.equal(heard[0].chosen, "advance", "one occupied target offers neither two sides nor an opening");
+  assert.ok(openOrders(run, "Aland").some((order) => order.kind === "take"));
+});
+
+test("one formation can hold a border even where all six proportional shares would round down", () => {
+  const kit = worldOf({ layout: Array(6).fill("AABB"), legend, wars: atWar });
+  const own = kit.stand("Aland", 0, 1);
+  kit.stand("Borduria", 0, 2);
+  const run = kit.begin();
+  createCommander({ policy: { plans: ["hold"], weights: [[1]] } })(run, "Aland");
+  const orders = openOrders(run, "Aland");
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].kind, "dig");
+  assert.deepEqual(orders[0].units, [own.id]);
+});
+
+test("spent formations regroup, a fresh one can carry out the plan and hand-written orders stay in force", () => {
+  const kit = worldOf({ layout: ["AABB"], legend, wars: atWar });
+  const spent = [{ stock: 0 }, { strength: 50 }, { tired: 1 }].map((fields) => kit.stand("Aland", 0, 0, fields).id);
+  const ready = kit.stand("Aland", 0, 1);
+  const held = kit.stand("Aland", 0, 1);
+  const manual = kit.order({ owner: "Aland", by: "player", kind: "hold", units: [held.id] });
+  kit.stand("Borduria", 0, 3);
+  const run = kit.begin();
+  const command = createCommander({ policy: { plans: ["advance", "hold"], weights: [[2], [1]] } });
+  command(run, "Aland");
+  const orders = openOrders(run, "Aland");
+  assert.deepEqual(orders.find((order) => order.kind === "dig").units, spent);
+  assert.deepEqual(orders.find((order) => order.kind === "take").units, [ready.id]);
+  assert.equal(run.troops.find((troop) => troop.id === held.id).orderId, manual.id);
+  for (const troop of run.troops.filter((entry) => spent.includes(entry.id))) {
+    troop.stock = 10;
+    troop.strength = 100;
+    troop.tired = 0;
+  }
+  command(run, "Aland");
+  assert.ok(openOrders(run, "Aland").some((order) => order.kind === "take" && order.units.some((id) => spent.includes(id))));
+});
+
+test("a recently stalled staff advance changes objective across a save, then can try again", () => {
+  const decide = (age) => {
+    const { kit, begin } = theatre();
+    kit.order({ owner: "Aland", by: "staff", kind: "take", units: [kit.forces.formations[0].id], regions: [kit.id(0, 2)] });
+    kit.forces = JSON.parse(JSON.stringify(kit.forces));
+    Object.assign(kit.forces.orders[0], { state: "stopped", closed: "d0", reason: orderWords(ORDER_REASON_TEXTS.stalled, { days: STALL_DAYS }) });
+    const run = begin({ daysSince: () => age });
+    const heard = [];
+    createCommander({ policy: { plans: ["advance", "hold"], weights: [[2], [1]] }, tell: (entry) => heard.push(entry) })(run, "Aland");
+    return heard[0].chosen;
+  };
+  assert.equal(decide(1), "hold");
+  assert.equal(decide(STAFF_EVERY_DAYS + 1), "advance");
 });

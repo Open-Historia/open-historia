@@ -180,4 +180,9 @@ test("the Windows program, where it is built, reports the dictation languages", 
   assert.equal(probe.type, "probe");
   assert.ok(Array.isArray(probe.languages));
   assert.ok([true, false, null].includes(probe.privacy));
+  if (probe.available === false) {
+    assert.deepEqual(probe.languages, []);
+    assert.equal(probe.system, null);
+    assert.equal(probe.privacy, null);
+  }
 });

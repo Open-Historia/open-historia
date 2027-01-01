@@ -6,12 +6,15 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "./gameFeatu
 import { assertEconomicDisplayCurrencyChoice } from "./economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "./scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "./scenarioTreasurySeed.js";
+import { blankScenarioWorld, hasEarlierScenarioDiplomacy } from "./blankScenarioWorld.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "./statIndexDefinitions.js";
-import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
+import { seedOpeningEconomy } from "./modernDayEconomy.js";
+import {assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "./scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "./treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "./runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS } from "./runtimeActorTransition.js";
 import { createHash } from "node:crypto";
+import { applyFlagChoice, flagChoiceJournal, isFlagChoice } from "./runtimeFlagChoice.js";
 import { applyUnitOrderCommit, isUnitOrderCommit, validateUnitOrderJournal } from "./runtimeUnitOrder.js";
 import { standInOf } from "./sharedGameStandIn.js";
 import { layOutScenarioBundle } from "./mapProjection.js";
@@ -1246,9 +1249,7 @@ const buildFreshGameSeedFromScenario = ({ baseGame, scenarioGame }) => {
 };
 
 const buildFreshWorldSeedFromScenario = ({ baseWorld, scenarioWorld }) => {
-  const nextWorld = {
-    ...cloneJson(baseWorld ?? {}),
-  };
+  const nextWorld = cloneJson(blankScenarioWorld(baseWorld));
   // The default scenario is only a map/structure fallback. Its cash cannot
   // become another scenario's authored opening when that source has no ledger.
   if (!Object.hasOwn(scenarioWorld ?? {}, "nationalTreasury")) delete nextWorld.nationalTreasury;
@@ -1607,7 +1608,8 @@ const refreshBuiltInContent = (stamp) => {
     (gameId) => readGameMeta(gameId).scenarioId === DEFAULT_SCENARIO_ID,
   );
   const meta = readScenarioMeta(DEFAULT_SCENARIO_ID);
-  if (meta.updatedAt !== meta.createdAt) {
+  const priorWorld = readJsonFile(getScenarioJsonPath(DEFAULT_SCENARIO_ID, "world"), null);
+  if (meta.updatedAt !== meta.createdAt || hasEarlierScenarioDiplomacy(priorWorld)) {
     const regionsPath = getScenarioUploadPath(DEFAULT_SCENARIO_ID, "regionsGeojson");
     const forkId = forkBuiltInScenarioForExistingGames(gamesOnBuiltIn, fs.existsSync(regionsPath) ? regionsPath : null, { edited: true });
     console.warn(`[built-in scenario] kept the player's edited Modern Day as "${forkId}" for ${gamesOnBuiltIn.length} campaign(s)`);
@@ -2371,6 +2373,11 @@ const createScenario = ({
   } else {
     // Seed from the built-in scenario's files: its world and game state...
     for (const [assetKey] of Object.entries(JSON_ASSET_FILES)) {
+      if (assetKey === "world") {
+        const baseWorld = readJsonFile(getScenarioJsonPath(DEFAULT_SCENARIO_ID, assetKey), JSON_ASSET_DEFAULTS.world);
+        writeJsonFile(getScenarioJsonPath(scenarioId, assetKey), blankScenarioWorld(baseWorld));
+        continue;
+      }
       copyJsonFile(
         getScenarioJsonPath(DEFAULT_SCENARIO_ID, assetKey),
                    getScenarioJsonPath(scenarioId, assetKey),
@@ -2524,17 +2531,18 @@ const createGame = ({
   // fiscal settlement or start an activated ledger on a different date.
   if (!cloning) {
     const freshWorld = readJsonFile(getGameJsonPath(resolvedGameId, "world"), JSON_ASSET_DEFAULTS.world);
-    const freshDate = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game)?.gameDate;
+    const freshGame = readJsonFile(getGameJsonPath(resolvedGameId, "game"), JSON_ASSET_DEFAULTS.game);
+    const freshDate = freshGame?.gameDate;
     assertFreshScenarioTreasurySeed(freshWorld, freshDate);
     const statsDefinition = readJsonFile(getGameJsonPath(resolvedGameId, "stats"), null);
-    const openingWorld = seedScenarioStatBaselines(freshWorld, readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world), statsDefinition);
+    const sourceWorld = readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world);
+    const openingWorld = seedOpeningEconomy(freshWorld, sourceWorld, statsDefinition, freshGame, nextScenarioId);
     const growthSeed = seedCustomStatGrowth(openingWorld, statsDefinition);
     if (growthSeed !== freshWorld) writeJsonFile(getGameJsonPath(resolvedGameId, "world"), growthSeed);
     // The scenario's claim alone is not consent to run a cash-settling game.
     // Check the new-game request against its CURRENT authored source.
     assertTreasuryIntakeReview(
-      readJsonFile(getScenarioJsonPath(nextScenarioId, "world"), JSON_ASSET_DEFAULTS.world),
-      nextScenarioId, freshDate, treasuryReview,
+      sourceWorld, nextScenarioId, freshDate, treasuryReview,
     );
   }
 
@@ -3976,8 +3984,9 @@ const recoverPendingTurnCommit = (gameId) => {
     throw new Error(`Invalid pending turn commit journal for ${gameId}.`);
   }
   const paired = journal.kind === "unit-order";
-  const assets = paired ? validateUnitOrderJournal(journal.assets) : canonicalizeTurnCommit(journal.assets);
-  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  const flag = journal.kind === "flag-choice";
+  const assets = flag ? flagChoiceJournal(journal.assets) : paired ? validateUnitOrderJournal(journal.assets) : canonicalizeTurnCommit(journal.assets);
+  const keys = flag ? ["flags", "colors"] : paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
   for (const key of keys) writeJsonFileAtomic(getGameJsonPath(gameId, key), assets[key]);
   fs.rmSync(journalPath, { force: true });
   writeGameMeta(gameId, {});
@@ -4004,28 +4013,34 @@ const writeRuntimeTurnState = (payload, { failAfterAssetIndex = -1, controlSessi
     }
   }
   const paired = isUnitOrderCommit(payload);
+  const flag = isFlagChoice(payload);
+  if (paired && flag) throw new Error("Cannot combine an order and a flag change.");
+  if (flag && !expectedGameId) throw new Error("Flag choice requires an active campaign.");
   if (paired && !expectedGameId) throw new Error("Unit order requires an active campaign.");
   const transition = Object.keys(actorTransitionSidecars(payload)).length > 0 || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor");
   if (transition && !expectedGameId) throw new Error("Actor transition requires an expected campaign.");
   const activeGameId = ensureRuntimeWriteGameId();
   recoverPendingTurnCommit(activeGameId);
   const liveGame=readJsonFile(getGameJsonPath(activeGameId,"game"),{});
-  assertControlSession(controlSession,activeGameId,liveGame,{explicit:transition||paired});
-  if (!paired) assertActorTransitionRequest(payload,liveGame);
+  assertControlSession(controlSession,activeGameId,liveGame,{explicit:transition||paired||flag});
+  if (!paired && !flag) assertActorTransitionRequest(payload,liveGame);
   if (payload.expectedActor) {
     const actual=Object.fromEntries(TRANSITION_BASE_KEYS.map(key=>[key,createHash("sha256").update(JSON.stringify(readRuntimeJsonAsset(key).data)).digest("hex")]));
     assertTransitionBase(payload.expectedTransitionBase,actual);
   }
-  const assets = paired ? applyUnitOrderCommit(payload,activeGameId,
+  const assets = flag ? applyFlagChoice(payload, activeGameId, liveGame,
+    readRuntimeJsonAssetAsStored("world").data, readRuntimeJsonAssetAsStored("flags").data,
+    readRuntimeJsonAssetAsStored("colors").data)
+    : paired ? applyUnitOrderCommit(payload,activeGameId,
     readJsonFile(getGameJsonPath(activeGameId,"game"),JSON_ASSET_DEFAULTS.game),
     readJsonFile(getGameJsonPath(activeGameId,"actions"),JSON_ASSET_DEFAULTS.actions),
     readJsonFile(getGameJsonPath(activeGameId,"world"),JSON_ASSET_DEFAULTS.world),resolveOwnerRef)
     : canonicalizeTurnCommit(payload);
   const transactionId = `turn-${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
   const journalPath = turnCommitJournalPath(activeGameId);
-  writeJsonFileAtomic(journalPath, { version: 1, ...(paired?{kind:"unit-order"}:{}), transactionId, createdAt: new Date().toISOString(), assets });
+  writeJsonFileAtomic(journalPath, { version: 1, ...(flag ? { kind: "flag-choice" } : paired ? { kind: "unit-order" } : {}), transactionId, createdAt: new Date().toISOString(), assets });
 
-  const keys = paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
+  const keys = flag ? ["flags", "colors"] : paired ? ["actions","world"] : [...TURN_COMMIT_ASSET_KEYS, ...Object.keys(actorTransitionSidecars(assets))];
   for (let index = 0; index < keys.length; index += 1) {
     const key = keys[index];
     writeJsonFileAtomic(getGameJsonPath(activeGameId, key), assets[key]);

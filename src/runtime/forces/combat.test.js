@@ -277,3 +277,36 @@ test("ground given goes over the ground: never across a strait, nor through a th
     assert.deepEqual(run.incidents, []);
   }
 });
+
+const modernContact = (n, { quality = 1, attacking = false, strength = 100 } = {}) => {
+  const world = worldOf({ layout: ["ABB"], legend, step: 1, wars: atWar, era: 3 });
+  const raider = world.stand("Aland", 0, 1, { mode: "attack", strength });
+  const others = Array.from({ length: n }, (_, i) =>
+    world.stand("Borduria", 0, 1, { east: .03 + i / 500, mode: attacking ? "attack" : "defend" }));
+  world.order({ owner: "Aland", kind: "attack", units: [raider.id], regions: [world.id(0, 1)] });
+  world.order({ owner: "Borduria", kind: attacking ? "attack" : "hold",
+    units: others.map(t => t.id), regions: [world.id(0, 1)], stand: true });
+  const run = world.begin({ menLeft: () => 0, qualityOf: name => name === "Borduria" ? quality : 1 });
+  run.step();
+  const result = run.result();
+  const lost = run.losses.get("borduria")?.strength ?? 0;
+  const reports = result.battles.flatMap(b => b.sides).filter(s => s.owner === "Borduria").reduce((sum, s) => sum + s.lost, 0);
+  assert.ok(lost > 0 && Math.abs(reports - lost) < .02, JSON.stringify({ lost, reports }));
+  return { lost, pairs: of(run, raider).pairs };
+};
+
+test("a modern formation cannot inflict a fresh minimum casualty toll on every opposing division", () => {
+  const three = modernContact(3);
+  const crowd = modernContact(30);
+  assert.ok(crowd.pairs >= 20, "many units were in contact");
+  assert.ok(crowd.lost <= three.lost * 1.25, JSON.stringify({ three, crowd }));
+  assert.ok(modernContact(30, { strength: 72 }).lost < crowd.lost);
+});
+
+test("modern equipment and reserves reduce losses on either side while contact still costs strength", () => {
+  for (const attacking of [false, true]) {
+    const standard = modernContact(12, { attacking });
+    const strong = modernContact(12, { quality: 1.7, attacking });
+    assert.ok(strong.lost < standard.lost * .8, JSON.stringify({ strong, standard }));
+  }
+});

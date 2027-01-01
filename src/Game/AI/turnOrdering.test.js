@@ -36,11 +36,27 @@ const at = (needle, label) => {
   return index;
 };
 
+// A skip and a clock period share a resolver. Guard both its work and
+// the exact point where the skip supplies the mutable event list.
+const spyCall = () => {
+  const opening = source.indexOf("export const resolveTurnEspionage = (");
+  assert.notEqual(opening, -1, "the shared espionage resolver must exist");
+  const body = source.slice(opening, source.indexOf("\n};", opening));
+  const resolve = body.indexOf('const espionage = isActiveFeatureEnabled("espionage")');
+  const operations = body.indexOf("operations: normalizeArray(result.covertOperations)");
+  const append = body.indexOf("freshEvents.push(entry);");
+  assert.ok(resolve >= 0 && operations > resolve && append > operations, "resolve operations before appending their events");
+  assert.ok(body.includes("? resolveEspionage(worldWithImpacts,"), "resolve on the settled world");
+  const call = at("= resolveTurnEspionage({", "the shared resolver");
+  assert.match(applyBody.slice(call, call + 180), /world: worldWithImpacts, baseGame, nextGame, result, freshEvents, relationUpdates,/);
+  return call;
+};
+
 test("the board task runs AFTER espionage resolves", () => {
   // Espionage produces events partway through the turn. A board call made before
   // it never sees an exposure, so a covert operation can be rolled up in the story
   // while its entry carries on filling. Nothing else fails if this order flips.
-  const espionage = at('const espionage = isActiveFeatureEnabled("espionage")', "resolveEspionage");
+  const espionage = spyCall();
   const board = at("if (projects) {", "the projects/board call");
   assert.ok(
     espionage < board,
@@ -52,7 +68,7 @@ test("nextEvents is built AFTER espionage has appended its events", () => {
   // [...priorEvents, ...freshEvents] is a COPY. Taken before the espionage loop
   // it cannot see an exposure, and that copy is what writeEventsState persists —
   // so the events are never written anywhere and the player never sees them.
-  const espionageAppend = at("freshEvents.push(entry);", "the espionage event append");
+  const espionageAppend = spyCall();
   const nextEvents = at("let nextEvents = [...priorEvents, ...freshEvents];", "the nextEvents copy");
   assert.ok(
     espionageAppend < nextEvents,
@@ -124,6 +140,6 @@ test("the agents' operations are decided once a skip, told to its first part alo
   assert.ok(source.indexOf("if (!Array.isArray(state.covertOperations))") !== -1 && source.indexOf("if (!Array.isArray(state.covertOperations))") < planned, "a held skip's retry would roll its operations again");
   assert.ok(source.includes('covertOperations: segmentIndex === 0 ? covertBrief : ""'), "a skip in several parts would write each operation once a part");
   assert.ok(source.includes('covertOperations: normalizeString(state.generation?.source) === "fallback" ? [] : normalizeArray(state.covertOperations)'), "a canned turn would carry out operations nobody wrote");
-  at("operations: normalizeArray(result.covertOperations)", "the operations handed to resolveEspionage");
+  spyCall();
   at("covertOperations: result.covertOperations", "the operations kept in the turn's journal for Intervene");
 });

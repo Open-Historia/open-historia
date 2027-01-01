@@ -38,6 +38,7 @@
 // tile reading and hands the decoded geometry in.
 
 import { normalizeGroupOp } from "../../runtime/groups.js";
+import { normalizeEventConcerns } from "../../runtime/eventConcerns.js";
 import { normalizeEventPlaces } from "../../runtime/eventPlaces.js";
 import { nameKey } from "../../../server/nameKey.js";
 
@@ -368,7 +369,20 @@ const eventRegionRefs = (impacts) => [
 const ownedRegionBounds = (ownerName, context) => {
   const key = focusNameKey(ownerName);
   const ids = key ? context?.regionIdsByOwner?.get(key) ?? [] : [];
-  return ids.length ? combineFocusBounds(ids.map((id) => regionBoundsFor(id, context))) : null;
+  if (!ids.length) return null;
+  const held = ids.map((id) => regionBoundsFor(id, context)).filter(isBounds);
+  // Several tiny overseas districts can outnumber every province at home.
+  // Choose the country's current holdings near its own outline before
+  // aligning longitudes. A territory on the other side of the date line
+  // must not split a mainland straddling Greenwich into two different frames.
+  // Use the stock outline only as an anchor, never as owned territory.
+  const code = lookupName(context?.polityIndex, ownerName) || ownerName;
+  const home = context?.countryBounds?.get(code);
+  if (held.length > 1 && isBounds(home)) {
+    const nearby = held.filter(box => isNear(box, home, CLUSTER_GAP_DEGREES));
+    if (nearby.length) return combineFocusBounds(nearby);
+  }
+  return combineFocusBounds(held);
 };
 
 // The fix at the heart of this module: a polity is named ("Ireland") while the
@@ -467,6 +481,9 @@ export const deriveEventFocusBounds = (event, context) => {
     ]),
     () => chatPolities(impacts).map((polity) => resolvePolityBounds(polity, context)),
     () => eventCombatants(event).map((polity) => resolvePolityBounds(polity, context)),
+    // A public dispatch may name only the countries it concerns. Never
+    // displace more precise coordinates or regions with a country frame.
+    () => normalizeEventConcerns(event?.concerns).map((polity) => resolvePolityBounds(polity, context)),
   ];
 
   for (const tier of tiers) {
@@ -569,6 +586,7 @@ export const deriveEventLinks = (event, context, { max = EVENT_LINKS_MAX, unitNa
 
   for (const polity of chatPolities(impacts)) addPolity(polity);
   for (const polity of eventCombatants(event)) addPolity(polity);
+  for (const polity of normalizeEventConcerns(event?.concerns)) addPolity(polity);
 
   return links.slice(0, Math.max(0, max));
 };

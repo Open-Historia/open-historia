@@ -54,14 +54,16 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
-import { LAND_KINDS, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
-import { drawFrom, kmBetween } from "./globe.js";
+import { savedFlight } from "./air.js";
+import { LAND_KINDS, LINE_GAP, TAKE_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
+import { drawFrom, kmBetween, localKm } from "./globe.js";
+import { shareOut } from "./muster.js";
 import { nameKey } from "./parties.js";
 import { PLANNER_POLICY } from "./plannerPolicy.js";
 import { PLANNER_WEIGHTS } from "./plannerWeights.js";
 import { createForcesRun } from "./run.js";
 import { deployAttack, deployDefence } from "./deploy.js";
-import { WHAT_LOOK, WHAT_STANDING, WHAT_WAR, clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar, readingOf, seatBehind } from "./staff.js";
+import { WHAT_LOOK, WHAT_STANDING, WHAT_WAR, clearIntruders, createStaff, lineWants, memoryOf, mobilise, nearestFree, plainStaff, readWar, readingOf, readyToPress, reconsiderTargets, regroup, seatBehind } from "./staff.js";
 import { cutsSupply, inRange, lineTargets } from "./airWar.js";
 import { weaponOn } from "./arms.js";
 import { harboursOf } from "./sealanes.js";
@@ -131,13 +133,12 @@ const holdLines = (run, owner, war, count) => {
   const borders = [...war.threatened].sort((one, other) => other.threat - one.threat || other.km - one.km || one.region - other.region);
   const wants = borders.map((entry) => Math.max(lineWants(run, entry.km), Math.ceil(entry.threat / 3)));
   const all = wants.reduce((sum, value) => sum + value, 0);
-  let left = Math.max(0, Math.min(count, war.free.length));
-  // (Too few for every border: each its share, and at least the most threatened are held.)
-  const scale = all > left && all > 0 ? left / all : 1;
+  // Rounding each share separately can leave every border empty when there are few formations.
+  const available = Math.max(0, Math.min(count, war.free.length));
+  const shares = all > available ? shareOut(available, wants) : wants;
   borders.forEach((entry, at) => {
-    const share = Math.min(left, scale < 1 ? Math.max(wants[at] * scale >= 0.5 ? 1 : 0, Math.floor(wants[at] * scale)) : wants[at]);
+    const share = shares[at];
     if (!(share > 0)) return;
-    left -= share;
     deployDefence(run, owner, { entry, troops: nearestFree(run, war.free, middleOf(entry.path), share), war });
   });
 };
@@ -157,8 +158,73 @@ const GAP_KINDS = Object.freeze(["blitzkrieg", "column"]);
 const RETAKE_KINDS = Object.freeze(["encirclement", "line"]);
 // The enemy's regions next to its own that could be taken, the weakest held first.
 const frontier = (war) => war.targets.filter((target) => !target.lawful).sort((one, other) => one.foe - other.foe || (other.capital ? 1 : 0) - (one.capital ? 1 : 0) || (other.town ? 1 : 0) - (one.town ? 1 : 0) || one.region - other.region);
-// A thin line: a screen along every threatened border, with no more than it takes to be one.
-const screen = (run, owner, war) => holdLines(run, owner, war, Math.min(war.free.length, war.threatened.reduce((sum, entry) => sum + Math.max(1, Math.ceil(lineWants(run, entry.km) / 2)), 0)));
+// Keep enough of the selected formations for the plan itself, even on a very long border.
+const screen = (run, owner, war, needed = 1) => {
+  const count = war.threatened.reduce((sum, entry) => sum + Math.max(1, Math.ceil(lineWants(run, entry.km) / 2)), 0);
+  holdLines(run, owner, war, Math.min(war.free.length - needed, count));
+};
+
+// Keep the main drive, but do not add an unlimited queue behind it.
+// Only the staff can open supporting sectors. Use its own permitted
+// frontier against the same opponent, never a player's assigned line.
+const drive = (run, owner, war, way, allowed) => {
+  const regions = way.slice(0, DRIVE_REGIONS_MOST);
+  const primary = regions[0];
+  const holder = nameKey(run.holders.holder(primary));
+  const places = frontier(war).filter(t => !regions.includes(t.region) &&
+    nameKey(run.holders.holder(t.region)) === holder);
+  const width = region => Math.max(1, Math.ceil(Math.sqrt(run.atlas.regions[region].areaKm2 || 0) /
+    (LINE_GAP * TAKE_KM[run.era])));
+  // Room for the leading line, supporting ranks and the next leg.
+  const needed = Math.max(12, width(primary) * 4, Math.ceil((war.foe[primary] || 0) * STAFF_ATTACK_ODDS));
+  const extra = war.free.length - needed;
+  if (!places.length || extra < 6) {
+    take(run, owner, war.free.splice(0), regions, { allowed, war });
+    return;
+  }
+  const busy = new Map();
+  for (const order of run.orders) {
+    if (order.owner !== owner || order.kind !== "take" || !["standing", "under-way"].includes(order.state)) continue;
+    const region = run.atlas.indexOf.get(order.regions[0]);
+    const deployed = order.troops.filter(t => t.orderId === order.id && !t.gone).length;
+    busy.set(region, (busy.get(region) ?? 0) + deployed);
+  }
+  const sectors = [primary, ...places.map(t => t.region)];
+  const weights = sectors.map((region, index) => {
+    const room = width(region) + Math.min(width(region), war.foe[region] || 0);
+    return (index === 0 ? 2 : 1) * room / (1 + (busy.get(region) || 0) / room);
+  });
+  const shares = shareOut(extra, weights);
+  const main = nearestFree(run, war.free, run.atlas.regions[primary].at, needed + shares[0]);
+  take(run, owner, main, regions, { allowed, war });
+  for (let i = 1; i < sectors.length; i++) {
+    if (!shares[i]) continue;
+    const region = sectors[i];
+    const troops = nearestFree(run, war.free, run.atlas.regions[region].at, shares[i]);
+    take(run, owner, troops, [region], { allowed: BROAD_KINDS, war });
+  }
+};
+
+// Find a pair on opposite sides in the map's own measurement. The old longitude plus latitude
+// test put both arms on the same side of diagonal fronts and split neighbours at the date line.
+const pincerOf = (run, targets) => {
+  if (targets.length < 3) return null;
+  const { atlas } = run;
+  const body = [...targets].sort((one, other) => other.foe - one.foe || one.region - other.region)[0];
+  if (!(body.foe > 0)) return null;
+  const at = atlas.regions[body.region].at;
+  const sides = targets.filter((target) => target !== body).map((target) => {
+    const place = atlas.regions[target.region].at;
+    const [x, y] = localKm(place[0], place[1], at[0], at[1], atlas.measure);
+    return { target, x, y, distance: x * x + y * y };
+  }).sort((one, other) => one.distance - other.distance || one.target.region - other.target.region).slice(0, 6);
+  sides.sort((one, other) => one.target.foe - other.target.foe || one.distance - other.distance);
+  for (const left of sides) {
+    const right = sides.find((side) => left.x * side.x + left.y * side.y < 0);
+    if (right) return { body, left, right };
+  }
+  return null;
+};
 
 // ---- the joint plans (docs/forces-rust-core.md, stage 6, phase C) --------------------------------------------------
 // "One net plans the whole joint war" (the owner, 2026-12-09). Each says what the army, the fleets and the wings do
@@ -322,7 +388,7 @@ export const PLANS = Object.freeze([
       screen(run, owner, war);
       const seat = seatBehind(run, first.region);
       const way = (seat >= 0 ? wayThrough(run, first.region, seat, war.enemys) : null) ?? [first.region];
-      take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST), { allowed: THRUST_KINDS, war });
+      drive(run, owner, war, way, THRUST_KINDS);
     },
   },
   {
@@ -331,14 +397,20 @@ export const PLANS = Object.freeze([
     attacks: true,
     give: (run, owner, war) => {
       const empty = (region) => war.enemys(region) && !(war.foe[region] > 0);
-      for (const target of frontier(war)) {
+      const targets = frontier(war);
+      for (const target of targets) {
         if (target.foe > 0) break;
         const seat = seatBehind(run, target.region);
         const way = seat >= 0 ? wayThrough(run, target.region, seat, (region) => empty(region) || region === seat) : null;
         if (!way) continue;
         screen(run, owner, war);
-        take(run, owner, war.free.splice(0), way.slice(0, DRIVE_REGIONS_MOST), { allowed: GAP_KINDS, war });
+        drive(run, owner, war, way, GAP_KINDS);
         return;
+      }
+      // An opening can still be taken when there is no route all the way to a capital.
+      if (targets.length && !targets[0].foe) {
+        screen(run, owner, war);
+        drive(run, owner, war, [targets[0].region], ["line"]);
       }
     },
   },
@@ -349,21 +421,14 @@ export const PLANS = Object.freeze([
     give: (run, owner, war) => {
       const { atlas } = run;
       const targets = frontier(war);
-      const body = [...targets].sort((one, other) => other.foe - one.foe || one.region - other.region)[0];
-      if (!body || !(body.foe > 0) || targets.length < 3) return;
-      const at = atlas.regions[body.region].at;
-      const sides = targets.filter((target) => target !== body).map((target) => {
-        const place = atlas.regions[target.region].at;
-        return { target, km: kmBetween(at[0], at[1], place[0], place[1], atlas.measure), east: place[0] - at[0] + (place[1] - at[1]) };
-      }).sort((one, other) => one.km - other.km || one.target.region - other.target.region).slice(0, 6);
-      const left = sides.filter((side) => side.east < 0).sort((one, other) => one.target.foe - other.target.foe || one.km - other.km)[0];
-      const right = sides.filter((side) => side.east >= 0).sort((one, other) => one.target.foe - other.target.foe || one.km - other.km)[0];
-      if (!left || !right) return;
+      const ends = pincerOf(run, targets);
+      if (!ends || war.free.length < 2) return;
+      const { body, left, right } = ends;
       // Behind him: a region of his next to the one he stands in that does not touch its own ground.
       const front = new Set(targets.map((target) => target.region));
       const behind = atlas.regions[body.region].links.map((link) => (atlas.links[link].a === body.region ? atlas.links[link].b : atlas.links[link].a))
         .filter((region) => war.enemys(region) && !front.has(region)).sort((a, b) => a - b)[0];
-      screen(run, owner, war);
+      screen(run, owner, war, 2);
       const half = Math.ceil(war.free.length / 2);
       for (const [arm, count] of [[left, half], [right, war.free.length - half]]) {
         const way = behind !== undefined ? wayThrough(run, arm.target.region, behind, (region) => war.enemys(region) && region !== body.region) : null;
@@ -414,6 +479,7 @@ export const givePlan = (run, owner, plan, war, posture) => {
     const memory = run.staffs?.get(nameKey(owner));
     if (memory?.joint) delete memory.joint;
   }
+  if (plan.name !== "keep" && plan.name !== "plain") regroup(run, owner, war);
   plan.give(run, owner, war, posture);
 };
 // Whether a plan may be given in a war as it stands: a joint plan only where it can be carried out (`offered`). `war` is
@@ -488,7 +554,7 @@ const copyDataOf = (run, theatre) => {
   const forces = {
     v: 1,
     next: run.next,
-    formations: live.map((troop) => ({ id: troop.id, owner: troop.owner, kind: troop.kind, unitType: troop.unitType, name: troop.name, lng: troop.lng, lat: troop.lat, strength: troop.strength, stock: troop.stock, tired: troop.tired, works: troop.works, mode: troop.mode, army: troop.army, order: troop.orderId, state: troop.out ? "falling-back" : "ready", dry: troop.dry })),
+    formations: live.map((troop) => ({ id: troop.id, owner: troop.owner, kind: troop.kind, unitType: troop.unitType, name: troop.name, lng: troop.lng, lat: troop.lat, strength: troop.strength, stock: troop.stock, tired: troop.tired, works: troop.works, mode: troop.mode, army: troop.army, order: troop.orderId, state: troop.out ? "falling-back" : troop.region < 0 ? "at-sea" : "ready", ...savedFlight(atlas, troop), dry: troop.dry })),
     armies: [],
     orders: run.orders.filter((order) => (order.state === "standing" || order.state === "under-way") && theatre.has(nameKey(order.owner))).map((order) => ({ ...order, troops: undefined, units: order.troops.filter((troop) => !troop.gone).map((troop) => troop.id) })),
     lines: writeLevels(atlas, run.level),
@@ -604,7 +670,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     named[name] = entry;
   }
   // Who has leave to be on whose ground: of those its war touches and those at war, on everybody's.
-  const leave = [];
+  const leave = [], staging = [];
   if (has(input, "access")) {
     const asking = [...names].filter((name) => owners.has(name) || relations.fights(name)).sort();
     const hosts = [...names].sort();
@@ -613,10 +679,11 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
         const key = `${one}\u0000${host}`;
         let known = tables.leave.get(key);
         if (known === undefined) {
-          known = input.access(one, host) === true;
+          known = input.access(one, host) !== true ? 0 : input.access.mayStage?.(one, host) ? 2 : 1;
           tables.leave.set(key, known);
         }
         if (known) leave.push(key);
+        if (known === 2) staging.push(key);
       }
     }
   }
@@ -663,6 +730,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     countries,
     named,
     leave,
+    ...(staging.length ? { staging } : {}),
     figures,
     // (The scenario's troop types, as the run holds them: data, the same in every copy.)
     unitTypes: run.unitTypes ?? [],
@@ -677,7 +745,11 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
 export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) => {
   const { setting, countries, named, has: given } = packet;
   const held = packet.held.map((text) => text.split("\u001f"));
-  const leave = new Set(packet.leave);
+  const leave = new Set(packet.leave.map(key => key.toLowerCase()));
+  const staging = new Set((packet.staging ?? []).map(key => key.toLowerCase()));
+  const pair = (one, host) => `${nameKey(one)}\u0000${nameKey(host)}`;
+  const access = (one, host) => leave.has(pair(one, host));
+  access.mayStage = (one, host) => staging.has(pair(one, host));
   const country = (owner) => (Object.hasOwn(countries, owner) ? countries[owner] : null);
   const name = (value) => (typeof value === "string" && Object.hasOwn(named, value) ? named[value] : null);
   const region = (id) => held[atlas.indexOf.get(id)] ?? ["", "", ""];
@@ -701,7 +773,7 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     isGroup: (value) => name(value)?.group === true,
     kinOf: (value) => name(value)?.kin ?? "",
     capitalOf: (value) => name(value)?.capital ?? "",
-    access: given.access ? (one, host) => leave.has(`${one}\u0000${host}`) : null,
+    access: given.access ? access : null,
     qualityOf: given.qualityOf ? (owner) => country(owner)?.quality : null,
     menLeft: given.menLeft ? (owner) => country(owner)?.menLeft ?? Infinity : null,
     armySizeOf: given.armySizeOf ? (owner) => country(owner)?.armySize ?? 0 : null,
@@ -1034,16 +1106,32 @@ export const createCommander = ({ policy = PLANNER_POLICY, teacher = null, follo
     const memory = memoryOf(run, owner);
     const { war, standing, features, detail } = readingOf(run, owner, WHAT_WAR | WHAT_STANDING | WHAT_LOOK, memory.last ?? null);
     memory.last = lastOf(standing);
+    reconsiderTargets(run, owner, war);
     // (What it reads of the war at sea and in the air: jointStaff.js. JOINT_NEUTRAL where neither side has a fleet or a
     // wing.)
     const joint = jointReadingOf(run, owner);
     // (A joint plan it may give only where it can be carried out, asked once a look, and only of a plan it weighs.)
     const offered = new Map();
+    const ready = war.free.filter(readyToPress).length;
+    const targets = war.targets.filter((target) => !target.lawful);
+    const possible = (plan) => {
+      // Skip plans which would spend this look doing nothing. Keep training's full catalogue intact.
+      if (plan.attacks) {
+        if (ready < (plan.name === "pincer" ? 2 : 1)) return false;
+        if (plan.name !== "landing" && !targets.length) return false;
+        if (plan.name === "gap" && !targets.some((target) => !target.foe)) return false;
+        if (plan.name === "pincer" && !pincerOf(run, targets)) return false;
+      }
+      if (plan.name === "shield") {
+        const seat = run.capitalRegionOf(owner);
+        if (seat < 0 || !war.mine(seat)) return false;
+      }
+      return planOffered(run, owner, plan, war);
+    };
     const allowed = (name) => {
       const plan = byName.get(name);
       if (!plan || (posture === "defend" && plan.attacks)) return false;
-      if (!plan.offered) return true;
-      if (!offered.has(name)) offered.set(name, planOffered(run, owner, plan, war));
+      if (!offered.has(name)) offered.set(name, possible(plan));
       return offered.get(name);
     };
     const decided = slipOf(run, owner, slip, policy, features, detail, allowed, choosePlan(policy, features, allowed, detail, joint), joint);

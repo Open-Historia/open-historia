@@ -23,6 +23,7 @@
 //
 // A moment is told by the names of things only. Pure, and runs in bare node.
 
+import { cleanWarId, MAX_WAR_SIDE_MEMBERS } from "../warRecord.js";
 import { nameKey } from "./parties.js";
 
 const list = (value) => (Array.isArray(value) ? value : []);
@@ -30,6 +31,7 @@ const clean = (value, most = 120) => String(value ?? "").replace(/\s+/g, " ").tr
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const whole = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Math.round(Number(value))) : 0);
 
+// Only closed or orphaned records count towards the archive limit.
 export const WAR_LOG_WARS_MOST = 24;
 export const WAR_LOG_MOMENTS_MOST = 160;
 export const WAR_LOG_STRENGTH_MOST = 48;
@@ -37,15 +39,44 @@ const KINDS = new Set(["city", "region", "ring", "breached", "battle", "sea", "l
 // A fight of fewer days than this, with little lost, is not kept as a moment of the war.
 const BATTLE_DAYS_LEAST = 2;
 
+// Older saves shortened war ids to 64 characters. Restore the complete
+// reference only for one possible match. Never assign a shared legacy
+// total to both an original war and its renewal.
+const keptLogs = (value, wars) => {
+  const active = new Set(), byPrefix = new Map(), keep = new Map(), archive = [];
+  for (const war of list(wars)) {
+    const id = cleanWarId(war?.id);
+    if (!id) continue;
+    if (war.status !== "ended") active.add(id);
+    if (id.length >= 64) {
+      const prefix = id.slice(0, 64);
+      if (!byPrefix.has(prefix)) byPrefix.set(prefix, []);
+      byPrefix.get(prefix).push(war);
+    }
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isRecord(entry)) continue;
+    let id = cleanWarId(key);
+    if (!id) continue;
+    const matches = byPrefix.get(id);
+    if (matches && !matches.some(war => war.id === id)) {
+      const possible = matches.filter(war => !entry.opened || !war.startedDate || war.startedDate === entry.opened);
+      if (possible.length === 1 && !Object.hasOwn(value, possible[0].id)) id = possible[0].id;
+    }
+    if (active.has(id)) keep.set(id, entry);
+    else archive.push([id, entry]);
+  }
+  return [...archive.slice(-WAR_LOG_WARS_MOST), ...keep];
+};
+
 // A log as the world keeps it, cut to its own fields and sizes.
-export const normalizeForcesWarLog = (value) => {
+export const normalizeForcesWarLog = (value, wars = []) => {
   if (!isRecord(value)) return null;
-  const out = {};
-  const entries = Object.entries(value).filter(([id, entry]) => clean(id, 64) && isRecord(entry)).slice(-WAR_LOG_WARS_MOST);
-  for (const [id, entry] of entries) {
-    const sides = [0, 1].map((side) => list(entry.sides?.[side]).map((name) => clean(name)).filter(Boolean).slice(0, 24));
+  const out = Object.create(null);
+  for (const [id, entry] of keptLogs(value, wars)) {
+    const sides = [0, 1].map((side) => list(entry.sides?.[side]).map((name) => clean(name)).filter(Boolean).slice(0, MAX_WAR_SIDE_MEMBERS));
     if (sides[0].length === 0 || sides[1].length === 0) continue;
-    out[clean(id, 64)] = {
+    out[id] = {
       title: clean(entry.title, 160),
       sides,
       opened: clean(entry.opened, 40),
@@ -62,7 +93,7 @@ export const normalizeForcesWarLog = (value) => {
       regions: [whole(entry.regions?.[0]), whole(entry.regions?.[1])],
     };
   }
-  return Object.keys(out).length > 0 ? out : null;
+  return Object.keys(out).length > 0 ? { ...out } : null;
 };
 
 // Which side of a war a country is on: 0, 1, or -1 for neither.
@@ -80,27 +111,90 @@ const warBetween = (wars, one, other) => wars.find((war) => {
   return a >= 0 && b >= 0 && a !== b;
 }) ?? null;
 
+// Cost each loss once. A battle may contain several opponents from
+// different wars. Use the actual strength taken by each opponent. Spread
+// unattributed attrition in proportion to this period's fighting. In an
+// older report with no battles or attribution, share it evenly. Rounding
+// never creates a person or drops the last one.
+export function lossesByWar(wars, result) {
+  const sums = new Map(), sides = new Map();
+  for (const war of wars) {
+    for (const side of [0, 1]) for (const owner of list(side ? war.sideB : war.sideA)) {
+      const key = nameKey(owner);
+      if (!key) continue;
+      if (!sides.has(key)) sides.set(key, new Map());
+      sides.get(key).set(war, side);
+    }
+  }
+  for (const loss of list(result?.losses)) {
+    const owner = nameKey(loss?.owner), entries = sides.get(owner);
+    const total = whole(loss?.men);
+    if (!entries || !total) continue;
+    const rows = [...entries].map(([war, side]) => ({ war, side, weight: 0 }));
+    const matched = new Set(list(loss.against).map(hit => hit?.warId).filter(Boolean));
+    const active = rows.filter(row => row.war.status !== "ceasefire" || matched.has(row.war.id));
+    const fighting = active.length ? active : rows;
+    const weight = (opponent, points, warId = "") => {
+      const other = sides.get(nameKey(opponent));
+      if (!other || !Number.isFinite(points) || !(points > 0)) return;
+      const match = fighting.filter(({ war, side }) => (!warId || warId === war.id) && other.get(war) === 1 - side);
+      for (const row of match) row.weight += points / match.length;
+    };
+    if (fighting.length > 1) {
+      for (const hit of list(loss.against)) weight(hit?.owner, hit?.strength, hit?.warId);
+      if (!fighting.some(row => row.weight)) for (const battle of list(result.battles)) {
+        const mine = list(battle.sides).find(side => nameKey(side.owner) === owner);
+        if (!mine) continue;
+        const opponents = list(battle.sides).filter(side => side !== mine);
+        for (const other of opponents) weight(other.owner, (mine.lost || 1) / opponents.length);
+      }
+    }
+    const sum = fighting.reduce((n, row) => n + row.weight, 0);
+    let accrued = 0, accounted = 0;
+    for (const [i, row] of fighting.entries()) {
+      accrued += sum ? row.weight / sum : 1 / fighting.length;
+      const charged = i === fighting.length - 1 ? total : Math.round(total * accrued);
+      if (!sums.has(row.war)) sums.set(row.war, [0, 0]);
+      sums.get(row.war)[row.side] += charged - accounted;
+      accounted = charged;
+    }
+  }
+  return sums;
+}
+
 // A turn's run added to the log.
 //   log      world.forcesWarLog as it stands
 //   wars     the wars as the turn began (world.wars): those it attributes to; an ended one is marked closed
 //   result   the turn's run (AI/forcesApply.js applyTurnForces: run.js result)
 //   date     the date the turn lands on
 export const logForcesWars = (log, { wars = [], result = null, date = "" } = {}) => {
-  const all = list(wars).filter((war) => isRecord(war) && clean(war.id, 64));
+  // Include new belligerents and wars opened within a skip. For a war
+  // settled this period still count what was lost before the settlement.
+  const combined = new Map(list(wars).filter(war => isRecord(war) && cleanWarId(war.id)).map(war => [war.id, war]));
+  for (const war of list(result?.warsAfter)) {
+    if (!isRecord(war) || !cleanWarId(war.id)) continue;
+    const prior = combined.get(war.id);
+    if (war.status === "ended" && (prior?.status === "ended"
+      || (!prior && (!result.fromDate || !war.startedDate || war.startedDate < result.fromDate || war.startedDate > date)))) continue;
+    const members = key => [...new Set([...list(prior?.[key]), ...list(war[key])])];
+    combined.set(war.id, { ...war, status: war.status === "ended" ? "active" : war.status,
+      sideA: members("sideA"), sideB: members("sideB") });
+  }
+  const all = [...combined.values()];
   const live = all.filter((war) => clean(war.status) !== "ended");
-  const next = { ...(normalizeForcesWarLog(log) ?? {}) };
+  const next = Object.assign(Object.create(null), normalizeForcesWarLog(log, all));
   const entryOf = (war) => {
-    const id = clean(war.id, 64);
+    const id = cleanWarId(war.id);
     if (!next[id]) next[id] = { title: clean(war.title || war.name, 160), sides: [list(war.sideA).map((name) => clean(name)), list(war.sideB).map((name) => clean(name))], opened: clean(war.startedDate, 40), closed: "", moments: [], strength: [], lost: [0, 0], regions: [0, 0] };
     else next[id] = { ...next[id], moments: [...next[id].moments], strength: [...next[id].strength], lost: [...next[id].lost], regions: [...next[id].regions] };
     return next[id];
   };
   // An ended war the log has: the day it ended.
   for (const war of all) {
-    const id = clean(war.id, 64);
+    const id = cleanWarId(war.id);
     if (clean(war.status) === "ended" && next[id] && !next[id].closed) next[id] = { ...next[id], closed: clean(war.endedDate || war.lastUpdatedDate || date, 40) };
   }
-  if (!result || live.length === 0) return normalizeForcesWarLog(next);
+  if (!result || live.length === 0) return normalizeForcesWarLog(next, all);
   const moment = (war, entry) => entryOf(war).moments.push(entry);
 
   for (const capture of list(result.captures)) {
@@ -143,7 +237,7 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
     const winners = list(battle.sides?.[battle.winner]);
     const losers = list(battle.sides?.[1 - battle.winner]);
     // (The war it was fought in, as the run named it; else the one the first of each side fight on opposite sides of.)
-    const war = live.find((one) => clean(battle.warId, 64) && clean(one.id, 64) === clean(battle.warId, 64)) ?? warBetween(live, winners[0], losers[0]);
+    const war = live.find((one) => cleanWarId(battle.warId) && cleanWarId(one.id) === cleanWarId(battle.warId)) ?? warBetween(live, winners[0], losers[0]);
     const side = war ? sideIn(war, winners[0]) : -1;
     if (side < 0 || sideIn(war, losers[0]) !== 1 - side) continue;
     const sunk = list(battle.fleets?.[1 - battle.winner]).filter((fleet) => fleet?.sunk === true).length;
@@ -160,22 +254,21 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
   for (const path of list(result.forces?.paths)) {
     if (path?.r !== "hit" || !clean(path.p) || !clean(path.v) || !["strike", "support", "interdict", "supply", "bombard"].includes(path.k)) continue;
     const war = warBetween(live, path.o, path.v);
-    const key = `${clean(war?.id, 64)}|${path.o}|${path.p}`;
+    const key = `${cleanWarId(war?.id)}|${path.o}|${path.p}`;
     if (!war || struck.has(key)) continue;
     struck.add(key);
     moment(war, { d: clean(list(result.dates)[path.d] ?? date), k: "bombed", s: sideIn(war, path.o), at: clean(path.p) });
   }
-  // What each side lost, in men: a country's losses count in every war it is in.
-  for (const loss of list(result.losses)) {
-    for (const war of live) {
-      const side = sideIn(war, loss.owner);
-      if (side >= 0 && whole(loss.men) > 0) entryOf(war).lost[side] += whole(loss.men);
-    }
+  for (const [war, lost] of lossesByWar(live, result)) {
+    if (!lost[0] && !lost[1]) continue;
+    const entry = entryOf(war);
+    entry.lost[0] += lost[0];
+    entry.lost[1] += lost[1];
   }
   // How each side stands at the end of the turn, in every war that has anything in the log.
   const formations = list(result.forces?.formations);
   for (const war of live) {
-    const id = clean(war.id, 64);
+    const id = cleanWarId(war.id);
     if (!next[id] && !formations.some((formation) => sideIn(war, formation.owner) >= 0)) continue;
     const counts = [0, 0];
     const strength = [0, 0];
@@ -186,7 +279,10 @@ export const logForcesWars = (log, { wars = [], result = null, date = "" } = {})
       strength[side] += Number(formation.strength) || 0;
     }
     if (counts[0] + counts[1] === 0 && !next[id]) continue;
-    entryOf(war).strength.push([clean(date, 40), counts[0], counts[1], counts[0] > 0 ? Math.round(strength[0] / counts[0]) : 0, counts[1] > 0 ? Math.round(strength[1] / counts[1]) : 0]);
+    const entry = entryOf(war);
+    entry.sides = [list(war.sideA), list(war.sideB)].map((side, i) => [...new Set([...side, ...entry.sides[i]])]);
+    if (war.endedDate) entry.closed = clean(war.endedDate, 40);
+    entry.strength.push([clean(date, 40), counts[0], counts[1], counts[0] > 0 ? Math.round(strength[0] / counts[0]) : 0, counts[1] > 0 ? Math.round(strength[1] / counts[1]) : 0]);
   }
-  return normalizeForcesWarLog(next);
+  return normalizeForcesWarLog(next, all);
 };

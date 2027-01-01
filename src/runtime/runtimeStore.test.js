@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "./economicDisplayCurrency.js";
 import {
   __resetRuntimeStoreForTests,
   isStaleGameRead,
@@ -114,4 +115,21 @@ test("actor epoch distinguishes same-date A-B-A from a fresh read",()=>{
   assert.equal(isStaleGameRead({...game,playerControl:{...game.playerControl,revision:1}},published),true);
   assert.equal(isStaleGameRead(game,published),false);
   assert.equal(isStaleGameRead({...game,playerControl:{...game.playerControl,revision:3}},published),false);
+});
+
+test("the first game snapshot sets money units before any panel opens and the next save can reset them", t => {
+  __resetRuntimeStoreForTests();
+  const units = [], seen = [];
+  const off = subscribeEconomicDisplayCurrency(() => units.push(getActiveEconomicDisplayCurrency()));
+  t.after(() => {
+    off();
+    __resetRuntimeStoreForTests();
+  });
+  primeRuntimeValue("game", { ...GAME, economicDisplayCurrency: "EUR" });
+  subscribeRuntime("game", () => seen.push(getActiveEconomicDisplayCurrency()));
+  primeRuntimeValue("game", { ...GAME, round: 4, economicDisplayCurrency: "EUR" });
+  primeRuntimeValue("game", { ...GAME, round: 4, economicDisplayCurrency: "RUB" });
+  primeRuntimeValue("game", GAME);
+  assert.deepEqual(units, ["EUR", "RUB", "USD"]);
+  assert.deepEqual(seen, ["EUR", "EUR", "RUB", "USD"]);
 });

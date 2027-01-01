@@ -1,0 +1,56 @@
+/* Open Historia — economic desks in the government portfolio. */
+.oh-economic-tab {
+  --dossier-ink: var(--oh-ui-bg, #111924);
+  --dossier-surface: var(--oh-ui-surface, #182332);
+  --dossier-accent: var(--oh-ui-accent, #8acde6);
+  --dossier-text: var(--oh-ui-text, #eef3f7);
+  --dossier-muted: var(--oh-ui-muted, #a2b5c6);
+  --dossier-line: var(--oh-ui-line, rgba(156,188,211,.21));
+  --dossier-gain: #80dbb2;
+  --dossier-loss: #f2a093;
+  --dossier-gold: #efc579;
+  color: var(--dossier-text);
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .68rem;
+  font: .84rem/1.35 system-ui, sans-serif;
+  scrollbar-width: thin;
+}
+.oh-economic-tab .oh-supply { margin-block: 0; }
+.oh-economic-tab .oh-capital {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: none;
+  border-radius: .6rem;
+  display: flex;
+  flex-direction: column;
+  box-shadow: none;
+}
+.oh-economic-tab .oh-capital .oh-capital-body { overflow: visible; }
+.oh-economic-tab .oh-capital .oh-capital-preview,
+.oh-economic-tab .oh-capital .oh-holding-lines { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+.oh-economic-tab .oh-capital-link { height: 100%; }
+.oh-economic-tab .oh-capital-link .oh-capital { height: 100%; overflow: hidden; }
+.oh-economic-tab .oh-capital-link .oh-capital .oh-capital-body { overflow-y: auto; flex: 1; }
+.oh-government-portfolio:has(.oh-economic-tab) [data-oh-part="actions.tabs"] { flex-wrap: wrap; }
+body:has(.oh-industry-map) .oh-government-portfolio { visibility: hidden; pointer-events: none !important; }
+@media (max-width: 650px) {
+  .oh-economic-tab { padding: .35rem; }
+  .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tabs"] { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; }
+  .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tab"] {
+    white-space: normal !important;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-inline: .33rem !important;
+    gap: .24rem !important;
+    justify-content: center;
+    font-size: clamp(.74rem, 3.35vw, .8rem) !important;
+    min-height: 2rem;
+  }
+}
+@media (max-width: 364px) {
+  .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tab"] > [aria-hidden="true"] { display: none !important; }
+}

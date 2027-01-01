@@ -121,3 +121,17 @@ test("a region across the antimeridian is placed on its side of the world, not i
   assert.ok(lng < -150 || lng > 150, `Alaska placed at ${lng}`);
   assert.deepEqual(context.ownerRows.get("Germany")[0].centroid, [11.4, 48.75]);
 });
+
+test("a signed peace and its duplicate cannot be renegotiated as a dissolution on the next skip", () => {
+  const war = { id: "pact", sideA: ["France", "Italy"], sideB: ["Spain"], status: "ended", endedDate: "2016-03-03" };
+  const duplicate = { ...war, sideA: ["Spain"], sideB: ["France"], id: "second" };
+  const earlier = { ...war, id: "earlier", endedDate: "2016-02-02" };
+  const other = { ...war, id: "other", sideB: ["Germany"] };
+  const wars = [war, duplicate, earlier, other];
+  const treaty = { id: "peace", date: war.endedDate, warId: war.id, sides: [war.sideA, war.sideB], terms: { territory: "restored" } };
+  const remaining = patch => warsAwaitingOutcome({ wars, peaceTreaties: [{ ...treaty, ...patch }] }).map(w => w.id);
+  assert.deepEqual(remaining({}), ["other", "earlier"]);
+  assert.deepEqual(remaining({ terms: { territory: "as held", puppet: { subject: "Spain", overlord: "Italy" } } }), ["other", "earlier"]);
+  assert.equal(remaining({ left: ["Italy"] }).length, 4);
+  assert.equal(remaining({ date: "2016-01-01" }).length, 4);
+});

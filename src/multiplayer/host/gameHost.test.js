@@ -1116,6 +1116,32 @@ test("the war room's fortified lines and fleets are the seat's own, a line held 
   assert.match(s.ack(s.guest, id(14)).error, /Nothing was asked/);
 });
 
+test("a shared peace counteroffer replaces only the addressed terms and needs the other player's consent", async t => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => setHostingSharedGame(false));
+  const s = setup();
+  s.store.docs.world.wars = [{ id: "war-1", title: "Test", status: "active", sideA: [RUSSIA], sideB: [LATVIA], startedDate: "2014-03-01" }];
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  await s.request(s.guest, { t: "peace", id: id(2), op: "propose", ref: "war-1", terms: { territory: "restored" }, to: LATVIA });
+  const [original] = s.store.docs.world.peaceOffers;
+  const reply = { t: "peace", op: "counter", ref: original.id, terms: { territory: "as held" }, to: RUSSIA };
+  await s.request(s.hostPlayer, { ...reply, id: id(3) });
+  assert.equal(s.ack(s.hostPlayer, id(3)).ok, true);
+  const revised = s.store.docs.world.peaceOffers.find(offer => offer.status === "open");
+  assert.equal(revised.from, LATVIA);
+  assert.equal(revised.to, RUSSIA);
+  await s.request(s.hostPlayer, { ...reply, id: id(4) });
+  assert.equal(s.ack(s.hostPlayer, id(4)).ok, false);
+  assert.equal(s.store.docs.world.wars[0].status, "active");
+  await s.request(s.guest, { t: "peace", id: id(5), op: "accept", ref: revised.id, terms: {} });
+  assert.equal(s.ack(s.guest, id(5)).ok, true);
+  assert.equal(s.store.docs.world.wars[0].status, "ended");
+});
+
 test("a player puts terms of peace to another player by name, and that player's own answer makes the peace", async (t) => {
   // "Peace between people: offers between players, each country making its own peace" (the owner, 2026-11-15).
   // The host answered every such proposal "That side is led by another player", and nothing else could be done.
@@ -4190,4 +4216,63 @@ test("each player's autopilot menu is their own: the host keeps it by their coun
   await s.request(s.guest, { t: "autopilot", id: id(7), op: { answer: { id: question.id, choice: "all-out" } } });
   assert.deepEqual(advisedForces(s.store.docs.game, [LATVIA, RUSSIA]).answers, [{ owner: RUSSIA, key: ask.key, choice: "all-out" }]);
   assert.deepEqual(s.store.docs.game.seatAutopilot[RUSSIA].questions, []);
+});
+
+test("the host checks a war order against the sending seat and the current subject", async (t) => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  const { subjectWars } = await import("../../runtime/puppetWar.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => setHostingSharedGame(false));
+  const s = setup();
+  s.store.docs.world.wars = [{ id: "war-1", title: "The Baltic War", status: "active", sideA: [LATVIA], sideB: [RUSSIA], startedDate: "2014-03-01" }];
+  s.store.docs.world.puppets = [{ id: "tie", overlord: LATVIA, puppet: ESTONIA, status: "active", kind: "protectorate", secrecy: "covert" }];
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  const choice = subjectWars(s.shown(s.hostPlayer).world, LATVIA, ESTONIA).choices[0];
+  const order = { t: "peace", op: "direct", to: ESTONIA, ref: choice.id, terms: { review: choice.review } };
+  await s.request(s.guest, { ...order, id: id(2) });
+  assert.equal(s.ack(s.guest, id(2)).ok, false);
+  assert.deepEqual(s.store.docs.world.wars[0].sideA, [LATVIA]);
+  await s.request(s.hostPlayer, { ...order, id: id(3) });
+  assert.equal(s.ack(s.hostPlayer, id(3)).ok, true);
+  assert.deepEqual(s.store.docs.world.wars[0].sideA, [LATVIA, ESTONIA]);
+  assert.deepEqual(s.shown(s.guest).world.wars[0].sideA, [LATVIA, ESTONIA]);
+  assert.equal((s.shown(s.guest).world.puppets ?? []).length, 0);
+});
+
+test("a guest can propose a province and the host can counter with a different province from the same map", async t => {
+  const { setHostingSharedGame } = await import("../../runtime/humanPolities.js");
+  const { primeCustomRegionCatalogEntries } = await import("../../runtime/assets.js");
+  setHostingSharedGame(true, { host: LATVIA });
+  t.after(() => { setHostingSharedGame(false); primeCustomRegionCatalogEntries([]); });
+  const s = setup();
+  const world = s.store.docs.world;
+  world.wars = [{ id: "war-1", title: "Test", status: "active", sideA: [RUSSIA], sideB: [LATVIA], startedDate: "2014-03-01" }];
+  world.regionOwnershipOverrides = { "reg-ru": RUSSIA, "reg-lv": LATVIA, "reg-port": RUSSIA, "reg-hill": RUSSIA };
+  world.regionSovereigntyOverrides = { "reg-port": LATVIA, "reg-hill": LATVIA };
+  s.host.join(s.hostPlayer);
+  s.host.join(s.guest);
+  await s.request(s.guest, { t: "pick", id: id(1), country: RUSSIA });
+  await s.host.control.start();
+  primeCustomRegionCatalogEntries([["reg-ru", "East", RUSSIA], ["reg-lv", "West", LATVIA],
+    ["reg-port", "Port", LATVIA], ["reg-hill", "Hill", LATVIA]].map(([id, name, owner]) => ({ id, name, owner })));
+  const terms = region => ({ territory: "as held", cessions: [{ region, to: LATVIA }] });
+  await s.request(s.guest, { t: "peace", id: id(2), op: "propose", ref: "war-1", terms: terms("Port"), to: LATVIA });
+  assert.equal(s.ack(s.guest, id(2)).ok, true, s.ack(s.guest, id(2)).error);
+  const [original] = s.store.docs.world.peaceOffers;
+  const reply = { t: "peace", op: "counter", ref: original.id, to: RUSSIA };
+  await s.request(s.hostPlayer, { ...reply, id: id(3), terms: terms("Unknown") });
+  assert.equal(s.ack(s.hostPlayer, id(3)).ok, false);
+  assert.equal(s.store.docs.world.peaceOffers[0].status, "open");
+  await s.request(s.hostPlayer, { ...reply, id: id(4), terms: terms("Hill") });
+  assert.equal(s.ack(s.hostPlayer, id(4)).ok, true, s.ack(s.hostPlayer, id(4)).error);
+  const revised = s.store.docs.world.peaceOffers.find(offer => offer.status === "open");
+  assert.equal(s.store.docs.world.regionOwnershipOverrides["reg-hill"], RUSSIA);
+  await s.request(s.guest, { t: "peace", id: id(5), op: "accept", ref: revised.id });
+  assert.equal(s.ack(s.guest, id(5)).ok, true, s.ack(s.guest, id(5)).error);
+  assert.equal(s.store.docs.world.regionOwnershipOverrides["reg-hill"], LATVIA);
+  assert.equal(s.store.docs.world.regionOwnershipOverrides["reg-port"], RUSSIA);
+  assert.equal(s.store.docs.world.wars[0].status, "ended");
 });

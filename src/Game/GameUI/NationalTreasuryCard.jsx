@@ -8,6 +8,7 @@ import TreasuryOpeningReview from "./TreasuryOpeningReview.jsx";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { useUnseenEventIds } from "./useUnseenEvents.js";
 import { economicDisplayUnitLabel, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
+import { managedPublicAccount } from "../../runtime/modernDayFinance.js";
 import { nationalTreasuryView, formatTreasuryMinor } from "../../runtime/nationalTreasuryView.js";
 import { ordinaryFiscalNet } from "../../runtime/governmentFinanceView.js";
 import { modeledFiscalResult, formatFiscalMinor } from "../../runtime/nationalTreasuryFiscalView.js";
@@ -76,7 +77,7 @@ export default function NationalTreasuryCard({ target, shared, own, financeWidge
   if (shared || view.status === "nonmonetary" || (!view.owner && !view.openingAvailable && !own)) return null;
   if (widget && !own) return null;
   const status = view.status === "settled" ? uiString("Settled cash")
-    : view.status === "opening" ? uiString("Opening balance only")
+    : view.status === "opening" ? uiString(managedPublicAccount(view) ? "Available cash" : "Opening balance only")
       : view.status === "clock-mismatch" ? uiString("Last settled balance") : uiString("Not assessed");
   const openFinance=own&&!shared&&view.status==="settled"&&!financeOverview?()=>window.dispatchEvent(new Event("oh:open-government-finances")):null;
   if(financeWidget){

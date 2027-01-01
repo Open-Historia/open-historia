@@ -402,3 +402,15 @@ test("STATS9 P05: explicit claim wire names map only to their existing strict ca
   assert.equal(preparePoliticalClaimContext(fixed).mode,"invalid",invalid);
  }
 });
+
+test("malformed political or order lists cannot attach changes to the first news item", () => {
+  for (const raw of ["{", "[", "null", "{}", '"not a list"', false]) {
+    const original = answer([{ id: "local", impacts: {} }], {
+      politicalActorOps: raw, actionOutcomeAssociations: raw,
+    });
+    const before = structuredClone(original);
+    const { payload, moved } = reshelveJumpAnswer(original);
+    assert.deepEqual(payload, before);
+    assert.deepEqual(moved, []);
+  }
+});

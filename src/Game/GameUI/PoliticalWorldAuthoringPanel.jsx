@@ -1,4 +1,5 @@
 /*! Open Historia - scenario Political World manual authoring */
+import { matchesCountrySearch } from "../../runtime/countrySearch.js";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {useDesignerDraftNavigation,DesignerDraftNavigationDialog} from "./useDesignerDraftNavigation.jsx";
@@ -158,7 +159,7 @@ export default function PoliticalWorldAuthoringPanel({ details, onDetailsChange,
 
   const filteredRows = useMemo(() => {
     const needle = clean(query).toLocaleLowerCase();
-    return rows.filter(row=>(!needle||`${row.label} ${row.polityKey}`.toLocaleLowerCase().includes(needle))&&(!designer||profileFilter==="all"||(profileFilter==="configured")===(detachedReview?row.reviewed:row.hasActor)));
+    return rows.filter(row=>(!needle||matchesCountrySearch(needle,row.label,row.polityKey)||`${row.label} ${row.polityKey}`.toLocaleLowerCase().includes(needle))&&(!designer||profileFilter==="all"||(profileFilter==="configured")===(detachedReview?row.reviewed:row.hasActor)));
   }, [rows, query,designer,profileFilter,detachedReview]);
 
   const selectPolity = (key) => {

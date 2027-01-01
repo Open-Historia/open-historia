@@ -19,6 +19,8 @@ export const ORDER_REASON_TEXTS = Object.freeze({
   heldByEvents: "{{region}} is {{holder}}'s by what has just happened there, and is not to be taken for now",
   notAtWar: "not at war with {{holder}}, who holds {{region}}",
   allHeld: "every region named is held",
+  cannotOccupy: "none of the assigned divisions can occupy land",
+  landHeld: "all enemy regions reachable by land are held",
   noEnemyLeft: "no enemy formation is left there to fight",
   arrived: "arrived",
   nowhere: "nowhere was named to go to",

@@ -41,7 +41,7 @@
 // Pure, and runs in bare node.
 
 import { regionNamer } from "./atlas.js";
-import { CONTACT_KM, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
+import { CONTACT_KM, FORMATIONS_MOST, FULL_STRENGTH, GONE_AT, IDLE_WAKE_OF_SEEK, MEN_PER_FORMATION, RALLY_AT, RALLY_DAYS, REPLACE_IN_FIGHT, REPLACE_PER_DAY, SEEK_KM, STOCK_DAYS, STRETCH_KM, FULL_FIDELITY, TRIAL_FIDELITY } from "./constants.js";
 import { fightDay } from "./combat.js";
 import { PLAIN_SHIPPING, normalizeShipping } from "../unitTypeSets.js";
 import { createSkies, frozenOn, groundOf, iceOf, skyOn, tireDay, weatherLossOf } from "./conditions.js";
@@ -53,25 +53,31 @@ import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { jointStaff } from "./jointStaff.js";
 import { leftAlone } from "./advised.js";
-import { dropTroops, flyTo, flyTroops, interceptCarried } from "./air.js";
+import { dropTroops, flyTo, flyTroops, interceptCarried, resumeFlights, savedFlight } from "./air.js";
 import { airMissions, airMorning, enlistAir, layDownWings, rebaseWing, sendWings, wingsEvening, wingsResult } from "./airWar.js";
 import { seaFires } from "./fires.js";
 import { mineDay } from "./mines.js";
+import { deliverStores, openFactories, productionResult, rosterRoom } from "./production.js";
+import { canEquip, equip } from "../factoryLine.js";
 import { commandSea, supplyOverBeach, enlistFleets, fightAtSea, fleetEvening, fleetsResult, landCargo, landTroops, launchFleets, layDown, orderFleets, pressBlockades, raiseFleet, sailFleets, seaResult, stowCargo } from "./naval.js";
 import { drawLines } from "./lines.js";
 import { fileForces, inSheetScope, sheetOf } from "./nearby.js";
 import { markDanger, moveTroops } from "./march.js";
 import { basesFor, calledUp, makeupOf, stationPlace, stationsOf } from "./muster.js";
-import { holdersOf, incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
+import { activeIncursions } from "./activeFighting.js";
+import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { keepRunApart } from "./separation.js";
 import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
-import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, sendsAway } from "./state.js";
+import { receiveDrafts, recoverFront, samePosting } from "./reinforcement.js";
+import { armyCommand, enlistUnder, markArmyCommand, supersedeCommand } from "./armyCommand.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, formationRegion, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
 import { readEdge } from "./tilt.js";
-import { assignTasks } from "./tasks.js";
+import { finishStaffAttacks, standDownAfterWar } from "./peaceOrders.js";
+import { assignTasks, closeOrder } from "./tasks.js";
 import { createTrackRecorder, writeTracks } from "./tracks.js";
 import { fieldableTypes, mixTypesOf, troopFigures, troopTypeOf, troopTypesOf } from "./troopTypes.js";
 import { dug, manLines, placeOnLine, readLines, worksMostOf, writeLines } from "./works.js";
@@ -228,6 +234,7 @@ export const createForcesRun = (input = {}, from = null) => {
     atlas,
     // (What it was given, and the wars as they now stand: a commander that tries a plan makes a copy from them. planner.js)
     input,
+    factories: openFactories(input.industry),
     wars: input.wars,
     era,
     seed: clean(input.seed),
@@ -461,7 +468,7 @@ export const createForcesRun = (input = {}, from = null) => {
       at: run.troops.length,
       key: nameKey(formation.owner),
       // (`placed`: the regions a copy's formations are known to stand in, by their ids. planner.js)
-      region: input.placed?.get(formation.id) ?? atlas.regionAt(formation.lng, formation.lat),
+      region: input.placed?.get(formation.id) ?? formationRegion(atlas, formation),
       ...figuresFor(formation),
       mode: modeOf(formation),
       orderId: formation.order,
@@ -515,9 +522,17 @@ export const createForcesRun = (input = {}, from = null) => {
     run.troops.push(troop);
     return troop;
   };
-  for (const formation of stored.formations) enlist(formation);
+  let mobilized = stored;
+  if (!was) for (const army of stored.armies) {
+    if (!army.reinforce) continue;
+    const atWar = foe => run.warRelations.hostile(army.owner, foe);
+    mobilized = recoverFront(mobilized, army, atWar);
+    if (mobilized.formations.some(f => f.awaiting && f.owner === army.owner))
+      mobilized = receiveDrafts(mobilized, army, { date: dateOf(0), atWar });
+  }
+  for (const formation of mobilized.formations) enlist(formation);
   const byId = new Map(run.troops.map((troop) => [troop.id, troop]));
-  for (const order of stored.orders) {
+  for (const order of mobilized.orders) {
     // (One that does not march, under an order that sends it anywhere from before that was the rule, leaves it: state.js
     // marches. An order left with none under it is closed the first morning: tasks.js.)
     const away = sendsAway(order);
@@ -547,6 +562,22 @@ export const createForcesRun = (input = {}, from = null) => {
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
+  resumeFlights(run);
+  // Update from base figures, never yesterday's adjusted strength. Keep
+  // every destination, order, casualty and day of mobilisation in place.
+  run.refreshReadiness = changed => {
+    for (const troop of run.troops) {
+      if (changed.has(troop.key)) troop.quality = figuresFor(troop).quality;
+    }
+    for (const ship of run.fleets) {
+      if (!changed.has(ship.key)) continue;
+      const quality = Number(seaWorthOf(ship.owner));
+      ship.quality = quality > 0 ? quality : 1;
+    }
+    for (const wing of run.wings) {
+      if (changed.has(wing.key)) wing.quality = run.airQualityOf(wing.owner);
+    }
+  };
   // The parts of formations that wait to step off (deploy.js), each on the day of this run its date falls on.
   // What each staff last did (staff.js), by its country's name as compared: { owner, looked, foes, struck, mobilised },
   // each date as the run's day it was (below its first day for one before the run; -Infinity where the date cannot be
@@ -593,9 +624,11 @@ export const createForcesRun = (input = {}, from = null) => {
     const record = orderRecord({ ...given, owner: troops[0].owner, id: `o${mint ? mint("o", troops[0].owner) : run.next}`, units: troops.map((troop) => troop.id), issued: given?.issued || dateOf(run.day), state: "standing", reason: "", closed: "" });
     if (!record) return null;
     if (!mint) run.next += 1;
+    markArmyCommand(record, run.troops);
     const left = new Set(troops.map((troop) => troop.orderId).filter(Boolean));
     for (const troop of troops) {
       troop.orderId = record.id;
+      delete troop.awaiting;
       troop.stand = record.stand;
       troop.route = null;
       troop.sweepGoal = null;
@@ -605,7 +638,11 @@ export const createForcesRun = (input = {}, from = null) => {
     for (const other of run.orders) {
       if (!left.has(other.id) || (other.state !== "standing" && other.state !== "under-way")) continue;
       other.troops = other.troops.filter((troop) => troop.orderId === other.id);
-      if (other.troops.length > 0) continue;
+      if (other.troops.length > 0) {
+        const updated = supersedeCommand(other, record);
+        if (updated !== other) other.commands = updated.commands;
+        continue;
+      }
       other.state = "stopped";
       other.reason = ORDER_REASON_TEXTS.superseded;
       other.closed = dateOf(run.day);
@@ -641,11 +678,27 @@ export const createForcesRun = (input = {}, from = null) => {
   run.layDownWings = (owner, count, given) => layDownWings(run, owner, count, given);
   run.flyTo = (owner, given) => flyTo(run, owner, given);
   // A formation raised during the run.
-  run.raise = (given) => {
+  const receiving = reinforcingArmies(run.armies);
+  run.raise = (given, destination = null) => {
     const record = formationRecord({ stock: 0, ...given, id: `f${mint ? mint("f", given?.owner) : run.next}` });
     if (!record) return null;
     if (!mint) run.next += 1;
-    const troop = enlist(record);
+    // An explicit choice belongs to the batch. If its army disbands, keep
+    // the troops at home rather than diverting them to another army.
+    if (!record.army && destination !== "reserve") record.army = destination
+      ? run.armies.find(a => a.id === destination && nameKey(a.owner) === nameKey(record.owner))?.id ?? ""
+      : receiving.get(nameKey(record.owner)) ?? "";
+    if (!record.army && !record.order && destination === "" && marches(record)) record.awaiting = true;
+    const army = record.army && !record.order && run.armies.find(a => a.id === record.army && nameKey(a.owner) === nameKey(record.owner));
+    const command = army && armyCommand({ orders: run.orders, formations: run.troops }, army);
+    const mode = command && enlistUnder(command.order, command.body, record, foe => foe
+      ? run.relations.hostile(record.owner, foe) : run.relations.fights(record.owner));
+    const troop = enlist(mode ? { ...record, order: command.order.id, mode } : record);
+    if (mode) {
+      troop.stand = command.order.stand;
+      command.order.troops.push(troop);
+      run.wake(troop.owner);
+    }
     byId.set(troop.id, troop);
     raisedToday.add(troop);
     return troop;
@@ -664,52 +717,8 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     const warsBefore = run.warRelations;
     run.warRelations = relationsOf({ wars, access: input.access, kinOf: input.kinOf });
-    standDownAfterWar(warsBefore);
+    standDownAfterWar(run, warsBefore);
     run.networksStale = true;
-  };
-  // A war ended, or stilled by a ceasefire: those of either side still conquering or attacking on the other's ground,
-  // or sent against him, stand where they are, defending. (They would go on taking his ground, now as an incursion
-  // made on a country at peace: parties.js. Fighting on is a new war's, or an order's given again.) An order of theirs
-  // to take or attack is given up, with the reason said.
-  const standDownAfterWar = (warsBefore) => {
-    const peace = new Map();
-    const madePeaceWith = (troop) => {
-      let names = peace.get(troop.key);
-      if (!names) {
-        names = new Set(warsBefore.enemiesOf(troop.owner).filter((name) => !run.warRelations.hostile(troop.owner, name)));
-        peace.set(troop.key, names);
-      }
-      return names;
-    };
-    const orders = new Map(run.orders.filter((order) => order.state === "standing" || order.state === "under-way").map((order) => [order.id, order]));
-    const ended = new Set();
-    for (const troop of run.troops) {
-      if (troop.gone || (troop.mode !== "conquer" && troop.mode !== "attack")) continue;
-      const names = madePeaceWith(troop);
-      if (names.size === 0) continue;
-      const order = orders.get(troop.orderId);
-      const onTheirs = troop.region >= 0 && [run.ground.holderAt(troop.lng, troop.lat, troop.region), run.holders.holder(troop.region), run.holders.land(troop.region)].some((name) => names.has(nameKey(name)));
-      const sentAgainst = Boolean(order) && (order.kind === "take" || order.kind === "attack")
-        && (names.has(nameKey(order.target)) || order.regions.some((id) => {
-          const region = atlas.indexOf.get(id);
-          return region !== undefined && [run.holders.holder(region), run.holders.land(region)].some((name) => names.has(nameKey(name)));
-        }));
-      if (!onTheirs && !sentAgainst) continue;
-      troop.mode = "defend";
-      if (order && (order.kind === "take" || order.kind === "attack")) {
-        troop.orderId = "";
-        ended.add(order);
-      }
-      run.wake(troop.owner);
-    }
-    for (const order of ended) {
-      order.troops = order.troops.filter((troop) => troop.orderId === order.id);
-      if (order.troops.length > 0) continue;
-      order.state = "stopped";
-      order.reason = ORDER_REASON_TEXTS.warOver;
-      order.closed = dateOf(run.day);
-      run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
-    }
   };
   // The incursions made today, read each morning before the staffs look and again before the day's tasks (the
   // orders they gave count too: tasks.js assignTasks), by the one rule (parties.js): every formation that is
@@ -719,45 +728,14 @@ export const createForcesRun = (input = {}, from = null) => {
   // incursionsOf), so that the ground it takes on the way does not end it. While it lasts, the incursion's two are
   // hostile on the ground. Once its formations are done with it (back home, in a peaceful mode, the order done or
   // stopped), they are at peace again, and what was taken stays taken.
-  const holderAt = (place, region) => run.ground.holderAt(place[0], place[1], region);
   run.markIncursions = () => {
     incursionPairs.clear();
     incursionsRead += 1;
     foesKept = null;
-    const live = new Map();
-    for (const order of run.orders) if (order.state === "standing" || order.state === "under-way") live.set(order.id, order);
-    const found = new Map();
-    const mark = (owner, name, regions) => {
-      // (One the ledger has since put at war with it needs no incursion: that is the war's.)
-      if (run.warRelations.hostile(owner, name)) return;
-      const key = `${nameKey(owner)}|${nameKey(name)}`;
-      const entry = found.get(key) ?? found.set(key, { owner, name, regions: new Set() }).get(key);
-      for (const region of regions) entry.regions.add(region);
-    };
-    const reading = (owner) => ({ owner, relations: run.warRelations, atlas, holders: run.holders, holderAt, nameOf: run.regionName });
-    const pressingUnder = new Set();
-    for (const troop of run.troops) {
-      if (troop.gone || troop.out || !pressingModes([troop.mode])) continue;
-      const order = live.get(troop.orderId);
-      // (Withdrawing, it is leaving: going against nobody.)
-      if (order?.kind === "withdraw") continue;
-      if (order) pressingUnder.add(order);
-      if (troop.region < 0) continue;
-      for (const entry of incursionsWhere([[troop.lng, troop.lat]], reading(troop.owner))) mark(troop.owner, entry.name, entry.regions);
-    }
-    for (const order of pressingUnder) {
-      if (!Array.isArray(order.against)) order.against = incursionsOf(order, { ...reading(order.owner), modes: order.troops.filter((troop) => !troop.gone).map((troop) => troop.mode) }).map((entry) => entry.name);
-      for (const name of order.against) {
-        // (The regions of its that the order names or sends them to, for what the incursion was about.)
-        const regions = [];
-        for (const id of order.regions) {
-          const region = atlas.indexOf.get(id);
-          if (region === undefined) continue;
-          if ([run.holders.holder(region), run.holders.land(region), run.holders.sovereign(region)].some((holder) => nameKey(holder) === nameKey(name))) regions.push(atlas.regions[region].name);
-        }
-        mark(order.owner, name, regions);
-      }
-    }
+    const found = activeIncursions(run, {
+      remember: true,
+      stop: (order, atWar) => closeOrder(run, order, "stopped", atWar ? ORDER_REASON_TEXTS.calledOff : ORDER_REASON_TEXTS.warOver),
+    });
     // A country an incursion is made on, whose troops go after those making it onto their own country's ground, is
     // defending itself: that is the first incursion's, and no second one (unless both began the same morning).
     for (const [key, { owner, name, regions }] of found) {
@@ -903,8 +881,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // give, past the army it keeps in peace. "all" is Infinity: every man it can still call on. `unitType`, a troop
   // type they are all to be of, by its id or its name: one the country may not field, or no troop type of the
   // scenario's, calls up nobody.)
-  run.callUp = (owner, count, { near = null, beyond = false, unitType = "" } = {}) => {
+  run.callUp = (owner, count, { near = null, beyond = false, unitType = "", destination = "" } = {}) => {
     const key = nameKey(owner);
+    if (destination && destination !== "reserve" && !run.armies.some(a => a.id === destination && nameKey(a.owner) === key)) return 0;
     const type = unitType ? troopTypeOf(fieldableTypes(unitTypes, owner), unitType) : null;
     if (unitType && !type) return 0;
     const people = peopleGive(owner, comingOf(key));
@@ -916,9 +895,10 @@ export const createForcesRun = (input = {}, from = null) => {
     const typeId = type?.id ?? "";
     // (Men asked for again while an earlier call-up is still coming in are a call-up of their own, from today: added to
     // the earlier one they came in on its old days, most of them the next morning.)
-    const known = run.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId && callup.began === run.day);
+    const known = run.callups.find((callup) => nameKey(callup.owner) === key && (callup.unitType ?? "") === typeId && callup.began === run.day &&
+      samePosting(callup, destination, near));
     if (known) known.want += more;
-    else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day, ...(typeId ? { unitType: typeId } : {}) });
+    else run.callups.push({ owner: clean(owner), since: dateOf(run.day), want: more, raised: 0, began: run.day, ...(destination && { destination }), ...(typeId ? { unitType: typeId } : {}) });
     if (Array.isArray(near)) (known ?? run.callups[run.callups.length - 1]).near = near;
     return more;
   };
@@ -950,7 +930,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // towns, each kept from standing on another's place (separation.js).
   const muster = () => {
     settleCallups();
+    deliverStores(run);
     if (run.callups.length === 0) return;
+    let room = run.factories ? rosterRoom(run.troops, FORMATIONS_MOST) : Infinity;
     const raised = new Set();
     for (const callup of run.callups) {
       const table = typeof input.musterOf === "function" ? input.musterOf(callup.owner)?.table : null;
@@ -969,7 +951,9 @@ export const createForcesRun = (input = {}, from = null) => {
       // (Where the story said, those of its towns nearest that place first.)
       const towns = stationsOf(atlas, callup.owner, { cities: input.cities, holderOf: run.holders.holder });
       if (Array.isArray(callup.near)) towns.sort((one, other) => kmBetween(one.lng, one.lat, callup.near[0], callup.near[1], atlas.measure) - kmBetween(other.lng, other.lat, callup.near[0], callup.near[1], atlas.measure) || one.region - other.region);
-      const stations = basesFor(towns, under + callup.want - callup.raised);
+      // A chosen town is the anchor for this batch, independent of how
+      // many divisions already serve elsewhere in the country.
+      const stations = basesFor(towns, callup.near ? callup.want : under + callup.want - callup.raised);
       if (stations.length === 0) continue;
       // (Of the troop type it names, every one; else as the country's mix is, of its kinds and its own troop types.)
       const named = callup.unitType ? troopTypeOf(unitTypes, callup.unitType) : null;
@@ -979,15 +963,19 @@ export const createForcesRun = (input = {}, from = null) => {
       // (Each forms up at the next place of its base's spiral, muster.js stationPlace; where another stands there
       // already, it is kept apart from him once all have come in, below.)
       const standOn = (region) => nameKey(run.holders.holder(region)) === key;
+      const stock = run.factories?.get(key)?.state;
       let came = 0;
-      for (let turn = 0; turn < due; turn += 1) {
+      for (let turn = 0; turn < due && room > 0; turn += 1) {
         if (menLeft(callup.owner) - entry.men < MEN_PER_FORMATION[era]) break;
         const at = (callup.raised + came) % stations.length;
         const [lng, lat] = stationPlace(atlas, stations[at], standing[at], era, { standOn });
         standing[at] += 1;
         const { kind, unitType } = named ? { kind: named.base, unitType: named.id } : makeup[callup.raised + came];
-        const troop = run.raise({ owner: callup.owner, kind, ...(unitType ? { unitType } : {}), lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" });
+        if (!canEquip(stock, kind)) break;
+        const troop = run.raise({ owner: callup.owner, kind, ...(unitType ? { unitType } : {}), lng, lat, strength: FULL_STRENGTH, stock: STOCK_DAYS[era], mode: "station" }, callup.destination ?? "");
         if (!troop) break;
+        room--;
+        equip(stock, kind);
         raised.add(troop);
         entry.men += MEN_PER_FORMATION[era];
         came += 1;
@@ -1033,10 +1021,28 @@ export const createForcesRun = (input = {}, from = null) => {
     }
     return entry;
   };
+  // Keep the source alongside the actual loss. A country can be fighting
+  // several wars. The diary and the service roll must agree on its cost.
+  const opposed = (troop, by, points) => {
+    if (!by || !(points > 0) || run.fidelity === TRIAL_FIDELITY) return;
+    const entry = ledger(run.losses, troop);
+    entry.against ??= new Map();
+    const foe = nameKey(by);
+    const war = run.relations.fought.find(row => row.sideA.includes(troop.key) && row.sideB.includes(foe)
+      || row.sideB.includes(troop.key) && row.sideA.includes(foe));
+    const key = JSON.stringify([war?.id ?? "", foe]);
+    let row = entry.against.get(key);
+    if (!row) {
+      row = { owner: by, ...(war?.id && { warId: war.id }), strength: 0 };
+      entry.against.set(key, row);
+    }
+    row.strength += points;
+  };
   // Strength lost. One worn to nothing is gone.
-  run.lose = (troop, points) => {
+  run.lose = (troop, points, by = "") => {
     if (troop.gone || !(points > 0)) return;
     const lost = Math.min(troop.strength, points);
+    opposed(troop, by, troop.strength - lost <= GONE_AT ? troop.strength : lost);
     troop.strength -= lost;
     ledger(run.losses, troop).strength += lost;
     // With no supply reaching it and nowhere to go it is made prisoner; else it is destroyed in the field.
@@ -1051,20 +1057,27 @@ export const createForcesRun = (input = {}, from = null) => {
     if (fate) run.finish(troop, fate);
     else run.store.place(troop);
   };
-  // Whether an enemy formation is at hand: within three times the distance of contact.
-  run.enemyNear = (troop) => {
-    if (troop.region < 0) return false;
+  // Which side takes a surrender, within three times the distance of contact.
+  run.captorOf = (troop) => {
+    if (troop.region < 0) return "";
     const reach = 3 * CONTACT_KM[era];
+    let best = "", nearest = reach;
     for (const region of atlas.regionsNear(troop.lng, troop.lat, reach)) {
       for (const other of run.byRegion.get(region) ?? []) {
-        if (!other.gone && run.relations.hostile(troop.owner, other.owner) && kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure) <= reach) return true;
+        if (other.gone || !run.relations.hostile(troop.owner, other.owner)) continue;
+        const km = kmBetween(troop.lng, troop.lat, other.lng, other.lat, atlas.measure);
+        if (km <= nearest) {
+          nearest = km;
+          best = other.owner;
+        }
       }
     }
-    return false;
+    return best;
   };
   // A formation is no more: destroyed, or surrendered. What was left of it is lost with it.
-  run.finish = (troop, fate) => {
+  run.finish = (troop, fate, by = "") => {
     if (troop.gone) return;
+    opposed(troop, by, troop.strength);
     troop.gone = true;
     troop.fate = fate;
     ledger(run.losses, troop)[fate] += 1;
@@ -1076,6 +1089,9 @@ export const createForcesRun = (input = {}, from = null) => {
   // A formation that went onto ground it had no leave to be on: told once for each country it does it to.
   run.entered = (troop, region) => {
     const holder = run.holders.holder(region);
+    // Crossing another district on a checked way out of the same host
+    // country is not a new entry. Any other country is still reported.
+    if (troop.task?.leaving && troop.task.leaving === nameKey(holder)) return;
     if (!holder || run.relations.mayEnter(troop.owner, holder) || run.relations.mayEnter(troop.owner, run.holders.land(region))) return;
     const key = `${troop.key}|${nameKey(holder)}`;
     if (run.trespassed.has(key)) return;
@@ -1084,6 +1100,8 @@ export const createForcesRun = (input = {}, from = null) => {
   };
   // A day's fight between two formations, kept by the place it was at: the region of the one attacked.
   run.noteFight = (pair, onA, onB) => {
+    opposed(pair.a, pair.b.owner, onA);
+    opposed(pair.b, pair.a.owner, onB);
     const region = pair.aWants && !pair.bWants ? pair.b.region : pair.bWants && !pair.aWants ? pair.a.region : pair.b.region;
     let battle = run.openBattles.get(region);
     if (!battle || battle.to < run.day - 1) {
@@ -1158,7 +1176,7 @@ export const createForcesRun = (input = {}, from = null) => {
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
-      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
+      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky, era) : 0;
       if (weathered > 0) {
         const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
         entry.strength += Math.min(troop.strength, weathered);
@@ -1174,10 +1192,16 @@ export const createForcesRun = (input = {}, from = null) => {
         const men = (wanted / FULL_STRENGTH) * MEN_PER_FORMATION[era];
         const entry = run.drawn.get(troop.key) ?? { owner: troop.owner, men: 0 };
         if (menLeft(troop.owner) - entry.men - claimed(troop.key) >= men) {
-          troop.strength += wanted;
-          run.store.place(troop);
-          entry.men += men;
-          run.drawn.set(troop.key, entry);
+          const site = run.factories?.get(troop.key);
+          const fraction = equip(site?.state, troop.kind, wanted / FULL_STRENGTH);
+          if (fraction > 0) {
+            // Damage suffered today can draw from a previously idle stockpile.
+            if (site) site.changed = true;
+            troop.strength += fraction * FULL_STRENGTH;
+            run.store.place(troop);
+            entry.men += fraction * MEN_PER_FORMATION[era];
+            run.drawn.set(troop.key, entry);
+          }
         }
       }
       // (Never while it is still on ground the story has settled on its enemy: it goes on falling back until it is
@@ -1201,11 +1225,7 @@ export const createForcesRun = (input = {}, from = null) => {
       if (order.state !== "under-way" || order.troops.length === 0) continue;
       const stuck = order.troops.filter((troop) => !troop.gone && troop.stuck);
       if (stuck.length < order.troops.filter((troop) => !troop.gone).length || stuck.length === 0) continue;
-      order.state = "stopped";
-      order.reason = stuck[0].stuck;
-      order.closed = dateOf(run.day);
-      for (const troop of order.troops) troop.orderId = "";
-      run.say({ k: "order", order: order.id, owner: order.owner, state: "stopped", reason: order.reason, what: order.kind });
+      closeOrder(run, order, "stopped", stuck[0].stuck);
     }
   };
 
@@ -1213,6 +1233,7 @@ export const createForcesRun = (input = {}, from = null) => {
 
   // A day is its morning, the staffs' looks, and the rest of it (`step`).
   const morning = () => {
+    if (run.day === 0) standDownAfterWar(run);
     if (typeof input.onDay === "function") input.onDay(run, run.day);
     // (The strikes from outside whose day it is, after the day's moments: strikeFire.js.)
     if (run.strikes.length > 0) fireStrikes(run);
@@ -1223,6 +1244,7 @@ export const createForcesRun = (input = {}, from = null) => {
     giveDueParts(run);
     // (The incursions made this morning, before the staffs look: the country one is made on defends itself. staff.js)
     run.markIncursions();
+    finishStaffAttacks(run);
   };
   // (What the day files by place in the engine's core is let go when the day is done: nearby.js inSheetScope.)
   run.step = () => inSheetScope(() => {
@@ -1263,8 +1285,8 @@ export const createForcesRun = (input = {}, from = null) => {
     // (Who is squeezed or shut in a pocket this morning, and the staffs between their looks drawing in on those near
     // them and answering a spearhead: pockets.js.)
     markPockets(run);
-    staffsBetweenLooks(run);
-    assignTasks(run);
+    const staff = staffsBetweenLooks(run);
+    assignTasks(run, staff);
     sailFleets(run);
     moveTroops(run);
     flyTroops(run);
@@ -1335,7 +1357,15 @@ export const createForcesRun = (input = {}, from = null) => {
       mode: troop.mode,
       army: troop.army,
       order: troop.orderId,
+      awaiting: troop.awaiting,
+      // Reaching the enemy after a march or fighting it is normal progress.
+      // Only a stationary stand-off needs support. Only a failed route needs
+      // replanning. Bind both notices to the actual order, not the division.
+      stalled: troop.state === "ready" && troop.stuck && troop.stuck !== ORDER_REASON_TEXTS.noSupply ? troop.orderId : "",
+      heldByEnemy: troop.state === "ready" && !troop.stuck &&
+        (troop.pinned || troop.barred || troop.wall) ? troop.orderId : "",
       state: troop.state,
+      ...savedFlight(atlas, troop),
       dry: troop.dry,
       pocket: troop.pocket,
       beach: troop.beach,
@@ -1391,7 +1421,12 @@ export const createForcesRun = (input = {}, from = null) => {
       sightings: hiddenSeen(run),
     };
     const forces = normalizeForces(fields);
-    const losses = [...run.losses.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]), destroyed: entry.destroyed, surrendered: entry.surrendered }));
+    const losses = [...run.losses.values()].map(entry => ({
+      owner: entry.owner, strength: Math.round(entry.strength * 100) / 100,
+      men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]),
+      destroyed: entry.destroyed, surrendered: entry.surrendered,
+      ...(entry.against?.size && { against: [...entry.against.values()].map(row => ({ ...row })) }),
+    }));
     const result = {
       days: run.day,
       forces,
@@ -1422,6 +1457,7 @@ export const createForcesRun = (input = {}, from = null) => {
       losses,
       // Of those losses, what the weather took: [{ owner, strength, men }] (conditions.js weatherLossOf).
       attrition: [...run.attrition.values()].map((entry) => ({ owner: entry.owner, strength: Math.round(entry.strength * 100) / 100, men: Math.round((entry.strength / FULL_STRENGTH) * MEN_PER_FORMATION[era]) })),
+      ...productionResult(run.factories, run.dateOf(run.day)),
       drawn: [...run.drawn.values()].map((entry) => ({ owner: entry.owner, men: Math.round(entry.men) })),
       fortifications: writeLines(input.fortifications, run.lines),
       // (Not kept in the world: the outlines of each pocket's fills, for the turn to join, forcesApply.js.)

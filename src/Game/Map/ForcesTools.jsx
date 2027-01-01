@@ -17,6 +17,9 @@
 //     own arrow (AdvanceLayers.jsx, from the room's `advance`), and once it is
 //     let go each goes along its own (runtime/forces/advance.js). A click
 //     names nothing;
+//   - with Front, click a neighbour or right-drag to draw a custom line.
+//     Selected divisions move into position. Arrows and offensive lines
+//     still wait for the player's order to start the advance;
 //   - with Take and Fall back, a click names the place; a drag moves the map
 //     and names nothing;
 //   - with the Formation tool, the shape troops are to stand in is drawn, as a
@@ -41,14 +44,20 @@
 // Nothing is written here. A place that has been named is reported
 // (warRoomStore.js reportWarRoomWay) and the panel does the rest.
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { hourPositions } from "./clockFront.js";
+import { onHourFrame, readHourFrame } from "./clockMarch.js";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useMap } from "react-map-gl/maplibre";
 import { useActiveGameCountry } from "../../runtime/library.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { nameKey } from "../../runtime/forces/parties.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { translateNow } from "../../runtime/translator.js";
 import { motionReduced } from "../../runtime/motion.js";
+import BorderPlanLayer from "./BorderPlanLayer.jsx";
+import { watchOffensiveLine } from "./offensiveLine.js";
+import { borderGesture, borderPointerMode } from "./borderPlanInk.js";
 import { passToMap } from "./mapGestures.js";
 import { nearLng, useMapScreen } from "./mapScreen.js";
 import { FORCES_TOOLS, getWarRoom, reportWarRoomWay, setWarRoom, takeTool, useWarRoom } from "./warRoomStore.js";
@@ -75,7 +84,9 @@ const ForcesTools = () => {
   const open = useWarRoom((state) => state.open && state.forces);
   const tool = useWarRoom((state) => state.tool);
   const player = useActiveGameCountry();
-  const formations = useRuntimeState("world", selectFormations);
+  const recorded = useRuntimeState("world", selectFormations);
+  const hour = useSyncExternalStore(onHourFrame, readHourFrame, readHourFrame);
+  const formations = useMemo(() => open ? hourPositions(recorded, hour) : recorded, [open, recorded, hour]);
   // The formations the player may pick: its own.
   const own = useMemo(() => {
     const key = nameKey(player);
@@ -94,12 +105,22 @@ const ForcesTools = () => {
   // The arrow being dragged with Advance: { from, to }, each a place [lng, lat].
   const [arrow, setArrow] = useState(null);
   const sheetRef = useRef(null);
+  const regionHint = useRef(null);
   // The formations drawn and waiting to be ordered, as the room has worked them out.
   const waiting = useWarRoom((state) => (state.open && state.forces ? state.formations : NONE));
   // The town a call-up is to form up nearest, while Call up is in hand.
   const callup = useWarRoom((state) => (state.open && state.forces && state.tool === "callup" ? state.callup : null));
+  const border = useWarRoom((state) => (state.open && state.forces ? state.border : null));
+  const borderMode = tool === "border" ? border?.mode : null;
+  const ready = useWarRoom(state => state.planControls?.canObjective);
+  const [objective, setObjective] = useState(null);
+  const rightDrag = open && !!border && tool === "pan" && ready;
+  useEffect(() => {
+    if (!rightDrag || !map?.getContainer?.()) return undefined;
+    return watchOffensiveLine(map, setObjective, way => reportWarRoomWay("border", way, { mode: "objective" }));
+  }, [map, rightDrag]);
   // Where places are on the screen as the map is now: drawn again as the map moves while anything is drawn on it.
-  const following = Boolean(shape) || waiting.length > 0 || Boolean(box) || Boolean(callup) || Boolean(arrow);
+  const following = Boolean(shape) || waiting.length > 0 || Boolean(box) || Boolean(callup) || Boolean(arrow) || Boolean(border);
   const screen = useMapScreen(map, following);
 
   const mine = open && (tool === "select" || FORCES_TOOLS.includes(tool));
@@ -109,16 +130,25 @@ const ForcesTools = () => {
   const goTo = useWarRoom((state) => (state.open && state.forces ? state.goTo : null));
   useEffect(() => {
     if (!goTo?.bounds || !map?.fitBounds) return;
-    const { cover, rail } = getWarRoom();
+    const { cover, rail, coverage } = getWarRoom();
     try {
       const size = map.getContainer?.()?.getBoundingClientRect?.();
       const right = Math.max(0, Math.min(cover, (size?.width ?? 0) - 240));
-      const left = Math.max(0, Math.min(rail, 120));
+      let left = Math.max(0, Math.min(rail, 120));
+      if (coverage && size?.width > 800) {
+        const panel = document.querySelector(coverage.domain === "sea" ? "[data-oh-war-room-fleets]" : "[data-oh-war-room-wings]");
+        const edge = (panel?.getBoundingClientRect().right ?? 0) - size.left;
+        left = Math.max(left, Math.min(edge, size.width - right - 360));
+      }
+      const dock = (coverage?.selection || goTo.posting) && document.querySelector("[data-oh-army-dock]");
+      const bottom = dock && size ? Math.max(80, Math.min(size.height * .4, size.bottom - dock.getBoundingClientRect().top + 20)) : 80;
       const [west, south, east, north] = goTo.bounds;
       map.fitBounds([[west, south], [east, north]], {
-        padding: { top: 80, bottom: 80, left: left + 40, right: right + 40 },
+        padding: { top: 80, bottom, left: left + 40, right: right + 40 },
         duration: motionReduced("camera") ? 0 : 900,
-        maxZoom: 7.5,
+        // At division scale a lone fleet can fill the screen with a
+        // single colour. Keep a stretch of coast and nearby zones in view.
+        maxZoom: goTo.posting === "sea" ? (size?.width < 700 ? 4 : 4.7) : goTo.posting === "air" ? 5.5 : 7.5,
       });
     } catch (error) {
       console.warn("the war room could not move the camera:", error);
@@ -130,15 +160,22 @@ const ForcesTools = () => {
     if (!mine) return undefined;
     const onKey = (event) => {
       if (event.key !== "Escape") return;
+      if (tool === "border" || tool === "flightRegion") {
+        // The drawer also listens for Esc when no tool is in hand. This
+        // press cancels just the gesture, keeping the previous plan.
+        if (event.target?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }
       setBox(null);
       setShape(null);
       setArrow(null);
       setWarRoom({ advance: null });
       takeTool("pan");
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mine]);
+    window.addEventListener("keydown", onKey, tool === "border" || tool === "flightRegion");
+    return () => window.removeEventListener("keydown", onKey, tool === "border" || tool === "flightRegion");
+  }, [mine, tool]);
 
   // The pointer on the sheet. Its handlers are attached by hand, so that the wheel can be taken without being passive.
   useEffect(() => {
@@ -150,6 +187,7 @@ const ForcesTools = () => {
     const shaping = tool === "formation" || routing;
     // (Advance drags the arrow they are to push along.)
     const pushing = tool === "advance";
+    const planning = borderMode === "draw" || borderMode === "front" || borderMode === "objective";
     let held = null;
     let corners = [];
     const at = (event) => {
@@ -217,16 +255,36 @@ const ForcesTools = () => {
       }
       return best;
     };
+    const hideRegion = () => { if (regionHint.current) regionHint.current.hidden = true; };
+    const hoverRegion = event => {
+      const hint = regionHint.current;
+      if (!hint || held || event.buttons || event.pointerType === "touch") return hideRegion();
+      const point = at(event);
+      const [x, y] = placeAt(point);
+      const region = getWarRoom().coverage?.chart?.regionAt(homeLng(x), y);
+      if (!region?.name) return hideRegion();
+      const text = translateNow(region.name);
+      if (hint.textContent !== text) hint.textContent = text;
+      hint.hidden = false;
+      const edge = sheet.clientWidth - (getWarRoom().cover || 0);
+      hint.style.left = Math.max(5, Math.min(edge - hint.offsetWidth - 8, point[0] - hint.offsetWidth / 2)) + "px";
+      hint.style.top = (point[1] > hint.offsetHeight + 22 ? point[1] - hint.offsetHeight - 14 : point[1] + 14) + "px";
+    };
     const down = (event) => {
-      if (event.button !== undefined && event.button !== 0) return;
+      hideRegion();
+      const gesture = planning ? borderPointerMode(borderMode, event.button, event.pointerType) : "";
+      if (planning ? !gesture : event.button !== undefined && event.button !== 0) return;
+      if (tool === "border" && !planning) return;
+      if ((tool === "border" || tool === "flightRegion") && (held || event.isPrimary === false)) return;
       event.preventDefault();
       try { sheet.setPointerCapture(event.pointerId); } catch { /* optional */ }
       const point = at(event);
       const place = placeAt(point);
-      held = { id: event.pointerId, from: place, last: point, moved: 0, add: event.shiftKey, way: [place] };
+      held = { id: event.pointerId, gesture, from: place, last: point, moved: 0, add: event.shiftKey, way: [place] };
       if (!placing) setBox({ from: place, to: place });
     };
     const move = (event) => {
+      if (tool === "flightRegion" && !held) hoverRegion(event);
       // (With points put down, the stretch from the last of them follows the pointer.)
       if (shaping && !held && corners.length > 0) setShape({ points: corners, pointer: placeAt(at(event)), corners: corners.length });
       if (!held || event.pointerId !== held.id) return;
@@ -240,16 +298,17 @@ const ForcesTools = () => {
         setWarRoom({ advance: drawn });
         return;
       }
-      if (shaping) {
+      if (shaping || (planning && held.gesture !== "pick")) {
         held.last = point;
         if (held.moved < CLICK_PX) return;
         const last = screenOf(held.way[held.way.length - 1]);
         if ((point[0] - last[0]) * (point[0] - last[0]) + (point[1] - last[1]) * (point[1] - last[1]) < WAY_STEP_PX * WAY_STEP_PX) return;
         held.way.push(placeAt(point));
-        setShape({ points: [...corners, ...held.way], pointer: null, corners: corners.length });
+        setShape({ points: [...corners, ...held.way], pointer: null, corners: corners.length, mode: borderMode });
         return;
       }
       if (placing) {
+        if (held.gesture === "pick" && held.moved < CLICK_PX) return;
         // The place may be far off: dragging moves the map under the pointer, and only a click names it.
         try {
           map.panBy([held.last[0] - point[0], held.last[1] - point[1]], { duration: 0 });
@@ -266,6 +325,17 @@ const ForcesTools = () => {
       held = null;
       setBox(null);
       const point = at(event);
+      if (tool === "border") {
+        setShape(null);
+        // A release off the map or on a panel must not set an objective
+        // hidden under it. A tap and an arrow go to the preview, never to
+        // the normal Advance handler.
+        if (!sheet.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+        const [x0, y0] = screenOf(done.from);
+        const way = borderGesture(done.gesture, done.moved, Math.hypot(point[0] - x0, point[1] - y0), done.from, placeAt(point), done.way);
+        if (way.length) reportWarRoomWay("border", way, { mode: borderMode });
+        return;
+      }
       if (pushing) {
         // Dragged far enough to be an arrow: they advance along it. A click names nothing.
         setArrow(null);
@@ -296,11 +366,17 @@ const ForcesTools = () => {
       }
       if (placing) {
         if (done.moved >= CLICK_PX) return;
+        if (tool === "flightRegion") {
+          if (!sheet.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+          const [x0, y0] = screenOf(done.from);
+          if (Math.hypot(point[0] - x0, point[1] - y0) >= CLICK_PX) return;
+        }
         const place = map.unproject(point);
         const named = tool;
         // (Call up stays in hand while its plate is out: the town named is only where they are to form up.)
-        if (named !== "callup") takeTool("pan");
+        if (named !== "callup" && named !== "flightRegion") takeTool("pan");
         reportWarRoomWay(named, [[homeLng(place.lng), place.lat]], {});
+        if (named === "flightRegion" && getWarRoom().tool === named) takeTool("pan");
         return;
       }
       // (Read from the store now: the handlers are attached once a tool.)
@@ -328,6 +404,7 @@ const ForcesTools = () => {
       setBox(null);
       setArrow(null);
       setWarRoom({ advance: null });
+      if (planning) setShape(null);
       if (shaping) setShape(corners.length > 0 ? { points: corners, pointer: null, corners: corners.length } : null);
     };
     // The wheel, and a right-button press, are handed to the map under the sheet (mapGestures.js passToMap).
@@ -336,14 +413,19 @@ const ForcesTools = () => {
       passToMap(map, event);
     };
     const button = (event) => {
-      if (event.button === 2) passToMap(map, event);
+      if (!planning && event.button === 2) passToMap(map, event);
     };
     // The browser's menu is kept off the sheet, as MapLibre keeps it off the map.
     const menu = (event) => event.preventDefault();
+    if (tool === "flightRegion") {
+      sheet.addEventListener("pointerleave", hideRegion);
+      map.on("movestart", hideRegion);
+    }
     sheet.addEventListener("pointerdown", down);
     sheet.addEventListener("pointermove", move);
     sheet.addEventListener("pointerup", up);
     sheet.addEventListener("pointercancel", cancel);
+    if (tool === "border" || tool === "flightRegion") sheet.addEventListener("lostpointercapture", cancel);
     sheet.addEventListener("wheel", wheel, { passive: false });
     sheet.addEventListener("mousedown", button);
     sheet.addEventListener("mouseup", button);
@@ -351,10 +433,15 @@ const ForcesTools = () => {
     if (shaping) window.addEventListener("keydown", onShapeKey);
     return () => {
       window.removeEventListener("keydown", onShapeKey);
+      if (tool === "flightRegion") {
+        sheet.removeEventListener("pointerleave", hideRegion);
+        map.off("movestart", hideRegion);
+      }
       sheet.removeEventListener("pointerdown", down);
       sheet.removeEventListener("pointermove", move);
       sheet.removeEventListener("pointerup", up);
       sheet.removeEventListener("pointercancel", cancel);
+      sheet.removeEventListener("lostpointercapture", cancel);
       sheet.removeEventListener("wheel", wheel);
       sheet.removeEventListener("mousedown", button);
       sheet.removeEventListener("mouseup", button);
@@ -365,7 +452,7 @@ const ForcesTools = () => {
       setArrow(null);
       setWarRoom({ advance: null });
     };
-  }, [mine, map, tool]);
+  }, [mine, map, tool, borderMode]);
 
   const container = map?.getContainer?.() ?? null;
   if (!container || !screen) return null;
@@ -440,7 +527,11 @@ const ForcesTools = () => {
       })}
     </svg>
   );
-  if (!mine) return preview ? createPortal(preview, container) : null;
+  const borderPreview = border && (
+    <BorderPlanLayer objectiveStroke={objective} plan={border} own={own} screen={screen} centre={map.getCenter().lng}
+      drawing={borderMode && shape?.mode === borderMode ? shape.points : null} />
+  );
+  if (!mine) return preview || borderPreview ? createPortal(<>{preview}{borderPreview}</>, container) : null;
   const town = callup && Array.isArray(callup.at) ? shownAt(callup.at) : null;
   const head = drawing && tool === "move" ? headOf(drawing) : null;
   // The arrow an advance is being dragged along (each formation's own is drawn under it: AdvanceLayers.jsx).
@@ -449,12 +540,18 @@ const ForcesTools = () => {
   return createPortal(
     <>
     {preview}
+    {borderPreview}
     <div
       ref={sheetRef}
       data-oh-no-motion=""
       data-oh-forces-sheet={tool}
+      data-oh-border-mode={borderMode || undefined}
       style={{ position: "absolute", inset: 0, zIndex: 4, cursor: "crosshair", touchAction: "none", userSelect: "none" }}
     >
+      {tool === "flightRegion" && <span ref={regionHint} hidden aria-hidden="true" data-oh-region-hint="" data-no-translate=""
+        style={{ position: "absolute", maxWidth: "min(16rem,60%)", padding: ".35rem .62rem", borderRadius: 5, pointerEvents: "none",
+          fontWeight: 700, fontSize: ".8rem", overflowWrap: "anywhere", color: "#ffe199", background: "#142128",
+          border: "1px solid #e6ca82", boxShadow: "0 2px 6px #0005" }} />}
       <svg width="100%" height="100%" style={{ display: "block", pointerEvents: "none" }} aria-hidden="true">
         {boxShown && (
           <rect

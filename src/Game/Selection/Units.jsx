@@ -32,7 +32,7 @@ import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_T
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { TURN_RUNNING_NOTE } from "../AI/simulationStatus.js";
 import { useTurnRunning } from "../GameUI/useTurnRunning.js";
-import { useCardScreenPos } from "./mapCards.js";
+import { useCardScreenPos, useDismissalFallback } from "./mapCards.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 
 let _setSelection = null;
@@ -206,20 +206,33 @@ const UnitPopup = () => {
     return () => clearTimeout(timer);
   }, [confirmingDisband]);
 
-  _setSelection = (value) => {
-    _currentSelection = value;
-    setDismissing(false);
-    setSelection(value);
-    setUnit(value ? getUnitById(value.id) : null);
-    setOrder(value ? getUnitOrder(value.id) : null);
-    setRequest("");
-    setRequestState("idle");
-    setConfirmingDisband(false);
-    setOrderError("");
-    if (value !== null) setAnimKey((key) => key + 1);
-  };
-
-  _dismiss = () => setDismissing(true);
+  // Expose handlers only for a mounted card. A discarded render or a
+  // previous campaign must not keep receiving selections from the map.
+  React.useLayoutEffect(() => {
+    const select = (value) => {
+      _currentSelection = value;
+      setDismissing(false);
+      setSelection(value);
+      setUnit(value ? getUnitById(value.id) : null);
+      setOrder(value ? getUnitOrder(value.id) : null);
+      setRequest("");
+      setRequestState("idle");
+      setConfirmingDisband(false);
+      setOrderError("");
+      if (value !== null) setAnimKey((key) => key + 1);
+    };
+    _setSelection = select;
+    _dismiss = () => setDismissing(true);
+    const reset = () => select(null);
+    window.addEventListener("oh:active-game-changed", reset);
+    return () => {
+      window.removeEventListener("oh:active-game-changed", reset);
+      if (_setSelection !== select) return;
+      _setSelection = null;
+      _dismiss = null;
+      _currentSelection = null;
+    };
+  }, []);
 
   // Keep the shown unit in sync with controller state; auto-dismiss if it dies.
   useEffect(() => {
@@ -246,13 +259,9 @@ const UnitPopup = () => {
   // reason for existing.
   const [originEvent = null] = useEventsById(unit?.eventId ? [unit.eventId] : []);
 
-  const finishDismiss = () => {
-    _currentSelection = null;
-    setSelection(null);
-    setUnit(null);
-    setOrder(null);
-    setDismissing(false);
-  };
+  const finishDismiss = React.useCallback(() => {
+    if (dismissing && _currentSelection === selection) _setSelection?.(null);
+  }, [dismissing, selection]);
 
   const handleAnimationEnd = (e) => {
     if (e.animationName !== "unitPopupFadeOut" && e.animationName !== "unitSheetFadeOut") return;
@@ -267,11 +276,7 @@ const UnitPopup = () => {
     Boolean(selection) && !asSheet,
   );
 
-  // A card that is not on screen has no fade-out to play, and the fade's end
-  // is what clears the selection: without this a dismiss left it selected.
-  useEffect(() => {
-    if (dismissing && (!unit || (!asSheet && !screenPos))) finishDismiss();
-  }, [dismissing, unit, asSheet, screenPos]);
+  useDismissalFallback(dismissing, Boolean(unit && (asSheet || screenPos)), finishDismiss);
 
   // Full owner name, never the code (called before the early return —
   // hook order must not depend on the selection).
@@ -339,6 +344,7 @@ const UnitPopup = () => {
   return createPortal(
     <div
       key={animKey}
+      data-oh-map-sheet={isMobile ? "" : undefined}
       onAnimationEnd={handleAnimationEnd}
       style={{
         position: "fixed",

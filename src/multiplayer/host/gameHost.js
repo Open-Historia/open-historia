@@ -45,6 +45,7 @@ import { openDemandOf, playerAnswerEvent, playerDemandEvent } from "../../runtim
 import { livePuppetsFor } from "../../runtime/puppets.js";
 import { validate } from "../protocol/validate.js";
 import { withGoalProgress, withPlayerGoal } from "../../runtime/playerGoal.js";
+import { handsOver, manualBranches, takingCommand, transferCommand } from "../../runtime/commandTransfer.js";
 import { withAutopilotOp } from "../../Game/AI/advisorAutopilot.js";
 import { normalizeSocialFeed, withPlayerPost } from "../../runtime/socialFeed.js";
 import { applyProjectOpsToWorld, normalizeProjects } from "../../runtime/gameState.js";
@@ -154,6 +155,9 @@ const TREATY_REFUSALS = Object.freeze({
 });
 // Why a seat's answer about war and peace did nothing (warAndPeace.js playerDiplomacy), in its words.
 const PEACE_REFUSALS = Object.freeze({
+  unchanged: "Change at least one term to send a counteroffer.",
+  "invalid-terms": "That could not be done.",
+  "unknown-region": "Check the region name and who would own it under these borders.",
   "not-yours": "This is not yours to answer.",
   "maker-gone": "The player who made this offer does not play that country now.",
   played: "That side is led by another player: make peace with them in a chat.",
@@ -1618,7 +1622,7 @@ export const createGameHost = ({
       const sent = cleanForcesOp(op);
       if (!sent) return "Nothing was asked.";
       let refusal = "";
-      await store.updateForces(({ world, game }) => {
+      await store.updateGameDocs(({ world, game }) => {
         // (A call-up: as many as the seat's country can field, and its people can give: forces/ops.js reserveLeft.)
         const readers = sent.op === "callup" ? frontWorldReaders(world, { groups: isFeatureEnabled(features ?? getActiveFeatures(), "groups") }) : null;
         const fieldable = readers ? armySizeOf(readers.strengthOf(seat.country)) : 0;
@@ -1629,7 +1633,7 @@ export const createGameHost = ({
           refusal = result.error;
           return null;
         }
-        return { world: { ...world, forces: result.forces } };
+        return { world: { ...world, forces: result.forces }, ...takingCommand(game, manualBranches(sent), seat.country) };
       });
       round.touch(seat.country);
       return refusal;
@@ -1823,9 +1827,9 @@ export const createGameHost = ({
       const { store, hold } = cx;
       let refusal = "";
       let landed = [];
-      // (A peace taken may annex a country or cede regions by name, and refusing a
-      // call to arms may break a treaty with an area clause: they are found on the map.)
-      const map = op === "accept" || op === "refuse"
+      // Resolve named regions on the host's map both when an offer is
+      // made and when it is signed. A guest supplies no claims of ownership.
+      const map = op === "accept" || op === "refuse" || terms?.cessions?.length
         ? await hold(Promise.all([import("../../runtime/assets.js"), import("../../Game/AI/promptContext.js")])
           .then(async ([assets, context]) => ({ catalog: await assets.loadRegionCatalog(), rendered: context.filterToRenderedRegions }))
           .catch(() => null))
@@ -1909,6 +1913,12 @@ export const createGameHost = ({
     // itself), and the war of the next skip is fought by it (forcesTurnCore.js settingFrom). A change that changes
     // nothing writes nothing.
     autopilot: async (connection, { op }, seat, { store }) => {
+      if (handsOver(op)) {
+        if (round.status().phase === "resolving") return "The round is being resolved: orders are taken once it has landed.";
+        await store.updateGameDocs(state => transferCommand(state, op, seat.country));
+        round.touch(seat.country);
+        return "";
+      }
       await store.updateGame((game) => {
         const next = withAutopilotOp(game, op, seat.country);
         return next === game ? null : next;

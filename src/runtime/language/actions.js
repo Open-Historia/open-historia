@@ -66,6 +66,7 @@ import { recordWarEndings } from "../warEndings.js";
 import { statMeasure, statValueOf } from "../projectEngine.js";
 import { appendProgramLog, readModStat, writeModStat } from "./ledgers.js";
 import { LAND_KINDS } from "../forces/constants.js";
+import { atWarWith } from "../forces/ops.js";
 import { normalizeForces, withFormations } from "../forces/state.js";
 import { STRIKE_DAYS_MOST, STRIKE_HITS, STRIKE_POWER_MOST, STRIKE_UNITS_MOST, queueStrike } from "../forces/strikeOrders.js";
 import { findUnitType, mayFieldUnitType, normalizeUnitTypes } from "../unitTypes.js";
@@ -264,11 +265,10 @@ const ACTIONS = {
     }));
     if (onOldList) return { world: { ...world, formerUnits: [...before, ...raised] } };
     if (ofForces && LAND_KINDS.includes(kind)) {
-      // Stationed where they are raised, as a country's army in peace is (forces/muster.js): they take nothing
-      // and start no fight until they are ordered.
+      // Stationed at muster unless their receiving army has a standing order.
       const [withThem, added] = withFormations(forces, raised.map((unit) => ({
         owner, kind, ...(unit.unitType ? { unitType: unit.unitType } : {}), name: unit.name, lng: unit.lng, lat: unit.lat, strength: unit.strength, mode: "station",
-      })));
+      })), { date: context.date, atWar: atWarWith(world.wars, owner) });
       return added.length > 0 ? { world: { ...world, forces: normalizeForces(withThem) } } : refuse("not-raised");
     }
     if (ofForces) {

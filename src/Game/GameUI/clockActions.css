@@ -1,0 +1,221 @@
+/* Continuous-time orders in the Actions drawer and clock settings. */
+.oh-live-orders {
+    display: grid;
+    gap: .38rem;
+    padding: .68rem .8rem;
+    border-radius: .75rem;
+    border: 1px solid var(--oh-ui-line, rgba(255,255,255,.14));
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.045));
+    color: var(--oh-ui-muted, #c0cddd);
+    font-size: .75rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.oh-live-orders label {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-weight: 700;
+    font-size: .85rem;
+    color: var(--oh-ui-text, white);
+    cursor: pointer;
+}
+.oh-live-orders input { margin: 0; width: 1rem; height: 1rem; accent-color: var(--oh-ui-accent, #69c5ef); }
+.oh-order-stage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .7rem;
+    align-items: center;
+    font-size: .73rem;
+    font-weight: 650;
+    color: var(--oh-ui-accent, #92cef7);
+    overflow-wrap: anywhere;
+}
+.oh-order-stage:is([data-status="review"],[data-status="turn"],[data-status="failed"],[data-status="limit"],[data-status="stopped"]) { color: var(--oh-ui-warning, #ffc586); }
+.oh-live-orders button.oh-tap, .oh-order-stage button.oh-tap {
+    border: 1px solid currentColor;
+    border-radius: .55rem;
+    padding: .3rem .6rem;
+    font: inherit;
+    color: var(--oh-ui-accent, #92cef7);
+    background: transparent;
+    cursor: pointer;
+}
+.oh-live-orders [data-oh-part="actions.results"] {
+    justify-self: start;
+    min-height: 2rem;
+    max-width: 100%;
+    font-weight: 650;
+    text-align: start;
+}
+.oh-live-orders button.oh-tap:is(:hover, :focus-visible) {
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.08));
+}
+.oh-live-orders button.oh-tap:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+@media (pointer: coarse) {
+    .oh-live-orders [data-oh-part="actions.results"] { min-height: 44px; }
+}
+.oh-live-count {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: .22rem;
+    inset-inline-end: .18rem;
+    line-height: 1;
+    font-size: .64rem;
+    font-weight: 800;
+    min-width: 1.08rem;
+    height: 1.08rem;
+    padding-inline: .12rem;
+    background: #99dcf5;
+    color: #0c202a;
+    border-radius: 1rem;
+    border: 1px solid rgba(0,0,0,.4);
+}
+.oh-live-count[data-review="true"] { background: #ffce88; }
+
+.oh-order-limit,
+.oh-order-review {
+    flex-basis: 100%;
+    display: grid;
+    gap: .3rem;
+    min-width: 0;
+    border-inline-start: .16rem solid currentColor;
+    padding: .18rem .6rem;
+    color: var(--oh-ui-warning, #ffc586);
+}
+.oh-order-review { color: var(--oh-ui-text, white); }
+.oh-order-review span, .oh-order-limit span {
+    font-weight: 400;
+    color: var(--oh-ui-muted, #c0cddd);
+}
+.oh-order-review > div {
+    display: flex;
+    gap: .5rem;
+    flex-wrap: wrap;
+}
+.oh-order-stage button.oh-tap {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.oh-order-stage button.oh-tap:disabled {
+    cursor: default;
+    opacity: .6;
+}
+.oh-order-stage [data-oh-part="clock.confirmOrders"] {
+    background: var(--oh-ui-accent, #92cef7);
+    color: #0c202a;
+}
+.oh-order-stage [data-oh-part="clock.confirmOrders"]:is(:hover, :focus-visible) {
+    background: #bbdef3;
+    color: #0c202a;
+}
+.oh-order-reason {
+    flex-basis: 100%;
+    max-width: 100%;
+    color: var(--oh-ui-muted, #c0cddd);
+    font-weight: 400;
+    line-height: 1.4;
+    white-space: pre-wrap;
+}
+
+.oh-order-review [data-order-search] {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    font: inherit;
+    padding: .5rem .65rem;
+    color: var(--oh-ui-text, white);
+    border-radius: .55rem;
+    border: 1px solid var(--oh-ui-line, rgba(255,255,255,.2));
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.045));
+}
+.oh-order-choices {
+    max-height: min(33dvh, 15rem);
+    min-width: 0;
+    padding: .1rem;
+    margin: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    list-style: none;
+    display: grid;
+    gap: .28rem;
+    color: var(--oh-ui-muted, #c0cddd);
+}
+.oh-order-choices li {
+    min-width: 0;
+    padding-inline: .5rem;
+    border-radius: .46rem;
+    border: 1px solid var(--oh-ui-line, rgba(255,255,255,.16));
+}
+.oh-order-choices li[data-selected="true"] {
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+    border-inline-start: .16rem solid var(--oh-ui-accent, #92cef7);
+}
+.oh-order-choices label {
+    min-height: 2rem;
+    padding-block: .2rem;
+    font-size: .79rem;
+    line-height: 1.35;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    color: var(--oh-ui-text, white);
+}
+.oh-order-choices input[type="checkbox"] { flex: 0 0 1rem; }
+.oh-order-choices details { padding-block-end: .33rem; }
+.oh-order-choices summary {
+    color: var(--oh-ui-accent, #92cef7);
+    cursor: pointer;
+    width: fit-content;
+}
+.oh-order-choices bdi {
+    min-width: 0;
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.oh-order-choices details bdi { padding-block: .2rem; }
+.oh-order-choices details bdi + bdi { color: var(--oh-ui-warning, #ffc586); }
+.oh-order-choices :is(input, summary):focus-visible,
+.oh-order-review [data-order-search]:focus-visible {
+    outline: 2px solid var(--oh-ui-accent, #92cef7);
+    outline-offset: 1px;
+}
+@media (pointer: coarse) {
+    .oh-order-choices label, .oh-order-choices summary, .oh-order-review button.oh-tap {
+        box-sizing: border-box;
+        min-height: 44px;
+        align-content: center;
+    }
+}
+.oh-order-review [data-hidden-orders] {
+    color: var(--oh-ui-warning, #ffc586);
+    font-weight: normal;
+    align-items: center;
+}
+.oh-order-timing-short { display: none; }
+@media (max-width: 550px) {
+    .oh-order-review[data-filter-warning] {
+        padding-inline: .4rem;
+        gap: .22rem;
+    }
+    .oh-order-review > .oh-order-bulk {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .4rem;
+    }
+    .oh-order-choices { max-height: min(21dvh, 10.5rem); }
+    .oh-order-review[data-filter-warning="true"] .oh-order-choices {
+        max-height: min(14dvh, 7rem);
+    }
+    .oh-order-timing { display: none; }
+    .oh-order-timing-short { display: block; }
+}

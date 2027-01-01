@@ -95,7 +95,6 @@ const WAR_ROOM_WIDTH = "min(26rem, calc(100vw - 1rem))";
 const FRAME_BAR = "2.2rem";
 const FRAME_STRIP = "0.55rem";
 
-const selectWorld = (world) => world ?? null;
 const selectGame = (game) => ({
   country: game?.country || "",
   gameDate: String(game?.gameDate || game?.startDate || ""),
@@ -206,7 +205,7 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   // (Read through the hook so that a switch thrown in the game's settings is seen.)
   useActiveFeatures();
   const espionage = isActiveFeatureEnabled("espionage");
-  const world = useRuntimeState("world", selectWorld);
+  const world = useRuntimeState("world");
   const game = useRuntimeState("game", selectGame);
   const { activeGame } = useLibraryState();
   const turnRunning = useTurnRunning(open);
@@ -396,7 +395,10 @@ const WarRoomPanel = ({ open, onClose, width, onResize, onResizeEnd }) => {
   // (runtime/fronts/transports.js).
   const media = transportMediaOn();
   const mediaKey = media.join(",");
-  const figures = useMemo(() => transportFiguresOf(world, game.country), [world?.warSettings, world?.polityOverrides, world?.groups, world?.countryStats, game.country]);
+  const figures = useMemo(() => transportFiguresOf({
+    warSettings: world?.warSettings, polityOverrides: world?.polityOverrides,
+    groups: world?.groups, countryStats: world?.countryStats,
+  }, game.country), [world?.warSettings, world?.polityOverrides, world?.groups, world?.countryStats, game.country]);
   const carriers = useMemo(() => {
     const year = yearInEra(gameDateYear(game.gameDate), eraSettingOf(world));
     return TRANSPORT_MEDIA.filter((medium) => mediaKey.split(",").includes(medium))

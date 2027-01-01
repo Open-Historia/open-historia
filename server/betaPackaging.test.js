@@ -176,3 +176,25 @@ test("the channel stamp is never committed", () => {
   // beta's update feed — all without a single line of code having changed.
   assert.match(gitignore, /^electron\/channel\.json$/m);
 });
+
+test("the beta keeps its own name in the desktop window and in the Windows setup wizard", () => {
+  const name = value(builderYml, "productName");
+  assert.equal(value(block(read("electron-builder.beta-win.yml"), "win"), "executableName"), name);
+  const mainWindow = mainCjs.slice(mainCjs.indexOf("const createMainWindow ="), mainCjs.indexOf("return win;", mainCjs.indexOf("const createMainWindow =")));
+  assert.match(mainWindow, /title: APP_NAME,/);
+  assert.match(mainWindow, /if \(IS_BETA\) win\.on\("page-title-updated", \(event\) => event\.preventDefault\(\)\)/);
+  const installer = read("build/installer.nsh");
+  assert.ok(installer.includes('!if "${PRODUCT_FILENAME}" == "' + name + '"'));
+  assert.ok(installer.includes('!define /redef PRODUCT_NAME "${PRODUCT_FILENAME}"'));
+});
+
+test("Windows setup checks the selected beta and never forces a game to close", () => {
+  const check = read("build/installer.nsh").match(/!macro customCheckAppRunning([\s\S]*?)!macroend/)?.[1];
+  assert.ok(check, "without a custom check, setup can try to stop another copy");
+  const target = '"$INSTDIR\\${APP_EXECUTABLE_FILENAME}"';
+  assert.ok(check.includes("IfFileExists " + target));
+  assert.ok(check.includes('CreateFileW(w ' + target));
+  assert.match(check, /kernel32::CloseHandle/);
+  assert.match(check, /MB_RETRYCANCEL[\s\S]+\/SD IDCANCEL[\s\S]+SetErrorLevel 1\s+Quit/);
+  assert.doesNotMatch(check, /KillProcess|CloseProcess|TerminateProcess|taskkill|Stop-Process|\bExec(?:Wait)?\b/i);
+});

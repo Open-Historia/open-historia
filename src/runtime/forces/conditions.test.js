@@ -289,3 +289,18 @@ test("the attrition switch: off, a blizzard's cold wears nobody down, though it 
   assert.deepEqual(off.run.result().attrition, []);
   assert.deepEqual([off.troop.lng, off.troop.lat, off.troop.tired], [on.troop.lng, on.troop.lat, on.troop.tired], "and it went as far, as tired");
 });
+
+test("modern field supplies protect personnel from exposure, not from weather delays", () => {
+  const sky = { ...CALM, cold: 1, wear: .2 };
+  const full = { region: 2, feed: .8, stock: 5, quality: 1, works: 0, tired: .2, strength: 100, moved: 5 };
+  assert.equal(weatherLossOf(full, sky, 3), 0);
+  assert.ok(weatherLossOf(full, sky, 2) > 0);
+  const exposed = { ...full, feed: 0, stock: 0 };
+  const basic = weatherLossOf(exposed, sky, 3);
+  assert.ok(basic > 0);
+  assert.ok(weatherLossOf({ ...exposed, quality: 1.8 }, sky, 3) < basic);
+  assert.ok(weatherLossOf({ ...exposed, strength: 50 }, sky, 3) < basic);
+  const tired = full.tired;
+  tireDay(full, 3, true, sky);
+  assert.ok(full.tired > tired + sky.wear);
+});

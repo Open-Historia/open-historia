@@ -28,6 +28,7 @@
 //
 // Pure, and runs in bare node.
 
+import { formationRegion } from "./state.js";
 import { regionNamer } from "./atlas.js";
 import { CLEAR_SHARE, CONTACT_KM, STOCK_DAYS } from "./constants.js";
 import { kmBetween } from "./globe.js";
@@ -189,7 +190,7 @@ export const bodyReport = (ground, formations, { forces = null, wars = [], era =
     strength += formation.strength;
     stock += formation.stock;
     states[formation.state] = (states[formation.state] ?? 0) + 1;
-    const region = atlas.regionAt(formation.lng, formation.lat);
+    const region = formationRegion(atlas, formation);
     if (region < 0) continue;
     const heldBy = ground.ground.holderAt(formation.lng, formation.lat, region);
     const key = `${region}|${nameKey(heldBy)}`;

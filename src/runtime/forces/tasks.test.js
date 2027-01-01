@@ -89,6 +89,39 @@ test("formations sent together go each by itself: its own pace, its own moment t
   assert.deepEqual(again.troops.map((troop) => [troop.lng, troop.lat]), run.troops.map((troop) => [troop.lng, troop.lat]), "the same on every machine");
 });
 
+test("a staff advance lets exhausted divisions catch their breath without losing the order", () => {
+  const kit = worldOf({ layout: ["AAAABBB"], legend, wars: atWar });
+  const weary = kit.stand("Aland", 0, 0, { tired: .96 });
+  const fresh = kit.stand("Aland", 0, 0);
+  const order = kit.order({ owner: "Aland", by: "staff", kind: "take",
+    units: [weary.id, fresh.id], regions: [kit.id(0, 4), kit.id(0, 5), kit.id(0, 6)] });
+  const run = kit.begin();
+  const unit = id => run.troops.find(t => t.id === id);
+  run.step();
+  assert.equal(unit(weary.id).orderId, order.id);
+  assert.equal(unit(weary.id).task.goal, null);
+  assert.ok(unit(weary.id).tired < .96);
+  assert.ok(unit(fresh.id).task.goal);
+  steps(run, 2);
+  assert.ok(unit(weary.id).task.goal);
+  assert.equal(unit(weary.id).orderId, order.id);
+});
+
+test("a deep reserve closes up instead of treating its original province as the end of a queue", () => {
+  const kit = worldOf({ layout: ["AAAAAAABBB"], legend, wars: atWar });
+  const lead = [-.15, -.05, .05, .15].map(north => kit.stand("Aland", 0, 6, { north }));
+  const reserve = Array.from({ length: 60 }, (_, i) => kit.stand("Aland", 0, 0, { north: (i % 9 - 4) * .04 }));
+  kit.order({ owner: "Aland", kind: "take", units: [...lead, ...reserve].map(t => t.id), regions: [kit.id(0, 7), kit.id(0, 8)] });
+  const run = kit.begin();
+  run.step();
+  const starts = new Map(reserve.map(t => [t.id, t.lng]));
+  const rear = of(run, "Aland").filter(t => starts.has(t.id));
+  assert.equal(rear.length, reserve.length);
+  assert.ok(rear.every(t => t.task.goal && t.task.goal[0] > starts.get(t.id)), "all distant rows have a destination towards the front");
+  assert.ok(rear.every(t => t.task.kind === "take" && !t.task.trespass));
+  assert.ok(rear.every(t => t.region !== run.atlas.indexOf.get(kit.id(0, 7))), "a marching order never teleports the reserve");
+});
+
 test("an advance has no more lanes than its ground takes: the rest follow behind and close up, nobody is marched back, and it ends as a line with its reserve behind it", () => {
   // A strip three regions deep and some fifty kilometres across: room for three abreast, with six sent.
   const kit = worldOf({ layout: ["ABBBB"], legend, wars: atWar });

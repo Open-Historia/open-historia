@@ -13,6 +13,7 @@
 // The rail only shows and asks: what a key does is the panel's (warRoom.jsx),
 // which sends every change through runtime/warRoomWrites.js.
 
+import { RailButton, RailHelp } from "./RailHelp.jsx";
 import React, { useEffect, useRef, useState } from "react";
 import { setWarRoom } from "../Map/warRoomStore.js";
 import { SAFE_BOTTOM, SAFE_LEFT, SAFE_TOP } from "../../runtime/mobileUi.js";
@@ -105,10 +106,10 @@ const keyLook = (on, disabled) => ({
 
 // `on` is given for a tool, which is in hand or not; an order is a key that is only pressed.
 const RailKey = ({ label, title, on, disabled = false, onClick, children }) => (
-  <button type="button" className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} aria-label={title} data-oh-war-room-key="" style={keyLook(on === true, disabled)}>
+  <RailButton className="oh-tap" aria-pressed={on === undefined ? undefined : on} disabled={disabled} onClick={onClick} title={title} data-oh-war-room-key="" style={keyLook(on === true, disabled)}>
     {children}
     <span style={{ maxWidth: "100%", overflow: "hidden", textOverflow: "clip", whiteSpace: "nowrap" }}>{label}</span>
-  </button>
+  </RailButton>
 );
 
 const Rule = () => <div aria-hidden="true" style={{ background: STEEL.seam, boxShadow: `0 1px 0 ${STEEL.lip}`, flex: "0 0 auto", height: "1px", margin: "0.12rem 0.2rem" }} />;
@@ -226,6 +227,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
             display: "flex", flex: "0 0 auto", fontFamily: STENCIL, fontSize: "0.86rem", fontWeight: 700, height: "1.45rem", justifyContent: "center", width: KEY_SIZE,
           }}
         >{selected.length}</div>
+        <RailHelp shown={out} isMobile={isMobile}>
         <RailKey label="Select" title="Select troops: drag a box round them on the map" on={tool === "select"} disabled={locked} onClick={() => onTool("select")}><SelectIcon /></RailKey>
         <RailKey label="Route" title="Draw route: draw the way the troops picked out are to go" on={tool === "route"} disabled={locked || none} onClick={() => onTool("route")}><RouteIcon /></RailKey>
         <Rule />
@@ -254,6 +256,7 @@ const WarRoomRail = ({ shown, top, isMobile, tool, selected, locked, turnRunning
         <RailKey label="Supply" title="Supply: shade how well supplied the ground is" on={supply} onClick={onSupply}><SupplyIcon /></RailKey>
         <span aria-hidden="true" style={rivetStyle({ left: `calc(0.16rem + ${SAFE_LEFT})`, top: "0.16rem" }, "0.34rem")} />
         <span aria-hidden="true" style={rivetStyle({ right: "0.16rem", top: "0.16rem" }, "0.34rem")} />
+        </RailHelp>
       </div>
 
       {/* The tab that tucks the rail against the edge and brings it out again. */}

@@ -16,6 +16,17 @@
 
 import { lazy } from "react";
 
+import { RESOURCES_CHROME } from "./resourcesChrome.js";
+import { SHOP_CHROME } from "./machineShopChrome.js";
+import { FREIGHT_CHROME } from "./freightChrome.js";
+import { CONFERENCE_CHROME } from "./conferenceChrome.js";
+import { ARMISTICE_CHROME } from "./armisticeChrome.js";
+import { REGION_CHROME } from "./industrialRegionsChrome.js";
+import { FACTORIES_CHROME } from "./factoriesChrome.js";
+import { WORKFORCE_CHROME } from "./workforceChrome.js";
+import { RELIEF_CHROME } from "./reliefChrome.js";
+import { RESERVES_CHROME } from "./reservesChrome.js";
+import { PATROLS_CHROME } from "./patrolsChrome.js";
 import { ACCOUNTS_CHROME } from "./accountsChrome.js";
 import { ACHIEVEMENTS_CHROME } from "./achievementsChrome.js";
 import { AI_OVERHAUL_CHROME } from "./aiOverhaulChrome.js";
@@ -24,6 +35,11 @@ import { BACK_CHANNELS_CHROME } from "./backChannelsChrome.js";
 import { CHRONICLE_CHROME } from "./chronicleChrome.js";
 import { CODING_AGENTS_CHROME } from "./codingAgentsChrome.js";
 import { COMMAND_MAP_CHROME } from "./commandMapChrome.js";
+import { CABINET_CHROME } from "./cabinetChrome.js";
+import { ASSEMBLY_CHROME } from "./assemblyChrome.js";
+import { EXCHANGE_CHROME } from "./exchangeChrome.js";
+import { INDUSTRY_CHROME } from "./industryChrome.js";
+import { CONTINUOUS_TIME_CHROME } from "./continuousTimeChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
 import { ESPIONAGE_2_CHROME } from "./espionage2Chrome.js";
 import { FLAG_CREATOR_CHROME } from "./flagCreatorChrome.js";
@@ -41,6 +57,22 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  resources: { Page: lazy(() => import("./Resources.jsx")), chrome: RESOURCES_CHROME },
+  machineShop: { Page: lazy(() => import("./MachineShop.jsx")), chrome: SHOP_CHROME },
+  freight: { Page: lazy(() => import("./Freight.jsx")), chrome: FREIGHT_CHROME },
+  conference: { Page: lazy(() => import("./Conference.jsx")), chrome: CONFERENCE_CHROME },
+  armistice: { Page: lazy(() => import("./Armistice.jsx")), chrome: ARMISTICE_CHROME },
+  industrialRegions: { Page: lazy(() => import("./IndustrialRegions.jsx")), chrome: REGION_CHROME },
+  factories: { Page: lazy(() => import("./Factories.jsx")), chrome: FACTORIES_CHROME },
+  workforce: { Page: lazy(() => import("./Workforce.jsx")), chrome: WORKFORCE_CHROME },
+  relief: { Page: lazy(() => import("./Relief.jsx")), chrome: RELIEF_CHROME },
+  reserves: { Page: lazy(() => import("./Reserves.jsx")), chrome: RESERVES_CHROME },
+  patrols: { Page: lazy(() => import("./Patrols.jsx")), chrome: PATROLS_CHROME },
+  cabinet: { Page: lazy(() => import("./Cabinet.jsx")), chrome: CABINET_CHROME },
+  assembly: { Page: lazy(() => import("./Assembly.jsx")), chrome: ASSEMBLY_CHROME },
+  exchange: { Page: lazy(() => import("./Exchange.jsx")), chrome: EXCHANGE_CHROME },
+  industry: { Page: lazy(() => import("./Industry.jsx")), chrome: INDUSTRY_CHROME },
+  continuousTime: { Page: lazy(() => import("./ContinuousTime.jsx")), chrome: CONTINUOUS_TIME_CHROME },
   seaAndAir: { Page: lazy(() => import("./SeaAndAir.jsx")), chrome: SEA_AND_AIR_CHROME },
   commandMap: { Page: lazy(() => import("./CommandMap.jsx")), chrome: COMMAND_MAP_CHROME },
   modding: { Page: lazy(() => import("./Modding.jsx")), chrome: MODDING_CHROME },

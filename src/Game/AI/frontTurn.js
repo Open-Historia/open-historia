@@ -24,6 +24,7 @@
 // engine and the map's regions are handed in (frontApply.js, for gameplay.js
 // applySimulationResult).
 
+import { ceasefireDaysLeft } from "../../runtime/ceasefire.js";
 import { addGameDays, diffGameDays, gameDateYear } from "../../runtime/gameDates.js";
 import { yearInEra } from "../../runtime/unitMotion.js";
 import { militaryLookup } from "../../runtime/militaryStats.js";
@@ -38,6 +39,8 @@ import { hashKey } from "../../runtime/fronts/codec.js";
 import { forcesFunding, middleFundingPerHead } from "../../runtime/militaryFunding.js";
 import { countryWeight, middleWeight } from "../../runtime/countryWeight.js";
 import { populationFigureOf } from "../../runtime/populationFigure.js";
+import { lossReader, serviceRollOf } from "../../runtime/forces/service.js";
+import { recruitmentAccess } from "../../runtime/occupiedHome.js";
 import { forceGroupDescription, groupOwnerOf, normalizeGroupOp } from "../../runtime/groups.js";
 import { arenaFor } from "../../runtime/fronts/arena.js";
 import { REINFORCE_ORDER, SCENARIO_MARK } from "../../runtime/fronts/constants.js";
@@ -138,6 +141,7 @@ const warMoments = (warsBefore, warsAfter, { fromDate, days }) => {
     const wasStatus = clean(was.status) || "active";
     if (status !== wasStatus) {
       const op = status === "ended" ? "end" : status === "ceasefire" ? "ceasefire" : "resume";
+      if (op === "resume" && was.ceasefireUntil) continue;
       moments.push({ day: status === "ended" ? dayOn(war?.endedDate || war?.lastUpdatedDate) : changed, type: "war", warId, op, names: [] });
     }
   }
@@ -167,9 +171,20 @@ const warMoments = (warsBefore, warsAfter, { fromDate, days }) => {
 export const planFrontMoments = ({ events = [], frontOrders = [], warsBefore = [], warsAfter = [], warStages = null, fromDate = "", days = 0, dayOf = () => 0, settled = null } = {}) => {
   const list = asArray(events);
   const dayById = new Map(list.map((event) => [clean(event?.id), dayOf(event)]));
-  const stages = asArray(warStages).length >= 2 ? asArray(warStages) : [warsBefore, warsAfter];
+  const stages = asArray(warStages).length ? asArray(warStages) : [warsBefore, warsAfter];
   const moments = [];
   for (let stage = 1; stage < stages.length; stage += 1) moments.push(...warMoments(stages[stage - 1], stages[stage], { fromDate, days }));
+  // A dated pause owns its own resumption. It can expire partway
+  // through a jump that ends in peace, or on its closing boundary.
+  const scheduled = new Set();
+  for (const group of stages) for (const war of asArray(group)) {
+    const left = ceasefireDaysLeft(war, fromDate);
+    if (left === null || left >= days || days <= 0 || scheduled.has(war.id)) continue;
+    const day = Math.max(0, left);
+    if (moments.some(m => m.warId === war.id && m.op === "end" && m.day <= day)) continue;
+    moments.push({ day, type: "war", warId: war.id, op: "resume", names: [] });
+    scheduled.add(war.id);
+  }
 
   for (const event of list) {
     const day = dayOf(event);
@@ -413,6 +428,8 @@ export const frontWorldReaders = (world, { baseOwners = null, groups = true } = 
       const duration = readinessMuster ? readinessMusterDuration(military(name)?.readiness) : MUSTER_DURATION_NEUTRAL;
       return duration === MUSTER_DURATION_NEUTRAL ? curve : { ...curve, readinessDuration: duration };
     },
+    recruitmentAccess: recruitmentAccess(world),
+    lostFromService: lossReader(serviceRollOf(world)),
     // A country's people, where its sheet says: what its troops are raised from (runtime/fronts/manpower.js).
     peopleOf: (name) => {
       const people = Number(peopleOf(name));

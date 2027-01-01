@@ -176,8 +176,15 @@ const listeners = new Set();
 let loggingEnabled = true;
 let verboseLogging = false;
 
+// Even asking whether localStorage exists can throw on a page where
+// persistence is forbidden. Diagnostics must never interrupt the game.
+const logStorage = () => {
+    try { return globalThis.localStorage; }
+    catch { return undefined; }
+};
+
 const readStoredFlag = (key, fallback) => {
-    if (typeof localStorage === "undefined") return fallback;
+    if (!logStorage()) return fallback;
     try {
         const stored = localStorage.getItem(key);
         return stored === null ? fallback : stored === "1";
@@ -187,7 +194,7 @@ const readStoredFlag = (key, fallback) => {
 };
 
 const writeStoredFlag = (key, value) => {
-    if (typeof localStorage === "undefined") return;
+    if (!logStorage()) return;
     try {
         localStorage.setItem(key, value ? "1" : "0");
     } catch { /* storage disabled — the choice holds for this session only */ }
@@ -294,15 +301,16 @@ const collectApiKeyFields = (node, into, depth = 0) => {
 // The stored entries named like secrets, as [name, value] pairs.
 const readSecretEntries = () => {
     const entries = [];
-    if (typeof localStorage === "undefined") return entries;
+    const storage = logStorage();
+    if (!storage) return null;
     try {
-        for (let index = 0; index < localStorage.length; index += 1) {
-            const key = localStorage.key(index);
+        for (let index = 0; index < storage.length; index += 1) {
+            const key = storage.key(index);
             if (!key || !(SECRET_KEY_NAME.test(key) || SECRET_LIST_NAME.test(key))) continue;
-            const value = localStorage.getItem(key);
+            const value = storage.getItem(key);
             if (typeof value === "string") entries.push([key, value]);
         }
-    } catch { /* storage disabled — fall through to the patterns below */ }
+    } catch { return null; }
     return entries;
 };
 
@@ -314,6 +322,8 @@ let secretPatternCache = { source: null, pattern: null };
 
 const storedSecretPattern = () => {
     const entries = readSecretEntries();
+    // A temporary loss of access must not forget a previously masked value.
+    if (entries === null) return secretPatternCache.pattern;
     const source = JSON.stringify(entries);
     if (source === secretPatternCache.source) return secretPatternCache.pattern;
     const found = [];
@@ -674,7 +684,7 @@ export const setDebugLogPersistence = (enabled) => {
 
 const persistNow = () => {
     persistTimer = null;
-    if (typeof localStorage === "undefined") return;
+    if (!logStorage()) return;
     // Nothing is written while logging is off — the disable path already removed
     // the key, and a stray flush (pagehide, the error boundary) must not put it
     // back after the player said no.
@@ -704,7 +714,7 @@ const persistNow = () => {
 };
 
 function schedulePersist() {
-    if (typeof localStorage === "undefined") return;
+    if (!logStorage()) return;
     if (persistTimer !== null) return;
     persistTimer = setTimeout(persistNow, PERSIST_DEBOUNCE_MS);
 }
@@ -719,7 +729,7 @@ export const flushDebugLog = () => {
 // silently concatenated — "this is where the page reloaded" is often the single
 // most informative line in the whole log.
 const restorePersisted = () => {
-    if (typeof localStorage === "undefined") return;
+    if (!logStorage()) return;
     let stored = null;
     try {
         stored = localStorage.getItem(STORAGE_KEY);

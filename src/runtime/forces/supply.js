@@ -48,6 +48,8 @@ import { CORRIDOR_COST, CORRIDOR_KM, CORRIDOR_TROOPS_KM, FORCED_COST, FORWARD_KM
 import { forcesCore } from "./core/forcesCoreReady.js";
 import { takingFor, worldOf } from "./core/worlds.js";
 import { nameKey } from "./parties.js";
+import { kmBetween, pointBetween } from "./globe.js";
+import { exposedStrength } from "./conditions.js";
 import { linesOf, rulesFor, runTaking } from "./taking.js";
 
 // ---- corridors: supply carried within reach of the enemy's ground -------------------------------------------------
@@ -484,23 +486,76 @@ export const feedTroops = (run) => {
 // LOW_STOCK_DAYS in hand, down to `least` with none.
 export const stockFactor = (troop, least) => (troop.stock >= LOW_STOCK_DAYS ? 1 : least + ((1 - least) * Math.max(0, troop.stock)) / LOW_STOCK_DAYS);
 
-// The evening: what the day used, what came up, and what going without does:
-// a formation with nothing left wastes, and one cut off for long, with the enemy at hand, surrenders.
+// A short handoff within one column, over contiguous friendly ground. A
+// nearby depot across a strait or an enemy salient cannot feed this unit.
+const openHandoff = (run, troop, other, distance) => {
+  const steps = Math.max(2, Math.ceil(distance / 2));
+  for (let i = 0; i <= steps; i += 1) {
+    const [lng, lat] = pointBetween(troop.lng, troop.lat, other.lng, other.lat, i / steps, run.atlas.measure);
+    const region = run.atlas.regionAt(lng, lat);
+    if (region < 0 || !run.relations.feeds(troop.owner, run.ground.holderAt(lng, lat, region))) return false;
+  }
+  return true;
+};
+
+const onGround = t => !t.gone && t.region >= 0 && !t.aboard && !t.flight && t.cornered !== "pocket";
+
+const drawNearby = (run, troop, missing) => {
+  if (!onGround(troop)) return missing;
+  const reach = TAKE_KM[run.era];
+  let nearest = reach, from = null;
+  for (const other of run.nearby ? run.nearby.near(troop.lng, troop.lat, reach) : run.troops) {
+    if (other === troop || other.key !== troop.key || !onGround(other) || !(other.feed > 0) ||
+        other.stock <= LOW_STOCK_DAYS || other.state === "falling-back") continue;
+    const km = kmBetween(troop.lng, troop.lat, other.lng, other.lat, run.atlas.measure);
+    if (km > nearest || (from && km === nearest && other.id >= from.id)) continue;
+    if (!openHandoff(run, troop, other, km)) continue;
+    nearest = km;
+    from = other;
+  }
+  if (!from) return missing;
+  // Charge the donor for today's shortfall and at most one day's march.
+  const lent = Math.min(missing + USE_MARCH, from.stock - LOW_STOCK_DAYS);
+  from.stock -= lent;
+  troop.stock += Math.max(0, lent - missing);
+  return Math.max(0, missing - lent);
+};
+
+// Settle deliveries to every unit first. No formation can lend tomorrow's
+// supply or dip into its own reserve because it came first in the roster.
 export const consume = (run) => {
   const most = STOCK_DAYS[run.era];
+  const modern = run.era === 3;
+  const shortages = [];
   for (const troop of run.troops) {
+    troop.supplyLoss = 0;
     if (troop.gone) continue;
     const use = troop.fought ? USE_FIGHT : troop.moved > 1 ? USE_MARCH * (troop.forced ? FORCED_COST : 1) : USE_REST;
     const before = troop.stock;
-    troop.stock = Math.max(0, Math.min(most, troop.stock + REFILL_PER_DAY * troop.feed - use));
-    if (troop.stock > 0) {
+    // Scenario or editor stock above the usual carrying allowance is
+    // consumed normally. Field supply can only refill to the usual level.
+    const left = before + REFILL_PER_DAY * troop.feed - use;
+    troop.stock = Math.max(0, before - use, Math.min(most, left));
+    if (troop.stock > 0 || (modern && left >= 0)) troop.dry = 0;
+    else shortages.push({ troop, before, use, missing: Math.max(0, -left) });
+  }
+  for (const { troop, before, use, missing } of shortages) {
+    const unpaid = modern ? drawNearby(run, troop, missing) : use;
+    if (unpaid <= 0) {
       troop.dry = 0;
       continue;
     }
     troop.dry += 1;
     if (before > 0) run.say({ k: "dry", id: troop.id, owner: troop.owner, at: troop.region });
-    run.lose(troop, STARVING_LOSS);
-    // (Cut off for long, with the enemy at hand to give itself up to. With nobody near it goes on wasting.)
-    if (troop.dry >= SURRENDER_DAYS && !(troop.feed > 0) && run.enemyNear(troop)) run.finish(troop, "surrendered");
+    const strength = troop.strength;
+    const share = modern ? exposedStrength(troop) * Math.min(1, troop.dry / SURRENDER_DAYS) * (unpaid / use) : 1;
+    run.lose(troop, STARVING_LOSS * share);
+    // Modern surrenders are decided once in wearPockets, after sustained
+    // encirclement. An empty truck and an enemy in range are not a pocket.
+    if (!modern && !troop.gone && troop.dry >= SURRENDER_DAYS && !(troop.feed > 0)) {
+      const by = run.captorOf(troop);
+      if (by) run.finish(troop, "surrendered", by);
+    }
+    troop.supplyLoss = strength - (troop.gone ? 0 : troop.strength);
   }
 };

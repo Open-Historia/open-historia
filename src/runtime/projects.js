@@ -114,14 +114,17 @@ export const sortProjects = (projects, key = "updated") => {
   const list = [...asArray(projects)];
   const byName = (a, b) => asText(a.name).localeCompare(asText(b.name));
 
+  // Prepaid construction stages share an update date. Use their actual
+  // queue position before the alphabetical tie-breaker, even after a reorder.
+  const byPlace = (a, b) => (a.place || 0) - (b.place || 0) || byName(a, b);
   const comparators = {
     // Most recently touched first. updatedAt is an ISO stamp.
-    updated: (a, b) => asText(b.updatedAt).localeCompare(asText(a.updatedAt)) || byName(a, b),
+    updated: (a, b) => asText(b.updatedAt).localeCompare(asText(a.updatedAt)) || byPlace(a, b),
     finish: (a, b) => compareDates(asText(a.targetDate), asText(b.targetDate)) || byName(a, b),
-    progress: (a, b) => (Number(b.progress) || 0) - (Number(a.progress) || 0) || byName(a, b),
-    cost: (a, b) => (Number(b.plan?.monthlyCost) || 0) - (Number(a.plan?.monthlyCost) || 0) || byName(a, b),
+    progress: (a, b) => (Number(b.progress) || 0) - (Number(a.progress) || 0) || byPlace(a, b),
+    cost: (a, b) => (Number(b.plan?.monthlyCost) || 0) - (Number(a.plan?.monthlyCost) || 0) || byPlace(a, b),
     name: byName,
-    status: (a, b) => statusRank(a) - statusRank(b) || byName(a, b),
+    status: (a, b) => statusRank(a) - statusRank(b) || byPlace(a, b),
   };
 
   const compare = comparators[key] || comparators.updated;

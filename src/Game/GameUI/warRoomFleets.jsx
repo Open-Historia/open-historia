@@ -15,7 +15,9 @@
 // In the drawer, the fleets as they stand: kind, strength, and what each is doing. Like the rail, these only show and
 // ask: the room (forcesRoom.jsx) sends every order through runtime/forcesWrites.js.
 
+import { FactoryQuote, useFactoryQuote } from "./FactoryQuote.jsx";
 import React, { useEffect, useState } from "react";
+import { translateNow, uiString } from "../../runtime/translator.js";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { isTransport } from "../../runtime/forces/fleets.js";
 import { setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
@@ -75,7 +77,7 @@ export const fleetTitle = (fleet, types) => fleet.name || `${fleet.owner} ${flee
 //   locked     nothing can be ordered now
 //   tool, station   the tool in hand, and what a click orders for the fleet
 //   onPick(id), onOrder(order | null), onPlace("patrol" | "attack" | "hunt" | "landing"), onBuild(kind, count), onClose()
-export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing, types = [], buildable = [], locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
+export const FleetsPlate = ({ world, game, isMobile, fleets, picked, enemies, cover, landing, types = [], buildable = [], locked, tool, station, onPick, onOrder, onPlace, onBuild, onClose }) => {
   const rail = useWarRoom((state) => state.rail);
   const jointBombard = useWarRoom((state) => state.jointBombard);
   const jointCover = useWarRoom((state) => state.jointCover);
@@ -88,6 +90,7 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
   const [kind, setKind] = useState("");
   const target = enemies.includes(enemy) ? enemy : enemies[0] ?? "";
   const building = buildable.some((type) => type.id === kind) ? kind : buildable[0]?.id ?? "";
+  const quote = useFactoryQuote(world, game, "sea", building, buildable.length ? 1 : 0);
   const carrying = fleet?.cargo?.length > 0;
   const warship = fleet && !isTransport(fleet);
   const off = locked || !fleet || carrying;
@@ -137,7 +140,7 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
               <Heading style={{ marginTop: "0.2rem" }}>Blockade a country</Heading>
               <div style={{ display: "flex", gap: "0.35rem" }}>
                 <select data-no-translate value={target} disabled={off} onChange={(event) => setEnemy(event.target.value)} aria-label="The country to blockade" style={selectStyle}>
-                  {enemies.map((name) => <option key={name} value={name}>{name}</option>)}
+                  {enemies.map((name) => <option key={name} value={name}>{translateNow(name)}</option>)}
                 </select>
                 <button type="button" className="oh-tap" data-oh-war-room-fleet-order="blockade" disabled={off || !target} onClick={() => onOrder({ kind: "blockade", against: target })} style={smallKey(false, off || !target)}>Blockade</button>
               </div>
@@ -166,11 +169,12 @@ export const FleetsPlate = ({ isMobile, fleets, picked, enemies, cover, landing,
       {buildable.length > 0 && (
         <>
           <Heading style={{ marginTop: "0.2rem" }}>Shipyards</Heading>
+          <FactoryQuote value={quote} />
           <div style={{ display: "flex", gap: "0.35rem" }}>
             <select data-no-translate value={building} disabled={locked} onChange={(event) => setKind(event.target.value)} aria-label="The ships to build" style={selectStyle}>
-              {buildable.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+              {buildable.map((type) => <option key={type.id} value={type.id}>{translateNow(type.name)}</option>)}
             </select>
-            <button type="button" className="oh-tap" data-oh-war-room-fleet-order="build" disabled={locked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked)}>Lay down</button>
+            <button type="button" className="oh-tap" data-oh-war-room-fleet-order="build" disabled={locked || quote?.blocked} onClick={() => onBuild(building, 1)} style={smallKey(false, locked || quote?.blocked)}>Lay down</button>
           </div>
         </>
       )}
@@ -190,7 +194,7 @@ export const FleetsList = ({ fleets, picked, types = [], onPick }) => {
         <div key={fleet.id} data-oh-war-room-fleet={fleet.id} style={{ ...trayStyle(fleet.id === picked), display: "flex", gap: "0.55rem", marginTop: "0.3rem", padding: "0.4rem 0.5rem" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div data-no-translate style={{ fontSize: "0.8rem", fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{fleetTitle(fleet, types)}</div>
-            <div style={softText}>{Math.round(fleet.strength)}% strength · <OrderWord fleet={fleet} /></div>
+            <div style={softText}><span data-no-translate="">{uiString("Strength")} {Math.round(fleet.strength)}%</span> · <OrderWord fleet={fleet} /></div>
             <div style={softText}><OrderLine fleet={fleet} /></div>
           </div>
           <button type="button" className="oh-tap" onClick={() => onPick(fleet.id)} title="Pick out this fleet" style={{ ...linkStyle, alignSelf: "center", flex: "0 0 auto" }}>Pick</button>

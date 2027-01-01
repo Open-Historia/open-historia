@@ -13,6 +13,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { layOutGeneralOps, readingOf } from "../../runtime/forces/generalFormations.js";
+import { FORMATION_KINDS } from "../../runtime/forces/formationNames.js";
 import { GENERAL_GIVES, GENERAL_MODES, GENERAL_ORDERS_MOST, GENERAL_STANCES, GENERAL_WHATS, TALK_LINES_TOLD, councilBriefing, generalVariables, noteWords, readGeneralAnswer, shownWords, talkText } from "./armyGeneral.js";
 import { ARMY_GENERAL_TOOL, GAMEPLAY_SCHEMAS, GAMEPLAY_TOOLS, normalizeGameplayPayload, validateGameplayPayload } from "./gameplaySchemas.js";
 import { AI_TASK_ROUTING } from "./providerConfig.js";
@@ -177,6 +179,31 @@ test("the mode he puts them in goes with the order, and what `gives` says decide
   assert.deepEqual(readGeneralAnswer(null, briefing), { say: "", ops: [], notes: [] });
 });
 
+test("a general can request a formation, the game checks its fit and saves only the actual deployment", () => {
+  const { world, briefing, order, answer } = stage();
+  const reading = readingOf(world.input());
+  const deploy = (given) => {
+    const payload = normalizeGameplayPayload("armyGeneral", { say: "Yes.", orders: [order(given)] });
+    assert.equal(validateGameplayPayload("armyGeneral", payload).valid, true);
+    return layOutGeneralOps(readGeneralAnswer(payload, briefing), reading, "Aland").ops.filter((entry) => entry.op.op === "order");
+  };
+  const ops = deploy({ what: "hold", place: "Westford", formation: "reserve" });
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].op.shape, "reserve");
+  assert.equal(ops[0].shown.formation, "reserve");
+  assert.equal(applyForcesOp(world.forces, ops[0].op, { player: "Aland", by: "general" }).order.shape, "reserve");
+  const region = briefing.lookup.regions.find((entry) => entry.id === world.id(0, 3));
+  const take = { what: "take", regions: [region.handle] };
+  const wedge = deploy({ ...take, formation: "wedge" });
+  assert.equal(wedge[0].op.shape, "wedge");
+  assert.ok(wedge.every((part) => part.op.regions.every((id) => id === region.id)));
+  const automatic = deploy({ ...take, formation: "auto" });
+  for (const formation of ["reserve", "pincer", "invented"]) assert.deepEqual(deploy({ ...take, formation }), automatic);
+  assert.equal(deploy({ what: "move", place: "Westford", formation: "reserve" })[0].op.shape, undefined);
+  const leaving = answer(order({ what: "fall back", place: "Westford", mode: "attack" }));
+  assert.deepEqual(leaving.ops.map((entry) => entry.op.kind), ["withdraw"]);
+});
+
 test("the contract sent is closed and flat, and the one an answer is read by forgives its shape", () => {
   const sent = ARMY_GENERAL_TOOL.schema;
   assert.equal(GAMEPLAY_TOOLS.armyGeneral, ARMY_GENERAL_TOOL);
@@ -185,9 +212,10 @@ test("the contract sent is closed and flat, and the one an answer is read by for
   assert.deepEqual(sent.properties.stance.enum, [...GENERAL_STANCES]);
   assert.deepEqual(sent.properties.gives.enum, [...GENERAL_GIVES]);
   const item = sent.properties.orders.items;
-  assert.deepEqual(item.required, ["what", "who", "place", "placeTo", "regions", "target", "mode", "withoutLeave"], "every field is asked for: one left out is one a small model forgets");
+  assert.deepEqual(item.required, ["what", "who", "place", "placeTo", "regions", "target", "mode", "formation", "withoutLeave"], "every field is asked for: one left out is one a small model forgets");
   assert.deepEqual(item.properties.what.enum, [...GENERAL_WHATS]);
   assert.deepEqual(item.properties.mode.enum, [...GENERAL_MODES]);
+  assert.deepEqual(item.properties.formation.enum, ["auto", ...FORMATION_KINDS]);
   assert.deepEqual(GENERAL_MODES, ["unchanged", ...MODES], "the modes are the engine's own");
   // No count on the list of orders (a provider refuses a bound on a list of objects), and nothing in an order is an object.
   assert.equal(sent.properties.orders.minItems, undefined);

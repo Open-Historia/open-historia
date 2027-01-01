@@ -215,6 +215,57 @@ export const airlift = (run, owner, troops, place) => {
   return { flown, reason: near || most === 0 ? orderWords(ORDER_REASON_TEXTS.airliftFull, { most: airliftMost(run, owner) }) : ORDER_REASON_TEXTS.airliftTooFar };
 };
 
+// A wing can take two mornings to cross its range from one side to the
+// other. A save between them needs a region ID, not today's atlas index.
+export const savedFlight = (atlas, troop) => {
+  const flight = troop.flight;
+  if (!flight) return null;
+  if (!flight.wing || flight.region < 0) return { state: "flying" };
+  return { state: "flying", airRoute: { wing: flight.wing, destination: atlas.regions[flight.region].id, to: [...flight.to] } };
+};
+
+// Old saves knew only the position in the sky. A missing transport or
+// permission to land must not put a formation on the ground below it.
+const returnFlight = (run, troop, wing) => {
+  const { atlas, holders } = run;
+  const km = wing?.fig.range || PLAIN_RANGE_KM;
+  if (wing) {
+    const to = [wing.baseLng, wing.baseLat];
+    const region = atlas.regionAt(...to);
+    if (region >= 0 && nameKey(holders.holder(region)) === troop.key) return { region, to, km, wing: wing.id };
+  }
+  let best = Infinity;
+  let flight = { region: -1 };
+  for (let region = 0; region < atlas.regions.length; region++) {
+    if (nameKey(holders.holder(region)) !== troop.key) continue;
+    const to = atlas.regions[region].at;
+    const distance = kmBetween(troop.lng, troop.lat, to[0], to[1], atlas.measure);
+    if (distance < best && atlas.regionAt(...to) === region) {
+      best = distance;
+      flight = { region, to, km };
+    }
+  }
+  return flight;
+};
+
+export const resumeFlights = (run) => {
+  let wings;
+  for (const troop of run.troops) {
+    if (troop.state !== "flying" || troop.aboard) continue;
+    const route = troop.airRoute;
+    delete troop.airRoute;
+    wings ??= new Map(run.wings.filter(wing => !wing.gone && wing.strength > 0 && wing.fig.lift > 0).map(wing => [wing.id, wing]));
+    const wing = wings.get(route?.wing);
+    const region = route && run.atlas.indexOf.get(route.destination);
+    if (run.airTransport && wing?.key === troop.key && region >= 0 &&
+        run.atlas.regionAt(...route.to) === region && run.relations.mayEnter(troop.owner, run.holders.holder(region))) {
+      troop.flight = { to: route.to, region, km: wing.fig.range || PLAIN_RANGE_KM, wing: wing.id };
+    } else {
+      troop.flight = returnFlight(run, troop, wing?.key === troop.key ? wing : null);
+    }
+  }
+};
+
 // The day's flying: each formation aloft goes straight on, as far as the wing that carries it flies in a day, and
 // lands where it was sent. Weather that grounds aircraft where it is bound keeps it where it is (on the ground, where it
 // has not yet left it). The wing that carries it flies a sortie for it (airWar.js wingsEvening).
@@ -223,7 +274,7 @@ export const flyTroops = (run) => {
   for (const troop of run.troops) {
     if (troop.gone || !troop.flight) continue;
     const { to, region, km } = troop.flight;
-    if (fliesAt(run, region) <= 0) continue;
+    if (region < 0 || fliesAt(run, region) <= 0) continue;
     const wing = wings.get(troop.flight.wing);
     if (wing && !wing.gone) wing.flew = true;
     if (troop.region >= 0) troop.region = -1;

@@ -13,7 +13,7 @@ const types = [
 const usage = { land: 4420, sea: 0, mountains: 6 };
 
 test("type manager cannot delete referenced types, including ones not currently displayed", () => {
-  assert.match(regionTypeDeletionReason(types, usage, "land"), /4,?420 regions/);
+  assert.ok(regionTypeDeletionReason(types, usage, "land").includes(` ${usage.land.toLocaleString()} regions`));
   assert.match(regionTypeDeletionReason(types, usage, "mountains"), /6 regions/);
   assert.equal(regionTypeDeletionReason(types, usage, "sea"), null);
   assert.match(regionTypeDeletionReason([types[0]], {}, "land"), /At least one/);

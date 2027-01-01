@@ -18,6 +18,7 @@
 // store or the Workshop writes on its own — defaults it fills in, a colour it
 // makes explicit, a border cleanup's hairline changes — is not a change.
 
+import { hashText } from "./textFingerprint.js";
 import { FEATURE_DEFINITIONS, normalizeFeatureSettings } from "../../server/gameFeatures.js";
 import { normalizeScenarioMusic } from "../../server/scenarioMusic.js";
 import { normalizeScenarioLanguages } from "../../server/scenarioLanguages.js";
@@ -66,16 +67,7 @@ export const canonicalJson = (value) => {
 };
 export const sameValue = (a, b) => (isEmptyValue(a) && isEmptyValue(b)) || canonicalJson(a) === canonicalJson(b);
 
-// FNV-1a, 32 bits, as eight hex digits. For fingerprints, not security.
-export const hashText = (value) => {
-  const text = String(value ?? "");
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-};
+export { hashText };
 
 // ---- bundle assets ------------------------------------------------------------
 

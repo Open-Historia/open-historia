@@ -37,6 +37,14 @@ export const prethinkLengths = (first) => {
 
 let timer = null;
 let running = null;
+let clockInUse = false;
+
+// Rehearsals requested by the player remain available. Automatic
+// skip previews compete with tomorrow's movements for the same worker.
+export const reserveFrontsForClock = enabled => {
+  clockInUse = Boolean(enabled);
+  if (clockInUse) stopFrontsPrethink();
+};
 
 // The length of the skip a player has just begun, kept for the next period's thinking.
 export const rememberSkipLength = (days) => {
@@ -75,6 +83,7 @@ export const stopFrontsPrethink = () => {
 // `days`, or the last skip made here, and then on to the longer horizons (prethinkLengths).
 export const scheduleFrontsPrethink = ({ delay = PRETHINK_DELAY_MS, days = 0 } = {}) => {
   stopFrontsPrethink();
+  if (clockInUse) return;
   // (Where the land war is the forces engine's, it is that engine's period that is fought ahead: forcesPrethink.js.)
   scheduleForcesPrethink({ delay, days: Number(days) > 0 ? Number(days) : lastSkipLength() });
   if (!mayPrethink()) return;

@@ -1,0 +1,132 @@
+/* Open Historia — inspect supplies without covering the campaign map. */
+body:has(.oh-supply-map) .oh-trade-desk { visibility: hidden; pointer-events: none; }
+.oh-site-panel .oh-site-supplies,
+.oh-trade-desk .oh-map-launch {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--dossier-accent);
+  width: 100%;
+  text-align: start;
+}
+.oh-trade-desk .oh-map-launch { padding: .5rem .65rem; }
+.oh-trade-desk .oh-map-launch span { margin-inline-start: auto; font-size: .77rem; }
+.oh-site-panel .oh-site-supplies { flex-direction: column; gap: .25rem; padding: .5rem; }
+.oh-site-supplies > span { width: 100%; display: flex; align-items: center; gap: .35rem; font-size: .76rem; }
+.oh-site-supplies > span:not(:first-child) { color: var(--dossier-muted); }
+.oh-site-supplies svg { flex: 0 0 1rem; height: 1rem; }
+.oh-site-supplies bdi { color: var(--dossier-text); margin-inline-start: auto; flex-shrink: 0; }
+.oh-supply-pin {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - .8rem));
+  border: 1px solid #d1e8f480;
+  padding: .39rem .7rem;
+  background: #101c2bed;
+  color: #effaff;
+  max-width: 11.6rem;
+  border-radius: .55rem;
+  text-align: center;
+  box-shadow: 0 4px 12px #08192670;
+  pointer-events: none;
+  line-height: 1.33;
+  font-size: .8rem;
+}
+.oh-supply-pin span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oh-supply-pin bdi { color: #8de2c4; font-weight: 720; font-variant-numeric: tabular-nums; }
+.oh-supply-pin[data-pointing=true] { border-color: #e6f4ff; }
+.oh-supply-pin::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: calc(50% - .33rem);
+  border: .33rem solid transparent;
+  border-top-color: #d1e8f4;
+}
+.oh-site-panel.oh-supply-sheet {
+  width: min(22.8rem, 39vw);
+  background: var(--dossier-surface);
+  color: var(--dossier-text);
+  gap: .58rem;
+  text-align: start;
+  --quiet: var(--dossier-muted);
+  font-size: .83rem;
+  grid-auto-rows: max-content;
+}
+.oh-supply-sheet * { min-width: 0; box-sizing: border-box; }
+.oh-supply-sheet small { color: var(--quiet); font-size: .73rem; font-weight: 430; line-height: 1.32; }
+.oh-supply-sheet header > button + button { margin-inline-start: 0; }
+.oh-supply-sheet svg { flex-shrink: 0; }
+.oh-supply-keys { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .3rem; }
+.oh-supply-sheet .oh-supply-keys button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: .3rem;
+  padding: .45rem .13rem;
+  font-size: .71rem;
+  line-height: 1.14;
+}
+.oh-supply-keys svg { color: var(--dossier-accent); }
+.oh-supply-sheet button[aria-pressed=true] {
+  background: #224456;
+  border-color: #7dc8e6;
+  color: #c8f2ff;
+}
+.oh-supply-search input[type=search] { width: 100%; cursor: text; }
+.oh-supply-results { display: grid; gap: .2rem; max-height: 10.1rem; padding-top: .35rem; overflow: auto; }
+.oh-supply-results button { width: 100%; text-align: start; font-size: .8rem; }
+.oh-supply-nation, .oh-supply-stat, .oh-supply-results button, .oh-supply-test, .oh-regional-output h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .48rem;
+}
+.oh-supply-stat > :last-child,
+.oh-supply-results bdi, .oh-supply-nation > :last-child { text-align: end; }
+.oh-supply-results bdi, .oh-supply-stat bdi { color: var(--dossier-accent); }
+.oh-supply-stat > bdi, .oh-supply-stat bdi, .oh-supply-results bdi { flex-shrink: 0; overflow-wrap: normal; }
+.oh-supply-stat[data-loss] bdi { color: #ffb78d; }
+.oh-supply-jump, .oh-supply-choice, .oh-supply-buttons { display: flex; flex-wrap: wrap; gap: .36rem; }
+.oh-supply-jump button, .oh-supply-choice button, .oh-supply-buttons button { flex: 1 1 6rem; font-size: .78rem; }
+.oh-supply-jump button { min-height: 1.95rem; }
+.oh-supply-jump .oh-supply-source { flex-basis: 100%; color: var(--dossier-accent); }
+.oh-supply-outage .oh-supply-stat > span { overflow-wrap: anywhere; }
+.oh-supply-outage bdi { white-space: normal; }
+.oh-supply-legend > div { display: grid; grid-template-columns: repeat(5, 1fr); gap: .2rem; margin-block-start: .29rem; }
+.oh-supply-legend span { text-align: center; font-size: .67rem; font-variant-numeric: tabular-nums; }
+.oh-supply-legend i { display: block; height: .42rem; border-radius: .12rem; margin-bottom: .23rem; }
+.oh-regional-output, .oh-supply-outage {
+  border-radius: .6rem;
+  background: var(--dossier-ink);
+  padding: .69rem;
+  border: 1px solid var(--dossier-line);
+  display: grid;
+  gap: .41rem;
+}
+.oh-regional-output h3 { font-size: .93rem; margin: 0; }
+.oh-regional-output h3 strong { font-size: .98rem; line-height: 1.15; font-weight: 720; color: var(--dossier-gain); text-align: end; flex-shrink: 0; max-width: 58%; }
+.oh-supply-nation { padding-top: .43rem; border-top: 1px solid var(--dossier-line); }
+.oh-supply-nation b { color: var(--dossier-accent); }
+.oh-supply-nation small { display: block; margin-block-start: .08rem; }
+.oh-site-panel .oh-supply-test { padding-inline: .65rem; color: var(--dossier-accent); }
+.oh-supply-outage { font-size: .78rem; }
+.oh-supply-outage .oh-trade-line { justify-content: space-between; }
+.oh-supply-outage .oh-trade-line bdi[data-tone=loss] { color: #ffb78d; }
+.oh-supply-outage .oh-trade-line bdi[data-tone=gain] { color: var(--dossier-gain); }
+.oh-site-panel .oh-supply-buttons [data-map-trade] { color: #101f26; font-weight: 710; background: var(--dossier-gain); }
+.oh-supply-sheet :is(input, button):focus-visible { outline: 2px solid var(--dossier-accent); outline-offset: -2px; }
+.oh-map-instructions { text-align: center; }
+@media (max-width: 680px) {
+  .oh-site-panel.oh-supply-sheet { width: auto; gap: .4rem; max-height: 47dvh; }
+  .oh-supply-sheet .oh-supply-keys button { font-size: .68rem; padding-block: .31rem; }
+  .oh-supply-sheet .oh-supply-keys button svg { width: 1.13rem; height: 1.13rem; }
+  .oh-supply-sheet header, .oh-supply-buttons {
+    position: sticky;
+    background: var(--dossier-surface);
+    z-index: 1;
+    padding-block: .3rem;
+  }
+  .oh-supply-sheet header { top: -.56rem; }
+  .oh-supply-buttons { bottom: -.56rem; }
+}

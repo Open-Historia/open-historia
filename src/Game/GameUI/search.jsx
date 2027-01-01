@@ -1,15 +1,22 @@
 /*! Open Historia — portions (mobile search layout) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { useWorldState } from "../Map/useWorldState.js";
 import { dismissFeaturePopup, focusFeature } from "../Selection/Features.jsx";
-import { focusUnit } from "../Selection/Units.jsx";
-import { dismissRegionPopup } from "../Selection/Regions.jsx";
+import { dismissUnitPopup, focusUnit } from "../Selection/Units.jsx";
+import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
+import { cityAliases, localCitySpelling, localCountrySpelling } from "../../runtime/regionLabels.js";
+import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
+import { lookupLabel, uiString } from "../../runtime/translator.js";
+import { regionPlaces } from "./regionPlaces.js";
+import { dismissRegionPopup, focusRegion } from "../Selection/Regions.jsx";
 import { getUnits, subscribeUnits } from "../Map/unitsController.js";
 import {
   buildLocalPlaceEntries,
+  buildUnitPlaceEntries,
+  cityPlaceDetail,
   dedupeGeocodedPlaces,
   formatGeocodedPlace,
   geocodedPlaceFraming,
@@ -129,7 +136,11 @@ const KIND_ICON = {
 };
 
 // The world's own places outrank the geocoder's and are worth a closer camera.
-const FAMILY_ICON = { settlement: ICON_CITY, polity: ICON_GLOBE, group: ICON_REGION };
+const FAMILY_ICON = { settlement: ICON_CITY, polity: ICON_GLOBE, group: ICON_REGION, region: ICON_REGION };
+const watchCatalog = notify => {
+  window.addEventListener("oh:region-catalog-primed", notify);
+  return () => window.removeEventListener("oh:region-catalog-primed", notify);
+};
 const LOCAL_RESULT_LIMIT = 4;
 const SUGGESTION_LIMIT = 7;
 const LOCAL_ZOOM = 7;
@@ -137,6 +148,23 @@ const POLITY_ZOOM = 4;
 const GROUP_ZOOM = 5;
 const NO_LOCAL_PLACES = [];
 const NO_REMOTE_RESULTS = { query: "", results: [] };
+
+// Suggestions and the Go button share one in-flight request. Aborting fetch
+// alone is not enough when a response is already being parsed or cached.
+const startLookup = (ref, place) => {
+  const query = place.trim();
+  if (ref.current?.query === query && !ref.current.signal.aborted) return ref.current;
+  ref.current?.abort();
+  const controller = new AbortController();
+  const request = {
+    query,
+    signal: controller.signal,
+    abort: () => controller.abort(),
+    results: fetchPlaces(query, REMOTE_FETCH_LIMIT, { signal: controller.signal }),
+  };
+  ref.current = request;
+  return request;
+};
 
 const remoteEntry = (feature) => {
   const { primary, region } = formatGeocodedPlace(feature);
@@ -152,15 +180,24 @@ const remoteEntry = (feature) => {
   };
 };
 
-const localEntry = (place) => ({
+function extraLabel(place, language) {
+  if (place.former || !language || language === "en" || lookupLabel(place.name)) return "";
+  if (place.source === "city") return localCitySpelling(place.payload, language);
+  if (place.source === "polity" && place.owner === place.name) return localCountrySpelling(place.name, language);
+  return "";
+}
+
+const localEntry = (place, digits, language) => ({
   key: place.key,
   local: true,
   icon: FAMILY_ICON[place.family] ?? ICON_PIN,
   primary: place.name,
-  region: place.detail,
+  label: extraLabel(place, language),
+  region: place.source === "city" && digits ? cityPlaceDetail(place.payload, place.former, uiString, digits) : place.detail,
   lng: place.lng,
   lat: place.lat,
   zoom: place.source === "polity" ? POLITY_ZOOM : place.source === "group" ? GROUP_ZOOM : LOCAL_ZOOM,
+  bounds: place.bounds,
   payload: place.payload,
   lookup: place.lookup,
 });
@@ -177,13 +214,16 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   const [status, setStatus] = useState(null);
   const [remote, setRemote] = useState(NO_REMOTE_RESULTS);
   const [selectedIndex, setSelectedIndex] = useState(-1);
-  const { markers, cityRenames, polityOverrides, groups, fictionalWorld } = useWorldState();
+  const { markers, cityRenames, polityOverrides, groups, fictionalWorld, regionTypes, regionRenames, regionOwnershipOverrides } = useWorldState();
+  const catalog = useSyncExternalStore(watchCatalog, getPrimedScenarioRegionCatalog, getPrimedScenarioRegionCatalog);
+  const language = useRegionLanguage();
   const placeIndex = useSyncExternalStore(subscribeWorldPlaceIndex, getWorldPlaceIndex, getWorldPlaceIndex);
   // The units as the map shows them, a turn's unrevealed ones hidden (unitsController.js).
   const units = useSyncExternalStore(subscribeUnits, getUnits, getUnits);
   const inputRef = useRef(null);
   const debounceRef = useRef(null);
   const searchAbortRef = useRef(null);
+  const abortLookup = useCallback(() => searchAbortRef.current?.abort(), []);
 
   useEffect(() => {
     if (expanded && inputRef.current) {
@@ -194,37 +234,26 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   useEffect(() => {
     // A fictional world has no real places: asking the geocoder for "Valyria"
     // only buries the world's own places under towns in Iowa and Ontario.
-    if (fictionalWorld || !query.trim() || query.length < 2) {
-      clearTimeout(debounceRef.current);
-      searchAbortRef.current?.abort();
-      setRemote(NO_REMOTE_RESULTS);
-      setSelectedIndex(-1);
-      return undefined;
+    if (expanded && !fictionalWorld && query.trim().length >= 2) {
+      debounceRef.current = setTimeout(async () => {
+        const job = startLookup(searchAbortRef, query);
+        try {
+          const results = await job.results;
+          if (job.signal.aborted) return;
+          setRemote({ query: job.query, results });
+          setSelectedIndex(-1);
+        } catch {
+          if (job.signal.aborted) return;
+          job.abort();
+          setRemote(NO_REMOTE_RESULTS);
+        }
+      }, SEARCH_DEBOUNCE_MS);
     }
-
-    clearTimeout(debounceRef.current);
-    searchAbortRef.current?.abort();
-
-    debounceRef.current = setTimeout(async () => {
-      const controller = new AbortController();
-      searchAbortRef.current = controller;
-
-      try {
-        const results = await fetchPlaces(query, REMOTE_FETCH_LIMIT, { signal: controller.signal });
-        if (searchAbortRef.current !== controller) return;
-        setRemote({ query: query.trim(), results });
-        setSelectedIndex(-1);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        setRemote({ query: query.trim(), results: [] });
-      }
-    }, SEARCH_DEBOUNCE_MS);
-
     return () => {
       clearTimeout(debounceRef.current);
-      searchAbortRef.current?.abort();
+      abortLookup();
     };
-  }, [query, fictionalWorld]);
+  }, [expanded, query, fictionalWorld, abortLookup]);
 
   // All in memory already, so no network and no debounce, and only while the bar is open.
   const localPlaces = useMemo(
@@ -232,29 +261,41 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
       ? buildLocalPlaceEntries({
         cities: placeIndex.cities,
         polities: placeIndex.polities,
+        includeStockAliases: !fictionalWorld,
         markers,
         cityRenames,
         polityOverrides,
         groups: placeIndex.groups,
         groupRecords: groups,
-        units,
+        translate: language === "en" ? undefined : lookupLabel,
+        extraNames: fictionalWorld ? null : row => cityAliases(row, language),
       })
       : NO_LOCAL_PLACES),
-    [expanded, placeIndex, markers, cityRenames, polityOverrides, groups, units],
+    [expanded, placeIndex, markers, cityRenames, polityOverrides, groups, language, fictionalWorld],
   );
+
+  // Keep the map index independent of unit updates while the clock runs.
+  const regions = useMemo(() => expanded ? regionPlaces(catalog, {
+    owners: regionOwnershipOverrides, polities: polityOverrides, renames: regionRenames, regionTypes,
+    language, fictionalWorld, translate: lookupLabel, kind: uiString("Region"),
+  }) : NO_LOCAL_PLACES, [expanded, catalog, regionOwnershipOverrides, polityOverrides, regionRenames, regionTypes, language, fictionalWorld]);
+
+  const digits = useMemo(() => language === "en" ? null : new Intl.NumberFormat(language, {
+    notation: "compact", maximumSignificantDigits: 3,
+  }), [language]);
 
   const suggestions = useMemo(() => {
     const typed = query.trim();
-    // Same two-character floor the geocoder gets: one letter matches half a world.
-    const local = typed.length < 2
+    // A single ideograph can be a complete local name.
+    const local = typed.length < 2 && !/\p{Script=Han}/u.test(typed)
       ? []
-      : searchLocalPlaces(localPlaces, query, LOCAL_RESULT_LIMIT).map(localEntry);
+      : searchLocalPlaces(localPlaces.concat(regions, buildUnitPlaceEntries(units)), query, LOCAL_RESULT_LIMIT).map(place => localEntry(place, digits, fictionalWorld ? null : language));
     const named = new Set(local.map((entry) => entry.primary.toLowerCase()));
 
     // A geocoder round trip lands well after the keystroke that asked for it. Results for a prefix of what is typed are on their way to being right and stay, dimmed; anything else answers a search that is no longer on screen.
     const answered = remote.query.toLowerCase();
     const stale = answered !== typed.toLowerCase();
-    const usable = answered && (!stale || typed.toLowerCase().startsWith(answered));
+    const usable = !fictionalWorld && typed.length >= 2 && answered && (!stale || typed.toLowerCase().startsWith(answered));
 
     const geocoded = usable
       ? remote.results
@@ -263,11 +304,11 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
       : [];
 
     return [...local, ...geocoded].slice(0, SUGGESTION_LIMIT);
-  }, [localPlaces, query, remote]);
+  }, [localPlaces, regions, units, digits, query, remote, language, fictionalWorld]);
 
   const close = () => {
     clearTimeout(debounceRef.current);
-    searchAbortRef.current?.abort();
+    abortLookup();
     setExpanded(false);
     setQuery("");
     setStatus(null);
@@ -279,11 +320,12 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   useBackToClose(expanded, close);
 
   const flyToEntry = async (entry) => {
-    if (!entry) return;
+    if (!entry || entry.stale) return;
 
     // A renamed stock place carries only its new name; the geocoder knows the old one.
     if (!Number.isFinite(entry.lng) || !Number.isFinite(entry.lat)) {
-      await flyToQuery(entry.lookup || entry.primary);
+      if (entry.local) await flyToQuery(entry.lookup || entry.primary);
+      else setStatus("error");
       return;
     }
 
@@ -305,6 +347,10 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
       dismissRegionPopup();
       dismissFeaturePopup();
       focusUnit(entry.payload);
+    } else if (entry.payload?.source === "region") {
+      dismissFeaturePopup();
+      dismissUnitPopup();
+      focusRegion(entry.payload);
     } else if (entry.payload) {
       focusFeature(entry.payload);
     }
@@ -313,18 +359,25 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   };
 
   const flyToQuery = async (place) => {
+    if (fictionalWorld || !place?.trim()) {
+      setStatus("error");
+      return;
+    }
+    clearTimeout(debounceRef.current);
+    const job = startLookup(searchAbortRef, place);
     setStatus("loading");
     setRemote(NO_REMOTE_RESULTS);
-
     try {
-      const [result] = await fetchPlaces(place, REMOTE_FETCH_LIMIT);
+      const [result] = await job.results;
+      if (job.signal.aborted) return;
       if (!result) {
         setStatus("error");
         return;
       }
-
       await flyToEntry(remoteEntry(result));
     } catch {
+      if (job.signal.aborted) return;
+      job.abort();
       setStatus("error");
     }
   };
@@ -355,8 +408,8 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   // Enter takes the highlighted row, else the top one, but never a row still answering an older query.
   const commit = () => {
     const highlighted = selectedIndex >= 0 ? suggestions[selectedIndex] : null;
-    const target = highlighted ?? (suggestions[0]?.stale ? null : suggestions[0]);
-    if (target) {
+    const target = highlighted ?? suggestions[0];
+    if (target && !target.stale) {
       void flyToEntry(target);
     } else if (query.trim()) {
       void flyToQuery(query.trim());
@@ -370,7 +423,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   const bottom = `calc(${phoneBar ? `${DOCK_BOTTOM_REM + DOCK_HEIGHT_REM + 0.5}rem` : isMobile ? `${DOCK_BOTTOM_REM + (DOCK_HEIGHT_REM - 3.2) / 2}rem` : DOCK_BUTTON_BOTTOM} + ${SAFE_BOTTOM})`;
 
   return (
-    <div data-oh-part="hud.search"
+    <div data-oh-part="hud.search" data-oh-map-sheet={phoneBar ? "" : undefined}
       style={{
         position: "fixed",
         // Desktop: sits right of the launcher dock, level with the bottoms of
@@ -466,6 +519,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           className="oh-tap-row"
           value={query}
           onChange={(event) => {
+            abortLookup();
             setQuery(event.target.value);
             setStatus(null);
             setSelectedIndex(-1);
@@ -538,15 +592,16 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           {suggestions.map((suggestion, index) => (
             <div data-oh-part="search.result"
               key={suggestion.key}
+              aria-disabled={suggestion.stale || undefined}
               className="oh-tap-row"
               onMouseDown={(event) => {
                 event.preventDefault();
                 void flyToEntry(suggestion);
               }}
-              onMouseEnter={() => setSelectedIndex(index)}
+              onMouseEnter={() => setSelectedIndex(suggestion.stale ? -1 : index)}
               style={{
                 padding: "0.45rem 0.75rem",
-                cursor: "pointer",
+                cursor: suggestion.stale ? "wait" : "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: "0.55rem",
@@ -564,7 +619,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
                 {suggestion.icon}
               </div>
 
-              <div style={{ overflow: "hidden", flex: 1 }}>
+              <div style={{ overflow: "hidden", flex: 1 }} data-no-translate={suggestion.payload?.source === "region" ? "" : undefined}>
                 <div
                   style={{
                     fontSize: "0.82rem",
@@ -575,7 +630,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
                     lineHeight: 1.3,
                   }}
                 >
-                  {suggestion.primary}
+                  {suggestion.label ? <span data-no-translate="">{suggestion.label}</span> : suggestion.primary}
                 </div>
                 {suggestion.region && (
                   <div

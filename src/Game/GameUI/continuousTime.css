@@ -1,0 +1,303 @@
+/*! Open Historia — continuous campaign time controls, AGPL-3.0-or-later (see LICENSE). */
+.oh-clock, .oh-clock-entry {
+    --clock-accent: var(--oh-ui-accent, #93c5fd);
+    --clock-edge: var(--oh-ui-line, rgba(255,255,255,.15));
+    color: var(--oh-ui-text, #f4f4f5);
+    font-size: .82rem;
+}
+.oh-clock button, button.oh-clock-entry {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    color: inherit;
+    background: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+    border: 1px solid var(--clock-edge);
+    border-radius: .55rem;
+    padding: .5rem;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+button.oh-clock-entry {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    font-size: .83rem;
+    width: min(100%, 16rem);
+    min-height: 2.6rem;
+    margin-bottom: .95rem;
+    padding-inline: .8rem;
+}
+.oh-clock-entry svg, .oh-clock-face svg { color: var(--clock-accent); }
+.oh-clock button:disabled, .oh-clock-entry:disabled { opacity: .48; cursor: default; }
+.oh-clock button:enabled:hover, .oh-clock-entry:enabled:hover {
+    background-color: var(--oh-ui-hover, rgba(255,255,255,.14));
+    border-color: var(--clock-accent);
+}
+.oh-clock button:focus-visible, .oh-clock-entry:focus-visible {
+    outline: 2px solid var(--clock-accent);
+    outline-offset: 1px;
+}
+.oh-clock-face {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-variant-numeric: tabular-nums;
+    font-size: .94rem;
+    font-weight: 700;
+}
+.oh-clock-speeds {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .2rem;
+}
+.oh-clock-speeds button { white-space: nowrap; padding-inline: 0; }
+.oh-clock button[aria-pressed=true], .oh-clock .oh-clock-run {
+    color: var(--clock-accent);
+    background-color: var(--oh-ui-active, rgba(96,165,250,.16));
+    border-color: color-mix(in srgb, var(--clock-accent) 70%, transparent);
+}
+.oh-clock[data-running=true] .oh-clock-run {
+    color: inherit;
+    border-color: var(--clock-edge);
+    background-color: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+}
+.oh-clock-hud {
+    flex: 0 0 100%;
+    display: grid;
+    align-items: center;
+    gap: .4rem;
+    grid-template-columns: auto 2.3rem 1fr 2rem;
+    padding: .35rem 0 .45rem;
+    border-top: 1px solid var(--clock-edge);
+    direction: ltr;
+}
+.oh-clock-hud button { height: 2.05rem; padding: 0; }
+.oh-clock-panel { display: grid; width: 100%; gap: .65rem; }
+.oh-clock-panel button { min-height: 2.5rem; }
+.oh-clock-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .3rem;
+}
+.oh-clock-row:first-child {
+    border-bottom: 1px solid var(--clock-edge);
+    padding-bottom: .8rem;
+    margin-bottom: .2rem;
+    font-weight: 600;
+    font-size: .93rem;
+}
+.oh-clock-panel .oh-clock-face { font-size: 1.15rem; }
+.oh-clock-shortcut { font-size: .76rem; text-align: center; opacity: .75; margin-bottom: .25rem; }
+.oh-clock-help { font-size: .76rem; line-height: 1.48; opacity: .8; display: grid; gap: .25rem; }
+.oh-clock-reason { line-height: 1.45; overflow-wrap: anywhere; }
+@media (pointer: coarse), (max-width: 700px) {
+    .oh-clock-hud button { height: 2.55rem; }
+    .oh-clock-shortcut { display: none; }
+}
+@media (max-width: 365px) {
+    .oh-clock-hud { gap: .22rem; grid-template-columns: auto 2.1rem 1fr 1.8rem; }
+    .oh-clock-hud .oh-clock-face svg { display: none; }
+}
+@media (max-height: 600px) {
+    .oh-clock-panel { gap: .35rem; }
+    .oh-clock-panel button { min-height: 2.25rem; }
+    .oh-clock-row:first-child { padding-bottom: .35rem; margin-bottom: 0; }
+    .oh-clock-shortcut { display: none; }
+    .oh-clock-help { font-size: .73rem; line-height: 1.3; }
+}
+.oh-clock-hud button[data-unread=true] { position: relative; }
+.oh-clock-hud button[data-unread=true]::after {
+    content: "";
+    position: absolute;
+    top: .15rem;
+    right: .15rem;
+    width: .44rem;
+    height: .44rem;
+    background: #f5bb78;
+    border-radius: 50%;
+}
+.oh-clock-news {
+    position: fixed;
+    z-index: 10900;
+    width: min(524px, calc(100vw - 16px));
+    max-height: min(72dvh, 48rem);
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--clock-edge);
+    border-radius: .8rem;
+    background: var(--oh-ui-panel, #171d25);
+    box-shadow: var(--oh-hud-shadow-soft);
+    outline: none;
+    overflow-wrap: anywhere;
+}
+.oh-news-report > header, .oh-clock-news > header {
+    position: sticky;
+    top: 0;
+    background: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .5rem .85rem;
+}
+.oh-news-report > header button, .oh-clock-news > header button { width: 1.7rem; height: 1.7rem; }
+.oh-clock-news article, .oh-clock-news > p { padding: .4rem .55rem; }
+.oh-clock-news > p { margin: .25rem 0 0; line-height: 1.48; opacity: .8; }
+.oh-clock-press { display: flex; align-items: flex-start; gap: .45rem; line-height: 1.35; cursor: pointer; margin-top: .2rem; }
+.oh-clock-press input { accent-color: var(--clock-accent); margin: .15rem 0 0; width: 1rem; height: 1rem; flex-shrink: 0; }
+.oh-clock-press b { font-size: .73rem; margin-inline-start: .45rem; color: var(--clock-accent); }
+.oh-clock-press small { display: block; opacity: .8; font-size: .72rem; }
+.oh-clock-horizon { display: grid; gap: .35rem; font-size: .79rem; }
+.oh-clock-horizon > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .3rem; }
+.oh-clock-horizon button { padding: .38rem .2rem; min-height: 2rem; line-height: 1.15; }
+.oh-clock-news .oh-clock-horizon { padding: 0 .85rem .75rem; }
+.oh-clock-flash span { white-space: pre-line; }
+.oh-clock-flash {
+    position: fixed;
+    top: max(4.5rem, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(24rem, calc(100vw - 1rem));
+    display: flex;
+    align-items: flex-start;
+    gap: .4rem;
+    z-index: 301;
+    background-color: var(--oh-ui-panel, #171d25);
+    box-shadow: var(--oh-hud-shadow-soft);
+    border: 1px solid var(--clock-edge);
+    border-inline-start: .22rem solid var(--clock-accent);
+    border-radius: .75rem;
+    padding: .36rem;
+}
+.oh-clock-flash button { border-color: transparent; background-color: transparent; }
+.oh-clock-flash > div { flex: 1; min-width: 0; }
+.oh-clock-flash .oh-news-summary { width: 100%; justify-content: start; text-align: start; display: grid; gap: .28rem; line-height: 1.32; }
+.oh-clock-flash small { color: var(--clock-accent); font-variant-numeric: tabular-nums; }
+.oh-clock-flash span { opacity: .8; font-weight: 400; font-size: .77rem; }
+.oh-clock-news header { z-index: 1; }
+.oh-clock-news .oh-news-filter > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.oh-clock-news .oh-news-filter button { overflow-wrap: anywhere; }
+@media (max-width: 500px) {
+    .oh-clock-news .oh-news-filter > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.oh-clock-news .oh-news-filter { padding-top: .55rem; background: var(--oh-ui-overlay-card, rgba(255,255,255,.04)); }
+.oh-clock-news article[data-scope=personal] { border-inline-start: .22rem solid var(--clock-accent); }
+.oh-clock-flash[data-scope=world] {
+    top: auto;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    left: max(.65rem, env(safe-area-inset-left, 0px));
+    transform: none;
+    width: min(20rem, calc(100vw - 1.3rem));
+    border-inline-start-color: #e7bd77;
+}
+.oh-clock-flash[data-scope=world] small { color: #e7bd77; }
+.oh-clock-flash .oh-news-summary > span {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.oh-news-places { display: flex; flex-wrap: wrap; gap: .35rem; padding-top: .4rem; }
+.oh-clock .oh-news-places button {
+    border: 1px solid var(--clock-edge);
+    border-radius: 1rem;
+    color: var(--clock-accent);
+    font-size: .73rem;
+    padding: .3rem .6rem;
+    gap: .35rem;
+}
+.oh-clock-flash .oh-news-places { padding: 0 .45rem .45rem; }
+.oh-news-places img { height: .85rem; width: 1.2rem; object-fit: contain; }
+@media (pointer: coarse) {
+    .oh-clock .oh-news-places button { min-height: 2.4rem; }
+}
+
+/* A report is an ordinary event card over the map, never a modal. Only the
+   scrollable story captures input. Clock controls remain available. */
+.oh-news-report, .oh-clock-news {
+    --events-text: var(--oh-ui-text, #f4f4f5);
+    --events-muted: var(--oh-ui-muted, rgba(255,255,255,.62));
+    --events-line: var(--clock-edge);
+    --events-accent: var(--clock-accent);
+}
+.oh-news-report {
+    position: fixed;
+    left: max(.75rem, env(safe-area-inset-left, 0px));
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    z-index: 301;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: min(clamp(25rem, 34vw, 33rem), calc(100vw - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: min(65dvh, calc(100dvh - 9rem));
+    background: var(--oh-ui-panel, #171d25);
+    border: 1px solid var(--clock-edge);
+    border-radius: .8rem;
+    box-shadow: var(--oh-hud-shadow-soft);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.oh-news-report > header, .oh-news-report > footer { flex-shrink: 0; gap: .5rem; }
+.oh-news-report > header b { color: var(--clock-accent); }
+.oh-news-report > footer { display: flex; justify-content: space-between; padding: .5rem .65rem; }
+.oh-news-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; margin-inline: .5rem; }
+.oh-clock .timeline-markdown { color: var(--events-text) !important; font-size: .93rem !important; line-height: 1.6 !important; }
+.oh-clock .timeline-markdown p { margin: 0 0 .8em; }
+.oh-clock .timeline-markdown p:last-child { margin-bottom: 0; }
+.oh-clock .timeline-markdown pre, .oh-clock .oh-md-table-wrap { max-width: 100%; overflow-x: auto; }
+.oh-clock-news [data-oh-part="clock.worldAlerts"] > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.oh-clock-news [data-oh-part="clock.newsMore"] { margin: .4rem auto .8rem; }
+.oh-clock-news input[type=search] {
+    min-width: 0; width: 100%; box-sizing: border-box;
+    border-radius: .5rem; padding: .55rem .65rem;
+    font: inherit; color: inherit;
+    border: 1px solid var(--clock-edge);
+    background-color: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+}
+.oh-clock-news input[type=search]::placeholder { color: var(--events-muted); }
+.oh-clock-news input[type=search]:focus-visible, .oh-news-scroll:focus-visible { outline: 2px solid var(--clock-accent); outline-offset: -2px; }
+@media (max-width: 455px) {
+    .oh-clock-news [data-oh-part="clock.worldAlerts"] > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .oh-news-report { max-height: 48dvh; }
+}
+@media (pointer: coarse) {
+    .oh-news-report button, .oh-clock-news button { min-height: 2.75rem; min-width: 2.75rem; }
+}
+
+/* During command the full story opens from the clock. Keep the target,
+   map tools and the army ribbon clear, including on the folded phone map. */
+.oh-front-clock .oh-news-strip {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    margin-top: .4rem;
+    min-width: 0;
+    border-inline-start: .2rem solid var(--clock-accent);
+    background-color: var(--oh-ui-overlay-card, rgba(255,255,255,.06));
+    border-radius: .45rem;
+}
+.oh-news-strip[data-scope=world] { --clock-accent: #e7bd77; }
+.oh-news-strip > div { flex: 1; min-width: 0; }
+.oh-news-strip button { border-color: transparent; background: transparent; }
+.oh-news-strip .oh-news-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .12rem;
+    width: 100%;
+    padding: .3rem .48rem;
+    text-align: start;
+}
+.oh-news-strip .oh-news-summary small { color: var(--clock-accent); }
+.oh-news-strip .oh-news-summary :is(small, strong) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.oh-news-strip > button { flex: none; width: 2.5rem; min-height: 2.5rem; }

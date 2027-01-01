@@ -23,3 +23,39 @@ export const fillStateOperations = (next, applied, held = new Set()) => {
   }
   return operations;
 };
+
+// At the end of a capture the overlay hands its colour to the base
+// sources. A repaired region lives on two sources. If either is missing
+// or a context reset interrupts a write, leave the region dirty for the
+// normal colour pass, even when its owner has not changed again.
+export function finishRegionFill(map, applied, targets, regionId, fillColor) {
+  let complete = true;
+  for (const target of targets) {
+    try {
+      if (!map.style || !map.getSource?.(target.source)) {
+        complete = false;
+        continue;
+      }
+      map.setFeatureState({ ...target, id: regionId }, { fillColor });
+    } catch {
+      complete = false;
+    }
+  }
+  if (complete) applied.set(regionId, fillColor);
+  else applied.delete(regionId);
+}
+
+// A delayed updateData rejection must not replay old borders onto a
+// replacement source or roll back a newer assignment on the same one.
+export function restoreBoundarySnapshot(map, ref, source, features) {
+  const failed = () => {
+    if (ref.current.boundary === source) ref.current.boundary = null;
+  };
+  if (!map.style) return;
+  try {
+    if (map.getSource("polity-boundaries-source") !== source) return;
+    source.setData({ type: "FeatureCollection", features: [...features.values()] })?.catch?.(failed);
+  } catch {
+    failed();
+  }
+}

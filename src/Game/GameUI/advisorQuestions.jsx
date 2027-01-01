@@ -119,7 +119,7 @@ const SwitchRow = ({ label, hint, on, disabled, onToggle, strong = false }) => (
 );
 
 const KIND_ROWS = [
-  ["diplomacy", "Diplomacy", "Letters, deals, peace and the answers to foreign notes"],
+  ["diplomacy", "Diplomacy", "Letters, deals and replies. Only you can authorize peace."],
   ["actions", "Orders", "This turn's orders on the Actions board"],
   ["plans", "Plans and projects", "Opening, funding and calling off projects"],
   ["statements", "Public statements", "Statements made in your country's name"],

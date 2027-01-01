@@ -15,14 +15,15 @@ test("Country Editor loads the authoritative scenario Stats definition alongside
 test("scenario-defined Stats have a distinct edit surface; component-only guard applies only to standard Stats",()=>{
   assert.match(source, /hasCustomStatDefinition \? \(/);
   assert.match(source, /data-country-editor-custom-stats="true"/);
-  assert.match(source, /\) : !hasComponentBaseline \? \(/);
+  assert.match(source, /\) : !hasNationalBaseline \? \(/);
+  assert.match(source, /hasNationalBaseline = hasComponentBaseline \|\| Boolean\(baseline\?\.modernDay\)/);
   assert.match(source,/baseline\?\.statsDefinition\?\.custom === true/);
   assert.match(source,/\(baseline\?\.statsDefinition\?\.sections \|\| \[\]\)\.map\(\(section\)/);
 });
 
 test("custom saves go through the native sparse stat merge, with live intelligence recorded separately",()=>{
   assert.match(source,/countryCustomStatEditFromForm\(\{/);
-  assert.match(source,/hasCustomStatDefinition \? customEdit\.patch : hasComponentBaseline/);
+  assert.match(source,/hasCustomStatDefinition \? customEdit\.patch : hasNationalBaseline/);
   assert.match(source,/nextSheet = applyCountryStatPatchToWorld\(world, target, patch\)/);
   assert.match(source,/\[target\]: customEdit\.intelligenceRating/);
   assert.match(source,/if \(ratedNow !== Number\.isFinite\(baseline\?\.liveIntelligence\)/);

@@ -537,6 +537,13 @@ const buildWorldStyle = (basemapId, customBg, backgroundDeclared, isGlobe, terra
 // How long basemap tiles must keep loading before "Loading tiles…" shows.
 const LOADING_TOAST_DELAY_MS = 700;
 
+// Preserve the camera when changing styles or recovering from an outage.
+// Read it once per map mount. Panning need not re-render the world.
+function MapSurface({ readCamera, mapRef, ...props }) {
+  const [initialViewState] = useState(readCamera);
+  return <Map {...props} ref={mapRef} initialViewState={initialViewState} />;
+}
+
 function World({ mapRef, projection: requestedProjection, terrainEnabled, onInitialIdle }) {
   // What the scenario allows of its map (world.projection): a flat sheet may
   // not be wrapped round the 3D globe, whatever the player's setting says, and
@@ -653,13 +660,12 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   const ownPick = ownBasemapIdOf(otherDrawnPick);
   const ownPickBg = useOwnBasemap(ownPick);
   const otherDetailed = useDetailedMap(shownMap.starting ? null : shownMap.detailed, shownMap.fillOpacity);
-  const shownOwnBg = useMemo(() => {
-    if (shownMap.starting || shownMap.kind === "builtin") return null;
-    const base = ownPick ? ownPickBg : startingDrawn;
-    if (!base) return null;
-    return shownMap.kind === "detailed" && otherDetailed.tiles && base.kind === "vector" ? { ...base, terrain: otherDetailed.tiles } : base;
-  }, [shownMap.starting, shownMap.kind, ownPick, ownPickBg, startingDrawn, otherDetailed.tiles]);
   const otherMapShown = !shownMap.starting && shownMap.kind !== "builtin";
+  const drawnBase = otherMapShown ? (ownPick ? ownPickBg : startingDrawn) : null;
+  const relief = shownMap.kind === "detailed" ? otherDetailed.tiles : null;
+  const shownOwnBg = useMemo(() =>
+    relief && drawnBase?.kind === "vector" ? { ...drawnBase, terrain: relief } : drawnBase,
+  [drawnBase, relief]);
   const effectiveCustomBg = otherMapShown ? shownOwnBg || startingDrawn : useScenarioBackground ? customBg : null;
   // The download offer is for the detailed map on screen: the starting map's
   // (useCustomBackground) or the one picked.
@@ -759,22 +765,19 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     && !effectiveCustomBg
     && !effectiveBgDeclared
     && online;
-  const [natGeoDarkStyle, setNatGeoDarkStyle] = useState(null);
+  const styleRequest = useMemo(() => natGeoDarkActive
+    ? { terrainEnabled, terrainTileTemplate: TERRAIN_TILE_TEMPLATE }
+    : null, [natGeoDarkActive, terrainEnabled]);
+  const [loadedStyle, setLoadedStyle] = useState(null);
+  const natGeoDarkStyle = styleRequest && loadedStyle?.request === styleRequest ? loadedStyle.style : null;
   useEffect(() => {
-    if (!natGeoDarkActive) {
-      setNatGeoDarkStyle(null);
-      return undefined;
-    }
+    if (!styleRequest) return undefined;
     let cancelled = false;
-    setNatGeoDarkStyle(null);
     noteBasemapTransitionProgress(24);
-    loadNatGeoDarkStyle({
-      terrainEnabled,
-      terrainTileTemplate: TERRAIN_TILE_TEMPLATE,
-    })
+    loadNatGeoDarkStyle(styleRequest)
       .then((style) => {
         if (!cancelled) {
-          setNatGeoDarkStyle(style);
+          setLoadedStyle({ request: styleRequest, style });
           noteBasemapTransitionProgress(52);
         }
       })
@@ -790,9 +793,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
     };
   }, [
     finishBasemapTransition,
-    natGeoDarkActive,
+    styleRequest,
     noteBasemapTransitionProgress,
-    terrainEnabled,
   ]);
 
   const worldStyle = useMemo(() => {
@@ -936,7 +938,8 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
       perf.raf = requestAnimationFrame(sample);
     };
     perf.raf = requestAnimationFrame(sample);
-  }, [emitMapMotion]);
+  }, [emitMapMotion, mapRef]);
+  const readCamera = useCallback(() => viewStateRef.current, []);
   const handleMove = useCallback(({ viewState }) => {
     viewStateRef.current = viewState;
   }, []);
@@ -1055,6 +1058,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
   }, [
     emitMapMotion,
     finishBasemapTransition,
+    mapRef,
     natGeoDarkActive,
     natGeoDarkStyle,
     noteBasemapTransitionProgress,
@@ -1201,10 +1205,10 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
           }}
         />
       )}
-      <Map
+      <MapSurface
         key={mapInstanceKey}
-        ref={mapRef}
-        initialViewState={viewStateRef.current}
+        mapRef={mapRef}
+        readCamera={readCamera}
         minZoom={2.25}
         maxZoom={16}
         doubleClickZoom={false}
@@ -1270,7 +1274,7 @@ function World({ mapRef, projection: requestedProjection, terrainEnabled, onInit
         onMoveEnd={handleMoveEnd}
       >
         <MapScene isGlobe={isGlobe} />
-      </Map>
+      </MapSurface>
       {isGlobe && (
         <canvas
           id="oh-globe-lighting"

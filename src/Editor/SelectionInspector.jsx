@@ -76,6 +76,7 @@ const FitToBackground = ({ api, selection, regionEpoch }) => {
     reachRef.current = 0;
     setReach(0);
     setMetersPerPixel(null);
+    setStatus("");
   };
   // Mounted afresh for each selection (keyed on it); what is shown is kept.
   useEffect(() => () => {
@@ -84,8 +85,15 @@ const FitToBackground = ({ api, selection, regionEpoch }) => {
     sessionRef.current = null;
   }, []);
   useEffect(() => {
-    const session = sessionRef.current?.session;
-    if (session && !session.current()) reset();
+    const entry = sessionRef.current;
+    if (!entry || entry.session?.current()) return;
+    // An undo can replace the geometry while the background is still loading.
+    // Invalidate immediately and let a new drag supersede the visual reset.
+    sessionRef.current = null;
+    cancelAnimationFrame(frameRef.current);
+    frameRef.current = requestAnimationFrame(() => {
+      if (!sessionRef.current) reset();
+    });
   }, [regionEpoch]);
 
   const start = () => {
@@ -125,17 +133,19 @@ const FitToBackground = ({ api, selection, regionEpoch }) => {
     reachRef.current = value;
     setReach(value);
     start().then((session) => {
+      if (!session || sessionRef.current?.session !== session || value !== reachRef.current) return;
       cancelAnimationFrame(frameRef.current);
       frameRef.current = requestAnimationFrame(() => {
-        if (session && !session.preview(value)) reset();
+        if (sessionRef.current?.session === session && !session.preview(value)) reset();
       });
     });
   };
   const keep = () => {
     const value = reachRef.current;
     sessionRef.current?.promise.then((session) => {
+      if (!session || sessionRef.current?.session !== session || value !== reachRef.current) return;
       cancelAnimationFrame(frameRef.current);
-      if (session && !(session.preview(value) && session.commit())) reset();
+      if (!(session.preview(value) && session.commit())) reset();
     });
   };
 
@@ -169,44 +179,42 @@ const FitToBackground = ({ api, selection, regionEpoch }) => {
 // militaryDefaults: what an empty military field stands for in this scenario
 // (militaryForm.js militaryDefaultsFor), or null for a map opened on its own.
 const SelectionInspector = ({ api, selection, types, colors, colorOverrides, setColorOverride, flags, setFlag, onOpenFlagPicker, tags, setTags, setSelection, polities = {}, upsertPolity, commitCountryDraft = null, regionEpoch = 0, onOpenPolities, groups = {}, onOpenGroups, onCopyToClipboard = null, freezingRegions = [], onSetFreezing = null, militaryDefaults = null }) => {
+  // The editor mutates features in place. Keep a draft for this selection
+  // and map revision only, including when a previous input flushes on unmount.
+  const selectionKey = JSON.stringify(selection);
+  const revision = useMemo(() => ({ api, selectionKey, regionEpoch }), [api, selectionKey, regionEpoch]);
   const summaries = useMemo(
-    () => (api ? selection.map((id) => api.getRegionSummary(id)).filter(Boolean) : []),
-    [api, selection, regionEpoch],
+    () => (revision.api ? selection.map((id) => revision.api.getRegionSummary(id)).filter(Boolean) : []),
+    [revision, selection],
   );
-  const [form, setForm] = useState({ name: "", typeId: "", owner: "", claimants: [], claimantsMixed: false, group: "" });
-  // What the Polity field shows while it is being typed in; null when it is
-  // not, so the field follows the owner (and a rename in the Polities panel).
-  const [ownerDraft, setOwnerDraft] = useState(null);
-  // Recomputed per selection rather than memoised on the region set: the map has
-  // no change event to key on, and a scan of 3,662 features to build ~230 strings
-  // is cheap next to opening a panel.
-  const countryNames = useMemo(
-    () => (api?.listOwners ? api.listOwners() : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [api, selection.join(","), regionEpoch],
-  );
-  const polityOptions = useMemo(() => {
-    const keys = new Set([...countryNames, ...Object.keys(polities || {})]);
-    return [...keys]
-      .map((key) => ({ key, name: String(polities?.[key]?.name || key) }))
-      .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
-  }, [countryNames, polities]);
-
-  useEffect(() => {
-    // Claimants are an array: the field shows the claims every region shares,
-    // and a selection whose lists differ is marked mixed.
-    const claimants = commonClaimants(summaries.map((s) => s.claimants || []));
-    setForm({
+  const [draft, setDraft] = useState(null);
+  const claimants = commonClaimants(summaries.map((s) => s.claimants || []));
+  const initial = {
+    revision,
+    ownerDraft: null,
+    form: {
       name: summaries.length === 1 ? summaries[0].name : "",
       typeId: commonOr(summaries.map((s) => s.typeId)),
       owner: commonOr(summaries.map((s) => s.owner || "")),
       claimants: claimants.shown,
       claimantsMixed: claimants.mixed,
       group: commonOr(summaries.map((s) => s.group || "")),
-    });
-    setOwnerDraft(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection.join(","), regionEpoch]);
+    },
+  };
+  const current = (state) => state?.revision === revision ? state : initial;
+  const { form, ownerDraft } = current(draft);
+  const setForm = (update) => setDraft((state) => {
+    const active = current(state);
+    return { ...active, form: update(active.form) };
+  });
+  const setOwnerDraft = (value) => setDraft((state) => ({ ...current(state), ownerDraft: value }));
+  const countryNames = useMemo(() => revision.api?.listOwners?.() ?? [], [revision]);
+  const polityOptions = useMemo(() => {
+    const keys = new Set([...countryNames, ...Object.keys(polities || {})]);
+    return [...keys]
+      .map((key) => ({ key, name: String(polities?.[key]?.name || key) }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+  }, [countryNames, polities]);
 
   if (!selection.length) return null;
   const groupRegistry = normalizeGroups(groups);
@@ -434,6 +442,7 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
             title="What this country IS — ideology, alignment, posture. Shown in the country panel, and given to the AI as context for everything this country does."
           >
             <TagField
+              key={form.owner}
               value={ownerTags}
               suggestions={TAG_SUGGESTIONS}
               onChange={(next) => setTags(form.owner, next)}
@@ -470,6 +479,7 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
           title="Countries that claim this region. With any claimant set, the region renders STRIPED — the current owner's colour plus each claimant's — here and in the game."
         >
           <TagField
+            key={selectionKey}
             value={form.claimants}
             suggestions={polityOptions.map((row) => row.key)}
             placeholder={form.claimantsMixed ? "mixed — adds to every region…" : undefined}
@@ -560,7 +570,7 @@ const SelectionInspector = ({ api, selection, types, colors, colorOverrides, set
             <Icon name="trash" size={13} /> Delete
           </button>
         </div>
-        {api?.fitBackground?.() && <FitToBackground key={selection.join(",")} api={api} selection={selection} regionEpoch={regionEpoch} />}
+        {api?.fitBackground?.() && <FitToBackground key={selectionKey} api={api} selection={selection} regionEpoch={regionEpoch} />}
       </InspectorSection>
     </Panel>
   );

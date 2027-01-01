@@ -17,6 +17,7 @@ import {
   createAdvisorContact,
   politicalAdvisorOffices,
   replaceAdvisorThread,
+  recordInstitutionCompletion,
   reviseAdvisorContact,
   withSavedActionReceipts,
 } from "./advisorThreads.js";
@@ -421,4 +422,30 @@ test("N036 per-contact opt-in is default-off, strict and stored-recipient bound"
   assert.throws(()=>reviseAdvisorContact(rows,base.id,{...base,recipientType:ADVISOR_RECIPIENT_TYPES.MINISTER}),/existing conversation history/);
  }
  assert.equal(characterMayReadSimulationRules(createAdvisorContact([], {...base,recipientType:ADVISOR_RECIPIENT_TYPES.MINISTER,canReadSimulationRules:true})[0]),false);
+});
+
+test("an institution confirmation follows its reviewed reply across new messages, retries and undo", () => {
+  const subject = { role: "advisor", id: "proposal", text: "Two recommendations" };
+  const other = { role: "advisor", id: "new", text: "Unrelated" };
+  const notice = { role: "notice", id: "news" };
+  const rows = [notice, other, subject];
+  const saved = recordInstitutionCompletion(rows, subject, 1);
+  assert.equal(saved[0], notice);
+  assert.equal(saved[1], other);
+  assert.deepEqual(saved[2].completedInstitutionDrafts, [1]);
+  assert.equal(recordInstitutionCompletion(saved, subject, 1), saved);
+  assert.deepEqual(recordInstitutionCompletion(saved, subject, 0)[2].completedInstitutionDrafts, [1, 0]);
+  assert.equal(recordInstitutionCompletion(rows, { ...subject, text: "Different proposal" }, 0), rows);
+  assert.equal(recordInstitutionCompletion(rows, { ...subject, id: "gone" }, 0), rows);
+  const duplicates = [...rows, subject];
+  assert.equal(recordInstitutionCompletion(duplicates, subject, 0), duplicates);
+  const foreign = [{ ...subject, threadId: "another" }];
+  assert.equal(recordInstitutionCompletion(foreign, subject, 0), foreign);
+  const stale = replaceAdvisorThread(saved, CHIEF_ADVISOR_THREAD, rows);
+  assert.deepEqual(stale, saved);
+  assert.deepEqual(withSavedActionReceipts(rows, saved), saved);
+  assert.deepEqual(withSavedActionReceipts(saved, rows), rows);
+  assert.deepEqual(replaceAdvisorThread(rows, CHIEF_ADVISOR_THREAD, saved), rows);
+  assert.equal(withSavedActionReceipts(saved, saved), saved);
+  assert.deepEqual(replaceAdvisorThread(saved, CHIEF_ADVISOR_THREAD, [], { clearNotices: true }), []);
 });

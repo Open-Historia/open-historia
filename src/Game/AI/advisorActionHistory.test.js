@@ -121,3 +121,41 @@ test("production sanitizes both loaded histories and immediate prior replies wit
   assert.match(panel, /loadHistory\(selectedMessages, id, \{ character: advisorContacts\(saved\)\.some/);
   assert.match(panel, /loadHistory\(merged, threadId, \{ character: advisorContacts\(saved\)\.some/);
 });
+
+test("an order fence attached to prose never leaks the previous order back into model history", () => {
+  const ops = JSON.stringify([
+    { title: "Заявка на ремонт", text: "Запросить осмотр." },
+    { title: "Проект отчёта", text: "Отправить редактору." },
+  ], null, 2);
+  for (const newline of ["\n", "\r\n"]) {
+    const text = ["Два предложения.**```actions", ops, "```", "Дополнение."].join(newline);
+    const expected = "Два предложения.**" + newline + "Дополнение.";
+    const source = [{ role: "user", parts: [{ text }] }, { role: "model", parts: [{ text }] }];
+    const replay = sanitizeAdvisorModelHistory(source);
+    assert.equal(renderHistoricalAdvisorReply({ text }), expected);
+    assert.equal(replay[1].parts[0].text, expected);
+    assert.equal(replay[0].parts[0].text, text);
+    assert.equal(source[1].parts[0].text, text);
+    assert.deepEqual(sanitizeAdvisorModelHistory(replay), replay);
+  }
+});
+
+test("replay strips mixed inline, bare, mislabelled and fenced orders without removing other drafts", () => {
+  const orders = JSON.stringify([{title:"Редакция", text:"Не повторять старую запись."}]);
+  const embedded = JSON.stringify([{title:"План", text:"Пример ``` и оставшееся поле",id:resolvedBorisId}]);
+  const draft = "```projects\n[{\"op\":\"update\"}]\n```";
+  const text = [
+    "Начало.```carryout", embedded, "```", "Дальше.", orders,
+    "```json", orders, "```", draft, "Конец.```actions " + orders + "```",
+  ].join("\n");
+  const clean = redactHistoricalAdvisorActionBlocks(text);
+  assert.ok(clean.includes(draft));
+  assert.doesNotMatch(clean, /action-advisor-reply-|оставшееся поле|Редакция|Не повторять|carryout|actions/);
+  assert.deepEqual(clean.split(/\n+/), ["Начало.", "Дальше.", ...draft.split("\n"), "Конец."]);
+  assert.equal(redactHistoricalAdvisorActionBlocks(clean),clean);
+});
+
+test("an unfinished attached list with JSON backticks stays out of the replay", () => {
+  const text = "Reply.```actions\n[{\"title\":\"Read ``` this\",\"text\":\"not a new order";
+  assert.equal(redactHistoricalAdvisorActionBlocks(text), "Reply.");
+});

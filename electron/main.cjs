@@ -1006,8 +1006,13 @@ const createMainWindow = () => {
     // this window needs a context menu at all is to surface what this enables.
     webPreferences: { spellcheck: true },
   });
+  // The shared page calls itself "Open Historia". Once it loads, Electron
+  // would replace the beta's title with that name, making the two games
+  // indistinguishable in the task switcher, even after a language change.
+  if (IS_BETA) win.on("page-title-updated", (event) => event.preventDefault());
   // Ctrl+= zooms in as Ctrl+- zooms out (zoomKeys.cjs).
   attachZoomKeys(win.webContents);
+  require("./campaignClock.cjs").attachCampaignClock(win.webContents, `http://localhost:${process.env.PORT || 3000}`);
   // The Advisor's microphone, for the game's own page only (microphone.cjs).
   installMicrophonePermission(win.webContents.session, {
     origin: () => `http://localhost:${process.env.PORT || 3000}`,

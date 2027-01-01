@@ -89,14 +89,26 @@
   transition: background-color .15s linear, border-color .15s linear, transform .15s cubic-bezier(.2, .8, .2, 1);
 }
 .oh-setup-language {
-  align-items: flex-start;
-  display: flex;
-  flex-direction: column;
-  gap: .15rem;
-  min-height: 3.4rem;
-  padding: .6rem .8rem;
+  display: grid;
+  align-content: center;
+  grid-template-columns: 1.65rem minmax(0, 1fr);
+  gap: .12rem .62rem;
+  min-height: 3.6rem;
+  min-width: 0;
+  padding: .55rem .65rem;
   text-align: start;
 }
+.oh-setup-language-flag {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  width: 100%;
+  aspect-ratio: 1.5;
+  object-fit: cover;
+  border-radius: .18rem;
+  outline: 1px solid var(--oh-ui-line, rgba(255,255,255,.15));
+}
+.oh-setup-language > span { grid-column: 2; overflow-wrap: anywhere; }
 .oh-setup-language:hover:not(:disabled), .oh-setup-theme:hover {
   background: var(--oh-ui-hover, #232327);
   border-color: var(--oh-ui-line, rgba(255, 255, 255, .22));

@@ -77,7 +77,7 @@ test("every agreement type is drawn, a group's deals among them", () => {
   }
   assert.deepEqual(
     [...new Set(Object.values(AGREEMENT_CATEGORY))].sort(),
-    ["access", "agreement", "alliance", "crackdown", "friendly", "guarantee", "nonAggression", "peace", "trade"],
+    ["access", "agreement", "alliance", "cooperation", "crackdown", "friendly", "guarantee", "nonAggression", "peace", "trade"],
   );
 });
 

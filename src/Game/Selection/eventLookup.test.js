@@ -55,3 +55,29 @@ test("no ids, no read", async () => {
   assert.deepEqual(await resolveEventsById(["", null], { readEvents }), []);
   assert.equal(readEvents.reads, 0);
 });
+
+test("cards opened together share the log read and remember all missing IDs", async () => {
+  clearEventLookup();
+  const readEvents = counting(log);
+  const [ship, town] = await Promise.all([
+    resolveEventsById(["e1", "unknown"], { readEvents }),
+    resolveEventsById(["e2", "expired"], { readEvents }),
+  ]);
+  assert.equal(ship[0].id, "e1");
+  assert.equal(town[0].id, "e2");
+  assert.deepEqual(await resolveEventsById(["unknown", "expired"], { readEvents }), [null, null]);
+  assert.equal(readEvents.reads, 1);
+});
+
+test("an earlier save finishing late cannot fill the current game's event cache", async () => {
+  clearEventLookup();
+  const old = Promise.withResolvers();
+  const delayed = resolveEventsById(["e1"], { readEvents: () => old.promise });
+  clearEventLookup();
+  const readEvents = counting([{ id: "e1", title: "Current game" }]);
+  assert.equal((await resolveEventsById(["e1"], { readEvents }))[0].title, "Current game");
+  old.resolve(log);
+  assert.deepEqual(await delayed, [null]);
+  assert.equal((await resolveEventsById(["e1"], { readEvents }))[0].title, "Current game");
+  assert.equal(readEvents.reads, 1);
+});

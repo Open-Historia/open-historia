@@ -1,6 +1,7 @@
 /*! Open Historia - read-only Treasury presentation over canonical normalized World. AGPL-3.0-or-later. */
 import { buildOwnerAliasMap, createOwnerResolver, toCountryName } from "./ownerNames.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
+import { peaceObligations } from "./peacePayments.js";
 import { projectFundingMode } from "./projectEngine.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { treasuryOpeningContext } from "./nationalTreasuryOpening.js";
@@ -51,11 +52,15 @@ export const nationalTreasuryView = (world, game, { target = game?.country, shar
   }
   const base = { owner: actor, accountingUnit: treasury.accountingUnit, source: account.source,
     ...(account.openingAssessment ? { openingAssessment: account.openingAssessment } : {}) };
-  if (!treasury.settlement) return {
-    ...base, status: "opening", asOfDate: account.cashAsOfDate, liquidCashMinor: account.liquidCashMinor,
-    monthlyCashFlows: account.monthlyCashFlows ?? null, pendingRates: [], receipts: [],
-    ...(account.monthlyCashFlows?{budgetComposition:budgetCompositionView(account,null,account.cashAsOfDate)}:{}),
-  };
+  if (!treasury.settlement) {
+    const reparationObligations = peaceObligations(world, actor);
+    return {
+      ...(reparationObligations.length ? { reparationObligations } : {}),
+      ...base, status: "opening", asOfDate: account.cashAsOfDate, liquidCashMinor: account.liquidCashMinor,
+      monthlyCashFlows: account.monthlyCashFlows ?? null, pendingRates: [], receipts: [],
+      ...(account.monthlyCashFlows?{budgetComposition:budgetCompositionView(account,null,account.cashAsOfDate)}:{}),
+    };
+  }
   const receipts = treasury.settlement.receipts.filter((receipt) => receipt.owner === actor).slice(-12).reverse();
   const last = receipts[0];
   const asOfDate = last?.toDate ?? account.cashAsOfDate;

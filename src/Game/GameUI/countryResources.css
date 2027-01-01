@@ -1,0 +1,112 @@
+/* Country supply and trade. */
+.oh-supply, .oh-trade-action[data-open=true] {
+  margin-block: .6rem;
+  font-size: .79rem;
+  border-radius: 12px;
+  color: var(--dossier-text, var(--oh-ui-text, #eef3f7));
+  background: var(--dossier-surface, var(--oh-ui-surface, #182332));
+  border: 1px solid var(--dossier-line, rgba(162, 191, 212, .25));
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.oh-trade-action[data-open=true] { flex: 1 1 100%; padding: .8rem; min-width: 0; }
+.oh-trade-action button, .oh-supply button, .oh-supply select, .oh-trade-action select {
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  min-height: 1.8rem;
+  max-width: 100%;
+  color: var(--oh-ui-text, #d7e5f0);
+  border: 1px solid var(--oh-ui-line, rgba(255,255,255,.15));
+  background: var(--oh-ui-overlay-card, rgba(255,255,255,.055));
+  border-radius: 8px;
+  padding: .35rem .7rem;
+}
+.oh-trade-action select, .oh-supply select {
+  margin-top: .32rem;
+  width: 100%;
+  background: var(--dossier-ink, var(--oh-ui-bg, #111924));
+  color: var(--dossier-text, #eef3f7);
+}
+.oh-trade-action small {
+  display: block;
+  line-height: 1.45;
+  margin: .4rem 0;
+  color: var(--dossier-muted, var(--oh-ui-text, #c0d0df));
+}
+.oh-trade-timing { margin: 0 0 .55rem; color: var(--dossier-gold, #efc579); }
+.oh-trade-heading { display: block; margin-top: .65rem; }
+.oh-trade-action button:disabled, .oh-supply button:disabled { opacity: .58; cursor: default; }
+.oh-trade-action [data-oh-part="country.sanctions"], .oh-trade-action [data-oh-part="country.sanctionConfirm"] {
+  border-color: #d6a64470; color: var(--dossier-gold, #efc579);
+}
+.oh-trade-action button:enabled:hover, .oh-supply button:enabled:hover { background: #79b4d52b; }
+.oh-supply summary { cursor: pointer; padding: .8rem; color: var(--dossier-accent); }
+.oh-supply summary strong { font-size: .9rem; }
+.oh-supply summary span { display: inline-block; margin-inline-start: .72rem; color: var(--dossier-muted); }
+.oh-supply summary b { color: var(--dossier-text); }
+.oh-supply-content { padding: .75rem; border-top: 1px solid var(--dossier-line); line-height: 1.4; }
+.oh-supply-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap: .55rem; }
+.oh-supply-metrics > div { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; }
+.oh-supply-metrics span, .oh-supply-content small { color: var(--dossier-muted); font-size: .72rem; }
+.oh-supply-metrics b { font-size: clamp(.95rem,4cqw,1.3rem); }
+.oh-supply-content h4 { margin: 1rem 0 .45rem; color: var(--dossier-accent); font-size: .8rem; }
+.oh-supply-table { display: grid; gap: .6rem; margin-bottom: .65rem; }
+.oh-supply-table > div {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr .9fr .9fr;
+  gap: .32rem;
+  align-items: end;
+  text-align: end;
+}
+.oh-supply-table > div > :first-child { text-align: start; }
+.oh-supply-table [role=columnheader] { font-size: .7rem; color: var(--dossier-muted); }
+.oh-supply-table [role=columnheader]:nth-child(2) { color: var(--dossier-gain); }
+.oh-supply-table [role=columnheader]:nth-child(3) { color: var(--dossier-gold); }
+.oh-supply .oh-short, .oh-supply-table [role=columnheader]:nth-child(4) { color: var(--dossier-loss); }
+.oh-supply-table > div > i {
+  grid-column: 1 / -1;
+  display: flex;
+  background: var(--dossier-loss);
+  height: .33rem;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.oh-supply-table i i:first-child { background: var(--dossier-gain); }
+.oh-supply-table i i + i { background: var(--dossier-gold); }
+.oh-trade-projection { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .3rem .6rem; margin-block: .72rem; }
+.oh-trade-projection b { text-align: end; }
+.oh-supply-build { margin-top: .8rem; display: grid; gap: .5rem; }
+.oh-supply-build button { color: var(--dossier-accent); }
+@container (max-width: 365px) {
+  .oh-supply-metrics { grid-template-columns: minmax(0, 1fr); gap: .22rem; }
+  .oh-supply-metrics > div { flex-direction: row; align-items: center; }
+  .oh-supply-table { font-size: .7rem; }
+  .oh-supply-content { padding: .6rem; }
+}
+.oh-supply-content small { display: block; margin-block: .35rem; }
+.oh-supply { scroll-margin-block-start: 4.8rem; }
+.oh-supply summary { scroll-margin-block-start: 4.8rem; }
+
+.oh-country-dossier-tabs[data-production=true] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.oh-country-dossier-tabs[data-production=true] button { font-size: .68rem !important; }
+.oh-supply-table i i:nth-child(3) { background: var(--dossier-accent); }
+.oh-supply-released { color: var(--dossier-accent); grid-column: 1 / -1; font-size: .73rem; }
+@container (max-width: 430px) {
+  /* Share the remaining width after measuring translated labels. */
+  .oh-country-dossier-tabs[data-production=true] { display: flex !important; }
+  .oh-country-dossier-tabs[data-production=true] button { flex-basis: max-content !important; font-size: .59rem !important; }
+}
+.oh-trade-readiness { border-block-start: 1px solid var(--dossier-line, rgba(162,191,212,.25)); padding-block-start: .55rem; }
+.oh-trade-readiness strong { font-size: .78rem; }
+.oh-trade-readiness .oh-trade-projection { margin-block-start: .4rem; }
+
+.oh-trade-energy {
+    background: var(--dossier-raised, rgba(255,255,255,.035));
+    margin-block-start: .45rem;
+    padding: .45rem .6rem;
+    border-radius: .55rem;
+}
+.oh-trade-energy .oh-trade-projection { margin: .35rem 0 0; grid-template-columns: minmax(0, 1fr) auto; }
+.oh-trade-energy > strong { color: var(--dossier-accent); }
+.oh-supply-content .oh-supply-pressure { display: block; margin-top: .55rem; }

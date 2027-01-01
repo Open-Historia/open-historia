@@ -4,10 +4,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { regionHit, featureHost, locateFeature } from "./featureHost.js";
+import { pickIndustrialRegion, readIndustrialMap, showIndustrialMap } from "./industrialMap.js";
 import * as typesModule from "../../runtime/regionTypes.js";
 
 const source = readFileSync(new URL("./Nations.jsx", import.meta.url), "utf8");
-const start = source.indexOf("  const handleRegionClick = useCallback(");
+const start = source.indexOf("  const lookupRegion = useCallback(");
 const end = source.indexOf("\n  useEffect(() => {", start);
 assert.ok(start >= 0 && end > start, "gameplay click handler");
 const types = [
@@ -26,11 +28,13 @@ const hit = (id, extra = {}) => ({ properties: { GID_1: id, name: id, owner: "Fr
 const marker = { layer: { id: "markers-shapes-rig" }, properties: { id: "rig", name: "Oil platform", ownerCode: "France", kind: "rig" }, geometry: { coordinates: [12, 43] } };
 const fleet = { properties: { id: "fleet" } };
 
-const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true } = {}) => {
+const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true, originalEvent = null } = {}) => {
   const calls = [];
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
   const deps = {
+    pickIndustrialRegion, featureHost, regionHit, regionLookup: null,
+    React: { useImperativeHandle: () => {} },
     useCallback: (fn) => fn,
     map: {
       getLayer: (name) => layers.has(name),
@@ -46,7 +50,6 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
     ownerLookupRef: { current: new Map() },
     trueOwnershipRef: { current: null },
     getWorldStateSnapshot: () => ({}),
-    resolveRegionName: (_id, name) => name,
     toCountryName: (name) => name,
     V_NEXT_MARKER_SHAPE_LAYER_IDS: ["markers-shapes-rig"],
     diplomaticViewRef: { current: null },
@@ -65,7 +68,7 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
   };
   const keys = Object.keys(deps);
   const handler = new Function(...keys, source.slice(start, end) + "\nreturn handleRegionClick;")(...keys.map((key) => deps[key]));
-  await handler({ point: { x: 20, y: 40 }, lngLat: { lng: 12, lat: 43 } });
+  await handler({ originalEvent, point: { x: 20, y: 40 }, lngLat: { lng: 12, lat: 43 } });
   return calls;
 };
 const selection = (calls) => calls.filter(([name]) => ["region", "ocean", "unit", "feature", "deploy", "settle", "admin"].includes(name));
@@ -116,4 +119,93 @@ test("N033: explicitly armed deployment and structure placement do not use terri
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], action);
   }
+});
+
+test("construction selects the land under a marker without opening another tool or placing an order", async () => {
+  const selected = [];
+  const close = showIndustrialMap({ select: id => selected.push(id) });
+  try {
+    assert.deepEqual(selection(await runClick({ region: hit("land-2"), unit: fleet, feature: marker })), []);
+    assert.deepEqual(selection(await runClick({ region: hit("land-2"), authored: false })), []);
+    assert.deepEqual(selection(await runClick()), []);
+    assert.deepEqual(selected, ["land-2", "land-2", ""]);
+  } finally {
+    close();
+  }
+  assert.equal(readIndustrialMap(), null);
+  assert.equal(selection(await runClick({ region: hit("land-2") }))[0][0], "region");
+});
+
+test("the industrial layer preserves Shift on a province, ignores right clicks and consumes water clicks", async () => {
+  const calls = [];
+  const close = showIndustrialMap({ select: (id, fill) => calls.push([id, fill]) });
+  try {
+    for (const [region, originalEvent] of [[hit("land-2"), { button: 0, shiftKey: true }], [hit("land-2"), { button: 2 }],
+      [null, { button: 0, shiftKey: true }], [hit("land-2"), { button: 0 }]]) {
+      assert.deepEqual(selection(await runClick({ region, originalEvent })), []);
+    }
+    assert.deepEqual(calls, [["land-2", true], ["", true], ["land-2", false]]);
+  } finally { close(); }
+});
+
+test("search resolves the same live region as a click after the camera and authored tiles arrive", async () => {
+  const listeners = new Map(), cards = [];
+  let moving = true, drawn = false;
+  const map = {
+    style: {},
+    on: (event, fn) => listeners.set(event, fn),
+    off: (event, fn) => { if (listeners.get(event) === fn) listeners.delete(event); },
+    isMoving: () => moving,
+    project: ([x, y]) => ({ x: x + 20, y: y + 15 }),
+    getCanvas: () => ({ clientWidth: 391, clientHeight: 710 }),
+    getLayer: name => ["custom-regions-fill", "regions-fill"].includes(name),
+    queryRenderedFeatures(point, { layers }) {
+      assert.deepEqual(layers, ["custom-regions-fill"]);
+      assert.deepEqual(point, { x: 27, y: 33 });
+      return drawn ? [hit("land-2")] : [];
+    },
+  };
+  const lookup = { current: event => regionHit(map, event, {
+    candidateLayers: ["custom-regions-fill"], canSelectRegion: policy(types, records), lookup: new Map([["land-2", "Spain"]]),
+    ownership: { shown: { "land-2": "Spain" }, world: { "land-2": "Portugal" } }, renames: { "land-2": "Coast" },
+  }) };
+  const city = { lng: 7, lat: 18 };
+  const close = locateFeature(map, lookup, city, host => cards.push(host));
+  await Promise.resolve();
+  assert.equal(cards.length, 0);
+  moving = false;
+  listeners.get("moveend")();
+  assert.equal(cards.length, 0);
+  drawn = true;
+  listeners.get("idle")();
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].hostRegion.GID_1, "land-2");
+  assert.equal(cards[0].hostRegionName, "Coast");
+  assert.equal(cards[0].hostRegion.owner, "Portugal");
+  assert.equal(listeners.size, 0);
+  close();
+  const cancel = locateFeature(map, lookup, city, host => cards.push(host));
+  cancel();
+  await Promise.resolve();
+  assert.equal(cards.length, 1);
+  assert.equal(listeners.size, 0);
+  assert.equal(featureHost({ selectable: false, regionName: "Sea" }, city).hostRegion, null);
+});
+
+test("the entire highlighted industrial polygon wins over an unrelated ordinary map hit", () => {
+  const calls = [];
+  const close = showIndustrialMap({ select: (...args) => calls.push(args) });
+  const point = { x: 620, y: 430 };
+  const map = {
+    getLayer: () => true,
+    queryRenderedFeatures(p, { layers }) {
+      assert.equal(p, point);
+      assert.deepEqual(layers, ["industry-repair-fill", "industry-fill"]);
+      return [{ properties: { id: "inland", GID_1: "old" } }];
+    },
+  };
+  try {
+    assert.ok(pickIndustrialRegion(() => assert.fail("ordinary hit must not win"), { shiftKey: true }, map, point));
+    assert.deepEqual(calls, [["inland", true]]);
+  } finally { close(); }
 });

@@ -38,7 +38,7 @@ export const repairEscapedEventProse = (value) => {
       .replace(/\\n\\n/g, "\n\n")
       .replace(/\\r\\n(?=\s*>)/g, "\n")
       .replace(/\\n(?=\s*>)/g, "\n")
-      .replace(/\\\"/g, '"')
+      .replace(/\\"/g, '"')
     : source;
   return repaired.replace(/\r\n?/g, "\n").trim();
 };

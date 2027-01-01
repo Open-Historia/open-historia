@@ -35,11 +35,14 @@ import { normalizeFeatureOverrides, normalizeFeatureSettings } from "../../../se
 import { assertEconomicDisplayCurrencyChoice } from "../economicDisplayCurrency.js";
 import { applyReviewedScenarioDiplomacy, assertScenarioDiplomaticHistoryPatch } from "../scenarioDiplomacyReview.js";
 import { assertFreshScenarioTreasurySeed } from "../../../server/scenarioTreasurySeed.js";
+import { blankScenarioWorld, hasEarlierScenarioDiplomacy } from "../../../server/blankScenarioWorld.js";
 import { assertCustomStatsAsset, seedCustomStatGrowth } from "../statIndexDefinitions.js";
-import {seedScenarioStatBaselines,assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
+import { seedOpeningEconomy } from "../modernDayEconomy.js";
+import {assertScenarioBaselineDefinition,assertScenarioBundleBaselines,bundleStatsDefinition} from "../scenarioStatBaselines.js";
 import { assertTreasuryIntakeReview } from "../../../server/treasuryIntakeReview.js";
 import { assertExpectedRuntimeWorldGame } from "../../../server/runtimeWorldWriteGuard.js";
 import { actorTransitionSidecars, assertActorTransitionRequest, assertRuntimeActorWrite, assertControlSession, assertUnchangedControl, assertTransitionBase, TRANSITION_BASE_KEYS, transitionBaseHashes } from "../../../server/runtimeActorTransition.js";
+import { applyFlagChoice, isFlagChoice } from "../../../server/runtimeFlagChoice.js";
 import { applyUnitOrderCommit, isUnitOrderCommit } from "../../../server/runtimeUnitOrder.js";
 // Imported, not mirrored: server/ownerMigration.js is pure ESM with no node
 // imports, so Vite bundles it into the web build. One implementation of the
@@ -1201,9 +1204,13 @@ const validateTurnCommitShape = (payload) => {
 // independent read-modify-writes. putGame writes the game and its lean catalog
 // row in one IndexedDB transaction, so readers see old or new, never a mixture.
 const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async () => {
-  const paired=isUnitOrderCommit(payload);
+  const order = isUnitOrderCommit(payload);
+  const flag = isFlagChoice(payload);
+  const paired = order || flag;
+  if (order && flag) throw new Error("Cannot combine an order and a flag change.");
+  if (flag && !String(payload.expectedGameId ?? "").trim()) throw new Error("Flag choice requires an active campaign.");
   if (!paired) validateTurnCommitShape(payload);
-  if (paired && !String(payload.expectedGameId??"").trim()) throw new Error("Unit order requires an active campaign.");
+  if (order && !String(payload.expectedGameId??"").trim()) throw new Error("Unit order requires an active campaign.");
   const sidecars = actorTransitionSidecars(payload);
   if ((Object.keys(sidecars).length || Object.hasOwn(payload, "expectedActor") || Object.hasOwn(payload, "expectedTurnActor") || Object.hasOwn(payload,"expectedRestoreActor")) && !String(payload.expectedGameId ?? "").trim()) throw new Error("Actor transition requires an expected campaign.");
   let activeGame = await getActiveGameRecord();
@@ -1234,12 +1241,17 @@ const writeRuntimeTurnState = (payload,controlSession) => serializeWrite(async (
     assertTransitionBase(payload.expectedTransitionBase,await transitionBaseHashes(raw));
   }
   if (paired) {
-    const assets=applyUnitOrderCommit(payload,activeGame.id,jsonAsset(activeGame,"game"),
-      jsonAsset(activeGame,"actions"),jsonAsset(activeGame,"world"),resolveOwnerRef);
-    activeGame={...activeGame,json:{...activeGame.json,...assets}};
-    writeGameMeta(activeGame,{});
+    const assets = flag
+      ? applyFlagChoice(payload, activeGame.id, liveGame, jsonAsset(activeGame, "world"),
+        await readRuntimeJsonAsset("flags", activeGame), await readRuntimeJsonAsset("colors", activeGame))
+      : applyUnitOrderCommit(payload, activeGame.id, liveGame,
+        jsonAsset(activeGame, "actions"), jsonAsset(activeGame, "world"), resolveOwnerRef);
+    // Flags and colours are optional assets outside the game's json group.
+    activeGame = flag ? { ...activeGame, flags: assets.flags, colors: assets.colors }
+      : { ...activeGame, json: { ...activeGame.json, ...assets } };
+    writeGameMeta(activeGame, {});
     await putGame(activeGame);
-    return {transactionId:"web-unit-"+Date.now(),assets};
+    return {transactionId: (flag ? "web-flag-" : "web-unit-") + Date.now(), assets};
   }
   assertActorTransitionRequest(payload, jsonAsset(activeGame, "game"));
   const world = canonicalizeWorldCountryRefs(payload.world);
@@ -1439,6 +1451,7 @@ const createScenario = async (body = {}) => {
     // Not the cover.
     record.json = {};
     for (const key of JSON_ASSET_KEYS) record.json[key] = cloneJson(baseRecord.json?.[key] ?? JSON_ASSET_DEFAULTS[key]);
+    record.json.world = blankScenarioWorld(record.json.world);
     copyOptionalJsonAssets(record, baseRecord);
     record.geojson = { ...(baseRecord.geojson ?? {}) };
   }
@@ -1664,7 +1677,8 @@ const createGame = async (body = {}) => {
   if (sourceScenarioSummary) {
     assertFreshScenarioTreasurySeed(record.json.world, record.json.game?.gameDate);
     const statsDefinition=typeof record.stats === "string" ? parseJsonValue(record.stats, null) : record.stats;
-    record.json.world=seedScenarioStatBaselines(record.json.world,sourceTreasuryWorld,statsDefinition??null);
+    record.json.world = seedOpeningEconomy(record.json.world, sourceTreasuryWorld, statsDefinition ?? null,
+      record.json.game, sourceScenarioSummary.id);
     record.json.world = seedCustomStatGrowth(record.json.world, statsDefinition);
     assertTreasuryIntakeReview(sourceTreasuryWorld, sourceScenarioSummary.id,
       record.json.game?.gameDate, body.treasuryReview);
@@ -2386,7 +2400,7 @@ const gameIdsOnScenario = async (scenarioId) =>
 
 const refreshBuiltInContent = async (current) => {
   const gameIds = await gameIdsOnScenario(DEFAULT_SCENARIO_ID);
-  if (builtInWasEdited(current.meta)) {
+  if (builtInWasEdited(current.meta) || hasEarlierScenarioDiplomacy(current.json?.world)) {
     const forkId = await ensureUniqueId("modern-day-edited", "scenario");
     const name = current.meta?.name || DEFAULT_SCENARIO_META.name;
     const now = nowIso();

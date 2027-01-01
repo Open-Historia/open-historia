@@ -1,5 +1,5 @@
 /*! Open Historia — custom map background loader © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { JSON_URLS, decodeOwnBasemaps, hasOwnMap, readJson } from "../../runtime/assets.js";
 import { MAP_SETTING_KEYS, useMapSettingValue } from "../../runtime/mapSettings.js";
 import {
@@ -20,75 +20,39 @@ import { probeArchive } from "./useDetailedMap.js";
 // basemap meanwhile, and the game offers the download); `tiledUpdate` when
 // they have it and the official list has a newer version
 // (Map/scenarioTerrain.js tiledBasemapOffer).
-const EMPTY = { background: null, declared: false, basemap: null, missingTiled: null, tiledUpdate: null };
+const EMPTY = { background: null, declared: false, missingTiled: null, tiledUpdate: null };
 
 export function useCustomBackground() {
   const { background: bgDescriptor, basemap: worldBasemap, allowedBasemaps, ownBasemaps } = useWorldBackground();
   const terrainSetting = useMapSettingValue(MAP_SETTING_KEYS.scenarioTerrain);
-  const [state, setState] = useState(EMPTY);
-  const keyRef = useRef("");
-  const descriptorRef = useRef("");
+  const [loaded, setLoaded] = useState(null);
   // Bumped when a Tiled Basemap is installed or removed, so a scenario waiting
   // for one looks again without a reload.
   const [libraryVersion, setLibraryVersion] = useState(0);
   useEffect(() => subscribeTiledBasemaps(() => setLibraryVersion((v) => v + 1)), []);
 
   const hasNamedTiled = Boolean(wantsScenarioTerrain(terrainSetting) && scenarioTiledBasemap(bgDescriptor));
-  const bgKey = hasOwnMap(bgDescriptor) ? `${JSON.stringify(bgDescriptor)}|${hasNamedTiled ? `tiled:${libraryVersion}` : "painted"}` : "";
-  const basemap = worldBasemap || null;
-  const bgDescriptorRef = useRef(bgDescriptor);
-  const terrainSettingRef = useRef(terrainSetting);
-  const basemapRef = useRef(basemap);
-  useLayoutEffect(() => {
-    bgDescriptorRef.current = bgDescriptor;
-    terrainSettingRef.current = terrainSetting;
-    basemapRef.current = basemap;
-  });
+  // The descriptor can be identical in two scenarios. The scenario asset
+  // address is part of the identity too, even for an extra map with the same id.
+  const url = JSON_URLS.backgroundData;
+  const source = useMemo(() => hasOwnMap(bgDescriptor) && bgDescriptor.kind !== "plain"
+    ? { descriptor: bgDescriptor, url } : null, [bgDescriptor, url]);
+  const setting = hasNamedTiled ? terrainSetting : null;
+  const revision = hasNamedTiled ? libraryVersion : null;
+  const request = useMemo(() => source ? { source, setting, revision } : null, [source, setting, revision]);
 
   useEffect(() => {
-    setState((s) => (s.basemap === basemap ? s : { ...s, basemap }));
-  }, [basemap]);
-
-  useEffect(() => {
-    if (bgKey === keyRef.current) return undefined;
-    keyRef.current = bgKey;
-    const activeDescriptor = bgDescriptorRef.current;
-    const activeTerrainSetting = terrainSettingRef.current;
-    const activeBasemap = basemapRef.current;
-    const namedTiledBasemap = wantsScenarioTerrain(activeTerrainSetting) ? scenarioTiledBasemap(activeDescriptor) : null;
-
-    if (!bgKey) {
-      setState({ ...EMPTY, basemap: activeBasemap });
-      return undefined;
-    }
-
-    // A plain sea in place of the built-in tiles (a map that is not Mercator
-    // and has no basemap of its own): declared, and nothing to load.
-    if (activeDescriptor?.kind === "plain") {
-      setState({ ...EMPTY, declared: true, basemap: activeBasemap });
-      return undefined;
-    }
-
-    // Commit to "no ESRI" from the light descriptor right away, then load the
-    // heavy payload and swap in the actual image/vector.
-    // A Basemap arriving for the same scenario keeps its painted background on
-    // screen meanwhile; a different background starts from nothing.
-    const sameDescriptor = descriptorRef.current === JSON.stringify(activeDescriptor);
-    descriptorRef.current = JSON.stringify(activeDescriptor);
-    setState((s) => ({ ...EMPTY, background: sameDescriptor ? s.background : null, declared: true, basemap: basemapRef.current }));
-
+    if (!request) return undefined;
+    const { descriptor: activeDescriptor, url: asset } = request.source;
+    const activeTerrainSetting = request.setting;
+    const namedTiledBasemap = request.revision !== null ? scenarioTiledBasemap(activeDescriptor) : null;
     let cancelled = false;
-    let settled = false;
-    let payloadFailed = false;
-    const current = () => !cancelled && keyRef.current === bgKey;
-
+    const publish = (result) => {
+      if (!cancelled) setLoaded({ request, result });
+    };
     (async () => {
-      let data = null;
-      try {
-        data = await readJson(JSON_URLS.backgroundData, { force: true });
-      } catch {
-        payloadFailed = true;
-      }
+      const data = await readJson(asset, { force: true }).catch(() => null);
+      if (cancelled) return;
       let meta = null;
       let drawn = { tiles: null, missing: null, update: null };
       if (namedTiledBasemap && data?.geojson) {
@@ -104,34 +68,30 @@ export function useCustomBackground() {
           drawn = { tiles: null, missing: null, update: null };
         }
       }
-      if (!current()) return;
+      if (cancelled) return;
 
       if (activeDescriptor?.kind === "image" && data?.dataUrl) {
-        settled = true;
-        setState({ ...EMPTY, background: { kind: "image", imageUrl: data.dataUrl, bounds: normalizeImageBounds(activeDescriptor.bounds) }, declared: true, basemap: basemapRef.current });
+        publish({ ...EMPTY, background: { kind: "image", imageUrl: data.dataUrl, bounds: normalizeImageBounds(activeDescriptor.bounds) }, declared: true });
         return;
       }
       if (!(activeDescriptor?.kind === "vector" && data?.geojson)) {
-        settled = true;
-        if (payloadFailed) keyRef.current = "";
-        setState({ ...EMPTY, basemap: basemapRef.current });
+        publish(EMPTY);
         return;
       }
       // The map draws now. What to offer for an official map waits on the
       // official list, which may be slow or unreachable and must never hold
       // the map up; a map named by checksum alone has nothing to look up.
-      settled = true;
-      setState({
+      const painted = {
         ...EMPTY,
         background: { kind: "vector", geojson: data.geojson, ...(drawn.tiles ? { terrain: drawn.tiles } : {}) },
         declared: true,
-        basemap: basemapRef.current,
         missingTiled: namedTiledBasemap?.id ? null : drawn.missing,
-      });
+      };
+      publish(painted);
       const officialId = namedTiledBasemap?.id || meta?.official?.id;
       if (!officialId) return;
       const official = findOfficialEntry(await fetchOfficialBasemaps(), officialId);
-      if (!current()) return;
+      if (cancelled) return;
       const offered = resolveTiledBasemap({
         descriptor: activeDescriptor,
         setting: activeTerrainSetting,
@@ -139,18 +99,21 @@ export function useCustomBackground() {
         archiveUrl: meta ? tiledBasemapArchiveUrl(meta.id) : "",
         official,
       });
-      setState((s) => ({ ...s, missingTiled: offered.missing, tiledUpdate: offered.update }));
+      publish({ ...painted, missingTiled: offered.missing, tiledUpdate: offered.update });
     })();
 
-    return () => {
-      cancelled = true;
-      if (!settled && keyRef.current === bgKey) keyRef.current = "";
-    };
-  }, [bgKey]);
+    return () => { cancelled = true; };
+  }, [request]);
 
+  // A new terrain layer can keep the drawing underneath while it loads.
+  // Never paint a previous scenario, even for one frame. Plain seas need no file.
+  const previous = source && loaded?.request.source === source ? loaded.result.background : null;
+  const state = request && loaded?.request === request
+    ? loaded.result
+    : { ...EMPTY, declared: hasOwnMap(bgDescriptor), background: previous };
   // Which built-in maps the scenario lets the player switch to (a string; null =
   // any), and its other basemaps of its own (a string; runtime/assets.js).
-  return { ...state, allowedBasemaps, ownBasemaps };
+  return { ...state, basemap: worldBasemap || null, allowedBasemaps, ownBasemaps };
 }
 
 // One of the scenario's other basemaps of its own, which the player picked in
@@ -162,13 +125,16 @@ export function useOwnBasemap(id) {
   const { ownBasemaps, pictureSheet } = useWorldBackground();
   const entry = id ? decodeOwnBasemaps(ownBasemaps).find((own) => own.id === id) : null;
   const kind = entry?.kind || "";
-  const [loaded, setLoaded] = useState({ id: "", background: null });
+  const url = JSON_URLS.ownBasemapsData;
+  const request = useMemo(() => id && kind ? { id, kind, url } : null, [id, kind, url]);
+  const [loaded, setLoaded] = useState(null);
   const bounds = useMemo(() => (pictureSheet ? normalizeImageBounds(JSON.parse(pictureSheet)) : null), [pictureSheet]);
 
   useEffect(() => {
-    if (!id || !kind) return undefined;
+    if (!request) return undefined;
+    const { id, kind, url } = request;
     let cancelled = false;
-    readJson(JSON_URLS.ownBasemapsData, { force: true })
+    readJson(url, { force: true })
       .catch(() => null)
       .then((data) => {
         if (cancelled) return;
@@ -176,13 +142,13 @@ export function useOwnBasemap(id) {
         const background = kind === "image" && payload?.dataUrl
           ? { kind: "image", imageUrl: payload.dataUrl, bounds: normalizeImageBounds(payload.bounds) }
           : kind === "vector" && payload?.geojson ? { kind: "vector", geojson: payload.geojson } : null;
-        setLoaded({ id, background });
+        setLoaded({ request, background });
       });
     return () => {
       cancelled = true;
     };
-  }, [id, kind]);
+  }, [request]);
 
-  const background = entry && loaded.id === id ? loaded.background : null;
+  const background = request && loaded?.request === request ? loaded.background : null;
   return useMemo(() => (background?.kind === "image" ? { ...background, bounds: background.bounds ?? bounds } : background), [background, bounds]);
 }

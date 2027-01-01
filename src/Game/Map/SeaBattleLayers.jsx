@@ -17,6 +17,7 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { normalizeBlockades } from "../../runtime/naval/blockade.js";
 import { normalizeSeaBattles } from "../../runtime/naval/record.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import { useWarRoom } from "./warRoomStore.js";
 import { enforceMapLayerOrder } from "./mapLayerOrder.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
 import { blockadeFeatures, seaBattleFeatures } from "./seaBattleFeatures.js";
@@ -50,7 +51,8 @@ const SeaBattleLayers = () => {
     [laid, fleets, country],
   );
 
-  const fought = data.features.length > 0;
+  const overview = useWarRoom(s => s.open && s.forces && !!s.coverage);
+  const fought = !overview && data.features.length > 0;
   const blockaded = blockades.labels.features.length > 0;
   useEffect(() => {
     if ((!fought && !blockaded) || !map) return;

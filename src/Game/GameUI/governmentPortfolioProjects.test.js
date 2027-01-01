@@ -26,6 +26,9 @@ test("the portfolio reads the native own-account Treasury, not the GDP capacity 
  assert.match(source,/treasuryView.status === "clock-mismatch"/);
  assert.match(source,/formatMoney\(means.budget, displayCurrency\)/);
  assert.match(source,/formatMoney\(means.committed, displayCurrency\)/);
+ assert.match(source,/const otherProjects = scheduled \? scheduled.government \+ scheduled.financed : means.committed/);
+ assert.match(source,/formatMoney\(otherProjects, displayCurrency\)/);
+ assert.match(source,/formatMoney\(monthlyCommitment, displayCurrency\)/);
  assert.match(source,/means.mode === "nonmonetary"/);
  assert.match(source,/shared: sharedSession/);
  assert.match(source,/uiString\("Estimated project allowance"\)/);
@@ -45,5 +48,5 @@ test("portfolio allowance and runway use the same financing-aware read projectio
  assert.match(card,/Received \{\{share\}\}% of planned funding last period/);
  assert.doesNotMatch(card,/uiString\("Underfunded"\)/);
  assert.doesNotMatch(card,/No finish in sight/);
- assert.match(source,/if\(sharedSession\|\|hiddenFinanceEvents.size/);
+ assert.match(source,/if\(!isOpen\|\|sharedSession\|\|hiddenFinanceEvents\.size/);
 });

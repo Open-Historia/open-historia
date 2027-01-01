@@ -30,10 +30,15 @@
 // read, and the whole of each, are its print, and the applied run's world must
 // have the very same in each.
 
-import { diffGameDays } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays } from "../../runtime/gameDates.js";
+import { defenceShortages, readinessByService } from "../../runtime/defenceBudget.js";
+import { policyFor } from "../../runtime/budgetPolicy.js";
+import { industryInputs } from "../../runtime/industryForecast.js";
+import { nextDailyPopulation } from "../../runtime/countryStatsProgression.js";
+import { isModernDayEconomy } from "../../runtime/modernDayEconomy.js";
 import { normalizeTerrainAreas } from "../../runtime/warGeography.js";
 import { terrainAreasOf } from "../../runtime/worldGeographyDefaults.js";
-import { isBoundToDefend } from "../../runtime/alliances.js";
+import { defenceAccess } from "../../runtime/alliances.js";
 import { eraOf } from "../../runtime/unitMotion.js";
 import { eraSettingOf, warSettingsOf } from "../../runtime/warSettings.js";
 import { airWorth, mixOf, readMilitary, seaWorth } from "../../runtime/fronts/military.js";
@@ -49,13 +54,16 @@ import { regionNamer } from "../../runtime/forces/atlas.js";
 import { LEAD_MEMBER_RULE } from "../../runtime/forces/coalition.js";
 import { fleetTypeName } from "../../runtime/forces/fleetNames.js";
 import { normalizeForces } from "../../runtime/forces/state.js";
+import { borderPresence } from "../../runtime/forces/borderPresence.js";
 import { formationLineName, formationPhrase } from "../../runtime/forces/formationNames.js";
 import { FAIR_EDGE, edgeOfDifficulty, shortEdge } from "../../runtime/forces/tilt.js";
 import { troopTypeName, troopTypesOf } from "../../runtime/forces/troopTypes.js";
 import { bodyReport, bodyText, holdingsOf, holdingsText, readGround } from "../../runtime/forces/report.js";
+import { separatePeaceBorders } from "../../runtime/peaceBorders.js";
 import { frontWorldReaders } from "./frontTurn.js";
 import { seasForMap } from "./placement.js";
-import { facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
+import { serviceRoll, serviceRollOf } from "../../runtime/forces/service.js";
+import { openForcesClock, facingPlayers, forcesPlanOf, forcesSpan, groundFidelityOf, menOfPeople, regionHoldersOf, resumeDayOf, runTurnForces, runTurnTheatre } from "./forcesTurn.js";
 import { theatreName } from "../../runtime/forces/theatres.js";
 import { forcesNewsBlock, playerForcesNews } from "./forcesNews.js";
 import { advisedForces } from "./advisorAutopilot.js";
@@ -156,6 +164,23 @@ const capitalsOf = (world) => {
   return (owner) => named.get(fold(owner)) ?? "";
 };
 
+// Only single-player Modern Day has a defence policy. Workers receive
+// the game and its human seats, not the page's multiplayer session state.
+// The policy affects enlisted forces, never how many units are raised.
+const singleEconomy = (world, game, players) => list(players).length <= 1 && list(game?.humanCountries).length <= 1 &&
+  isModernDayEconomy(world, { game, scenarioId: game?.scenarioId ?? "default" });
+const fundedArms = (world, game, players, policyOnly = false) => {
+  if (!singleEconomy(world, game, players)) return [];
+  const funding = [];
+  const losses = policyOnly ? new Map() : defenceShortages(world);
+  const countries = new Set([...Object.keys(world.modernDayFinance?.policy ?? {}), ...losses.keys()]);
+  for (const owner of countries) {
+    const services = readinessByService(policyFor(world, owner).defence, losses.get(owner));
+    if (Object.values(services).some(value => value !== 1)) funding.push([fold(owner), services]);
+  }
+  return funding;
+};
+
 // Everything the engine is told of a world that is not its forces: the map, who holds what, the towns, each
 // country's figures, who plays what, the game's difficulty, whose sea is shut and how short each country is. The war
 // room and the map read the same (forcesApply.js forcesSetting), so what they show is what the engine fights on.
@@ -168,8 +193,10 @@ const capitalsOf = (world) => {
 //             airOn), read on the page and sent as data (forcesApply.js pageReadingsOf)
 //   airTransport  whether it carries troops by air (the Wars feature's air transport, frontsGate.js transportMediaOn),
 //             the same way
-export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true }) => {
+export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, daily = false }) => {
   const readers = { ...frontWorldReaders(world, { baseOwners: front.baseOwners, groups }), capitalOf: capitalsOf(world) };
+  const funding = new Map(fundedArms(world, game, players));
+  readers.defenceReadinessOf = (owner, service) => funding.get(fold(owner))?.[service] ?? 1;
   const settings = warSettingsOf(world);
   const military = settings.mechanics.military === true;
   const era = eraOf(clean(game?.gameDate), eraSettingOf(world));
@@ -177,6 +204,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
   return {
     atlas,
     readers,
+    funding,
+    // The running clock receives fresh stocks at each midnight.
+    factories: period => industryInputs(world, game, players, air, navies, daily ? null : period),
     // (The unit types the war at sea and in the air is fought with: the scenario's own, with the figures an old save was
     // already fighting with where it has never said. runtime/unitTypeSets.js)
     unitTypes: armsOf(world, { era, date: clean(game?.gameDate) }).unitTypes,
@@ -209,8 +239,9 @@ export const settingFrom = ({ world = {}, game = {}, campaignId = "", front, atl
     // the weather wears troops down (off: never, and the turn keeps no ledger of it: warAndPeace.js).
     mechanics: { muster: settings.mechanics.muster, fatigue: settings.mechanics.fatigue, walls: settings.mechanics.walls, attrition: settings.mechanics.attrition },
     menOf: menOfPeople(readers, { military, share: settings.manpowerShare }),
+    standingMenOf: menOfPeople(readers, { military, share: settings.manpowerShare, standing: true }),
     // A country lets onto its ground the troops of one it is bound to defend, or that is bound to defend it.
-    access: (owner, host) => isBoundToDefend(world, owner, host) || isBoundToDefend(world, host, owner),
+    access: defenceAccess(world),
     // Whose sea the blockades the world records shut, and how short each country is (seaOpenOf, landShortagesOf).
     seaOpen: seaOpenOf(world),
     shortEdgeOf: shortageEdgeOf(landShortagesOf(world, {
@@ -241,7 +272,7 @@ export const beginWith = (world, setting) => {
     weightOf: setting.weightOf,
     weighed: setting.weighed,
     mixOf: setting.mixOf,
-    menOf: setting.menOf,
+    menOf: setting.standingMenOf ?? setting.menOf,
     era: setting.era,
     navies: setting.navies,
     unitTypes: setting.unitTypes,
@@ -307,7 +338,8 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   return {
   // (What the run reads of the world beside its forces: its wars, its lines and its kinds of troops. Its wings are the
   // forces' own: runtime/forces/wings.js.)
-  world: { forces: beginWith(world, setting).forces, wars: world.wars, fortifications: world.fortifications, unitTypes: world.unitTypes },
+  industry: setting.factories({ fromDate, toDate, requestedDays, warsAfter, events }),
+  world: { forces: beginWith(world, setting).forces, wars: world.wars, peaceTreaties: world.peaceTreaties, fortifications: world.fortifications, unitTypes: world.unitTypes },
   atlas: setting.atlas,
   cities: setting.cities,
   readers: setting.readers,
@@ -369,7 +401,8 @@ export const fightTurn = async ({ world, setting, campaignId = "", fromDate, toD
 
 // What fell for being surrounded, each pocket made one shape for the map to close in on (its fills' outlines the
 // engine traced, and the regions it took whole).
-const drawn = async (result, atlas) => {
+const drawn = async (result, atlas, world, fromDate) => {
+  separatePeaceBorders(result, world, fromDate);
   if (result.forces?.filled?.length > 0) {
     try {
       const [{ drawPockets }, clipping] = await Promise.all([import("../Map/forcesFillShapes.js"), import("polygon-clipping")]);
@@ -392,6 +425,100 @@ export const forgetForecast = () => {
   kept = null;
 };
 
+// Keep one live run in the turn worker. Never trust a continuation just
+// because its date matches: an order, a saved game loaded over this game, or
+// a rule changed while paused can all leave the date exactly as it was.
+export const releaseClockRun = state => {
+  state.clock?.run.release();
+  state.clock = null;
+};
+
+const clockPrint = (args, fields, result = null, census = null) => {
+  const { world, game, front, players, campaignId, mapKey, groups, navies, air, airTransport, operations, espionage } = args;
+  // A routine day of population growth updates recruitment in place.
+  // Any other change to the roster, census or military policy replans.
+  const figures = Object.entries(world.countryStats ?? {}).map(([country, sheet]) => {
+    const total = sheet?.population?.total, expected = census?.get(country);
+    const grew = expected && expected.next === total && sheet?.continuity?.lastProgressedDate === game.gameDate;
+    return [country, sheet?.capital, sheet?.military, grew ? expected.was : total];
+  });
+  const expected = {
+    ...world, countryStats: figures, warWeariness: null, warResources: null, blockades: null,
+    // Daily interest and treasury updates do not cause a replan. A new
+    // defence appropriation does, even if the player changed it on pause.
+    modernDayFinance: fundedArms(world, game, players, true),
+    // Reprice shortages in the live run. Depleting the last day of a
+    // reserve must not interrupt a march or reset staff and battle history.
+    modernDayTrade: null,
+    nationalTreasury: null,
+    // A treaty's payment counter changes every day while the military
+    // access it grants stays the same. A change to its terms still replans.
+    agreements: list(world.agreements).map(({ carryDays: _days, ...terms }) => terms),
+    // Older saves can supply the opening roll from this log. Changes
+    // afterwards are already covered by serviceRoll and live formations.
+    forcesWarLog: null,
+    serviceRoll: serviceRoll(serviceRollOf(world), result?.losses),
+    forces: normalizeForces(result?.forces ?? world.forces),
+    fortifications: result?.fortifications ?? world.fortifications,
+    ...(result ? { formerUnits: [], startingForces: null, battlefields: [] } : {}),
+  };
+  // A control change made by this run is already in its ground. Only
+  // continue when the world accepted exactly that change and kept title.
+  if (result?.flips.length) {
+    const control = { ...world.regionOwnershipOverrides };
+    const owners = { ...world.regionSovereigntyOverrides };
+    for (const { regionId, from, to } of result.flips) {
+      const owner = owners[regionId] || control[regionId] || from;
+      control[regionId] = to;
+      if (owner && fold(owner) !== fold(to)) owners[regionId] = owner;
+      else delete owners[regionId];
+    }
+    expected.regionOwnershipOverrides = control;
+    expected.regionSovereigntyOverrides = owners;
+  }
+  return hashOf(JSON.stringify([campaignId, mapKey, players, groups, navies, air, airTransport, operations,
+    espionage, game.country, game.difficulty, advisedForces(game, players, { navies, air }),
+    [...front.baseOwners], front.map.cities, worldPrintOf(expected, fields)]));
+};
+
+export const clockTurn = async (args, state) => {
+  const { atlas, world, game } = args;
+  const date = game.gameDate;
+  const entry = state.clock;
+  const resumed = Boolean(entry && entry.atlas === atlas && entry.date === date
+    && entry.print === clockPrint(args, entry.fields, null, entry.census));
+  if (!resumed) {
+    releaseClockRun(state);
+    const watched = watchedWorld(world);
+    const { runArgs, setting } = turnOf("clock", { ...args, world: watched.world, days: 30 });
+    state.clock = { atlas, era: setting.era, fields: watched.read, run: openForcesClock(runArgs, setting.funding), age: 0 };
+  }
+  const current = state.clock;
+  try {
+    if (resumed) current.run.supply(new Map(fundedArms(world, game, args.players)),
+      industryInputs(world, game, args.players, args.air, args.navies),
+      entry.census && frontWorldReaders(world, { baseOwners: args.front.baseOwners, groups: args.groups }).peopleOf);
+    const result = await drawn(current.run.step(), atlas, world, date);
+    // Drop a month's histories, and restart when groups change hands.
+    // A release while rendering a pocket must stay released.
+    if (state.clock === current) {
+      if (++current.age >= 30 || result.peaceBorders?.length || result.flips.some(flip => flip.kind !== "control")) releaseClockRun(state);
+      else {
+        current.date = addGameDays(date, 1);
+        current.census = singleEconomy(world, game, args.players) ?
+          new Map(Object.entries(world.countryStats ?? {}).map(([name, sheet]) =>
+            [name, { was: sheet?.population?.total, next: nextDailyPopulation(sheet) }])) : null;
+        current.print = clockPrint(args, current.fields, result);
+      }
+    }
+    const presence = borderPresence({ ...args, era: current.era }, result);
+    return { result: presence ? { ...result, borderPresence: presence } : result, resumed };
+  } catch (error) {
+    if (state.clock === current) releaseClockRun(state);
+    throw error;
+  }
+};
+
 // (Everything a run reads that is not of the world: the turn, the map, the parts of war the game has, and the weather it
 // is fought in: a forecast fought in other weather is no checkpoint of the applied war.)
 // (And who commands the played countries' wars, with what their players have decided: a forecast fought under another
@@ -403,8 +530,8 @@ const nonWorldOf = ({ campaignId, round, fromDate, setting, mapKey, groups }) =>
 // (theatreTurn) makes the same run of it.
 const turnOf = (what, { world = {}, game = {}, campaignId = "", toDate = "", requestedDays = 0, round = null, days = 30, front, atlas, players = [], groups = true, navies = false, air = false, airTransport = true, events = [], warsAfter = null, postures = [], espionage = false, operations = null, orderOwners = null, lean = false } = {}) => {
   const fromDate = clean(game?.gameDate);
-  if (what === "rehearse") {
-    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport });
+  if (what === "rehearse" || what === "clock") {
+    const setting = settingFrom({ world, game, campaignId, front, atlas, players, groups, navies, air, airTransport, daily: what === "clock" });
     const extras = extrasOf(world, setting, { espionage, operations });
     return { setting, extras, fromDate, runArgs: runArgsOf({ world, setting, extras, campaignId, round: (Number(game?.round) || 1) + 1, fromDate, toDate: "", requestedDays: days }) };
   }
@@ -554,7 +681,7 @@ export const forecastTurn = async ({ pool = null, data = null, key = "", pause =
       begin: theatres.map((entry) => entry.theatre),
     } : {}),
   };
-  await drawn(fought, atlas);
+  await drawn(fought, atlas, world, fromDate);
   if (!(fought.days > 0)) return null;
   const value = { fromDate, toDate: target, days: fought.days, era: setting.era, result: fought };
   // What the skip's prompt is told of it, written here, where the map is. What the players' own troops did in it is
@@ -618,10 +745,11 @@ export const applyTurn = async ({ pool = null, data = null, key = "", pause = nu
   // reading. What a core has once taken it gives back only by ending: each held the most its theatre ever needed.)
   kept = null;
   pool?.letGo();
-  await drawn(fought, atlas);
+  await drawn(fought, atlas, world, fromDate);
   const resumed = theatres ? theatres.map((entry) => entry.resumed) : [from ? from.day : null];
   const earliest = resumed.some((day) => day === null) ? null : Math.min(...resumed);
-  return { result: fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
+  const presence = borderPresence({ ...args, era: setting.era }, fought);
+  return { result: presence ? { ...fought, borderPresence: presence } : fought, players: setting.players, resumedFrom: earliest, days: fought.days - (earliest ?? 0), ...(theatres ? { theatres: theatres.map((entry) => ({ keys: entry.theatre.keys, rest: entry.theatre.rest === true, resumedFrom: entry.resumed })) } : {}) };
 };
 
 // The war room's rehearsal, and the designer's (Editor/rehearsal.js): the days ahead under the orders that stand,
@@ -633,7 +761,7 @@ export const rehearseTurn = async ({ pool = null, data = null, key = "", pause =
   const { theatres: _theatres, joined: _joined, ...result } = await runTurnForces({ ...made.runArgs, pause, onDay, theatres: theatresAllowed(pool) ? theatresOf({ pool, what: "rehearse", args: data, key }) : null });
   // (A rehearsal keeps nothing: its cores are let go with it, unless a forecast's checkpoints on them wait for their turn.)
   if (!kept?.theatres) pool?.letGo();
-  await drawn(result, args.atlas);
+  await drawn(result, args.atlas, args.world, made.fromDate);
   return { fromDate: made.fromDate, days: result.days, result };
 };
 

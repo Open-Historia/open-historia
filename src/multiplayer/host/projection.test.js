@@ -186,6 +186,8 @@ test("every world key is public, filtered for the viewer, or the host's alone, a
 test("optional national treasury cash stays host-only in multiplayer projections", () => {
   assert.ok(HOST_ONLY_WORLD_KEYS.includes("nationalTreasury"), "new cash records must be classified as host-only");
   const docs = state();
+  docs.world.modernDayTrade = { version: 1, sanctions: [] };
+  docs.world.modernDayFinance = { version: 1, byPolity: { [LATVIA]: { carry: 77 } } };
   docs.world.nationalTreasury = {
     version: 1, accountingUnit: "USD_2026_CENTS",
     accounts: [{
@@ -196,6 +198,8 @@ test("optional national treasury cash stays host-only in multiplayer projections
   for (const seat of [LATVIA, RUSSIA]) {
     const projected = projectForViewer(docs, seat).world;
     assert.equal(Object.hasOwn(projected, "nationalTreasury"), false);
+    assert.equal(Object.hasOwn(projected, "modernDayFinance"), false);
+    assert.equal(Object.hasOwn(projected, "modernDayTrade"), false);
     assert.equal(JSON.stringify(projected).includes("CANARY-TREASURY-LV"), false);
   }
 });

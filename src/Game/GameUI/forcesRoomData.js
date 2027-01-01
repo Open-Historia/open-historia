@@ -95,6 +95,7 @@ export const armiesOf = (forces, player) => {
       id: army.id,
       name: army.name,
       general: army.general,
+      ...(army.reinforce ? { reinforce: true } : {}),
       ids: members.map((formation) => formation.id),
       orders: [...new Set(members.map((formation) => formation.order).filter(Boolean))],
       ...summed(members),
@@ -195,6 +196,20 @@ export const homewardOrder = (formations, stations, measure) => {
   }
   const [top] = [...counts].sort((one, other) => other[1] - one[1])[0];
   return { kind: "withdraw", units: body.map((formation) => formation.id), to: [top.lng, top.lat], slots, home: String(top.name ?? "") };
+};
+
+// Both buttons must refer to the same formations. A stale selection must
+// never silently become an order for the entire army. Only find the nearest
+// towns while the player has the withdrawal plate open.
+export const standDownRoster = ({ campaign, player, picked, selected, mine, towns, measure }) => {
+  const explicit = picked.length > 0;
+  const body = explicit ? selected : mine;
+  const units = body.map((formation) => formation.id);
+  return {
+    units,
+    confirmationKey: JSON.stringify([campaign, player, explicit, [...units].sort()]),
+    homeward: homewardOrder(body, towns, measure),
+  };
 };
 
 // A home town is the place an order sends a formation to where it lies this near one.

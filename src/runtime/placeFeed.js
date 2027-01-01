@@ -11,6 +11,7 @@
 // This file is the plain data and the rules, with no React, no storage and no
 // AI in it, so node can test it: what a place is, what a post may carry, which
 // kept batch still answers for today, and what is thrown away.
+import { countrySearchAliases } from "./countrySearch.js";
 import { compareGameDates, compareGameDatesNewestFirst, isGameDate } from "./gameDates.js";
 
 const clean = (value) => String(value ?? "").trim();
@@ -259,7 +260,12 @@ export const placeFeedSearch = ({ query = "", countries = [], regions = [], limi
   const seen = new Set();
   for (const name of Array.isArray(countries) ? countries : []) {
     const polity = clean(name);
-    const score = rank(polity);
+    let score = rank(polity);
+    for (const alias of countrySearchAliases(polity)) {
+      const match = rank(alias);
+      if (match >= 0 && (score < 0 || match < score)) score = match;
+      if (score === 0) break;
+    }
     if (score < 0 || seen.has(`country:${polity.toLowerCase()}`)) continue;
     seen.add(`country:${polity.toLowerCase()}`);
     found.push({ score, order: 0, place: placeFeedPlace({ polity, polityKey: polity }) });

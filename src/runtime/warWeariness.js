@@ -151,7 +151,7 @@ export const wearinessGoingIn = (kept, { wars = [], startOf = null } = {}) => {
 //   heldBy      (name) => how many regions it held as the turn began
 //   blockades   the period's blockades: [{ country, pressure }]
 //   attrition   what attrition took: [{ name, lost, troopDays, harshDays, days }] (runtime/fronts/attrition.js)
-export const withTurnWeariness = (kept, { days = 0, wars = [], manpower = [], peopleOf = null, flips = [], heldBy = null, blockades = [], attrition = [] } = {}) => {
+export const withTurnWeariness = (kept, { days = 0, wars = [], rest = null, manpower = [], peopleOf = null, flips = [], heldBy = null, blockades = [], attrition = [] } = {}) => {
   const before = normalizeWarWeariness(kept);
   const fighting = countriesAtWar(wars);
   const names = new Map(before.map((entry) => [fold(entry.country), entry.country]));
@@ -182,10 +182,12 @@ export const withTurnWeariness = (kept, { days = 0, wars = [], manpower = [], pe
   const next = [];
   for (const [key, country] of names) {
     const held = typeof heldBy === "function" ? Math.max(1, figure(heldBy(country))) : 1;
+    const quiet = rest?.get(key) ?? 0;
+    const initial = wearinessOf(before, country);
     const value = wearinessAfter({
-      before: wearinessOf(before, country),
-      days,
-      atWar: fighting.has(key),
+      before: quiet ? wearinessAfter({ before: initial, days: quiet }) : initial,
+      days: days - quiet,
+      atWar: fighting.has(key) && (!quiet || days > quiet),
       called: called.get(key) ?? 0,
       lost: (lost.get(key) ?? 0) / held,
       taken: (taken.get(key) ?? 0) / held,

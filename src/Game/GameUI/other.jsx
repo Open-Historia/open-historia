@@ -1,4 +1,5 @@
 /*! Open Historia — portions (mobile country/date row) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import BadgeImage from "./BadgeImage.jsx";
 import React, { memo, useEffect, useState } from "react";
 import { JSON_URLS, getNationFlags } from "../../runtime/assets.js";
 import { drawableFlags } from "../../runtime/flagDoor.js";
@@ -58,44 +59,29 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
     const { activeGame } = useLibraryState();
     const activeGameId = String(activeGame?.id || "");
     const activeGameCountry = String(activeGame?.country || "").trim();
-    const [country, setCountry] = useState(() => activeGameCountry || null);
+    return <PlayerBadge key={JSON.stringify([activeGameId, activeGameCountry])}
+        initialCountry={activeGameCountry} dockStyle={dockStyle} active={active} onToggle={onToggle} />;
+});
+
+function PlayerBadge({ initialCountry, dockStyle, active, onToggle }) {
+    const [country, setCountry] = useState(initialCountry || null);
     // A LANDLESS player is a stateless actor (a person, a movement, a
     // government-in-exile) whose game.country may still resolve to a real ISO
     // code — but they are NOT that country, so the badge must not borrow its
-    // flag. Neutral placeholder instead. Refreshed on the same 5s cadence as the
-    // stats pane so gaining/losing all territory flips the badge within a poll.
-    const [landless, setLandless] = useState(false);
+    // flag. Use a neutral placeholder instead and follow world changes.
     const [worldState, setWorldState] = useState(null);
     const [flagCatalog, setFlagCatalog] = useState({});
-    const [imageFailed, setImageFailed] = useState(false);
+    const landless = React.useMemo(() => worldState && isPolityLandless(worldState, country), [worldState, country]);
     const isMobile = useIsMobile();
     // The player sees the FULL country name in the tooltip, never the code.
     const displayName = useCountryDisplayName(country);
 
     useEffect(() => {
         let cancelled = false;
-        const liveCountry = { current: activeGameCountry };
-        const liveWorld = { current: null };
-
-        // The library store owns which campaign is active. Using cached game.json here
-        // meant a campaign switch could leave this one badge stuck on the previous
-        // player's polity even while every other UI surface had already moved on.
-        if (activeGameCountry) {
-            setCountry((current) => current === activeGameCountry ? current : activeGameCountry);
-        }
-        setWorldState(null);
-        setLandless(false);
-        setImageFailed(false);
-
-        const apply = () => {
-            if (cancelled) return;
-            const code = liveCountry.current;
-            setCountry((current) => current === code ? current : code);
-            if (liveWorld.current) {
-                const next = isPolityLandless(liveWorld.current, code);
-                setLandless((current) => current === next ? current : next);
-            }
-        };
+        // World changes and flag edits can arrive during the initial read.
+        // Never overwrite one with an older snapshot from that request.
+        let worldUpdated = false;
+        let flagsUpdated = false;
 
         Promise.all([
             // One forced refresh on campaign activation is cheap and prevents the new
@@ -105,28 +91,27 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
         ])
             .then(([world, flags]) => {
                 if (cancelled) return;
-                liveWorld.current = world;
-                setWorldState(world || null);
-                setFlagCatalog(flags || {});
-                apply();
+                if (!worldUpdated) setWorldState(world || null);
+                if (!flagsUpdated) setFlagCatalog(flags || {});
             })
             .catch((err) => {
                 if (!cancelled) console.error("Failed to load player badge state:", err);
             });
 
         const onGameUpdated = (event) => {
-            liveCountry.current = event?.detail?.game?.country || liveCountry.current;
-            apply();
+            const next = event?.detail?.game?.country;
+            if (next) setCountry(next);
         };
         const onWorldUpdated = (event) => {
-            liveWorld.current = event?.detail?.world || liveWorld.current;
-            setWorldState(liveWorld.current || null);
-            apply();
+            if (event?.detail?.world) {
+                worldUpdated = true;
+                setWorldState(event.detail.world);
+            }
         };
         const onRuntimeUpdated = (event) => {
             if (event?.detail?.url === JSON_URLS.flags && event?.detail?.value) {
+                flagsUpdated = true;
                 setFlagCatalog(drawableFlags(event.detail.value));
-                setImageFailed(false);
             }
         };
 
@@ -139,11 +124,7 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             window.removeEventListener("oh:world-updated", onWorldUpdated);
             window.removeEventListener("oh:runtime-json-updated", onRuntimeUpdated);
         };
-    }, [activeGameCountry, activeGameId]);
-
-    useEffect(() => {
-        setImageFailed(false);
-    }, [country]);
+    }, []);
 
     // Hidden on phones, where it would cover the date: there the country name
     // in the date widget opens the drawer (time.jsx).
@@ -190,20 +171,16 @@ const Other = memo(function Other({ dockStyle = DEFAULT_DOCK_STYLE, active = fal
             transition: `${dockStyle.transition || ""}${dockStyle.transition ? ", " : ""}background 0.15s ease`,
         }}
         >
-        {flagUrl && !imageFailed ? (
-            <img
-            src={bundledFlagUrl(flagUrl)}
+        <BadgeImage
+            src={flagUrl && bundledFlagUrl(flagUrl)}
             alt={displayName}
-            onError={() => setImageFailed(true)}
+            fallback={flagEmoji
+                ? <span style={{ fontSize: "1.35rem", lineHeight: 1 }}>{flagEmoji}</span>
+                : <FallbackBadge label={displayName} />}
             style={{ borderRadius: "5px", boxShadow: "0 0 0 1px rgba(255,255,255,0.16)", height: "100%", objectFit: "cover", width: "100%" }}
-            />
-        ) : flagEmoji ? (
-            <span style={{ fontSize: "1.35rem", lineHeight: 1 }}>{flagEmoji}</span>
-        ) : (
-            <FallbackBadge label={displayName} />
-        )}
+        />
         </button>
     );
-});
+}
 
 export { Other };

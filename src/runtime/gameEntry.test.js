@@ -208,7 +208,7 @@ test("the game's own controls are mounted with a game, and nothing is told of on
   // The hooks that read the game's documents wait too.
   assert.match(read("./useRuntimeState.js"), /useEffect\(\(\) => \{\s*if \(!entered\) return undefined;[\s\S]*?\}, \[key, depsKey, entered\]\);/);
   assert.match(read("./polityNames.js"), /useEffect\(\(\) => \{\s*if \(wait\) return undefined;/);
-  assert.match(read("../Game/Map/useWorldState.js"), /export function useWorldState\(\{ wait = false \} = \{\}\) \{[\s\S]*?useEffect\(\(\) => \{\s*if \(wait\) return undefined;/);
+  assert.match(read("../Game/Map/useWorldState.js"), /export function useWorldState\(\{ wait = false \} = \{\}\) \{\s*return useSyncExternalStore\(wait \? waitForGame : subscribeMap, wait \? emptyMap : currentMap/);
 });
 
 test("the cover's wait, and its ceiling, start when a game is entered", () => {

@@ -28,7 +28,7 @@ export const stripAdvisorActionHistoryAnnotations = (text) =>
 // Anything else stays the prose it was written as.
 const ORDER_KEYS = new Set(["title", "text", "kind", "id", "remove", "fiscalIntent"]);
 const written = (value) => typeof value === "string" && Boolean(value.trim());
-const orderListIn = (source) => {
+export const isBareAdvisorActionList = (source) => {
   let list = null;
   try { list = JSON.parse(source); } catch { return false; }
   return Array.isArray(list) && list.length > 0 && list.every((entry) => entry && typeof entry === "object" && !Array.isArray(entry)
@@ -65,7 +65,7 @@ export const fenceBareActionLists = (text) => {
       const end = close ? next + close.index + close[0].length : text.length;
       const body = close ? text.slice(next, next + close.index).trim() : "";
       const named = /^[ \t]{0,3}```[ \t]*(?:json)?[ \t]*\r?\n$/i.test(line);
-      if (named && orderListIn(body)) {
+      if (named && isBareAdvisorActionList(body)) {
         out += "```actions\n" + body + "\n```";
         moved = true;
       } else out += text.slice(at, end);
@@ -76,7 +76,7 @@ export const fenceBareActionLists = (text) => {
       const start = at + line.indexOf("[");
       const end = listEnd(text, start);
       const alone = end !== -1 && /^[ \t]*(?:\r?\n|$)/.test(text.slice(end));
-      if (alone && orderListIn(text.slice(start, end))) {
+      if (alone && isBareAdvisorActionList(text.slice(start, end))) {
         out += "```actions\n" + text.slice(start, end) + "\n```";
         moved = true;
         at = end;
@@ -89,15 +89,27 @@ export const fenceBareActionLists = (text) => {
   return moved ? out : text;
 };
 
+// Remove named order blocks BEFORE detecting bare lists. When the opener is
+// glued to prose, the bare-list recovery would otherwise wrap its JSON again.
+// The inserted opener then looks like the end of the outer block, leaving
+// the whole previous order available to copy on a later turn. In multiline
+// blocks only a separate line can close the block, not backticks in a field.
+const stripOrderFences = (text) => text.replace(
+  /```(?:actions|carryout|armydraft|flagdraft|deploy)\b(?:[ \t]*\r?\n[\s\S]*?(?:^[ \t]*```[ \t]*(?=\r?$)|(?![\s\S]))|[\s\S]*?(?:```|(?![\s\S])))/gim,
+  "",
+);
+
 // Also consume an unfinished historical fence so malformed old output cannot
 // become a reusable edit example after reload or a partial-generation retry.
 // A past ```carryout block (advisorCarryOut.js) went the same way: what it did
 // is on the board and in the threads now, and replayed it reads as a thing
 // still to do.
-export const redactHistoricalAdvisorActionBlocks = (text) =>
-  typeof text === "string"
-    ? stripAdvisorActionHistoryAnnotations(fenceBareActionLists(text).replace(/```(?:actions|carryout)\b[\s\S]*?(?:```|$)/gi, ""))
-    : text;
+export const redactHistoricalAdvisorActionBlocks = (text) => {
+  if (typeof text !== "string") return text;
+  const prose = stripOrderFences(text);
+  const recovered = fenceBareActionLists(prose);
+  return stripAdvisorActionHistoryAnnotations(recovered === prose ? prose : stripOrderFences(recovered));
+};
 
 // The current queue, pending-draft inventory and stored review cards already
 // carry Action truth. Do not synthesize a second transcript made of engine

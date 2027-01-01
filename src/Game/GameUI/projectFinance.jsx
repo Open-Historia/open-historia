@@ -1,6 +1,7 @@
 /*! Open Historia - Projects financing review and ledger. AGPL-3.0-or-later. */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useBackToClose } from "../../runtime/backToClose.js";
+import { constructionForecast, productionSchedule } from "../../runtime/constructionBilling.js";
 import { formatTreasuryMinor, nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import NationalTreasuryCard from "./NationalTreasuryCard.jsx";
 import { MarketBorrowingPanel } from "./MarketBorrowingPanel.jsx";
@@ -461,6 +462,10 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
     try{return projectFundingProjection(review.world,review.actor,review.world.projects,review.actor,review.game.gameDate);}
     catch{return null;}
   },[review,stale]);
+  const construction = review && !stale
+    ? constructionForecast(productionSchedule(review.world, review.actor), review.game.gameDate) : 0n;
+  const scheduled = fundingProjection?.scheduled;
+  const monthlyCommitment = (scheduled ? scheduled.government + scheduled.financed : means?.committed ?? 0) + Number(construction) / 100;
   const runway=means?treasuryCashRunway(treasuryView,fundingProjection??means.committed):null;
 
   const totalDisplay = (select) => amountDisplay(facilities.reduce((sum, entry) => sum + BigInt(select(entry)), 0n).toString());
@@ -550,10 +555,11 @@ export const ProjectFinancePanel = ({ displayCurrency, onClose, onOpenProject, o
               <span style={mutedStyle}>{uiString("Estimate at current rates and planned Project costs, before debt service and other transfers.")}</span>
             </div>}
             <div data-oh-part="finance.capacity" style={cardStyle}>
-              <span style={mutedStyle}>{uiString("Estimated monthly project spending capacity")}</span>
-              <strong data-no-translate>{means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
-              <span style={mutedStyle}>{uiString("An estimate, not additional cash in your Treasury.")}</span>
-              {means?.committed>0&&<span style={mutedStyle}>{uiString("Planned monthly project costs")}: <span data-no-translate>{formatEconomicDisplayValue(means.committed,displayCurrency)}</span></span>}
+              <span style={mutedStyle}>{uiString(means?.adjustable || construction > 0n ? "Allowance for other projects" : "Estimated monthly project spending capacity")}</span>
+              <strong data-no-translate>{means?.unlimited ? uiString("No limit") : means?.budget == null ? uiString("Not assessed") : formatEconomicDisplayValue(means.budget, displayCurrency)}</strong>
+              <span style={mutedStyle}>{means?.automatic && <>{uiString("Automatic")} · </>}{uiString(means?.adjustable ? "Next 30 days" : "An estimate, not additional cash in your Treasury.")}</span>
+              {monthlyCommitment > 0 && <span style={mutedStyle}>{uiString("Planned monthly project costs")} · <span data-no-translate>{formatEconomicDisplayValue(monthlyCommitment, displayCurrency)}</span></span>}
+              {construction > 0n && <span style={mutedStyle}>{uiString("Domestic production")} · {uiString("Next 30 days")} · <span data-no-translate>{formatTreasuryMinor(construction.toString(), displayCurrency)}</span></span>}
             </div>
             {onAskAdvisor&&<button data-oh-part="finance.askAdvisor" style={buttonStyle} onClick={()=>onAskAdvisor(uiString("Review our government finances and suggest practical ways to improve them."))}>{uiString("Discuss finances with adviser")}</button>}
             {!snapshotError&&!stale&&facilities.length===0&&<div data-oh-part="finance.empty" style={mutedStyle}>{uiString("No recorded financial agreements.")}</div>}
