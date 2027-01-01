@@ -18,13 +18,27 @@ function deposit(world, country, date, amount) {
   return changed;
 }
 
+// Only the party reviewing a new offer needs a Treasury check. Contract
+// pricing is also used to preview receipts before the next cash posting.
+function fundedOffer(world, actor, date, terms, options) {
+  const quote = investmentPreview(world, actor, date, terms, options);
+  if (!quote) return null;
+  const ministry = modernDayFinanceView(world, actor, date);
+  if (!ministry?.canEditCash || ministry.defaulted) return null;
+  const { row, answer, barrier, estimate } = quote;
+  const revision = world.modernDayTrade?.investments?.revision ?? 0;
+  const funded = BigInt(ministry.cashMinor) >= BigInt(row.principal);
+  const review = JSON.stringify([revision, row, answer, barrier, estimate, ministry.cashMinor, options.replacing]);
+  return { ...quote, funded, review };
+}
+
 export function investmentReview(world, actor, date, order, options = {}) {
   if (!order || !isCanonicalGameDate(date)) return null;
   const rows = investmentRows(world);
   const old = rows.find(row => row.id === order.id && row.investor === actor);
   const revision = world.modernDayTrade?.investments?.revision ?? 0;
   if (order.op === "send") {
-    const quote = investmentPreview(world, actor, date, order.terms, options);
+    const quote = fundedOffer(world, actor, date, order.terms, options);
     if (!quote || rows.some(r => negotiating(r) && r.investor === actor && r.host === quote.row.host && r.kind === quote.row.kind)) return null;
     return quote;
   }
@@ -32,7 +46,7 @@ export function investmentReview(world, actor, date, order, options = {}) {
   if (negotiating(old)) {
     if (order.op === "withdraw") return { row: old, review: JSON.stringify([revision, date, old, order.op]) };
     if (order.op !== "sign" || old.expires <= date || old.host === actor) return null;
-    return investmentPreview(world, actor, date, old, { ...options, replacing: old.id, lock: old });
+    return fundedOffer(world, actor, date, old, { ...options, replacing: old.id, lock: old });
   }
   if (order.op !== "sell" || !invested(old) || !old.opened || old.opened > date || !exitPrice(old)) return null;
   const proceeds = exitPrice(old);
@@ -40,14 +54,14 @@ export function investmentReview(world, actor, date, order, options = {}) {
   return { row: old, proceeds, barrier, review: JSON.stringify([revision, date, old, order.op, proceeds, barrier]) };
 }
 
-export function describeInvestment(row, t, nameOf) {
+export function describeInvestment(row, t, nameOf, currency) {
   return [nameOf(row.investor) + " → " + nameOf(row.host), t(investmentName[row.kind]),
-    ...(row.kind === "partner" ? [t(investmentName[row.sector])] : []), formatEconomicDisplayMinor(row.principal),
+    ...(row.kind === "partner" ? [t(investmentName[row.sector])] : []), formatEconomicDisplayMinor(row.principal, currency),
     t("Investor ownership") + " " + row.stake + "%", t("Local profit tax") + " " + row.tax + "%",
     t("Term in years") + " " + row.years].join(" · ");
 }
 
-export function investmentDecision(world, actor, date, { sector: order, review }, t, nameOf) {
+export function investmentDecision(world, actor, date, { sector: order, review }, t, nameOf, currency) {
   const quote = investmentReview(world, actor, date, order);
   if (!quote || quote.barrier || quote.review !== review) return null;
   const { row, answer } = quote;
@@ -85,8 +99,8 @@ export function investmentDecision(world, actor, date, { sector: order, review }
   }
   if (!next || !validInvestment(record)) return null;
   const rows = [...old.filter(r => r.id !== id), record];
-  const description = describeInvestment(record, t, nameOf) +
-    (response ? "\n" + response : "") + (quote.proceeds ? "\n" + formatEconomicDisplayMinor(quote.proceeds) : "");
+  const description = describeInvestment(record, t, nameOf, currency) +
+    (response ? "\n" + response : "") + (quote.proceeds ? "\n" + formatEconomicDisplayMinor(quote.proceeds, currency) : "");
   return { world: changeBook(next, { rows, last: Math.max(last, id) }), title: t(title), description,
     record, ...(response && { letter: { sender: row.host, text: description } }) };
 }

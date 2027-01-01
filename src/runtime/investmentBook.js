@@ -48,16 +48,20 @@ export function investmentRows(world) {
   });
 }
 
-export function changeBook(world, changes) {
+// Every remittance must match a signed contract before either treasury can
+// accept it. Keep the records for the whole posting interval, including the
+// first month of a long skip. Older inactive records can leave the journal.
+export function investmentHistory(rows, payments) {
+  const history = new Set(rows.filter(row => closedStates.has(row.status)).slice(-40));
+  const paid = new Set(Array.isArray(payments) ? payments.map(row => row?.id) : []);
+  return rows.filter(row => invested(row) || negotiating(row) || history.has(row) || paid.has(row.id));
+}
+
+export function changeBook(world, changes, { repricing = false } = {}) {
   const ledger = world.modernDayTrade;
   const previous = ledger?.investments;
   const book = { version: 1, ...previous, ...changes, revision: (previous?.revision || 0) + 1 };
-  if (changes.rows) {
-    // Limit only the history. An active contract or pending reply cannot
-    // be silently deleted by later offers.
-    const history = changes.rows.filter(row => closedStates.has(row.status)).slice(-40);
-    book.rows = changes.rows.filter(row => invested(row) || negotiating(row) || history.includes(row));
-  }
+  if (changes.rows && !repricing) book.rows = investmentHistory(changes.rows, book.payments);
   return { ...world, modernDayTrade: { ...ledger, version: 1, investments: book } };
 }
 

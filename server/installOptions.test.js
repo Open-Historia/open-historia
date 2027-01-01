@@ -38,6 +38,48 @@ test("what the installer writes is read, and only an explicit false switches a t
   assert.deepEqual(readInstallOptions(fakeFs('{"checkUpdates":0,"countInstall":"false"}'), "x"), DEFAULT_INSTALL_OPTIONS);
 });
 
+test("all-users installation choices reach new profiles and stay within the installed channel", () => {
+  const personal = "C:\\Users\\Player\\AppData\\Roaming\\Open Historia Beta\\install-options.json";
+  const common = "D:\\Shared files";
+  const machine = common + "\\Open Historia Beta\\install-options.json";
+  const files = new Map([
+    [machine, '{"checkUpdates":false,"countInstall":false,"discordLaunch":false}\r\n'],
+    [common + "\\open-historia\\install-options.json", '{"discordLaunch":false}'],
+  ]);
+  const seen = [];
+  const disk = { readFileSync(file) {
+    seen.push(file);
+    if (!files.has(file)) throw new Error("ENOENT");
+    return files.get(file);
+  } };
+  const effective = () => readInstallOptions(disk, personal, common);
+  const optedOut = { checkUpdates: false, countInstall: false, discordLaunch: false };
+  assert.deepEqual(effective(), optedOut);
+  assert.deepEqual(seen, [personal, machine]);
+  assert.deepEqual(readInstallOptions(disk, personal.replace("Open Historia Beta", "open-historia"), common),
+    { checkUpdates: true, countInstall: true, discordLaunch: false });
+  assert.deepEqual(readInstallOptions(disk, personal, ""), DEFAULT_INSTALL_OPTIONS);
+  files.set(personal, "{truncated");
+  assert.deepEqual(effective(), optedOut);
+  files.set(personal, '{"checkUpdates":false,"countInstall":true,"discordLaunch":true}');
+  seen.length = 0;
+  assert.deepEqual(effective(), { checkUpdates: false, countInstall: true, discordLaunch: true });
+  assert.deepEqual(seen, [personal]);
+});
+
+test("Windows setup restores past answers and remembers edits on Back without committing them", () => {
+  const nsh = read("build/installer.nsh");
+  assert.ok(nsh.includes('FileOpen $0 "${OH_DATA_DIR}\\install-options.json" r'));
+  assert.ok(nsh.includes("${If} $OHPrivacyScope != $installMode"));
+  for (const [key, box] of Object.entries({ checkUpdates: "OHUpdate", countInstall: "OHCount", discordLaunch: "OHDiscord" })) {
+    assert.ok(nsh.includes(`"${key}":false`));
+    assert.ok(nsh.includes("${NSD_Uncheck} $" + box + "Box"));
+  }
+  assert.match(nsh, /GetFunctionAddress \$0 OHRememberPrivacy\s+nsDialogs::OnBack \$0/);
+  assert.match(nsh, /Function OHPrivacyPageLeave\s+StrCpy \$OHPrivacyShown "1"\s+Call OHRememberPrivacy/);
+  assert.equal((nsh.match(/StrCpy \$OHPrivacyShown "1"/g) ?? []).length, 1);
+});
+
 test("the installer's page names each thing, links the policy, and writes the file the app reads", () => {
   const nsh = read("build/installer.nsh");
   assert.match(nsh, /!macro customPageAfterChangeDir[\s\S]*Page custom OHPrivacyPageCreate OHPrivacyPageLeave\n!macroend/);

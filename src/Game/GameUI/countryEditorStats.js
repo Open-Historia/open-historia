@@ -49,7 +49,9 @@ export const patchRevenueBalance = (world, country, date, patch, host = country)
     if (patch?.economy?.budgetBalance == null) return;
     const sheet = world.countryStats[country];
     const adjusted = { ...sheet, economy: { ...sheet.economy, ...patch.economy, budgetBalance: sheet.economy.budgetBalance } };
-    const view = modernDayFinanceView({ ...world, countryStats: { [country]: adjusted } }, country, date, undefined, host);
+    // A foreign investment and its local tax need both national accounts
+    // when the displayed share of revenue is converted back to a GDP share.
+    const view = modernDayFinanceView({ ...world, countryStats: { ...world.countryStats, [country]: adjusted } }, country, date, undefined, host);
     if (!view) throw new Error("The scenario Statistics definition changed while this editor was open. Reload before editing statistics.");
     patch.economy.budgetBalance = budgetBalanceFromRevenue(view, patch.economy.budgetBalance);
 };

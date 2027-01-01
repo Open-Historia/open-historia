@@ -17,6 +17,7 @@ import { electionScheduleLabel } from "../../runtime/electionSchedule.js";
 import { PARTY_ROLE_LABELS, findIdeology } from "../../runtime/politics.js";
 import { partiesCompiled } from "../../runtime/politicalLandscapeFold.js";
 import { uiString } from "../../runtime/translator.js";
+import { institutionCaseLabel, institutionKindLabel, institutionPortfolioStatus } from "./institutionMembershipPresentation.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 const list = (value) => (Array.isArray(value) ? value.map(clean).filter(Boolean) : (clean(value) ? [clean(value)] : []));
@@ -452,14 +453,6 @@ const InstitutionPortfolio = ({ rows = [] }) => {
   const [showAll, setShowAll] = useState(false);
   const items = Array.isArray(rows) ? rows : [];
   if (!items.length) return null;
-  const lifecycleLabel = (entry) => {
-    const current = entry?.member;
-    if (current) return `${current.status || "member"}${current.role && current.role !== "member" ? ` / ${current.role}` : ""}`;
-    const last = [...(entry?.history || [])].reverse().find(Boolean);
-    if (!last) return "historical";
-    if (["left", "withdrawn", "expelled"].includes(last.action)) return `former member · ${last.action}`;
-    return last.action || "historical";
-  };
   return (
     <section data-oh-part="country.institutionLedger" className="oh-country-institution-ledger">
       <div className="oh-country-institution-heading">
@@ -473,27 +466,35 @@ const InstitutionPortfolio = ({ rows = [] }) => {
         {(showAll ? items : items.slice(0, INSTITUTIONS_SHOWN)).map((entry) => {
           const institution = entry?.institution || {};
           const pending = (entry?.cases || []).filter((item) => ["pending", "negotiating", "pending-approval"].includes(String(item?.status || "").toLowerCase()));
-          const recent = [...(entry?.history || [])].reverse()[0];
+          const since = entry?.member?.sinceDate;
+          const changed = !entry?.member && entry?.history?.at(-1)?.date;
+          const details = [
+            since && uiString("since {{sinceDate}}", { sinceDate: formatGameDateReadable(since) || since }),
+            changed && uiString("last change {{date}}", { date: formatGameDateReadable(changed) || changed }),
+            pending.length > 0 && uiString("Pending") + " (" + pending.length + ")",
+          ].filter(Boolean);
           return (
             <div key={institution.id || institution.name} className="oh-country-institution-row" data-active={entry?.member ? "true" : "false"}>
               <span className="oh-country-institution-dot" aria-hidden="true" />
               <div className="oh-country-institution-main">
                 <div className="oh-country-institution-name">{institution.name || institution.id}</div>
                 <div className="oh-country-institution-meta">
-                  {[entry?.member?.sinceDate ? `since ${(formatGameDateReadable(entry.member.sinceDate) || entry.member.sinceDate)}` : "", pending.length ? `${pending.length} pending lifecycle matter${pending.length === 1 ? "" : "s"}` : "", recent?.date && !entry?.member ? `last change ${(formatGameDateReadable(recent.date) || recent.date)}` : ""].filter(Boolean).join(" · ") || (institution.kind || "institution")}
+                  {details.join(" · ") || uiString(institutionKindLabel(institution.kind))}
                 </div>
                 {pending.slice(0, 2).map((item) => (
-                  <div key={item.id} className="oh-country-institution-pending">• {item.kind} · {item.status}{item.requestedStatus ? ` · ${item.requestedStatus}` : ""}</div>
+                  <div key={item.id} className="oh-country-institution-pending">
+                    • {[item.kind, item.status, item.requestedStatus].filter(Boolean).map(value => uiString(institutionCaseLabel(value))).join(" · ")}
+                  </div>
                 ))}
               </div>
-              <span className="oh-country-institution-status">{lifecycleLabel(entry)}</span>
+              <span className="oh-country-institution-status">{institutionPortfolioStatus(entry, uiString)}</span>
             </div>
           );
         })}
       </div>
       {items.length > INSTITUTIONS_SHOWN && (
         <button data-oh-part="country.institutionsMore" onClick={() => setShowAll((open) => !open)} className="oh-country-institution-more" type="button">
-          {showAll ? "Show fewer" : `Show all (${items.length})`}
+          {showAll ? uiString("Show fewer") : uiString("Show all") + " (" + items.length + ")"}
         </button>
       )}
     </section>

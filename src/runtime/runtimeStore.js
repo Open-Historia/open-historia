@@ -1,4 +1,5 @@
 import { JSON_URLS } from "./assets.js";
+import { setActiveEconomicDisplayCurrency } from "./economicDisplayCurrency.js";
 import {
   normalizeActions,
   normalizeChats,
@@ -155,6 +156,10 @@ const applyValue = (key, raw, { normalize = true, text = null } = {}) => {
   entry.value = next;
   entry.text = nextText;
   entry.loaded = true;
+  // Trade, construction and investments can open before Country or
+  // Settings. Publish the accepted campaign (or shared seat) preference
+  // before the first balance is read, after the stale-read checks.
+  if (key === "game") setActiveEconomicDisplayCurrency(next?.economicDisplayCurrency);
   for (const sub of [...entry.subscribers]) notifyOne(sub, next);
   return true;
 };
@@ -272,6 +277,7 @@ const onRolledBack = () => {
 };
 
 const onActiveGameChanged = () => {
+  setActiveEconomicDisplayCurrency(undefined);
   gameStamp = { round: 0, date: "" };
   generation += 1;
   for (const [key, entry] of entries) {
@@ -372,6 +378,7 @@ export const refreshRuntimeState = (keys = activeKeys(), options) =>
   refreshKeys(Array.isArray(keys) ? keys : [keys], options);
 
 export const __resetRuntimeStoreForTests = () => {
+  setActiveEconomicDisplayCurrency(undefined);
   for (const [key, entry] of entries) {
     entry.value = SOURCES[key].empty;
     entry.loaded = false;

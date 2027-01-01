@@ -123,7 +123,7 @@ export function quoteQueueChange(world, country, date, serial, type) {
   return { row, review, world: amend(world, country, rows, current) };
 }
 
-export function productionDecision(world, country, date, request, t) {
+export function productionDecision(world, country, date, request, t, currency) {
   const { type, sector, review } = request;
   if (type === "expand") {
     const offer = quoteExpansion(world, country, date, sector);
@@ -134,7 +134,7 @@ export function productionDecision(world, country, date, request, t) {
   if (type === "repay") {
     const result = quoteRepayment(world, country, date, sector);
     if (!result || result.review !== review) return null;
-    return { world: result.world, title: t("Debt repayment"), description: formatEconomicDisplayMinor(result.amount) +
+    return { world: result.world, title: t("Debt repayment"), description: formatEconomicDisplayMinor(result.amount, currency) +
       " · " + t("Public debt (% of GDP)") + " · " +
       result.world.countryStats[country].economy.publicDebt.toFixed(2) + "%" };
   }

@@ -167,6 +167,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                         {Number(allocation.lostCustomsMinor) > 0 && line("Lost customs revenue", cash(-BigInt(allocation.lostCustomsMinor), currency))}
                         {(Number(allocation.paymentsInMinor) > 0 || Number(allocation.overdueInMinor) > 0) &&
                             line("Reparations received", cash(allocation.paymentsInMinor, currency))}
+                        {Number(allocation.investmentIncomeMinor) > 0 && line("Investment income", cash(allocation.investmentIncomeMinor, currency))}
                         {line("Government revenue", cash(next.revenueMinor, currency), true)}
                         {orders}
                     </>}
@@ -225,8 +226,15 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 {line("Treasury", cash(currentView.cashMinor, currency))}
                 {Number(allocation.overdueInMinor) > 0 && line("Reparation arrears receivable", cash(allocation.overdueInMinor, currency))}
                 {Number(allocation.overdueOutMinor) > 0 && line("Reparation arrears payable", cash(allocation.overdueOutMinor, currency))}
-                {next.repayment.enabled && compare("Automatic debt repayment", currentView.dailyRepaymentMinor,
-                    next.dailyRepaymentMinor, v => cash(v, currency))}
+                {Number(next.cashProjection.capitalReturnedMinor) > 0 &&
+                    line("Capital recovered", cash(next.cashProjection.capitalReturnedMinor, currency, true))}
+                {next.repayment.enabled && compare("Automatic debt repayment", currentView.cashProjection.repaidMinor,
+                    next.cashProjection.repaidMinor, v => cash(-BigInt(v), currency, true))}
+                {(next.cashProjection.firstBorrowDate || currentView.cashProjection.firstBorrowDate) && <>
+                    {compare("Borrowing", currentView.cashProjection.borrowedMinor, next.cashProjection.borrowedMinor, v => cash(v, currency))}
+                    {compare("First borrowing", currentView.cashProjection.firstBorrowDate, next.cashProjection.firstBorrowDate, v => v ? reviewDate(v) : "—")}
+                </>}
+                {compare("Treasury in 30 days", currentView.cashProjection.closingMinor, next.cashProjection.closingMinor, v => cash(v, currency))}
                 {compare("Daily change", currentView.dailyCashChangeMinor, next.dailyCashChangeMinor, v => cash(v, currency, true))}
                 {compare("Borrowing per day", currentView.dailyBorrowingMinor, next.dailyBorrowingMinor, v => cash(v, currency))}
                 {line("Interest (% of revenue)", <b>{rateLabel(next.debtServicePercent)}</b>)}
@@ -239,6 +247,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 </> : page === 3 ? <BankForecast current={currentView} next={next} economy={now.economy} /> : page === 4 ? <>
                     <h3>{t("Daily balance")}</h3>
                     {line("Before projects", cash(allocation.operatingMinor, currency, true))}
+                    {Number(allocation.dayInvestmentIncomeMinor) > 0 && line("Investment income", cash(allocation.dayInvestmentIncomeMinor, currency, true))}
                     {Number(allocation.dayInMinor) > 0 && line("Reparations received", cash(allocation.dayInMinor, currency, true))}
                     {Number(allocation.dayOutMinor) > 0 && line("Reparations paid", cash(-BigInt(allocation.dayOutMinor), currency, true))}
                     {line("Other projects", cash(-BigInt(allocation.dailyProjectMinor), currency, true))}

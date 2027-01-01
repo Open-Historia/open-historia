@@ -1,5 +1,6 @@
 /*! Open Historia — Modern Day public finances, AGPL-3.0-or-later (see LICENSE). */
 import { investmentIncome } from "./investmentBook.js";
+import { investmentForecast } from "./investmentCalendar.js";
 import { emergencyControl, priceTrade, withTradeRates } from "./modernDayTrade.js";
 import { openingName } from "./modernDayNames.js";
 import { dailyRepayment, repaymentPolicy } from "./debtRepayment.js";
@@ -60,6 +61,23 @@ const debtCeiling = (gdp, loans) => positive(BigInt(gdp) * 1000n - loans);
 const inDistress = (budget, borrowing, principal, ceiling) =>
   (borrowing > 0n && budget.interest * 100n >= 55n * budget.revenue) || principal > ceiling;
 
+function fiscalPosting(last) {
+  if (!last || !(last.fromDate || last.projectMinor || last.constructionMinor)) return null;
+  const balance = BigInt(last.flowMinor) - BigInt(last.capitalReturnedMinor ?? 0);
+  const operating = balance + BigInt(last.paidMinor ?? 0) + BigInt(last.projectMinor ?? 0) +
+    BigInt(last.constructionMinor ?? 0) + BigInt(last.productionMinor ?? 0) -
+    BigInt(last.receivedMinor ?? 0) - BigInt(last.investmentIncomeMinor ?? 0);
+  return {
+    date: last.date, from: last.fromDate ?? null, operatingMinor: serialize(operating), projectMinor: last.projectMinor ?? 0,
+    paymentsInMinor: last.receivedMinor ?? 0, paymentsOutMinor: last.paidMinor ?? 0,
+    constructionMinor: last.constructionMinor ?? 0, borrowedMinor: last.borrowedMinor,
+    ...(last.productionMinor && { productionMinor: last.productionMinor }),
+    investmentIncomeMinor: last.investmentIncomeMinor ?? 0, capitalReturnedMinor: last.capitalReturnedMinor ?? 0,
+    balanceMinor: serialize(balance), repaidMinor: last.repaidMinor ?? 0,
+    cashChangeMinor: serialize(BigInt(last.flowMinor) + BigInt(last.borrowedMinor) - BigInt(last.repaidMinor ?? 0)),
+  };
+}
+
 export function modernDayFinanceView(world, country, gameDate = null, index = undefined, host = country) {
   const sheet = world?.countryStats?.[country];
   const opening = fiscalOpening(world, country);
@@ -103,34 +121,53 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const obligations = peaceObligations(world, country);
   const overdue = direction => serialize(obligations.reduce((total, row) =>
     total + (row.direction === direction ? BigInt(row.arrearsMinor) : 0n), 0n));
-  const revenue = taxRevenue + treaty.received;
+  const through = addGameDays(date, 30);
+  const receipts = investmentForecast(world, country, date, through);
+  const distributions = [];
+  let profit = 0n, returned = 0n;
+  if (receipts) for (const [due, row] of receipts) {
+    profit += row.revenue;
+    returned += row.principal;
+    distributions.push({ date: due, incomeMinor: serialize(row.revenue), capitalMinor: serialize(row.principal) });
+  }
+  const transfer = receipts?.get(addGameDays(date, 1));
+  const dayProfit = transfer?.revenue ?? 0n, dayCapital = transfer?.principal ?? 0n;
+  const inflows = treaty.received + profit;
+  const revenue = taxRevenue + inflows;
   const commitments = construction + monthProduction + monthlyProjects + treaty.paid;
   const operating = accrue(budget.balance, 1, last?.carry).cents;
-  const daily = operating + first.received - first.paid - tomorrow - dayProduction - projects.day - projects.dailyService;
-  const borrowing = positive(-daily - BigInt(account.liquidCashMinor));
+  const daily = operating + first.received + dayProfit - first.paid - tomorrow - dayProduction - projects.day - projects.dailyService;
+  const borrowing = positive(-daily - dayCapital - BigInt(account.liquidCashMinor));
   const repayment = repaymentPolicy(world, country);
   const automatic = dailyRepayment(repayment, debt.residual, daily, last?.repaymentCarry).paid;
   // The monthly spending figure includes tomorrow's bill only once.
   // Use its real due date when projecting interest. A construction loan
   // is never charged before cash has actually run out.
   let plan;
-  if (commitments || treaty.received || (repayment.enabled && debt.residual > 0n)) {
-    const bills = [];
+  if (commitments || inflows || returned || (repayment.enabled && debt.residual > 0n)) {
+    const bills = [], capital = [];
     let prior = date;
     for (let day = 0; day < 30; day++) {
       const due = addGameDays(prior, 1);
       if (!due) return null;
+      const payment = receipts?.get(due);
+      if (payment?.principal) capital[day] = payment.principal;
       bills.push(constructionCharge(schedule, prior, due) + (production?.get(due) ?? 0n) + (projects.costByDate?.get(due) ?? 0n)
-        + (projects.serviceByDate?.get(due) ?? 0n) + (instalments[day] ?? 0n));
+        + (projects.serviceByDate?.get(due) ?? 0n) + (instalments[day] ?? 0n) - (payment?.revenue ?? 0n));
       prior = due;
     }
-    plan = { bills, repayment, credit: last?.repaymentCarry };
+    plan = { bills, capital, repayment, credit: last?.repaymentCarry };
   }
   const cash = BigInt(account.liquidCashMinor);
   const projection = accrueOperatingBalance(budget, 30, last?.carry, debt.residual, pricing.rateBps, cash, plan);
   const interest = projection.interest ?? signed(budget.interest, 12n);
   const projectedBalance = revenue - ordinary - commitments - interest;
-  const lastChange = last && serialize(BigInt(last.flowMinor) + BigInt(last.borrowedMinor) - BigInt(last.repaidMinor ?? 0));
+  const posting = fiscalPosting(last);
+  const lastChange = posting?.cashChangeMinor ?? (last && serialize(BigInt(last.flowMinor) + BigInt(last.borrowedMinor) - BigInt(last.repaidMinor ?? 0)));
+  // Daily fiscal carry, rather than a sum of rounded monthly budget lines,
+  // determines the actual change of cash. Principal is a capital flow.
+  const cashBalance = projection.cents + inflows - commitments;
+  const borrowed = projection.borrowed ?? 0n, repaid = projection.repaid ?? 0n;
   // An explicit balance edit reprices the debt immediately. Keep the
   // coefficients for the editor independent of rounded monthly amounts.
   const quoted = last ? review(sheet, opening, debt, date, { ...last, reprice: true }, spread) : pricing;
@@ -154,7 +191,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   const later = annualBudget(sheet, opening, debt, pricing, world, country, index, forecast.market);
   const balanceBasis = {
     baseRevenue: opening.revenue,
-    receipts: Number(budget.revenue + 12n * treaty.received) / Number(budget.originalRevenue),
+    receipts: Number(budget.revenue + 12n * inflows) / Number(budget.originalRevenue),
     civilian: civil.reduce((sum, k) => sum + policyLines[k][3] * policy[k] / 100, 0),
     commitments: Number(12n * commitments) / sheet.economy.gdp,
     embedded: Number(budget.embedded) / sheet.economy.gdp,
@@ -163,13 +200,13 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
   return {
     cashMinor: account.liquidCashMinor, canEditCash: true, debtMinor: serialize(debt.residual + debt.loans),
     sovereignMinor: serialize(debt.residual), repayment, dailyRepaymentMinor: serialize(automatic),
-    posting: last && (last.fromDate || last.projectMinor || last.constructionMinor) ? {
-      date: last.date, from: last.fromDate ?? null, projectMinor: last.projectMinor ?? 0,
-      paymentsInMinor: last.receivedMinor ?? 0, paymentsOutMinor: last.paidMinor ?? 0,
-      constructionMinor: last.constructionMinor ?? 0, borrowedMinor: last.borrowedMinor,
-      ...(last.productionMinor && { productionMinor: last.productionMinor }),
-      balanceMinor: last.flowMinor, repaidMinor: last.repaidMinor ?? 0, cashChangeMinor: lastChange,
-    } : null,
+    posting,
+    cashProjection: {
+      through, balanceMinor: serialize(cashBalance), capitalReturnedMinor: serialize(returned),
+      borrowedMinor: serialize(borrowed), repaidMinor: serialize(repaid), distributions,
+      ...(projection.firstBorrowDay && { firstBorrowDate: addGameDays(date, projection.firstBorrowDay) }),
+      closingMinor: serialize(cash + cashBalance + returned + borrowed - repaid),
+    },
     allocation: {
       projectLimit: projectLimit(world, country),
       ...(projects.surplus !== undefined && { surplusMinor: serialize(projects.surplus),
@@ -178,6 +215,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
       serviceMinor: serialize(projects.service), dailyServiceMinor: serialize(projects.dailyService), lines: projects.lines,
       income: monthlyAllocation(budget.income, taxRevenue), spending: outlays,
       paymentsInMinor: serialize(treaty.received), paymentsOutMinor: serialize(treaty.paid),
+      investmentIncomeMinor: serialize(profit), dayInvestmentIncomeMinor: serialize(dayProfit), dayCapitalReturnedMinor: serialize(dayCapital),
       dayInMinor: serialize(first.received), dayOutMinor: serialize(first.paid),
       overdueInMinor: overdue("receivable"), overdueOutMinor: overdue("payable"),
       military: monthlyAllocation(budget.military, BigInt(outlays.defence)), forces: budget.forces,
@@ -192,11 +230,11 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
     balanceMinor: serialize(projectedBalance), dailyBalanceMinor: serialize(daily),
     forecastBalancePercent: Number(projectedBalance) * 100 / Math.max(1, Number(revenue)),
     lastCashChangeMinor: lastChange ?? null,
-    lastBorrowingMinor: last?.borrowedMinor ?? null, lastBalanceMinor: last?.flowMinor ?? null,
-    dailyCashChangeMinor: serialize(daily + borrowing - automatic), dailyBorrowingMinor: serialize(borrowing),
-    balancePercent: Number(budget.balance + 12n * (treaty.received - commitments)) * 100 /
-      Number(budget.revenue + 12n * treaty.received),
-    revenuePercentOfGDP: Number(budget.revenue + 12n * treaty.received) / sheet.economy.gdp,
+    lastBorrowingMinor: last?.borrowedMinor ?? null, lastBalanceMinor: posting?.balanceMinor ?? last?.flowMinor ?? null,
+    dailyCashChangeMinor: serialize(daily + dayCapital + borrowing - automatic), dailyBorrowingMinor: serialize(borrowing),
+    balancePercent: Number(budget.balance + 12n * (inflows - commitments)) * 100 /
+      Number(budget.revenue + 12n * inflows),
+    revenuePercentOfGDP: Number(budget.revenue + 12n * inflows) / sheet.economy.gdp,
     budgetBalance: sheet.economy.budgetBalance, balanceBasis,
     bank: { ...outlook, projection: forecast.economy },
     ...(local.pool && { workforce: {

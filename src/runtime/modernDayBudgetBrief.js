@@ -39,7 +39,7 @@ export function modernDayBudgetBrief(world, game, history, compact = false, cont
   if (!managedPublicAccount(account) || compareGameDates(account.cashAsOfDate,game.gameDate) > 0) return "";
   const book = budgetOutlook(world,owner,game.gameDate,modernDayFinanceView(world,owner,game.gameDate),{ continuous });
   if (!book || book.cashMinor !== account.liquidCashMinor) return "";
-  const { allocation:a, bank, market, workforce, posting } = book;
+  const { allocation:a, bank, market, workforce, posting, cashProjection:plan } = book;
   const money = n => compact ? conversationAmount(n,displayCurrency) : formatEconomicDisplayMinor(n,displayCurrency);
   const optionalCosts = obj => Object.fromEntries(Object.entries(obj).filter(([,n]) => Number(n)).map(([k,n]) => [k,money(n)]));
   const controls = policyFor(world,owner);
@@ -68,16 +68,22 @@ export function modernDayBudgetBrief(world, game, history, compact = false, cont
     displayed:{ cash:money(book.cashMinor), publicDebt:money(book.debtMinor),
       revenuePer30Days:money(book.revenueMinor), totalSpendingPer30Days:money(book.expenditureMinor),
       balancePer30Days:money(book.balanceMinor), balancePercentOfRevenue:percent(book.forecastBalancePercent ?? book.balancePercent) },
+    forecastNext30Days:{ through:plan.through, closingCash:money(plan.closingMinor),
+      ...optionalCosts({ investmentIncome:a.investmentIncomeMinor, capitalReturned:plan.capitalReturnedMinor,
+        borrowing:plan.borrowedMinor, repayment:plan.repaidMinor }),
+      ...(plan.firstBorrowDate && { firstBorrowDate:plan.firstBorrowDate }) },
     forecastNextDay:{
       date:addGameDays(game.gameDate,1),
       closingCash:money(String(BigInt(book.cashMinor) + BigInt(book.dailyCashChangeMinor))),
       operatingAfterInterest:money(a.operatingMinor),
-      ...optionalCosts({ reparationsIn:a.dayInMinor, reparationsOut:a.dayOutMinor,
+      ...optionalCosts({ investmentIncome:a.dayInvestmentIncomeMinor, capitalReturned:a.dayCapitalReturnedMinor,
+        reparationsIn:a.dayInMinor, reparationsOut:a.dayOutMinor,
         projects:a.dailyProjectMinor, projectLoans:a.dailyServiceMinor, construction:a.dailyConstructionMinor, factoryOrders:a.dailyProductionMinor }),
       netBeforeFinancing:money(book.dailyBalanceMinor), borrowing:money(book.dailyBorrowingMinor),
       repayment:money(book.dailyRepaymentMinor), changeInCash:money(book.dailyCashChangeMinor),
     },
     ...(posting && { lastPosting:{ from:posting.from, through:posting.date, netBeforeFinancing:money(posting.balanceMinor),
+      ...optionalCosts({ investmentIncome:posting.investmentIncomeMinor, capitalReturned:posting.capitalReturnedMinor }),
       borrowed:money(posting.borrowedMinor), repaid:money(posting.repaidMinor), changeInCash:money(posting.cashChangeMinor) } }),
     includedInSpendingPer30Days:{ defence:money(a.spending.defence), interest:money(book.interestMinor),
       ...optionalCosts({ projects:a.projectMinor, construction:a.constructionMinor, factoryOrders:a.productionMinor, projectLoans:a.serviceMinor, reparations:a.paymentsOutMinor }) },

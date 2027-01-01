@@ -54,6 +54,38 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-treasury",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Treasury in 30 days",
+      items: [
+        "See when borrowing will start and how a budget change affects cash.",
+        "Investment income and returned capital now appear separately, even across a long skip.",
+        "Projects funded from the surplus can use investment profits on the day they arrive.",
+        "Your selected currency applies as soon as the game opens.",
+      ],
+    }],
+  },
+  {
+    id: "2027-01-desktop-beta",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Desktop beta",
+      items: [
+        "The installer and game window now show the name Open Historia Beta.",
+        "On Windows, setup checks the copy in the selected folder.",
+        "If that copy is running, save your game, close it and choose Retry.",
+        "Windows setup remembers your privacy choices when you go back or reinstall.",
+        "Country and Institutions now show the same membership types and roles.",
+        "If Windows dictation is missing, voice input switches to the fallback.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-reserve-offers",
     kind: "minor",
     date: "2027-01-01",

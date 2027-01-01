@@ -9,25 +9,35 @@
 //   discordLaunch  the link handler Windows keeps so Discord can start the game
 //                  from a friend's invitation (main.cjs registerDiscordLaunch)
 //
-// It writes them to install-options.json beside the app's data. Anything else
-// (no file: macOS, Linux, an install from before this, a silent update; a file
-// that cannot be read) leaves every one on, as the app always was.
+// Per-user setup writes beside the app's data. In all-users mode Windows
+// resolves the same folder under ProgramData. Use that copy for profiles
+// without personal choices, including players upgrading an existing install.
+
+const { win32 } = require("node:path");
 
 const INSTALL_OPTIONS_FILE = "install-options.json";
 const DEFAULT_INSTALL_OPTIONS = Object.freeze({ checkUpdates: true, countInstall: true, discordLaunch: true });
 
-const readInstallOptions = (fs, file) => {
-  let saved = null;
+const savedOptions = (fs, file) => {
   try {
-    saved = JSON.parse(String(fs.readFileSync(file, "utf8")).replace(/^﻿/, ""));
+    const saved = JSON.parse(String(fs.readFileSync(file, "utf8")).replace(/^\uFEFF/, ""));
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
   } catch {
-    return { ...DEFAULT_INSTALL_OPTIONS };
+    // A missing file is normal, including on a player's first launch.
   }
+  return null;
+};
+
+const readInstallOptions = (fs, file, programData = process.platform === "win32" && process.env.ProgramData) => {
+  const personal = savedOptions(fs, file);
+  const channel = win32.basename(win32.dirname(file));
+  const shared = !personal && programData && channel && win32.isAbsolute(programData)
+    ? savedOptions(fs, win32.join(programData, channel, INSTALL_OPTIONS_FILE))
+    : null;
+  const saved = personal ?? shared;
   const options = { ...DEFAULT_INSTALL_OPTIONS };
-  if (saved && typeof saved === "object") {
-    // Only an explicit false switches a thing off.
-    for (const key of Object.keys(options)) if (saved[key] === false) options[key] = false;
-  }
+  // Only an explicit false switches a thing off.
+  for (const key of Object.keys(options)) if (saved?.[key] === false) options[key] = false;
   return options;
 };
 

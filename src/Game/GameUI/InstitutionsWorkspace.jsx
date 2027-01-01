@@ -25,7 +25,8 @@ import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import Markdown, { MarkdownStyleInjector } from "./markdown.jsx";
-import { institutionMembershipDisplayLabel } from "./institutionMembershipPresentation.js";
+import { uiString } from "../../runtime/translator.js";
+import { institutionCaseLabel, institutionKindLabel, institutionMembershipDisplayLabel } from "./institutionMembershipPresentation.js";
 import { compareGameDatesNewestFirst, formatGameDateReadable } from "../../runtime/gameDates.js";
 import { confirmDialog } from "../../runtime/uiDialog.js";
 import { sharedRequestsHeld, subscribeSharedGameRole } from "../../multiplayer/client/sharedGameBridge.js";
@@ -97,8 +98,12 @@ const InstitutionRow = ({ row, selected, unread = false, onClick }) => {
         {unread && <SmallPill tone="neutral">new</SmallPill>}
       </div>
       <div style={{ marginTop: ".18rem", fontSize: ".62rem", color: "rgba(255,255,255,.45)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-        {row.member ? `${institutionMembershipDisplayLabel(row.member)} · ${row.canParticipate ? "participating" : "read-only"}` : "world institution · public overview"}
-        {row.openBallotCount ? ` · ${row.openBallotCount} open ballot${row.openBallotCount === 1 ? "" : "s"}` : ""}
+        {row.member
+          ? [institutionMembershipDisplayLabel(row.member, uiString), !row.canParticipate && uiString("Read-only")].filter(Boolean).join(" · ")
+          : uiString("world institution · public overview")}
+        {row.openBallotCount > 0 && <span>{" "}{uiString(row.openBallotCount === 1
+          ? "· {{openBallotCount}} open ballot"
+          : "· {{openBallotCount}} open ballots", { openBallotCount: row.openBallotCount })}</span>}
       </div>
     </div>
     <span style={{ color: "rgba(255,255,255,.28)" }}>›</span>
@@ -111,7 +116,7 @@ export const Facts = ({ view, compact = false }) => {
   const rule = view?.charterView?.defaultRule?.label || "unspecified";
   const items = [
     ["Members", `${view?.memberSummary?.active || 0}/${view?.memberSummary?.total || 0}`],
-    ["Your role", view?.member ? institutionMembershipDisplayLabel(view.member) : "not a member"],
+    ["Your role", view?.member ? institutionMembershipDisplayLabel(view.member, uiString) : uiString("Not a member")],
     ["Decision rule", rule],
   ];
   return <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: compact ? ".3rem" : ".45rem" }}>
@@ -227,8 +232,8 @@ const fieldStyle = {
 };
 
 const LifecycleCaseCard = ({ entry, institutionName = "", canRespond = false, canOpenNegotiation = false, canRetract = false, canCancelApplication = false, busy = false, opening = false, onRespond = null, onOpenNegotiation = null, onRetract = null, onCancelApplication = null }) => {
-  const kind = humanize(entry?.kind || "membership case");
-  const status = humanize(entry?.status || "pending");
+  const kind = uiString(institutionCaseLabel(entry?.kind));
+  const status = uiString(institutionCaseLabel(entry?.status || "pending"));
   const tone = ["accepted", "resolved"].includes(lower(entry?.status)) ? "good"
     : ["rejected", "expired"].includes(lower(entry?.status)) ? "bad"
       : ["pending", "pending-approval", "negotiating"].includes(lower(entry?.status)) ? "live" : "neutral";
@@ -238,7 +243,7 @@ const LifecycleCaseCard = ({ entry, institutionName = "", canRespond = false, ca
       <SmallPill tone={tone}>{status}</SmallPill>
     </div>
     <div style={{ marginTop: ".28rem", fontSize: ".61rem", color: "rgba(255,255,255,.48)", lineHeight: 1.45 }}>
-      {entry?.polity ? `${entry.polity}${entry.requestedStatus ? ` · ${humanize(entry.requestedStatus)}` : ""}` : institutionName}
+      {entry?.polity ? `${entry.polity}${entry.requestedStatus ? ` · ${uiString(institutionCaseLabel(entry.requestedStatus))}` : ""}` : institutionName}
       {entry?.initiatedBy ? ` · initiated by ${entry.initiatedBy}` : ""}
       {entry?.effectiveDate ? ` · effective ${(formatGameDateReadable(entry.effectiveDate) || entry.effectiveDate)}` : ""}
     </div>
@@ -357,7 +362,7 @@ const FoundInstitutionForm = ({ value, onChange, onCancel, onSubmit, busy, polit
 
       <div style={{ ...panel, padding: ".9rem", display: "grid", gridTemplateColumns: isMobile ? "minmax(0,1fr)" : "repeat(2,minmax(0,1fr))", gap: ".75rem" }}>
         <label data-oh-part="institutions.foundField" style={{ ...labelStyle, gridColumn: "1 / -1" }}>Name<input autoFocus={!isTouchPrimary()} value={value.name} onChange={(e) => set("name", e.target.value)} placeholder="Baltic Union" maxLength={160} style={{ ...fieldStyle, marginTop: ".28rem", fontSize: ".72rem", padding: ".52rem .62rem" }} /></label>
-        <label data-oh-part="institutions.foundField" style={labelStyle}>Type<select value={value.kind} onChange={(e) => set("kind", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem", fontSize: ".7rem", padding: ".5rem .58rem" }}>{INSTITUTION_KINDS.map((kind) => <option key={kind} value={kind}>{humanize(kind)}</option>)}</select></label>
+        <label data-oh-part="institutions.foundField" style={labelStyle}>Type<select value={value.kind} onChange={(e) => set("kind", e.target.value)} style={{ ...fieldStyle, marginTop: ".28rem", fontSize: ".7rem", padding: ".5rem .58rem" }}>{INSTITUTION_KINDS.map((kind) => <option key={kind} value={kind}>{uiString(institutionKindLabel(kind))}</option>)}</select></label>
         <div style={{ display: "flex", alignItems: "end", justifyContent: "flex-end" }}><button className="oh-tap-row" type="button" onClick={() => setAdvanced((open) => !open)} style={{ border: advanced ? "1px solid var(--oh-grey-border-strong)" : "1px solid var(--oh-grey-border)", borderRadius: 8, background: advanced ? "var(--oh-grey-selected)" : "rgba(255,255,255,.035)", color: advanced ? "var(--oh-grey-text)" : "rgba(255,255,255,.68)", padding: ".48rem .7rem", fontSize: ".64rem", fontWeight: 760, cursor: "pointer" }}>{advanced ? "Hide advanced settings" : "Advanced settings"}</button></div>
         <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Purpose<textarea value={value.purpose} onChange={(e) => set("purpose", e.target.value)} placeholder="What is this institution for?" rows={3} maxLength={1600} style={{ ...fieldStyle, marginTop: ".28rem", resize: "vertical", fontSize: ".7rem", lineHeight: 1.5 }} /></label>
         <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>Invite founding governments<div style={{ marginTop: ".28rem" }}><PolityMultiPicker value={value.invitees} onChange={(next) => set("invitees", next)} polities={polities} label="Search governments…" /></div></label>
@@ -481,7 +486,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
   const invitePolities = useMemo(() => inviteCandidates.map((entry) => entry.polity), [inviteCandidates]);
   const inviteNotes = useMemo(() => Object.fromEntries(inviteCandidates
     .filter((entry) => entry.status)
-    .map((entry) => [lower(entry.polity), MEMBER_STATUS_LABELS[entry.status] ?? humanize(entry.status)])), [inviteCandidates]);
+    .map((entry) => [lower(entry.polity), uiString(MEMBER_STATUS_LABELS[entry.status] ?? institutionCaseLabel(entry.status))])), [inviteCandidates]);
   // A government chosen for one status and not open to the next one picked
   // (an observer, once "Observer" is on offer) is taken out of the field.
   useEffect(() => {
@@ -743,7 +748,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
       <Emblem institution={institution} size={compact ? 42 : 56} />
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: "flex", gap: ".5rem", alignItems: "center", flexWrap: "wrap" }}><strong style={{ fontSize: compact ? ".9rem" : "1.04rem", lineHeight: 1.2, ...(compact ? { overflowWrap: "anywhere" } : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }) }}>{institution.name || institution.id}</strong><SmallPill tone={lower(institution.status || "active") === "active" ? "good" : "neutral"}>{institution.status || "active"}</SmallPill></div>
-        <div style={{ marginTop: ".2rem", fontSize: ".65rem", color: "rgba(255,255,255,.45)" }}>{clean(institution.kind || "institution").replace(/[-_]/g, " ")}{institution.foundedDate ? ` · founded ${(formatGameDateReadable(institution.foundedDate) || institution.foundedDate)}` : ""}</div>
+        <div style={{ marginTop: ".2rem", fontSize: ".65rem", color: "rgba(255,255,255,.45)" }}>{[uiString(institutionKindLabel(institution.kind)), institution.foundedDate && uiString("Founded {{founded}}", { founded: formatGameDateReadable(institution.foundedDate) || institution.foundedDate })].filter(Boolean).join(" · ")}</div>
         {overviewPurpose && !compact && <div style={{ marginTop: ".3rem", maxWidth: "44rem", fontSize: ".7rem", lineHeight: 1.4, color: "rgba(255,255,255,.62)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{overviewPurpose}</div>}
       </div>
       {onShowOnMap && institution.id && lower(institution.status) !== "dissolved" && (
@@ -831,7 +836,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
           <div style={{ display: "flex", alignItems: "center", gap: ".5rem" }}><div style={{ flex: 1 }}><strong style={{ display: "block", fontSize: ".78rem" }}>Membership actions</strong><span style={{ display: "block", marginTop: ".18rem", fontSize: ".62rem", color: "rgba(255,255,255,.4)" }}>Invite governments or begin a formal membership procedure.</span></div><SmallPill tone={lower(institution.status) === "provisional" ? "live" : "neutral"}>{humanize(institution.status || "active")}</SmallPill></div>
           <div style={{ marginTop: ".6rem", display: "grid", gridTemplateColumns: "minmax(12rem,1fr) auto", gap: ".45rem" }}>
             <PolityMultiPicker value={inviteTarget} onChange={setInviteTarget} polities={invitePolities} notes={inviteNotes} label="Search a government…" multiple={false} />
-            <select data-oh-part="institutions.inviteStatus" data-institution-invite-status="true" value={inviteStatus} onChange={(e) => setInviteStatus(e.target.value)} style={{ ...fieldStyle, width: "auto" }}><option value="member">{MEMBER_STATUS_LABELS.member}</option>{INVITABLE_LOWER_STATUSES.filter((status) => list(institution?.charter?.lifecycle?.accession?.allowedStatuses).includes(status)).map((status) => <option key={status} value={status}>{MEMBER_STATUS_LABELS[status]}</option>)}</select>
+            <select data-oh-part="institutions.inviteStatus" data-institution-invite-status="true" value={inviteStatus} onChange={(e) => setInviteStatus(e.target.value)} style={{ ...fieldStyle, width: "auto" }}><option value="member">{uiString(MEMBER_STATUS_LABELS.member)}</option>{INVITABLE_LOWER_STATUSES.filter((status) => list(institution?.charter?.lifecycle?.accession?.allowedStatuses).includes(status)).map((status) => <option key={status} value={status}>{uiString(MEMBER_STATUS_LABELS[status])}</option>)}</select>
             <input value={inviteReason} onChange={(e) => setInviteReason(e.target.value)} placeholder="Reason or proposed terms (optional)" maxLength={1200} style={{ ...fieldStyle, gridColumn: "1 / 2" }} />
             <button data-oh-part="institutions.invite" className="oh-tap-row" disabled={Boolean(busy) || !clean(inviteTarget)} onClick={invitePolity} style={{ border: "1px solid var(--oh-grey-border)", borderRadius: 8, background: "rgba(255,255,255,.055)", color: "var(--oh-grey-text)", padding: ".4rem .62rem", fontSize: ".65rem", fontWeight: 750, cursor: busy || !clean(inviteTarget) ? "not-allowed" : "pointer" }}>Send invitation</button>          </div>
           <details style={{ marginTop: ".65rem", borderTop: "1px solid rgba(255,255,255,.06)", paddingTop: ".6rem" }}>
@@ -852,7 +857,7 @@ export default function InstitutionsWorkspace({ panelOpen = true, world = {}, pl
         <section>
           <div style={{ display: "flex", alignItems: "baseline", gap: ".5rem", marginBottom: ".45rem" }}><strong style={{ fontSize: ".78rem" }}>Current members</strong><span style={{ fontSize: ".64rem", color: "rgba(255,255,255,.32)" }}>{selectedView.members?.length || 0} listed</span></div>
           <div style={{ display: "flex", flexDirection: "column", gap: ".35rem" }}>{selectedView.members?.map((member) => <div key={member.polity} style={{ ...panel, padding: ".62rem .72rem", display: "flex", alignItems: "center", gap: ".55rem" }}>
-            <strong style={{ flex: 1, fontSize: ".69rem" }}>{member.polity}</strong><SmallPill tone={member.status === "suspended" ? "bad" : "neutral"}>{institutionMembershipDisplayLabel(member)}</SmallPill>{member.since && <span style={{ fontSize: ".61rem", color: "rgba(255,255,255,.3)" }}>since {member.since}</span>}
+            <strong style={{ flex: 1, fontSize: ".69rem" }}>{member.polity}</strong><SmallPill tone={member.status === "suspended" ? "bad" : "neutral"}>{institutionMembershipDisplayLabel(member, uiString)}</SmallPill>{member.since && <span style={{ fontSize: ".61rem", color: "rgba(255,255,255,.3)" }}>{uiString("since {{sinceDate}}", { sinceDate: formatGameDateReadable(member.since) || member.since })}</span>}
             {selectedView.canParticipate && lower(member.polity) !== lower(playerCountry) && lower(institution.status) !== "dissolved" && <details style={{ position: "relative" }}><summary style={{ listStyle: "none", cursor: "pointer", color: "rgba(255,255,255,.46)", fontSize: ".75rem", padding: ".1rem .2rem" }}>•••</summary><div style={{ position: "absolute", right: 0, top: "1.5rem", zIndex: 20, minWidth: "10rem", display: "flex", flexDirection: "column", gap: ".25rem", padding: ".35rem", border: "1px solid rgba(255,255,255,.1)", borderRadius: 9, background: "rgba(18,18,23,.98)", boxShadow: "0 10px 28px rgba(0,0,0,.35)" }}>
               {lower(member.status) === "suspended" ? <button data-oh-part="institutions.reinstate" disabled={Boolean(busy)} onClick={() => proposeLifecycle("reinstate", member.polity)} style={{ border: 0, borderRadius: 7, background: "rgba(34,197,94,.06)", color: "#86efac", padding: ".38rem .45rem", fontSize: ".64rem", textAlign: "left", cursor: busy ? "wait" : "pointer" }}>Propose reinstatement</button> : <button disabled={Boolean(busy)} onClick={() => proposeLifecycle("suspend", member.polity)} style={{ border: 0, borderRadius: 7, background: "rgba(245,158,11,.06)", color: "#fde68a", padding: ".38rem .45rem", fontSize: ".64rem", textAlign: "left", cursor: busy ? "wait" : "pointer" }}>Propose suspension</button>}
               <button disabled={Boolean(busy)} onClick={() => proposeLifecycle("expel", member.polity)} style={{ border: 0, borderRadius: 7, background: "rgba(239,68,68,.06)", color: "#fca5a5", padding: ".38rem .45rem", fontSize: ".64rem", textAlign: "left", cursor: busy ? "wait" : "pointer" }}>Propose expulsion</button>

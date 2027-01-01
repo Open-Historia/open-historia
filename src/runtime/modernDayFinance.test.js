@@ -373,3 +373,38 @@ test("automatic repayment spends only the remaining daily surplus and preserves 
   assert.equal(view(leap, owner).debtMinor, view(days, owner).debtMinor);
   assert.equal(view(leap, owner).interestMinor, view(days, owner).interestMinor);
 });
+
+test("the 30-day treasury plan dates the first loan and accounts for daily interest and repayments", () => {
+  for (const [budgetBalance, auto] of [[-5, false], [5, true], [5, false]]) {
+    let world = local();
+    applyCountryStatPatchToWorld(world, owner, { economy: { budgetBalance } });
+    if (auto) world.modernDayFinance = { ...world.modernDayFinance, version: 1,
+      repayments: { [owner]: { enabled: true, percent: 30 } } };
+    const daily = view(world, owner, first).dailyBalanceMinor;
+    // Enough to cover the first eight days of a deficit with a little to spare.
+    writeModernDayCash(world, owner, Math.ceil(Math.abs(daily) * 8.5), first);
+    const opening = view(world, owner, first);
+    const plan = opening.cashProjection;
+    const through = addGameDays(first, 30);
+    assert.equal(plan.through, through);
+    assert.equal(plan.firstBorrowDate, budgetBalance < 0 ? addGameDays(first, 9) : undefined);
+    assert.equal(plan.borrowedMinor > 0, budgetBalance < 0);
+    assert.equal(plan.repaidMinor > 0, auto);
+    let net = 0, borrow = 0, repay = 0;
+    for (let i = 0; i < 30; i++) {
+      world = post(world, addGameDays(first, i), addGameDays(first, i + 1));
+      if (i === 14) world = saveAndReload(world);
+      const { posting } = view(world, owner, addGameDays(first, i + 1));
+      net += posting.balanceMinor;
+      borrow += posting.borrowedMinor;
+      repay += posting.repaidMinor;
+    }
+    const closed = view(world, owner, through);
+    assert.equal(plan.balanceMinor, net);
+    assert.equal(plan.borrowedMinor, borrow);
+    assert.equal(plan.repaidMinor, repay);
+    assert.equal(plan.closingMinor, opening.cashMinor + net + borrow - repay);
+    assert.equal(plan.closingMinor, closed.cashMinor);
+    assert.equal(closed.debtMinor, opening.debtMinor + borrow - repay);
+  }
+});

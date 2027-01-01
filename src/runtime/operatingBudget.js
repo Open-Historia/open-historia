@@ -1,5 +1,6 @@
 /*! Open Historia — operating balance before discretionary projects. AGPL-3.0-or-later. */
 import { dailyRepayment } from "./debtRepayment.js";
+import { investmentForecast } from "./investmentCalendar.js";
 import { openingName } from "./modernDayNames.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { peaceCalendar } from "./peacePayments.js";
@@ -128,6 +129,7 @@ function accrueOperatingBalance(budget, days, carry, debt, rateBps, cash, plan) 
   if (days <= 1 || days > 92 || (!plan && ordinary.cents >= -cash)) return ordinary;
   const beforeInterest = budget.balance + budget.interest;
   let cents = 0n, coupons = 0n, credit = plan?.credit;
+  let borrowed = 0n, repaid = 0n, firstBorrowDay;
   const burdens = [];
   for (let day = 0; day < days; day++) {
     const interest = coupon(debt, rateBps);
@@ -139,17 +141,22 @@ function accrueOperatingBalance(budget, days, carry, debt, rateBps, cash, plan) 
     const available = flow.cents - (plan?.bills?.[day] ?? 0n);
     if (plan?.repayment.enabled) {
       const payment = dailyRepayment(plan.repayment, debt, available, credit);
+      repaid += payment.paid;
       debt -= payment.paid;
       cash -= payment.paid;
       credit = payment.carry;
     }
-    cash += available;
+    // A return of capital can prevent a loan but is never a surplus
+    // available for automatic repayment.
+    cash += available + (plan?.capital?.[day] ?? 0n);
     if (cash < 0n) {
+      firstBorrowDay ??= day + 1;
+      borrowed -= cash;
       debt -= cash;
       cash = 0n;
     }
   }
-  return { cents, carry, burdens, interest: signed(coupons, 360n) };
+  return { cents, carry, burdens, interest: signed(coupons, 360n), borrowed, repaid, firstBorrowDay };
 }
 
 export { accrue, accrueOperatingBalance, annualBudget, clamp, nextQuarter, positive, principal, review, signed, supportedSheet, supportedWorld };
@@ -184,12 +191,15 @@ export const paymentCalendar = (world, start, index, options = {}) => peaceCalen
   ...options, flowFor: name => operatingCalendar(world, name, start, index, options.posted),
 });
 
-export function surplusCalendar(world, country, start, index) {
+export function surplusCalendar(world, country, start, through, index) {
+  // A dated dividend can fund work on the day it is earned. A sale or
+  // return of the original stake cannot raise a surplus-based allowance.
+  const receipts = investmentForecast(world, country, start, through);
   const ordinary = operatingCalendar(world, country, start, index);
   const transfers = paymentCalendar(world, start, index, { focus: country });
   return (date, service = 0n) => {
     const day = transfers?.step(date, new Map([[country, service]])).get(country);
     const change = day ? day.received - day.paid : 0n;
-    return positive(ordinary(date) - service + change);
+    return positive(ordinary(date) - service + change + (receipts?.get(date)?.revenue ?? 0n));
   };
 }

@@ -1,6 +1,6 @@
 /*! Open Historia — construction, earnings and losses on public capital. AGPL-3.0-or-later. */
 import { addGameDays, addGameMonths, isCanonicalGameDate } from "./gameDates.js";
-import { changeBook, invested, investedCapacity, investmentIncome, investmentName, investmentRows, negotiating } from "./investmentBook.js";
+import { changeBook, invested, investedCapacity, investmentHistory, investmentIncome, investmentName, investmentRows, negotiating } from "./investmentBook.js";
 import { investmentBarrier, investmentSite, investmentYield } from "./investmentTerms.js";
 import { factoryRegions } from "./factoryRegions.js";
 import { externalPlant } from "./factoryReceipts.js";
@@ -59,7 +59,7 @@ function investmentEvent(row, game, date, title, t, nameOf) {
   const foreign = row.investor !== row.host;
   const lines = [t(investmentName[row.kind]), foreign ? nameOf(row.investor) + " → " + nameOf(row.host) : nameOf(row.host)];
   if (row.reason) lines.push(t(row.reason));
-  if (row.closed && row.signed) lines.push(t("Capital recovered") + " " + formatEconomicDisplayMinor(row.recovered ?? 0));
+  if (row.closed && row.signed) lines.push(t("Capital recovered") + " " + formatEconomicDisplayMinor(row.recovered ?? 0, game.economicDisplayCurrency));
   return { id: "investment-" + row.id + "-" + row.status + "-" + date, title: t(title), description: lines.join(" · "),
     date, round: game.round, source: "clock", kind: "world", audience: concerns, concerns, playerRelated: concerns.includes(game.country) };
 }
@@ -75,7 +75,9 @@ export function settleInvestments(world, opening, from, date, game, t, nameOf, s
   if (!rows.some(row => invested(row) || (negotiating(row) && row.expires <= date))) return { world, reports };
   let current = world, changed = false;
   const openings = [], payments = [], postingDays = [];
-  const report = (row, day, title) => reports.push(investmentEvent(row, game, day, title, t, nameOf));
+  const report = (row, day, title) => {
+    if (game) reports.push(investmentEvent(row, game, day, title, t, nameOf));
+  };
   const dates = new Set([date]);
   for (const [i, row] of rows.entries()) {
     if (negotiating(row) && row.expires <= date) {
@@ -144,7 +146,32 @@ export function settleInvestments(world, opening, from, date, game, t, nameOf, s
   }
   if (!changed) return { world, reports };
   reports.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  return { world: changeBook(current, { rows, from, through: date, openings, payments, postingDays }), reports };
+  const ledger = { rows, from, through: date, openings, payments, postingDays };
+  return { world: changeBook(current, ledger, { repricing: Boolean(scheduled) }), reports };
+}
+
+// All countries looking at the same snapshot use the same dated market
+// assumptions. Never store the quote or its hypothetical events in a save.
+const forecasts = new WeakMap();
+export function investmentForecast(world, country, from, to) {
+  const book = world.modernDayTrade?.investments;
+  if (!book || !to || book.through > from) return;
+  let cache = forecasts.get(world);
+  if (cache?.book !== book || cache.from !== from || cache.to !== to) {
+    // A contract still under construction can commission and pay its
+    // first dividend inside one 30-day window, including February.
+    const due = investmentRows(world).filter(row => invested(row) && row.next <= to &&
+      (row.opened || addGameMonths(row.next, 1) <= to));
+    cache = { book, from, to, parties: new Set(due.flatMap(r => [r.investor, r.host])) };
+    forecasts.set(world, cache);
+  }
+  if (!cache.parties.has(country)) return;
+  if (cache.income === undefined) {
+    const closing = intervalWorld(world, world, to);
+    const quote = settleInvestments(closing, world, from, to, null);
+    cache.income = investmentIncome(quote.world, from, to);
+  }
+  return cache.income?.get(country);
 }
 
 // A long skip needs the physical construction dates up front, while the
@@ -173,7 +200,7 @@ export function investmentPostings(opening, closing, from, to, game, responseDay
       return investmentIncome(world, start, end);
     },
     close(world) {
-      const investments = { ...planned, rows: book.rows, payments };
+      const investments = { ...planned, rows: investmentHistory(book.rows, payments), payments };
       return { ...world, modernDayTrade: { ...world.modernDayTrade, investments } };
     },
   };

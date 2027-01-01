@@ -13,7 +13,8 @@ import { investmentDecision } from "./investmentOrders.js";
 import { investmentName } from "./investmentBook.js";
 import { settleSupply, supplyDecision } from "./supplyDecisions.js";
 import { settleSupplyPeriod } from "./strategicReserves.js";
-import { quoteExpansion } from "./productionProgram.js";
+import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
+import { quoteExpansion, quoteRepayment } from "./productionProgram.js";
 import { previewSanctions, tradeMarkets } from "./modernDayTrade.js";
 import { productionSite } from "./industry.js";
 import { factoryRegions, openArea } from "./factoryRegions.js";
@@ -257,4 +258,173 @@ test("monthly payouts and a single settlement follow the same fiscal dates", () 
   const year = paid(funded, 0, 455);
   assert.deepEqual(last(month), last(year));
   for (const country of [owner, host]) assert.equal(balance(month, country, day(455)), balance(year, country, day(455)));
+});
+
+test("a busy month never drops dividends or principal at the forty-contract history limit", () => {
+  const funded = act(act(origin, offer({ tax: 30 })).world, signed).world;
+  const before = step(funded, 0, 454).world;
+  const basis = last(before);
+  const owners = [owner, "France", "Norway"];
+  assert.equal(basis.paidPeriods, 11);
+  const rows = Array.from({ length: 48 }, (_, index) => ({ ...basis, id: index + 1,
+    investor: owners[index % owners.length], sector: index < 24 ? "energy" : "industry",
+    kind: index < 24 ? "energy" : "industry" }));
+  const pooled = changeBook(before, { rows });
+  const result = step(pooled, 454, 455).world;
+  const payments = result.modernDayTrade.investments.payments;
+  assert.equal(payments.length, rows.length);
+  const receipts = investmentIncome(reload(result), day(454), day(455));
+  for (const country of owners) {
+    const total = receipts.get(country).get(day(455));
+    assert.equal(total.principal, BigInt(basis.equity) * 16n);
+    assert.equal(total.revenue, payments.filter(row => row.investor === country)
+      .reduce((sum, item) => sum + BigInt(item.dividend), 0n));
+  }
+  assert.equal(receipts.get(host).get(day(455)).revenue,
+    payments.reduce((sum, item) => sum + BigInt(item.levy), 0n));
+  assert.equal(investmentRows(changeBook(result, { rows: investmentRows(result), payments: [] })).length, 40);
+
+  // Two different maturity dates inside one skip. Both settlements must
+  // still be provable after the final repricing and a save/load cycle.
+  const staggered = changeBook(before, { rows: rows.map((row, i) => i < 24 ? row :
+    { ...row, opened: day(91), next: day(456), maturity: day(456) }) });
+  const combined = reload(paid(staggered, 454, 456));
+  const split = paid(reload(paid(staggered, 454, 455)), 455, 456);
+  const statement = investmentIncome(combined, day(454), day(456));
+  for (const country of owners) {
+    for (const maturity of [455, 456]) {
+      assert.equal(statement.get(country).get(day(maturity)).principal, BigInt(basis.equity) * 8n);
+    }
+    assert.equal(balance(combined, country, day(456)), balance(split, country, day(456)));
+  }
+});
+
+test("offer, receipt, sale, maturity and debt notices show the campaign currency without changing a payment", () => {
+  const local = { ...game, economicDisplayCurrency: "EUR" };
+  const display = value => formatEconomicDisplayMinor(value, "EUR");
+  const order = (world, sector, date = first) => supplyDecision({
+    world, game: { ...local, gameDate: date }, events: [],
+  }, { type: "investment", actor: owner, target: owner, revision: 0, sector,
+    review: quote(world, sector, date).review }, "default", text, text);
+  const proposed = order(origin, offer({}));
+  const amount = last(proposed.world).principal;
+  assert.equal(balance(proposed.world), balance(origin));
+  assert.ok(proposed.letter.text.includes(display(amount)));
+  const confirmed = order(proposed.world, signed);
+  assert.equal(balance(confirmed.world), balance(origin) - BigInt(amount));
+  assert.ok(confirmed.letter.text.includes(display(amount)));
+  assert.ok(confirmed.event.description.includes(display(amount)));
+  const next = step(confirmed.world, 0, 90).world;
+  const sale = order(next, { op: "sell", id: 1 }, day(90));
+  assert.ok(sale.event.description.includes(display(last(sale.world).recovered)));
+  const maturity = settleSupply(confirmed.world, day(455), local, text, text, first, null, confirmed.world);
+  assert.ok(maturity.reports.some(event => event.description.includes("Capital recovered " + display(last(maturity.world).recovered))));
+  const debt = quoteRepayment(origin, owner, first, "billion");
+  const paid = supplyDecision({ world: origin, game: local, events: [] },
+    { actor: owner, target: owner, type: "repay", revision: 0, sector: "billion", review: debt.review }, "default", text, text);
+  assert.ok(paid.event.description.includes(display(debt.amount)));
+  assert.equal(balance(origin) - balance(paid.world), 100_000_000_000n);
+});
+
+test("the cash plan records both sides of due profit and tax without advancing a contract", () => {
+  const funded = act(act(origin, offer({ tax: 30 })).world, signed).world;
+  const before = reload(paid(funded, 0, 119));
+  const snapshot = JSON.stringify(before);
+  const review = country => modernDayFinanceView(before, country, day(119));
+  const portfolios = [review(owner), review(host), review("Sweden")];
+  assert.deepEqual(portfolios[2].cashProjection.distributions, []);
+  assert.deepEqual(review(owner), portfolios[0]);
+  assert.equal(JSON.stringify(before) === snapshot, true);
+  const after = paid(before, 119, 120);
+  for (const [i,country] of [owner, host].entries()) {
+    const plan = portfolios[i];
+    const closed = modernDayFinanceView(after, country, day(120));
+    const actual = country === owner ? last(after).earned : last(after).taxPaid;
+    assert.ok(actual > 0);
+    assert.deepEqual(plan.cashProjection.distributions[0], { date: day(120), incomeMinor: actual, capitalMinor: 0 });
+    assert.equal(plan.allocation.dayInvestmentIncomeMinor, actual);
+    assert.equal(plan.allocation.investmentIncomeMinor, actual);
+    assert.equal(plan.dailyBalanceMinor, plan.allocation.operatingMinor + actual);
+    assert.equal(closed.posting.investmentIncomeMinor, actual);
+    assert.equal(closed.posting.operatingMinor, plan.allocation.operatingMinor);
+    assert.equal(closed.posting.balanceMinor, plan.dailyBalanceMinor);
+    assert.equal(closed.cashMinor, plan.cashMinor + plan.dailyCashChangeMinor);
+    assert.equal(closed.allocation.dayInvestmentIncomeMinor, 0);
+    assert.deepEqual(modernDayFinanceView(reload(after), country, day(120)).cashProjection, closed.cashProjection);
+  }
+  const embargo = previewSanctions(before, owner, host, "energy", day(119)).world;
+  for (const country of [owner,host]) {
+    const suspended = modernDayFinanceView(embargo, country, day(119));
+    assert.deepEqual(suspended.cashProjection.distributions, []);
+    assert.equal(suspended.allocation.dayInvestmentIncomeMinor, 0);
+  }
+});
+
+test("returned capital is cash, never tax revenue or profit for automatic repayment", () => {
+  const funded = act(act(origin, offer({ tax: 30 })).world, signed).world;
+  const before = paid(funded, 0, 454);
+  const mandate = { enabled: true, percent: 100 };
+  const enabled = { ...before, modernDayFinance: { ...before.modernDayFinance, repayments: { [owner]: mandate } } };
+  const view = modernDayFinanceView(enabled, owner, day(454));
+  const after = paid(enabled, 454, 455);
+  const contract = last(after);
+  const close = modernDayFinanceView(after, owner, day(455));
+  assert.equal(contract.status, "matured");
+  assert.ok(contract.recovered > 0);
+  assert.equal(view.allocation.dayCapitalReturnedMinor, contract.recovered);
+  assert.equal(view.cashProjection.capitalReturnedMinor, contract.recovered);
+  assert.equal(view.allocation.dayInvestmentIncomeMinor, contract.lastDividend);
+  assert.equal(view.dailyBalanceMinor, view.allocation.operatingMinor + contract.lastDividend);
+  assert.equal(view.dailyRepaymentMinor, Math.max(0, view.dailyBalanceMinor));
+  assert.equal(close.posting.repaidMinor, view.dailyRepaymentMinor);
+  assert.equal(close.posting.balanceMinor, view.dailyBalanceMinor);
+  assert.equal(close.posting.capitalReturnedMinor, contract.recovered);
+  assert.equal(close.posting.cashChangeMinor, close.posting.balanceMinor + contract.recovered - close.posting.repaidMinor);
+  assert.equal(close.cashMinor, view.cashMinor + view.dailyCashChangeMinor);
+  assert.deepEqual(close.cashProjection.distributions, []);
+  assert.equal(close.allocation.dayCapitalReturnedMinor, 0);
+});
+
+test("editing the budget keeps the host market and a foreign investor's share in the denominator", async () => {
+  const { patchRevenueBalance } = await import("../Game/GameUI/countryEditorStats.js");
+  const funded = act(act(origin, offer({ tax: 30 })).world, signed).world;
+  const before = paid(funded, 0, 119);
+  for (const country of [owner, host]) {
+    const view = modernDayFinanceView(before, country, day(119));
+    assert.ok(view.allocation.investmentIncomeMinor > 0);
+    const patch = { economy: { budgetBalance: view.balancePercent } };
+    patchRevenueBalance(before, country, day(119), patch);
+    assert.equal(patch.economy.budgetBalance, before.countryStats[country].economy.budgetBalance);
+  }
+});
+
+test("automatic project funding uses each country's profit on the payment date, leaving recovered capital alone", async () => {
+  const { previewProjectLimit } = await import("./projectAllowance.js");
+  const { normalizeProjectPlan, tickProjects } = await import("./projectEngine.js");
+  const funded = act(act(origin, offer({ tax: 30 })).world, signed).world;
+  const before = paid(funded, 0, 454);
+  for (const country of [owner, host]) {
+    const sheet = before.countryStats[country];
+    const project = { id: "station", ownerCode: country, name: "Rail station", status: "active", funding: "normal",
+      progress: 0, spent: 0, plan: normalizeProjectPlan({ durationDays: 180, monthlyCost: 10e9 }) };
+    const world = previewProjectLimit({ ...before, projects: [project], countryStats: { ...before.countryStats,
+      [country]: { ...sheet, economy: { ...sheet.economy, budgetBalance: 3 } } } }, country, "surplus");
+    const plan = modernDayFinanceView(world, country, day(454));
+    const a = plan.allocation;
+    assert.ok(a.dayInvestmentIncomeMinor > 0 && a.operatingMinor > 0, [country, a.dayInvestmentIncomeMinor, a.operatingMinor].join(" "));
+    assert.equal(a.dayCapitalReturnedMinor > 0, country === owner);
+    assert.equal(a.dailySurplusMinor, a.operatingMinor + a.dayInvestmentIncomeMinor);
+    assert.equal(a.dailyProjectMinor, a.dailySurplusMinor);
+    assert.equal(plan.dailyBalanceMinor, 0);
+    assert.equal(plan.dailyCashChangeMinor, a.dayCapitalReturnedMinor);
+    const tick = tickProjects({ world, projects: world.projects, host: country, fromDate: day(454),
+      toDate: day(455), auditPayments: true, treasury: world.nationalTreasury });
+    assert.equal(tick.payments.length, 1);
+    assert.equal(tick.payments[0].paidMinor, a.dailyProjectMinor);
+    const embargo = previewSanctions(world, owner, host, "energy", day(454)).world;
+    const restricted = modernDayFinanceView(embargo, country, day(454));
+    assert.equal(restricted.allocation.dailySurplusMinor, Math.max(0, restricted.allocation.operatingMinor));
+    assert.equal(restricted.allocation.dayInvestmentIncomeMinor, 0);
+    assert.equal(restricted.allocation.dayCapitalReturnedMinor, 0);
+  }
 });

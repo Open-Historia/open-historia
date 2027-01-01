@@ -50,7 +50,7 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     playerRelated: true, kind: "world", concerns: [actor] };
   if (events.some(e => e.id === event.id)) return null;
   if (request.type === "investment" && target === actor) {
-    const result = investmentDecision(world, actor, date, request, t, nameOf);
+    const result = investmentDecision(world, actor, date, request, t, nameOf, game.economicDisplayCurrency);
     if (!result) return null;
     const parties = [...new Set([actor, result.record.host])];
     return { world: result.world, letter: result.letter, event: { ...event, title: result.title,
@@ -152,7 +152,7 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   }
   if (target === actor && ["expand", "up", "down", "cancel", "repay", "stock", "release", "protectStock"].includes(request.type)) {
     const handler = ["stock", "release", "protectStock"].includes(request.type) ? reserveDecision : productionDecision;
-    const change = handler(world, actor, date, request, t);
+    const change = handler(world, actor, date, request, t, game.economicDisplayCurrency);
     if (!change) return null;
     return { world: change.world, event: { ...event, title: nameOf(actor) + " · " + change.title,
       description: change.description, audience: [actor] } };

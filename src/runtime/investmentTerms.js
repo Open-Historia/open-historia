@@ -7,7 +7,6 @@ import { activeTradePact, closedTradeRoutes, sanctionsOf, tradingCountry, tradeM
 import { investedCapacity, invested, investmentAmount, investmentLimit, investmentRows,
   investmentTermsValid, negotiating } from "./investmentBook.js";
 import { LIVE_WAR_STATUSES, warSideOf } from "./warRecord.js";
-import { modernDayFinanceView } from "./modernDayFinance.js";
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const rate = { energy: 7, food: 5, metals: 8, industry: 9, civil: 8 };
@@ -126,16 +125,11 @@ export function investmentPreview(world, investor, date, proposal, options = {})
     row.principal = kind === "partner" ? Math.min(row.remainingMinor, lock.principal) : lock.principal;
   }
   if (!investmentAmount(row.principal) || !row.principal || !row.due) return null;
-  const ministry = modernDayFinanceView(world, investor, date);
-  if (!ministry?.canEditCash || ministry.defaulted) return null;
   const barrier = investmentBarrier(world, row);
   const market = options.market ?? tradeMarkets(world).get(host);
   if (!market) return null;
   const estimate = investmentYield(world, row, market);
   const answer = answerInvestment(world, row, market);
-  const revision = world.modernDayTrade?.investments?.revision ?? 0;
-  const funded = BigInt(ministry.cashMinor) >= BigInt(row.principal);
-  const review = JSON.stringify([revision, row, answer, barrier, estimate, ministry.cashMinor, options.replacing]);
-  return { row, review, answer, barrier, estimate, funded, days: diffGameDays(date, row.due),
+  return { row, answer, barrier, estimate, days: diffGameDays(date, row.due),
     maturity: addGameMonths(row.due, years * 12) };
 }

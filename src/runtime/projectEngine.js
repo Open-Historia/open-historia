@@ -1256,7 +1256,7 @@ export const tickProjects = ({ projects = [], world = {}, fromDate = "", toDate 
   // Existing signed finance, debt service and per-plan ceilings stay separate.
   for (const row of owners.values()) {
     if (row.daily !== null) row.limit = projectLimit(world, row.owner);
-    if (row.limit === SURPLUS_LIMIT) row.surplus = surplusCalendar(world, row.owner, fromDate);
+    if (row.limit === SURPLUS_LIMIT) row.surplus = surplusCalendar(world, row.owner, fromDate, toDate);
   }
   const limits = new Map();
   const toMinor = amount => {
@@ -1635,7 +1635,7 @@ export function projectCashPlan(world, owner, fromDate, host) {
   }
   if (service.size) result.serviceByDate = service;
   if (automatic) {
-    const surplus = surplusCalendar(world, owner, fromDate);
+    const surplus = surplusCalendar(world, owner, fromDate, toDate);
     result.surplus = 0n;
     for (let i = 1; i <= 30; i++) {
       const date = addGameDays(fromDate, i);

@@ -16,6 +16,7 @@ import AdvisorIntelligenceReview from "./AdvisorIntelligenceReview.jsx";
 import { applyReviewedIntelligence, commitIntelligenceOrder } from "./advisorIntelligenceCommit.js";
 import { activeWars, isActiveFeatureEnabled, useActiveFeatures, warsOf } from "../../runtime/gameFeatures.js";
 import { uiString } from "../../runtime/translator.js";
+import { institutionKindLabel } from "./institutionMembershipPresentation.js";
 import { formatEconomicDisplayMinor, getActiveEconomicDisplayCurrency, subscribeEconomicDisplayCurrency } from "../../runtime/economicDisplayCurrency.js";
 import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
@@ -706,17 +707,12 @@ const AdvisorDeployPlace = ({ deployment, placed, receipt, onPlace }) => {
 // this typed draft; nothing canonical happens until the human clicks here. The
 // click then goes through the same native commit functions as Institutions UI,
 // so current membership, lifecycle, proposal and ballot rules are revalidated.
-const foundingKinds = {
-    security_alliance: "Security alliance", defense_pact: "Defence pact", political_union: "Political union",
-    economic_union: "Economic union", regional_bloc: "Regional bloc", international_organization: "International organization",
-    consultative_group: "Consultative group", other: "Other",
-};
 const foundingRules = { "simple-majority": "Simple majority", "qualified-majority": "Qualified majority", unanimity: "Unanimity" };
 
 const AdvisorFoundingPreview = ({ draft }) => (
     <div style={{ display: "grid", gap: ".28rem", padding: ".62rem", borderRadius: 8, background: "var(--oh-grey-raised)", fontSize: ".76rem", lineHeight: 1.4, overflowWrap: "anywhere" }}>
         <strong>{draft.name}{draft.shortName && ` (${draft.shortName})`}</strong>
-        <span>{uiString(foundingKinds[draft.kind])}</span>
+        <span>{uiString(institutionKindLabel(draft.kind))}</span>
         <div>{draft.purpose.join(" · ")}</div>
         {draft.charterNote && <div>{draft.charterNote}</div>}
         <div>{uiString("Decision rule")} · {uiString(foundingRules[draft.votingRule])}</div>

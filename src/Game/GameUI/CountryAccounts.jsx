@@ -50,6 +50,7 @@ function CashForecast({ view, language, currency }) {
         </summary>
         <dl>
             {row("Before projects", costs.operatingMinor)}
+            {Number(costs.dayInvestmentIncomeMinor) > 0 && row("Investment income", costs.dayInvestmentIncomeMinor)}
             {Number(costs.dayInMinor) > 0 && row("Reparations received", costs.dayInMinor)}
             {Number(costs.dayOutMinor) > 0 && row("Reparations paid", -BigInt(costs.dayOutMinor))}
             {row("Other projects", -BigInt(costs.dailyProjectMinor))}
@@ -61,6 +62,8 @@ function CashForecast({ view, language, currency }) {
             {Number(costs.dailyServiceMinor) > 0 && row("Project loan payments", -BigInt(costs.dailyServiceMinor))}
             {row("Domestic production", -BigInt(costs.dailyConstructionMinor))}
             {Number(costs.dailyProductionMinor) > 0 && row("Factory orders", -BigInt(costs.dailyProductionMinor))}
+            {Number(costs.dayCapitalReturnedMinor) > 0 && row("Capital recovered", costs.dayCapitalReturnedMinor)}
+            {Number(view.dailyBorrowingMinor) > 0 && row("Borrowing", view.dailyBorrowingMinor)}
             {view.repayment.enabled && row("Automatic debt repayment", -BigInt(view.dailyRepaymentMinor))}
             {row("Daily change", view.dailyCashChangeMinor)}
         </dl>
@@ -77,16 +80,61 @@ function CashForecast({ view, language, currency }) {
             <h4 data-oh-part="country.lastSettlement">{t("Last settlement")} · {last.from &&
                 formatGameDateShort(last.from, language) + " → "}{formatGameDateShort(last.date, language)}</h4>
             <dl>
+                {row("Before projects", last.operatingMinor)}
+                {Number(last.investmentIncomeMinor) > 0 && row("Investment income", last.investmentIncomeMinor)}
                 {row("Projects and loan payments", -BigInt(last.projectMinor))}
                 {row("Domestic production", -BigInt(last.constructionMinor))}
                 {Number(last.productionMinor) > 0 && row("Factory orders", -BigInt(last.productionMinor))}
                 {Number(last.paymentsInMinor) > 0 && row("Reparations received", last.paymentsInMinor)}
                 {Number(last.paymentsOutMinor) > 0 && row("Reparations paid", -BigInt(last.paymentsOutMinor))}
                 {row("Balance", last.balanceMinor)}
+                {Number(last.capitalReturnedMinor) > 0 && row("Capital recovered", last.capitalReturnedMinor)}
                 {row("Borrowing", last.borrowedMinor)}
                 {Number(last.repaidMinor) > 0 && row("Automatic debt repayment", -BigInt(last.repaidMinor))}
                 {row("Treasury change", last.cashChangeMinor)}
             </dl>
+        </>}
+    </details>;
+}
+
+function TreasuryProjection({ view, language, currency }) {
+    const plan = view.cashProjection;
+    if (!plan) return null;
+    const date = due => <time dateTime={due}>{formatGameDateShort(due, language)}</time>;
+    const line = (label, amount, signed = true) => <div><dt>{t(label)}</dt>
+        <dd><Cash value={amount} currency={currency} signed={signed} /></dd></div>;
+    return <details data-oh-part="country.treasuryProjection" className="oh-accounts-book oh-account-flow">
+        <summary>
+            <strong>{t("Treasury in 30 days")}</strong>
+            <Cash value={plan.closingMinor} currency={currency} />
+            {plan.firstBorrowDate ? <>
+                <span>{t("First borrowing")}</span><b>{date(plan.firstBorrowDate)}</b>
+            </> : <>
+                <span>{t("Treasury change")}</span>
+                <Cash value={BigInt(plan.closingMinor) - BigInt(view.cashMinor)} currency={currency} signed />
+            </>}
+        </summary>
+        <p>{t("Estimate at current prices and rates.")}</p>
+        <dl>
+            {line("Treasury", view.cashMinor, false)}
+            {line("Balance", plan.balanceMinor)}
+            {Number(plan.capitalReturnedMinor) > 0 && line("Capital recovered", plan.capitalReturnedMinor)}
+            {Number(plan.borrowedMinor) > 0 && line("Borrowing", plan.borrowedMinor)}
+            {Number(plan.repaidMinor) > 0 && line("Automatic debt repayment", -BigInt(plan.repaidMinor))}
+            <div><dt>{date(plan.through)}</dt><dd><Cash value={plan.closingMinor} currency={currency} /></dd></div>
+        </dl>
+        {plan.distributions.length > 0 && <>
+            <h4>{t("Investments")} · {t("Next 30 days")}</h4>
+            <dl>{plan.distributions.map(payment => <React.Fragment key={payment.date}>
+                {Number(payment.incomeMinor) > 0 && <div>
+                    <dt>{date(payment.date)} · {t("Investment income")}</dt>
+                    <dd><Cash value={payment.incomeMinor} currency={currency} signed /></dd>
+                </div>}
+                {Number(payment.capitalMinor) > 0 && <div>
+                    <dt>{date(payment.date)} · {t("Capital recovered")}</dt>
+                    <dd><Cash value={payment.capitalMinor} currency={currency} signed /></dd>
+                </div>}
+            </React.Fragment>)}</dl>
         </>}
     </details>;
 }
@@ -297,7 +345,10 @@ export const CountryAccounts = ({ view, cash, currency, date, publicDebt, estima
                     <Cash value={view.dailyCashChangeMinor} currency={currency} signed />
                 </div>
             </div>}
-            {cash != null && <CashForecast view={view} currency={currency} language={language} />}
+            {cash != null && <>
+                <CashForecast view={view} currency={currency} language={language} />
+                <TreasuryProjection view={view} currency={currency} language={language} />
+            </>}
             <details className="oh-accounts-book">
                 <summary data-oh-opening-stat="budgetBalance">
                     <strong>{t("Budget balance (% of revenue)")}</strong>
