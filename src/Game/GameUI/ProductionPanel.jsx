@@ -1,6 +1,6 @@
 /*! Open Historia — domestic construction and reserves. AGPL-3.0-or-later (see LICENSE). */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { diffGameDays, formatGameDateShort } from "../../runtime/gameDates.js";
+import { addGameDays, diffGameDays, formatGameDateShort } from "../../runtime/gameDates.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
 import { RESERVE_DAY, RESERVE_LIMIT, sectors, stockUnits, tradeMarkets } from "../../runtime/modernDayTrade.js";
@@ -11,7 +11,7 @@ import { useForcesView } from "../Map/forcesView.js";
 import { factoryAccess } from "./factoryAccess.js";
 import { FactoryPanel, productionView } from "./FactoryPanel.jsx";
 import { CountrySymbol } from "./CountryAccounts.jsx";
-import { useDecision } from "./useSupplyDecision.js";
+import { supplyCountryName, useDecision } from "./useSupplyDecision.js";
 import { constructionReceipt } from "../../runtime/constructionBilling.js";
 import { useTurnRunning } from "./useTurnRunning.js";
 import "./productionPanel.css";
@@ -19,7 +19,8 @@ import "./productionPanel.css";
 const keys = Object.keys(sectors);
 const percent = n => rateLabel(Number(n.toFixed(2)));
 const dateLabel = d => formatGameDateShort(d, getStoredLanguage());
-const duration = n => t("{{value}} days", { value: n.toLocaleString(getStoredLanguage(), { maximumFractionDigits: 2 }) });
+const duration = n => t("{{value}} days", { value: n.toLocaleString(getStoredLanguage(),
+    n > 0 && n < .01 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 2 }) });
 const energy = n => <bdi>{n.toLocaleString(getStoredLanguage(), { maximumSignificantDigits: 4 })} {t("TWh")}</bdi>;
 const money = (amount, currency) => {
     const { text, exact } = cashLabel(amount, currency);
@@ -127,15 +128,27 @@ function BuildReview({ offer, plan, currency, sector, busy, confirm }) {
     </div>;
 }
 
-function StockReview({ world, market, country, date, currency, sector, busy, issue, clear, use }) {
+function StockSuppliers({ world, country, sector, offer }) {
+    const rows = offer.lots.map(({ name, quantity }) => <div key={name} className="oh-production-figure">
+        <span><bdi>{supplyCountryName(world, name)}</bdi>{name === country && <> · {t("Domestic market")}</>}</span>
+        <strong>{sector === "energy" ? energy(quantity) : duration(365 * quantity / offer.demand)}</strong>
+    </div>);
+    const label = t("Suppliers");
+    return <div className="oh-stock-suppliers" data-stock-suppliers={rows.length}>
+        {rows.length > 3
+            ? <details><summary>{label} · {rows.length}</summary>{rows}</details>
+            : <><h4>{label}</h4>{rows}</>}
+    </div>;
+}
+
+function StockReview({ world, markets, country, date, currency, sector, busy, issue, clear, use }) {
     const [days, setDays] = useState(7);
     const book = world.modernDayTrade?.reserves?.[country];
-    const row = market.rows[sector];
+    const row = markets.get(country).rows[sector];
     const { amount, change: netStorage, empty, volume } = stockOutlook(book, row, sector, date, use?.[sector]);
-    const small = stockQuote(world, country, date, sector, 7, market);
-    const full = small && small.stored + small.added < RESERVE_LIMIT &&
-        stockQuote(world, country, date, sector, 30, market);
-    const offer = (days === 30 && full) || small;
+    const small = stockQuote(world, country, date, sector, 7, markets);
+    const full = (!small || small.added < small.limit) && stockQuote(world, country, date, sector, "max", markets);
+    const offer = (days === "max" && full) || small || full;
     const locked = book?.protected?.[sector] === true;
     return <div className="oh-production-review" data-oh-part="country.stockReview">
         <h4>{t("Strategic reserves")} · {t(sectors[sector])}</h4>
@@ -158,7 +171,12 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
         </label>
         {(locked || book?.hold) && <small>{t("Withdrawals are paused. Surplus can still enter storage.")}</small>}
         {empty && figure("Estimated depletion", dateLabel(empty), "loss")}
-        {!offer && !row.need && amount < RESERVE_LIMIT && <small>{t("Too little uncommitted supply for this purchase.")}</small>}
+        {!offer && !row.need && amount < RESERVE_LIMIT && <>
+            <h4>{t("Buy extra supplies")}</h4>
+            {figure("Available today", duration(0))}
+            {figure("Next market update", dateLabel(addGameDays(date, 1)))}
+            <small>{t("Too little uncommitted supply for this purchase.")}</small>
+        </>}
         {row.need > 0 && <>
             {figure("Shortfall", percent(row.gap))}
             {figure("From reserves", percent(row.covered))}
@@ -167,16 +185,18 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
         </>}
         {offer && <>
             <h4>{t("Buy extra supplies")}</h4>
-            <div className="oh-production-options">
+            {figure("Available today", duration(offer.limit / RESERVE_DAY))}
+            {small && full && <div className="oh-production-options">
                 <button type="button" aria-pressed={offer === small} disabled={busy}
                     onClick={() => setDays(7)}>+ {duration(small.added / RESERVE_DAY)}</button>
-                <button type="button" aria-pressed={offer === full} disabled={busy || !full}
-                    onClick={() => setDays(30)}>{t("Maximum")}</button>
-            </div>
+                <button type="button" aria-pressed={offer === full} disabled={busy}
+                    onClick={() => setDays("max")}>{t("Maximum")}</button>
+            </div>}
+            <StockSuppliers {...{ world, country, sector, offer }} />
             {figure("Reserve", change(duration(amount / RESERVE_DAY), duration((amount + offer.added) / RESERVE_DAY)))}
             <button type="button" className="oh-production-confirm" data-oh-part="country.stockConfirm"
                 disabled={!offer.funded || busy} onClick={async () => {
-                    if (await issue("stock", { key: sector, days }, offer.review)) clear();
+                    if (await issue("stock", { key: sector, days: offer.days }, offer.review)) clear();
                 }}>
                 {t(offer.funded ? "Confirm" : "Insufficient funds")} · {money(offer.cost, currency)}
             </button>
@@ -199,7 +219,8 @@ export function CountryProduction({ world, country, currency, blocked, mapRef, f
     const busy = running || pending;
     const date = game?.gameDate;
     const own = game?.country === country;
-    const market = useMemo(() => enabled && !blocked && tradeMarkets(world).get(country), [world, country, enabled, blocked]);
+    const markets = useMemo(() => enabled && !blocked && tradeMarkets(world), [world, enabled, blocked]);
+    const market = markets && markets.get(country);
     const plan = useMemo(() => own && market && productionPlan(world, country, date, market), [world, country, date, market, own]);
     const plants = useMemo(() => productionView(world, country, date, market, access), [world, country, date, market, access]);
     const use = plants?.output.first.used;
@@ -285,7 +306,7 @@ export function CountryProduction({ world, country, currency, blocked, mapRef, f
             </div>}
             <div ref={review} className="oh-production-choice">
                 {choice && plan && (stock
-                    ? <StockReview key={choice} {...{ world, market, country, date, currency, busy, issue, use }} sector={choice} clear={() => setChoice("")} />
+                    ? <StockReview key={choice} {...{ world, markets, country, date, currency, busy, issue, use }} sector={choice} clear={() => setChoice("")} />
                     : <BuildReview {...{ offer, plan, currency, busy }} sector={choice} confirm={async () => {
                         if (await issue("expand", choice, offer.review)) setChoice("");
                     }} />)}

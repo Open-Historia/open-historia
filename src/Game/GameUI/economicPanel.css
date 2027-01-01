@@ -40,5 +40,17 @@ body:has(.oh-industry-map) .oh-government-portfolio { visibility: hidden; pointe
 @media (max-width: 650px) {
   .oh-economic-tab { padding: .35rem; }
   .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tabs"] { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1; }
-  .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tab"] { white-space: normal !important; min-width: 0; overflow-wrap: anywhere; }
+  .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tab"] {
+    white-space: normal !important;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-inline: .33rem !important;
+    gap: .24rem !important;
+    justify-content: center;
+    font-size: clamp(.74rem, 3.35vw, .8rem) !important;
+    min-height: 2rem;
+  }
+}
+@media (max-width: 364px) {
+  .oh-government-portfolio[data-ledgers] [data-oh-part="actions.tab"] > [aria-hidden="true"] { display: none !important; }
 }

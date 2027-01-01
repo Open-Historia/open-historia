@@ -234,3 +234,16 @@
   }
   .oh-production-lines .oh-stock-due > span { display: inline; }
 }
+
+.oh-stock-suppliers {
+  border-block: 1px solid var(--dossier-line);
+  padding-block: .42rem;
+  overflow-wrap: anywhere;
+}
+.oh-stock-suppliers summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--dossier-accent);
+  padding-block: .35rem;
+}
+.oh-stock-suppliers .oh-production-figure + .oh-production-figure { margin-block-start: .25rem; }

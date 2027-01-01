@@ -54,6 +54,20 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-reserve-offers",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Buy extra supplies",
+      items: [
+        "Check today's supply and see who will deliver each part of your order.",
+        "Buy the remaining supply even when it covers less than a week.",
+        "Each sale now reduces what other buyers can order from that supplier today.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-stored-supplies",
     kind: "minor",
     date: "2027-01-01",

@@ -179,6 +179,10 @@ export function domesticBase(world, name, sector, figures = resourceFigures) {
   return (figures === resourceFigures ? openingCoverage(home, sector) : figures[home]?.[sector]) ?? 0;
 }
 
+export function marketRestrictions(world) {
+  return sanctionsOf(world).filter(r => tradingCountry(world, r.from) && tradingCountry(world, r.target));
+}
+
 export function tradeMarkets(world, figures = resourceFigures, priced = world) {
   return marketsWithRoutes(world, figures, closedTradeRoutes(world), null, priced);
 }
@@ -198,7 +202,7 @@ export function marketsWithoutDistrict(world, id) {
 function marketsWithRoutes(world, figures, borders, buyers = null, priced = world, unavailable) {
   // A country awaiting assessment keeps its orders, but supplies no
   // estimates until both governments have a usable balance sheet.
-  const restrictions = sanctionsOf(world).filter(r => tradingCountry(world, r.from) && tradingCountry(world, r.target));
+  const restrictions = marketRestrictions(world);
   const partners = new Map(), incoming = new Map();
   const ports = new Map((world.blockades ?? []).map(b => [b.country, clamp(Number(b.pressure) || 0)]));
   const lost = occupationShares(world);
