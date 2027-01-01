@@ -54,6 +54,21 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-order-review",
+    kind: "minor",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      title: "Automatic actions",
+      items: [
+        "Search orders and select which ones to retry. Check the maximum number of paid requests before you confirm.",
+        "Unselected orders stay in the queue.",
+        "Orders now recognise local and renamed regions on the map.",
+        "Add the country in parentheses to distinguish regions with the same name.",
+      ],
+    }],
+  },
+  {
     id: "2027-01-regional-resources",
     kind: "major",
     date: "2027-01-01",

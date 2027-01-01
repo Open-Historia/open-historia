@@ -1,4 +1,5 @@
 /*! Open Historia — a bounded set of decisions for the campaign clock. AGPL-3.0-or-later. */
+import { hasRegionLabels, localCountrySpelling, regionAliases, regionKey, regionNames } from "../../runtime/regionLabels.js";
 import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import { isDissolvedPolity, regionBaseOwner } from "../../runtime/ownerNames.js";
 import { projectStatSheetOf } from "../../runtime/projectEngine.js";
@@ -77,23 +78,97 @@ const instruction = [
   "refused means an actual failure or refusal in play. Explain why. If a legal act would require a change beyond these tools use turn, not an imaginary success or a refusal. turn keeps the order pending for a full simulation. Examples include a precise budget, payment, operations on the map, a specific troop deployment, regime or border change, a spy mission, treaty, message requiring an answer, change of law with a dedicated rule, or war or peace. Never claim these were done. Both refused and turn take effect none, direction unchanged and duration 0.",
 ].join("\n");
 
-const relevantRegions = (orders, world, regions) => {
-  if (!orders.length) return [];
-  const text = orders.map(row => clean(row.text)).join("\n").toLowerCase();
-  const matches = [];
-  for (const region of list(regions)) {
-    const name = clean(region?.name);
-    if (name.length < 3 || !text.includes(name.toLowerCase())) continue;
-    const controller = world.regionOwnershipOverrides?.[region.id] ?? region.owner ?? regionBaseOwner(region);
-    const sovereign = world.regionSovereigntyOverrides?.[region.id] ?? controller;
-    matches.push({ name, controller, sovereign, contested: !!world.forces?.shares?.[region.id] });
-    if (matches.length >= 12) break;
+// Read the same names that appear on the map. A short name embedded in
+// another word or in a longer district name is not a second destination.
+const contiguous = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const word = /[\p{L}\p{M}\p{N}]/u;
+const labels = new WeakMap();
+function orderPlaces(regions, language, renames, translate) {
+  const local = hasRegionLabels(language);
+  // A custom scenario translation or a renamed district can change in place.
+  const reusable = !translate && !Object.keys(renames ?? {}).length;
+  const cached = reusable ? labels.get(regions) : null;
+  if (cached?.language === language && cached.local === local) return cached.index;
+  const index = new Map();
+  for (const region of regions) {
+    if (!region?.id || !clean(region.name)) continue;
+    const names = regionNames(region.id, region.name, { language, renames, translate });
+    if (!names.label) continue;
+    for (const spelling of regionAliases(names)) {
+      const key = regionKey(spelling);
+      const joined = contiguous.test(key);
+      if (!key) continue;
+      const short = key.length < (joined ? 2 : 3);
+      const rank = spelling === names.label ? 3 : spelling === names.english ? 2 : 1;
+      const prior = index.get(key);
+      const place = { name: names.label, region };
+      if (!prior || prior.rank < rank) index.set(key, { places: [place], rank, joined, short });
+      else if (prior.rank === rank && prior.places.at(-1).region.id !== region.id) prior.places.push(place);
+    }
   }
-  return matches;
+  if (reusable) labels.set(regions, { language, local, index });
+  return index;
+}
+
+function districtInfo({ name, region }, world) {
+  const holder = world.regionOwnershipOverrides?.[region.id] || region.bakedOwner || region.owner || regionBaseOwner(region);
+  const controller = world.groupAreas?.[region.id] || holder;
+  const sovereign = world.regionSovereigntyOverrides?.[region.id] || holder;
+  return { name, controller, sovereign, contested: !!world.forces?.shares?.[region.id] };
+}
+
+// "Central (Ghana)" identifies a namesake in another country without
+// assuming that either the player or the present occupier owns the title.
+function qualifiedPlace(places, qualifier, world, language, translate) {
+  const fits = places.filter(place => {
+    const { controller, sovereign } = districtInfo(place, world);
+    return [controller, sovereign].some(country => {
+      if (!country) return false;
+      const name = world.polityOverrides?.[country]?.name || country;
+      return [country, name, translate?.(name), localCountrySpelling(country, language)]
+        .some(spelling => spelling && regionKey(spelling) === qualifier);
+    });
+  });
+  // A recognised qualifier stays attached even if two namesakes in the
+  // same country remain. The country can itself be another region name.
+  return fits.length === 1 ? fits[0] : fits.length ? null : undefined;
+}
+
+const relevantRegions = (orders, world, regions, language, translate) => {
+  if (!orders.length || !list(regions).length) return [];
+  const text = orders.map(row => regionKey(clean(row.text))).join("\n");
+  const hits = [];
+  for (const [key, entry] of orderPlaces(regions, language, world.regionRenames, translate)) {
+    for (let at = text.indexOf(key); at !== -1; at = text.indexOf(key, at + key.length)) {
+      const end = at + key.length;
+      if (!entry.joined && (word.test(text[at - 1] || "") || word.test(text[end] || ""))) continue;
+      const qualifier = /^ *[（(]([^()（）\n]{1,140})[）)]/u.exec(text.slice(end, end + 150));
+      // Very short names such as Vo can also be ordinary words. Only
+      // take them as an explicit name or with a matching country.
+      const exact = (!at || text[at - 1] === "\n") && (end === text.length || text[end] === "\n");
+      if (entry.short && !exact && !qualifier) continue;
+      const place = qualifier ? qualifiedPlace(entry.places, qualifier[1].trim(), world, language, translate) : undefined;
+      const unique = entry.places.length === 1 && (!entry.short || exact) ? entry.places[0] : null;
+      hits.push({ at, end: end + (place !== undefined ? qualifier[0].length : 0), place: place ?? unique });
+    }
+  }
+  const matches = new Map();
+  let until = 0;
+  for (const { at, end, place } of hits.sort((a, b) => a.at - b.at || b.end - a.end)) {
+    if (at < until) continue;
+    until = end;
+    // Ambiguous spellings supply no guessed owner. They also mask shorter
+    // names so that a disputed area is never mistaken for a different one.
+    if (!place || matches.has(place.region.id)) continue;
+    matches.set(place.region.id, districtInfo(place, world));
+    if (matches.size >= 12) break;
+  }
+  return [...matches.values()];
 };
 
-export const decisionInput = (orders, { game, world, events = [], staff = false, regions }) => {
+export const decisionInput = (orders, { game, world, events = [], staff = false, regions, translate }) => {
   const player = game.country;
+  const language = writingLanguageCode(world.language || game.language);
   const targets = staff && orders.some(staffEligible) ? clockTargets(game, world).map((country, i) => ({ id: "F" + (i + 1), country })) : [];
   const sheet = projectStatSheetOf(world, player);
   const unseen = unseenEvents.unseenFor(world);
@@ -105,9 +180,9 @@ export const decisionInput = (orders, { game, world, events = [], staff = false,
     }
   }
   return {
-    player, date: game.gameDate, language: languageDisplayName(writingLanguageCode(world.language || game.language)), indicators,
+    player, date: game.gameDate, language: languageDisplayName(language), indicators,
     ...(targets.length && { fronts: targets }),
-    ...(orders.length && { mentionedRegions: relevantRegions(orders, world, regions ?? getPrimedScenarioRegionCatalog()) }),
+    ...(orders.length && { mentionedRegions: relevantRegions(orders, world, regions ?? getPrimedScenarioRegionCatalog(), language, translate) }),
     wars: list(world.wars).filter(w => w.status === "active" &&
       [...list(w.sideA), ...list(w.sideB)].includes(player)).slice(0, 6)
       .map(w => ({ sideA: list(w.sideA).slice(0, 12), sideB: list(w.sideB).slice(0, 12) })),

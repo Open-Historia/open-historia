@@ -456,3 +456,81 @@ test("a staff proposal takes no troops until reviewed and stops on a changed war
   assert.equal(third.status("army"), "turn");
   assert.equal(third.calls.length, 1);
 });
+
+test("a limited review can swap in later rows and cannot buy extra requests or change queue priority", async () => {
+  const f = fixture({ initial: backlog, saved: prior, allowance: direct => ({ allowed: direct, left: 1, reason: "reserve" }) });
+  const choice = f.service.review();
+  assert.equal(choice.count, 4);
+  assert.equal(choice.options.length, 23);
+  assert.equal(choice.requests, 1);
+  assert.equal(choice.confirm([]), false);
+  assert.equal(choice.confirm(["batch-7", "batch-7"]), false);
+  assert.equal(choice.confirm(["missing"]), false);
+  assert.equal(choice.confirm(backlog.slice(0, 5).map(r => r.id)), false);
+  assert.equal(f.calls.length, 0);
+  assert.ok(choice.confirm(["batch-22", "batch-18", "batch-12", "batch-1"]));
+  assert.equal(choice.confirm(["batch-0"]), false);
+  await flush();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.calls[0].rows.map(r => r.id), ["batch-1", "batch-12", "batch-18", "batch-22"]);
+  assert.equal(f.status("batch-0"), "review");
+  assert.equal(f.status("batch-12"), "ready");
+  assert.equal(JSON.stringify(f.prefs()).includes("Test instruction"), false);
+});
+
+test("a filtered retry checks only the captured rows and leaves earlier orders alone", async () => {
+  const pending = backlog.map(({ id }, i) => [id, i > 20 ? "failed" : "turn"]);
+  const f = fixture({ initial: backlog, saved: { version: 2, auto: true, held: pending } });
+  const choice = f.service.review(null, true);
+  assert.equal(choice.options.length, 21);
+  f.set([action("batch-0", { text: "Revised" }), ...backlog.slice(1)]);
+  assert.ok(choice.confirm(["batch-1", "batch-8", "batch-16", "batch-20"]));
+  const failed = f.service.review(null, true, "failed");
+  assert.equal(failed.options.length, 2);
+  assert.equal(failed.confirm(["batch-7"]), false);
+  assert.ok(failed.confirm(["batch-22"]));
+  assert.equal(f.calls.length, 0);
+  f.service.clock(clock);
+  await flush();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(f.take().map(item => item.row.id), ["batch-1", "batch-8", "batch-16", "batch-20", "batch-22"]);
+  assert.equal(f.status("batch-0"), "review");
+  assert.equal(f.status("batch-21"), "failed");
+  assert.equal(f.status("batch-2"), "turn");
+});
+
+test("confirmed batches reject in-place edits, changed approvals, expired sessions and a disabled clock", () => {
+  const actions = [action("port", { title: "Harbour report" }), action("river")];
+  const f = fixture({ initial: actions });
+  const pick = () => f.service.review(null, true, "review");
+  const original = pick();
+  assert.equal(original.options[0].title, "Harbour report");
+  actions[0].text = "Changed in another window";
+  assert.equal(original.confirm(["port"]), false);
+  const updated = pick();
+  f.service.setAuto(false);
+  f.service.setAuto(true);
+  assert.equal(updated.confirm(["river"]), false);
+  const interrupted = pick();
+  f.service.clock({ ...paused, enabled: false });
+  f.service.clock(paused);
+  assert.equal(interrupted.confirm(["river"]), false);
+  const last = pick();
+  f.service.release("review", "port");
+  assert.equal(last.confirm(["port"]), false);
+  assert.equal(f.calls.length, 0);
+});
+
+test("a retry cannot turn a previous letter into an administrative order", async () => {
+  const f = fixture({ initial: [letter, ...backlog] });
+  const review = f.service.review(null, true, "review");
+  assert.equal(review.options[0].letter, true);
+  assert.ok(review.options[0].text.includes("private greeting"));
+  assert.ok(review.confirm(["letter", "batch-2"]));
+  f.service.clock(clock);
+  await flush();
+  assert.deepEqual(f.take().map(item => item.mode), ["letter", "order"]);
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.calls[0].rows, [backlog[2]]);
+  assert.ok(!JSON.stringify(f.prefs()).includes("private greeting"));
+});

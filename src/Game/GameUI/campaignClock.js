@@ -5,6 +5,7 @@ import { clockReports, clockReportStore } from "../../runtime/clockReports.js";
 import { validClockReport } from "../AI/clockDecisions.js";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
 import { clockInterruption } from "../../runtime/continuousDay.js";
+import { lookupLabel } from "../../runtime/translator.js";
 import { getLibraryState } from "../../runtime/library.js";
 import { holdMarch, setMarch, marchTime } from "../Map/clockMarch.js";
 import { getRuntimeSlice, subscribeRuntime } from "../../runtime/runtimeStore.js";
@@ -73,7 +74,7 @@ function startOrders(id) {
     },
     async resolve(rows, state, signal, direct) {
       const { resolveClockOrders } = await import("../AI/clockDecisions.js");
-      return resolveClockOrders(rows, { ...state, staff: forcesOn(state.world) }, signal, undefined, clockOrderAllowance, direct);
+      return resolveClockOrders(rows, { ...state, staff: forcesOn(state.world), translate: lookupLabel }, signal, undefined, clockOrderAllowance, direct);
     },
     publish(value) {
       clearTimeout(wake);
@@ -175,7 +176,7 @@ export const campaignClock = {
   disable: clock.disable,
   automateActions: enabled => orders?.setAuto(enabled),
   releaseActions: (status, id) => orders?.release(status, id),
-  reviewOrders: (id, standard) => orders?.review(id, standard),
+  reviewOrders: (id, standard, stage) => orders?.review(id, standard, stage),
   cancelOrders: () => orders?.cancel(),
   reviewFront: id => orders?.reviewFront(id),
   dismissFront: id => orders?.dismissFront(id),

@@ -1,6 +1,7 @@
 /*! Open Historia — a clock day with player commands. AGPL-3.0-or-later. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { loadRegionLabels } from "../../runtime/regionLabels.js";
 import { actionContext, clockRoute } from "../../runtime/clockActions.js";
 import { clockPatch, dayPlan } from "../../runtime/continuousDay.js";
 import { isOrderResult, mayReadEvent, newsAlerts, newsFeeds } from "../../runtime/clockNews.js";
@@ -327,4 +328,75 @@ test("a legacy queue without timestamps keeps its identity across the two reads 
   assert.ok(normalizeActionEntry({ text: "New order" }).createdAt);
   const edited = stateOf(normalizeActions([{ id: "older", text: "Different order" }]));
   assert.equal(applyClockActions(edited, nextDay(edited), [item(first[0])]).length, 0);
+});
+
+test("orders use local map labels, current control and the longer district name in unspaced text", async () => {
+  await Promise.all(["ru", "zh", "da"].map(loadRegionLabels));
+  const regions = [
+    { id: "BLR.5_1", name: "Minsk", owner: "Belarus" },
+    { id: "BLR.7_1", name: "Minsk", owner: "Belarus" },
+    { id: "RUS.43_1", name: "Moscow City", owner: "Russia" },
+    { id: "RUS.44_1", name: "Moskva", owner: "Russia" },
+  ];
+  const state = { ...world, regionOwnershipOverrides: { "BLR.5_1": "North" }, regionSovereigntyOverrides: { "BLR.5_1": "Belarus" } };
+  const names = (language, text) => decisionInput([order("local", { text })], {
+    game, world: { ...state, language }, regions,
+  }).mentionedRegions;
+  assert.deepEqual(names("ru", "МИНСКАЯ ОБЛАСТЬ, затем Минск."), [
+    { name: "Минская область", controller: "North", sovereign: "Belarus", contested: false },
+    { name: "Минск", controller: "Belarus", sovereign: "Belarus", contested: false },
+  ]);
+  assert.deepEqual(names("zh", "对莫斯科州的学校进行调查。").map(r => r.name), ["莫斯科州"]);
+  assert.deepEqual(names("zh", "莫斯科和莫斯科州").map(r => r.name), ["莫斯科", "莫斯科州"]);
+  assert.equal(names("en", "Minsk Region").length, 1);
+  assert.equal(names("en", "Minsk").at(0).controller, "Belarus");
+  assert.deepEqual(names("da", "Moskva").map(r => r.controller), ["Russia"]);
+});
+
+test("region mentions respect scenario aliases, word boundaries, shared names and the context limit", () => {
+  const regions = ["Port", "Green Hill", "Port", "Harbour", "Málaga"].map((name, i) => ({ id: "R" + i, name, country: "South" }));
+  const places = (text, renames) => decisionInput([order("test", { text })], {
+    game, world: { ...world, regionRenames: renames }, regions,
+  }).mentionedRegions;
+  assert.deepEqual(places("port or harbourmaster"), []);
+  assert.deepEqual(places("Old Port and Malaga", { R1: "Old Port" }).map(r => r.name), ["Old Port", "Málaga"]);
+  assert.deepEqual(places("Old Port", { R3: "After rename" }), []);
+  const many = Array.from({ length: 19 }, (_, i) => ({ id: "Z" + i, name: "District " + i }));
+  const rows = [order("a", { text: many.map(r => r.name).reverse().join(", ") })];
+  const found = decisionInput(rows, { game, world, regions: many }).mentionedRegions;
+  assert.equal(found.length, 12);
+  assert.equal(found[0].name, "District 18");
+});
+
+test("custom translated names and renamed regions can change without rebuilding a campaign", () => {
+  const regions = [{ id: "A", name: "Lagoon County", bakedOwner: "North" }];
+  const regionRenames = {};
+  const data = { game, regions, world: { ...world, regionRenames }, translate: () => "Côte du lac" };
+  const names = text => decisionInput([order("local", { text })], data).mentionedRegions;
+  assert.equal(names("Cote du lac").at(0).controller, "North");
+  regionRenames.A = "Nouvelle ville";
+  assert.equal(names("Nouvelle ville").at(0).name, "Nouvelle ville");
+  regionRenames.A = "Lake District";
+  assert.deepEqual(names("Nouvelle ville"), []);
+  assert.equal(names("Lake District").at(0).name, "Lake District");
+  assert.doesNotMatch(JSON.stringify(decisionInput([order("local")], data)), /translate|Lake District/);
+});
+
+test("a country in parentheses can identify a namesake or a short local label without guessing", () => {
+  const regions = [
+    { id: "p", name: "Central", bakedOwner: "North" }, { id: "q", name: "Central", bakedOwner: "West" },
+    { id: "r", name: "Во", bakedOwner: "Switzerland" },
+    { id: "x", name: "West", bakedOwner: "Other" },
+  ];
+  const state = { game, world: { ...world, regionSovereigntyOverrides: { p: "East" } }, regions,
+    translate: name => ({ East: "Восток", Switzerland: "Швейцария" })[name] };
+  const names = text => decisionInput([order("same", { text })], state).mentionedRegions;
+  assert.deepEqual(names("Во всех школах Central"), []);
+  assert.equal(names("Во").at(0).sovereign, "Switzerland");
+  assert.equal(names("Школы в регионе Во (Швейцария)").at(0).controller, "Switzerland");
+  assert.equal(names("Schools in Central (Восток)").at(0).controller, "North");
+  assert.equal(names("Central（West）").at(0).controller, "West");
+  assert.deepEqual(names("Central (South)"), []);
+  state.world.regionSovereigntyOverrides = { p: "West" };
+  assert.deepEqual(names("Central (West)"), []);
 });

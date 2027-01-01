@@ -113,7 +113,7 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
   // One explicit confirmation covers only the exact rows on screen. Never
   // extend it to an edit, another government, or work added later.
   const approved = new Map();
-  let stamp = "", emptyReplies = 0;
+  let stamp = "", emptyReplies = 0, scope = {};
   const stop = () => {
     const job = pending;
     pending = null;
@@ -143,7 +143,7 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
     const next = JSON.stringify([actor, auto, running, committing, canCancel, limit, [...fronts], [...stages], [...payable], [...reasons], [...recheck]]);
     if (next === stamp) return;
     stamp = next;
-    publish({ auto, running, committing, canCancel, stages, limit, payable, recheck, fronts, reasons: new Map(reasons) });
+    publish({ scope, auto, running, committing, canCancel, stages, limit, payable, recheck, fronts, reasons: new Map(reasons) });
   };
   const remember = () => {
     if (!actor || !preferences) return;
@@ -228,6 +228,7 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
     }
     const changed = actor !== control(state.game);
     if (changed) {
+      scope = {};
       emptyReplies = 0;
       acknowledged.clear();
     }
@@ -273,8 +274,10 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
         const manual = proposals.delete(id) || approved.delete(id) || ready.get(id)?.confirmed || (pending?.personal && working(id));
         ready.delete(id);
         reasons.delete(id);
-        if (next.has(id) && manual) hold(id, "review");
-        else if (!next.has(id) || held.get(id) !== "review") held.delete(id);
+        // An edit to a parked order cannot silently move it back into the
+        // paid queue while the player is choosing which entries to retry.
+        if (next.has(id) && (manual || held.has(id))) hold(id, "review");
+        else held.delete(id);
       }
       if (pending && !pending.rows.some(row => live(next, row))) stop();
     }
@@ -305,34 +308,56 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
     }
     display();
   }
-  function review(id, standard = false) {
-    if (closed || !enabled || !auto || committing || approved.size || (!standard && !limit?.left)) return null;
+  // A review is an immutable offer. A player may exchange one order for
+  // another within the displayed allowance. Neither selection order nor a
+  // changed queue may silently change the instructions that will run.
+  function review(id, standard = false, stage = "") {
+    if (stage && (!standard || !["review", "stopped", "failed"].includes(stage))) return null;
+    const available = () => !closed && enabled && auto && !committing &&
+      (!approved.size || (stage && approved.values().next().value.standard));
+    if (!available() || (!standard && !limit?.left)) return null;
     const state = read();
     if (!state?.game?.country || !state.world || control(state.game) !== actor || state.game.humanCountries?.length) return null;
-    const context = { ...actionContext(state), standard };
-    const eligible = row => !proposals.has(row.id) && (held.get(row.id) === "turn") === standard;
-    const candidates = [...planned.values()].filter(row => (!id || id === row.id) &&
-      clockRoute(row) === "order" && !working(row.id) && !ready.has(row.id) && eligible(row));
-    const rows = standard ? candidates : candidates.slice(0, limit.left * CLOCK_ACTION_LIMIT);
-    if (!rows.length) return null;
-    const requests = Math.ceil(rows.length / CLOCK_ACTION_LIMIT);
+    const context = structuredClone({ ...actionContext(state), standard });
+    const captured = scope;
+    const eligible = row => !working(row.id) && !ready.has(row.id) && !approved.has(row.id) &&
+      !proposals.has(row.id) && (stage ? held.get(row.id) === stage :
+        clockRoute(row) === "order" && (held.get(row.id) === "turn") === standard);
+    const candidates = [...planned.values()].filter(row => (!id || id === row.id) && eligible(row));
+    if (!candidates.length) return null;
+    const maximum = standard ? candidates.length : Math.min(candidates.length, limit.left * CLOCK_ACTION_LIMIT);
+    const snapshot = structuredClone(candidates);
+    const prior = new Map(snapshot.map(row => [row.id, held.get(row.id)]));
+    const initial = snapshot.slice(0, maximum).map(row => row.id);
+    // Keep details inside this review, never in the saved preferences.
+    const options = snapshot.map(row => ({
+      id: row.id, title: row.title || "",
+      text: [...new Set([row.text, row.chatStarter].filter(Boolean))].join("\n"),
+      letter: clockRoute(row) === "letter", order: clockRoute(row) === "order",
+      reason: reasons.get(row.id) || "",
+    }));
     let used = false;
     return {
-      count: rows.length, requests,
-      confirm() {
-        if (used || closed || !enabled || !auto || committing || approved.size) return false;
+      scope: captured, options, count: maximum, requests: Math.ceil(maximum / CLOCK_ACTION_LIMIT),
+      confirm(ids = initial) {
+        if (used || captured !== scope || !available() || !Array.isArray(ids) ||
+            !ids.length || ids.length > maximum) return false;
+        const chosen = new Set(ids);
+        const rows = snapshot.filter(row => chosen.has(row.id));
+        if (rows.length !== ids.length) return false;
         used = true;
         const latest = read();
         const budget = standard ? openBudget() : allowance(true);
-        if (!latest?.game?.country || !latest.world || !budget.allowed || budget.left < requests ||
+        if (!latest?.game?.country || !latest.world || !budget.allowed || budget.left < Math.ceil(rows.length / CLOCK_ACTION_LIMIT) ||
             !actionContextFits(context, latest)) return false;
         const queue = new Map(clockQueue(latest).map(row => [row.id, row]));
-        if (!rows.every(row => live(queue, row) && live(planned, row) && !working(row.id) &&
-            !ready.has(row.id) && eligible(row))) return false;
+        if (!rows.every(row => live(queue, row) && live(planned, row) &&
+            held.get(row.id) === prior.get(row.id) && eligible(row))) return false;
         for (const row of rows) {
           held.delete(row.id);
           reasons.delete(row.id);
-          approved.set(row.id, context);
+          // Letters and deployments keep their own midnight rules.
+          if (clockRoute(row) === "order") approved.set(row.id, context);
         }
         refresh();
         return true;
@@ -385,6 +410,7 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
       running = next.running;
       committing = next.committing;
       if (!next.enabled) {
+        scope = {};
         stop();
         enabled = false;
         ready.clear();
@@ -399,6 +425,7 @@ export function createClockActions({ read, load, save, resolve, inspect, reports
     },
     setAuto(value) {
       if (closed || !enabled || committing || typeof value !== "boolean") return;
+      if (value !== auto) scope = {};
       auto = value;
       if (!auto) {
         for (const [id, item] of ready) if (item.confirmed) hold(id, "review");
