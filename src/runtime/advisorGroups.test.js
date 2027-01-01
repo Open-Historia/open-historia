@@ -101,7 +101,7 @@ test("round-robin meeting speakers keep distinct identities and resumed turns ne
     projectsSummary: [{ change: "opened", title: "Winter Recovery" }],
   }], list, "Dmitri Orlov");
   assert.match(formal, /We should help households/);
-  assert.doesNotMatch(formal, /\[\{\"title\"/);
+  assert.doesNotMatch(formal, /\[\{"title"/);
   assert.match(formal, /Action proposal\(s\) awaiting the player's Proceed/);
   assert.match(formal, /Recorded Project board changes: opened: Winter Recovery/);
 });

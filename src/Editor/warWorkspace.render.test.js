@@ -202,7 +202,7 @@ test("the Forces tab places formations, fleets and wings, each line saying what 
   const wings = forcesPanel({ arm: "wing", initialFocused: "w1" });
   assert.ok(wings.includes("Deck group") && wings.includes("At the nearest airfield") && wings.includes("Kept on the ground"));
   assert.ok(wings.includes("Ark Royal"), "aboard its carrier, by name");
-  assert.ok(!/s1|f1|a1/.test(formations + fleets + wings), "names, never ids");
+  assert.ok(!/\b(?:s1|f1|a1|w1)\b/.test(formations + fleets + wings), "names, never ids");
   const empty = forcesPanel({ forces: { formations: [], armies: [], fleets: [], wings: [] } });
   assert.ok(empty.includes("No formations placed"));
 });

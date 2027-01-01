@@ -53,7 +53,7 @@ function marketConditions(world, owner, market, base) {
   }
   const mill = market.rows.industry;
   const damage = Math.min(100, Math.max(0, mill.reconstruction || 0));
-  rows.industry.mill = { capacity: mill.capacity, imports: mill.imports, missing: mill.inputGap, damage };
+  rows.industry.mill = { capacity: mill.capacity, imports: mill.imports, exported: mill.exported, missing: mill.inputGap, damage };
   const output = outputFactor(world.modernDayFinance?.byPolity?.[owner]?.market, "industry");
   const speed = Math.round(SHIFT * base.utilisation * output * (1 - damage / 100));
   return { rows, speed };

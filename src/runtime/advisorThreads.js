@@ -303,6 +303,24 @@ export const archiveAdvisorContact = (entries, contactId, archived = true) => {
     : entry);
 };
 
+// Only a confirmed institutional command may add this mark. World notices can
+// arrive while the command is committing, so a transcript index is not an ID.
+export const recordInstitutionCompletion = (entries, reply, index) => {
+  if (reply?.role !== "advisor" || !reply.id || threadOf(reply) !== CHIEF_ADVISOR_THREAD
+      || !Number.isSafeInteger(index) || index < 0 || !Array.isArray(entries)) return entries;
+  const matches = entries.filter((row) => row?.role === "advisor" && row.id === reply.id
+    && threadOf(row) === CHIEF_ADVISOR_THREAD);
+  const target = matches[0];
+  if (matches.length !== 1 || target.text !== reply.text || target.streaming || target.requestMode) return entries;
+  const completed = array(target.completedInstitutionDrafts);
+  if (completed.includes(index)) return entries;
+  return entries.map((row) => row === target ? { ...row, completedInstitutionDrafts: [...completed, index] } : row);
+};
+
+const confirmedInstitutions = (saved, entry) => saved && saved.text === entry.text
+  && threadOf(saved) === threadOf(entry) && array(saved.completedInstitutionDrafts).length
+  ? saved.completedInstitutionDrafts : undefined;
+
 // Writers always merge only their own thread into the *latest* advisor.json
 // within the canonical document queue. Preserve unrelated contacts, conversations
 // and native document notices (which undo/rollback may have removed).
@@ -314,22 +332,25 @@ export const withSavedActionReceipts = (current, saved) => {
   if (!Array.isArray(current)) return current;
   const savedReceipts = new Map();
   for (const entry of Array.isArray(saved) ? saved : []) {
-    if (entry?.role === "advisor" && entry.id) savedReceipts.set(entry.id, entry.actionReceipts);
+    if (entry?.role === "advisor" && entry.id) savedReceipts.set(entry.id, entry);
   }
   let changed = false;
   const next = current.map((entry) => {
     if (entry?.role !== "advisor" || !entry.id || entry.streaming) return entry;
-    const receipts = savedReceipts.get(entry.id);
-    const has = receipts && typeof receipts === "object" && !Array.isArray(receipts) && Object.keys(receipts).length > 0;
-    if (!has) {
-      if (entry.actionReceipts === undefined) return entry;
-      changed = true;
-      const { actionReceipts: _gone, ...rest } = entry;
-      return rest;
-    }
-    if (JSON.stringify(entry.actionReceipts ?? null) === JSON.stringify(receipts)) return entry;
+    const original = savedReceipts.get(entry.id);
+    const receipts = original?.actionReceipts;
+    const actions = receipts && typeof receipts === "object" && !Array.isArray(receipts)
+      && Object.keys(receipts).length ? receipts : undefined;
+    const completed = confirmedInstitutions(original, entry);
+    if (JSON.stringify(entry.actionReceipts) === JSON.stringify(actions)
+        && JSON.stringify(entry.completedInstitutionDrafts) === JSON.stringify(completed)) return entry;
     changed = true;
-    return { ...entry, actionReceipts: { ...receipts } };
+    const result = { ...entry };
+    if (actions) result.actionReceipts = { ...actions };
+    else delete result.actionReceipts;
+    if (completed) result.completedInstitutionDrafts = [...completed];
+    else delete result.completedInstitutionDrafts;
+    return result;
   });
   return changed ? next : current;
 };
@@ -368,7 +389,8 @@ export const replaceAdvisorThread = (entries, threadId, messages, { clearNotices
   for (const entry of source) {
     if (entry?.role !== "advisor" || threadOf(entry) !== threadId || !entry.id) continue;
     const prior = savedReplies.get(entry.id);
-    if (prior && (prior.actionReceipts || entry.actionReceipts)) {
+    if (prior && (prior.actionReceipts || entry.actionReceipts
+        || prior.completedInstitutionDrafts || entry.completedInstitutionDrafts)) {
       throw new Error("Duplicate Advisor message IDs prevent safe receipt preservation.");
     }
     savedReplies.set(entry.id, entry);
@@ -385,6 +407,9 @@ export const replaceAdvisorThread = (entries, threadId, messages, { clearNotices
         }
         incomingReplyIds.add(record.id);
         const saved = savedReplies.get(record.id);
+        const completed = confirmedInstitutions(saved, record);
+        if (completed) record.completedInstitutionDrafts = [...completed];
+        else delete record.completedInstitutionDrafts;
         const receipts = saved?.actionReceipts;
         const incoming = record.actionReceipts;
         if (incoming != null && (typeof incoming !== "object" || Array.isArray(incoming))) {
@@ -431,7 +456,8 @@ export const replaceAdvisorThread = (entries, threadId, messages, { clearNotices
       if (entry.role === "notice") {
         if (!clearNotices) next.push(entry);
       } else if (!clearNotices && entry.role === "advisor" && entry.id
-          && Object.keys(entry.actionReceipts || {}).length && !retainedReplyIds.has(entry.id)) {
+          && (Object.keys(entry.actionReceipts || {}).length || array(entry.completedInstitutionDrafts).length)
+          && !retainedReplyIds.has(entry.id)) {
         // The UI omitted this reply entirely. Preserve an acknowledged native
         // decision instead of replacing it with an unrelated older message.
         // Explicit conversation clearing still removes the full thread.

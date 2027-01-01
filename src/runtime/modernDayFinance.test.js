@@ -25,6 +25,8 @@ const seeded = normalizeWorldState(seedOpeningEconomy(source, source, null, game
 const local = (owner = "Portugal") => structuredClone({
   builtInMap: seeded.builtInMap, polityOverrides: { [owner]: seeded.polityOverrides[owner] },
   countryStats: { [owner]: seeded.countryStats[owner] },
+  // These cash-only fixtures have no trading partners or import shocks.
+  modernDayTrade: { version: 1, capacity: { [owner]: { energy: 90, metals: 40, food: 50, industry: 20 } } },
   nationalTreasury: { ...seeded.nationalTreasury, accounts: seeded.nationalTreasury.accounts.filter(row => row.owner === owner) },
 });
 const saveAndReload = world => normalizeWorldState(JSON.parse(JSON.stringify(world)));

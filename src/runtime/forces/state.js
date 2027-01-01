@@ -183,6 +183,11 @@ export const ORDER_KINDS = Object.freeze(["move", "take", "attack", "hold", "dig
 export const ORDER_STATES = Object.freeze(["standing", "under-way", "done", "stopped"]);
 export const ORDER_GIVERS = Object.freeze(["player", "staff", "story", "general"]);
 export const FORMATION_STATES = Object.freeze(["ready", "moving", "fighting", "falling-back", "cut-off", "at-sea", "flying"]);
+// A saved sea leg may cross the mapped outline of a headland. Only a
+// landing assigns a region, never the first frame after a reload.
+export const formationRegion = (atlas, formation) => formation.state === "at-sea" || formation.state === "flying"
+  ? -1 : atlas.regionAt(formation.lng, formation.lat);
+
 // Closed orders are kept this long for the war room to show what became of them.
 export const CLOSED_ORDERS_KEPT = 60;
 // An order can be given to every formation one country fields.
@@ -333,8 +338,8 @@ const READ_FROM = new WeakMap();
 // The row is every field formationRecord reads and keeps, and nothing else: state.test.js holds the two together, so
 // a field kept in memory cannot be dropped on disk (a beachhead's `beach` once was, and the formation starved after
 // every save). Saves are rows in this order, so a new field only ever goes on the end.
-export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled", "heldByEnemy", "awaiting"]);
-const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "", heldByEnemy: "", awaiting: false });
+export const FORMATION_ROW = Object.freeze(["id", "owner", "kind", "lng", "lat", "strength", "stock", "tired", "works", "mode", "army", "order", "state", "dry", "unitType", "name", "pocket", "beach", "stalled", "heldByEnemy", "awaiting", "airRoute"]);
+const ROW_SAYS_NOTHING = Object.freeze({ mode: "ease", army: "", order: "", state: "ready", dry: 0, unitType: "", name: "", pocket: 0, beach: "", stalled: "", heldByEnemy: "", awaiting: false, airRoute: null });
 export const formationRow = (formation) => {
   const row = FORMATION_ROW.map((field) => (field === "mode" ? modeOf(formation) : formation[field]));
   while (row.length > 0 && Object.prototype.hasOwnProperty.call(ROW_SAYS_NOTHING, FORMATION_ROW[row.length - 1]) && (row[row.length - 1] === undefined || row[row.length - 1] === ROW_SAYS_NOTHING[FORMATION_ROW[row.length - 1]])) row.pop();
@@ -406,6 +411,14 @@ export const returnedOf = (value) => {
 export const reportedStrength = value => round(value, 100);
 
 // A formation read through its bounds, from a record or a row (formationRow); null where it is none.
+const airRouteOf = (route) => {
+  if (!isRecord(route)) return null;
+  const wing = clean(route.wing, 40);
+  const destination = clean(route.destination, 80);
+  const to = pointOf(route.to);
+  return wing && destination && to ? { wing, destination, to } : null;
+};
+
 export const formationRecord = (given) => {
   const value = Array.isArray(given) ? rowRecord(given) : given;
   if (!isRecord(value)) return null;
@@ -417,7 +430,9 @@ export const formationRecord = (given) => {
   const strength = numberIn(value.strength, 0, FULL_STRENGTH, FULL_STRENGTH);
   if (!(strength > 0)) return null;
   const mode = modeOf(value);
+  const airRoute = value.state === "flying" && airRouteOf(value.airRoute);
   return {
+    ...(airRoute ? { airRoute } : {}),
     id,
     owner,
     kind,

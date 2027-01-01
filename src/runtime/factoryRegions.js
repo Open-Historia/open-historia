@@ -1,6 +1,7 @@
 /*! Open Historia — factories follow the same land as the armies and treaties. AGPL-3.0-or-later. */
 import { allFactoryAreas, availableSlots, emptyPlants, factoryArea, factoryAreaCount, factoryAreas,
   plantCount, plantKinds, plantProduct, startingPlants } from "./factoryAtlas.js";
+import { invested, investmentRows } from "./investmentBook.js";
 import { plantState } from "./factoryLine.js";
 import { openingName } from "./modernDayNames.js";
 import { supportedWorld } from "./projectAllowance.js";
@@ -117,6 +118,16 @@ function regions(world) {
     }
   }
 
+  // Financed plants use the same slots as budget construction. An offer
+  // alone reserves nothing. The operator stays in the hosting region.
+  for (const contract of investmentRows(world)) {
+    if (contract.kind !== "civil" || !invested(contract)) continue;
+    const area = areas.get(contract.region);
+    if (!area || nameKey(area.title) !== nameKey(contract.host)) continue;
+    if (!contract.opened) area.reserved++;
+    (area.investors ??= []).push({ country: contract.investor, stake: contract.stake, active: !!contract.opened });
+  }
+
   // A paused job keeps its slot. A displaced builder cannot block a new
   // sovereign's sites after a treaty. Its paid work remains on its own list.
   for (const [owner, state] of states) {
@@ -145,7 +156,7 @@ const books = new WeakMap();
 export function factoryRegions(world, refresh = false) {
   if (!world?.regionOwnershipOverrides || !supportedWorld(world)) return null;
   const previous = books.get(world);
-  const fields = [world.modernDayTrade?.industry, world.regionOwnershipOverrides, world.regionSovereigntyOverrides,
+  const fields = [world.modernDayTrade?.industry, world.modernDayTrade?.investments, world.regionOwnershipOverrides, world.regionSovereigntyOverrides,
     world.forces?.shares, world.forces?.bases, world.wars, world.peaceTreaties, world.groupAreas, world.customRegions,
     world.nationalTreasury?.accounts, world.polityOverrides, world.countryStats];
   if (!refresh && previous && fields.every((field, i) => previous.fields[i] === field)) return previous.book;

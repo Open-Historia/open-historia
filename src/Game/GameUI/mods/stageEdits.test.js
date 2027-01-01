@@ -54,8 +54,9 @@ test("the editors keep their drafts in the mod editor's memory, and the text edi
   const stage = read("./StageEditor.jsx");
   const editor = read("./ModEditor.jsx");
   const program = fs.readFileSync(new URL("../../../Editor/language/ProgramEditor.jsx", import.meta.url), "utf8");
-  assert.ok(editor.includes("<StageSection memory={memory.current}"), "the board's drafts live in the mod editor");
-  assert.ok(editor.includes("draft={memory.current.draftOf(`program:${program.id}`)}"), "so do the programs'");
+  assert.ok(editor.includes("const [memory] = useState(createEditorMemory)"), "one set of drafts per editing session");
+  assert.ok(editor.includes("<StageSection memory={memory}"), "the board's drafts live in the mod editor");
+  assert.ok(editor.includes("draft={memory.draftOf(`program:${program.id}`)}"), "so do the programs'");
   assert.equal(/useRef\(new Map\(\)\)/.test(stage), false, "the board keeps no drafts of its own that die with it");
   assert.equal((stage.match(/kept\.forgetStage\(\)/g) ?? []).length, 2, "taking the sprites away, and giving them again, forget the old drafts");
   assert.ok(program.includes("if (!next.parseError && typed.current) onChange?.("), "a reading is handed on only once the player has typed");

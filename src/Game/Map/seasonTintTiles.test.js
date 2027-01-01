@@ -41,3 +41,32 @@ test("the tint is a tiled raster source on the map, registered once, with no wor
   const setup = fs.readFileSync(new URL("./mapLibreSetup.js", import.meta.url), "utf8");
   assert.match(setup, /addProtocol\(SEASON_TINT_PROTOCOL, seasonTintTileLoader\);/);
 });
+
+test("a previous map cannot release the current season or borrow its tiles", async (t) => {
+  const { setSeasonTintPicture, releaseSeasonTint, seasonTintTileLoader, seasonTintPicture, subscribeSeasonTint } =
+    await import("./seasonTintTiles.js");
+  const frames = [];
+  const drawn = [];
+  const before = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class {
+    getContext() { return { drawImage: (canvas) => drawn.push(canvas) }; }
+    async convertToBlob() { return new Blob(); }
+  };
+  const old = { width: 256, height: 128 };
+  const live = { width: 512, height: 256 };
+  const unsubscribe = subscribeSeasonTint(() => frames.push(seasonTintPicture()?.number));
+  t.after(() => {
+    unsubscribe();
+    releaseSeasonTint(live);
+    if (before) globalThis.OffscreenCanvas = before;
+    else delete globalThis.OffscreenCanvas;
+  });
+  const a = setSeasonTintPicture(old);
+  releaseSeasonTint(old);
+  const b = setSeasonTintPicture(live);
+  releaseSeasonTint(old);
+  assert.notEqual(a, b);
+  assert.deepEqual(frames, [a, undefined, b]);
+  for (const key of [a, b]) await seasonTintTileLoader({ url: "ohtint://" + key + "/0/0/0" });
+  assert.deepEqual(drawn, [live]);
+});

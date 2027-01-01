@@ -28,7 +28,7 @@ const assertExactFields = (value, keys) => {
 };
 
 const assertIdentifier = (value, maxLength = 240) => {
-  if (typeof value !== "string" || !value.length || value.length > maxLength || value !== value.trim() || /[\u0000-\u001f]/.test(value)) {
+  if (typeof value !== "string" || !value.length || value.length > maxLength || value !== value.trim() || !/^[\u0020-\uffff]*$/.test(value)) {
     fail("invalid identifier");
   }
   return value;

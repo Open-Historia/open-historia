@@ -30,7 +30,7 @@ const none = Object.freeze([]);
 export const countrySearchAliases = (name, code) => {
   const id = codeByName.get(fold(code)) ?? codeByName.get(fold(name));
   if (id && !index.has(id)) {
-    const labels = [...(SEARCH_NAMES[id] ?? []), ...(common[id] ?? [])];
+    const labels = [id, ...(SEARCH_NAMES[id] ?? []), ...(common[id] ?? [])];
     index.set(id, Object.freeze([...new Set(labels.map(fold).filter(Boolean))]));
   }
   const names = index.get(id) ?? none;
@@ -47,11 +47,36 @@ export const isExactCountryName = (query, name, code) => {
   const needle = fold(query);
   return !!needle && (fold(name) === needle || fold(code) === needle || countrySearchAliases(name, code).includes(needle));
 };
-export const matchesCountrySearch = (query, name, code) => {
-  const needle = fold(query);
-  if (!needle || fold(name).includes(needle) || fold(code).includes(needle)) return true;
-  if (fold(lookupLabel(name)).includes(needle)) return true;
-  if (/^[a-z]$/.test(needle)) return false;
-  return countrySearchAliases(name, code).some(label =>
-    label.startsWith(needle) || (needle.length >= 3 && label.includes(" " + needle)));
+const matchLevel = (needle, name, code) => {
+  if (!needle) return 0;
+  const labels = [fold(name), fold(code), fold(lookupLabel(name))];
+  if (labels.includes(needle)) return 0;
+  const aliases = /^[a-z]$/.test(needle) ? none : countrySearchAliases(name, code);
+  if (aliases.includes(needle)) return 0;
+  if (labels.some(label => label.startsWith(needle))) return 1;
+  if (aliases.some(label => label.startsWith(needle))) return 2;
+  const word = " " + needle;
+  if (labels.some(label => label.includes(word))
+    || (needle.length >= 3 && aliases.some(label => label.includes(word)))) return 3;
+  return labels.some(label => label.includes(needle)) ? 4 : Infinity;
 };
+
+export const matchesCountrySearch = (query, name, code) => matchLevel(fold(query), name, code) < Infinity;
+
+// Score before truncating a picker. The caller's order, including a country's
+// original place in a world ranking, breaks ties. Never pick on the user's behalf.
+export function orderedCountryMatches(rows, query, identify = row => row) {
+  const needle = fold(query);
+  if (!needle) return rows;
+  const groups = [[], [], [], [], [], []];
+  for (const row of rows) {
+    const { name, code, aliases, include } = identify(row);
+    let level = matchLevel(needle, name, code);
+    if (level && Array.isArray(aliases)) {
+      for (const alias of aliases) level = Math.min(level, matchLevel(needle, alias, code));
+    }
+    if (level < Infinity) groups[level].push(row);
+    else if (include) groups[5].push(row);
+  }
+  return groups.flat();
+}

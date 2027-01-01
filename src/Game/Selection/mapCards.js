@@ -3,7 +3,7 @@
 // each point at a spot on the map. All but the hook is pure, so it runs in node
 // tests.
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { projectionOf } from "../../runtime/mapProjection.js";
 
 const toRad = (deg) => (deg * Math.PI) / 180;
@@ -114,22 +114,21 @@ export const regionControlStatus = ({ controllerCode = "", sovereignCode = "", c
 // null while `active` is off (a phone's sheet follows no point) or the spot is
 // not on screen.
 export const useCardScreenPos = (map, anchor, active = true) => {
-  const [screenPos, setScreenPos] = useState(null);
+  const [position, setPosition] = useState(null);
   const lng = anchor?.lng;
   const lat = anchor?.lat;
 
-  useEffect(() => {
-    if (!map || !active || !Number.isFinite(lng) || !Number.isFinite(lat)) {
-      setScreenPos(null);
-      return undefined;
-    }
+  const visible = Boolean(map && active && Number.isFinite(lng) && Number.isFinite(lat));
+  useLayoutEffect(() => {
+    if (!visible) return;
 
     const update = () => {
       const point = cardScreenPoint(map, { lng, lat });
-      setScreenPos((prev) => {
+      setPosition((previous) => {
         if (!point) return null;
-        if (prev && Math.abs(prev.x - point.x) < 0.5 && Math.abs(prev.y - point.y) < 0.5) return prev;
-        return point;
+        if (previous?.map === map && previous.lng === lng && previous.lat === lat
+            && Math.abs(previous.point.x - point.x) < 0.5 && Math.abs(previous.point.y - point.y) < 0.5) return previous;
+        return { map, lng, lat, point };
       });
     };
 
@@ -148,7 +147,17 @@ export const useCardScreenPos = (map, anchor, active = true) => {
       if (frameId) cancelAnimationFrame(frameId);
       map.off("move", scheduleUpdate);
     };
-  }, [map, active, lng, lat]);
+  }, [map, visible, lng, lat]);
 
-  return screenPos;
+  return visible && position?.map === map && position.lng === lng && position.lat === lat ? position.point : null;
 };
+
+// A hidden card has no animation. A visible one may lose its animationend
+// when motion is reduced or interrupted. Cancel the fallback on a new pick.
+export function useDismissalFallback(dismissing, visible, finish) {
+  useEffect(() => {
+    if (!dismissing) return;
+    const timer = setTimeout(finish, visible ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [dismissing, visible, finish]);
+}

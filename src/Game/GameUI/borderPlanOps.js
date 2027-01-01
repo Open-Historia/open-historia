@@ -17,18 +17,23 @@ export { borderSections, drawFront };
 
 // Read the actual holder on contested land. A sea click or a non-neighbour
 // must never silently select whichever country happens to be listed first.
-export const borderAt = (ground, sections, point) => {
+export const borderHolderAt = (ground, point) => {
   const index = ground.atlas.regionAt(...point);
   if (index < 0) return null;
-  const country = ground.ground.holderAt(...point, index) || ground.holders.holder(index);
+  return ground.ground.holderAt(...point, index) || ground.holders.holder(index);
+};
+export const borderAt = (ground, sections, point) => {
+  const country = borderHolderAt(ground, point);
+  if (!country) return null;
   return sections.find(item => nameKey(item.country) === nameKey(country)) ?? null;
 };
 
 // A stroke starting at home traces a specific advance. A stroke on enemy
 // land sets a destination line for all divisions, in either direction.
-export const startsAtHome = (ground, player, at) => {
-  const region = ground.atlas.regionAt(...at);
-  return region >= 0 && nameKey(ground.ground.holderAt(...at, region) || ground.holders.holder(region)) === nameKey(player);
+export const startsAtHome = (ground, player, at, relations = null) => {
+  const host = borderHolderAt(ground, at);
+  if (!host) return false;
+  return nameKey(host) === nameKey(player) || relations?.mayStage?.(player, host) === true;
 };
 
 export const advanceFrom = (ground, sections, section, points) => {
@@ -45,7 +50,7 @@ const display = (plan, world) => {
   return JSON.stringify([plan.units, plan.slots, plan.arrows, plan.stations, plan.previous, plan.regions, plan.units.map(id => armies.get(id))]);
 };
 const groundKeys = ["regionOwnershipOverrides", "regionSovereigntyOverrides",
-  "groupAreas", "groups", "customRegions", "wars", "agreements", "peaceTreaties"];
+  "groupAreas", "groups", "customRegions", "wars", "agreements", "peaceTreaties", "puppets", "institutions"];
 const same = (left, right) => left === right || JSON.stringify(left) === JSON.stringify(right);
 // The stored record omits a code equal to its key. A fresh world read
 // restores it. Keep explicit differences, including a changed owner alias.

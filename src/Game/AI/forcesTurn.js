@@ -39,7 +39,7 @@ import { decodeEventStrikes } from "./nativeFrontLedger.js";
 import { forceGroupDescription, normalizeGroupOp } from "../../runtime/groups.js";
 import { armsOf } from "../../runtime/unitTypeSets.js";
 import { airfieldsOf } from "../../runtime/warSettings.js";
-import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION, STARVING_LOSS } from "../../runtime/forces/constants.js";
+import { FULL_FIDELITY, FULL_STRENGTH, MEN_PER_FORMATION } from "../../runtime/forces/constants.js";
 import { armySizeOf, standingSizeOf } from "../../runtime/forces/muster.js";
 import { createCommander } from "../../runtime/forces/planner.js";
 import { forcesEdgeOf, forcesRethinkOf } from "../../runtime/forces/edge.js";
@@ -627,21 +627,19 @@ const createWarCount = (run, era) => {
   const effort = new Map();
   const worn = new Map();
   const entryOf = (map, troop, made) => map.get(troop.key) ?? map.set(troop.key, made(troop.owner)).get(troop.key);
-  let before = new Map();
+  let before = [];
   return {
-    // Before the day: each formation's strength, for what the day's hunger took.
     morning: () => {
-      before = new Map();
-      for (const troop of run.troops) if (!troop.gone) before.set(troop, troop.strength);
+      before = run.troops.filter(troop => !troop.gone);
+      for (const troop of before) troop.supplyLoss = 0;
     },
     evening: () => {
       const atWar = new Set();
-      for (const [troop, had] of before) {
-        // (Hunger takes STARVING_LOSS a day from one that has run dry, and all that is left of one that gives up for it.)
-        if (troop.dry > 0) {
-          const lost = troop.gone ? had : Math.min(had, STARVING_LOSS);
-          if (lost > 0) entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).lost += lost;
-        }
+      for (const troop of before) {
+        // Count only the loss actually charged at supply settlement. A unit
+        // destroyed earlier in combat may also have been short of supply.
+        const lost = troop.supplyLoss;
+        if (lost > 0) entryOf(worn, troop, (name) => ({ name, lost: 0, troopDays: 0, harshDays: 0 })).lost += lost;
         if (troop.gone || !run.relations.atWar(troop.owner)) continue;
         atWar.add(troop.key);
         const done = entryOf(effort, troop, (name) => ({ name, advanced: 0, troopDays: 0, warDays: 0 }));

@@ -58,7 +58,7 @@ export function visibleMapForces(forces, player, types) {
   const wings = list(forces.wings).filter(wing => {
     if (mine(wing.owner)) return true;
     if (wing.deck && !decks.has(wing.deck)) return false;
-    const type = figures.of(wing.unitType) ?? figures.airRole(wing.kind, wing.owner);
+    const type = figures.wing(wing);
     return known.has(wing.id) || (!wing.hidden && !type?.hidden);
   });
   return {

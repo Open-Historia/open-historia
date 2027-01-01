@@ -212,7 +212,7 @@ export const PeaceOfferCard = ({ offer, viewer, world, onCounter, editing = fals
   const borders = useProposedBorders(world, war, offer?.from, offer?.to, offer?.terms, inSharedGame());
   const noPayment = Boolean(offer?.terms?.annexed && offer?.terms?.reparations);
   const incompatible = noPayment || Boolean(borders?.error);
-  const state = open ? (mine ? (replied ? uiString("No formal answer yet") : "Waiting for their answer") : "")
+  const state = open ? (mine ? (replied ? uiString("No formal answer yet") : "Waiting for their answer") : toMe ? uiString("Awaiting your decision") : "")
     : pause && offer?.status === "accepted" ? uiString("Ceasefire agreed")
     : offer?.counteredBy ? (toMe ? uiString("You made a counteroffer") : uiString("They made a counteroffer"))
     : offer?.status === "declined" && toMe ? uiString("You declined their offer")
@@ -284,7 +284,7 @@ export const PeaceTermsForm = ({ viewer, enemy, world, war, date, players = NONE
   const [said, setSaid] = useState("");
   const [sending, setSending] = useState(false);
   const shared = players.length > 1 || person;
-  const regions = useRegionFields(world, war, viewer, enemy, draft, original, shared, victory);
+  const regions = useRegionFields(world, war, viewer, enemy, draft, original, victory);
   const proposed = termsFromForm({ ...draft, viewer, enemy, original,
     ours: regions?.ours.refs ?? regionText(draft.ours), theirs: regions?.theirs.refs ?? regionText(draft.theirs) });
   const terms = conferenceTerms(victory, regions?.choices, proposed);
@@ -362,16 +362,12 @@ export const PeaceTermsForm = ({ viewer, enemy, world, war, date, players = NONE
       {selected && <ConferenceAssets world={world} review={victory} claims={selected.claims}
         regions={regions} shapes={shapes} update={theirs => patch({ theirs })} blocked={blocked} editing />}
       {selected && <ProposedBorders plan={borders} />}
-      {!terms.annexed && (regions ? <>
-        {!settlement && <TreatyMap {...{ world, viewer, enemy, regions, patch, blocked }} />}
-        <PeaceRegions label={uiString(victory && war.outcome?.chair ? "Regions to transfer" : "Regions they cede to us")} selection={regions.theirs}
-          blocked={blocked} update={theirs => patch({ theirs })} style={fieldStyle} />
-        {!settlement && <PeaceRegions label={uiString("Regions we cede to them")} selection={regions.ours}
-          blocked={blocked} update={ours => patch({ ours })} style={fieldStyle} />}
-      </> : <>
-        <input data-oh-part="diplomacy.peaceField" aria-label="Regions they cede to us" placeholder="Regions they cede to us, by name, comma between" {...field("theirs")} style={fieldStyle} />
-        {!settlement && <input data-oh-part="diplomacy.peaceField" aria-label="Regions we cede to them" placeholder="Regions we cede to them, by name, comma between" {...field("ours")} style={fieldStyle} />}
-      </>)}
+      {!terms.annexed && !settlement && <TreatyMap {...{ world, viewer, enemy, regions, patch, blocked, draft, fieldStyle }} />}
+      {!terms.annexed && settlement && (regions
+        ? <PeaceRegions label={uiString("Regions to transfer")} selection={regions.theirs}
+            blocked={blocked} update={theirs => patch({ theirs })} style={fieldStyle} />
+        : <input data-oh-part="diplomacy.peaceField" aria-label="Regions to transfer" placeholder="Regions to transfer"
+            {...field("theirs")} style={fieldStyle} />)}
       {!terms.annexed && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "end", gap: ".4rem" }}>
         <label style={{ ...noteStyle, flex: "1.4 1 6rem", minWidth: 0 }}>
           Reparations

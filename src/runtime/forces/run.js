@@ -53,7 +53,7 @@ import { kmBetween } from "./globe.js";
 import { createGround } from "./ground.js";
 import { jointStaff } from "./jointStaff.js";
 import { leftAlone } from "./advised.js";
-import { dropTroops, flyTo, flyTroops, interceptCarried } from "./air.js";
+import { dropTroops, flyTo, flyTroops, interceptCarried, resumeFlights, savedFlight } from "./air.js";
 import { airMissions, airMorning, enlistAir, layDownWings, rebaseWing, sendWings, wingsEvening, wingsResult } from "./airWar.js";
 import { seaFires } from "./fires.js";
 import { mineDay } from "./mines.js";
@@ -71,7 +71,7 @@ import { createStore } from "./store.js";
 import { hiddenSeen, seeDay } from "./sight.js";
 import { receiveDrafts, recoverFront, samePosting } from "./reinforcement.js";
 import { armyCommand, enlistUnder, markArmyCommand, supersedeCommand } from "./armyCommand.js";
-import { FORCES_VERSION, MODES, SEATED, formationRecord, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
+import { FORCES_VERSION, MODES, SEATED, formationRecord, formationRegion, marches, modeFitsOrder, modeForOrder, modeOf, normalizeForces, orderRecord, reinforcingArmies, sendsAway } from "./state.js";
 import { consume, feedTroops, keptNets, readLevels, resumeNets, writeLevels } from "./supply.js";
 import { copier, mapParts, pager } from "./copy.js";
 import { bystanderTo, claimGround, releaseRules, settleGround } from "./taking.js";
@@ -468,7 +468,7 @@ export const createForcesRun = (input = {}, from = null) => {
       at: run.troops.length,
       key: nameKey(formation.owner),
       // (`placed`: the regions a copy's formations are known to stand in, by their ids. planner.js)
-      region: input.placed?.get(formation.id) ?? atlas.regionAt(formation.lng, formation.lat),
+      region: input.placed?.get(formation.id) ?? formationRegion(atlas, formation),
       ...figuresFor(formation),
       mode: modeOf(formation),
       orderId: formation.order,
@@ -562,6 +562,7 @@ export const createForcesRun = (input = {}, from = null) => {
   // (The minefields on the sea lanes: mines.js.)
   run.mines = list(stored.mines).map((field) => ({ ...field }));
   enlistAir(run, stored, { qualityOf: typeof input.airOf === "function" ? (owner) => Number(input.airOf(owner)) || 1 : null, daysSince: input.daysSince, airfields: input.airfields });
+  resumeFlights(run);
   // Update from base figures, never yesterday's adjusted strength. Keep
   // every destination, order, casualty and day of mobilisation in place.
   run.refreshReadiness = changed => {
@@ -1175,7 +1176,7 @@ export const createForcesRun = (input = {}, from = null) => {
       // And what its cold or heat took of it, out in the field in a war (conditions.js weatherLossOf): not stationed in
       // its base or standing at ease, and not at peace, when it is under a roof.
       const sheltered = troop.mode === "station" || (troop.mode === "ease" && still);
-      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky) : 0;
+      const weathered = wearing && sky.cold + sky.heat > 0 && !sheltered && atWar(troop) ? weatherLossOf(troop, sky, era) : 0;
       if (weathered > 0) {
         const entry = run.attrition.get(troop.key) ?? run.attrition.set(troop.key, { owner: troop.owner, strength: 0 }).get(troop.key);
         entry.strength += Math.min(troop.strength, weathered);
@@ -1364,6 +1365,7 @@ export const createForcesRun = (input = {}, from = null) => {
       heldByEnemy: troop.state === "ready" && !troop.stuck &&
         (troop.pinned || troop.barred || troop.wall) ? troop.orderId : "",
       state: troop.state,
+      ...savedFlight(atlas, troop),
       dry: troop.dry,
       pocket: troop.pocket,
       beach: troop.beach,

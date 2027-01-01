@@ -98,8 +98,12 @@ const collectionFromGroups = (groups) => ({
       regionCount: group.regionCount,
       polygonCount: group.polygonCount,
       vertexCount: group.vertexCount,
+      // Prefer provenance matching the actual polity even if an overseas
+      // dependency has many more districts. Keep the scenario's existing
+      // counts as the fallback for unions and newly created states.
       gadm0: [...group.gadm0Counts.entries()]
-        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+        .sort(([a, countA], [b, countB]) => Number(toCountryName(b) === owner) - Number(toCountryName(a) === owner)
+          || countB - countA || a.localeCompare(b))
         .map(([code]) => code),
       // The stock country each polygon came from, index for index with the
       // coordinates: the label engine keeps the polity's name on its home ground.

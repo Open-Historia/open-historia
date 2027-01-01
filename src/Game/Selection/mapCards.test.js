@@ -108,3 +108,41 @@ test("owned land keeps its occupied and contested statuses", () => {
   assert.equal(regionControlStatus({ controllerCode: "A", sovereignCode: "A", claimants: ["B"] }).status, "Contested");
   assert.equal(regionControlStatus({ controllerCode: "A", sovereignCode: "B", claimants: ["C"] }).status, "Occupied / contested");
 });
+
+test("closing a card finishes off-screen and cannot dismiss a replacement", async (t) => {
+  const { JSDOM } = await import("jsdom");
+  const { createElement, act } = await import("react");
+  const { useDismissalFallback } = await import("./mapCards.js");
+  const dom = new JSDOM("<!doctype html><body></body>");
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.createElement("div"));
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const closed = [];
+  function Card({ closing, visible, id }) {
+    useDismissalFallback(closing, visible, () => closed.push(id));
+    return null;
+  }
+  const show = (id, closing, visible) => act(() =>
+    root.render(createElement(Card, { id, closing, visible })));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  await show("offscreen", true, false);
+  t.mock.timers.tick(1);
+  assert.deepEqual(closed, ["offscreen"]);
+  await show("old", true, true);
+  t.mock.timers.tick(100);
+  await show("new", false, true);
+  t.mock.timers.tick(500);
+  assert.deepEqual(closed, ["offscreen"]);
+  await show("new", true, true);
+  t.mock.timers.tick(301);
+  assert.deepEqual(closed, ["offscreen", "new"]);
+});

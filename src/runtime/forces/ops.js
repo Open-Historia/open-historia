@@ -441,7 +441,7 @@ export const applyForcesOp = (forces, op, { player = "", date = "", fieldable = 
 
   if (sent.op === "airborne") {
     if (picked.length === 0) return { error: "None of your formations was picked out." };
-    const lift = all.wings.filter((wing) => nameKey(wing.owner) === key).reduce((sum, wing) => sum + (arms.of(wing.unitType)?.lift ?? 0), 0);
+    const lift = all.wings.filter((wing) => nameKey(wing.owner) === key).reduce((sum, wing) => sum + (arms.wing(wing)?.lift ?? 0), 0);
     if (!(lift > 0)) return { error: "You have no aircraft that carry troops." };
     const drops = [...all.drops.filter((drop) => nameKey(drop.owner) !== key), { owner: spelled, units: picked, region: sent.region, at: sent.at }];
     return { forces: joined(normalizeForces({ ...all, drops }), sent), flown: picked.length };

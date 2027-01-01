@@ -9,7 +9,7 @@
 // the button are dressed as the banner shown is: by its theme's chrome, the
 // default's palette, or plainly for a minor one. How to add one: notes.js.
 
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
 
 import { SAFE_BOTTOM, SAFE_TOP } from "../../../runtime/mobileUi.js";
 import { THEMES } from "./themes/index.js";
@@ -157,19 +157,17 @@ const NoticePages = ({ updates = [], onClose }) => {
   const still = useStill();
   const last = at >= pages.length - 1;
   const move = (step) => setAt((now) => Math.max(0, Math.min(pages.length - 1, now + step)));
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  const countRef = useRef(pages.length);
-  countRef.current = pages.length;
+  const onKey = React.useEffectEvent((event) => {
+    if (event.key === "Escape") onClose?.();
+    else if (event.key === "ArrowRight") move(1);
+    else if (event.key === "ArrowLeft") move(-1);
+  });
+  const visible = pages.length > 0;
   useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === "Escape") closeRef.current?.();
-      else if (event.key === "ArrowRight") setAt((now) => Math.min(countRef.current - 1, now + 1));
-      else if (event.key === "ArrowLeft") setAt((now) => Math.max(0, now - 1));
-    };
+    if (!visible) return undefined;
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [visible]);
   if (pages.length === 0) return null;
   const page = pages[Math.min(at, pages.length - 1)];
   const minor = page.update.kind !== "major";

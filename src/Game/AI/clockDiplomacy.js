@@ -21,6 +21,12 @@ export function clockOutreach({ world, game, catalog, t }) {
   const candidates = peaceCandidates({ world, catalog, date: game.gameDate, round: game.round, players: humanCountriesOf(game) });
   for (const candidate of candidates) {
     const { from, to, lost, gain, weariness, previous, dependency } = candidate;
+    if (candidate.claim) {
+      const { wire, terms } = candidate.claim;
+      if (!samePeaceTerms(withMoreTerms(termsOfLetter(wire), { from, to }), terms)) continue;
+      return [{ countries: [from], speaker: from, to, title: t("Peace offered"),
+        openingMessage: t("Would you consider these terms to end the war?"), peaceOffer: wire }];
+    }
     const bid = termsOffered({ offerer: from, receiver: to, standing: standingOf({ lost, taken: gain }), weariness,
       urgency: candidate.urgency });
     const payment = bid.reparations;

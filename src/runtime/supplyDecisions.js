@@ -1,4 +1,6 @@
 /*! Open Historia — decisions about imports and domestic production. AGPL-3.0-or-later. */
+import { investmentDecision } from "./investmentOrders.js";
+import { settleInvestments } from "./investmentCalendar.js";
 import { factoryReport, industryDecision } from "./industryOrders.js";
 import { setRepaymentPolicy } from "./debtRepayment.js";
 import { isCanonicalGameDate } from "./gameDates.js";
@@ -43,6 +45,13 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   const event = { id: "supply-order-" + date + "-" + events.length, date, round, source: "clock",
     playerRelated: true, kind: "world", concerns: [actor] };
   if (events.some(e => e.id === event.id)) return null;
+  if (request.type === "investment" && target === actor) {
+    const result = investmentDecision(world, actor, date, request, t, nameOf);
+    if (!result) return null;
+    const parties = [...new Set([actor, result.record.host])];
+    return { world: result.world, letter: result.letter, event: { ...event, title: result.title,
+      description: result.description, audience: parties, concerns: parties } };
+  }
   if (request.type === "industry" && target === actor) {
     const result = industryDecision(world, actor, date, request, factories, t, nameOf, catalog);
     if (!result) return null;
@@ -129,33 +138,38 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
   }
   const afterWar = request.type === "sanctionAfterWar";
   if (request.type !== "sanction" && !afterWar) return null;
-  const preview = previewSanctions(world, actor, target, sector, date, { afterWar });
+  const preview = previewSanctions(world, actor, target, sector, date, { afterWar, warId: request.warId });
   if (!preview || preview.review !== review) return null;
   event.concerns = [target, actor];
+  if (request.warId) event.warId = request.warId;
   event.title = nameOf(actor) + " → " + nameOf(target) + " · " + t(decisionTitle(sector));
   event.description = (sector === "none" ? "" : t(sectorName(sector)) + "\n") + (afterWar
     ? t("Deliveries remain suspended during the war. This decision applies when trade resumes.")
     : supplyDescription(preview.after, t));
+  if (request.warId) event.description += "\n" + t("Until peace");
   return { world: preview.world, event };
 }
 
 // Remember which closures made the news, never use that list to decide
 // whether goods can move. A late entrant or a second overlapping war can
 // change the list without changing the date or starting the war again.
-export function settleSupply(world, date, game, t, nameOf, fromDate = "", catalog) {
+export function settleSupply(world, date, game, t, nameOf, fromDate = "", catalog, opening = world) {
   const completed = finishSupplyProjects(world, date, game, t, nameOf);
-  const { world: current, expired } = expireCrisisControls(completed.world, date);
+  const { world: open, expired } = expireCrisisControls(completed.world, date);
+  const portfolio = settleInvestments(open, opening, fromDate, date, game, t, nameOf);
+  const current = portfolio.world;
   const previous = current.modernDayTrade?.reportedClosures ?? {};
   const routes = closedTradeRoutes(current);
   const next = Object.fromEntries([...routes].map(([country, others]) => [country, [...others].sort()]));
-  const reports = [...completed.reports];
+  const reports = [...completed.reports, ...portfolio.reports];
   const deliveries = factoryReport(current, game, fromDate, date, t, nameOf, catalog);
   if (deliveries) reports.push(deliveries);
-  for (const until of new Set(expired.map(item => item.until))) {
-    const ended = expired.filter(row => row.until === until);
+  const liftedOn = row => row.until && row.until <= date ? row.until : date;
+  for (const until of new Set(expired.map(liftedOn))) {
+    const ended = expired.filter(row => liftedOn(row) === until);
     const concerns = [...new Set(ended.flatMap(row => [row.from, row.target]))];
     reports.push({
-      id: "supply-emergency-" + until, title: t("Emergency sanctions lifted"),
+      id: "supply-emergency-" + until, title: t(ended.some(row => row.origin === "war") ? "Sanctions lifted" : "Emergency sanctions lifted"),
       date: until, round: game.round, kind: "world", source: "clock",
       playerRelated: concerns.includes(game.country), concerns,
       description: ended.map(row => nameOf(row.from) + " → " + nameOf(row.target)).join("\n"),
@@ -180,13 +194,13 @@ export function settleSupply(world, date, game, t, nameOf, fromDate = "", catalo
       concerns, date, round: game.round, kind: "world", notable: true, playerRelated: personal,
       description: names.join("\n") + "\n\n" + t(closing
         ? "War halts all deliveries between opposing sides. Other suppliers can still trade."
-        : "Peace allows shipments in both directions again. Existing sanctions still apply."),
+        : "Trade resumes. Sanctions tied to this war end at peace."),
     });
   };
   for (const [closing, pairs] of [[true, changed(next, previous)], [false, changed(previous, next)]]) {
     bulletin(pairs.filter(pair => pair.includes(game.country)), closing, true);
     bulletin(pairs.filter(pair => !pair.includes(game.country)), closing, false);
   }
-  if (reports.length === completed.reports.length) return completed;
+  if (reports.length === completed.reports.length && current === completed.world) return completed;
   return { world: { ...current, modernDayTrade: { ...current.modernDayTrade, version: 1, reportedClosures: next } }, reports };
 }

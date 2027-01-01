@@ -150,13 +150,16 @@ test("domestic surplus enters storage even with an empty treasury and no prior s
   const opening = structuredClone(origin);
   writeModernDayCash(opening, owner, 0, first);
   opening.modernDayTrade = { ...opening.modernDayTrade, capacity: { [owner]: { energy: 100, food: 53, metals: 62 } } };
-  const perDay = dailySurplus(market(opening).rows.energy);
-  assert.equal(perDay, 190000);
+  const { energy, metals, food } = market(opening).rows;
+  const perDay = dailySurplus(energy);
+  assert.ok(perDay > 0 && energy.exported > 0);
+  near(perDay + energy.exported * 10000, 190000);
+  assert.ok(dailySurplus(food) > 0 && dailySurplus(metals) > 0);
   assert.equal(stockUnits(account(opening), "energy"), 0);
   const next = reload(elapsed(opening, 7).world);
   assert.equal(stockUnits(account(next), "energy"), perDay * 7);
-  assert.equal(stockUnits(account(next), "food"), 140000 * 7);
-  assert.equal(stockUnits(account(next), "metals"), 330000 * 7);
+  assert.equal(stockUnits(account(next), "food"), dailySurplus(food) * 7);
+  assert.equal(stockUnits(account(next), "metals"), dailySurplus(metals) * 7);
   assert.equal(stockUnits(account(next), "industry"), 0);
   assert.equal(treasury(next).cashMinor, 0);
   assert.ok(stockValue(next, owner, "energy", perDay * 7) > 0);
@@ -165,7 +168,10 @@ test("domestic surplus enters storage even with an empty treasury and no prior s
   assert.equal(dailySurplus({ domestic: 100, delivered: 99 }), 0);
   assert.equal(dailySurplus({ domestic: 99, capacity: 130, draw: RESERVE_DAY }), 0);
   assert.deepEqual(account(elapsed(opening, 7, next).world), account(next));
-  assert.equal(stockUnits(account(elapsed(opening, 365).world), "energy"), 30 * RESERVE_DAY);
+  assert.equal(stockUnits(account(elapsed(opening, 365).world), "energy"), Math.min(30 * RESERVE_DAY, perDay * 365));
+  const local = { ...opening, countryStats: { [owner]: opening.countryStats[owner] } };
+  assert.equal(dailySurplus(market(local).rows.energy), 190000);
+  assert.equal(stockUnits(account(elapsed(local, 365).world), "energy"), 30 * RESERVE_DAY);
 });
 
 test("holding only stops withdrawals. A daily clock, a skip and a reload fill identical reserves", () => {
@@ -177,7 +183,7 @@ test("holding only stops withdrawals. A daily clock, a skip and a reload fill id
   const half = reload(elapsed(opening, 6).world);
   const split = elapsed(half, 12, half, 6).world;
   assert.equal(account(clock).hold, true);
-  assert.equal(stockUnits(account(clock), "energy"), 7 * RESERVE_DAY + 12 * 190000);
+  assert.equal(stockUnits(account(clock), "energy"), 7 * RESERVE_DAY + 12 * dailySurplus(market(opening).rows.energy));
   assert.deepEqual(account(batch), account(clock));
   assert.deepEqual(account(split), account(clock));
   assert.equal(treasury(batch).cashMinor, treasury(opening).cashMinor);

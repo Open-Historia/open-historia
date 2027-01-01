@@ -12,7 +12,7 @@ import { allFactoryAreas, availableSlots, factoryArea, factoryAreas, manufacturi
 import { factoryRegions, occupationRate } from "./factoryRegions.js";
 import { industryProduct } from "./industryProduct.js";
 import { postedIndustry } from "./industry.js";
-import { factoryReport, industryDecision, productionOrder } from "./industryOrders.js";
+import { constructionAt, factoryReport, industryDecision, productionOrder } from "./industryOrders.js";
 import { nameKey } from "./forces/parties.js";
 import { refreshFactoryControl } from "./forces/factoryControl.js";
 import { openFactories, productionResult } from "./forces/production.js";
@@ -339,4 +339,34 @@ test("a signed peace resolves factory ownership and paid work through the next f
       assert.ok(gdp(next, enemy) < gdp(occupied, enemy));
     }
   }
+});
+
+test("map placement counts every occupied or reserved slot and fills only the remaining places", () => {
+  const site = { id: "p", slots: 12, civil: 1, military: 1, docks: 2, reserved: 1, coast: true, secure: true };
+  const make = (fill, queued = 1, row = site, options = {}) => constructionAt(row, "civil", { queued, fill, control: true, port: true, ...options });
+  assert.equal(make(false).used, 5);
+  assert.deepEqual(make(false).order, proposal(site.id));
+  assert.deepEqual(make(true).order, proposal(site.id, "civil", 7));
+  assert.equal(make(true, 18).order.count, 2);
+  assert.equal(make(true, 18).limited, true);
+  assert.equal(make(true, 20).order, null);
+  assert.equal(make(true, 0, { ...site, secure: false }).order, null);
+  assert.equal(make(true, 0, site, { control: false }).order, null);
+  assert.equal(make(true, 0, { ...site, slots: 5 }).order, null);
+  assert.equal(constructionAt({ ...site, coast: false }, "docks", { control: true, port: true }).order, null);
+  assert.equal(constructionAt(site, "docks", { control: true, port: false }).order, null);
+});
+
+test("a map click uses the regular construction ledger, including a capture before confirmation", () => {
+  const begin = order(origin, area.id, "military").world;
+  const { order: sector } = constructionAt(factoryRegions(begin).areas.get(area.id), "civil",
+    { queued: 1, fill: true, control: true, port: true });
+  const inc = productionOrder(begin, player, day(0), sector, access);
+  assert.ok(inc);
+  const issue = world => industryDecision(world, player, day(0), { sector, review: inc.review }, access, s => s, s => s, []);
+  const after = copy(issue(begin).world);
+  assert.equal(availableSlots(factoryRegions(after).areas.get(area.id)), 0);
+  assert.equal(issue(after), null);
+  assert.equal(issue(capture(begin)), null);
+  assert.equal(after.modernDayTrade.industry[player].builds.length, availableSlots(area));
 });

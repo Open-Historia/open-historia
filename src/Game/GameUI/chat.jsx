@@ -1,7 +1,9 @@
 /*! Open Historia — portions (era diplomacy + mobile panel sizing) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 import { mergeDiplomaticSnapshot } from "../../runtime/mergeDiplomaticSnapshot.js";
 import { appendDiplomaticReply, appendPeaceLetter, clearReplyRequest, createReplyQueue, matchQuestion, replyScope, unansweredLine } from "./diplomaticReplies.js";
-import { matchesCountrySearch } from "../../runtime/countrySearch.js";
+import { matchesCountrySearch, orderedCountryMatches } from "../../runtime/countrySearch.js";
+import { chatArtworkFeed, useChatArtwork } from "./chatArtwork.js";
+import { useCommittedRef } from "../../runtime/useCommittedRef.js";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, isTouchPrimary, useCanHover, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { isComposerSendKey } from "../../runtime/composerKeys.js";
@@ -315,7 +317,7 @@ const useLandHolders = (active) => {
 
 const resolveFlagImageUrl = ({ code, name } = {}) => {
     if (!code && !name) return Promise.resolve(null);
-    const key = `${code ?? ""}::${name ?? ""}`;
+    const key = JSON.stringify([code ?? "", name ?? ""]);
     if (flagUrlCache.has(key)) return flagUrlCache.get(key);
 
     const promise = Promise.all([getScenarioFlagMap(), getWorldForFlags()])
@@ -344,41 +346,24 @@ const resolveFlagImageUrl = ({ code, name } = {}) => {
     return promise;
 };
 
-// Resolved URLs are cached for the session, so they have to be dropped when the
-// answer can change: the author saves a flag (assets.js dispatches this on the
-// flags write) or another save becomes active (its own flags, its own world).
-if (typeof window !== "undefined") {
-    const dropFlagCaches = () => {
-        flagUrlCache.clear();
-        nationFlagsPromise = null;
-    };
-    window.addEventListener("oh:flags-updated", dropFlagCaches);
-    window.addEventListener("oh:active-game-changed", dropFlagCaches);
-}
+const flagFeed = chatArtworkFeed("oh:flags-updated", () => {
+    flagUrlCache.clear();
+    nationFlagsPromise = null;
+    communityFlagsPromise = null;
+});
+const colorFeed = chatArtworkFeed("oh:colors-updated");
+const readFlag = (key) => resolveFlagImageUrl(JSON.parse(key));
+const readFlagGroup = async (key) => Object.fromEntries(await Promise.all(
+    JSON.parse(key).map(async (country) => [country.name, await resolveFlagImageUrl(country)]),
+));
 
-const useCountryFlagUrl = ({ code, name } = {}) => {
-    const [url, setUrl] = useState(null);
-    useEffect(() => {
-        let cancelled = false;
-        setUrl(null);
-        resolveFlagImageUrl({ code, name }).then((resolved) => { if (!cancelled) setUrl(resolved); });
-        return () => { cancelled = true; };
-    }, [code, name]);
-    return url;
-};
+const useCountryFlagUrl = ({ code, name } = {}) => useChatArtwork(
+    flagFeed, code || name ? JSON.stringify({ code, name }) : null, readFlag,
+);
 
 const useCountryFlagUrls = (countries) => {
-    const depsKey = countries.map(c => `${c.name}:${c.code ?? ""}`).join(",");
-    const [urls, setUrls] = useState({});
-    useEffect(() => {
-        let cancelled = false;
-        Promise.all(
-            countries.map(({ name, code }) => resolveFlagImageUrl({ code, name }).then((url) => [name, url])),
-        ).then((entries) => { if (!cancelled) setUrls(Object.fromEntries(entries)); });
-        return () => { cancelled = true; };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [depsKey]);
-    return urls;
+    const key = countries.length ? JSON.stringify(countries.map(({ name, code }) => ({ name, code }))) : null;
+    return useChatArtwork(flagFeed, key, readFlagGroup) ?? {};
 };
 
 // Renders the resolved flag image, or the fallback glyph while unresolved/unmatched.
@@ -430,21 +415,8 @@ const nationColorFromCode = (code, map) => {
     return null;
 };
 
-const useNationColor = (code) => {
-    const [color, setColor] = useState(null);
-    useEffect(() => {
-        if (!code) {
-            setColor(null);
-            return;
-        }
-        let cancelled = false;
-        getNationColors().then(map => {
-            if (!cancelled) setColor(nationColorFromCode(code, map));
-        });
-            return () => { cancelled = true; };
-    }, [code]);
-    return color;
-};
+const readNationColor = async (code) => nationColorFromCode(code, await getNationColors());
+const useNationColor = (code) => useChatArtwork(colorFeed, code, readNationColor);
 
 // ── ThinkingDots ──────────────────────────────────────────────────────────────
 
@@ -1307,10 +1279,10 @@ const CountrySelectorModal = ({
                 .filter(([alias]) => alias.startsWith(query))
                 .map(([, code]) => code))
             : new Set();
-        return uniqueCountries.filter((country) => (
-            matchesCountrySearch(query, country.name, country.code)
-            || aliasCodes.has(resolveStockCountryCode(country.code || country.name))
-        ));
+        return orderedCountryMatches(uniqueCountries, query, country => ({
+            name: country.name, code: country.code,
+            include: aliasCodes.has(resolveStockCountryCode(country.code || country.name)),
+        }));
     }, [uniqueCountries, search]);
     const filteredFlagUrls = useCountryFlagUrls(filtered);
     const selectedFlagUrls = useCountryFlagUrls(selected);
@@ -3945,7 +3917,7 @@ const SpyView = ({ playerCountry, countries, loadingCountries, panelOpen = true 
     const [error, setError]           = useState("");
     const [section, setSection]       = useState("overview");
     const [countryQuery, setCountryQuery] = useState("");
-    const [selectedCountry, setSelectedCountry] = useState("");
+    const [requestedTarget, setSelectedCountry] = useState("");
     const [expandedReport, setExpandedReport] = useState("");
     // On a phone, Back closes the target picker before the panel under it
     // (runtime/backToClose.js). Only while the panel shows: a closed panel keeps
@@ -3997,11 +3969,11 @@ const SpyView = ({ playerCountry, countries, loadingCountries, panelOpen = true 
         .filter((country) => !sameCountry(country.name, playerCountry))
         .sort((a, b) => String(a.name).localeCompare(String(b.name))), [countries, playerCountry]);
 
-    useEffect(() => {
-        if (selectedCountry && countryRows.some((country) => sameCountry(country.name, selectedCountry))) return;
-        const preferred = spies[0]?.target || Object.keys(intercepts || {})[0] || countryRows[0]?.name || "";
-        setSelectedCountry(preferred);
-    }, [selectedCountry, countryRows, spies, intercepts]);
+    // A previous target may have left the map. A stale report cannot
+    // select an annexed country or our own state for a new assignment.
+    const selectedCountry = [requestedTarget, spies[0]?.target, Object.keys(intercepts || {})[0]]
+        .map((name) => name && countryRows.find((country) => sameCountry(country.name, name))?.name)
+        .find(Boolean) || countryRows[0]?.name || "";
 
     // Refused while a turn runs: the turn writes back the world it read, and a
     // deployed, expelled or recalled agent would be undone when it landed. Every
@@ -4120,7 +4092,7 @@ const SpyView = ({ playerCountry, countries, loadingCountries, panelOpen = true 
     operationLog.slice(0, 3).forEach((record) => recentItems.push({ kind: "operation", title: `${OPERATION_LABELS[record.kind]} · ${record.target}`, meta: record.date || "", text: operationOutcomeText(record) }));
     recentItems.sort((a, b) => String(b.meta || "").localeCompare(String(a.meta || "")));
 
-    const filteredCountries = countryRows.filter((country) => matchesCountrySearch(countryQuery, country.name, country.code));
+    const filteredCountries = orderedCountryMatches(countryRows, countryQuery);
     const selectedCountryRecord = countryByName(selectedCountry || filteredCountries[0]?.name || "");
     const selectedSpy = spies.find((spy) => sameCountry(spy.target, selectedCountryRecord?.name));
     const selectedRawEntry = intercepts[selectedCountryRecord?.name] || Object.entries(intercepts).find(([target]) => sameCountry(target, selectedCountryRecord?.name))?.[1] || null;
@@ -4382,10 +4354,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
     const [chatsLoadFailed, setChatsLoadFailed]   = useState(false);
     const [chatsSaveFailed, setChatsSaveFailed]   = useState(false);
     const [chatsRetrying, setChatsRetrying]       = useState(false);
-    const chatsLoadFailedRef = useRef(false);
-    chatsLoadFailedRef.current = chatsLoadFailed;
-    const chatsRef = useRef(chats);
-    chatsRef.current = chats;
+    const chatsLoadFailedRef = useCommittedRef(chatsLoadFailed);
+    const chatsRef = useCommittedRef(chats);
     const persistChats = (list, previous) => {
         if (chatsLoadFailedRef.current) return;
         void saveAllChats(list,identity,campaignId,previous).then((ok) => setChatsSaveFailed(!ok));
@@ -4688,6 +4658,10 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         if (identity.gameDate) setGameDate(identity.gameDate);
     }, [isOpen, identity]);
 
+    // Keep a single live subscription while days advance. Its listener
+    // needs the currently committed diplomacy and campaign, including when
+    // control changes or an earlier read of the inbox is being retried.
+    const inboxRef = useCommittedRef({ identity, worldSnapshot, adoptRecoveredChats, campaignId });
     // Chats created OUTSIDE this panel — a jump's diplomatic invitations, the
     // idle outreach drip — used to be invisible until a full page reload (the
     // list loaded exactly once). The store publishes the stored list while the
@@ -4700,12 +4674,14 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
         const sync = (saved) => {
             if (cancelled) return;
             if (!Array.isArray(saved)) { setFreshSinceOpen(true); return; }
-            saved=playerChatsFor(saved,identity,worldSnapshot);
+            const latest = inboxRef.current;
+            if (campaignChanged(latest.campaignId, activeCampaignNow())) return;
+            saved = playerChatsFor(saved, latest.identity, latest.worldSnapshot);
             // A list the store read (or was written) is the player's: saving
             // is safe again, and what was begun while it could not be read
             // joins it.
             if (chatsLoadFailedRef.current) {
-                adoptRecoveredChats(saved);
+                latest.adoptRecoveredChats(saved);
                 setFreshSinceOpen(true);
                 return;
             }
@@ -4736,7 +4712,8 @@ const ChatPanel = ({ isOpen, onClose, requestedCountry, requestedDraft = "", onC
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen, hasLoadedInitialData,identity.country,identity.playerControl?.revision,worldSnapshot.polityOverrides]);
+    }, [isOpen, hasLoadedInitialData, identity.country, identity.playerControl?.revision,
+        worldSnapshot.polityOverrides, campaignId, inboxRef, chatsLoadFailedRef]);
 
     const landHolders = useLandHolders(showSelector);
     // The groups the player may talk to (groupBanner.js), while groups are on for this game.

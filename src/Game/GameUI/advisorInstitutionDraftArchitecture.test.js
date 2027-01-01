@@ -18,7 +18,10 @@ test("Advisor formal institution actions are typed drafts with an explicit playe
   assert.match(reply, /buildInstitutionDrafts\(institutionDraftsRaw, institutionDraftProblems\)/);
   assert.match(ui, /parseAdvisorReply\(msg\.text/);
   assert.match(ui, /AdvisorInstitutionDraftAction/);
-  assert.match(ui, /onExecute=\{\(\) => onExecuteInstitutionDraft\(msgIndex, draftIndex, draft\)\}/);
+  assert.match(ui, /onConfirm=\{preview => onExecuteInstitutionDraft\(msg\.id, draftIndex, preview\)\}/);
+  assert.match(ui, /recordInstitutionCompletion\(stored, row, draftIndex\) === stored/);
+  assert.match(ui, /mutateAdvisorState\(\(stored\) => recordInstitutionCompletion/);
+  assert.doesNotMatch(ui, /next\[msgIndex\] = .*completedInstitutionDrafts/);
   assert.match(ui, /handleExecuteInstitutionDraft = React\.useCallback/);
   assert.match(ui, /commitInstitutionalPlayerProposal/);
   assert.match(ui, /commitInstitutionalPlayerVoteRequest/);

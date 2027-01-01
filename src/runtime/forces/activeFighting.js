@@ -1,4 +1,5 @@
 /*! Open Historia — the fighting on the ground, AGPL-3.0-or-later (see LICENSE). */
+import { defenceAccess } from "../alliances.js";
 import { compareGameDates, isGameDate } from "../gameDates.js";
 import { incursionsOf, incursionsWhere, nameKey, pressingModes, relationsOf } from "./parties.js";
 import { peaceOpponents } from "./peaceOrders.js";
@@ -36,7 +37,9 @@ export const activeIncursions = ({ orders, troops, atlas, holders, ground, warRe
     // A counterattack or pursuit can never keep itself alive after peace.
     if (order?.by === "staff" && ["attack", "take", "move"].includes(order.kind)) continue;
     if (order) pressing.add(order);
-    if (troop.region < 0 || isBorderAdvance(order)) continue;
+    const inTransit = troop.flight || troop.aboard || (troop.region == null
+      ? troop.state === "at-sea" || troop.state === "flying" : troop.region < 0);
+    if (inTransit || isBorderAdvance(order)) continue;
     for (const entry of incursionsWhere([[troop.lng, troop.lat]], reading(troop.owner))) mark(troop.owner, entry.name, entry.regions, order);
   }
   for (const order of pressing) {
@@ -68,7 +71,8 @@ export const activeIncursions = ({ orders, troops, atlas, holders, ground, warRe
     // A country order refreshes its current goals in assignTasks. Old
     // arrows are a display record, not permission to enter another country.
     if (!isCountryOffensive(order) && (incursionsOf(order, { ...checks, modes: ["conquer"] }).length ||
-        incursionsWhere(Object.values(order.arrows).flat(), checks).length)) {
+        incursionsWhere(Object.entries(order.arrows).flatMap(([id, path]) =>
+          path.slice(1 + (order.passed?.[id] ?? 0))), checks).length)) {
       stop?.(order, declared);
       continue;
     }
@@ -87,7 +91,8 @@ export const activeIncursions = ({ orders, troops, atlas, holders, ground, warRe
 
 export const borderRelations = (world, ground) => {
   const wars = world?.wars;
-  const settings = { wars, access: ground?.access, kinOf: ground?.kinOf };
+  const access = world?.puppets || world?.agreements || world?.institutions ? defenceAccess(world) : ground?.access;
+  const settings = { wars, access, kinOf: ground?.kinOf };
   const warRelations = relationsOf(settings);
   if (!world?.forces || !ground?.atlas) return warRelations;
   const { formations: troops, orders } = normalizeForces(world.forces);

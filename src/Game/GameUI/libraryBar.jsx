@@ -2824,7 +2824,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
     const accounts = Array.isArray(treasury.accounts) ? treasury.accounts : [];
     // Imported strings are untrusted. Do not let control characters or long
     // source labels impersonate another confirmation line or bury the warning.
-    const shown = (value) => String(value ?? "unknown").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
+    const shown = (value) => String(value ?? "unknown").replace(/[^\u0020-\u007e\u0080-\uffff]/g, " ").trim().slice(0, 120);
     const sample = accounts.slice(0, 8).map((account) => {
       const source = account?.source;
       return `- ${shown(account?.owner)}: ${shown(account?.liquidCashMinor)} cents opening,
@@ -3140,8 +3140,8 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   // overwritten for a newer file: its player suggests their changes to the
   // post instead, and keeps their copy. Only an old link reaches one. The
   // Community tab's cards ask the same question (runtime/hubPosts.js).
-  const scenarioUpdateReason = (scenario) =>
-    hubUpdateReason(scenario, scenario.hubOrigin ? hubPostById?.[scenario.hubOrigin.postId] : null);
+  const scenarioUpdateReason = React.useCallback((scenario) =>
+    hubUpdateReason(scenario, scenario.hubOrigin ? hubPostById?.[scenario.hubOrigin.postId] : null), [hubPostById]);
 
   // The scenarios being updated now: each one's cards (it can sit on both
   // shelves) show it and cannot be pressed again until it lands or fails.
@@ -4650,7 +4650,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
   };
 
   // The Apply-&-Play country picker over a game just made from `scenario`.
-  const openPlayCountryPicker = (gameId, { scenario, seedWorld, background }) => {
+  const openPlayCountryPicker = React.useEffectEvent((gameId, { scenario, seedWorld, background }) => {
     const isCurrent = pickerRequest.begin();
     setPlayGameId(gameId);
     setCountryQuery("");
@@ -4688,7 +4688,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
         setCountryOptions(buildScenarioCountryOptions(seedWorld, [], scenario.countryNameOverrides));
         setPickerOwnerOverrides(seedWorld.regionOwnershipOverrides ?? null);
       });
-  };
+  });
 
   // Pick up what a flow owes the game it just activated (handOffAfterActivation):
   // only in the instance mounted for that game, whichever came first, the
@@ -4865,7 +4865,7 @@ const LibraryTopBar = ({ onOpenSettings, settingsOpen, onOpenDebugConsole, debug
       const rankB = recentRank.has(b.id) ? recentRank.get(b.id) : Number.MAX_SAFE_INTEGER;
       return rankA - rankB || String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? ""));
     });
-  }, [recentScenarios, scenarioSearch, scenarioSort, scenarioView, scenarios, yourScenarioIds]);
+  }, [recentScenarios, scenarioSearch, scenarioSort, scenarioView, scenarios, yourScenarioIds, scenarioUpdateReason]);
 
   // The countries the map open in the drawer offers: the scenario's, or the
   // game's own world (polities founded in play included).

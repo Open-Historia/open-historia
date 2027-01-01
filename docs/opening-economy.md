@@ -159,7 +159,7 @@ The Economy panel separates transfers from arrears. The next 30 days are a proje
 
 **Policy rate** offers manual control from −10% to 35% or a quarterly automatic decision. A one-point change adjusts the annual rate on sovereign debt by 0.33 points within the existing 0.5–20% range. The change affects upcoming interest immediately. Signed loans keep their agreed terms. Moving a slider never changes treasury cash by itself.
 
-Each quarterly review weighs the rates in force by the number of days at each rate. Tightening tends to reduce inflation and growth and raise unemployment. Easing has the opposite effect. Heavy debt service weakens the response of prices to tightening. The preview compares keeping current settings with accepting the proposed changes, assuming other conditions stay the same. Automatic decisions take inflation, output, employment and financing costs into account and can move the rate by at most two percentage points per quarter. Other governments make these decisions at the same reviews.
+Each quarterly review weighs the rates in force by the number of days at each rate. Tightening tends to reduce inflation and growth and raise unemployment. Easing has the opposite effect. Heavy debt service weakens the response of prices to tightening. The preview compares keeping current settings with accepting the proposed changes, assuming other conditions stay the same. The bank chooses its target from inflation, output, employment and financing costs, rounds it to the nearest quarter point and can reach it in a single review anywhere within the policy range. Other governments make these decisions at the same reviews.
 
 #### Starting rates
 

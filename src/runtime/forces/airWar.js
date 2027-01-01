@@ -116,13 +116,13 @@ export const enlistAir = (run, stored, { qualityOf = null, daysSince = null, air
   for (const record of list(stored?.wings)) {
     const wing = wingRecord(record);
     if (!wing) continue;
-    const fig = run.arms.of(wing.unitType) ?? run.arms.airRole(wing.kind, wing.owner);
+    const fig = run.arms.wing(wing);
     if (!fig || fig.base !== "air") continue;
     const flying = {
       ...wing,
       key: nameKey(wing.owner),
       fig,
-      unitType: wing.unitType || fig.id,
+      unitType: fig.id,
       quality: run.airQualityOf(wing.owner),
       baseLng: wing.base[0],
       baseLat: wing.base[1],

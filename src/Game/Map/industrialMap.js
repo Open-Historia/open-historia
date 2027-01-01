@@ -17,10 +17,11 @@ export function showIndustrialMap(scene) {
 }
 
 // A map click while choosing a site belongs to that tool, including a
-// click on a city, another country or open water. It cannot issue an order.
-export function pickIndustrialRegion(resolve) {
+// click on a city, another country or open water. Only the active
+// construction tool decides whether a left click can place an order.
+export function pickIndustrialRegion(resolve, event) {
   if (!current) return false;
-  current.select(resolve()?.regionId || "");
+  if (!event?.button) current.select(resolve()?.regionId || "", event?.shiftKey === true);
   return true;
 }
 

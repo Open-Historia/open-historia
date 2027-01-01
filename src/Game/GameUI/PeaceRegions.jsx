@@ -1,5 +1,5 @@
 /*! Open Historia — choosing provinces to exchange under a treaty. AGPL-3.0-or-later. */
-import React, { useId, useMemo, useRef, useState } from "react";
+import React, { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { peaceImpacts } from "../AI/warAndPeace.js";
 import { cessionMap } from "../AI/cessionMap.js";
 import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
@@ -8,12 +8,21 @@ import { lookupLabel, uiString as t } from "../../runtime/translator.js";
 import { regionChoices, regionField } from "./peaceRegions.js";
 import { claimant } from "./conferenceTerms.js";
 
-export function useRegionFields(world, war, viewer, enemy, draft, original, shared, victory) {
-  const regions = getPrimedScenarioRegionCatalog();
+export const watchCatalog = change => {
+  window.addEventListener("oh:region-catalog-primed", change);
+  window.addEventListener("oh:active-game-changed", change);
+  return () => {
+    window.removeEventListener("oh:region-catalog-primed", change);
+    window.removeEventListener("oh:active-game-changed", change);
+  };
+};
+
+export function useRegionFields(world, war, viewer, enemy, draft, original, victory) {
+  const regions = useSyncExternalStore(watchCatalog, getPrimedScenarioRegionCatalog, () => null);
   const language = useRegionLanguage();
   const ground = draft.ground;
   const sets = useMemo(() => {
-    if (shared || !world || !war || !regions?.length || !viewer || !enemy) return null;
+    if (!world || !war || !regions?.length || !viewer || !enemy) return null;
     const available = cessionMap(world, regions, [viewer, enemy], peaceImpacts(world, war, ground));
     const set = name => {
       const current = available(name);
@@ -22,7 +31,7 @@ export function useRegionFields(world, war, viewer, enemy, draft, original, shar
       return regionChoices(choices, world.regionRenames, lookupLabel, language);
     };
     return { ours: set(viewer), theirs: set(enemy) };
-  }, [world, war, regions, viewer, enemy, language, ground, shared, victory]);
+  }, [world, war, regions, viewer, enemy, language, ground, victory]);
   if (!sets || draft.pause || draft.country === "annex" || (draft.country === "keep" && original?.annexed)) return null;
   const old = country => (original?.cessions ?? []).filter(entry => entry.to === country).map(entry => entry.region);
   const theirs = regionField(sets.theirs, draft.theirs, old(viewer));

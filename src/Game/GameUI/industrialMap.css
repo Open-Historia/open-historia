@@ -211,3 +211,31 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   .oh-site-panel [data-site-choose] { min-height: 2.25rem; }
   .oh-site-stat { font-size: .75rem; }
 }
+
+/* Direct placement keeps the selected tool visible between orders. */
+.oh-site-mode, .oh-site-mode > div, .oh-site-place {
+  display: flex;
+  gap: .28rem;
+  align-items: center;
+}
+.oh-site-mode {
+  font-size: .75rem;
+  color: var(--dossier-muted);
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.oh-site-mode > div { background: var(--dossier-ink); padding: .18rem; border-radius: .52rem; }
+.oh-site-mode button { background: transparent; padding: .3rem .55rem; min-height: 1.7rem; border-color: transparent; }
+.oh-site-mode button[aria-pressed=true] { border-color: var(--dossier-line); background: #244257; color: var(--dossier-accent); }
+.oh-site-guide { color: var(--dossier-muted); font-size: .76rem; line-height: 1.4; }
+.oh-site-place { align-items: stretch; gap: .42rem; }
+.oh-site-place button { display: grid; align-content: center; flex: 1 1 0; gap: .18rem; font-size: .78rem; min-width: 0; }
+.oh-site-place button b { color: var(--dossier-gold); font-variant-numeric: tabular-nums; }
+.oh-site-place button:not(:disabled) { color: var(--dossier-gain); background: #193736; border-color: #3e7062; }
+.oh-site-receipt { color: var(--dossier-gain); font-size: .76rem; line-height: 1.32; }
+.oh-site-receipt:empty { display: none; }
+.oh-site-panel [data-site-choose][data-quick="true"] { min-height: 2rem; background: transparent; color: var(--dossier-muted); }
+@media (max-width: 680px) {
+  .oh-site-panel { grid-auto-rows: max-content; }
+  .oh-site-place button { min-height: 2.8rem; }
+}

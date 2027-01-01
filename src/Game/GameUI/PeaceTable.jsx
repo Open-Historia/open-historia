@@ -5,6 +5,8 @@ import { plantKinds } from "../../runtime/factoryAtlas.js";
 import { factoryTitle } from "../../runtime/industryOrders.js";
 import { FactoryIcon } from "./FactoryIcon.jsx";
 import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
+import { warPolityKey, warSideOf } from "../../runtime/warRecord.js";
+import { watchCatalog } from "./PeaceRegions.jsx";
 import { peaceContext } from "../AI/peaceGround.js";
 import { CEASEFIRE_PERIODS, ceasefireDaysLeft, validCeasefire } from "../../runtime/ceasefire.js";
 import { addGameDays, formatGameDateShort } from "../../runtime/gameDates.js";
@@ -21,23 +23,37 @@ const when = date => formatGameDateShort(date, getStoredLanguage());
 // Read the same base map as the leader. A sparse override table alone
 // cannot tell either party how much of a country has been occupied.
 export function OccupiedGround({ world, war, viewer, enemy }) {
+  const catalog = useSyncExternalStore(watchCatalog, getPrimedScenarioRegionCatalog, () => null);
   const rows = useMemo(() => {
-    if (!world || !war?.id || !viewer || !enemy) return [];
-    const ground = peaceContext(world);
+    const ours = warSideOf(war, viewer), theirs = warSideOf(war, enemy);
+    if (!world || !war?.id || !ours || !theirs || ours === theirs) return [];
+    const ground = peaceContext(world, { catalog });
     if (!ground.complete) return [];
-    return [viewer, enemy].map(name => ({
-      name, share: Math.min(1, Math.max(0, ground.read(war.id, name).lost)),
-    }));
-  }, [world, war, viewer, enemy]);
-  if (!rows.some(row => row.share > 0)) return null;
-  const percent = new Intl.NumberFormat(getStoredLanguage(), { style: "percent", maximumFractionDigits: 1 });
+    return [viewer, enemy].map(name => {
+      const members = new Map([[warPolityKey(name), name]]);
+      for (const ally of war[warSideOf(war, name) === "A" ? "sideA" : "sideB"]) {
+        const key = warPolityKey(ally);
+        if (key && !members.has(key)) members.set(key, ally);
+      }
+      const { taken, total } = ground.read(war.id, name, { coalition: true });
+      return { names: [...members.values()], taken, total, share: total > 0 ? taken / total : 0 };
+    });
+  }, [world, war, viewer, enemy, catalog]);
+  if (!rows.length || rows.some(row => !row.total)) return null;
+  const locale = getStoredLanguage();
+  const names = new Intl.ListFormat(locale, { type: "conjunction" });
+  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
+  const count = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   return <div data-no-translate="" className="oh-peace-ground">
-    <strong>{t("Home regions under enemy control")}</strong>
-    {rows.map(({ name, share }) => <div key={name}>
-      <bdi>{place(name)}</bdi>
-      <span aria-hidden="true"><i style={{ width: (100 * share) + "%" }} /></span>
+    <strong>{t("Enemy regions captured")}</strong>
+    {rows.map(({ names: members, taken, total, share }, index) => <div key={members[0]} data-captures={index ? "theirs" : "ours"}>
+      <bdi>{names.format(members.map(place))}</bdi>
+      <bdi dir="ltr">{count.format(taken)} / {count.format(total)}</bdi>
       <bdi>{percent.format(share)}</bdi>
+      <span aria-hidden="true"><i style={{ width: (100 * share) + "%" }} /></span>
     </div>)}
+    {rows.some(({ taken }) => Math.abs(taken - Math.round(taken)) > .00001) &&
+      <small>{t("Divided regions count in proportion to control.")}</small>}
   </div>;
 }
 

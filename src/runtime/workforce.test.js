@@ -96,7 +96,13 @@ test("an employment priority moves workers between real outputs and the tax and 
     const delivered = tradeMarkets(later).get(owner).rows;
     const baseline = tradeMarkets(regular).get(owner).rows;
     for (const [sector, factor] of Object.entries({ food:"foodOutput", industry:"industrialOutput", metals:"extraction", energy:"extraction" })) {
-      assert.ok(Math.abs(delivered[sector].domestic - baseline[sector].domestic * lines[factor]) < 1e-6);
+      // Measure potential output separately from mills idled for lack of
+      // fuel and metal in this one-country market.
+      assert.ok(Math.abs(delivered[sector].capacity - baseline[sector].capacity * lines[factor]) < 1e-6);
+      if (sector === "industry") {
+        const operating = 1 - (.35 * delivered.energy.shortage + .20 * delivered.metals.shortage) / 100;
+        assert.ok(Math.abs(delivered.industry.domestic - delivered.industry.capacity * operating) < 1e-6);
+      } else assert.equal(delivered[sector].capacity, delivered[sector].domestic);
     }
     assert.equal(view(later, end).market.monthlyImpactMinor, forecast.market.nextImpactMinor);
     assert.equal(forecast.market.nextCapacity > 1, k === "industry");

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getRuntimeSlice, subscribeRuntime } from "./runtimeStore.js";
 import { useGameEntered } from "./gameEntry.js";
 
@@ -16,15 +16,14 @@ import { useGameEntered } from "./gameEntry.js";
 export const useRuntimeState = (key, select, depsKey) => {
   const entered = useGameEntered();
   const selectRef = useRef(select);
-  selectRef.current = select;
+  useLayoutEffect(() => {
+    selectRef.current = select;
+  }, [select]);
 
   // What this hook last handed React, so the subscription below can tell whether
   // anything moved in between.
-  const seedRef = useRef(null);
-  const [value, setValue] = useState(() => {
-    seedRef.current = getRuntimeSlice(key, select);
-    return seedRef.current;
-  });
+  const [value, setValue] = useState(() => getRuntimeSlice(key, select));
+  const seedRef = useRef(value);
 
   useEffect(() => {
     if (!entered) return undefined;

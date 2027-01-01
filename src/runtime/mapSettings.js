@@ -4,7 +4,7 @@
 // useMapSetting() below instead of receiving these as props threaded through
 // GameUI/main.jsx, mirroring how useCountryDisplayName (polityNames.js) sits
 // beside the data it subscribes to.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { logDebugEvent, logSettingChange } from "./debugLog.js";
 import { isConstrainedDevice } from "./deviceProfile.js";
 import { AI_TRANSLATION_SETTING } from "./aiTranslation.js";
@@ -156,13 +156,20 @@ export const LABEL_FONT_SUGGESTIONS = Object.freeze([
     "Arial Black", "Arial", "Trebuchet MS", "Verdana", "Courier New", "Comic Sans MS",
 ]);
 
+// A browser may expose storage but reject reads or writes. Failed toggles
+// stay effective in memory until a write succeeds or the page is closed.
+const sessionToggles = new Map();
+const storedToggle = (key) => {
+    if (sessionToggles.has(key)) return sessionToggles.get(key);
+    try {
+        return globalThis.localStorage?.getItem(key) ?? null;
+    } catch {
+        return null;
+    }
+};
+
 export function getMapSetting(key) {
-    // Guarded because these reads are reached from modules that node --test
-    // imports without a DOM, and an unguarded read would turn "import this
-    // module" into a ReferenceError. An absent store reads as every setting
-    // off, which is the shipped default anyway.
-    if (typeof localStorage === "undefined") return false;
-    return localStorage.getItem(key) === "1";
+    return storedToggle(key) === "1";
 }
 
 // The same read for a setting that ships ON: only an explicit "0" (the player
@@ -179,8 +186,7 @@ export function getMapSetting(key) {
 const OFF_IN_LOW_MEMORY = new Set([MAP_SETTING_KEYS.weatherEffects]);
 
 export function getMapSettingDefaultOn(key) {
-    if (typeof localStorage === "undefined") return true;
-    const stored = localStorage.getItem(key);
+    const stored = storedToggle(key);
     if (stored === null && OFF_IN_LOW_MEMORY.has(key) && isConstrainedDevice()) return false;
     return stored !== "0";
 }
@@ -222,7 +228,13 @@ const SETTING_LABELS = {
 };
 
 export function setMapSetting(key, value) {
-    localStorage.setItem(key, value ? "1" : "0");
+    const stored = value ? "1" : "0";
+    try {
+        localStorage.setItem(key, stored);
+        sessionToggles.delete(key);
+    } catch {
+        sessionToggles.set(key, stored);
+    }
     // Every toggle in Settings that matters to a bug report goes through here.
     // One line covers all of them, and it lands in the log at the moment it was
     // flipped rather than as a state dump at the end.
@@ -231,6 +243,7 @@ export function setMapSetting(key, value) {
 }
 
 export function getMapSettingValue(key, fallback = "") {
+    if (sessionToggles.has(key)) return sessionToggles.get(key);
     if (valueSettingMemory.has(key)) return valueSettingMemory.get(key);
     if (SITTING_ONLY_SETTINGS.includes(key)) return fallback;
     try {
@@ -271,16 +284,7 @@ export function setMapSettingValue(key, value) {
 }
 
 export function useMapSetting(key) {
-    const [value, setValue] = useState(() => getMapSetting(key));
-
-    useEffect(() => {
-        setValue(getMapSetting(key));
-        const onUpdated = () => setValue(getMapSetting(key));
-        window.addEventListener("mapSettings:updated", onUpdated);
-        return () => window.removeEventListener("mapSettings:updated", onUpdated);
-    }, [key]);
-
-    return value;
+    return useSyncExternalStore(subscribeMapSettings, () => getMapSetting(key), () => false);
 }
 
 // The same subscription for a setting that ships ON (getMapSettingDefaultOn):
@@ -306,20 +310,7 @@ export function systemPrefersReducedMotion() {
 }
 
 export function useMapSettingValue(key, fallback = "") {
-    const [value, setValue] = useState(() => getMapSettingValue(key, fallback));
-
-    useEffect(() => {
-        const onUpdated = (event) => setValue(
-            event?.detail?.key === key
-                ? event.detail.value
-                : getMapSettingValue(key, fallback),
-        );
-        onUpdated();
-        window.addEventListener("mapSettings:updated", onUpdated);
-        return () => window.removeEventListener("mapSettings:updated", onUpdated);
-    }, [fallback, key]);
-
-    return value;
+    return useSyncExternalStore(subscribeMapSettings, () => getMapSettingValue(key, fallback), () => fallback);
 }
 
 // Numeric local preference: absent/invalid storage retains the shipped default.

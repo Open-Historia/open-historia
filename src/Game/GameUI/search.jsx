@@ -1,5 +1,5 @@
 /*! Open Historia — portions (mobile search layout) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
-import React, { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
@@ -149,6 +149,23 @@ const GROUP_ZOOM = 5;
 const NO_LOCAL_PLACES = [];
 const NO_REMOTE_RESULTS = { query: "", results: [] };
 
+// Suggestions and the Go button share one in-flight request. Aborting fetch
+// alone is not enough when a response is already being parsed or cached.
+const startLookup = (ref, place) => {
+  const query = place.trim();
+  if (ref.current?.query === query && !ref.current.signal.aborted) return ref.current;
+  ref.current?.abort();
+  const controller = new AbortController();
+  const request = {
+    query,
+    signal: controller.signal,
+    abort: () => controller.abort(),
+    results: fetchPlaces(query, REMOTE_FETCH_LIMIT, { signal: controller.signal }),
+  };
+  ref.current = request;
+  return request;
+};
+
 const remoteEntry = (feature) => {
   const { primary, region } = formatGeocodedPlace(feature);
   const framing = geocodedPlaceFraming(feature);
@@ -206,6 +223,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   const inputRef = useRef(null);
   const debounceRef = useRef(null);
   const searchAbortRef = useRef(null);
+  const abortLookup = useCallback(() => searchAbortRef.current?.abort(), []);
 
   useEffect(() => {
     if (expanded && inputRef.current) {
@@ -216,37 +234,26 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   useEffect(() => {
     // A fictional world has no real places: asking the geocoder for "Valyria"
     // only buries the world's own places under towns in Iowa and Ontario.
-    if (fictionalWorld || !query.trim() || query.length < 2) {
-      clearTimeout(debounceRef.current);
-      searchAbortRef.current?.abort();
-      setRemote(NO_REMOTE_RESULTS);
-      setSelectedIndex(-1);
-      return undefined;
+    if (expanded && !fictionalWorld && query.trim().length >= 2) {
+      debounceRef.current = setTimeout(async () => {
+        const job = startLookup(searchAbortRef, query);
+        try {
+          const results = await job.results;
+          if (job.signal.aborted) return;
+          setRemote({ query: job.query, results });
+          setSelectedIndex(-1);
+        } catch {
+          if (job.signal.aborted) return;
+          job.abort();
+          setRemote(NO_REMOTE_RESULTS);
+        }
+      }, SEARCH_DEBOUNCE_MS);
     }
-
-    clearTimeout(debounceRef.current);
-    searchAbortRef.current?.abort();
-
-    debounceRef.current = setTimeout(async () => {
-      const controller = new AbortController();
-      searchAbortRef.current = controller;
-
-      try {
-        const results = await fetchPlaces(query, REMOTE_FETCH_LIMIT, { signal: controller.signal });
-        if (searchAbortRef.current !== controller) return;
-        setRemote({ query: query.trim(), results });
-        setSelectedIndex(-1);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        setRemote({ query: query.trim(), results: [] });
-      }
-    }, SEARCH_DEBOUNCE_MS);
-
     return () => {
       clearTimeout(debounceRef.current);
-      searchAbortRef.current?.abort();
+      abortLookup();
     };
-  }, [query, fictionalWorld]);
+  }, [expanded, query, fictionalWorld, abortLookup]);
 
   // All in memory already, so no network and no debounce, and only while the bar is open.
   const localPlaces = useMemo(
@@ -288,7 +295,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
     // A geocoder round trip lands well after the keystroke that asked for it. Results for a prefix of what is typed are on their way to being right and stay, dimmed; anything else answers a search that is no longer on screen.
     const answered = remote.query.toLowerCase();
     const stale = answered !== typed.toLowerCase();
-    const usable = answered && (!stale || typed.toLowerCase().startsWith(answered));
+    const usable = !fictionalWorld && typed.length >= 2 && answered && (!stale || typed.toLowerCase().startsWith(answered));
 
     const geocoded = usable
       ? remote.results
@@ -301,7 +308,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
 
   const close = () => {
     clearTimeout(debounceRef.current);
-    searchAbortRef.current?.abort();
+    abortLookup();
     setExpanded(false);
     setQuery("");
     setStatus(null);
@@ -313,11 +320,12 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   useBackToClose(expanded, close);
 
   const flyToEntry = async (entry) => {
-    if (!entry) return;
+    if (!entry || entry.stale) return;
 
     // A renamed stock place carries only its new name; the geocoder knows the old one.
     if (!Number.isFinite(entry.lng) || !Number.isFinite(entry.lat)) {
-      await flyToQuery(entry.lookup || entry.primary);
+      if (entry.local) await flyToQuery(entry.lookup || entry.primary);
+      else setStatus("error");
       return;
     }
 
@@ -351,18 +359,25 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   };
 
   const flyToQuery = async (place) => {
+    if (fictionalWorld || !place?.trim()) {
+      setStatus("error");
+      return;
+    }
+    clearTimeout(debounceRef.current);
+    const job = startLookup(searchAbortRef, place);
     setStatus("loading");
     setRemote(NO_REMOTE_RESULTS);
-
     try {
-      const [result] = await fetchPlaces(place, REMOTE_FETCH_LIMIT);
+      const [result] = await job.results;
+      if (job.signal.aborted) return;
       if (!result) {
         setStatus("error");
         return;
       }
-
       await flyToEntry(remoteEntry(result));
     } catch {
+      if (job.signal.aborted) return;
+      job.abort();
       setStatus("error");
     }
   };
@@ -393,8 +408,8 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
   // Enter takes the highlighted row, else the top one, but never a row still answering an older query.
   const commit = () => {
     const highlighted = selectedIndex >= 0 ? suggestions[selectedIndex] : null;
-    const target = highlighted ?? (suggestions[0]?.stale ? null : suggestions[0]);
-    if (target) {
+    const target = highlighted ?? suggestions[0];
+    if (target && !target.stale) {
       void flyToEntry(target);
     } else if (query.trim()) {
       void flyToQuery(query.trim());
@@ -504,6 +519,7 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           className="oh-tap-row"
           value={query}
           onChange={(event) => {
+            abortLookup();
             setQuery(event.target.value);
             setStatus(null);
             setSelectedIndex(-1);
@@ -576,15 +592,16 @@ const Search = memo(({ mapRef, besideWarRoom = false }) => {
           {suggestions.map((suggestion, index) => (
             <div data-oh-part="search.result"
               key={suggestion.key}
+              aria-disabled={suggestion.stale || undefined}
               className="oh-tap-row"
               onMouseDown={(event) => {
                 event.preventDefault();
                 void flyToEntry(suggestion);
               }}
-              onMouseEnter={() => setSelectedIndex(index)}
+              onMouseEnter={() => setSelectedIndex(suggestion.stale ? -1 : index)}
               style={{
                 padding: "0.45rem 0.75rem",
-                cursor: "pointer",
+                cursor: suggestion.stale ? "wait" : "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: "0.55rem",

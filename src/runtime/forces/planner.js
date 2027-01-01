@@ -54,6 +54,7 @@
 //
 // Pure, the same on every machine, and runs in bare node.
 
+import { savedFlight } from "./air.js";
 import { LAND_KINDS, LINE_GAP, TAKE_KM, STAFF_ALL_OUT_ODDS, STAFF_ATTACK_ODDS, TRIAL_FIDELITY } from "./constants.js";
 import { drawFrom, kmBetween, localKm } from "./globe.js";
 import { shareOut } from "./muster.js";
@@ -553,7 +554,7 @@ const copyDataOf = (run, theatre) => {
   const forces = {
     v: 1,
     next: run.next,
-    formations: live.map((troop) => ({ id: troop.id, owner: troop.owner, kind: troop.kind, unitType: troop.unitType, name: troop.name, lng: troop.lng, lat: troop.lat, strength: troop.strength, stock: troop.stock, tired: troop.tired, works: troop.works, mode: troop.mode, army: troop.army, order: troop.orderId, state: troop.out ? "falling-back" : "ready", dry: troop.dry })),
+    formations: live.map((troop) => ({ id: troop.id, owner: troop.owner, kind: troop.kind, unitType: troop.unitType, name: troop.name, lng: troop.lng, lat: troop.lat, strength: troop.strength, stock: troop.stock, tired: troop.tired, works: troop.works, mode: troop.mode, army: troop.army, order: troop.orderId, state: troop.out ? "falling-back" : troop.region < 0 ? "at-sea" : "ready", ...savedFlight(atlas, troop), dry: troop.dry })),
     armies: [],
     orders: run.orders.filter((order) => (order.state === "standing" || order.state === "under-way") && theatre.has(nameKey(order.owner))).map((order) => ({ ...order, troops: undefined, units: order.troops.filter((troop) => !troop.gone).map((troop) => troop.id) })),
     lines: writeLevels(atlas, run.level),
@@ -669,7 +670,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     named[name] = entry;
   }
   // Who has leave to be on whose ground: of those its war touches and those at war, on everybody's.
-  const leave = [];
+  const leave = [], staging = [];
   if (has(input, "access")) {
     const asking = [...names].filter((name) => owners.has(name) || relations.fights(name)).sort();
     const hosts = [...names].sort();
@@ -678,10 +679,11 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
         const key = `${one}\u0000${host}`;
         let known = tables.leave.get(key);
         if (known === undefined) {
-          known = input.access(one, host) === true;
+          known = input.access(one, host) !== true ? 0 : input.access.mayStage?.(one, host) ? 2 : 1;
           tables.leave.set(key, known);
         }
         if (known) leave.push(key);
+        if (known === 2) staging.push(key);
       }
     }
   }
@@ -728,6 +730,7 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
     countries,
     named,
     leave,
+    ...(staging.length ? { staging } : {}),
     figures,
     // (The scenario's troop types, as the run holds them: data, the same in every copy.)
     unitTypes: run.unitTypes ?? [],
@@ -742,7 +745,11 @@ export const trialPacketOf = (run, theatre, data = copyDataOf(run, theatre), { d
 export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) => {
   const { setting, countries, named, has: given } = packet;
   const held = packet.held.map((text) => text.split("\u001f"));
-  const leave = new Set(packet.leave);
+  const leave = new Set(packet.leave.map(key => key.toLowerCase()));
+  const staging = new Set((packet.staging ?? []).map(key => key.toLowerCase()));
+  const pair = (one, host) => `${nameKey(one)}\u0000${nameKey(host)}`;
+  const access = (one, host) => leave.has(pair(one, host));
+  access.mayStage = (one, host) => staging.has(pair(one, host));
   const country = (owner) => (Object.hasOwn(countries, owner) ? countries[owner] : null);
   const name = (value) => (typeof value === "string" && Object.hasOwn(named, value) ? named[value] : null);
   const region = (id) => held[atlas.indexOf.get(id)] ?? ["", "", ""];
@@ -766,7 +773,7 @@ export const copyFromPacket = (atlas, packet, { staff = null, seed = "" } = {}) 
     isGroup: (value) => name(value)?.group === true,
     kinOf: (value) => name(value)?.kin ?? "",
     capitalOf: (value) => name(value)?.capital ?? "",
-    access: given.access ? (one, host) => leave.has(`${one}\u0000${host}`) : null,
+    access: given.access ? access : null,
     qualityOf: given.qualityOf ? (owner) => country(owner)?.quality : null,
     menLeft: given.menLeft ? (owner) => country(owner)?.menLeft ?? Infinity : null,
     armySizeOf: given.armySizeOf ? (owner) => country(owner)?.armySize ?? 0 : null,

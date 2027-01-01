@@ -11,7 +11,7 @@ const record = () => ({
   polityKey: "Kingdom of Testland",
   name: "  Kingdom   of Testland ",
   extension: { notes: ["kept", { deep: [1, 2, { deeper: true }] }], empty: {}, missing: undefined },
-  sparse: [1, , 3],
+  sparse: Object.assign(new Array(3), { 0: 1, 2: 3 }),
   government: { form: "absolute monarchy", headOfState: { name: "King Test", title: "King" } },
   parties: [
     { name: "Court Party", support: { percent: 41.27 }, goals: ["order", "order", "  more  order "], extra: { kept: 1 } },
@@ -32,7 +32,10 @@ test("a political record comes out as it did, extension fields and their shape i
   assert.equal("ideology" in out, false);
   assert.deepEqual(out.extension.notes, ["kept", { deep: [1, 2, { deeper: true }] }]);
   assert.ok("missing" in out.extension, "a key holding undefined stays");
+  assert.equal(out.sparse.length, 3);
+  assert.equal(out.sparse[0], 1);
   assert.equal(1 in out.sparse, false, "a hole in an array stays a hole");
+  assert.equal(out.sparse[2], 3);
   assert.equal(out.parties.length, 2);
   assert.notEqual(out.parties[0].id, out.parties[1].id, "a repeated party id is told apart");
   assert.deepEqual(out.goals, ["survive"]);

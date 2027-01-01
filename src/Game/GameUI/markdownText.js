@@ -55,14 +55,18 @@ const NAMED_ENTITIES = {
 // whole point of the entity.
 const decodeEntities = (text) => text
     .replace(/&([a-zA-Z]+);/g, (whole, name) => {
-        const decoded = NAMED_ENTITIES[name.toLowerCase()];
+        const key = name.toLowerCase();
+        const decoded = Object.hasOwn(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key] : undefined;
         return decoded === undefined ? whole : decoded;
     })
     // Numeric references, minus the three that would turn decoded text back into
     // markup we have already decided not to trust.
     .replace(/&#(x[0-9a-f]+|\d+);/gi, (whole, code) => {
         const point = code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : Number(code);
-        if (!Number.isFinite(point) || point < 32) return whole;
+        // Invalid references stay readable. A single out-of-range value must
+        // not throw from String.fromCodePoint and hide the entire conversation.
+        if (!Number.isInteger(point) || point < 32 || point > 0x10ffff
+            || (point >= 0xd800 && point <= 0xdfff)) return whole;
         if (point === 38 || point === 60 || point === 62) return whole;
         return String.fromCodePoint(point);
     });
@@ -219,9 +223,12 @@ const spaceOutHeadings = (line) => line.replace(/^(\s{0,3})(#{1,6})([^#\s])/, "$
 // rewriting it there would destroy the very thing being shown.
 const normalizeSegment = (segment) => {
     const spans = [];
-    const held = segment.replace(/`+[^`\n]*`+/g, (span) => {
+    // A literal NUL in pasted prose is a replacement character in Markdown.
+    // Reserve it for code spans so a pasted number cannot stand in for one.
+    const marker = "\u0000";
+    const held = segment.replaceAll(marker, "\ufffd").replace(/`+[^`\n]*`+/g, (span) => {
         spans.push(span);
-        return `\u0000${spans.length - 1}\u0000`;
+        return marker + (spans.length - 1) + marker;
     });
 
     let text = held;
@@ -234,7 +241,9 @@ const normalizeSegment = (segment) => {
     // see, and a table glued to the paragraph above is not one yet.
     const lines = repairTableColumns(spaceOutTables(text.split("\n").map(spaceOutHeadings)));
 
-    return lines.join("\n").replace(/\u0000(\d+)\u0000/g, (whole, index) => spans[Number(index)] ?? whole);
+    const formatted = lines.join("\n");
+    if (!spans.length) return formatted;
+    return formatted.split(marker).map((part, i) => i % 2 ? spans[Number(part)] : part).join("");
 };
 
 // Tidying a body of prose WITHOUT flattening it. The Cheats timeline editor used

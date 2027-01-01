@@ -33,7 +33,7 @@ export function airDesk({ forces, player, enemies, types, view, zones, chart, gr
   const ships = navies ? reserveUnits(forces, player, "sea") : [];
   const canFly = (wing, at) => {
     if (!wing || !pointOf(at) || wing.ready < READY_LEAST || wing.rebase || wing.board || !(wing.strength >= 1)) return false;
-    const fig = figures.of(wing.unitType) ?? figures.airRole(wing.kind, wing.owner);
+    const fig = figures.wing(wing);
     if (!fig || fig.base !== "air" || (fig.role && fig.role !== wing.kind)) return false;
     const ship = wing.deck && forces.fleets.find(item => item.id === wing.deck && item.owner === player && item.strength > 0);
     const base = wing.deck ? ship && [ship.lng, ship.lat] : wing.base;

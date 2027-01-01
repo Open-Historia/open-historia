@@ -1,4 +1,5 @@
 /*! Open Historia — the decision beside the latest letter. AGPL-3.0-or-later. */
+import { resolveLimits } from "./peaceLimits.js";
 import { CEASEFIRE_PERIODS, validCeasefire } from "../../runtime/ceasefire.js";
 import { PUPPET_KINDS, puppetKindMeaning } from "../../runtime/puppets.js";
 import { TERRITORY_AS_HELD, TERRITORY_RESTORED, cessionsByReceiver, readPeaceVerdict, samePeaceTerms } from "../../runtime/peaceTerms.js";
@@ -40,7 +41,7 @@ export function borderBalance(view, terms) {
 // The same complete examples go to a private letter and a joint table.
 // They are advice, never defaults. A recovering army can bargain for its
 // land in exchange for some powers, a spent one for self-rule or less debt.
-export function peaceAlternatives(view, open, prior, speaker, player) {
+export function peaceAlternatives(view, open, prior, speaker, player, claims = []) {
   if (!view) return [];
   const bid = open?.terms;
   const incoming = bid && open.from.toLowerCase() === player.toLowerCase();
@@ -99,6 +100,10 @@ export function peaceAlternatives(view, open, prior, speaker, player) {
     }
     return choices;
   }
+  if (!bid?.annexed && !bid?.puppet && !bid?.reparations && view.lost <= view.ground.taken) {
+    const demand = claims.find(row => view.appraise?.(row.terms) && feasible(row.terms));
+    if (demand) add(demand.terms);
+  }
   const lines = [TERRITORY_AS_HELD, TERRITORY_RESTORED];
   // Do not embed custom clauses in instructions, omit named transfers,
   // or accidentally turn the player's demand on its head.
@@ -141,11 +146,12 @@ function statusOptions(overlord, role = "puppet", proposed = "") {
 // Advice, never a signature. Only the responding government can put a
 // decision on the wire. Do not copy untrusted free-text conditions into
 // the instructions; the complete original bid is already in [Peace].
-export function peaceReply({ player, speaker, position, incoming, pending, choices, mayPause = false, discussion, structured = false }) {
+export function peaceReply({ player, speaker, position, incoming, pending, choices, mayPause = false, discussion, structured = false, stance = [] }) {
   const opening = [
     "[Current decision for " + speaker + "]",
     positionNow(position, speaker),
-    "Earlier demands describe the past. Answer from this position. Give one short reason in character. Never quote percentages, unit counts or military intelligence. Do not copy transcript labels or an old reply.",
+    resolveLimits, ...stance,
+    "Reassess tentative demands. Answer from this position. Give one short reason in character. Never quote percentages, unit counts or military intelligence. Do not copy transcript labels or an old reply.",
   ];
   if (discussion) {
     const { days } = discussion;
@@ -167,6 +173,9 @@ export function peaceReply({ player, speaker, position, incoming, pending, choic
     return opening.join("\n");
   }
   if (!incoming) {
+    const claim = choices?.find(choice => choice.terms.cessions?.length);
+    if (claim) opening.push("If discussing a final border, you may ask for your recorded claim with PEACE:offer " + claim.record +
+      ". Do not send it in an unrelated exchange. It requires the other government's approval.");
     const respite = position?.respite;
     opening.push(respite <= -.08 ? "A bare pause helps your enemy. Unless bought by a real concession, reject a temporary truce."
       : respite >= .12 ? "A short pause helps you. Consider it separately." : "Weigh any temporary pause against both sides' interests.");

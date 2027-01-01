@@ -143,7 +143,12 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const [politicsFocus,setPoliticsFocus]=useState(""),[generationVisited,setGenerationVisited]=useState(false);
   const [politicsDomain,setPoliticsDomain]=useState({busy:false,dirty:false});
   const politicalNavigation=useRef(null);
-  const [approvedPoliticalNavigation,setApprovedPoliticalNavigation]=useState(null);
+  const pendingNavigation=useRef(null);
+  const [reviewNumber,setReviewNumber]=useState(0);
+  const setApprovedPoliticalNavigation=action=>{
+    pendingNavigation.current=action;
+    setReviewNumber(number=>number+1);
+  };
   const latestMapOpen=useRef(onOpenMapEditor);
   useLayoutEffect(()=>{latestMapOpen.current=onOpenMapEditor;},[onOpenMapEditor]);
   const [languagesVisited,setLanguagesVisited]=useState(() => initialOverviewTab === "languages"),[languageRunning,setLanguageRunning]=useState(false);
@@ -182,13 +187,14 @@ export default function AdvancedScenarioDesigner({ initialOverviewTab="general",
   const navigationDisabled=operationBusy&&!canReviewPoliticalDraft;
   const attemptNavigation=action=>{
     if(designerNavigationAllowed(busy,operationRef.current)){action();return;}
-    if(canReviewPoliticalDraft)politicalNavigation.current?.request(()=>setApprovedPoliticalNavigation(()=>action));
+    if(canReviewPoliticalDraft)politicalNavigation.current?.request(()=>setApprovedPoliticalNavigation(action));
   };
   useEffect(()=>{
+    const approvedPoliticalNavigation=pendingNavigation.current;
     if(!approvedPoliticalNavigation||operationBusy||operationRef.current)return;
-    setApprovedPoliticalNavigation(null);
+    pendingNavigation.current=null;
     approvedPoliticalNavigation();
-  },[approvedPoliticalNavigation,operationBusy,operationRef]);
+  },[reviewNumber,operationBusy,operationRef]);
   const navigate=key=>{if(key!==pageKey)attemptNavigation(()=>{setContextFocus(false);if(key==="stats")setStatsInitialMode("layout");setPageKey(key);});};
   const openStartingStatistics=()=>attemptNavigation(()=>{setStatsInitialMode("baselines");setPageKey("stats");});
   const returnToEditor=()=>attemptNavigation(async ()=>{if(await discardBaselineScratch())onReturn({discardedBaselineScratch:true});});

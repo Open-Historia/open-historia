@@ -21,7 +21,7 @@ import { nationalTreasuryView } from "../../runtime/nationalTreasuryView.js";
 import { unseenEvents } from "../../runtime/unseenEvents.js";
 import { assertActorStamp } from "../../../server/runtimeActorTransition.js";
 import { applyProjectOpsToWorld, commitFlagChoice, mutateCanonicalTurnState, mutateGameData, mutatePlayerActionsState, mutatePlayerAdvisorState, mutateWorldState, normalizeActionEntry, readActionsState, readPlayerAdvisorMessages as readAdvisorMessages, readWorldStateView, viewAsSeen } from "../../runtime/gameState.js";
-import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
+import { ADVISOR_RECIPIENT_TYPES, CHIEF_ADVISOR_THREAD, advisorContacts, advisorGroupForReply, advisorGroups, advisorMessagesFor, advisorOfficeStatus, advisorRecipientType, archiveAdvisorContact, archiveAdvisorGroup, createAdvisorGroup, reviseAdvisorGroup, chiefAdvisorProfile, createAdvisorContact, politicalAdvisorOffices, reorderAdvisorContact, replaceAdvisorThread, resetChiefAdvisorProfile, reviseAdvisorContact, saveChiefAdvisorProfile, recordInstitutionCompletion, withSavedActionReceipts } from "../../runtime/advisorThreads.js";
 import { getPoliticalProfile } from "../../runtime/politicalActors.js";
 import StorageProblemNotice from "./storageProblemNotice.jsx";
 import AdvisorRecipients from "./AdvisorRecipients.jsx";
@@ -51,6 +51,8 @@ import { reviewAdvisorBudgetRecommendation } from "../AI/advisorProjectBudgetRec
 import { ProjectBudgetInput } from "./projectBudgetControls.jsx";
 import { parseProjectBudgetInput } from "../../runtime/projectBudgetAuthority.js";
 import { completeAdvisorActionReply } from "./advisorActionCompleteness.js";
+import { alternativeSuggestions, attachAdvisorChoices, lastAdvisorChoices, queueAdvisorSuggestion } from "./advisorChoices.js";
+import { selectSavedSuggestions } from "./actionSuggestions.js";
 import { prepareAdvisorGroupMemberReply, stageAdvisorGroupBatch } from "./advisorGroupOrders.js";
 import { applyAdvisorGroupProjectBatch } from "./advisorProjectRouting.js";
 import { ADVISOR_SLIDE } from "./advisorSlide.js";
@@ -332,8 +334,17 @@ const AdvisorActionsCard = ({ items, onOpenActions }) => {
 // the control, so a thumb can find it.
 // Its name opens the menu of what the advisor handles and how (advisorQuestions.jsx
 // AutopilotMenu); the switch beside it turns the whole of it on and off.
+const AdvisorMark = ({ size = 25 }) => (
+    <svg aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 32 32" fill="none" stroke="currentColor">
+        <circle cx="16" cy="16" r="13" strokeWidth="1.5" />
+        <path d="M16 1v6m0 18v6M1 16h6m18 0h6" strokeWidth="1.8" />
+        <path d="m22.7 9.3-4.3 9.1-9.1 4.3 4.3-9.1Z" strokeWidth="1.2" strokeLinejoin="round" />
+        <path d="m22.7 9.3-4.3 9.1-4.8-4.8Z" fill="currentColor" />
+    </svg>
+);
+
 const AutopilotSwitch = ({ on, busy, open = false, onToggle, onMenu }) => (
-    <span style={{ display: "flex", alignItems: "center", marginRight: "0.35rem" }}>
+    <span className="oh-advisor-autopilot">
     <button data-oh-part="advisor.autopilotMenu"
     type="button"
     data-autopilot-menu-button=""
@@ -461,7 +472,7 @@ const selectReviewedAdvisorActions = (actions) => {
         if (typeof action?.id !== "string" || !action.id) continue;
         found[action.id] = {
             id: action.id, title: action.title, text: action.text,
-            kind: action.kind, source: action.source, status: action.status,
+            kind: action.kind, source: action.source, status: action.status, resolvedRound: action.resolvedRound,
         };
     }
     return found;
@@ -525,17 +536,16 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
     };
 
     return (
-        <div data-oh-part="advisor.proposalCard" style={{ marginTop: "0.6rem", background: byAdvisor ? ADVISOR_DONE_TINT : "rgba(255,255,255,0.035)", border: `1px solid ${byAdvisor ? ADVISOR_DONE_EDGE : "rgba(255,255,255,0.2)"}`, borderRadius: "9px", padding: "0.6rem 0.7rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-            <strong style={{ fontSize: "0.76rem", ...(byAdvisor ? { color: ADVISOR_DONE_TEXT } : null) }}>📋 {label}</strong>
-            <span aria-live="polite" style={{ fontSize: "0.67rem", color: ["queued", "updated", "removed", "resolved"].includes(state) ? "#86efac" : "#e4e4e7" }}>
-                {statusLabel}
-            </span>
-        </div>
-        <div style={{ fontSize: "0.78rem", fontWeight: 700, marginTop: "0.4rem" }} data-no-translate>{name}</div>
-        {proposal.text && proposal.text !== name && (
-            <div data-no-translate style={{ fontSize: "0.73rem", opacity: 0.77, marginTop: "0.3rem" }}>{proposal.text}</div>
-        )}
+        <div data-oh-part="advisor.proposalCard" className="oh-advisor-decision" data-state={state}
+            style={{ background: byAdvisor ? ADVISOR_DONE_TINT : undefined, borderColor: byAdvisor ? ADVISOR_DONE_EDGE : undefined }}>
+            <div className="oh-advisor-decision-title">
+                <div>
+                    {(byAdvisor || proposal.operation !== "create") && <small>{label}</small>}
+                    <strong data-no-translate="">{name}</strong>
+                </div>
+                {state !== "proposed" && <span aria-live="polite">{statusLabel}</span>}
+            </div>
+            {proposal.text && proposal.text !== name && <div className="oh-advisor-order-text" data-no-translate="">{proposal.text}</div>}
         {proposal.fiscalIntent && (() => {
             const rawDelta = String(proposal.fiscalIntent.maxDeltaMinor ?? "").trim();
             if (!/^-?\d+$/.test(rawDelta)) return null;
@@ -559,18 +569,18 @@ const AdvisorActionProposalCard = ({ proposal, receipt, queueAction, targetActio
         {proposal.targetId && (
             <div style={{ fontSize: "0.65rem", opacity: 0.55, marginTop: "0.3rem" }}>Existing Action: <span data-no-translate>{proposal.targetId}</span></div>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.4rem", marginTop: "0.6rem", flexWrap: "wrap" }}>
+        <div className="oh-advisor-decision-buttons">
             {canDiscuss && (
-                <button data-oh-part="advisor.proposalDiscuss" type="button" disabled={busy || disabled} onClick={discuss} style={{ border: "1px solid rgba(255,255,255,0.25)", borderRadius: "7px", background: "transparent", color: "#e4e4e7", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>Discuss</button>
+                <button data-oh-part="advisor.proposalDiscuss" type="button" disabled={busy || disabled} onClick={discuss}>Discuss</button>
             )}
             {queued && (
-                <button data-oh-part="advisor.proposalRemove" type="button" disabled={busy || disabled} onClick={() => doAction(onCancel, "The Action could not be removed from the queue.")} style={{ border: "1px solid rgba(251,191,36,0.4)", borderRadius: "7px", background: "rgba(251,191,36,0.08)", color: "#fde68a", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>{busy ? "Cancelling…" : "Cancel"}</button>
+                <button data-oh-part="advisor.proposalRemove" type="button" disabled={busy || disabled} onClick={() => doAction(onCancel, "The Action could not be removed from the queue.")}>{busy ? "Cancelling…" : "Cancel"}</button>
             )}
             {canProceed && (
-                <button data-oh-part="advisor.proposalAccept" type="button" disabled={busy || disabled} onClick={() => doAction(onProceed, "The Action was not queued.")} style={{ border: "1px solid rgba(147,197,253,0.6)", borderRadius: "7px", background: "rgba(59,130,246,0.22)", color: "#dbeafe", padding: "0.3rem 0.55rem", cursor: busy || disabled ? "default" : "pointer" }}>{busy ? "Processing…" : proposal.operation === "remove" ? "Proceed / Remove" : proposal.operation === "edit" ? "Proceed / Update" : "Proceed / Queue"}</button>
+                <button data-oh-part="advisor.proposalAccept" type="button" disabled={busy || disabled} onClick={() => doAction(onProceed, "The Action was not queued.")}>{busy ? "Processing…" : proposal.operation === "remove" ? "Proceed / Remove" : proposal.operation === "edit" ? "Proceed / Update" : uiString("Add to queue")}</button>
             )}
             {["resolved", "updated", "removed", "conflict", "no-longer-queued", "target-unavailable", "target-resolved"].includes(state) && onOpenActions && (
-                <button data-oh-part="advisor.proposalOpen" type="button" onClick={onOpenActions} style={{ border: "1px solid rgba(255,255,255,0.22)", borderRadius: "7px", background: "transparent", color: "#e4e4e7", padding: "0.3rem 0.55rem", cursor: "pointer" }}>Open Actions</button>
+                <button data-oh-part="advisor.proposalOpen" type="button" onClick={onOpenActions}>Open Actions</button>
             )}
         </div>
         {queued && <div style={{ fontSize: "0.68rem", marginTop: "0.35rem", color: "rgba(255,255,255,0.65)" }}>Queued on the Actions board. It will resolve when game time advances.</div>}
@@ -777,10 +787,9 @@ const AdvisorInstitutionDraftAction = ({ draft: source, completed, onExecute }) 
     const name = useRuntimeState("world", world =>
         (world?.institutions?.byId ?? world?.institutions)?.[source.institutionId]?.name, source.institutionId);
     const draft = completed && name ? { ...source, institutionName: name } : source;
-    const [status, setStatus] = useState(completed ? "completed" : "idle");
+    const [localStatus, setStatus] = useState("idle");
+    const status = completed ? "completed" : localStatus;
     const [error, setError] = useState("");
-
-    useEffect(() => { if (completed) setStatus("completed"); }, [completed]);
 
     const handleClick = async () => {
         if (status !== "idle") return;
@@ -842,7 +851,7 @@ const AdvisorChart = ({ config }) => {
     const isPieOrDoughnut = config?.type === "pie"  || config?.type === "doughnut";
     const isPercent       = config?.options?.unit === "percent";
 
-    const coloredConfig = rawDatasets ? {
+    const coloredConfig = React.useMemo(() => rawDatasets ? {
         ...config,
         data: {
             ...config.data,
@@ -860,7 +869,7 @@ const AdvisorChart = ({ config }) => {
                 };
             }),
         },
-    } : null;
+    } : null, [config, rawDatasets, isPieOrDoughnut]);
 
     const legendItems = (() => {
         if (!coloredConfig?.data?.datasets) return [];
@@ -921,7 +930,7 @@ const AdvisorChart = ({ config }) => {
                 chartRef.current = null;
             }
         };
-    }, [config]);
+    }, [coloredConfig, isCartesian, isPercent]);
 
     if (!coloredConfig) return null;
 
@@ -1115,7 +1124,48 @@ const formatAdvisorDate = (dateStr) => {
 // new message appended, or the streaming placeholder being replaced); memo's
 // default shallow prop comparison skips everything else, including every
 // keystroke in the composer below.
-const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onFlagChoice, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment }) => {
+const visibleSuggestions = world => world?.activeInteractive || unseenEvents.unseenFor(world).size
+    ? [] : selectSavedSuggestions(world);
+
+// Keep current alternatives separate from the historical answer. Their titles,
+// details and queue state are shared with Actions, including cancellation there.
+const AdvisorCurrentChoices = ({ message, actionStates, onQueue, disabled }) => {
+    const topics = useRuntimeState("world", visibleSuggestions);
+    const round = useRuntimeState("game", game => Number(game?.round) || 0);
+    const [busy, setBusy] = useState("");
+    const [problem, setProblem] = useState("");
+    const [accepted, setAccepted] = useState(null);
+    const choices = React.useMemo(() => alternativeSuggestions(topics, message.text,
+        Object.values(actionStates || {}), round), [topics, message.text, actionStates, round]);
+    const queue = async choice => {
+        if (busy || disabled) return;
+        setBusy(choice.id);
+        setProblem("");
+        const result = await onQueue(message.id, choice);
+        if (result.ok) setAccepted(choice);
+        else setProblem(result.error);
+        setBusy("");
+    };
+    const recent = accepted && actionStates?.[accepted.id]?.status === "planned" ? accepted : null;
+    if (!choices.length && !recent && !problem) return null;
+    return <section data-oh-part="advisor.currentChoices" className="oh-advisor-decisions" data-no-translate="">
+        <strong>{uiString("Suggested Actions")}</strong>
+        {recent && <div role="status" style={{ color: "#86efac", marginTop: ".4rem" }}>{uiString("Queued")} · {recent.title}</div>}
+        {choices.map(choice => <div key={choice.id} className="oh-advisor-decision">
+            <strong>{choice.title}</strong>
+            {choice.text && choice.text !== choice.title && <div className="oh-advisor-order-text">{choice.text}</div>}
+            <div className="oh-advisor-decision-buttons">
+                <button data-oh-part="advisor.queueSuggestion" type="button" disabled={Boolean(busy || disabled)}
+                    onClick={() => queue(choice)}>
+                    {uiString(busy === choice.id ? "Processing…" : "Add to queue")}
+                </button>
+            </div>
+        </div>)}
+        {problem && <div role="alert" style={{ color: "#fca5a5" }}>{problem}</div>}
+    </section>;
+};
+
+const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onQueueSuggestion, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onFlagChoice, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment }) => {
     const { text, chartConfig, chartProblem, messageDrafts: parsedDrafts, publicDrafts, publicProblems, institutionDrafts, carryOut: carryBlock, armyDrafts, armyProblem, flagDraft, flagProblem, intelligenceDrafts, intelligenceProblems, deployments, deployProblems } = msg.role === "advisor"
         ? parseAdvisorReply(msg.text, { allowedUnitTypes: allowedUnitTypes ? allowedUnitTypes.split(",") : null, canPlaceDeployments: canExecute, streaming: Boolean(msg.streaming) })
         : { text: msg.text, chartConfig: null, chartProblem: "", messageDrafts: null, institutionDrafts: null, deployments: null };
@@ -1127,6 +1177,27 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
         ? parsedDrafts.map((draft, index) => ({ ...draft, id: draftIdOf(msg.id, index) }))
         : parsedDrafts;
     const asWritten = msg.role === "advisor" && chatDiffers;
+    const proposals = (canReviewActions && Array.isArray(msg.actionProposals) && msg.actionProposals.map((proposal) => (
+        <AdvisorActionProposalCard
+            key={proposal.id}
+            proposal={proposal}
+            receipt={msg.actionReceipts?.[proposal.id]}
+            queueAction={actionStates?.[proposal.actionId]}
+            targetAction={actionStates?.[proposal.targetId]}
+            onDiscuss={(needsNewAction) => onDiscussAction(msg.id, proposal, needsNewAction)}
+            onProceed={() => onProceedAction(msg.id, proposal.id)}
+            onCancel={() => onCancelAction(msg.id, proposal.id)}
+            onOpenActions={onOpenActions}
+            disabled={retrying}
+        />
+    ))) || [];
+    const decisions = useRef(null);
+    const jumpToDecisions = () => {
+        const panel = decisions.current;
+        if (!panel) return;
+        panel.scrollIntoView({ block: "start", behavior: "instant" });
+        panel.focus({ preventScroll: true });
+    };
 
     return (
         <div data-oh-part="advisor.message" className="oh-advisor-message-row" data-role={msg.role}>
@@ -1138,9 +1209,15 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             </span>
         )}
         {msg.role !== "user" && !msg.decided && (
-            <span data-oh-part="advisor.speaker" className="oh-advisor-speaker">
-            {msg.role === "error" ? "⚠️ Error" : `🧭 ${speakerName}`}
-            </span>
+            <div className="oh-advisor-byline">
+                <span data-oh-part="advisor.speaker" className="oh-advisor-speaker">
+                  {msg.role === "error" ? "⚠️ Error" : <><AdvisorMark size={17} />{speakerName}</>}
+                </span>
+                {proposals.length > 0 &&
+                  <button type="button" className="oh-advisor-jump" data-oh-part="advisor.reviewChoices" onClick={jumpToDecisions}>
+                    {uiString("Suggested Actions")} · {proposals.length} <span aria-hidden="true">↓</span>
+                  </button>}
+            </div>
         )}
         {/* The turn the advisor took on its own (AI/advisorAutopilot.js): the
             words it was sent are the model's, so a short line stands in for them. */}
@@ -1197,23 +1274,20 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
                 </button>}
             </div>
         )}
+        {canReviewActions && onQueueSuggestion && !msg.streaming && !msg.requestMode && !msg.carryOutAutopilot
+            && !msg.actionProposals?.length && !errors.length && (resolved.length > 0 || queued.length > 0)
+            && <AdvisorCurrentChoices message={msg} actionStates={actionStates} onQueue={onQueueSuggestion} disabled={retrying} />}
         {errors.length > 0 && (
             <div role="alert" style={{ marginTop: "0.5rem", fontSize: "0.72rem", color: "#fca5a5" }}>Some Action proposals could not be reviewed: {errors.join(" ")}</div>
         )}
-        {canReviewActions && Array.isArray(msg.actionProposals) && msg.actionProposals.map((proposal) => (
-            <AdvisorActionProposalCard
-                key={proposal.id}
-                proposal={proposal}
-                receipt={msg.actionReceipts?.[proposal.id]}
-                queueAction={actionStates?.[proposal.actionId]}
-                targetAction={actionStates?.[proposal.targetId]}
-                onDiscuss={(needsNewAction) => onDiscussAction(msg.id, proposal, needsNewAction)}
-                onProceed={() => onProceedAction(msg.id, proposal.id)}
-                onCancel={() => onCancelAction(msg.id, proposal.id)}
-                onOpenActions={onOpenActions}
-                disabled={retrying}
-            />
-        ))}
+        {!!proposals.length && <section className="oh-advisor-decisions" data-oh-part="advisor.decisions"
+            aria-label={uiString("Suggested Actions")} ref={decisions} tabIndex={-1}>
+            <div className="oh-advisor-section-heading">
+                <strong>{uiString("Suggested Actions")} · {proposals.length}</strong>
+                {onOpenActions && <button type="button" className="oh-advisor-jump" onClick={onOpenActions}>{uiString("Open Actions")}</button>}
+            </div>
+            {proposals}
+        </section>}
         {canReviewPublicStatements && !msg.streaming && (msg.requestMode === "project" || msg.typedProjectDraft?.amendment === true) && msg.typedProjectDraft &&
             <AdvisorTypedProjectCard key={msg.id} draft={msg.typedProjectDraft} threadId={threadId} replyId={msg.id} disabled={retrying} onOpenProjects={onOpenProjects} />}
         {msg.budgetReviewProblem && !msg.streaming && <div data-oh-part="advisor.budgetProblem" role="status" style={{fontSize:".74rem",opacity:.8}}>{msg.budgetReviewProblem}</div>}
@@ -1234,13 +1308,12 @@ const AdvisorMessageRow = React.memo(({ msg, msgIndex, speakerName = "Advisor", 
             <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
             {institutionDrafts.map((draft, draftIndex) => !msg.completedInstitutionDrafts?.includes(draftIndex) ? (
                 <AdvisorInstitutionReview key={`${msg.id}:review:${draftIndex}`} draft={draft}
-                    onConfirm={preview => onExecuteInstitutionDraft(msgIndex, draftIndex, msg.id, preview)} />
+                    onConfirm={preview => onExecuteInstitutionDraft(msg.id, draftIndex, preview)} />
             ) : (
                 <AdvisorInstitutionDraftAction
                 key={`${draft.type}:${draft.institutionId}:${draft.proposalId || draft.polity || draft.title || draftIndex}`}
                 draft={draft}
-                completed={!!msg.completedInstitutionDrafts?.includes(draftIndex)}
-                onExecute={() => onExecuteInstitutionDraft(msgIndex, draftIndex, draft)}
+                completed
                 />
             ))}
             </div>
@@ -1372,7 +1445,7 @@ const ADVISOR_RENDER_WINDOW_STEP = 20;
 // the WHOLE transcript: placedDeployments and completedInstitutionDrafts are
 // written back through it.
 const EMPTY_MEMBER_IDS = Object.freeze([]);
-const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onFlagChoice, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
+const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER_IDS, visibleLimit, onShowEarlier, isLoading, speakerName = "Advisor", speakerNameFor = null, emptyMessage = "No messages yet. Ask your advisor something!", canExecute = true, canDraft = true, canReviewActions = true, canReviewPublicStatements = false, threadId, allowedUnitTypes, chatDiffers, chatDir, actionStates, onOpenActions, onOpenProjects, onRetryProjects, onNewSuggestions, onQueueSuggestion, onRetry, retrying, onDraftMessage, onDiscussPublicStatement, onDiscussAction, onProceedAction, onSendWaiting, onCancelAction, onExecuteInstitutionDraft, onArmyOrder, onFlagChoice, onIntelligenceOrder, onOpenIntelligence, onPlaceDeployment, messagesEndRef, containerRef, onScroll }) => {
     // Silent group-participation markers are persisted for resume/idempotence,
     // but never consume visible history slots or display empty bubbles.
     const silentTurnEnds = new Set(completedSilentGroupTurnIndices(messages, groupMemberIds));
@@ -1385,11 +1458,12 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER
     return (
     <div data-oh-part="advisor.messages" className="oh-advisor-messages" ref={containerRef} onScroll={onScroll}>
     {visibleRows.length === 0 && (
-        <p style={{ fontSize: "0.85rem", color: "rgba(255,255,255,0.5)", marginTop: 0 }}>
-        {emptyMessage}
-        </p>
+        <div className="oh-advisor-welcome">
+          <AdvisorMark size={45} />
+          <strong>{speakerName}</strong>
+          <p>{emptyMessage}</p>
+        </div>
     )}
-
     {visibleRows.length > visibleLimit && (
         <button data-oh-part="advisor.earlier"
             type="button"
@@ -1411,7 +1485,7 @@ const AdvisorMessageList = React.memo(({ messages, groupMemberIds = EMPTY_MEMBER
             {uiString("All group members passed on this turn. No answer or execution was recorded.")}
           </div>
         : (
-        <AdvisorMessageRow key={i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onNewSuggestions={onNewSuggestions} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onArmyOrder={onArmyOrder} onFlagChoice={onFlagChoice} onIntelligenceOrder={onIntelligenceOrder} onOpenIntelligence={onOpenIntelligence} onPlaceDeployment={onPlaceDeployment}
+        <AdvisorMessageRow key={msg.id || i} msg={msg} msgIndex={i} speakerName={speakerNameFor ? speakerNameFor(msg) : speakerName} canExecute={canExecute} canDraft={canDraft} canReviewActions={canReviewActions} canReviewPublicStatements={canReviewPublicStatements} threadId={threadId} allowedUnitTypes={allowedUnitTypes} chatDiffers={chatDiffers} chatDir={chatDir} actionStates={actionStates} onOpenActions={onOpenActions} onOpenProjects={onOpenProjects} onNewSuggestions={onNewSuggestions} onQueueSuggestion={i === messages.length - 1 ? onQueueSuggestion : null} onRetryProjects={i === visibleLastIndex && msg.projectsProblem ? onRetryProjects : undefined} onDraftMessage={onDraftMessage} onDiscussPublicStatement={onDiscussPublicStatement} onDiscussAction={onDiscussAction} onProceedAction={onProceedAction} onSendWaiting={onSendWaiting} onCancelAction={onCancelAction} onExecuteInstitutionDraft={onExecuteInstitutionDraft} onArmyOrder={onArmyOrder} onFlagChoice={onFlagChoice} onIntelligenceOrder={onIntelligenceOrder} onOpenIntelligence={onOpenIntelligence} onPlaceDeployment={onPlaceDeployment}
         onRetry={i === visibleLastIndex && msg.role === "error" ? onRetry : undefined} retrying={retrying} />
     )))}
 
@@ -1477,10 +1551,13 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             actorContext.current.game=actorGame;
         }
     }, [actorCampaignId, actorGame]);
-    const actorOptions=()=>playerWriteOptions(actorContext.current.game,actorContext.current.campaignId);
-    const mutateAdvisorState=fn=>mutatePlayerAdvisorState(fn,actorOptions());
-    const mutateActionsState=fn=>mutatePlayerActionsState(fn,actorOptions());
-    const saveMessages=(rows,threadId,options)=>saveAdvisorMessages(rows,threadId,options,actorOptions());
+    const actorOptions = React.useCallback(() => playerWriteOptions(
+        actorContext.current.game, actorContext.current.campaignId,
+    ), []);
+    const mutateAdvisorState = React.useCallback(fn => mutatePlayerAdvisorState(fn, actorOptions()), [actorOptions]);
+    const mutateActionsState = React.useCallback(fn => mutatePlayerActionsState(fn, actorOptions()), [actorOptions]);
+    const saveMessages = React.useCallback((rows, threadId, options) =>
+        saveAdvisorMessages(rows, threadId, options, actorOptions()), [actorOptions]);
     const playerPolity=String(actorGame?.country||"");
     // "Advisor runs my country" (AI/advisorAutopilot.js): this game's switch.
     const autopilotOn = useRuntimeState("game", advisorAutopilotOn);
@@ -1556,8 +1633,24 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // a change it did not keep is said here, with its reason, until one is kept.
     const hostRefusal = useSyncExternalStore(subscribeSharedGameRole, sharedAdvisorRefusal, sharedAdvisorRefusal);
     const [storageRetrying, setStorageRetrying] = useState(false);
+    // Retry only the mark on the reply if a write fails after the command
+    // succeeds. Sending the vote or the invitation a second time is unsafe.
+    const pendingInstitution = useRef(null);
+    const saveInstitutionReceipt = React.useCallback(async () => {
+        const receipt = pendingInstitution.current;
+        if (!receipt) return true;
+        if (campaignChanged(receipt.campaign, getLibraryState()?.activeGameId)) return false;
+        try {
+            await mutateAdvisorState((stored) => recordInstitutionCompletion(stored, receipt.row, receipt.index));
+            if (pendingInstitution.current === receipt) pendingInstitution.current = null;
+            return true;
+        } catch {
+            setSaveFailed(true);
+            return false;
+        }
+    }, [mutateAdvisorState]);
     useEffect(() => {
-        onAdvisorSaveResult = (ok) => setSaveFailed(!ok);
+        onAdvisorSaveResult = (ok) => setSaveFailed(!ok || Boolean(pendingInstitution.current));
         return () => { onAdvisorSaveResult = null; };
     }, []);
     const inputRef = useRef(null);
@@ -1565,6 +1658,16 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     const [handleHover, setHandleHover] = useState(false);
     const isMobile = useIsMobile();
     const sharedSession = useSyncExternalStore(subscribeSharedGameRole, isSharedMultiplayerSession, () => false);
+    // A previous version showed some packages only as text. Offer the last
+    // solo reply's individual choices without writing to the save or making
+    // another request. A click first checks the original reply below.
+    const menuPreview = React.useMemo(() => {
+        if (sharedSession || activeThreadId !== CHIEF_ADVISOR_THREAD || !actionStates
+            || messages.at(-1)?.role !== "advisor" || messages.at(-1)?.streaming) return null;
+        return lastAdvisorChoices(messages, Object.values(actionStates), Number(actorGame?.round) || 0);
+    }, [activeThreadId, sharedSession, messages, actionStates, actorGame?.round]);
+    const shownMessages = React.useMemo(() => menuPreview
+        ? [...messages.slice(0, -1), menuPreview] : messages, [messages, menuPreview]);
     const canUseTypedModes = !recipientLocked && permitsTypedAdvisorRequest(activeThreadId, selectedContact, { sharedGame: sharedSession, meetingMode: Boolean(selectedGroup) });
     const fundingMode=useRuntimeState("world",world=>world?.projectFundingMode);
     useEffect(() => { setRequestMode("chat"); setBudgetAmount(""); setBudgetError(""); }, [activeThreadId, canUseTypedModes]);
@@ -1666,7 +1769,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const threadId = activeThreadIdRef.current;
             const stored = advisorMessagesFor(event.detail.value, threadId);
             updateMessages((prev) => {
-                const synced = withSavedActionReceipts(prev, stored);
+                const saved = withSavedActionReceipts(prev, stored);
+                const pending = pendingInstitution.current;
+                const synced = threadId === CHIEF_ADVISOR_THREAD && pending
+                    && !campaignChanged(pending.campaign, getLibraryState()?.activeGameId)
+                    ? recordInstitutionCompletion(saved, pending.row, pending.index) : saved;
                 return threadId === CHIEF_ADVISOR_THREAD ? mergeNotices(synced, stored) : synced;
             });
         };
@@ -2765,6 +2872,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     const retrySave = async () => {
         setStorageRetrying(true);
         try {
+            if (!(await saveInstitutionReceipt())) return;
             await saveMessages(messagesRef.current, activeThreadIdRef.current);
         } finally {
             setStorageRetrying(false);
@@ -2855,7 +2963,36 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [updateMessages, mutateActionsState, mutateAdvisorState]);
+
+    const handleQueueSuggestion = React.useCallback(async (messageId, option) => {
+        const ready = () => panelMounted.current && !turnInFlightRef.current && !threadSwitchingRef.current
+            && !isSharedMultiplayerSession() && activeThreadIdRef.current === CHIEF_ADVISOR_THREAD
+            && messagesRef.current.at(-1)?.id === messageId
+            && !campaignChanged(actorContext.current.campaignId, getLibraryState()?.activeGameId);
+        if (!ready() || sideEffectPendingRef.current) {
+            return { ok: false, error: uiString("The Advisor is busy. Try again when the current operation finishes.") };
+        }
+        sideEffectPendingRef.current += 1;
+        setSideEffectsBusy(true);
+        try {
+            assertNoTurnRunning();
+            const world = await readWorldStateView();
+            await mutateActionsState(rows => {
+                assertNoTurnRunning();
+                if (!ready() || !world || world.activeInteractive || unseenEvents.unseenFor(world).size) {
+                    throw new Error("The Action was not queued.");
+                }
+                return queueAdvisorSuggestion(world, option, rows, Number(actorContext.current.game?.round) || 0, normalizeActionEntry);
+            });
+            return { ok: true };
+        } catch (error) {
+            return { ok: false, error: uiString(error?.message || "The Action was not queued.") };
+        } finally {
+            sideEffectPendingRef.current -= 1;
+            if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
+        }
+    }, [mutateActionsState]);
 
     // Canonical approval: re-fetch the stored message and recipient, then
     // re-plan against the latest queue IN its existing canonical write queue.
@@ -2873,6 +3010,25 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const { round } = await readJson(JSON_URLS.game, { defaultValue: { round: 0 }, force: true });
             if (campaignChanged(campaignId, getLibraryState()?.activeGameId)) {
                 throw new Error("The campaign changed before the Action could be queued.");
+            }
+            if (menuPreview?.id === messageId) {
+                const queue = await readActionsState({ force: true });
+                const scoped = playerActionsFor(queue, actorContext.current.game, { polityOverrides: actorAliases });
+                const saved = await mutateAdvisorState(entries => {
+                    assertNoTurnRunning();
+                    if (threadId !== CHIEF_ADVISOR_THREAD || activeThreadIdRef.current !== threadId
+                        || !panelMounted.current || isSharedMultiplayerSession()
+                        || campaignChanged(campaignId, getLibraryState()?.activeGameId)) {
+                        throw new Error("The original Advisor reply was not found or was ambiguous.");
+                    }
+                    return attachAdvisorChoices(entries, menuPreview, proposalId, scoped, Number(round) || 0);
+                });
+                const attached = advisorMessagesFor(saved, threadId).at(-1);
+                if (attached?.id !== messageId || attached.text !== menuPreview.text) {
+                    throw new Error("The original Advisor reply was not found or was ambiguous.");
+                }
+                updateMessages(previous => previous.map(row => row?.id === messageId && row.text === attached.text
+                    ? { ...row, actionProposals: attached.actionProposals } : row));
             }
             const receipt = await approveAdvisorAction({
                 threadId, messageId, proposalId,
@@ -2909,7 +3065,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [updateMessages, mutateActionsState, mutateAdvisorState, menuPreview, actorAliases]);
 
     // The player's Send on what a reply prepared (AdvisorWaitingDeed): through
     // the same door, in the player's own name, once.
@@ -2978,7 +3134,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [actorOptions, updateMessages, saveMessages]);
 
     // Hands the drafted letter to the diplomacy panel: opens (or reuses) the
     // chat with that country and drops the text in its composer, where the
@@ -3007,11 +3163,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
     // its button. This is the player-authority boundary: the Advisor may prepare
     // the operation, but these native commit seams re-read and revalidate the
     // current institution before any canonical mutation is published.
-    const handleExecuteInstitutionDraft = React.useCallback(async (msgIndex, draftIndex, messageId, preview) => {
+    const handleExecuteInstitutionDraft = React.useCallback(async (messageId, draftIndex, preview) => {
         if (activeThreadIdRef.current !== CHIEF_ADVISOR_THREAD) {
             return { ok: false, error: "Additional officials advise only. Authorize an institutional action through the appropriate game panel." };
         }
-        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current) {
+        if (turnInFlightRef.current || sideEffectPendingRef.current || threadSwitchingRef.current || pendingInstitution.current) {
             return { ok: false, error: uiString("The Advisor is busy. Try again when the current operation finishes.") };
         }
         const expectedGameId = String(getLibraryState()?.activeGameId || "").trim();
@@ -3032,9 +3188,13 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             const world = await readJson(JSON_URLS.world, { force: true });
             assertNoTurnRunning();
             if (!world || campaignChanged(expectedGameId, getLibraryState()?.activeGameId)) throw new Error("The campaign changed before the Action could be queued.");
-            const row = messagesRef.current[msgIndex];
-            if (!preview || !row || row.id !== messageId || row.role !== "advisor" || row.streaming || row.requestMode
-                || row.completedInstitutionDrafts?.includes(draftIndex) || activeThreadIdRef.current !== threadId || threadSwitchingRef.current) {
+            const row = messagesRef.current.find((entry) => entry.id === messageId && entry.role === "advisor");
+            const stored = advisorMessagesFor(await readAdvisorMessages({ force: true }), threadId);
+            assertNoTurnRunning();
+            if (!preview || !row || !messageId || row.streaming || row.requestMode
+                || row.completedInstitutionDrafts?.includes(draftIndex) || activeThreadIdRef.current !== threadId
+                || threadSwitchingRef.current || campaignChanged(expectedGameId, getLibraryState()?.activeGameId)
+                || recordInstitutionCompletion(stored, row, draftIndex) === stored) {
                 throw new Error("The proposal or invitation changed. Review it again.");
             }
             const source = parseAdvisorReply(row.text).institutionDrafts?.[draftIndex];
@@ -3094,16 +3254,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
 
             if (campaignChanged(expectedGameId, getLibraryState()?.activeGameId)) return { ok: true };
             logDebugEvent("advisor", `Player confirmed Advisor institution action: ${draft.type}.`, JSON.stringify(draft), { verbose: true });
-            const next = updateMessages((prev) => {
-                const next = prev.slice();
-                const target = next[msgIndex];
-                if (!target) return prev;
-                const completed = new Set(target.completedInstitutionDrafts || []);
-                completed.add(draftIndex);
-                next[msgIndex] = { ...target, completedInstitutionDrafts: [...completed] };
-                return next;
-            });
-            await saveMessages(next, threadId);
+            pendingInstitution.current = { campaign: expectedGameId, row, index: draftIndex };
+            if (activeThreadIdRef.current === threadId) {
+                updateMessages((entries) => recordInstitutionCompletion(entries, row, draftIndex));
+            }
+            await saveInstitutionReceipt();
             return { ok: true };
         } catch (err) {
             console.warn("[advisor] could not execute the recommended institution action:", err);
@@ -3112,7 +3267,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [updateMessages, saveInstitutionReceipt]);
 
     const openIntelligence = React.useCallback(() => {
         requestDiplomaticChat({ targetType: "intelligence" });
@@ -3164,7 +3319,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [actorOptions, updateMessages]);
 
     // Reserve this card in the canonical transcript before touching the world.
     // After an interrupted write, keep the pending receipt rather than retry an
@@ -3247,7 +3402,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [actorOptions, updateMessages]);
 
     // A reply, including one written on autopilot, can only offer a review.
     // Re-read the active seat, latest world and original card inside the write.
@@ -3290,7 +3445,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [updateMessages]);
+    }, [actorOptions, updateMessages]);
 
     // Keep the receipt on the original reply. Withdrawal uses the stored
     // order id and pending wing together, just as the Forces panel does.
@@ -3366,7 +3521,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             sideEffectPendingRef.current -= 1;
             if (!sideEffectPendingRef.current) setSideEffectsBusy(false);
         }
-    }, [mapRef, updateMessages]);
+    }, [mapRef, actorOptions, updateMessages]);
 
     if (!hasOpened) return null;
 
@@ -3435,7 +3590,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         )}
         {/* Advisor is its own system. Country/Stats lives in the separate flag drawer. */}
         <div data-oh-part="advisor.header" className="oh-advisor-header" style={{ position: "relative" }}>
-        <span className="oh-advisor-header-mark" aria-hidden="true">◇</span>
+        <span className="oh-advisor-header-mark" aria-hidden="true"><AdvisorMark /></span>
         <span data-oh-part="advisor.title" className="oh-advisor-header-title">Advisor</span>
         <div style={{ flex: 1 }} />
         {/* "Advisor runs my country" (AI/advisorAutopilot.js): this game's
@@ -3480,7 +3635,11 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         style={confirmingClear
             ? { background: "rgba(239,68,68,0.18)", border: "1px solid rgba(239,68,68,0.55)", borderRadius: "8px", color: "#fca5a5", cursor: "pointer", fontFamily: "sans-serif", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1, padding: "0 0.6rem", display: "flex", alignItems: "center" }
             : { background: "none", border: "none", color: "rgba(255,255,255,0.4)", cursor: "pointer", fontSize: "1.35rem", lineHeight: 1, padding: 0, display: "flex", alignItems: "center" }}
-        >{confirmingClear ? "Clear?" : "🗑"}</button>
+        >{confirmingClear ? "Clear?" :
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+                <path d="M3 6h18M9 6V3h6v3m-9 0 1 14h10l1-14m-8 4 .3 6m3.7-6-.3 6" />
+            </svg>}
+        </button>
         {/* The way out. On a phone the advisor is the whole screen and this ✕
             (or Back) is all that closes it, so it is finger-sized there. */}
         {onClose && (
@@ -3490,7 +3649,9 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             title="Close advisor"
             aria-label="Close advisor"
             style={{ background: "none", border: "none", color: "rgba(255,255,255,0.55)", cursor: "pointer", fontSize: "1.35rem", lineHeight: 1, padding: "0 0 0 0.5rem", display: "flex", alignItems: "center" }}
-            >✕</button>
+            ><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.7">
+                <path d="M4 4l12 12M4 16 16 4" />
+            </svg></button>
         )}
         </div>
 
@@ -3531,7 +3692,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
             lives in AdvisorPanel) doesn't re-render the whole history on every
             keystroke. See AdvisorMessageRow's comment for why that mattered. */}
         <AdvisorMessageList
-        messages={messages}
+        messages={shownMessages}
         groupMemberIds={selectedGroup?.memberIds || EMPTY_MEMBER_IDS}
         speakerName={selectedGroup?.name || selectedContact?.name || chiefProfile?.name || "Advisor"}
         speakerNameFor={speakerNameFor}
@@ -3551,6 +3712,7 @@ const AdvisorPanel = ({ isAdvisorOpen, mapRef, onClose, width, onResize, onResiz
         onOpenActions={onOpenActions}
         onOpenProjects={onOpenProjects}
         onNewSuggestions={handleNewSuggestions}
+        onQueueSuggestion={!sharedSession && activeThreadId === CHIEF_ADVISOR_THREAD ? handleQueueSuggestion : null}
         onRetryProjects={handleRetryProjects}
         onRetry={handleRetryTurn}
         retrying={isLoading}

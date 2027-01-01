@@ -28,7 +28,7 @@ const hit = (id, extra = {}) => ({ properties: { GID_1: id, name: id, owner: "Fr
 const marker = { layer: { id: "markers-shapes-rig" }, properties: { id: "rig", name: "Oil platform", ownerCode: "France", kind: "rig" }, geometry: { coordinates: [12, 43] } };
 const fleet = { properties: { id: "fleet" } };
 
-const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true } = {}) => {
+const runClick = async ({ region = null, unit = null, feature = null, mode = { kind: "idle" }, authored = true, originalEvent = null } = {}) => {
   const calls = [];
   const record = (name) => (...args) => { calls.push([name, ...args]); };
   const layers = new Set(["custom-regions-fill", "regions-fill", "units-fill", "markers-shapes-rig"]);
@@ -68,7 +68,7 @@ const runClick = async ({ region = null, unit = null, feature = null, mode = { k
   };
   const keys = Object.keys(deps);
   const handler = new Function(...keys, source.slice(start, end) + "\nreturn handleRegionClick;")(...keys.map((key) => deps[key]));
-  await handler({ point: { x: 20, y: 40 }, lngLat: { lng: 12, lat: 43 } });
+  await handler({ originalEvent, point: { x: 20, y: 40 }, lngLat: { lng: 12, lat: 43 } });
   return calls;
 };
 const selection = (calls) => calls.filter(([name]) => ["region", "ocean", "unit", "feature", "deploy", "settle", "admin"].includes(name));
@@ -134,6 +134,18 @@ test("construction selects the land under a marker without opening another tool 
   }
   assert.equal(readIndustrialMap(), null);
   assert.equal(selection(await runClick({ region: hit("land-2") }))[0][0], "region");
+});
+
+test("the industrial layer preserves Shift on a province, ignores right clicks and consumes water clicks", async () => {
+  const calls = [];
+  const close = showIndustrialMap({ select: (id, fill) => calls.push([id, fill]) });
+  try {
+    for (const [region, originalEvent] of [[hit("land-2"), { button: 0, shiftKey: true }], [hit("land-2"), { button: 2 }],
+      [null, { button: 0, shiftKey: true }], [hit("land-2"), { button: 0 }]]) {
+      assert.deepEqual(selection(await runClick({ region, originalEvent })), []);
+    }
+    assert.deepEqual(calls, [["land-2", true], ["", true], ["land-2", false]]);
+  } finally { close(); }
 });
 
 test("search resolves the same live region as a click after the camera and authored tiles arrive", async () => {

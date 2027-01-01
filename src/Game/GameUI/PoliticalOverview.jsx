@@ -552,11 +552,6 @@ export default function PoliticalOverview({ profile, economy, onOpenAdvisor, fal
     setHoveredId("");
   };
 
-  useEffect(() => {
-    setSelectedId("");
-    setHoveredId("");
-  }, [profile?.polityKey]);
-
   const goals = list(profile?.goals).slice(0, 5);
 
   return (

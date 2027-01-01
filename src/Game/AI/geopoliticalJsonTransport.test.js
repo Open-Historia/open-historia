@@ -19,7 +19,7 @@ test("geopolitical transport salvages fenced arrays", () => {
 });
 
 test("geopolitical transport is string-aware while finding the first intact array", () => {
-  const raw = 'Calibration follows: [{"polityKey":"A","note":"Use [sea] access and \\\"quoted\\\" leverage"}] trailing prose';
+  const raw = 'Calibration follows: [{"polityKey":"A","note":"Use [sea] access and \\"quoted\\" leverage"}] trailing prose';
   assert.deepEqual(parseGeopoliticalArrayText(raw), [
     { polityKey: "A", note: 'Use [sea] access and "quoted" leverage' },
   ]);

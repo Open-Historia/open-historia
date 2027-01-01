@@ -154,7 +154,7 @@ test("every provider-writable political operation has one prompt example that pa
 });
 
 test("create-party guidance preserves the required nested party envelope", () => {
-  assert.match(POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE, /create-party argsJson=\{\"party\":\{/);
+  assert.match(POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE, /create-party argsJson=\{"party":\{/);
   assert.match(POLITICAL_ACTOR_GENERATED_ARG_GUIDANCE, /party fields MUST be nested under party/);
 
   const valid = validatePoliticalActorOperationShape({

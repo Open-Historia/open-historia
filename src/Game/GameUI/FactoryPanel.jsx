@@ -172,11 +172,12 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
     const { state, speed } = desk.site;
     const capacity = capacityOf(desk.site);
     const best = (kind, count) => buildLocation(factoryRegions(world), country, kind, count)?.id;
-    const onMap = places.length ? ({ kind = "civil", count = 1, region } = {}) => {
+    const onMap = places.length ? ({ kind = "civil", count = 1, region, direct = false } = {}) => {
         const map = mapRef?.current?.getMap?.() ?? mapRef?.current;
-        if (!map?.getContainer || !map?.fitBounds) return;
+        if (!map?.getContainer || !map?.fitBounds) return false;
         const quantity = Number.isInteger(count) && count >= 1 && count <= maximumBuilds ? count : 1;
-        setPicker({ map, kind, count: quantity, region: region || best(kind, quantity) || places[0].id });
+        setPicker({ map, kind, direct, reviewing: !!order, count: quantity, region: region || best(kind, quantity) || places[0].id });
+        return true;
     } : undefined;
     const target = productionTargets(state, desk.demand);
     const receipt = output.first;
@@ -190,6 +191,14 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
         setOrder(region ? { ...next, region } : next);
         setPicker(null);
         requestAnimationFrame(() => review.current?.scrollIntoView({ block: "nearest" }));
+    };
+    const build = kind => {
+        if (!onMap?.({ kind, direct: true })) choose({ op: "build", kind, count: 1 });
+    };
+    const place = async item => {
+        if (busy || order) return false;
+        const stamp = quote(item)?.review;
+        return !!stamp && await issue("industry", item, stamp);
     };
     const disabled = busy || !!order;
     const gearDays = forecastLimit(desk);
@@ -210,7 +219,7 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
                         <button type="button" className="oh-tap" data-factory-build={k}
                             aria-label={t("Build") + " · " + t(factoryTitle[k])}
                             disabled={disabled || closed || state.builds.length >= maximumBuilds}
-                            onClick={() => choose({ op: "build", kind: k, count: 1 })}>+ {t("Build")}</button>
+                            onClick={() => build(k)}>+ {t("Build")}</button>
                     </>}
                 </div>;
             })}
@@ -220,7 +229,7 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
             onMap={places.length ? () => onMap() : undefined} />}
         {own && <>
             {picker && places.length > 0 && <FactoryMap {...{ picker, places, product, currency }}
-                port={access.port} busy={busy || state.builds.length >= maximumBuilds} close={() => setPicker(null)} confirm={choose} />}
+                port={access.port} busy={busy} queued={state.builds.length} close={() => setPicker(null)} confirm={choose} place={place} />}
             <div className="oh-plant-toolbar">
                 <div><strong>{t("Factory activity")} · {state.pace}%</strong>
                     {speed !== SHIFT && <small className="oh-plant-rate">{t("Output per factory")} · {format(speed * 100 / SHIFT)}%</small>}</div>

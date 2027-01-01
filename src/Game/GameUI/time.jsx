@@ -4114,7 +4114,7 @@ const DateWidget = ({
         return () => {
             cancelled = true;
         };
-    }, [latestTurnRecord?.id, needsStaging, openPanel, skipInFlight, stagedBase.recordId, turnIndex, archiveMode]);
+    }, [latestTurnRecord, needsStaging, openPanel, skipInFlight, stagedBase.recordId, stagedBase.world, turnIndex, archiveMode]);
 
     useEffect(() => {
         // No snapshot needed while the skip writes: the world has not moved, so

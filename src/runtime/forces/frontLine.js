@@ -31,17 +31,29 @@ export const held = (reading, lng, lat) => {
   return region < 0 ? "" : nameKey(reading.ground.holderAt(lng, lat, region));
 };
 
-// Connected components of the player's land. A front on the mainland must
+// Decide from the actual holder at a point, including inside a split region.
+// A political border by itself never supplies access or changes ownership.
+export const stagingSide = (relations, player, target = "") => {
+  const owner = nameKey(player);
+  const known = new Map();
+  return name => {
+    const key = nameKey(name);
+    if (!known.has(key)) known.set(key, key === owner || relations?.mayStage?.(player, name, target) === true);
+    return known.get(key);
+  };
+};
+
+// Connected components of land available to this front. A front on the mainland must
 // never pick a nearer island division and put it on a transport.
-export const components = (reading, owner, manual = false) => {
+export const components = (reading, owner, manual = false, oursAt = stagingSide(null, owner)) => {
   const { atlas, holders } = reading;
   // A line drawn inside a partially controlled region can use ground the
   // player already holds, even before the whole region changes hands.
   const occupied = new Set();
   if (manual) for (const index of reading.ground.regions?.() ?? []) {
-    if (reading.ground.shareOf(index, name => nameKey(name) === owner) > 0) occupied.add(index);
+    if (reading.ground.shareOf(index, oursAt) > 0) occupied.add(index);
   }
-  const ours = index => occupied.has(index) || nameKey(holders.holder(index)) === owner;
+  const ours = index => occupied.has(index) || oursAt(holders.holder(index));
   const component = new Int32Array(atlas.regions.length).fill(-1);
   for (const { index } of atlas.regions) {
     if (component[index] !== -1 || !ours(index)) continue;
@@ -62,7 +74,7 @@ export const components = (reading, owner, manual = false) => {
 // A border can cross a region long before its majority changes. Use the
 // ground samples already employed by the combat engine. Only keep stations
 // on our own side, one per stretch, and never connect across open water.
-function contacts(reading, owner, region, names, country, depth) {
+function contacts(reading, oursAt, region, names, country, depth) {
   const { atlas } = reading;
   const samples = samplesOf(atlas, region);
   const local = localKmAround(...atlas.regions[region].at, atlas.measure);
@@ -72,18 +84,18 @@ function contacts(reading, owner, region, names, country, depth) {
   const reach = square(depth * 1.65), gap = square(.75 * depth);
   for (let i=0; i<names.length; i++) {
     const key = nameKey(names[i]);
-    if (key !== owner && key !== target) continue;
+    if (!oursAt(key) && key !== target) continue;
     const at = pointOf([samples[2*i],samples[2*i+1]]);
     if (!at) continue;
     const [x,y] = local(...at);
-    (key === owner ? ours : theirs).push({ at, x, y });
+    (oursAt(key) ? ours : theirs).push({ at, x, y });
   }
   if (!ours.length || !theirs.length) return [];
   const edge = [];
   for (const point of ours) {
     if (!theirs.some(other => distance(point, other) <= reach)) continue;
     if (edge.some(prior => distance(point, prior) < gap)) continue;
-    if (held(reading,...point.at) === owner) edge.push(point);
+    if (oursAt(held(reading,...point.at))) edge.push(point);
   }
   const lines = [];
   while (edge.length) {
@@ -95,7 +107,7 @@ function contacts(reading, owner, region, names, country, depth) {
         const d = distance(point,edge[i]);
         if (d>=least) continue;
         const middle = pointBetween(...point.at,...edge[i].at,.5,atlas.measure);
-        if (atlas.regionAt(...middle) !== region || held(reading,...middle) !== owner) continue;
+        if (atlas.regionAt(...middle) !== region || !oursAt(held(reading,...middle))) continue;
         best = i;
         least = d;
       }
@@ -128,7 +140,13 @@ export function frontSections(reading, player, era, relations, target = "") {
   const owner = nameKey(player);
   if (!owner || !reading?.atlas) return [];
   const { atlas, holders, ground } = reading;
-  const component = components(reading, owner, true);
+  const hosts = stagingSide(relations, player, target);
+  const component = components(reading, owner, true, hosts);
+  const fronts = new Map();
+  const facing = country => {
+    if (!fronts.has(country)) fronts.set(country, stagingSide(relations, player, country));
+    return fronts.get(country);
+  };
   const borders = new Map(), depth = CONTACT_KM[era];
   const include = (country, lines) => {
     if (!lines.length) return;
@@ -144,7 +162,7 @@ export function frontSections(reading, player, era, relations, target = "") {
       const names = ground.namesOf(index);
       for (const country of new Set(names)) {
         if (!relevant(country) || !relations.hostile(player,country)) continue;
-        include(country, contacts(reading,owner,index,names,country,depth));
+        include(country, contacts(reading,facing(country),index,names,country,depth));
       }
     }
     const neighbours = new Map();
@@ -158,12 +176,14 @@ export function frontSections(reading, player, era, relations, target = "") {
       neighbours.get(country).add(other);
     }
     for (const [country, across] of neighbours) {
+      const oursAt = facing(country);
+      if (!ground.has(index) && !oursAt(holders.holder(index))) continue;
       const path = borderLine({ atlas, era }, index, region => across.has(region))?.path ?? [];
       const shifted = relations.hostile(player,country) && [...across].some(region => ground.has(region));
       let line = [];
       for (const p of path) {
         const at = pointOf(p);
-        if (at && atlas.regionAt(...at) === index && held(reading,...at) === owner &&
+        if (at && atlas.regionAt(...at) === index && oursAt(held(reading,...at)) &&
             (!shifted || stillFacing(reading,across,country,at,depth))) line.push(at);
         else if (line.length) { include(country,[line]); line = []; }
       }
@@ -181,10 +201,10 @@ export function followFront(run, order) {
   if (order.by !== "player" || order.kind !== "hold" || order.shape !== "border" ||
       !order.shapeAt || !order.slots || order.trespass) return;
   const fighting = run.relations.hostile(order.owner, order.shapeAt);
-  const owner = nameKey(order.owner);
+  const oursAt = stagingSide(run.relations, order.owner, order.shapeAt);
   // A peace can return yesterday's stations to the other side. Rebase
   // those orders onto the new border before the withdrawal check runs.
-  if (!fighting && !order.troops.some(t => order.slots[t.id] && held(run, ...order.slots[t.id]) !== owner)) return;
+  if (!fighting && !order.troops.some(t => order.slots[t.id] && !oursAt(held(run, ...order.slots[t.id])))) return;
   if (run.frontDay !== run.day || !run.frontsToday) {
     run.frontDay = run.day;
     run.frontsToday = new Map();

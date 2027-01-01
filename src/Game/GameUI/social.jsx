@@ -23,6 +23,7 @@
 // is already in the player's hand: there it is the app alone, risen from the
 // dock as wide as the screen.
 
+import BadgeImage from "./BadgeImage.jsx";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getNationFlags } from "../../runtime/assets.js";
@@ -30,7 +31,7 @@ import { isComposerSendKey } from "../../runtime/composerKeys.js";
 import { bundledFlagUrl, flagImageUrlFromGid } from "../../runtime/countryFlags.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { mutateWorldState } from "../../runtime/gameState.js";
-import { getLibraryState } from "../../runtime/library.js";
+import { useLibraryState } from "../../runtime/library.js";
 import { logDebugEvent } from "../../runtime/debugLog.js";
 import { APP_HEIGHT, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
@@ -265,8 +266,6 @@ export const flagFor = (country, customFlags) => {
 };
 
 const Avatar = ({ name, flagUrl, mine, size = 2.4 }) => {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => { setFailed(false); }, [flagUrl]);
   return (
     <span aria-hidden="true" style={{ flexShrink: 0, height: `${size}rem`, position: "relative", width: `${size}rem` }}>
       <span className="rostra-avatar-face" style={{
@@ -286,24 +285,21 @@ const Avatar = ({ name, flagUrl, mine, size = 2.4 }) => {
       >
         {initials(name)}
       </span>
-      {flagUrl && !failed && (
-        <img
-          alt=""
-          className="rostra-flag"
-          src={bundledFlagUrl(flagUrl)}
-          onError={() => setFailed(true)}
-          style={{
-            border: `1.5px solid ${SCREEN}`,
-            borderRadius: "3px",
-            bottom: "-0.12rem",
-            height: `${size * 0.36}rem`,
-            objectFit: "cover",
-            position: "absolute",
-            right: "-0.2rem",
-            width: `${size * 0.52}rem`,
-          }}
-        />
-      )}
+      <BadgeImage
+        alt=""
+        className="rostra-flag"
+        src={flagUrl && bundledFlagUrl(flagUrl)}
+        style={{
+          border: `1.5px solid ${SCREEN}`,
+          borderRadius: "3px",
+          bottom: "-0.12rem",
+          height: `${size * 0.36}rem`,
+          objectFit: "cover",
+          position: "absolute",
+          right: "-0.2rem",
+          width: `${size * 0.52}rem`,
+        }}
+      />
     </span>
   );
 };
@@ -1005,36 +1001,26 @@ const writeSeenNumber = (gameId, number) => {
     // Storage refused: the badge counts from the start of the session.
   }
 };
-const activeGameId = () => {
-  try {
-    return String(getLibraryState()?.activeGameId ?? "").trim() || "game";
-  } catch {
-    return "game";
-  }
+// A closed feed keeps a draft in this game. Changing campaigns must not
+// carry over a post, its recipients or the unread count from the last one.
+const Social = (props) => {
+  const library = useLibraryState();
+  const gameId = String(library?.activeGameId ?? "").trim() || "game";
+  return <CampaignSocial key={gameId} {...props} gameId={gameId} />;
 };
 
-const Social = ({ hovered, isOpen, onToggle, setHovered }) => {
+const CampaignSocial = ({ hovered, isOpen, onToggle, setHovered, gameId }) => {
   const look = useRostraLook();
-  const [hasOpened, setHasOpened] = useState(false);
+  const [hasOpened, setHasOpened] = useState(isOpen);
   const feed = useRuntimeState("world", selectFeed);
-  // Read from storage in an effect, never while rendering: the compiler would
-  // keep the first render's answer.
-  const [seen, setSeen] = useState(0);
-  const gameId = activeGameId();
-
-  useEffect(() => {
-    if (isOpen) setHasOpened(true);
-  }, [isOpen]);
+  const [seen, setSeen] = useState(() => Number(readSeenNumbers()[gameId]) || 0);
+  if (isOpen && !hasOpened) setHasOpened(true);
 
   // Check in Rostra on a map card opens the panel (rostraOpen.js).
   useEffect(() => onRostraPlace(() => {
     setHasOpened(true);
     if (!isOpen) onToggle();
   }), [isOpen, onToggle]);
-
-  useEffect(() => {
-    setSeen(Number(readSeenNumbers()[gameId]) || 0);
-  }, [gameId]);
 
   const markSeen = useCallback((number) => {
     if (!number) return;

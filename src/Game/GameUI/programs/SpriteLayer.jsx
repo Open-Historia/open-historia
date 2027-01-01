@@ -430,7 +430,7 @@ export const ModSprites = ({ mod, layerOrder = 0, screen, parts = null, live = t
       const scale = screen.width / box.width;
       return Boolean(engine.hitAt((clientX - box.left) * scale - screen.width / 2, screen.height / 2 - (clientY - box.top) * scale));
     });
-  }, [stage, live, keysFrom, mod?.id, layerOrder, screen.width]);
+  }, [stage, live, keysFrom, mod?.id, layerOrder, screen.width, screen.height]);
 
   // The keys, the pointer and the clicks.
   useEffect(() => {

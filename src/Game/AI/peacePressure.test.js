@@ -140,3 +140,20 @@ test("negotiations distinguish a prior settlement and retain coalition losses fo
   world.peaceTreaties[0].from = "C";
   assert.equal(previousSettlement(world, war, "A", "B"), null);
 });
+
+test("the treaty desk shows what each coalition has taken of the other's own land", () => {
+  const coalition = { ...war, sideA: ["A", "A2", "A", "Exile"], sideB: ["B", "B2"] };
+  const world = {
+    wars: [coalition, { id: "cb", sideA: ["C"], sideB: ["B"] }], customRegions: true,
+    regionOwnershipOverrides: { a: "B", a2: "A2", b: "A2", b2: "B2", b3: "C", c: "A", d: "A" },
+    regionSovereigntyOverrides: { a: "A", b: "B", b3: "B", c: "C", d: "A2" },
+    forces: { bases: { b2: "B2" }, shares: { b2: { A: .3, A2: .1, B2: .6 } } },
+  };
+  const read = peaceContext(world, { catalog: null }).read;
+  assert.deepEqual(read("ab", "A", { coalition: true }), { taken: 1.4, total: 3 });
+  assert.deepEqual(read("ab", "A2", { coalition: true }), { taken: 1.4, total: 3 });
+  assert.deepEqual(read("ab", "B2", { coalition: true }), { taken: 1, total: 3 });
+  assert.deepEqual(read("cb", "C", { coalition: true }), { taken: 1, total: 2 });
+  assert.deepEqual(read("ab", "C", { coalition: true }), { taken: 0, total: 0 });
+  assert.equal(read("ab", "A", { counts: true }).taken, .3);
+});

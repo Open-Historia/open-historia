@@ -99,14 +99,16 @@ test("quarterly decisions are optional for a player, automatic abroad and privat
   assert.notEqual(bankFor(fixed, "Spain").rate, openingRate("Spain"));
   const source = previewBank(seeded, owner, bank(20, true));
   const auto = advance(source, first, review);
-  assert.deepEqual(bankFor(auto, owner), bank(18, true));
+  const forecast = view(source, owner, first).bank.automaticRate;
+  assert.ok(forecast < 18);
+  assert.deepEqual(bankFor(auto, owner), bank(forecast, true));
   const notices = report(auto);
   assert.equal(notices.length, 1);
   assert.deepEqual(notices[0].audience, [owner]);
   assert.equal(notices[0].date, review);
   const year = advance(source, first, "2017-01-01");
   const parts = advance(reload(advance(auto, review, "2016-07-01")), "2016-07-01", "2017-01-01");
-  assert.deepEqual(bankFor(year, owner), bank(12, true));
+  assert.equal(bankFor(year, owner).automatic, true);
   assert.deepEqual(bankFor(parts, owner), bankFor(year, owner));
   assert.equal(year.countryStats[owner].economy.inflation, parts.countryStats[owner].economy.inflation);
   assert.deepEqual(financeNews(auto, review, "2016-04-02", game, s => s).filter(e => e.id.startsWith("bank-")), []);
@@ -138,4 +140,15 @@ test("one reviewed change saves the rate, taxes and project ceiling together, wi
   for (const bad of [{ limit: null }, { limit: -1 }, { bank: bank(49) }, { grant: true }]) {
     assert.equal(submit(seeded, { sector: { ...sector, ...bad } }), null);
   }
+});
+
+test("the bank can reach the same economic target in one review from either extreme", () => {
+  const aim = (rate, inflation, gdpGrowth = 2, unemployment = 5, burden = 5) =>
+    reviewBank({ inflation, gdpGrowth, unemployment }, bank(rate, true), { days: 0, points: 0 }, review, burden).automaticRate;
+  assert.equal(aim(-10, 2), 2.5);
+  assert.equal(aim(35, 2), 2.5);
+  assert.ok(aim(0, 25) > 20);
+  assert.ok(aim(35, -4) < 0);
+  assert.ok(aim(0, 10, -5, 15, 50) < aim(0, 10));
+  for (const inflation of [-100, 0, 5, 1000]) assert.ok(validBank(bank(aim(0, inflation), true)));
 });

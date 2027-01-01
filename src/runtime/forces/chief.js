@@ -50,7 +50,7 @@ export const commandDesk = ({ world, game, ground, era = 2, navies = false, airc
   const drops = forces.drops.some(own);
   const air = aircraft ? forces.wings.filter(wing => {
     if (!own(wing) || wing.rebase || wing.board || wing.mission?.clearance || (live(wing.mission) && (!replacing || wing.mission.landing))) return false;
-    if (drops && (arms.of(wing.unitType) ?? arms.airRole(wing.kind, player))?.lift > 0) return false;
+    if (drops && arms.wing(wing)?.lift > 0) return false;
     return true;
   }) : [];
   const relations = borderRelations(world, ground);
@@ -181,7 +181,7 @@ const addAirOrders = (desk, area, task, points, add) => {
       if (!live(wing.mission) || wing.mission.kind !== "grounded") add("air", wing.id, { kind: "grounded" }, at);
       continue;
     }
-    const fig = arms.of(wing.unitType) ?? arms.airRole(wing.kind, wing.owner);
+    const fig = arms.wing(wing);
     if (fig?.base !== "air" || wing.ready < READY_LEAST) continue;
     const canFly = kind => {
       if (kind === "scout") return fig.seesAircraft || fig.seesShips || fig.seesSubmarines;

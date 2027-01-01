@@ -18,6 +18,7 @@
 //
 // Every write goes through applyProjectOpsToWorld with actor "player", the door
 // that lets a government touch its own programmes only.
+import BadgeImage from "./BadgeImage.jsx";
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { APP_HEIGHT, useCanHover, useTouchPrimary } from "../../runtime/mobileUi.js";
 
@@ -378,8 +379,6 @@ export const resolveOwnerFlagUrl = (owner, ownerFlags, chosenOnly = false) => {
 };
 
 const OwnerBadge = ({ flagUrl, mine, name }) => {
-  const [flagFailed, setFlagFailed] = useState(false);
-  useEffect(() => { setFlagFailed(false); }, [flagUrl]);
 
   return (
     <div style={{ alignItems: "center", display: "flex", gap: "0.35rem", marginTop: "0.25rem", minWidth: 0 }}>
@@ -399,14 +398,12 @@ const OwnerBadge = ({ flagUrl, mine, name }) => {
         width: "1.3rem",
       }}
       >
-        {flagUrl && !flagFailed ? (
-          <img
-            alt=""
-            src={bundledFlagUrl(flagUrl)}
-            onError={() => setFlagFailed(true)}
-            style={{ height: "100%", objectFit: "cover", width: "100%" }}
-          />
-        ) : nameInitials(name)}
+        <BadgeImage
+          alt=""
+          src={flagUrl && bundledFlagUrl(flagUrl)}
+          fallback={nameInitials(name)}
+          style={{ height: "100%", objectFit: "cover", width: "100%" }}
+        />
       </span>
       <span
         data-no-translate
@@ -761,7 +758,13 @@ const ProjectCard = memo(({ project, production, fundingProjection, fundingMode,
             </div>)}
           </div> : project.paidMinor != null &&
             <span>{uiString("Actually paid to date: {{amount}}", { amount: formatTreasuryMinor(project.paidMinor, displayCurrency) })}</span>}
-          {detailsOpen && <>
+          {project.investment?.blocked && <span>{uiString("Investment suspended")}</span>}
+          {detailsOpen && project.investment && <>
+            <span>{uiString("Start date")} · {formatGameDateShort(project.startedAt, getStoredLanguage())}</span>
+            <span>{uiString("Investor ownership")} · {project.investment.stake}%</span>
+            <span>{uiString("Local profit tax")} · {project.investment.tax}%</span>
+          </>}
+          {detailsOpen && !project.investment && <>
             <span>{uiString("Start date")} · {formatGameDateShort(project.startedAt, getStoredLanguage())} · {uiString("90 days")}</span>
             <span>{uiString("Domestic production")} +10 {uiString("percentage points")}</span>
           </>}

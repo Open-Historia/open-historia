@@ -85,9 +85,11 @@ test("one request per post: it waits for the simulation to go idle, asks once, a
 
 test("the screen asks through the one guard, only when opened, and never in a shared game", () => {
   const screen = read("../GameUI/rostraComments.jsx");
-  assert.match(screen, /commentsFlights\s*\n?\s*\.run\(key, \(\) => generateRostraComments\(\{ postId: post\.id \}\)\)/);
+  assert.match(screen, /const postId = post\?\.id;/);
+  assert.match(screen, /const key = commentsFlightKey\(gameIdNow\(\), postId\);/);
+  assert.match(screen, /commentsFlights\s*\.run\(key, \(\) => generateRostraComments\(\{ postId \}\)\)/);
   assert.equal([...screen.matchAll(/generateRostraComments\(/g)].length, 1);
-  assert.match(screen, /if \(!post\?\.id \|\| shared\) return;/);
+  assert.match(screen, /if \(!postId \|\| shared\) return;/);
   assert.match(screen, /if \(!written && !commentsFlights\.pending\(key\)\) ask\(\);/);
   assert.equal(/useEffect\([^)]*ask\(/s.test(screen), false, "nothing asks by itself");
   assert.match(screen, /className="oh-working-ring"/);

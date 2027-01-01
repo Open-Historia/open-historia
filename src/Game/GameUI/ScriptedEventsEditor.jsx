@@ -255,7 +255,11 @@ const ScriptedEventsEditor = ({
     scriptedEvents: events.map((event) => clean(event?.title)).filter(Boolean),
   }), [polityOptions, regionNames, world, events]);
   useEffect(()=>{onManagerOpenChange?.(inline?Boolean(regionPicker):managerOpen);},[inline,regionPicker,managerOpen,onManagerOpenChange]);
-  const textAreas = useRef({});
+  const [textAreas] = useState(() => new Map());
+  const rememberArea = (key) => (node) => {
+    if (node) textAreas.set(key, node);
+    else textAreas.delete(key);
+  };
   const authoringPane = useRef(null);
   const timelineList = useRef(null);
   useEffect(()=>{
@@ -373,7 +377,7 @@ const ScriptedEventsEditor = ({
   const impactHolder = (eventIndex, outcomeIndex) => (outcomeIndex === null ? events[eventIndex] : array(events[eventIndex]?.outcomes)[outcomeIndex]);
   const openTextPicker = (eventIndex, outcomeIndex = null) => {
     const key = outcomeIndex === null ? `event-${eventIndex}` : `outcome-${eventIndex}-${outcomeIndex}`;
-    const area = textAreas.current[key];
+    const area = textAreas.get(key);
     setRegionPicker({ kind: "text", eventIndex, outcomeIndex, key, start: area?.selectionStart ?? null, end: area?.selectionEnd ?? null });
   };
   const finishRegionPicker = (regions) => {
@@ -400,9 +404,10 @@ const ScriptedEventsEditor = ({
     const next = insertAtCursor(holder?.text || "", regionNameList(regions), picker.start, picker.end);
     if (picker.outcomeIndex === null) patchEvent(picker.eventIndex, { text: next.value });
     else patchOutcome(picker.eventIndex, picker.outcomeIndex, { text: next.value });
-    const area = textAreas.current[picker.key];
+    const area = textAreas.get(picker.key);
     if (area) {
       window.requestAnimationFrame(() => {
+        if (textAreas.get(picker.key) !== area) return;
         area.focus();
         area.setSelectionRange(next.cursor, next.cursor);
       });
@@ -541,7 +546,7 @@ const ScriptedEventsEditor = ({
             {pickRegionsButton(() => openTextPicker(index))}
           </div>
           <textarea
-            ref={(node) => { textAreas.current[`event-${index}`] = node; }}
+            ref={rememberArea(`event-${index}`)}
             data-no-translate
             aria-label="Scripted event text"
             rows={4}
@@ -753,7 +758,7 @@ const ScriptedEventsEditor = ({
                       <label style={styles.fieldLabelStyle}>What happens</label>
                       {pickRegionsButton(() => openTextPicker(index, outcomeIndex))}
                     </div>
-                    <textarea ref={(node) => { textAreas.current[`outcome-${index}-${outcomeIndex}`] = node; }} aria-label="Outcome text" rows={3} style={{...styles.inputStyle,resize:"vertical",width:"100%"}} value={outcome.text || ""} onChange={(e) => { const rows=[...array(event.outcomes)]; rows[outcomeIndex]={...outcome,text:e.target.value}; patchEvent(index,{outcomes:rows}); }} placeholder="What happens if this outcome is selected?" />
+                    <textarea ref={rememberArea(`outcome-${index}-${outcomeIndex}`)} aria-label="Outcome text" rows={3} style={{...styles.inputStyle,resize:"vertical",width:"100%"}} value={outcome.text || ""} onChange={(e) => { const rows=[...array(event.outcomes)]; rows[outcomeIndex]={...outcome,text:e.target.value}; patchEvent(index,{outcomes:rows}); }} placeholder="What happens if this outcome is selected?" />
                   </div>
                   {!hasText && <div style={{ color: "#fbbf24", fontSize: "0.62rem", lineHeight: 1.35, marginTop: "0.25rem" }}>Add outcome text before saving. Blank outcomes are discarded.</div>}
                   <div style={{ marginTop: "0.45rem" }}>

@@ -210,3 +210,48 @@ test("N029: pending atomic PTR replacements use the same live visibility as acce
   layer.render(gl, frame);
   assert.deepEqual(drawnOwners(layer, drawnTextures), ["New Bulgaria"]);
 });
+
+test("losing a program while leaving the map still releases other handles and permits a fresh upload", (t) => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  const { gl, drawnTextures } = fakeGl();
+  const map = fakeMap(), row = entry("Testland");
+  const layer = createPolityTextCustomLayer({ preparedEntries: [row], debugBaseline: true });
+  layer.onAdd(map, gl);
+  layer.render(gl, frame);
+  const old = row.texture;
+  assert.ok(old);
+  const removed = [];
+  gl.deleteBuffer = item => { removed.push(item); throw new Error("buffer already gone"); };
+  gl.deleteProgram = item => { removed.push(item); throw new Error("program already gone"); };
+  layer.onRemove(map, gl);
+  assert.equal(removed.length, 4);
+  assert.deepEqual(warnings.mock.calls.map(({ arguments: args }) => args[1]).sort(),
+    ["deleteBuffer", "deleteBuffer", "deleteProgram", "deleteProgram"]);
+  for (const key of ["_textureProgram", "_lineProgram", "_map", "_gl"]) assert.equal(layer[key], null);
+  for (const key of ["ribbonBuffer", "lineBuffer", "texture", "ribbonArray"]) assert.equal(row[key], null);
+  const restored = fakeGl();
+  layer.onAdd(map, restored.gl);
+  layer.render(restored.gl, frame);
+  assert.notEqual(row.texture, old);
+  assert.deepEqual(drawnOwners(layer, restored.drawnTextures), ["Testland"]);
+  assert.deepEqual(drawnTextures, [old]);
+  layer.onRemove(map, restored.gl);
+});
+
+test("a failed label upload releases the buffer already allocated and retries next frame", () => {
+  const { gl, drawnTextures } = fakeGl();
+  const map = fakeMap(), row = entry("Testland");
+  const layer = createPolityTextCustomLayer({ preparedEntries: [row], debugBaseline: false });
+  layer.onAdd(map, gl);
+  const create = gl.createTexture;
+  const released = [];
+  gl.createTexture = () => { throw new Error("lost between allocation calls"); };
+  gl.deleteBuffer = b => released.push(b);
+  layer.render(gl, frame);
+  assert.equal(released.length, 1);
+  assert.ok(!row.texture && !row.ribbonBuffer);
+  gl.createTexture = create;
+  layer.render(gl, frame);
+  assert.deepEqual(drawnOwners(layer, drawnTextures), ["Testland"]);
+  layer.onRemove(map, gl);
+});

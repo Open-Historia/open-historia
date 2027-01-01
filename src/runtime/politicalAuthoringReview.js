@@ -8,7 +8,7 @@ const record = v => v && typeof v === "object" && !Array.isArray(v);
 const stable = v => Array.isArray(v) ? v.map(stable) : record(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])) : v;
 export const samePoliticalAuthoringValue = (a,b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
 const valueAt = (actor,path) => {
-  const match = /^([^.\[]+)(?:\[([^\]]+)\])?(?:\.(.+))?$/.exec(path);
+  const match = /^([^.[]+)(?:\[([^\]]+)\])?(?:\.(.+))?$/.exec(path);
   if (!match) return undefined;
   let value = actor?.[match[1]];
   if (match[2]) value = Array.isArray(value) ? value.find(row=>row?.id===match[2]) : undefined;

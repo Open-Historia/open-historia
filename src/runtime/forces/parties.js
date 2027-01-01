@@ -222,6 +222,16 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
   // Whether a host's ground and lines feed a's troops: one of its own side's, or one that has given it leave
   // to be there (a base in an ally's country) and is not its enemy.
   const feeds = (a, host) => together(a, host) || (typeof access === "function" && Boolean(nameKey(host)) && !hostile(a, host) && leave(a, host));
+  // A foreign front needs more than a supply route. A partner in another
+  // conflict is not automatically a base against this particular target.
+  const mayStage = (guest, host, target = "") => {
+    const one = nameKey(guest), other = nameKey(host);
+    if (!one || !other || other === nameKey(target)) return false;
+    if (one === other) return true;
+    if (hostile(guest, host)) return false;
+    if (together(guest, host) && (!target || hostile(host, target))) return true;
+    return leave(guest, host) && access?.mayStage?.(guest, host) === true;
+  };
   // The wars being fought in which a name is on one side, and those it fights in them.
   const enemiesOf = (name) => [...(enemies.get(nameKey(name)) ?? [])];
   const atWar = (name) => (enemies.get(nameKey(name))?.size ?? 0) > 0;
@@ -281,7 +291,7 @@ export const relationsOf = ({ wars = [], access = null, kinOf = null, incursion 
     return [...keys];
   };
   const kinKey = (name) => kin(name);
-  return { hostile, hostileTo, hostileKeys, paused, togetherKeys, kinKey, leaves: leave, together, feeds, mayEnter, enemiesOf, atWar, foesOf, fights, fought };
+  return { hostile, hostileTo, hostileKeys, paused, togetherKeys, kinKey, leaves: leave, together, feeds, mayEnter, mayStage, enemiesOf, atWar, foesOf, fights, fought };
 };
 
 // THE RULE. What troops do on the ground is set by their mode (state.js), not by the order they are under: a

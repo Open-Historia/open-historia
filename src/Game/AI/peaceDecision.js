@@ -18,13 +18,13 @@ export const peaceDecisionTool = {
 
 export function peaceInstruction({ speakingAs, playerCountry, peaceTurn }) {
   return [
-    "Respond only as " + speakingAs + " to " + playerCountry + ". Read the dated note before the transcript. Keep actual commitments. Reassess old demands in light of today's front.",
+    "Respond only as " + speakingAs + " to " + playerCountry + ". Read the dated note before the transcript. Keep actual commitments. Preserve both sides’ explicit limits. Reassess provisional demands in light of today's front.",
     peaceTurn,
     "Return one answer_peace_offer result. The style and language rules apply to reply and memorySummary. The other fields use the exact codes given here.",
     "decision = accept signs the EXACT offer immediately and unconditionally. decline rejects it. counter submits revised terms for the other side to sign. defer leaves the proposal open only if clarification is essential or the letter is unrelated.",
     "counterTerms must be empty unless decision is counter. Never counter with the original terms. A condition requires a counter.",
     "reply: state your decision and one political reason in the player's language. Why is it in your country's interest? The game prints the exact terms separately. No figures, dates, terms, labels or hidden lines in reply.",
-    "memorySummary: keep the complete thread memory under 1200 characters. Preserve who promised, requested or refused what, deadlines and commitments. Record the decision, never invent implementation or a signature by the other party.",
+    "memorySummary: keep the complete thread memory under 1200 characters. Preserve each side’s firm limits, any explicit reversals, refusals, deadlines and commitments. Record the decision, never invent implementation or a signature by the other party.",
     "reaction: one emoji if warranted, otherwise empty.",
   ].join("\n");
 }

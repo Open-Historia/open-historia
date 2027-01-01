@@ -124,7 +124,7 @@ export const isBoundToDefend = (world, ally, country) => defendersOf(world, coun
 
 // A land run checks the same pair on every disputed cell. Remember each
 // country's defenders once, only for this snapshot. Read both ledgers
-// up front so the worker invalidates a run on either kind of treaty edit.
+// up front so the worker invalidates a run on a treaty or subject change.
 export const defenceAccess = world => {
   const bonds = { agreements: world?.agreements, institutions: world?.institutions };
   const lookup = new Map();
@@ -132,10 +132,50 @@ export const defenceAccess = world => {
     if (!lookup.has(country)) lookup.set(country, new Set(defendersOf(bonds, country).map(row => fold(row.ally))));
     return lookup.get(country);
   };
-  return (a, b) => {
-    const x = fold(a), y = fold(b);
-    return !!x && !!y && x !== y && (allies(x).has(y) || allies(y).has(x));
+  const passage = new Map(), command = new Map();
+  const allow = (table, guest, host) => {
+    if (!guest || !host || guest === host) return;
+    if (!table.has(guest)) table.set(guest, new Set());
+    table.get(guest).add(host);
   };
+  // Only these two subject types put defence in the overlord's hands.
+  for (const row of list(world?.puppets)) {
+    if (fold(row?.status) !== "active" || !["satellite", "protectorate"].includes(fold(row.kind))) continue;
+    allow(command, fold(row.overlord), fold(row.puppet));
+  }
+  for (const pact of list(bonds.agreements)) {
+    if (fold(pact?.status) !== "active" || fold(pact.type) !== "military_access") continue;
+    const parties = list(pact.parties).map(fold);
+    if (parties.length !== 2 || !parties.every(Boolean) || parties[0] === parties[1]) continue;
+    if (pact.reciprocalAccess === true) {
+      allow(passage, parties[0], parties[1]);
+      allow(passage, parties[1], parties[0]);
+    } else {
+      const guest = fold(pact.grantee), host = fold(pact.grantor);
+      if (parties.includes(guest) && parties.includes(host)) allow(passage, guest, host);
+    }
+  }
+  const access = (a, b) => {
+    const x = fold(a), y = fold(b);
+    return !!x && !!y && x !== y && (command.get(x)?.has(y) === true || passage.get(x)?.has(y) === true
+      || allies(x).has(y) || allies(y).has(x));
+  };
+  // Passage is not a blank cheque to open a front. Outside a common war
+  // a host must grant access AND be a full ally. A unilateral guarantee,
+  // observer seat or an agreement in the other direction cannot do that.
+  access.mayStage = (guest, host) => {
+    const a = fold(guest), b = fold(host);
+    if (command.get(a)?.has(b)) return true;
+    if (!passage.get(a)?.has(b)) return false;
+    return list(bonds.agreements).some(row => fold(row?.status) === "active"
+      && DEFENSIVE_AGREEMENT_TYPES.includes(fold(row.type))
+      && [a, b].every(name => list(row.parties).some(party => fold(party) === name)))
+      || Object.values(bonds.institutions?.byId ?? {}).some(row =>
+        fold(row?.status) === "active" && DEFENSIVE_INSTITUTION_KINDS.includes(fold(row.kind))
+        && [a, b].every(name => list(row.members).some(member =>
+          fold(member?.status || "member") === "member" && fold(member?.polity) === name)));
+  };
+  return access;
 };
 
 // Those a war begun by `attackers` against `defenders` calls on: bound to defend the first of the defenders, and

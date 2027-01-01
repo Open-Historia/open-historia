@@ -1,3 +1,4 @@
+import BadgeImage from "./BadgeImage.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import DesignerInstitutionProfile from "./DesignerInstitutionProfile.jsx";
@@ -61,9 +62,7 @@ const readSmallRasterAsDataUrl = (file) => new Promise((resolve, reject) => {
 });
 
 const InstitutionLogoPreview = ({ draft, previewUrl = "", size = "4.2rem" }) => {
-  const [failed, setFailed] = useState(false);
   const resolved = previewUrl || institutionLogoUrl(draft || {});
-  useEffect(() => setFailed(false), [resolved]);
   const initials = String(draft?.shortName || draft?.name || draft?.id || "ORG")
     .trim()
     .split(/\s+/g)
@@ -75,9 +74,10 @@ const InstitutionLogoPreview = ({ draft, previewUrl = "", size = "4.2rem" }) => 
 
   return (
     <div style={{ alignItems: "center", background: "var(--oh-grey-raised)", border: "1px solid var(--oh-grey-border)", borderRadius: "14px", display: "flex", flex: "0 0 auto", height: size, justifyContent: "center", overflow: "hidden", width: size }}>
-      {resolved && !failed
-        ? <img alt="" aria-hidden="true" onError={() => setFailed(true)} src={resolved} style={{ maxHeight: `calc(${size} - 0.7rem)`, maxWidth: `calc(${size} - 0.7rem)`, objectFit: "contain" }} />
-        : <span style={{ color: "var(--oh-grey-text)", fontSize: "0.78rem", fontWeight: 900, letterSpacing: "0.05em" }}>{initials}</span>}
+      <BadgeImage alt="" aria-hidden="true"
+        src={resolved} style={{ maxHeight: `calc(${size} - 0.7rem)`, maxWidth: `calc(${size} - 0.7rem)`, objectFit: "contain" }}
+        fallback={<span style={{ color: "var(--oh-grey-text)", fontSize: "0.78rem", fontWeight: 900, letterSpacing: "0.05em" }}>{initials}</span>}
+      />
     </div>
   );
 };

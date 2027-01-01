@@ -34,7 +34,7 @@ const figure = (label, value, tone) =>
     </div>;
 const change = (a, b) => <span dir="ltr">{a} → {b}</span>;
 
-function SectorIcon({ sector }) {
+export function SectorIcon({ sector }) {
     // i18n-ignore: vector paths for resource symbols.
     const paths = {
         energy: "M14 2 4 14h6l-1 8 11-13h-7z",
@@ -195,11 +195,12 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
     return <div className="oh-production-review" data-oh-part="country.stockReview">
         <h4>{t("Strategic reserves")} · {t(sectors[sector])}</h4>
         {figure("Domestic production", (row.estimated ? "~" : "") + percent(row.domestic))}
-        {figure("Daily output value", <>~{money(stockValue(world, country, sector, Math.round(row.domestic * RESERVE_DAY / 100)), currency)}</>)}
+        {figure("Daily output value", <>~{money(stockValue(world, country, sector, Math.round(row.domestic * RESERVE_DAY / 100), row), currency)}</>)}
         {figure("Available", duration(amount / RESERVE_DAY))}
-        {figure("Reserve value", <>~{money(stockValue(world, country, sector, amount), currency)}</>)}
+        {figure("Reserve value", <>~{money(stockValue(world, country, sector, amount, row), currency)}</>)}
         {!!use?.[sector] && figure("Factory use", percent(use[sector] * 100 / RESERVE_DAY))}
         {row.need === 0 && figure(netStorage < 0 ? "From reserves" : "To storage per day", duration(Math.abs(netStorage) / RESERVE_DAY))}
+        {!offer && !row.need && amount < RESERVE_LIMIT && <small>{t("Too little uncommitted supply for this purchase.")}</small>}
         {row.need > 0 && <>
             {figure("Shortfall", percent(row.gap))}
             {figure("From reserves", percent(row.covered))}

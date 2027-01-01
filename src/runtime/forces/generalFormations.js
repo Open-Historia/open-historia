@@ -16,7 +16,7 @@ import { askedLayout, deployScene } from "./deploy.js";
 import { chooseFormation, layOutFormation } from "./formationKinds.js";
 import { holdersOf, nameKey, relationsOf } from "./parties.js";
 import { borderLine } from "./staff.js";
-import { marches, normalizeForces } from "./state.js";
+import { formationRegion, marches, normalizeForces } from "./state.js";
 
 // A general's order to so many formations or more is laid out in a formation; fewer go as he gave it.
 export const GENERAL_FORMATION_LEAST = 3;
@@ -46,7 +46,7 @@ export const readingOf = ({ atlas, era = 2, cities = [], forces = null, wars = [
     troops: normalizeForces(forces).formations.map((formation) => ({
       ...formation,
       key: nameKey(formation.owner),
-      region: atlas.regionAt(formation.lng, formation.lat),
+      region: formationRegion(atlas, formation),
       attack: 1,
       quality: 1,
       stock: Number(formation.stock) || 0,

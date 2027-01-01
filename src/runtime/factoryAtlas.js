@@ -28,7 +28,8 @@ export function startingPlants(name) {
 export const plantKinds = ["civil", "military", "docks"];
 export const emptyPlants = () => ({ civil: 0, military: 0, docks: 0 });
 export const plantCount = row => row.civil + row.military + row.docks;
-export const availableSlots = row => Math.max(0, row.slots - plantCount(row) - (row.reserved || 0));
+export const occupiedSlots = row => plantCount(row) + (row.reserved || 0);
+export const availableSlots = row => Math.max(0, row.slots - occupiedSlots(row));
 
 // Manufacturing value added, in campaign dollars per year. Defence plants
 // chiefly supply the forces. Calibrate to the country's own 2016 output

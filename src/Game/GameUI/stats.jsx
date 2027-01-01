@@ -57,6 +57,7 @@ import { publicOpeningRoster } from "../../runtime/modernDayPolitics.js";
 import { previewEconomy, isModernDayEconomy, isEstimatedIndicator, isOpeningReading, rankingEconomy } from "../../runtime/modernDayEconomy.js";
 import { modernDayFinanceView } from "../../runtime/modernDayFinance.js";
 import { BudgetSettings } from "./BudgetSettings.jsx";
+import { InvestmentDesk } from "./InvestmentDesk.jsx";
 import { CountryResources } from "./CountryResources.jsx";
 import { IndustrySummary } from "./IndustrySummary.jsx";
 import { CountryProduction } from "./ProductionPanel.jsx";
@@ -1700,7 +1701,7 @@ const societyMetrics = [
     ...RANKING_METRICS.filter(m => overviewMetrics.includes(m.key)),
 ];
 
-const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simulated, displayCurrency, player, shared }) => {
+const StartingEconomy = ({ world, country, flags, estimated, estimatedPopulation, simulated, displayCurrency, player, shared }) => {
     const unseen = useUnseenEventIds();
     const accounts = useMemo(() => modernDayFinanceView(world, country, player.date, undefined, player.code), [world, country, player.date, player.code]);
     const sheet = world.countryStats[country];
@@ -1737,9 +1738,10 @@ const StartingEconomy = ({ world, country, estimated, estimatedPopulation, simul
             {!shared && player.code === country && (accounts || sheet.continuity?.progressionBlocked) &&
                 <BudgetSettings key={"policy-" + country} world={world} country={country} currency={displayCurrency}
                     unseen={unseen.size > 0} paused={!accounts} />}
+            {visible && <InvestmentDesk key={"capital-" + country} world={world} country={country} currency={displayCurrency} flags={flags} />}
             <dl className="oh-country-markets">{markets.map(row)}</dl>
             {visible && <IndustrySummary world={world} country={country} currency={displayCurrency} />}
-            {visible && <CountryResources key={country} world={world} country={country} currency={displayCurrency} />}
+            {visible && <CountryResources key={country} world={world} country={country} flags={flags} currency={displayCurrency} />}
             <div className="oh-country-section-heading">{uiString("Population and society")}</div>
             <dl className="oh-country-markets">{societyMetrics.map(row)}</dl>
             <OpeningFigures displayCurrency={displayCurrency} estimated={estimated} money simulated={simulated}
@@ -3044,6 +3046,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             )}
             {statsView === "politics" && (
                 <PoliticalOverview
+                    key={JSON.stringify([activeGameId, resolvedTargetKey || targetCountry])}
                     profile={publicPoliticalProfile}
                     economy={isPlayer && player.gameKey === activeGameId && !sharedGame && !isSharedMultiplayerSession()
                         && !sourceReviewUnseen.size && !worldSnapshot?.activeInteractive && !isSimulationBusy() ? {
@@ -3122,7 +3125,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             {initialEconomy && !statSheetDefinitionError && (
                 <StartingEconomy world={initialEconomy.sheet === worldSnapshot?.countryStats?.[resolvedTargetKey] ? worldSnapshot
                     : { ...worldSnapshot, countryStats: { ...worldSnapshot.countryStats, [resolvedTargetKey]: initialEconomy.sheet } }}
-                    country={resolvedTargetKey} estimated={initialEconomy.estimated}
+                    country={resolvedTargetKey} flags={customFlags} estimated={initialEconomy.estimated}
                     simulated={initialEconomy.simulated} estimatedPopulation={initialEconomy.estimatedPopulation}
                     displayCurrency={displayCurrency} player={player} shared={sharedGame} />
             )}
@@ -3213,7 +3216,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 </div>
                 {detailedAccounts && productionEnabled && !sharedGame && !sourceReviewUnseen.size &&
                     <IndustrySummary world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
-                {detailedAccounts && !sharedGame && !sourceReviewUnseen.size && <CountryResources key={resolvedTargetKey}
+                {detailedAccounts && !sharedGame && !sourceReviewUnseen.size && <InvestmentDesk key={"capital-" + resolvedTargetKey}
+                    country={resolvedTargetKey} world={worldSnapshot} currency={displayCurrency} flags={customFlags} />}
+                {detailedAccounts && !sharedGame && !sourceReviewUnseen.size && <CountryResources flags={customFlags} key={resolvedTargetKey}
                     world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} />}
                 {/* National stability */}
                 <div style={{ ...cardStyle, marginTop: "1rem" }}>

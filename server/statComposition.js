@@ -14,7 +14,7 @@ const cleanLabel=value=>String(value).normalize("NFKC").trim().replace(/\s+/gu,"
 export const compositionCategoryIdentity=label=>cleanLabel(label).toLowerCase();
 const reservedLabels=new Set([...Object.getOwnPropertyNames(Object.prototype),"prototype"].map(name=>name.toLowerCase()));
 const validLabel=label=>typeof label==="string"&&label.length<=60&&cleanLabel(label).length<=60&&label.trim()&&
-  /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'\u2019()&/\-]*$/u.test(cleanLabel(label))&&
+  /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .,'\u2019()&/-]*$/u.test(cleanLabel(label))&&
   !reservedLabels.has(compositionCategoryIdentity(label));
 const dynamicColors=["#60a5fa","#f97316","#34d399","#e879f9","#facc15","#22d3ee","#fb7185","#a78bfa","#84cc16","#f472b6","#38bdf8","#d97706","#14b8a6","#c084fc","#a3e635","#f43f5e"];
 const dynamicColor=label=>{

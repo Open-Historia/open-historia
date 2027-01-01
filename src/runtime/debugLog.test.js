@@ -1138,3 +1138,22 @@ test("E5 the dropped count the Diagnostics panel shows is what the cap rolled of
     clearDebugLog({ silent: true });
     assert.equal(getDebugLogDroppedCount(), 0, "a cleared log has dropped nothing");
 });
+
+test("losing access to storage does not interrupt an event or unmask a known value", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const sample = "test-only-private-value-1234";
+    store.set("sample_api_key", sample);
+    try {
+        logDebugEvent("game", "First read " + sample);
+        Object.defineProperty(globalThis, "localStorage", {
+            configurable: true, get() { throw new Error("storage disabled"); },
+        });
+        logDebugEvent("game", "Later read " + sample);
+        const message = getDebugLogEntries().at(-1).message;
+        assert.match(message, /Later read/);
+        assert.equal(message.includes(sample), false);
+    } finally {
+        Object.defineProperty(globalThis, "localStorage", original);
+        store.delete("sample_api_key");
+    }
+});

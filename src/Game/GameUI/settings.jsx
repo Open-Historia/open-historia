@@ -663,11 +663,6 @@ const ApiProviderSelector = ({ provider, onProviderChange }) => {
         .filter((option) => providerMatchesQuery(option, normalizedQuery));
     const groupedProviders = groupProviders(filteredProviders);
 
-    useEffect(() => {
-        setQuery("");
-        setIsCatalogOpen(false);
-    }, [provider]);
-
     const handleProviderSelect = (value) => {
         onProviderChange(value);
         setQuery("");
@@ -1300,7 +1295,7 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
     if (connection.provider === HARNESS_PROVIDER) {
         return (
             <>
-            <ApiProviderSelector provider={connection.provider} onProviderChange={set("provider")} />
+            <ApiProviderSelector key={JSON.stringify([connection.id, connection.provider])} provider={connection.provider} onProviderChange={set("provider")} />
             <SettingsInput label="Connection name" value={connection.name} onChange={set("name")} placeholder={meta.label} />
             <HarnessConnectionFields connection={connection} />
             </>
@@ -1308,7 +1303,7 @@ const ConnectionFields = ({ connection, sharedBy = 1 }) => {
     }
     return (
         <>
-        <ApiProviderSelector provider={connection.provider} onProviderChange={set("provider")} />
+        <ApiProviderSelector key={JSON.stringify([connection.id, connection.provider])} provider={connection.provider} onProviderChange={set("provider")} />
         <SettingsInput label="Connection name" value={connection.name} onChange={set("name")} placeholder={meta.label} />
         {selfHosted && (
             <SettingsInput

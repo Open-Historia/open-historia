@@ -17,7 +17,7 @@ export function countryColumns({ atlas, holders, ground, relations }, owner, tar
       const holder = nameKey(name);
       // A co-belligerent may take a strip of the front overnight. It
       // remains a passage for this war, never a new territorial goal.
-      const allied = holder && relations?.together(owner, name) && relations.hostile(name, target);
+      const allied = holder && relations?.mayStage(owner, name, target);
       sides.set(i, holder === us ? 1 : holder === them ? 2 : allied ? 3 : 0);
     }
     return sides.get(i);

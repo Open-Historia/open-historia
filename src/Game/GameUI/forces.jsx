@@ -263,7 +263,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   const [units, setUnits] = useState(getUnits());
   const [mode, setMode] = useState(getInteractionMode());
   const [allowedTypes, setAllowedTypes] = useState(getAllowedUnitTypes());
-  const [deployType, setDeployType] = useState("infantry");
+  const [preferredType, setDeployType] = useState("infantry");
   const [deployStrength, setDeployStrength] = useState(100);
   const [deployComposition, setDeployComposition] = useState("");
   const [deployName, setDeployName] = useState("");
@@ -303,11 +303,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
       ? UNIT_TYPES.filter((t) => allowedTypes.includes(t))
       : UNIT_TYPES;
 
-  useEffect(() => {
-    if (availableTypes.length && !availableTypes.includes(deployType)) {
-      setDeployType(availableTypes[0]);
-    }
-  }, [availableTypes, deployType]);
+  const deployType = availableTypes.includes(preferredType) ? preferredType : availableTypes[0];
 
   const playerCode = getPlayerCode();
   const myUnits = units.filter((u) => u.ownerCode && u.ownerCode === playerCode);
@@ -322,7 +318,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
   );
 
   const startDeploy = () => {
-    if (turnRunning) return;
+    if (turnRunning || !deployType) return;
     const name = deployName.trim() || `${TYPE_LABEL[deployType]} ${myUnits.length + 1}`;
     setInteractionMode({
       kind: "deploy",
@@ -463,7 +459,7 @@ export const ForcesPanel = ({ mapRef, open = false, embeddedHost = null }) => {
             <button data-oh-part="forces.deploy"
               className="oh-tap-row"
               onClick={startDeploy}
-              disabled={turnRunning}
+              disabled={turnRunning || !deployType}
               style={{ width: "100%", background: "var(--oh-ui-active, rgba(59,130,246,0.35))", border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.15))", borderRadius: "6px", color: turnRunning ? "rgba(255,255,255,0.4)" : "white", cursor: turnRunning ? "not-allowed" : "pointer", fontSize: "12px", fontWeight: 600, padding: "6px 0" }}
             >
               Place on map →

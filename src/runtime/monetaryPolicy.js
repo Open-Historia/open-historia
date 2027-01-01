@@ -81,12 +81,13 @@ export function reviewBank(economy, bank, accrued, date, burden, previous) {
     output: round(output + adjust("gdpGrowth", -.08 * gap - .5 * output, -99.99, 100)),
     employment: round(employment + adjust("unemployment", .045 * gap - .5 * employment, 0, 100)),
   };
-  // Move gradually. A severe slump or large debt burden discourages
+  // A severe slump or large debt burden discourages
   // aggressive tightening. A human governor can always choose a fixed rate.
   const goal = neutral + clamp(.35 * (inflation - 2), -2, 4)
     - clamp((burden - 20) / 15, 0, 2) - clamp(-growth / 5, 0, 1);
-  const step = clamp(Math.round((goal - bank.rate) * 4) / 4, -2, 2);
-  const automaticRate = round(clamp(bank.rate + step, MIN_POLICY_RATE, MAX_POLICY_RATE));
+  // Target a quarter-point directly. The old rate, including any fractional
+  // starting rate, only affects the economy through days already accrued.
+  const automaticRate = clamp(Math.round(goal * 4) / 4, MIN_POLICY_RATE, MAX_POLICY_RATE);
   return { economy: next, effects, average: round(average), neutral: round(neutral), automaticRate };
 }
 

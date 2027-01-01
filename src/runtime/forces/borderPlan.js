@@ -8,7 +8,7 @@ import { kmBetween, localKmAround, offsetBy, pointBetween, wayKm } from "./globe
 import { applyForcesOp } from "./ops.js";
 import { borderRelations } from "./activeFighting.js";
 import { incursionsOf, incursionsWhere, nameKey } from "./parties.js";
-import { held, components, frontSections } from "./frontLine.js";
+import { held, components, frontSections, stagingSide } from "./frontLine.js";
 import { ARROW_POINTS_MOST, PATH_POINTS_MOST, marches, normalizeForces, pointOf } from "./state.js";
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -60,15 +60,15 @@ const trace = (path, measure, visit, step = 3) => {
 
 // A brush just across a shared edge may come back to this side, never
 // across water or onto a different island.
-const inset = (reading, owner, point) => {
-  if (held(reading, ...point) === owner) return point;
+const inset = (reading, oursAt, point) => {
+  if (oursAt(held(reading, ...point))) return point;
   const { atlas } = reading;
   const region = atlas.regionAt(...point);
   if (region < 0) return null;
   for (const km of [1, 3, 6]) {
     for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
       const near = pointOf(offsetBy(...point, x * km, y * km, atlas.measure));
-      if (!near || held(reading, ...near) !== owner) continue;
+      if (!near || !oursAt(held(reading, ...near))) continue;
       const home = atlas.regionAt(...near);
       if (region === home || atlas.regions[region].links.some(edge =>
         atlas.links[edge].kind === "land" && acrossLink(atlas.links[edge], region) === home)) return near;
@@ -83,11 +83,12 @@ export const drawFront = ({ ground, player, world, era = 2, points, relations = 
   const { atlas } = ground;
   const length = wayKm(path, atlas.measure);
   if (length < ADVANCE_LEAST_KM) return null;
-  const component = components(ground, owner, true);
+  const oursAt = stagingSide(relations, player);
+  const component = components(ground, owner, true, oursAt);
   const line = [];
   let group;
   const valid = trace(path, atlas.measure, point => {
-    const home = inset(ground, owner, point);
+    const home = inset(ground, oursAt, point);
     if (!home) return false;
     const here = component[atlas.regionAt(...home)];
     group ??= here;
@@ -110,7 +111,7 @@ const distance = (local, lng, lat) => {
 
 // A slower brush puts more points in one stretch. Give it no more
 // troops than another stretch of the same length.
-const stationsAlong = (line, count, ground, owner) => {
+const stationsAlong = (line, count, ground, contains) => {
   const { measure } = ground.atlas;
   const km = [0];
   for (let i = 1; i < line.length; i++) km.push(km[i - 1] + kmBetween(...line[i - 1], ...line[i], measure));
@@ -120,7 +121,7 @@ const stationsAlong = (line, count, ground, owner) => {
     while (next < line.length - 1 && km[next] < at) next++;
     const share = (at - km[next - 1]) / (km[next] - km[next - 1] || 1);
     const point = pointOf(pointBetween(...line[next - 1], ...line[next], share, measure));
-    return held(ground, ...point) === owner ? point : line[next];
+    return contains(held(ground, ...point)) ? point : line[next];
   });
 };
 
@@ -185,7 +186,7 @@ const objectiveRoutes = (assigned, section, objective, ground, allowed, across) 
   const first = objective[0], last = objective.at(-1);
   const line = first[0] < last[0] || (first[0] === last[0] && first[1] < last[1])
     ? objective : [...objective].reverse();
-  const slots = stationsAlong(line, assigned.length, ground, nameKey(section.country));
+  const slots = stationsAlong(line, assigned.length, ground, who => who === nameKey(section.country));
   const rows = [...assigned];
   if (!section.manual || across) {
     const local = localKmAround(...line[0], measure);
@@ -223,7 +224,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
   if ((countrywide || strokes.length) && (!relations.fights(player) || (country && !relations.hostile(player, country)))) return refused("neutral");
   const allowed = point => {
     const who = held(ground, ...point);
-    return who === owner || who === nameKey(country) || (who && relations.feeds(player, who));
+    return who === nameKey(country) || relations.mayStage(player, who, country);
   };
   const foeAt = point => held(ground, ...point) === nameKey(country);
   for (const stroke of strokes) {
@@ -231,11 +232,11 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     if (!path || !advanceDrawn(path, atlas.measure)) return refused("arrow");
     const end = path.at(-1), region = atlas.regionAt(...end);
     if (region < 0 || held(ground, ...end) === owner) return refused("route");
-    if (!objective.length && section.manual && !inset(ground, owner, path[0])) return refused("route");
     const target = ground.ground.holderAt(...end, region);
     if (!relations.hostile(player, target)) return refused("neutral");
     if (country && nameKey(country) !== nameKey(target)) return refused("route");
     country = target;
+    if (!objective.length && section.manual && !inset(ground, stagingSide(relations, player, country), path[0])) return refused("route");
     if (objective.length) {
       if (!trace(path, atlas.measure, foeAt)) return refused("route");
       objective = path;
@@ -246,10 +247,11 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
     sectors.push({ route, local: localKmAround(...path[0], atlas.measure), body: [] });
   }
   if (section.manual && country) section = { ...section, country };
+  const oursAt = stagingSide(relations, player, country);
   const positions = new Map();
   for (const point of section.lines.flat()) {
     const group = section.component[atlas.regionAt(...point)];
-    if (group === undefined || group < 0 || held(ground, ...point) !== owner) {
+    if (group === undefined || group < 0 || !oursAt(held(ground, ...point))) {
       if (section.manual) return refused("stale");
       continue;
     }
@@ -275,7 +277,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
       candidates.push({ unit, group: -1, km2: 0 });
       continue;
     }
-    const home = positions.has(group) && at === owner;
+    const home = positions.has(group) && oursAt(at);
     if (!home && (countrywide || strokes.length || !host || host === owner || relations.hostile(player, host)
         || (!pickedIds.size && host !== nameKey(country)) || (at !== owner && at !== host))) continue;
     if (home && unit.state === "cut-off") continue;
@@ -308,7 +310,7 @@ export const draftBorder = ({ section, ground, player, world, picked = [], count
       continue;
     }
     const line = positions.get(group);
-    const points = section.manual ? stationsAlong(line, units.length, ground, owner) : line;
+    const points = section.manual ? stationsAlong(line, units.length, ground, oursAt) : line;
     assigned.push(...distribute(units, points, atlas.measure));
   }
   const opening = countrywide ? countryOpening({ ...ground, relations }, player, country, assigned) : null;

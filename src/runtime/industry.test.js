@@ -221,7 +221,8 @@ test("a jump ends a temporary import block on the same day as the clock, without
     modernDayTrade: { version: 1, industry: { [country]: { builds: [{ kind: "military", work: 0 }] } },
       sanctions: [{ target: country, from: "Russia", date: day(0), sector: "energy", origin: "nuclear-crisis", until: day(2) }] } };
   const total = scheduleFor(before, country, 0, 5);
-  assert.deepEqual(total.order.first.limited, ["energy"]);
+  // Losing the main fuel supplier also idles the mills that make components.
+  assert.deepEqual(total.order.first.limited, ["energy", "industry"]);
   assert.equal(total.order.first.cost, 0);
   assert.equal(total.order.site.bills[0].date, day(3));
   assert.equal(total.order.site.bills[0].end, day(5));
@@ -328,7 +329,9 @@ test("a disabled air service keeps an old contract idle in the budget as well as
 });
 
 test("factory work and stores cross fiscal reviews on the same dates as a saved campaign", () => {
-  const opening = { ...withWork({ spareGear: 90000, spareVehicles: 40000, builds: [{ kind: "military" }] }),
+  // Provide local components in this isolated one-country economy.
+  const supplied = withWork({ spareGear: 90000, spareVehicles: 40000, builds: [{ kind: "military" }] });
+  const opening = { ...supplied, modernDayTrade: { ...supplied.modernDayTrade, capacity: { [owner]: { industry: 30 } } },
     countryStats: { [owner]: origin.countryStats[owner] },
     modernDayFinance: { version: 1, hiring: { [owner]: "industry" } } };
   const initial = JSON.stringify(opening);

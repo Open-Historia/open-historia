@@ -27,7 +27,7 @@ import { curvedRings, zoneMixOn, zoneNeighbours, zoneWeathersOn, zoneLatOf } fro
 import { parseGameDate } from "../gameDates.js";
 import { kmBetween } from "./globe.js";
 import { isWaterType } from "../regionTypes.js";
-import { ATTRITION_DUG, ATTRITION_SHORT, ATTRITION_TIRED, ATTRITION_WEATHER, ADVANCE_KM, FORCED_COST, ICE_CROSS_MOST_KM, ICE_SHORE_KM, LOW_STOCK_DAYS, GROUND_DEFENCE_MOST, GROUND_PACE_LEAST, GROUND_PACE_MOST, GROUND_SLOW_DEFENCE, GROUND_SLOW_MOST, MARCH_KM, STILL_KM, TERRAIN_BARRED_LEVEL, TERRAIN_DEFENCE_PER_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_GUARD, TIRED_LEGS, TIRED_MARCH, TIRED_PUNCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
+import { ATTRITION_DUG, ATTRITION_SHORT, ATTRITION_TIRED, ATTRITION_WEATHER, ADVANCE_KM, FORCED_COST, FULL_STRENGTH, ICE_CROSS_MOST_KM, ICE_SHORE_KM, LOW_STOCK_DAYS, GROUND_DEFENCE_MOST, GROUND_PACE_LEAST, GROUND_PACE_MOST, GROUND_SLOW_DEFENCE, GROUND_SLOW_MOST, MARCH_KM, STILL_KM, TERRAIN_BARRED_LEVEL, TERRAIN_DEFENCE_PER_LEVEL, TERRAIN_SLOW_PER_LEVEL, TIRED_ADVANCE, TIRED_ATTACK, TIRED_DEFEND, TIRED_GUARD, TIRED_LEGS, TIRED_MARCH, TIRED_PUNCH, TIRED_REST, TIRED_REST_CUT, TIRED_REST_DUG } from "./constants.js";
 
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
@@ -215,14 +215,22 @@ const effectsOf = (state, own, winter = false) => {
   });
 };
 
+// Modern formations lose a share of the personnel still in the field.
+// Quality includes equipment and training. Bound its effect even in custom scenarios.
+export const exposedStrength = (troop) =>
+  Math.max(0, troop.strength ?? FULL_STRENGTH) / FULL_STRENGTH / Math.max(.5, Math.min(2, troop.quality || 1));
+
 // What a day of its weather takes from a formation out in it, in strength: ATTRITION_WEATHER a point of cold or heat,
 // up to (1 + ATTRITION_TIRED) times that spent, ATTRITION_DUG of it behind works, and up to (1 + ATTRITION_SHORT)
 // times short of supply (none reaching it, the whole of that). At sea, nothing: that is the fleets' weather.
-export const weatherLossOf = (troop, sky) => {
+export const weatherLossOf = (troop, sky, era = 2) => {
   const harsh = sky.cold + sky.heat;
   if (!(harsh > 0) || troop.region < 0) return 0;
   const short = troop.feed > 0 ? 1 - Math.min(1, troop.feed) : 1;
-  return harsh * ATTRITION_WEATHER * (1 + ATTRITION_TIRED * spent(troop.tired)) * (troop.works > 0 ? ATTRITION_DUG : 1) * (1 + ATTRITION_SHORT * short);
+  // Carried supplies protect a modern force against exposure even when the
+  // road behind it is cut. Mud, fatigue and visibility still apply in full.
+  const exposed = era === 3 ? exposedStrength(troop) * Math.max(0, 1 - (troop.stock || 0) / LOW_STOCK_DAYS) : 1;
+  return exposed * harsh * ATTRITION_WEATHER * (1 + ATTRITION_TIRED * spent(troop.tired)) * (troop.works > 0 ? ATTRITION_DUG : 1) * (1 + ATTRITION_SHORT * short);
 };
 
 // ---- ice -----------------------------------------------------------------------------------------------------------

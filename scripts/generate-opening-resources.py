@@ -9,7 +9,7 @@ from pathlib import Path
 SERVER = Path(__file__).resolve().parents[1] / "server"
 FBS_ZIP = "FoodBalanceSheets_E_All_Data_(Normalized).zip"
 SERIES = [
-    "EG.IMP.CONS.ZS", "EG.FEC.RNEW.ZS", "NY.GDP.MKTP.CD", "NY.GDP.MINR.RT.ZS",
+    "EG.IMP.CONS.ZS", "EG.USE.PCAP.KG.OE", "EG.FEC.RNEW.ZS", "NY.GDP.MKTP.CD", "NY.GDP.MINR.RT.ZS",
     "NV.AGR.TOTL.ZS", "NV.IND.MANF.ZS", "TX.VAL.MRCH.CD.WT", "TM.VAL.MRCH.CD.WT",
     "TX.VAL.FOOD.ZS.UN", "TM.VAL.FOOD.ZS.UN", "TX.VAL.MMTL.ZS.UN", "TM.VAL.MMTL.ZS.UN",
     "TX.VAL.MANF.ZS.UN", "TM.VAL.MANF.ZS.UN",
@@ -190,6 +190,21 @@ def generate(directory):
                   "Czech Republic": "CZE", "Ivory Coast": "CIV", "São Tomé and Príncipe": "STP", "Cape Verde": "CPV"})
     countries = read_json(SERVER / "seed/default/world.json")["polityOverrides"]
     data = observations(directory)
+    # Preserve the measured energy balance separately. The older map index
+    # rounds all four sectors and caps them at 300, which would discard the
+    # bulk of some exporters' output on a physical market.
+    energy = ["/*! 2016 World Bank WDI (IEA), adapted under CC BY 4.0. See docs/opening-resources.md.",
+              " * Annual primary energy use in kWh per resident and uncapped domestic coverage in percent. */",
+              "export const energyBalances = {"]
+    for country in sorted(countries):
+        code = codes.get(country)
+        use = data["EG.USE.PCAP.KG.OE"].get(code)
+        net = data["EG.IMP.CONS.ZS"].get(code)
+        if use is None or use <= 0:
+            continue
+        figures = [round(use * 11.63, 2), round(100 - net, 4) if net is not None and net <= 100 else None]
+        energy.append(f'  "{country}": {json.dumps(figures, separators=(",", ":"))},')
+    (SERVER / "modernDayEnergyData.js").write_text("\n".join([*energy, "};", ""]), encoding="utf-8")
     food = food_balances(directory)
     table = {c: coverage(c, codes.get(c), data, food) for c in sorted(countries)}
     lines = ["/*! 2016 coverage indices adapted from World Bank WDI and FAOSTAT Food Balances (CC BY 4.0).",

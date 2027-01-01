@@ -33,10 +33,24 @@ export const tintTileRect = ({ z, x, y, width, height, topLat = MERCATOR_TOP_LAT
 };
 
 let picture = null;
+let sequence = 0;
+const listeners = new Set();
+
+export const subscribeSeasonTint = (notify) => {
+  listeners.add(notify);
+  return () => listeners.delete(notify);
+};
+export const seasonTintPicture = () => picture;
+export const releaseSeasonTint = (canvas) => {
+  if (!picture || picture.canvas !== canvas) return;
+  picture = null;
+  for (const notify of listeners) notify();
+};
 
 // The picture the tiles are now cut from: { canvas, topLat }. Returns its number.
 export const setSeasonTintPicture = (canvas, topLat = MERCATOR_TOP_LAT) => {
-  picture = { canvas, topLat, number: (picture?.number ?? 0) + 1 };
+  picture = { canvas, topLat, number: ++sequence };
+  for (const notify of listeners) notify();
   return picture.number;
 };
 
@@ -50,7 +64,7 @@ export const seasonTintTileLoader = async (params) => {
     ? new OffscreenCanvas(size, size)
     : Object.assign(document.createElement("canvas"), { width: size, height: size });
   const context = tile.getContext("2d");
-  if (picture?.canvas && context) {
+  if (picture?.canvas && picture.number === Number(match[1]) && context) {
     const { sx, sy, sw, sh } = tintTileRect({ z, x, y, width: picture.canvas.width, height: picture.canvas.height, topLat: picture.topLat });
     context.imageSmoothingEnabled = true;
     context.drawImage(picture.canvas, sx, sy, sw, sh, 0, 0, size, size);

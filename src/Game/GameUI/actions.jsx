@@ -1064,12 +1064,13 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
     const [fiscalDraft,setFiscalDraft]=React.useState(null);
     const game = useRuntimeState("game", selectGameHeader);
     const actorAliases = useRuntimeState("world", world=>world?.polityOverrides ?? {});
+    const { country: actorCountry, humanCountries, playerControl } = game;
     const campaignId=getLibraryState()?.activeGameId;
     const writeOptions=()=>playerWriteOptions(game,campaignId);
     const country = game.country || "your nation";
     const activeSupply = useRuntimeState("world", world => {
         const work = ownSupplyWork(world, game.country);
-        return work?.active ? 1 + work.queue.length : 0;
+        return (work?.active ? 1 + work.queue.length : 0) + (work?.capital?.filter(r => !r.opened).length ?? 0);
     }, game.country);
     const projectCount = React.useMemo(
         () => boardProjects.filter((project) => isProjectOpen(project) && isKnownToPlayer(project, game.country)).length + activeSupply,
@@ -1155,7 +1156,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
         const actionsSignature = (list) => list.map((a) => `${a.id}:${a.title}:${a.text}:${a.chatStarter || ""}:${a.status}:${a.overdue === true ? "overdue" : ""}`).join("|");
         const unsubscribe = subscribeRuntime("actions", (saved) => {
             if (cancelled || !Array.isArray(saved)) return;
-            const visible=playerActionsFor(saved,game,{polityOverrides:actorAliases});
+            const visible = playerActionsFor(saved, { country: actorCountry, humanCountries, playerControl }, { polityOverrides: actorAliases });
             setActions((prev) => (actionsSignature(visible) === actionsSignature(prev) ? prev : visible));
         });
 
@@ -1163,7 +1164,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
             cancelled = true;
             unsubscribe();
         };
-    }, [isOpen, game.country, game.playerControl?.revision, actorAliases]);
+    }, [isOpen, actorCountry, humanCountries, playerControl, actorAliases]);
 
     // After a jump, applySimulationResult re-marks last round's actions
     // "resolved" (submittedActions filters those out). The first value only

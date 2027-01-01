@@ -125,3 +125,25 @@ test("an empty lane can continue through its entry on the same day, within the a
   assert.equal(blocked.troop.task.then, undefined);
   assert.ok(blocked.troop.wary);
 });
+
+test("reloading a crossing over a mapped headland is not a landing or an incursion", async () => {
+  const { borderRelations } = await import("./activeFighting.js");
+  const { readGround, bodyReport } = await import("./report.js");
+  const { normalizeForces } = await import("./state.js");
+  const owner = "Aland", host = "Borduria";
+  const kit = worldOf({ layout: ["AA~~~~~", "AA~~~BB", "AA~~~~~"], legend: { A: owner, B: host }, players: [owner] });
+  const soldier = kit.stand(owner, 1, 5, { east: -0.49, mode: "conquer", state: "at-sea" });
+  kit.forces = normalizeForces(JSON.parse(JSON.stringify(kit.forces)));
+  assert.equal(kit.forces.formations[0].state, "at-sea");
+  const ground = readGround(kit.input());
+  const world = { forces: kit.forces, wars: [] };
+  assert.equal(borderRelations(world, ground).hostile(owner, host), false);
+  assert.deepEqual(bodyReport(ground, [soldier], world).regions, []);
+  const run = kit.begin();
+  assert.equal(run.troops[0].region, -1, "the route may graze the coast but the formation is still at sea");
+  run.step();
+  run.step();
+  assert.deepEqual(run.result().incursions, []);
+  assert.equal(run.holders.holder(kit.region(1, 5)), host);
+  assert.equal(run.ground.shareOf(kit.region(1, 5), name => name === owner), 0);
+});

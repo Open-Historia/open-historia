@@ -65,7 +65,7 @@ import { ARRIVED_KM, ATTACK_STOP, CONTACT_KM, FRONTAGE, LINE_GAP, MARCH_KM, SEEK
 import { arcTan2, bearingOf, cosine, drawFrom, homeLng, kmBetween, localKm, offsetBy, placeAlong, sine, spiralStep, unwrapLng, wayKm } from "./globe.js";
 import { ashore } from "./ashore.js";
 import { fallBackPlace, holdTheLine, keepTheFront } from "./front.js";
-import { followFront } from "./frontLine.js";
+import { followFront, held, stagingSide } from "./frontLine.js";
 import { returnToFront } from "./frontReturn.js";
 import { mayStand } from "./march.js";
 import { intentDay, intentMorning, keepToIntent, note } from "./intent.js";
@@ -414,6 +414,14 @@ const taskOfCountry = (run, order) => {
   }
   if (!goals.length) {
     if (blocked || order.troops.every(t => t.out)) return;
+    // A disconnected column can lose its last land corridor overnight.
+    // Its previous goal is still in enemy hands, so this is not a victory.
+    const cutOff = order.regions.some(id => {
+      const index = run.atlas.indexOf.get(id);
+      return index !== undefined && nameKey(run.holders.holder(index)) === nameKey(order.target)
+        && !whollyOurs(run, order.owner, index);
+    });
+    if (cutOff) return close(run, order, "stopped", ORDER_REASON_TEXTS.noWay);
     return close(run, order, "done", ORDER_REASON_TEXTS.landHeld);
   }
   order.state = "under-way";
@@ -827,8 +835,31 @@ const joinWay = (run, order) => {
   }
 };
 
+// Check the remaining way after the front has had a chance to move to
+// friendly ground. Permission to transit, on its own, cannot keep a foreign
+// front open. Never recall an advance for a station already behind it.
+const lostFrontAccess = (run, order) => {
+  if (order.by !== "player" || !order.slots || order.trespass || !order.shapeAt) return false;
+  const front = order.shape === "border";
+  if (!(order.kind === "hold" && (front || (order.shape === "line" && order.frontSelection))) &&
+      !(order.kind === "move" && front && order.arrows)) return false;
+  const target = front ? order.shapeAt : "";
+  const allowed = stagingSide(run.relations, order.owner, target);
+  const closed = point => {
+    const who = held(run, ...point);
+    return !!who && !allowed(who) && !run.relations.hostile(order.owner, who);
+  };
+  return order.troops.some(troop => {
+    const arrow = order.arrows?.[troop.id];
+    if (!arrow) return !!order.slots[troop.id] && closed(order.slots[troop.id]);
+    if (troop.region >= 0 && closed([troop.lng, troop.lat])) return true;
+    return arrow.slice(1 + (order.passed?.[troop.id] ?? 0)).some(closed);
+  });
+};
+
 const taskOfPlace = (run, order, kind) => {
   followFront(run, order);
+  if (lostFrontAccess(run, order)) return close(run, order, "stopped", ORDER_REASON_TEXTS.calledOff);
   const goals = goalsOf(run, order);
   // Along a way drawn on the map, each makes for the next place on it it has not got to, and goes on from there
   // along the rest (`then`) as far as its day takes it; the march counts each it gets to in the order's `passed`.

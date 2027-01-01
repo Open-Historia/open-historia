@@ -28,7 +28,10 @@ function build(state = {}) {
   kit.stand(owner, 1, 0);
   const world = {
     builtInMap: "modern-day-world-2026-10-v1", unitTypes, countryStats: { [owner]: sheet, Spain: sheet },
-    modernDayTrade: { version: 1, industry: { [owner]: state } }, wars: [], fortifications: [],
+    // These are the only two countries in this fixture. Give their mills
+    // sufficient domestic capacity to supply the delivery tests.
+    modernDayTrade: { version: 1, industry: { [owner]: state }, capacity: { [owner]: { industry: 40 } } },
+    wars: [], fortifications: [],
     forces: { ...kit.forces, mustered: [owner, "Spain"], navies: [owner, "Spain"], airs: [owner, "Spain"] },
   };
   const front = { baseOwners: kit.map.owners, map: { key: "port", cities: [city] } };

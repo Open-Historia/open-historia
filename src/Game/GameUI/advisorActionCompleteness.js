@@ -2,6 +2,7 @@
 // The same parser that the Advisor panel uses still owns proposal validation.
 // No inferred operation, approval or world mutation happens here.
 import { parseAdvisorReply } from "./advisorReply.js";
+import { advisorMenuOrders } from "./advisorChoices.js";
 
 const ACTIONS_ONLY = /^```actions[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/;
 const UNRESOLVED = "The advisor's Action paperwork could not be completed for review. No Action was queued; ask for the missing proposal.";
@@ -26,6 +27,14 @@ export const completeAdvisorActionReply = async ({ reply, canPropose, check, all
     institutionDrafts: current.institutionDrafts?.length ?? 0,
     publicStatements: current.publicDrafts?.filter(Boolean).length ?? 0,
   };
+  // A list of alternative packages already supplies individual, verbatim
+  // titles. Reuse normal CREATE review without a second request or a send.
+  const menu = current.carryOut === null && Object.values(delivered).every(count => !count)
+    ? advisorMenuOrders(source) : [];
+  if (menu.length) {
+    return { reply: source.trimEnd() + "\n\n```actions\n" + JSON.stringify(menu) + "\n```",
+      status: "choices", problem: "" };
+  }
   let response;
   try {
     response = String(await check({ delivered })).trim();

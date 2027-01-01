@@ -187,14 +187,24 @@ export const groundReader = (world, held = null) => {
       taken.set(holder, (taken.get(holder) ?? 0) + amount);
     }
     const sideOwn = sides.map((members) => [...members].reduce((sum, name) => sum + own(name), 0));
-    const table = { sideOf, lost, taken, own, sideOwn };
+    const table = { sides, sideOf, lost, taken, own, sideOwn };
     cache.set(warId, table);
     return table;
   };
-  return (warId, name, { counts = false } = {}) => {
+  return (warId, name, { counts = false, coalition = false } = {}) => {
     const table = read(clean(warId));
     const key = fold(name);
     const side = table.sideOf(key);
+    if (coalition) {
+      // Only count the opposing side's lawful territory. An exiled ally
+      // adds no land, and occupations in a different war add no captures.
+      let taken = 0, total = 0;
+      if (side >= 0) for (const opponent of table.sides[1 - side]) {
+        taken += table.lost.get(opponent) ?? 0;
+        total += Math.max(0, lawfulHoldings.get(opponent) ?? 0);
+      }
+      return { taken: Math.min(taken, total), total };
+    }
     if (side < 0) return { lost: 0, taken: 0 };
     const lost = table.lost.get(key) ?? 0;
     const taken = table.taken.get(key) ?? 0;

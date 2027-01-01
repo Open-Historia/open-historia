@@ -79,7 +79,7 @@ test("a score of 100 or full local production shields imports, edited zeroes rem
     assert.equal(a.after.independence, rating);
     assert.equal(a.after.rows.energy.domestic, 0);
     assert.equal(a.after.pressure === 0, rating === 100);
-    if (rating === 100) assert.equal(a.after.competitiveness, 100);
+    if (rating === 100) assert.equal(a.after.competitiveness, a.before.competitiveness);
     indices.energyAutonomy = 100;
     assert.equal(action(source, "energy").after.pressure, 0);
   }
@@ -359,4 +359,33 @@ test("a paused national sheet keeps its embargo and price receipt until assessme
   assert.equal(sanctionsOf(ready).length, 2);
   assert.deepEqual(ready.countryStats[target].economy, applied.countryStats[target].economy);
   assert.deepEqual(priceTrade(ready), ready);
+});
+
+test("third-party sanctions for one war end on peace, not a ceasefire or a different peace", async () => {
+  const { applyWarUpdates } = await import("../Game/AI/nativeWarLedger.js");
+  const war = { id: "w1", title: "First", status: "active", startedDate: date, sideA: ["Portugal"], sideB: [target] };
+  const second = { ...war, id: "w2", title: "Second", sideA: ["France"] };
+  const during = priceTrade({ ...origin, wars: [war, second] });
+  const put = previewSanctions(during, issuer, target, "energy", date, { warId: war.id });
+  const third = { ...request, sector: "energy", warId: war.id, review: put.review };
+  assert.equal(decide({ ...base, world: during }, { ...third, warId: second.id }), null);
+  const added = decide({ ...base, world: during }, third).world;
+  const [row] = sanctionsOf(added);
+  assert.equal(row.warId, war.id);
+  const loaded = normalizeWorldState(JSON.parse(JSON.stringify(added)));
+  const cease = { ...loaded, wars: [{ ...war, status: "ceasefire" }, { ...second, status: "ended" }] };
+  assert.equal(sanctionsOf(cease).length, 1);
+  const stop = state => applyWarUpdates({ world: state, updates: [{ op: "end", id: "w1" }], stopDate: addGameDays(date, 1), round: 1 }).world;
+  const ended = stop(loaded);
+  assert.equal(ended.wars.find(w => w.id === war.id).status, "ended");
+  assert.deepEqual(sanctionsOf(ended), []);
+  assert.deepEqual(ended.modernDayTrade.sanctions, []);
+  assert.equal(decide({ ...base, world: ended }, third), null);
+  assert.deepEqual(ended.modernDayTrade.effects, priceTrade({ ...origin, wars: [second] }).modernDayTrade.effects);
+  assert.ok(previewSanctions(ended, issuer, target, "energy", date));
+  const separate = previewSanctions(loaded, issuer, target, "metals", date).world;
+  assert.equal(sanctionsOf(stop(separate))[0].sector, "metals");
+  const left = { ...loaded, wars: [{ ...war, sideB: ["Germany"] }, second] };
+  assert.deepEqual(sanctionsOf(left), []);
+  assert.equal(previewSanctions(during, issuer, "Germany", "all", date, { warId: war.id }), null);
 });

@@ -158,3 +158,14 @@ test("tidyProse keeps a single line break as a line break", () => {
 test("tidyProse is safe on the empty cases", () => {
     for (const value of [undefined, null, "", "   ", "\n\n\n"]) assert.equal(tidyProse(value), "");
 });
+
+test("malformed numeric or named entities cannot prevent opening a message", () => {
+  const unknown = "&#1114112; &#xFFFFFFFF; &#55296; &constructor; &toString;";
+  assert.equal(normalizeMarkdown(unknown), unknown);
+  assert.equal(normalizeMarkdown("&#x1F30D; &#127757;"), "🌍 🌍");
+});
+
+test("inline code survives text containing a raw code placeholder", () => {
+  const marked = "A\u00000\u0000B `<br>` \u00001\u0000 C `<b>`";
+  assert.equal(normalizeMarkdown(marked), "A�0�B `<br>` �1� C `<b>`");
+});

@@ -1,0 +1,148 @@
+/*! Open Historia — air command in the War Room. AGPL-3.0-or-later. */
+.oh-wing-roster, .oh-wing-plate {
+  --wing-accent: #65d6f7;
+  --wing-line: var(--oh-grey-border);
+  --wing-dim: var(--oh-hud-muted);
+  font-size: .79rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  color: var(--oh-hud-text);
+  min-width: 0;
+}
+.oh-wing-plate { overscroll-behavior: contain; scrollbar-width: thin; }
+.oh-wing-plate > * { flex: 0 0 auto; min-width: 0; }
+.oh-wing-roster { margin-block-start: .7rem; }
+.oh-wing-roster[data-compact] { margin: 0; }
+.oh-wing-heading, .oh-wing-line, .oh-wing-filters, .oh-wing-base, .oh-wing-caption {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.oh-wing-heading { font-size: .91rem; font-weight: 720; letter-spacing: .01em; }
+.oh-wing-heading svg { color: var(--wing-accent); flex-shrink: 0; }
+.oh-wing-heading strong { flex: 1; }
+.oh-wing-heading button { min-height: 1.95rem; }
+.oh-wing-filters { margin: .4rem 0; }
+.oh-wing-roster[data-compact] .oh-wing-filters { margin-top: 0; }
+.oh-wing-roster :is(input, select), .oh-wing-line select, .oh-wing-list button.oh-wing-row {
+  color: inherit;
+  background-color: rgb(0 0 0 / 25%);
+  border: 1px solid var(--wing-line);
+  border-radius: .55rem;
+  font: inherit;
+  padding: .38rem .55rem;
+  min-height: 2rem;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.oh-wing-roster :is(input, select), .oh-wing-line select {
+  color-scheme: dark;
+  flex: 1 1 50%;
+  width: 0;
+}
+.oh-wing-filters input::placeholder { color: var(--wing-dim); }
+.oh-wing-list {
+  display: grid;
+  gap: .22rem;
+  max-height: min(40vh, 30rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.oh-wing-roster[data-compact] .oh-wing-list { max-height: clamp(6.6rem, 17vh, 11rem); }
+.oh-wing-list button.oh-wing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .55rem;
+  min-height: 3rem;
+  padding: .4rem .55rem;
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+.oh-wing-list button.oh-wing-row:hover, .oh-wing-plate button:enabled:hover { background-color: rgb(255 255 255 / 8%); }
+.oh-wing-list button.oh-wing-row[aria-pressed=true],
+.oh-wing-plate button[aria-pressed=true] {
+  background-color: rgb(36 178 219 / 14%);
+  border-color: rgb(95 215 250 / 65%);
+}
+.oh-wing-list button.oh-wing-row[aria-pressed=true] { border-inline-start: .22rem solid var(--wing-accent); }
+.oh-wing-main { flex: 1; display: grid; min-width: 0; gap: .12rem; }
+.oh-wing-main > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oh-wing-main > span, .oh-wing-caption span, .oh-wing-base span, .oh-wing-score > span, .oh-wing-data small {
+  color: var(--wing-dim);
+  font-size: .715rem;
+  font-weight: 500;
+}
+.oh-wing-score { display: grid; grid-template-columns: auto auto; align-items: baseline; gap: .23rem .35rem; max-width: 45%; font-weight: 680; }
+.oh-wing-meter { height: .22rem; background: rgb(0 0 0 / 35%); grid-column: 1 / -1; overflow: hidden; border-radius: .15rem; }
+.oh-wing-meter i { display: block; height: 100%; background: var(--wing-accent); }
+.oh-wing-warning, .oh-wing-score[data-low="true"] { color: #ffcd8b; }
+.oh-wing-score[data-low="true"] .oh-wing-meter i { background: currentColor; color: #ffcd8b; }
+.oh-wing-station {
+  border-radius: .65rem;
+  background: rgb(0 0 0 / 25%);
+  padding: .55rem .65rem;
+  display: grid;
+  gap: .4rem;
+}
+.oh-wing-caption, .oh-wing-base { justify-content: space-between; flex-wrap: wrap; }
+.oh-wing-caption strong { font-size: .91rem; }
+.oh-wing-data { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.oh-wing-data span { display: flex; flex-direction: column; justify-content: space-between; gap: .15rem; font-size: .93rem; font-weight: 680; }
+.oh-wing-data span + span { border-inline-start: 1px solid var(--wing-line); padding-inline-start: .48rem; }
+.oh-wing-plate h3 {
+  display: flex;
+  gap: .55rem;
+  align-items: center;
+  margin: .2rem 0 0;
+  font-size: .69rem;
+  text-transform: uppercase;
+  letter-spacing: .085em;
+  color: var(--wing-dim);
+}
+.oh-wing-plate h3::after { content: ""; height: 1px; background: var(--wing-line); flex: 1; }
+.oh-wing-orders { display: grid; gap: .28rem; grid-template-columns: repeat(auto-fit, minmax(min(6.4rem,100%), 1fr)); }
+.oh-wing-line button, .oh-wing-orders button, .oh-wing-aim button {
+  appearance: none;
+  background: rgb(255 255 255 / 5%);
+  border: 1px solid var(--wing-line);
+  border-radius: .45rem;
+  padding: .4rem .38rem;
+  color: inherit;
+  font: inherit;
+  font-weight: 620;
+  font-size: .765rem;
+  min-height: 2rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.oh-wing-line button { flex: 1 1 auto; }
+.oh-wing-line button:disabled, .oh-wing-orders button:disabled { opacity: .48; cursor: default; }
+.oh-wing-aim { display: grid; gap: .45rem; }
+.oh-wing-aim span { color: var(--wing-dim); }
+:is(.oh-wing-roster,.oh-wing-plate) :is(button,input,select):focus-visible {
+  outline: 2px solid var(--wing-accent);
+  outline-offset: -2px;
+}
+@media (max-width: 550px) {
+  .oh-wing-orders { grid-template-columns: 1fr 1fr; }
+  .oh-wing-data { grid-template-columns: .9fr 1.1fr; }
+  .oh-wing-data span:last-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    padding-inline-start: 0;
+    border-inline-start: none;
+    align-items: baseline;
+    gap: .45rem;
+  }
+  .oh-wing-line button, .oh-wing-orders button, .oh-wing-roster :is(input, select), .oh-wing-line select { min-height: 2.45rem; }
+  .oh-wing-score > span:first-child { display: none; }
+  .oh-wing-score { grid-template-columns: minmax(2.6rem, 1fr); text-align: end; }
+}
+
+.oh-wing-heading .oh-wing-line { gap: .25rem; }
+.oh-wing-heading .oh-wing-line button { min-width: 1.95rem; line-height: 1; font-size: 1.1rem; padding: 0; }
+.oh-wing-heading .oh-wing-line { margin-inline-end: .38rem; }

@@ -10,6 +10,8 @@ import { plantKinds } from "../../runtime/factoryAtlas.js";
 import { countryLabel } from "./countryLabel.js";
 import { AnnualValue } from "./IndustrySummary.jsx";
 import { FactoryIcon } from "./FactoryIcon.jsx";
+import { PeaceRegions } from "./PeaceRegions.jsx";
+import { regionText } from "./peaceRegions.js";
 import { assetSchedule, changeProvince, claimant, invertClaims } from "./conferenceTerms.js";
 import { chartLayout, conferenceMap, mapView } from "./conferenceMap.js";
 
@@ -73,13 +75,17 @@ export function ConferenceAssets({ world, review, claims, regions, shapes, updat
   </>;
 }
 
-// The two lists in a negotiated exchange are independent. Changing
-// the direction or closing the map keeps both lists in the same draft.
-export function TreatyMap({ world, viewer, enemy, regions, patch, blocked }) {
+// Each direction has its own draft. Only the active side's controls
+// are shown, and only while the map is open.
+export function TreatyMap({ world, viewer, enemy, regions, patch, blocked, draft, fieldStyle }) {
   const [side, setSide] = useState("");
   const ours = side === "ours";
   const from = ours ? viewer : enemy, to = ours ? enemy : viewer;
-  const choices = ours ? regions.ownChoices : regions.choices;
+  const choices = ours ? regions?.ownChoices : regions?.choices;
+  const count = key => regions ? regions[key].refs.length : (regionText(draft[key]) ? 1 : 0);
+  const total = count("theirs") + count("ours");
+  const open = regions?.ours.invalid || (!count("theirs") && count("ours")) ? "ours" : "theirs";
+  const update = next => patch({ [side]: next });
   const legend = { ranked: [viewer, enemy] };
   const button = (key, country, receiver, count) => <button type="button" className="oh-tap" disabled={blocked}
     aria-pressed={side === key} data-transfer={key} onClick={() => setSide(key)}>
@@ -88,16 +94,23 @@ export function TreatyMap({ world, viewer, enemy, regions, patch, blocked }) {
   </button>;
   return <div data-no-translate="" className="oh-treaty-picker">
     <button type="button" className="oh-tap" data-oh-part="diplomacy.chooseRegions" aria-expanded={!!side}
-      onClick={() => setSide(side ? "" : "theirs")}>
-      {t("Choose on map")} <span aria-hidden="true">{side ? "▴" : "▾"}</span>
+      onClick={() => setSide(side ? "" : open)}>
+      <span>{t("Choose on map")}{regions && total > 0 && <b> · {total}</b>}</span> <span aria-hidden="true">{side ? "▴" : "▾"}</span>
     </button>
     {side && <>
       <div className="oh-treaty-direction">
-        {button("theirs", enemy, viewer, regions.theirs.refs.length)}
-        {button("ours", viewer, enemy, regions.ours.refs.length)}
+        {button("theirs", enemy, viewer, count("theirs"))}
+        {button("ours", viewer, enemy, count("ours"))}
       </div>
-      <TransferChart key={side} world={world} choices={choices} selection={regions[side]} from={from} to={to}
-        legend={legend} blocked={blocked} update={next => patch({ [side]: next })} />
+      {regions ? <React.Fragment key={side}>
+        <TransferChart world={world} choices={choices} selection={regions[side]} from={from} to={to}
+          legend={legend} blocked={blocked} update={update} />
+        <PeaceRegions label={t("Search regions")} selection={regions[side]} blocked={blocked} update={update} style={fieldStyle} />
+      </React.Fragment> : <>
+        <small role="status">{t("Map unavailable")}</small>
+        <input data-oh-part="diplomacy.peaceField" aria-label={t("Search regions")} placeholder={t("Search regions")}
+          value={regionText(draft[side])} disabled={blocked} onChange={event => update(event.target.value)} style={fieldStyle} />
+      </>}
     </>}
   </div>;
 }

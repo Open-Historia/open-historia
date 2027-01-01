@@ -12,6 +12,7 @@
 // - suitable for the Stats -> Current Conflicts panel
 
 import { normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
+import { tradeAfterPeace } from "../../runtime/modernDayTrade.js";
 import { holdingFire } from "../../runtime/ceasefire.js";
 import { compareGameDates, parseGameDate } from "../../runtime/gameDates.js";
 import { defenceAccess } from "../../runtime/alliances.js";
@@ -1189,7 +1190,8 @@ export const applyWarUpdates = ({ world, updates, events = [], stopDate = "", ro
   // the world kept (runtime/warRecord.js normalizeWarRecords).
   const wars = normalizeWarRecords([...map.values()], { keep: referencedWarIds(nextWorld) });
 
-  return { world: { ...nextWorld, wars }, wars, appliedIds };
+  const after = { ...nextWorld, wars };
+  return { world: appliedIds.length ? tradeAfterPeace(nextWorld, after) : after, wars, appliedIds };
 };
 
 // A war that ended lately stays in view for two rounds, so the model knows the

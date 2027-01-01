@@ -1,6 +1,6 @@
 /*! Open Historia — in-app update banner © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   APP_UPDATE_CHECK_INTERVAL_MS,
   APP_UPDATE_REFOCUS_THROTTLE_MS,
@@ -276,10 +276,10 @@ export default function AppUpdateBanner() {
     return () => window.removeEventListener(APP_UPDATE_MANUAL_CHECK_EVENT, onManualCheck);
   }, []);
 
-  const revealManuallyFoundUpdate = () => {
+  const revealManuallyFoundUpdate = useCallback(() => {
     setDismissed(isWeb ? "" : 0);
     try { localStorage.removeItem(DISMISS_KEY); } catch { /* a dismissed banner can still reappear this session */ }
-  };
+  }, [isWeb]);
 
   // A second-by-second poll, but only between pressing Update and the update being
   // ready (or failing) — never while the banner is merely sitting there. `progress`
@@ -391,7 +391,7 @@ export default function AppUpdateBanner() {
     probe({ manual: manualCheckToken > 0 });
     const timer = setInterval(() => probe(), APP_UPDATE_CHECK_INTERVAL_MS);
     return () => { dropped = true; clearInterval(timer); };
-  }, [isApp, isWeb, manualCheckToken]);
+  }, [isApp, isWeb, manualCheckToken, revealManuallyFoundUpdate]);
 
   // A newer release can be published after an older one has downloaded but before
   // the player applies it. Never let that old settled state turn into "Restart now"
@@ -536,9 +536,7 @@ export default function AppUpdateBanner() {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-    // runAppInstall only ever reads its arguments and state setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supported, isApp, isWeb, manualCheckToken]);
+  }, [supported, isApp, isWeb, manualCheckToken, revealManuallyFoundUpdate]);
 
   // Android's installer is up. Installing the update ends this app; coming back
   // to it means the player closed the installer, and the banner takes over.

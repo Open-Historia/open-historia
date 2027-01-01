@@ -1,4 +1,4 @@
-/*! Open Historia — a losing government's own peace initiative. AGPL-3.0-or-later (see LICENSE). */
+/*! Open Historia — a government's own peace initiative. AGPL-3.0-or-later (see LICENSE). */
 // Only the last segment asks. The figures choose who gets the question, never
 // the answer. A government may fight on, set its own full terms in a letter
 // or explicitly choose one of the two simple settlements. All offers travel
@@ -8,10 +8,13 @@ import { sharesHeld } from "../../runtime/dividedRegions.js";
 import { statsSeedOwner } from "../../runtime/nativeStatsTerritoryIdentity.js";
 import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { filterToRenderedRegions } from "../../runtime/renderedRegions.js";
-import { normalizePeaceOffers, PEACE_TERRITORIES, STANDING_EVEN, termsInWords, warBetween } from "../../runtime/peaceTerms.js";
+import { normalizePeaceOffers, samePeaceTerms, PEACE_TERRITORIES, STANDING_EVEN, termsInWords, warBetween } from "../../runtime/peaceTerms.js";
 import { resourceShortage, resourcesOf } from "../../runtime/warResources.js";
 import { peaceOutlook } from "../../runtime/peaceOutlook.js";
 import { wearinessOf } from "../../runtime/warWeariness.js";
+import { peaceContext } from "./peaceGround.js";
+import { hasClaim } from "./peaceClaims.js";
+import { isOvermatched } from "../../runtime/warProspects.js";
 import { peaceProjection } from "./warAndPeace.js";
 
 const clean = value => String(value ?? "").trim();
@@ -155,7 +158,7 @@ function forecastGround(world, forecast) {
 export const peaceCandidates = ({ world, players, round, catalog, forecast, date, earlier = [] }) => {
   const humans = new Set(list(players).map(fold).filter(Boolean));
   if (!humans.size) return [];
-  let control, projected;
+  let control, projected, desk;
   const candidates = [];
   for (const war of list(world?.wars)) {
     if (!active(war)) continue;
@@ -179,17 +182,36 @@ export const peaceCandidates = ({ world, players, round, catalog, forecast, date
     // A quarter of home territory is a serious setback by itself. With
     // high exhaustion or a shortage even a smaller net defeat merits talks.
     const deficit = lost - gain;
-    if (deficit < STANDING_EVEN || (deficit < 0.25 && weariness < 60 && !resourceShortage(supplies))) continue;
     const prior = contact(world, from, to, round, { date, netLoss: deficit });
     if (!prior) continue;
-    const view = peaceOutlook(world, war, from, { lost, taken: gain }, date);
-    if (view.respite < -.12 && view.momentum > .2 && weariness < 60 && !view.shortage) continue;
+    projected ??= forecastGround(world, forecast);
+    const bargaining = humans.size === 1 && gain >= lost && (gain > 0 || weariness >= 60) && hasClaim(projected, from);
+    if (bargaining) desk ??= peaceContext(projected, { catalog });
+    const view = peaceOutlook(projected, war, from, { lost, taken: gain }, date,
+      bargaining ? desk.appraise(war, from, to) : null);
+    const desperate = isOvermatched(view.prospects);
+    const pressured = deficit >= STANDING_EVEN && (deficit >= .25 || weariness >= 60 || resourceShortage(supplies));
+    // A leader with bargaining power can seek recognition of a claim.
+    // Never turn this opening into an unsolicited unconditional surrender.
+    if (bargaining && !desperate && view.appraise) {
+      const claims = desk.claims(war, from, to);
+      const refused = normalizePeaceOffers(world.peaceOffers).filter(o => o.warId === war.id && fold(o.from) === fold(from)
+        && fold(o.to) === fold(to) && o.status !== "open");
+      const claim = claims.find(row => view.appraise(row.terms) && view.suits(row.terms)
+        && !refused.some(o => samePeaceTerms(o.terms, row.terms)));
+      if (claim) {
+        candidates.push({ from, to, lost, gain, weariness, supplies, priority: .15 + weariness / 200, ...prior, claim });
+        continue;
+      }
+    }
+    const elapsed = diffGameDays(war.startedDate, date);
+    if (!pressured && (!desperate || deficit < 0 || elapsed === null || elapsed < 1)) continue;
+    if (!desperate && view.respite < -.12 && view.momentum > .2 && weariness < 60 && !view.shortage) continue;
     const urgency = Math.max(-.25, Math.min(.25, view.respite - .13 * deficit - .0024 * weariness));
     const priority = deficit * (1 + weariness / 100 + resourceShortage(supplies) + urgency);
     const dependency = previousDemand(world, war, from, to, view, date);
-    projected ??= forecastGround(world, forecast);
     const borders = peaceProjection(projected, war, { from, to, players, terms: { territory: "as held" } });
-    candidates.push({ from, to, lost, gain, weariness, supplies, priority, urgency, peril: view.peril, ...prior,
+    candidates.push({ from, to, lost, gain, weariness, supplies, priority, urgency, peril: view.peril, ...prior, ...(desperate && { desperate: true }),
       ...(borders?.error === "no-territory" && { restoreBorders: true }), ...(dependency ? { dependency } : {}) });
   }
   return candidates.sort((a, b) => b.priority - a.priority);
@@ -203,7 +225,7 @@ export const withPeaceBid = (tool, candidate) => !tool?.schema ? tool : ({
   ...tool,
   schema: {
     ...tool.schema,
-    properties: { ...tool.schema.properties, peaceBid: { type: "string", enum: [...(candidate?.restoreBorders ? ["restored"] : PEACE_TERRITORIES), "letter", "fight on"] } },
+    properties: { ...tool.schema.properties, peaceBid: { type: "string", enum: [...(candidate?.claim ? ["claim"] : candidate?.restoreBorders ? ["restored"] : PEACE_TERRITORIES), "letter", "fight on"] } },
     required: [...(tool.schema.required ?? []), "peaceBid"],
   },
 });
@@ -211,9 +233,14 @@ export const withPeaceBid = (tool, candidate) => !tool?.schema ? tool : ({
 export const peaceDirective = candidate => {
   if (!candidate) return "";
   const { from, to, lost, gain, weariness, supplies } = candidate;
+  if (candidate.claim) return [
+    "Peace initiative for " + from + ". You have a recorded territorial claim on " + to + " and leverage to negotiate.",
+    "Choose peaceBid claim to offer exactly " + candidate.claim.record + ", letter to send your own full proposal in diplomaticOutreach, or fight on. Never decide for the other side.",
+  ].join("\n");
   const borders = candidate.restoreBorders ? '"restored"' : '"as held" or "restored"';
   return [
     `Peace initiative — decide for ${from} now. Its side has lost control of ${Math.round(lost * 100)}% of its home regions and holds ${Math.round(gain * 100)}% of the opposing side's. ${from}: weariness ${Math.round(weariness)}/100, supplies ${Math.round(supplies)}/100.`,
+    ...(candidate.desperate ? ["The chance of prevailing is less than a tenth. Seek a negotiated end before losses deepen."] : []),
     ...(candidate.dependency ? ["A previous demand for dependency was declined. You now stand to lose your government. Consider offering a " + candidate.dependency + " relationship for full restoration of the prewar borders. Only an offer, never an agreement."] : []),
     ...(candidate.setback ? ["Your position has deteriorated substantially since your last proposal. Explain what has changed and improve the terms. Repeating the rejected offer would not reopen talks."] : []),
     ...(candidate.peril >= .75 ? ["Your government could lose what remains. Offer a specific concession that preserves it. Consider political compromise if that secures the return of territory."] : []),
@@ -226,12 +253,12 @@ export const peaceDirective = candidate => {
 // simple bid can create a letter in its absence. Silence is never consent.
 export const initiativeOutreach = (payload, candidate, translate) => {
   const letters = list(payload?.diplomaticOutreach);
-  if (!candidate || !PEACE_TERRITORIES.includes(payload?.peaceBid)) return letters;
+  if (!candidate || !(candidate.claim ? payload?.peaceBid === "claim" : PEACE_TERRITORIES.includes(payload?.peaceBid))) return letters;
   const { from, to } = candidate;
   if (letters.some(entry => fold(entry?.speaker) === fold(from) && entry.peaceOffer)) return letters;
   if (candidate.restoreBorders && payload.peaceBid === "as held") return letters;
-  const peaceOffer = { territory: payload.peaceBid };
-  const terms = termsInWords(peaceOffer, { word: text => translate(text) }).join("; ");
+  const peaceOffer = candidate.claim?.wire ?? { territory: payload.peaceBid };
+  const terms = termsInWords(candidate.claim?.terms ?? peaceOffer, { word: text => translate(text) }).join("; ");
   return [...letters, {
     countries: [from], speaker: from, to,
     title: translate("Peace offered"),

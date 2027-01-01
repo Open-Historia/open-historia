@@ -4356,7 +4356,6 @@ const OlMap = ({
       fitBackgrounds.picture = null;
       basemapPictureRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customBackground]);
 
   // ---- Reference image (tracing aid) ---------------------------------------
@@ -4590,7 +4589,6 @@ const OlMap = ({
       map.removeLayer(frameLayer);
       refImageFrameSourceRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [referenceAdjust, referenceImage?.dataUrl, referenceImage?.locked, referencePan]);
 
   return <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />;

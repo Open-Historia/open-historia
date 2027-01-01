@@ -1,4 +1,6 @@
 /*! Open Historia — strategic supplies in Modern Day. AGPL-3.0-or-later (see LICENSE). */
+import { investmentPostings } from "./investmentCalendar.js";
+import { stockPrice } from "./commodityMarket.js";
 import { materialBalance, materials } from "./factoryLine.js";
 import { addGameDays, compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { advanceModernDayFinance, movePublicFunds, modernDayFinanceView } from "./modernDayFinance.js";
@@ -6,14 +8,13 @@ import { dailySurplus, priceTrade, RESERVE_DAY, RESERVE_LIMIT, sectors, stockUni
 import { checkpoints, intervalWorld } from "./supplyCalendar.js";
 
 const keys = Object.keys(sectors);
-// Game assumptions: the cost of a year's supply, expressed in GDP points.
-const annualCost = { energy: 4, food: 5, metals: 2, industry: 6 };
-
 // Only output left after meeting home demand can enter storage. Imports,
 // installed but idle factories and supplies already drawn never refill it.
 export { dailySurplus };
-export const stockValue = (world, country, key, amount) =>
-  Math.round(world.countryStats[country].economy.gdp * annualCost[key] * amount / (360 * RESERVE_DAY));
+export function stockValue(world, country, key, amount, current) {
+  const row = current ?? tradeMarkets(world).get(country)?.rows[key];
+  return row ? stockPrice(key, row, amount / (365 * RESERVE_DAY)) : 0;
+}
 
 export function stockQuote(world, country, date, key, days, market) {
   if (!Object.hasOwn(sectors, key) || ![7, 30].includes(days) || !isCanonicalGameDate(date)) return null;
@@ -24,8 +25,8 @@ export function stockQuote(world, country, date, key, days, market) {
   if (account && (!isCanonicalGameDate(account.date) || compareGameDates(account.date, date) > 0)) return null;
   const stored = stockUnits(account, key);
   const added = Math.min(days * RESERVE_DAY, RESERVE_LIMIT - stored);
-  if (added <= 0 || row.need) return null;
-  const cost = Math.max(1, stockValue(world, country, key, added));
+  if (added <= 0 || row.need || row.spot < row.demand * added / (365 * RESERVE_DAY)) return null;
+  const cost = Math.max(1, stockValue(world, country, key, added, row));
   const review = JSON.stringify([country, date, key, days, cost, stored, added, account?.revision ?? 0, book.cashMinor]);
   return { stored, added, cost, review, funded: BigInt(book.cashMinor) >= BigInt(cost) };
 }
@@ -111,6 +112,7 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
     .filter(([, row]) => Array.isArray(row.bills) && row.bills.some(b => compareGameDates(b.end, from) > 0))
     .map(([owner, row]) => [owner, row.bills]));
   const jumping = diffGameDays(from, date) > 1;
+  const portfolio = investmentPostings(opening, world, from, date, game);
   let cursor = from, frame = opening, reprice = false, posted = false, checkpoint = 0;
   const advance = (limit, financial) => {
     if (jumping && (cursor === from || cursor === dates[checkpoint])) {
@@ -175,12 +177,15 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
     const markets = advance(limit, financial);
     // A closing ledger may no longer list every original trading country.
     for (const country of markets.keys()) if (!financial.countryStats?.[country]) markets.delete(country);
-    return { priced: priceTrade(financial, markets), end: cursor };
+    const priced = priceTrade(financial, markets);
+    const result = { priced, end: cursor };
+    if (portfolio) result.income = portfolio.post({ ...priced, modernDayTrade: { ...priced.modernDayTrade, reserves } }, start, cursor);
+    return result;
   }
 
   function close(financial) {
     while (owners.length && compareGameDates(cursor, date) < 0) advance(date);
-    const settled = financial ?? world;
+    const settled = financial && portfolio ? portfolio.close(financial) : financial ?? world;
     const updated = posted ? { ...settled, modernDayTrade: { ...settled.modernDayTrade, version: 1, reserves } } : settled;
     return { world: financial || reprice ? priceTrade(updated) : updated, reports };
   }

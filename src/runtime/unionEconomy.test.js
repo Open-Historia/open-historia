@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { applyEventImpactsToWorld, normalizeChatEntry, normalizeWorldState } from "./gameState.js";
 import { advanceDailyEconomy } from "./dailyEconomy.js";
 import { advanceModernDayFinance, modernDayFinanceView, movePublicFunds, writeModernDayCash } from "./modernDayFinance.js";
+import { openingVolume } from "./resourceDemand.js";
 import { tradeMarkets, RESERVE_DAY, domesticBase } from "./modernDayTrade.js";
 import { accessionEconomy, resumePeaceEconomy, settleDefeat } from "./peaceEconomy.js";
 import { holdPlayersWars, reviewPeaceEvents } from "../Game/AI/playersWarsHold.js";
@@ -137,12 +138,13 @@ test("consenting in chat and annexing by hand unite the same cash, principal, st
     assert.equal(trade.industry[source].gear, 0);
     const plants = frame => factoryRegions(frame).nations;
     assert.equal(plants(next).get("portugal").civil, plants(w).get("portugal").civil + plants(w).get("spain").civil);
-    const weight = w.countryStats[source].economy.gdp / next.countryStats[host].economy.gdp;
+    const share = key => openingVolume(source, key) / (openingVolume(source, key) + openingVolume(host, key));
+    const weight = share("food");
     const store = trade.reserves[host];
     assert.equal(store.units.food, Math.round((10 - 8 * weight) * RESERVE_DAY));
     assert.equal(store.hold, true);
     assert.equal(trade.reserves[source], undefined);
-    assert.ok(Math.abs(trade.capacity[host].metals - 20 * weight) < 1e-6);
+    assert.ok(Math.abs(trade.capacity[host].metals - 20 * share("metals")) < 1e-6);
     assert.ok(Math.abs(domesticBase(next, host, "food") -
       ((1 - weight) * domesticBase(w, host, "food") + weight * domesticBase(w, source, "food"))) < 1e-6);
     const paid = movePublicFunds(next, host, now.gameDate, -1n, -1n);

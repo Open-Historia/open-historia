@@ -14,7 +14,7 @@ const adjusted = (before, change) => [before, Math.max(0, Math.min(100, Math.rou
 
 export const restraintStanding = { honored: 2, broken: -8 };
 export const restraintTerms = "Both countries renounce nuclear use against each other for six months. This does not end a war.";
-export const emergencyMeasures = "Emergency sanctions for 90 days";
+export const emergencyMeasures = "Emergency sanctions until peace or for up to 90 days";
 
 export const policyLabels = {
   standDown: "Reserve stood down", restore: "Reserve reactivated",
@@ -26,7 +26,7 @@ export const policyLabels = {
 
 // Up to three non-belligerent economies respond. Keep existing measures
 // (including a narrower embargo), allies, subjects and trade commitments.
-function restrictions(world, actor, target, date) {
+function restrictions(world, actor, target, date, warId) {
   if (!tradingCountry(world, actor)) return [];
   const excluded = new Set([actor, target, ...defendersOf(world, actor).map(row => row.ally)]);
   for (const war of world.wars ?? []) {
@@ -56,7 +56,7 @@ function restrictions(world, actor, target, date) {
     .filter(name => stance(name) > -60)
     .map(name => ({ name, weight: weight(name) }))
     .sort((a, b) => b.weight - a.weight || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, 3)
-    .map(({ name: from }) => ({ from, target: actor, sector: "all", date, until, origin: "nuclear-crisis" }));
+    .map(({ name: from }) => ({ from, target: actor, sector: "all", date, until, origin: "nuclear-crisis", warId, opponent: target }));
 }
 
 export const deterrenceCost = (world, country, date) =>
@@ -85,7 +85,7 @@ export function nuclearReview(world, game, scenarioId, choice, air = null) {
   if (["move", "dispatch", "recall"].includes(action)) return { ...decision, effects: [], controls: [], relations: [],
     review: JSON.stringify([scenarioId, decision.review]) };
   const trade = tradeEnabled(world, { game, scenarioId });
-  const controls = trade && action === "use" ? restrictions(world, actor, target, decision.date) : [];
+  const controls = trade && action === "use" ? restrictions(world, actor, target, decision.date, decision.warId) : [];
   let relief = null, upkeep = null;
   if (action === "relief") {
     if (!trade || !tradingCountry(world, actor)) return null;

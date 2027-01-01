@@ -9,6 +9,7 @@ import { constructionCharge, constructionReceipt } from "./constructionBilling.j
 import { advanceModernDayFinance, budgetBalanceFromRevenue, modernDayFinanceView, writeModernDayCash } from "./modernDayFinance.js";
 import { seedOpeningEconomy } from "./modernDayEconomy.js";
 import { governmentFinanceSummary } from "./governmentFinanceView.js";
+import { settleSupplyPeriod } from "./strategicReserves.js";
 import { tradeMarkets } from "./modernDayTrade.js";
 import { supplyDecision } from "./supplyDecisions.js";
 import { finishSupplyProjects, productionPlan, productionQueue, productionSchedule, quoteExpansion,
@@ -140,9 +141,17 @@ test("four jobs keep exact deadlines through reorder, skip, clock and repeated s
   const high = 1000000000000000;
   const funded = reload(reordered);
   writeModernDayCash(funded, owner, high, first);
-  const jumpCash = Number(book(jump(funded, 380)).cashMinor);
-  assert.equal(book(jump(withCash(high), 380)).cashMinor - jumpCash, Number(expected));
-  assert.equal(book(jump(reload(jump(funded, 190)), 380, 190)).cashMinor, jumpCash);
+  const settle = (before, from, until, constructionSource = before) => settleSupplyPeriod({
+    world: advance(before, until).world, before, game, constructionSource, fromDate: day(from), toDate: day(until),
+  }, text, text).world;
+  // Compare identical production and trading conditions. Leaving all four
+  // plants unbuilt would change the market price and the tax base as well.
+  const posted = settle(funded, 0, 380);
+  const grant = settle(funded, 0, 380, withCash(high));
+  const split = settle(reload(settle(funded, 0, 190)), 190, 380);
+  assert.equal(book(grant).cashMinor - book(posted).cashMinor, Number(expected));
+  assert.equal(book(split).cashMinor, book(posted).cashMinor);
+  assert.deepEqual(split.modernDayTrade.reserves, posted.modernDayTrade.reserves);
 });
 
 test("removing a future project has no cash or debt effect and cannot delete an active job", () => {

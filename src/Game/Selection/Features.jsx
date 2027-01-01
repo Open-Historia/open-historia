@@ -16,7 +16,7 @@ import { useBackToClose } from "../../runtime/backToClose.js";
 import { locateFeature } from "../Map/featureHost.js";
 import { dismissRegionPopup, focusRegion } from "./Regions.jsx";
 import { dismissUnitPopup } from "./Units.jsx";
-import { isSameFeatureSelection, useCardScreenPos } from "./mapCards.js";
+import { isSameFeatureSelection, useCardScreenPos, useDismissalFallback } from "./mapCards.js";
 import { useEventsById } from "./eventLookup.js";
 import { formatGameDateReadable } from "../../runtime/gameDates.js";
 import { markerFamilyOf } from "../../runtime/markerFamily.js";
@@ -170,15 +170,28 @@ const FeaturePopup = ({ regionLookup }) => {
   const { markers, regionRenames, fictionalWorld } = useWorldState();
   const [located, setLocated] = useState(null);
 
-  _setSelection = (value) => {
-    _currentSelection = value;
-    setDismissing(false);
-    setSettleError("");
-    setSelection(value);
-    if (value !== null) setAnimKey((key) => key + 1);
-  };
-
-  _dismiss = () => setDismissing(true);
+  // Expose handlers only for a mounted card. A discarded render or a
+  // previous campaign must not keep receiving selections from the map.
+  React.useLayoutEffect(() => {
+    const select = (value) => {
+      _currentSelection = value;
+      setDismissing(false);
+      setSettleError("");
+      setSelection(value);
+      if (value !== null) setAnimKey((key) => key + 1);
+    };
+    _setSelection = select;
+    _dismiss = () => setDismissing(true);
+    const reset = () => select(null);
+    window.addEventListener("oh:active-game-changed", reset);
+    return () => {
+      window.removeEventListener("oh:active-game-changed", reset);
+      if (_setSelection !== select) return;
+      _setSelection = null;
+      _dismiss = null;
+      _currentSelection = null;
+    };
+  }, []);
 
   // A selected structure tracks live world state: identity-preserving updates
   // refresh the popup, while only true canonical removal closes it. Lifecycle
@@ -208,11 +221,9 @@ const FeaturePopup = ({ regionLookup }) => {
     dismissUnitPopup();
   }, [asSheet, selection]);
 
-  const finishDismiss = () => {
-    _currentSelection = null;
-    setSelection(null);
-    setDismissing(false);
-  };
+  const finishDismiss = React.useCallback(() => {
+    if (dismissing && _currentSelection === selection) _setSelection?.(null);
+  }, [dismissing, selection]);
 
   const handleAnimationEnd = (e) => {
     if (e.animationName !== "featurePopupFadeOut" && e.animationName !== "featureSheetFadeOut") return;
@@ -227,11 +238,7 @@ const FeaturePopup = ({ regionLookup }) => {
     Boolean(selection) && !asSheet,
   );
 
-  // A card that is not on screen has no fade-out to play, and the fade's end
-  // is what clears the selection: without this a dismiss left it selected.
-  useEffect(() => {
-    if (dismissing && !asSheet && !screenPos) finishDismiss();
-  }, [dismissing, asSheet, screenPos]);
+  useDismissalFallback(dismissing, Boolean(asSheet || screenPos), finishDismiss);
 
   // Hook order must not depend on the selection — called before any return.
   const ownerName = useCountryDisplayName(liveMarker?.ownerCode || selection?.ownerCode || "");

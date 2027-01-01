@@ -137,7 +137,7 @@ export function openShift(site, date) {
   const gap = row => Math.max(0, row.gap - (site.hold ? 0 : row.stored * 100 / RESERVE_DAY));
   const output = suppliedOutput(mill.capacity, mill.imports, mill.missing, mill.damage, gap(supplies.energy), gap(supplies.metals));
   supplies.industry.need = output.need;
-  supplies.industry.surplus = dailySurplus(output);
+  supplies.industry.surplus = dailySurplus({ ...output, exported: mill.exported });
 }
 
 // Called with private mutable copies only, in the engine and its previews.

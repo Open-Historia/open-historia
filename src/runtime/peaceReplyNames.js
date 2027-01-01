@@ -76,6 +76,12 @@ export function reviewSettlement(parsed, answer, identity, wording) {
   const terms = verdict?.verdict === "accept" ? peaceBid : verdict?.terms;
   const unrelated = identity.discussingPause && (!validCeasefire(terms) || verdict?.verdict !== "offer");
   const unchanged = peaceBid && verdict?.terms && samePeaceTerms(peaceBid, verdict.terms);
+  // Do not turn a circular counter into yet another card or a fictitious
+  // signature. The player's proposal stays open for a meaningful reply.
+  if (peaceBid && verdict?.verdict === "counter" &&
+      identity.declinedTerms?.some(terms => samePeaceTerms(terms, verdict.terms))) {
+    return { ...unresolved(), reply: uiString("No formal answer yet") };
+  }
   const catalog = getPrimedScenarioRegionCatalog();
   if (unrelated || !verdict || unchanged || (verdict.verdict === "accept" && !peaceBid) ||
       conflictsWithTerms(terms, from, parsed.reply, verdict.terms && peaceBid, catalog)) return unresolved();

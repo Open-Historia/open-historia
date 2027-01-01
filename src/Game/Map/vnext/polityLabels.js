@@ -275,13 +275,13 @@ const ringBandsOf = (ring) => {
   const count = ring.length;
   const low = new Float64Array(count);
   const high = new Float64Array(count);
-  const edges = [];
   let minY = Infinity;
   let maxY = -Infinity;
   for (let index = 0, previous = count - 1; index < count; previous = index, index += 1) {
     const a = ring[previous];
     const b = ring[index];
-    if (![a?.[0], a?.[1], b?.[0], b?.[1]].every(Number.isFinite)) {
+    if (!Number.isFinite(a?.[0]) || !Number.isFinite(a?.[1]) ||
+        !Number.isFinite(b?.[0]) || !Number.isFinite(b?.[1])) {
       ringBands.set(ring, null);
       return null;
     }
@@ -293,17 +293,16 @@ const ringBandsOf = (ring) => {
     high[index] = Math.max(a[1], b[1]) + reach;
     if (low[index] < minY) minY = low[index];
     if (high[index] > maxY) maxY = high[index];
-    edges.push(index);
   }
-  const size = Math.max(1, Math.min(4096, Math.ceil(edges.length / 8)));
+  const size = Math.max(1, Math.min(4096, Math.ceil(count / 8)));
   const height = (maxY - minY) / size || 1;
   const lists = Array.from({ length: size }, () => []);
-  for (const index of edges) {
+  for (let index = 0; index < count; index += 1) {
     const first = Math.max(0, Math.min(size - 1, Math.floor((low[index] - minY) / height)));
     const last = Math.max(0, Math.min(size - 1, Math.floor((high[index] - minY) / height)));
     for (let band = first; band <= last; band += 1) lists[band].push(index);
   }
-  bands = { minY, maxY, size, height, lists };
+  bands = { minY, maxY, size, height, lists, low, high };
   ringBands.set(ring, bands);
   return bands;
 };
@@ -323,6 +322,7 @@ export const pointInRingStateTile = (point, ring) => {
   if (point[1] < bands.minY || point[1] > bands.maxY) return -1;
   const band = Math.max(0, Math.min(bands.size - 1, Math.floor((point[1] - bands.minY) / bands.height)));
   for (const index of bands.lists[band]) {
+    if (point[1] < bands.low[index] || point[1] > bands.high[index]) continue;
     state = ringEdgeState(point, ring[index === 0 ? ring.length - 1 : index - 1], ring[index], state);
     if (state === 0) return 0;
   }
@@ -331,10 +331,10 @@ export const pointInRingStateTile = (point, ring) => {
 
 const pointInPolygonTile = (point, polygonRings) => {
   if (pointInRingStateTile(point, polygonRings?.[0]) < 0) return false;
-  for (const hole of polygonRings?.slice(1) ?? []) {
+  for (let i = 1; i < polygonRings.length; i += 1) {
     // Hole interiors are excluded; their exact boundary is accepted to avoid
     // numerical seam failures on authored/admin geometry.
-    if (pointInRingStateTile(point, hole) > 0) return false;
+    if (pointInRingStateTile(point, polygonRings[i]) > 0) return false;
   }
   return true;
 };
@@ -399,7 +399,7 @@ const buildComponentTileSpatialIndex = ({
     const row = clamp(Math.floor(((y - minY) / height) * size), 0, size - 1);
     for (const { polygon, bounds } of cells[row * size + column]) {
       if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) continue;
-      if (pointInPolygonTile([x, y], polygon)) return true;
+      if (pointInPolygonTile(point, polygon)) return true;
     }
     return false;
   };
@@ -456,7 +456,7 @@ const polylineInsideComponentTile = (points, componentPolygons, spatialIndex = n
     const a = points[index - 1];
     const b = points[index];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const steps = clamp(Math.ceil(length / 2.5), 2, 80);
+    const steps = clamp(Math.ceil(length / 0.75), 4, 120);
     for (let sample = 0; sample <= steps; sample += 1) {
       const fraction = sample / steps;
       const point = [
@@ -469,11 +469,46 @@ const polylineInsideComponentTile = (points, componentPolygons, spatialIndex = n
   return true;
 };
 
-const componentInteriorPoint = (componentPolygons, preferredPoint = null, spatialIndex = null) => {
+// When the centre lies at sea, use the widest patch of owned land in
+// the label's existing coverage grid. A shared administrative boundary
+// does not cut the patch in two. A row histogram visits each cell twice.
+const inlandAnchor = ({ rows, resolution: size }, bounds, target) => {
+  const { minX, minY, maxX, maxY } = bounds;
+  const dx = (maxX - minX) / size, dy = (maxY - minY) / size;
+  const heights = new Uint16Array(size + 1);
+  const stack = [];
+  let best = null, score = -Infinity;
+  for (let y = 0; y < size; y++) {
+    stack.length = 0;
+    for (let x = 0; x <= size; x++) {
+      heights[x] = rows[y][x] === "1" ? heights[x] + 1 : 0;
+      while (stack.length && heights[stack[stack.length - 1]] > heights[x]) {
+        const height = heights[stack.pop()];
+        const start = stack.length ? stack[stack.length - 1] + 1 : 0;
+        const cx = minX + dx * (start + x) / 2;
+        const cy = minY + dy * (y + 1 - height / 2);
+        const area = dx * (x - start) * dy * height;
+        const value = Math.sqrt(area) - 0.04 * Math.hypot(cx - target[0], cy - target[1]);
+        if (value > score) {
+          score = value;
+          best = [cx, cy];
+        }
+      }
+      stack.push(x);
+    }
+  }
+  return best;
+};
+
+const componentInteriorPoint = (componentPolygons, preferredPoint, spatialIndex, coverage) => {
   const contains = spatialIndex?.contains
     ? spatialIndex.contains
     : (point) => pointInComponentTile(point, componentPolygons);
-  if (preferredPoint && contains(preferredPoint)) return preferredPoint;
+  if (contains(preferredPoint)) return preferredPoint;
+  const inland = inlandAnchor(coverage, spatialIndex, preferredPoint);
+  if (inland && contains(inland)) return inland;
+
+  // A tiny island or narrow coastline can fall between sample centres.
 
   let best = null;
   for (const polygon of componentPolygons ?? []) {
@@ -596,31 +631,36 @@ const getPointAlongPolyline = (points, distance) => {
   };
 };
 
-const getSliceIntervals = (ring, s0) => {
+const addSliceIntervals = (polygon, s0, intervals) => {
   const intersections = [];
 
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const p1 = ring[j];
-    const p2 = ring[i];
-    const crossesSlice =
-      (p1.s <= s0 && p2.s > s0) ||
-      (p2.s <= s0 && p1.s > s0);
+  // Even/odd crossings of all rings within one district exclude holes.
+  // Adjacent districts can fill those holes when their slices are merged.
+  for (const ring of polygon) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const p1 = ring[j];
+      const p2 = ring[i];
+      const crossesSlice =
+        (p1.s <= s0 && p2.s > s0) ||
+        (p2.s <= s0 && p1.s > s0);
 
-    if (!crossesSlice) continue;
+      if (!crossesSlice) continue;
 
-    const factor = (s0 - p1.s) / (p2.s - p1.s);
-    intersections.push(p1.t + factor * (p2.t - p1.t));
+      const factor = (s0 - p1.s) / (p2.s - p1.s);
+      intersections.push(p1.t + factor * (p2.t - p1.t));
+    }
   }
 
   intersections.sort((a, b) => a - b);
 
-  const intervals = [];
   for (let i = 0; i + 1 < intersections.length; i += 2) {
     const minT = intersections[i];
     const maxT = intersections[i + 1];
     const width = maxT - minT;
 
-    if (width <= 1) continue;
+    // A thin district can be the bridge across a whole country. Discard
+    // narrow slices only after joining the adjacent pieces.
+    if (width <= 0) continue;
 
     intervals.push({
       minT,
@@ -629,8 +669,6 @@ const getSliceIntervals = (ring, s0) => {
       width,
     });
   }
-
-  return intervals;
 };
 
 // Cross-sections of several rings on one slice, merged where they touch or
@@ -710,7 +748,7 @@ const smoothSamples = (samples, passes = 2) => {
   return current;
 };
 
-const buildCurvedLabelPath = (ring, { allowStraight = false, center = null, angleDeg = null, extraRings = [] } = {}) => {
+const buildCurvedLabelPath = (ring, { allowStraight = false, center = null, angleDeg = null, componentPolygons } = {}) => {
   if (!ring || ring.length < 3) return null;
 
   // Map vNext hands in the equal-area centre and axis (ringAreaMomentsLocal);
@@ -731,18 +769,22 @@ const buildCurvedLabelPath = (ring, { allowStraight = false, center = null, angl
       t: -dx * sin + dy * cos,
     };
   });
-  const localRings = [ring, ...(Array.isArray(extraRings) ? extraRings : [])]
-    .filter((entry) => Array.isArray(entry) && entry.length >= 3)
-    .map(toLocal);
-
+  // Most slices touch only a small fraction of a country's districts.
+  // Cache their span along the label axis before sampling the outlines.
   let minS = Infinity;
   let maxS = -Infinity;
-  for (const localRing of localRings) {
-    for (const point of localRing) {
-      minS = Math.min(minS, point.s);
-      maxS = Math.max(maxS, point.s);
+  const localPolygons = componentPolygons.map((polygon) => {
+    const rings = polygon.map(toLocal);
+    let low = Infinity;
+    let high = -Infinity;
+    for (const point of rings[0]) {
+      low = Math.min(low, point.s);
+      high = Math.max(high, point.s);
     }
-  }
+    minS = Math.min(minS, low);
+    maxS = Math.max(maxS, high);
+    return { rings, low, high };
+  });
 
   const span = maxS - minS;
   if (span <= 1) return null;
@@ -758,9 +800,11 @@ const buildCurvedLabelPath = (ring, { allowStraight = false, center = null, angl
 
   for (let i = 0; i < sampleCount; i += 1) {
     const s = usableMinS + (usableSpan * i) / (sampleCount - 1);
-    const intervals = localRings.length === 1
-      ? getSliceIntervals(localRings[0], s)
-      : mergeSliceIntervals(localRings.flatMap((localRing) => getSliceIntervals(localRing, s)));
+    const slices = [];
+    for (const { rings, low, high } of localPolygons) {
+      if (s >= low && s <= high) addSliceIntervals(rings, s, slices);
+    }
+    const intervals = mergeSliceIntervals(slices);
     if (!intervals.length) continue;
     samples.push({ s, intervals });
   }
@@ -1598,10 +1642,12 @@ const fitPointTypography = ({
 // and at least this share of the core landmass.
 const MIN_PART_AREA_LOCAL = 3;
 const MIN_PART_FRACTION = 0.03;
-// Polygons whose bounding boxes come within this many degrees of one another
+// Polygons whose actual shores come within this many degrees of one another
 // are one landmass for labelling: a mainland authored as adjacent region pieces,
 // or an archipelago's main islands.
-const PART_CLUSTER_GAP_DEGREES = 0.35;
+// Tolerate a narrow strait (under a degree at world scale). Use the
+// unprojected map here so that the groups cannot change with the zoom.
+const PART_CLUSTER_GAP_DEGREES = 0.8;
 // Every polygon with any area at all takes part: a microstate is one polygon
 // and must keep its label.
 const PART_CLUSTER_MIN_AREA_LOCAL = 0;
@@ -1676,11 +1722,18 @@ const ringAreaMomentsLocal = (ringLngLat, cosLatOverride = null) => {
 
 // The moments of a whole landmass: its pieces' moments in one shared frame,
 // combined area-weighted about the common centroid.
-const clusterMomentsLocal = (ringsLngLat) => {
-  const rings = (Array.isArray(ringsLngLat) ? ringsLngLat : []).filter((ring) => Array.isArray(ring) && ring.length >= 3);
-  if (!rings.length) return null;
-  const cosLat = ringLatitudeCosine(rings.flat());
-  const parts = rings.map((ring) => ringAreaMomentsLocal(ring, cosLat)).filter(Boolean);
+const clusterMomentsLocal = (polygons) => {
+  const cosLat = ringLatitudeCosine(polygons.flatMap((polygon) => polygon[0]));
+  const parts = [];
+  for (const polygon of polygons) {
+    for (const [index, ring] of polygon.entries()) {
+      const moments = ringAreaMomentsLocal(ring, cosLat);
+      if (!moments) continue;
+      // Do not count enclaves twice when another district fills a hole.
+      if (index > 0) moments.area *= -1;
+      parts.push(moments);
+    }
+  }
   if (!parts.length) return null;
   if (parts.length === 1) return parts[0];
 
@@ -1774,6 +1827,27 @@ const polygonBoundsLngLat = (polygon) => {
   return { west, south, east, north };
 };
 
+// A bounding box can cover a whole strait. Splitting one province
+// shrinks that box without changing the coast, so use it only to reject
+// distant pairs. For disjoint shores the nearest pair includes a vertex.
+const reachesCoast = (from, to, gap) => {
+  const { west, east, north, south } = to.bounds;
+  const limit = gap * gap;
+  for (const [x, y] of from.polygon[0]) {
+    if (x < west - gap || x > east + gap || y < south - gap || y > north + gap) continue;
+    for (const ring of to.polygon) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[j], b = ring[i];
+      if (x < Math.min(a[0], b[0]) - gap || x > Math.max(a[0], b[0]) + gap ||
+          y < Math.min(a[1], b[1]) - gap || y > Math.max(a[1], b[1]) + gap) continue;
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const u = x - a[0], v = y - a[1], length2 = dx * dx + dy * dy;
+      const t = length2 ? clamp((u * dx + v * dy) / length2, 0, 1) : 0;
+      if ((u - t * dx) ** 2 + (v - t * dy) ** 2 <= limit) return true;
+    }
+  }
+  return false;
+};
+
 // Groups an owner's polygons into landmasses, largest first. Specks below
 // PART_CLUSTER_MIN_AREA_LOCAL never get a label and are left out entirely.
 // homeFlags marks, index for index, the polygons on the polity's home ground; a
@@ -1816,7 +1890,9 @@ const landmassClusters = (polygons, homeFlags = null) => {
       const right = items[order[j]].bounds;
       if (right.west > left.east + gap) break;
       if (right.south > left.north + gap || right.north < left.south - gap) continue;
-      union(order[i], order[j]);
+      if (find(order[i]) === find(order[j])) continue;
+      const a = items[order[i]], b = items[order[j]];
+      if (reachesCoast(a, b, gap) || reachesCoast(b, a, gap)) union(order[i], order[j]);
     }
   }
 
@@ -1856,8 +1932,8 @@ const polygonSetAreaLngLat = (polygons) => (polygons ?? []).reduce((sum, polygon
 
 // A sovereign owner may hold a detached dependency much larger than its own
 // country - Greenland is far larger than Denmark - so area alone cannot find the
-// political core. The regions say where the polity is at home: the stock country
-// most of them came from (the aggregation's first gadm0). Its polygons are
+// political core. The aggregation puts the owner's own stock code first,
+// falling back to region counts for new states. Its polygons are
 // flagged here, and the core is the largest landmass holding any of them. A
 // polity whose regions carry no stock country keeps the largest landmass.
 // No polity name is special-cased; the dependency is labelled like any other
@@ -1902,7 +1978,6 @@ const buildValidatedPlacementCandidate = ({
   angle,
   centerTile,
   bestOuterTile,
-  extraRings,
   componentPolygons,
   spatialIndex = null,
 }) => {
@@ -1910,7 +1985,7 @@ const buildValidatedPlacementCandidate = ({
     allowStraight: true,
     center: centerTile,
     angleDeg: angle,
-    extraRings,
+    componentPolygons,
   });
   if (!rawPathInfo?.points?.length) return null;
   if (!polylineInsideComponentTile(rawPathInfo.points, componentPolygons, spatialIndex)) return null;
@@ -1944,8 +2019,8 @@ const chooseValidatedPlacementCandidate = ({
   elongation,
   centerTile,
   bestOuterTile,
-  extraRings,
   componentPolygons,
+  spatialIndex,
 }) => {
   // Compact territories often have a useful direction between their raw moment
   // axis and horizontal (France is a representative real fixture). Test only a
@@ -1965,8 +2040,8 @@ const chooseValidatedPlacementCandidate = ({
       angle,
       centerTile,
       bestOuterTile,
-      extraRings,
       componentPolygons,
+      spatialIndex,
     });
     if (candidate) candidates.push(candidate);
   }
@@ -2021,7 +2096,6 @@ const buildLandmassGeometryLayout = ({
   const componentAreaLocal = componentPieces.reduce((sum, piece) => sum + piece.areaLocal, 0);
   const componentPolygons = componentPieces.map((piece) => piece.tilePolygon);
   const bestOuterTile = componentPieces[0].tilePolygon[0];
-  const extraRings = componentPieces.slice(1).map((piece) => piece.tilePolygon[0]);
   const allOuterPoints = componentPieces.flatMap((piece) => piece.tilePolygon[0]);
 
   let minX = Infinity;
@@ -2040,7 +2114,7 @@ const buildLandmassGeometryLayout = ({
   const longSide = Math.max(shapeWidth, shapeHeight);
   const aspectRatio = longSide / shortSide;
 
-  const moments = clusterMomentsLocal(componentPieces.map((piece) => piece.polygon[0]));
+  const moments = clusterMomentsLocal(componentPieces.map((piece) => piece.polygon));
   const momentAngle = moments ? normalizeRotation(-moments.angleDeg) : 0;
   const elongation = moments?.elongation ?? 1;
   const centerTile = moments
@@ -2083,12 +2157,10 @@ const buildLandmassGeometryLayout = ({
     elongation,
     centerTile,
     bestOuterTile,
-    extraRings,
     componentPolygons,
     spatialIndex: componentSpatialIndex,
   });
 
-  const fallbackPoint = componentInteriorPoint(componentPolygons, centerTile, componentSpatialIndex);
   const rawPathInfo = placement?.rawPathInfo ?? null;
   let rotation = placement?.angle ?? (elongation >= 1.12 ? momentAngle : 0);
 
@@ -2179,7 +2251,7 @@ const buildLandmassGeometryLayout = ({
     ? linePathCenter
     : rawPathCenter && pointInComponentTile(rawPathCenter, componentPolygons)
       ? rawPathCenter
-      : fallbackPoint;
+      : componentInteriorPoint(componentPolygons, centerTile, componentSpatialIndex, ptrCoverageGrid);
   if (!pointTile) return null;
 
   const lineBend = linePathInfo ? pathBendMetrics(linePathInfo.points) : null;

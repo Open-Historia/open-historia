@@ -613,3 +613,16 @@ test("clicking one of two regions under the same air zone binds a single region 
   assert.doesNotMatch(confirmed.events[0].description, /clearance|cover-1|bomber/);
   assert.equal(confirmed.world.nuclearPolicy.incidents.length, 1);
 });
+
+test("emergency sanctions also end with their own war, including uniquely identified old incidents", () => {
+  const base = open(), request = plan(base, "use", "Portugal");
+  const draft = landed(commit(base, request).world);
+  const lifted = { ...draft, wars: [{ ...war, status: "ended", endedDate: date }] };
+  assert.ok(sanctionsOf(draft).every(r => r.warId === war.id));
+  assert.equal(sanctionsOf(lifted).length, 0);
+  const old = { ...lifted, modernDayTrade: { ...draft.modernDayTrade,
+    sanctions: request.controls.map(r => ({ ...r, warId: undefined, opponent: undefined })) } };
+  assert.deepEqual(sanctionsOf(old), []);
+  assert.equal(sanctionsOf({ ...old, nuclearPolicy: {} }).length, 3);
+  assert.equal(sanctionsOf({ ...draft, wars: [{ ...war, status: "ceasefire" }] }).length, 3);
+});

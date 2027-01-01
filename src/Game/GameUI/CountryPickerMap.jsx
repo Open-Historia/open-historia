@@ -1,6 +1,7 @@
-import { matchesCountrySearch } from "../../runtime/countrySearch.js";
+import { orderedCountryMatches } from "../../runtime/countrySearch.js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Map from "ol/Map";
+import { useCommittedRef } from "../../runtime/useCommittedRef.js";
+import OlMap from "ol/Map";
 import View from "ol/View";
 import Overlay from "ol/Overlay";
 import TileLayer from "ol/layer/Tile";
@@ -237,8 +238,7 @@ const CountryPickerMap = ({
   const containerRef = useRef(null);
   const mapObjectRef = useRef(null);
   const baseLayerRef = useRef(null);
-  const customBackgroundRef = useRef(customBackground);
-  customBackgroundRef.current = customBackground;
+  const customBackgroundRef = useCommittedRef(customBackground);
   const layerRef = useRef(null);
   const sourceRef = useRef(null);
   // The country drawn highlighted: the one under the pointer on the map, or
@@ -246,24 +246,19 @@ const CountryPickerMap = ({
   // wins). Made with the map, whose region layer it repaints.
   const hoverRef = useRef(null);
   const hoveredRegionRef = useRef(null);
-  const playableCodesRef = useRef(new Set());
-  const colorPaletteRef = useRef(null);
-  const stockPaletteRef = useRef(null);
-  const scenarioColorsRef = useRef(colors);
+  const [stockPalette, setStockPalette] = useState(null);
+  const palette = useMemo(() => ({ ...stockPalette, ...colors }), [stockPalette, colors]);
+  const colorPaletteRef = useCommittedRef(palette);
   useEffect(() => {
-    scenarioColorsRef.current = colors;
-    colorPaletteRef.current = { ...(stockPaletteRef.current || {}), ...(colors || {}) };
     layerRef.current?.changed();
-  }, [colors]);
+  }, [palette]);
   useEffect(() => {
     let cancelled = false;
     fetch("/assets/colors.json")
       .then((r) => r.json())
       .then((data) => {
         if (!cancelled && data && typeof data === "object") {
-          stockPaletteRef.current = data;
-          colorPaletteRef.current = { ...data, ...(scenarioColorsRef.current || {}) };
-          layerRef.current?.changed();
+          setStockPalette(data);
         }
       })
       .catch(() => {});
@@ -294,21 +289,16 @@ const CountryPickerMap = ({
   }, [searching]);
   // Refs the once-created map's handlers read at click time — so switching mode or
   // toggling a region never rebuilds the map.
-  const pointPickerRef = useRef(onPickPoint);
-  useEffect(()=>{pointPickerRef.current=onPickPoint;},[onPickPoint]);
+  const countryPickerRef = useCommittedRef(onPickCountry);
+  const pointPickerRef = useCommittedRef(onPickPoint);
   const initialPointRef = useRef(selectedPoint);
   const pointOverlayRef = useRef(null);
-  const modeRef = useRef(selectionMode);
-  modeRef.current = selectionMode;
-  const onToggleRegionRef = useRef(onToggleRegion);
-  onToggleRegionRef.current = onToggleRegion;
+  const modeRef = useCommittedRef(selectionMode);
+  const onToggleRegionRef = useCommittedRef(onToggleRegion);
   const selectedRegionsRef = useRef(new Set());
-  const selectionColorRef = useRef(selectionColor);
-  selectionColorRef.current = selectionColor;
-  const regionBordersRef = useRef(regionBorders);
-  regionBordersRef.current = regionBorders;
-  const onHoverRegionRef = useRef(onHoverRegion);
-  onHoverRegionRef.current = onHoverRegion;
+  const selectionColorRef = useCommittedRef(selectionColor);
+  const regionBordersRef = useCommittedRef(regionBorders);
+  const onHoverRegionRef = useCommittedRef(onHoverRegion);
   useEffect(() => {
     selectedRegionsRef.current = selectedRegionIds instanceof Set
       ? selectedRegionIds
@@ -316,15 +306,22 @@ const CountryPickerMap = ({
     if (layerRef.current) layerRef.current.changed();
   }, [selectedRegionIds]);
 
-  playableCodesRef.current = useMemo(
-    () => new Set(countryOptions.map((c) => c.code)),
-    [countryOptions],
-  );
+  // Scenarios can key the same country by its stock code or its name.
+  // Exact codes take precedence and an explicitly unclaimed region stays empty.
+  const countryByOwner = useMemo(() => {
+    const options = new Map(countryOptions.map((option) => [option.code, option]));
+    for (const option of countryOptions) {
+      const name = toCountryName(option.code);
+      if (name && !options.has(name)) options.set(name, option);
+    }
+    return options;
+  }, [countryOptions]);
+  const optionsRef = useCommittedRef(countryByOwner);
 
   const filteredOptions = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q
-      ? countryOptions.filter((c) => matchesCountrySearch(q, c.name, c.code) || `${c.name} ${c.code}`.toLowerCase().includes(q))
+      ? orderedCountryMatches(countryOptions, q, c => ({ ...c, include: `${c.name} ${c.code}`.toLowerCase().includes(q) }))
       : countryOptions;
   }, [countryOptions, query]);
   // The rows the list shows: the first few, and more of them once a search has
@@ -345,7 +342,10 @@ const CountryPickerMap = ({
     if (!olMap) return;
     const next = buildBaseLayer(customBackground);
     const layers = olMap.getLayers();
-    if (baseLayerRef.current) layers.remove(baseLayerRef.current);
+    if (baseLayerRef.current) {
+      layers.remove(baseLayerRef.current);
+      baseLayerRef.current.dispose();
+    }
     layers.insertAt(0, next);
     baseLayerRef.current = next;
   }, [customBackground]);
@@ -378,7 +378,7 @@ const CountryPickerMap = ({
 
     const baseLayer = buildBaseLayer(customBackgroundRef.current);
     baseLayerRef.current = baseLayer;
-    const olMap = new Map({
+    const olMap = new OlMap({
       target: containerRef.current,
       // The zoom buttons are finger-sized on a touch screen (.oh-tap only
       // applies there).
@@ -396,14 +396,12 @@ const CountryPickerMap = ({
     });
 
     mapObjectRef.current = olMap;
-    if (modeRef.current === "point") {
-      const pin = document.createElement("div");
-      pin.className = "oh-deployment-map-pin";
-      pin.setAttribute("aria-hidden", "true");
-      const overlay = new Overlay({element:pin,positioning:"center-center",stopEvent:false});
-      olMap.addOverlay(overlay);
-      pointOverlayRef.current = overlay;
-    }
+    const optionFor = (feature) => {
+      const owner = feature.get("owner") ?? feature.get("gid0");
+      if (!owner) return null;
+      const options = optionsRef.current;
+      return options.get(owner) ?? options.get(toCountryName(owner));
+    };
 
     const regionIdOf = (feature) =>
       (feature.getId?.() ?? feature.get("id") ?? feature.get("GID_1") ?? null);
@@ -419,7 +417,7 @@ const CountryPickerMap = ({
             stroke: new Stroke({ color: "rgba(255, 255, 255, 0.9)", width: 1.6 }),
           });
         }
-        const regionOwner = feature.get("owner") || feature.get("gid0");
+        const regionOwner = feature.get("owner") ?? feature.get("gid0");
         const ownerName = regionOwner ? toCountryName(regionOwner) || regionOwner : null;
         const ownerPalette = ownerName ? colorPaletteRef.current?.[ownerName] : null;
         const ownerFill = !ownerName
@@ -433,8 +431,9 @@ const CountryPickerMap = ({
         });
       }
 
-      const code = feature.get("owner") || feature.get("gid0");
-      const isPlayable = code && playableCodesRef.current.has(code);
+      const option = optionFor(feature);
+      const code = option?.code;
+      const isPlayable = Boolean(code);
       const isHovered = code === hover.code;
 
       if (!isPlayable) {
@@ -444,7 +443,8 @@ const CountryPickerMap = ({
       }
 
       const countryName = toCountryName(code) || code;
-      const paletteMatch = colorPaletteRef.current?.[countryName];
+      const palette = colorPaletteRef.current;
+      const paletteMatch = palette[countryName] ?? palette[option.name] ?? palette[code];
       const baseFill = paletteMatch
         ? `rgba(${paletteMatch[0]}, ${paletteMatch[1]}, ${paletteMatch[2]}, 0.82)`
         : fallbackColorFromCode(countryName);
@@ -473,10 +473,8 @@ const CountryPickerMap = ({
         if (id != null && onToggleRegionRef.current) onToggleRegionRef.current(String(id));
         return;
       }
-      const code = hit.get("owner") || hit.get("gid0");
-      if (code && playableCodesRef.current.has(code)) {
-        onPickCountry(code);
-      }
+      const code = optionFor(hit)?.code;
+      if (code) countryPickerRef.current?.(code);
     });
 
     olMap.on("pointermove", (evt) => {
@@ -497,8 +495,8 @@ const CountryPickerMap = ({
         }
         return;
       }
-      const code = hit ? hit.get("owner") || hit.get("gid0") : null;
-      const isClickable = code && playableCodesRef.current.has(code);
+      const code = hit ? optionFor(hit)?.code : null;
+      const isClickable = Boolean(code);
       olMap.getTargetElement().style.cursor = isClickable ? "pointer" : "";
 
       // The pointer is on the map, so the map's own hover has the highlight
@@ -517,8 +515,16 @@ const CountryPickerMap = ({
       // Disposing the layers and the map releases them.
       olMap.getLayers().getArray().slice().forEach((layer) => layer.dispose());
       olMap.dispose();
+      mapObjectRef.current = null;
+      sourceRef.current = null;
+      baseLayerRef.current = null;
+      layerRef.current = null;
+      hoverRef.current = null;
     };
-  }, []);
+  }, [
+    colorPaletteRef, countryPickerRef, customBackgroundRef, modeRef, onHoverRegionRef,
+    onToggleRegionRef, optionsRef, pointPickerRef, regionBordersRef, selectionColorRef,
+  ]);
 
   // Load or reload region features when GeoJSON source changes
   useEffect(() => {
@@ -530,20 +536,14 @@ const CountryPickerMap = ({
       try {
         const features = parseGeoJSONFeatures(regionsGeojson);
         source.addFeatures(applyOwnerOverrides(features, ownerOverrides));
+        return;
       } catch {
         // parsed GeoJSON is invalid — fall through to seed
       }
     }
-  }, [regionsGeojson, ownerOverrides]);
 
-  // The stock world, from the z0 tile of the regions archive: ~15k vertices in
-  // a few hundred kilobytes, the same geometry the game's own labels use and
-  // already cached once they have. This used to fetch and parse the 55 MB
-  // full-resolution seed — tens of seconds, for a map the size of a card.
-  useEffect(() => {
-    const source = sourceRef.current;
-    if (!source) return;
-    if (regionsGeojson) return; // custom data already loaded above
+    // Use the shared coarse stock world only when there is no usable custom
+    // geometry. A late reply for the previous scenario cannot add stale regions.
     let cancelled = false;
     loadRegionLabelGeometry()
       .then((collection) => {
@@ -555,14 +555,14 @@ const CountryPickerMap = ({
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [!!regionsGeojson, ownerOverrides]);
+  }, [regionsGeojson, ownerOverrides]);
 
   // Re-style when the playable set OR the selection mode changes (the style fn
   // reads modeRef, so the layer must be told to repaint when the mode flips).
   useEffect(() => {
     const source = sourceRef.current;
     if (source) source.changed();
-  }, [countryOptions, selectionMode, selectionColor]);
+  }, [countryOptions, selectionMode, selectionColor, regionBorders]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -576,15 +576,37 @@ const CountryPickerMap = ({
 
   useEffect(() => {
     const olMap = mapObjectRef.current;
-    const feature = focusRegionId != null ? sourceRef.current?.getFeatureById(String(focusRegionId)) : null;
-    const extent = feature?.getGeometry()?.getExtent();
-    if (!olMap || !extent) return;
-    olMap.getView().fit(extent, { padding: [48, 48, 48, 48], maxZoom: 6, duration: 250 });
-  }, [focusRegionId]);
+    const source = sourceRef.current;
+    if (!olMap || !source || focusRegionId == null) return;
+    const fit = () => {
+      const extent = source.getFeatureById(String(focusRegionId))?.getGeometry()?.getExtent();
+      if (!extent || !extent.every(Number.isFinite)) return;
+      source.un("change", fit);
+      olMap.getView().fit(extent, { padding: [48, 48, 48, 48], maxZoom: 6, duration: 250 });
+    };
+    source.on("change", fit);
+    fit();
+    return () => source.un("change", fit);
+  }, [focusRegionId, regionsGeojson, ownerOverrides]);
 
-  useEffect(()=>{
-    pointOverlayRef.current?.setPosition(Array.isArray(selectedPoint)?fromLonLat(selectedPoint):undefined);
-  },[selectedPoint]);
+  useEffect(() => {
+    const olMap = mapObjectRef.current;
+    if (!olMap) return;
+    if (selectionMode !== "point") {
+      if (pointOverlayRef.current) olMap.removeOverlay(pointOverlayRef.current);
+      pointOverlayRef.current = null;
+      return;
+    }
+    if (!pointOverlayRef.current) {
+      const pin = document.createElement("div");
+      pin.className = "oh-deployment-map-pin";
+      pin.setAttribute("aria-hidden", "true");
+      const overlay = new Overlay({ element: pin, positioning: "center-center", stopEvent: false });
+      olMap.addOverlay(overlay);
+      pointOverlayRef.current = overlay;
+    }
+    pointOverlayRef.current.setPosition(Array.isArray(selectedPoint) ? fromLonLat(selectedPoint) : undefined);
+  }, [selectionMode, selectedPoint]);
   const regionMode = selectionMode === "regions" || selectionMode === "point";
   const ownHeight = regionMode && regionMapHeight != null;
 
@@ -791,7 +813,7 @@ const CountryPickerMap = ({
                   alignItems: "center",
                   background: selectedCountryCode === c.code ? "rgba(43,193,243,0.18)" : "rgba(255,255,255,0.05)",
                   border: selectedCountryCode === c.code ? "1px solid #65cfee" : "1px solid rgba(255,255,255,0.08)",
-                  borderLeft: `3.5px solid ${resolveCountryColor(c, colorPaletteRef.current)}`,
+                  borderLeft: `3.5px solid ${resolveCountryColor(c, palette)}`,
                   borderRadius: 8,
                   color: "rgba(246,246,248,0.95)",
                   cursor: "pointer",
@@ -812,7 +834,7 @@ const CountryPickerMap = ({
                   aria-hidden="true"
                   style={{
                     alignItems: "center",
-                    background: resolveCountryFlag(c) ? "rgba(0,0,0,0.3)" : resolveCountryColor(c, colorPaletteRef.current),
+                    background: resolveCountryFlag(c) ? "rgba(0,0,0,0.3)" : resolveCountryColor(c, palette),
                     border: "1px solid rgba(255,255,255,0.18)",
                     borderRadius: 3,
                     boxShadow: "0 1px 3px rgba(0,0,0,0.5)",
@@ -834,7 +856,7 @@ const CountryPickerMap = ({
                   ) : (
                     <span
                       style={{
-                        background: resolveCountryColor(c, colorPaletteRef.current),
+                        background: resolveCountryColor(c, palette),
                         display: "block",
                         height: "100%",
                         width: "100%",

@@ -1,9 +1,12 @@
 /*! Open Historia — trade and domestic supply in Modern Day. AGPL-3.0-or-later. */
+import { demandFor, estimatedEnergy, newConsumers, openingCoverage } from "./resourceDemand.js";
+import { investedCapacity } from "./investmentBook.js";
+import { deliverCommodity } from "./commodityMarket.js";
 import { outputFactor } from "./workforce.js";
 import { openingName } from "./modernDayNames.js";
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { isModernDayEconomy } from "./modernDayEconomy.js";
-import { LIVE_WAR_STATUSES, warPolityName } from "./warRecord.js";
+import { LIVE_WAR_STATUSES, warPolityName, warSideOf } from "./warRecord.js";
 import { nameKey } from "./forces/parties.js";
 import { occupationShares } from "./occupiedHome.js";
 import { compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
@@ -33,13 +36,38 @@ export const tradingCountry = (world, country) => listed(world, country) &&
 export const tradeEnabled = (world, context) => isModernDayEconomy(world, context) && !world.startingStatBaselines &&
   world.projectFundingMode !== "nonmonetary" && !world.customStatGrowthRules?.length;
 
+// A government may tie an embargo to one conflict. Ordinary and explicitly
+// post-war trade decisions have no war link, even when dated during a war.
+export const sanctionWars = (world, country) => (world?.wars ?? []).filter(war =>
+  war?.id && LIVE_WAR_STATUSES.has(war.status) && warSideOf(war, country));
+
+const endedControl = (world, row) => {
+  if (!row) return false;
+  let { warId, opponent } = row;
+  if (!warId && emergencyControl(row)) {
+    // Older automatic measures did not carry an id. A unique matching
+    // incident is evidence. The date alone is never enough.
+    const incidents = world?.nuclearPolicy?.incidents;
+    const matches = Array.isArray(incidents) ? incidents.filter(i =>
+      i?.from === row.target && i.date === row.date && i.warId) : [];
+    if (matches.length !== 1) return false;
+    warId = matches[0].warId;
+    opponent = matches[0].to;
+  }
+  if (!warId || !(row.origin === "war" || emergencyControl(row))) return false;
+  const war = (world.wars ?? []).find(w => w.id === warId);
+  if (!war || !LIVE_WAR_STATUSES.has(war.status)) return true;
+  const side = warSideOf(war, row.target);
+  return !side || !!(opponent && warSideOf(war, opponent) !== (side === "A" ? "B" : "A"));
+};
+
 // The ledger contains only explicit decisions. Headlines never create
 // restrictions. Wartime trade closures follow the live war record directly.
 export function sanctionsOf(world) {
   const records = world?.modernDayTrade?.sanctions;
   const byPair = new Map();
   for (const row of Array.isArray(records) ? records : []) {
-    if (!row || row.war || row.from === row.target || !validSector(row.sector) || !isCanonicalGameDate(row.date) ||
+    if (!row || row.war || endedControl(world, row) || row.from === row.target || !validSector(row.sector) || !isCanonicalGameDate(row.date) ||
       !listed(world, row.from) || !listed(world, row.target)) continue;
     byPair.set(row.from + "|" + row.target, row);
   }
@@ -55,8 +83,8 @@ export const emergencyDays = (row, date) => emergencyControl(row) && isCanonical
 export function expireCrisisControls(world, date) {
   const entries = world?.modernDayTrade?.sanctions;
   if (!Array.isArray(entries) || !isCanonicalGameDate(date)) return { world, expired: [] };
-  const expired = entries.filter(row => emergencyControl(row) &&
-    compareGameDates(row.until, date) <= 0);
+  const expired = entries.filter(row => endedControl(world, row) || (emergencyControl(row) &&
+    compareGameDates(row.until, date) <= 0));
   if (!expired.length) return { world, expired };
   const ended = new Set(expired);
   const sanctions = entries.filter(row => !ended.has(row));
@@ -136,7 +164,7 @@ export function suppliedOutput(capacity, imports, missing, damage = 0, energy = 
   return { domestic, distribution, disruption, gap, need };
 }
 
-export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100) * RESERVE_DAY / 100) + 1e-8);
+export const dailySurplus = row => Math.floor(Math.max(0, (row.domestic - 100 - (row.exported || 0)) * RESERVE_DAY / 100) + 1e-8);
 
 // Build the exposure graph once for a day or ranking, not once per sector.
 // A released territory resumes supplying its sovereign without creating a
@@ -148,15 +176,17 @@ export function domesticBase(world, name, sector, figures = resourceFigures) {
   const assessment = sector === "energy" ? indices?.energyAutonomy : sector === "food" ? indices?.foodAutonomy : null;
   if (Number.isFinite(assessment)) return clamp(assessment, 100);
   const merged = world.modernDayFinance?.unions?.[name]?.production?.[sector];
-  return Number.isFinite(merged) && merged >= 0 ? merged : figures[openingName(world, name)]?.[sector] ?? 0;
+  if (Number.isFinite(merged) && merged >= 0) return merged;
+  const home = openingName(world, name);
+  return (figures === resourceFigures ? openingCoverage(home, sector) : figures[home]?.[sector]) ?? 0;
 }
 
 export function tradeMarkets(world, figures = resourceFigures, priced = world) {
   return marketsWithRoutes(world, figures, closedTradeRoutes(world), null, priced);
 }
 
-// Industrial previews need inbound resources for the requested buyers
-// only. They never project the resulting losses of remote exporters.
+// Even a single industrial preview competes with the rest of the world.
+// Return only the sites requested after settling the shared market.
 export function inputMarkets(world, buyers) {
   return marketsWithRoutes(world, resourceFigures, closedTradeRoutes(world), buyers);
 }
@@ -183,18 +213,23 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
     return fiscal?.gdp === value && Number.isSafeInteger(fiscal.tradeGdp) && fiscal.tradeGdp > 0
       ? fiscal.tradeGdp : value;
   };
+  const consumers = newConsumers(world);
+  const demands = new Map();
+  for (const name of Object.keys(world.countryStats ?? {}).sort()) {
+    if (tradingCountry(world, name) && figures[openingName(world, name)]) demands.set(name, demandFor(world, name, consumers));
+  }
   const production = (name, sector) => {
     const base = domesticBase(world, name, sector, figures);
-    return (base + clamp(Number(world.modernDayTrade?.capacity?.[name]?.[sector]) || 0, 100)) *
+    return ((base + investedCapacity(world.modernDayTrade, name, sector)) / (demands.get(name)?.ratios[sector] ?? 1) +
+      clamp(Number(world.modernDayTrade?.capacity?.[name]?.[sector]) || 0, 100)) *
       outputFactor(world.modernDayFinance?.byPolity?.[name]?.market, sector) * (1 - .75 * (lost.get(nameKey(name)) || 0));
   };
   const exportable = (name, sector) => Math.max(0, production(name, sector) -
     (sector === "industry" ? rebuilding(world.modernDayTrade, name) : 0));
   const result = new Map();
-  for (const name of buyers ?? Object.keys(world.countryStats ?? {})) {
-    if (!tradingCountry(world, name) || !figures[openingName(world, name)]) continue;
+  for (const [name, { home, members, volumes }] of demands) {
     // A recorded independence score (including an edited zero) supersedes
-    // the resource-based estimate. A score of 100 absorbs all sanctions.
+    // the resource-based estimate. It cannot create a missing seller.
     const rating = world.countryStats[name].indices?.economicIndependence;
     const assessed = Number.isFinite(rating) ? clamp(rating, 100) : null;
     // A larger issuing market can withhold more production. The same
@@ -242,27 +277,41 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       };
       lostOrders(enemies, stopped);
       lostOrders(controls.map(row => row.from), denied);
-      rows[key] = { domestic, imports, denied, stopped, shortage, delivered: imports - shortage,
-        undelivered: shortage, estimated: figures[openingName(world, name)].estimated.includes(key) ||
+      rows[key] = { domestic, capacity: domestic, demand: volumes[key], imports, denied, stopped,
+        undelivered: shortage, estimated: figures[home].estimated?.includes(key) ||
+          (key === "energy" && (estimatedEnergy(home) || members.some(estimatedEnergy))) ||
           Boolean(world.modernDayFinance?.unions?.[name]?.estimated?.includes(key)) };
     }
-    // A mill short of power or metal cannot use its full installed capacity.
-    // Substitute partners have already delivered their goods. Lost domestic
-    // output cannot create new imports or a second set of lost orders.
-    const stock = world.modernDayTrade?.reserves?.[name];
-    for (const k of keys) {
+    result.set(name, { home, members, rows, issuers, enemies, blockade, orders, partners: trade,
+      assessed, independence: round(independence), exportLoss: 0 });
+  }
+
+  // Settle all buyers of each raw material together. Feed the mills only
+  // once the actual energy and metal deliveries and stock draws are known.
+  for (const k of keys) {
+    const mill = k === "industry";
+    for (const [name, { rows }] of result) {
       const row = rows[k];
-      row.capacity = row.domestic;
-      const mill = k === "industry";
       const damage = mill ? rebuilding(world.modernDayTrade, name) : 0;
       const output = suppliedOutput(row.capacity, row.imports, row.undelivered, damage,
         mill ? rows.energy.shortage : 0, mill ? rows.metals.shortage : 0);
       row.domestic = output.domestic;
-      if (mill) row.inputGap = row.undelivered;
+      row.distribution = output.distribution;
       if (damage) {
+        row.reconstruction = damage;
+        row.disruption = output.disruption;
+      }
+    }
+    deliverCommodity(result, k, borders, restrictions, partners);
+    for (const [name, { rows }] of result) {
+      const stock = world.modernDayTrade?.reserves?.[name];
+      const row = rows[k];
+      if (mill) row.inputGap = row.undelivered;
+      const output = suppliedOutput(row.capacity, row.imports, row.undelivered, row.reconstruction,
+        mill ? rows.energy.shortage : 0, mill ? rows.metals.shortage : 0);
+      if (row.reconstruction) {
         row.delivered -= output.distribution;
         row.undelivered += output.distribution;
-        row.reconstruction = damage;
         row.disruption = output.disruption;
       }
       row.idle = row.capacity - row.domestic;
@@ -272,10 +321,6 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       row.covered = Math.min(row.gap, row.draw * 100 / RESERVE_DAY);
       row.shortage = Math.max(0, row.gap - row.covered);
     }
-    const shortage = weighted(rows, "shortage");
-    const competitiveness = 100 - clamp(shortage * 1.15 + Math.max(...keys.map(k => rows[k].shortage)) * .2, 95);
-    result.set(name, { rows, issuers, enemies, blockade, orders, partners: trade, independence: round(independence),
-      pressure: weighted(rows, "denied"), undelivered: weighted(rows, "undelivered"), shortage, competitiveness, exportLoss: 0 });
   }
   // An exporter loses orders only on goods actually denied, proportionally
   // to the customer's size. One small market cannot cripple a large seller.
@@ -285,14 +330,33 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       if (other) other.exportLoss = clamp(other.exportLoss + loss * Math.min(1, gdp(name) / gdp(supplier)) * .05, 2);
     }
   }
-  for (const m of result.values()) {
+  for (const [name, m] of result) {
+    const { rows } = m;
+    m.pressure = weighted(rows, "denied");
+    m.undelivered = weighted(rows, "undelivered");
+    m.shortage = weighted(rows, "shortage");
+    let terms = 0, exports = 0;
+    for (const k of keys) {
+      const row = rows[k];
+      terms += weights[k] * (row.priceIndex - 100) * row.delivered / 100;
+      exports += row.exportChange;
+    }
+    // Existing export income is already part of GDP. Only changes from
+    // opening sales affect growth and the tax base. A cancelled purchase
+    // is never counted as a windfall for a country unable to import.
+    const sales = Math.max(-3, Math.min(3, 10 * exports / gdp(name)));
+    const scarcity = m.shortage * 1.15 + Math.max(...keys.map(k => rows[k].shortage)) * .2;
+    const cost = Math.max(-15, Math.min(30, terms * .32));
+    m.costIndex = round(100 + scarcity + cost);
+    m.competitiveness = 100 - clamp(scarcity + Math.max(0, cost), 95);
     m.readinessLoss = readinessLoss(m);
     m.effects = {
-      gdpGrowth: -round((100 - m.competitiveness) * .26 + m.exportLoss) || 0,
-      inflation: round(m.shortage * .11 + m.rows.energy.shortage * .1 + m.rows.food.shortage * .14),
-      unemployment: round((100 - m.competitiveness) * .09 + m.exportLoss * .3),
+      gdpGrowth: round(sales - (100 - m.competitiveness) * .26 - m.exportLoss + Math.max(0, -cost) * .07) || 0,
+      inflation: round(m.shortage * .11 + rows.energy.shortage * .1 + rows.food.shortage * .14 + cost * .12) || 0,
+      unemployment: round((100 - m.competitiveness) * .09 + m.exportLoss * .3 - sales * .2) || 0,
     };
   }
+  if (buyers) return new Map([...buyers].filter(n => result.has(n)).map(n => [n, result.get(n)]));
   return result;
 }
 
@@ -343,21 +407,46 @@ export function priceTrade(world, markets = tradeMarkets(world)) {
   for (const [name, rates] of Object.entries(last)) {
     if (!markets.has(name) && listed(world, name) && stats[name].continuity?.progressionBlocked) effects[name] = rates;
   }
-  if (!changed && !Object.keys(last).length) return world;
+  if (!changed && !Object.keys(last).length && !world.modernDayTrade?.sanctions?.some?.(row => endedControl(world, row))) return world;
   return { ...world, countryStats: stats, modernDayTrade: { ...world.modernDayTrade, version: 1, sanctions: sanctionsOf(world), effects } };
 }
 
-export function previewSanctions(world, from, target, sector, date, { afterWar = false } = {}) {
+// The war ledger is also used while paused. Reprice the exposed markets
+// there so the peace desk and the economy agree before the next midnight.
+export function tradeAfterPeace(before, world) {
+  if (!world?.modernDayTrade || !before?.wars?.length) return world;
+  const left = before.wars.some(old => {
+    if (!LIVE_WAR_STATUSES.has(old.status)) return false;
+    const current = world.wars.find(w => w.id === old.id);
+    return !current || !LIVE_WAR_STATUSES.has(current.status) ||
+      ["sideA", "sideB"].some(key => old[key]?.some(name => !current[key]?.includes(name)));
+  });
+  return left ? priceTrade(world) : world;
+}
+
+// Show what happens to the importer's energy budget, even when the
+// importer itself closes the route. All figures are annual TWh.
+function energyEffect(buyer, seller, before, after) {
+  const values = [before, after].map(({ rows: { energy } }) => {
+    const direct = energy.suppliers.find(row => row.name === seller)?.quantity ?? 0;
+    return { direct, others: Math.max(0, energy.bought - direct),
+      reserves: energy.covered * energy.demand / 100, shortage: energy.shortage * energy.demand / 100 };
+  });
+  return values[0].direct === values[1].direct ? null : { buyer, seller, values };
+}
+
+export function previewSanctions(world, from, target, sector, date, { afterWar = false, warId = "" } = {}) {
   if (!tradingCountry(world, from) || !tradingCountry(world, target) || from === target || !isCanonicalGameDate(date) ||
       (sector !== "none" && !validSector(sector))) return null;
   const routes = closedTradeRoutes(world);
   const closed = routes.get(from)?.has(target) === true;
   if (afterWar ? !closed : closed && sector !== "none") return null;
+  if (warId && (afterWar || sector === "none" || !sanctionWars(world, target).some(w => w.id === warId))) return null;
   const all = sanctionsOf(world);
   const prior = all.find(s => s.from === from && s.target === target);
   if ((prior?.sector ?? "none") === sector) return null;
   const sanctions = all.filter(s => s !== prior);
-  if (sector !== "none") sanctions.push({ from, target, sector, date });
+  if (sector !== "none") sanctions.push({ from, target, sector, date, ...(warId && { origin: "war", warId }) });
   const draft = { ...world, modernDayTrade: { ...world.modernDayTrade, version: 1, sanctions } };
   // Show just this route reopening, with all other suppliers, blockades,
   // occupations and alliances held fixed. Neither war records nor the
@@ -370,11 +459,19 @@ export function previewSanctions(world, from, target, sector, date, { afterWar =
   const forecast = marketsWithRoutes(draft, resourceFigures, routes);
   const after = forecast.get(target), before = current.get(target);
   const own = forecast.get(from), priorOwn = current.get(from);
-  const review = JSON.stringify([from, target, sector, prior, closed, afterWar, before.readinessLoss, after.readinessLoss,
+  const exposure = market => keys.map(k => {
+    const row = market.rows[k];
+    const delivery = row.suppliers.find(order => order.name === from);
+    const purchase = row.customers.find(order => order.name === from);
+    return { sector: k, sold: delivery?.value ?? 0, bought: purchase?.value ?? 0 };
+  });
+  const flows = [exposure(before), exposure(after)];
+  const energy = energyEffect(target, from, before, after) ?? energyEffect(from, target, priorOwn, own);
+  const review = JSON.stringify([from, target, sector, prior, closed, afterWar, warId, flows, energy, before.readinessLoss, after.readinessLoss,
     ...[before, after].flatMap(m => [m.independence, m.pressure, m.competitiveness, m.shortage,
       m.effects.gdpGrowth, ...keys.map(k => m.rows[k].delivered)]).concat(
       priorOwn.effects.gdpGrowth, own.effects.gdpGrowth,
       after.effects.gdpGrowth - before.effects.gdpGrowth,
       own.effects.gdpGrowth - priorOwn.effects.gdpGrowth).map(n => n.toFixed(2))]);
-  return { before, after, own, priorOwn, review, world: afterWar ? draft : priceTrade(draft, forecast) };
+  return { before, after, own, priorOwn, review, flows, energy, world: afterWar ? draft : priceTrade(draft, forecast) };
 }

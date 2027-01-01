@@ -10,53 +10,84 @@
 // the next selection tries again. Only what the cards show is kept (id, title,
 // date), not the events themselves.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { JSON_URLS } from "../../runtime/assets.js";
 import { readEventsState } from "../../runtime/gameState.js";
 
-const cache = new Map();
+let cache = new Map();
+let pending = null;
+const listeners = new Set();
+const subscribe = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+const snapshot = () => cache;
+const idle = () => () => {};
+const publish = (next) => {
+  cache = next;
+  pending = null;
+  for (const listener of listeners) listener();
+};
 
 const clean = (value) => String(value ?? "").trim();
 const brief = (event) => ({ id: clean(event.id), title: clean(event.title), date: clean(event.date) });
 
-export const clearEventLookup = () => cache.clear();
+export const clearEventLookup = () => publish(new Map());
+
+const indexEvents = (events, wanted) => {
+  const index = new Map();
+  for (const event of Array.isArray(events) ? events : []) {
+    if (event && clean(event.id)) index.set(clean(event.id), brief(event));
+  }
+  for (const id of wanted) if (!index.has(id)) index.set(id, null);
+  return index;
+};
 
 // The events for these ids, in order, null for one the log does not hold.
 // Rejects when the log could not be read.
 export const resolveEventsById = async (ids, { readEvents = readEventsState } = {}) => {
   const wanted = [...new Set((Array.isArray(ids) ? ids : []).map(clean).filter(Boolean))];
   if (wanted.some((id) => !cache.has(id))) {
-    const events = await readEvents({ force: true });
-    for (const event of Array.isArray(events) ? events : []) {
-      if (event && clean(event.id)) cache.set(clean(event.id), brief(event));
+    // All cards awaiting this log share the read, including negative results.
+    if (!pending) {
+      const job = { wanted: new Set(cache.keys()) };
+      pending = job;
+      job.done = Promise.resolve().then(() => readEvents({ force: true })).then((events) => {
+        if (pending !== job) return null;
+        const next = indexEvents(events, job.wanted);
+        publish(next);
+        return next;
+      }).finally(() => {
+        if (pending === job) pending = null;
+      });
     }
-    for (const id of wanted) if (!cache.has(id)) cache.set(id, null);
+    for (const id of wanted) pending.wanted.add(id);
+    const result = await pending.done;
+    if (result !== cache) return wanted.map(() => null);
   }
   return wanted.map((id) => cache.get(id) ?? null);
 };
 
-// The events for these ids, as they resolve: [] until then, and the ones found.
+// Read only the current selection on the very first frame.
 export const useEventsById = (ids) => {
-  const key = (Array.isArray(ids) ? ids : []).map(clean).filter(Boolean).join("\n");
-  const [events, setEvents] = useState([]);
+  const key = JSON.stringify([...new Set((Array.isArray(ids) ? ids : []).map(clean).filter(Boolean))]);
+  const wanted = useMemo(() => JSON.parse(key), [key]);
+  const log = useSyncExternalStore(wanted.length ? subscribe : idle, snapshot, snapshot);
   useEffect(() => {
-    const wanted = key ? key.split("\n") : [];
-    // What is in hand at once, and never the previous selection's events.
-    setEvents(wanted.map((id) => cache.get(id)).filter(Boolean));
-    if (!wanted.length || wanted.every((id) => cache.has(id))) return undefined;
-    let cancelled = false;
-    resolveEventsById(wanted)
-      .then((found) => {
-        if (!cancelled) setEvents(found.filter(Boolean));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [key]);
-  return events;
+    if (wanted.some((id) => !log.has(id))) void resolveEventsById(wanted).catch(() => {});
+  }, [wanted, log]);
+  return useMemo(() => wanted.map((id) => log.get(id)).filter(Boolean), [wanted, log]);
 };
 
-// Another save's events are another log.
 if (typeof window !== "undefined") {
   window.addEventListener("oh:active-game-changed", clearEventLookup);
+  window.addEventListener("oh:rolled-back", clearEventLookup);
+  window.addEventListener("oh:runtime-json-updated", (event) => {
+    if (event.detail?.url !== JSON_URLS.events || (!cache.size && !pending)) return;
+    const rows = event.detail.value;
+    if (!Array.isArray(rows)) return clearEventLookup();
+    // Use the log the turn just wrote. Closed cards need no work here.
+    if (!listeners.size && !pending) return clearEventLookup();
+    publish(indexEvents(rows, pending?.wanted ?? cache.keys()));
+  });
 }

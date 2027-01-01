@@ -1,5 +1,5 @@
 import { capitalMapNames } from "../../runtime/capitalSeats.js";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { JSON_URLS, encodeOwnBasemaps, readJson, reportPerfOperation } from "../../runtime/assets.js";
 import { recordMapTrace, recordMapWork } from "../../runtime/mapPerfTrace.js";
 import { buildOwnerAliasMap, createOwnerResolver } from "../../runtime/ownerNames.js";
@@ -33,6 +33,7 @@ let publishedState = null;
 let listenersInstalled = false;
 let bootstrapPromise = null;
 const subscribers = new Set();
+const documentReaders = new Set();
 let overrideState = null;
 
 const effectiveState = () => overrideState ?? sharedState;
@@ -360,6 +361,9 @@ const publish = ({ force = false } = {}) => {
   const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt;
   reportPerfOperation("compare map-facing world slices", elapsed, { warnAt: 25 });
   recordMapWork("useWorldState:compare", elapsed, { force, subscribers: subscribers.size });
+  // An open region card can need a new division of a region even when
+  // every map layer's selected slice is identical.
+  for (const notify of documentReaders) notify();
   if (unchanged) {
     recordMapTrace("world-store:no-op", { force, subscribers: subscribers.size });
     return;
@@ -386,25 +390,30 @@ export const setWorldStateOverride = (next) => {
 const bootstrap = async () => {
   if (sharedState) return sharedState;
   if (bootstrapPromise) return bootstrapPromise;
-  bootstrapPromise = readJson(JSON_URLS.world, {
+  const request = readJson(JSON_URLS.world, {
     defaultValue: {},
     force: false,
     clone: false,
   })
     .then((world) => {
+      // A newer save or an authoritative write may have arrived while this
+      // read was in flight. Its reply no longer owns the map.
+      if (request !== bootstrapPromise || sharedState) return sharedState;
       sharedState = world && typeof world === "object" ? world : {};
       publish();
       return sharedState;
     })
     .catch(() => {
-      if (!sharedState) sharedState = {};
+      if (request !== bootstrapPromise || sharedState) return sharedState;
+      sharedState = {};
       publish();
       return sharedState;
     })
     .finally(() => {
-      bootstrapPromise = null;
+      if (request === bootstrapPromise) bootstrapPromise = null;
     });
-  return bootstrapPromise;
+  bootstrapPromise = request;
+  return request;
 };
 
 const onWorldUpdated = (event) => {
@@ -429,7 +438,13 @@ const onActiveGameChanged = () => {
   publishedState = null;
   bootstrapPromise = null;
   recordMapTrace("world-store:game-switch", { subscribers: subscribers.size });
-  void bootstrap();
+  if (subscribers.size || documentReaders.size) {
+    for (const notify of documentReaders) notify();
+    // Drop the previous campaign in both map layers and background readers
+    // before waiting for this campaign's first world.
+    for (const notify of subscribers) notify(emptyMap());
+    void bootstrap();
+  }
 };
 
 const installListeners = () => {
@@ -439,36 +454,40 @@ const installListeners = () => {
   window.addEventListener("oh:active-game-changed", onActiveGameChanged);
 };
 
+let blankMap;
+const emptyMap = () => (blankMap ??= deriveMapState({}));
+const currentMap = () => publishedState ?? emptyMap();
+const waitForGame = () => () => {};
+const subscribeMap = (notify) => {
+  installListeners();
+  subscribers.add(notify);
+  if (!publishedState) {
+    if (effectiveState()) publish({ force: true });
+    else void bootstrap();
+  }
+  return () => subscribers.delete(notify);
+};
+
 // `wait` is for a caller that is on screen before any game is opened (the
 // cover a game opens under, mounted with the main menu: runtime/gameEntry.js):
 // while it is set nothing is subscribed and world.json is not read.
 export function useWorldState({ wait = false } = {}) {
-  const [state, setState] = useState(() => {
-    if (publishedState) return publishedState;
-    const current = effectiveState();
-    return current ? deriveMapState(current) : deriveMapState({});
-  });
+  return useSyncExternalStore(wait ? waitForGame : subscribeMap, wait ? emptyMap : currentMap, emptyMap);
+}
 
-  useEffect(() => {
-    if (wait) return undefined;
-    installListeners();
-    const handler = (data) => setState(data);
-    subscribers.add(handler);
+const noDocument = () => null;
+const subscribeDocument = (notify) => {
+  installListeners();
+  documentReaders.add(notify);
+  if (!effectiveState()) void bootstrap();
+  return () => documentReaders.delete(notify);
+};
 
-    if (publishedState) {
-      setState(publishedState);
-    } else if (effectiveState()) {
-      publish({ force: true });
-    } else {
-      void bootstrap();
-    }
-
-    return () => {
-      subscribers.delete(handler);
-    };
-  }, [wait]);
-
-  return state;
+// Card details follow the same staged day as the map, including the fields
+// a map layer does not draw. A closed card holds no reference to the save.
+export function useVisibleWorldDocument(active) {
+  return useSyncExternalStore(active ? subscribeDocument : waitForGame,
+    active ? getWorldStateSnapshot : noDocument, noDocument);
 }
 
 export function useWorldBackground() {

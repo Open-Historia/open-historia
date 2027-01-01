@@ -229,3 +229,20 @@ test("finding a country by its translated name or scenario alias preserves world
   assert.deepEqual(result("a fictional name"), []);
   assert.equal(ranked.rows.length, 2);
 });
+
+test("an exact name leads a translated or partial ranking search without changing world ranks", () => {
+  const keys = ["Jordan", "Papua New Guinea", "Guinea-Bissau", "Guinea", "Denmark"];
+  const countries = keys.map(key => ({ key, label: ({ Jordan: "Иордания", Denmark: "Дания" })[key] ?? key }));
+  const ranking = { rows: countries.map((c, i) => ({ ...c, rank: i + 1, value: 100 - i })) };
+  const names = query => searchRanking(ranking, countries, query).map(row => row.key);
+  assert.deepEqual(names("Дания"), ["Denmark", "Jordan"]);
+  assert.deepEqual(names("Дан"), ["Denmark", "Jordan"]);
+  for (const q of ["丹麦", "덴마크", "DNK", "Denmark"]) assert.equal(names(q)[0], "Denmark");
+  assert.deepEqual(names("Guinea").slice(0, 3), ["Guinea", "Guinea-Bissau", "Papua New Guinea"]);
+  assert.deepEqual(names("Guin").slice(0, 3), ["Guinea-Bissau", "Guinea", "Papua New Guinea"]);
+  assert.deepEqual(names(" "), keys);
+  assert.equal(searchRanking(ranking, countries, "Дания")[0].rank, 5);
+  assert.deepEqual(ranking.rows.map(row => row.key), keys);
+  const sparse = { rows: ranking.rows.slice(0, -1) };
+  assert.deepEqual(searchRanking(sparse, countries, "Дания")[0], { ...countries.at(-1), rank: null, value: null });
+});

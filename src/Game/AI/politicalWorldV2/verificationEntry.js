@@ -11,7 +11,7 @@ const object = (value) => value && typeof value === "object" && !Array.isArray(v
 const splitPath = (rawPath) => {
   const path = clean(rawPath);
   if (!path) return null;
-  const entity = path.match(/^([^.\[]+)\[([^\]]+)\](?:\.(.+))?$/);
+  const entity = path.match(/^([^.[]+)\[([^\]]+)\](?:\.(.+))?$/);
   if (entity) return { root: entity[1], entityId: entity[2], tail: clean(entity[3]) };
   const [root, ...rest] = path.split(".");
   return { root, entityId: "", tail: rest.join(".") };

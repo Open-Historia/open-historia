@@ -45,6 +45,7 @@
 .gx [hidden] { display: none !important; }
 .gx button { font-family: inherit; }
 .chronicle:not(.live) .gx { visibility: hidden; }
+.chronicle .stage.showing-stats { z-index: 5; }
 /* baseStyle (main.jsx, settings.jsx, other.jsx) */
 .gx-base { position: absolute; background-color: var(--oh-hud-bg); backdrop-filter: var(--oh-hud-blur); -webkit-backdrop-filter: var(--oh-hud-blur); display: flex; align-items: center; justify-content: center; color: white; font-family: sans-serif; border-radius: 14px; border: 1px solid var(--oh-hud-border); box-shadow: var(--oh-hud-shadow-soft); }
 .gx-surface { background: rgba(34, 34, 37, 0.53); border: 1px solid var(--oh-hud-border); box-shadow: var(--oh-hud-shadow-soft); backdrop-filter: var(--oh-hud-blur); -webkit-backdrop-filter: var(--oh-hud-blur); }

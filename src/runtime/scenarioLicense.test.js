@@ -40,7 +40,7 @@ test("the text a zipped scenario carries names the licence, and what it cannot c
   assert.match(SCENARIO_LICENSE_TEXT, /not its author's to license stays under its own terms/);
   assert.match(SCENARIO_LICENSE_TEXT, /detailed map or a music track the scenario only names is not part of this\s+file/);
   // Plain text: the hub refuses a .txt entry that holds anything else.
-  assert.equal(/[\x00-\x08\x0b\x0e-\x1f]/.test(SCENARIO_LICENSE_TEXT), false);
+  assert.match(SCENARIO_LICENSE_TEXT, /^[\t\n\f\r\u0020-\uffff]*$/);
   assert.equal(SCENARIO_LICENSE_FILE, "LICENSE.txt");
 });
 

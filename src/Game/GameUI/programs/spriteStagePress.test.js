@@ -74,7 +74,6 @@ const { registerSpriteHits, holdPointerForSprites } = await import("../../../run
 
 const frames = async (count) => {
   for (let at = 0; at < count; at += 1) {
-    // eslint-disable-next-line no-await-in-loop
     await act(() => new Promise((resolve) => globalThis.requestAnimationFrame(() => resolve())));
   }
 };

@@ -18,7 +18,7 @@
 //
 // No React here, so node can test it. The tab is in stats.jsx.
 
-import { matchesCountrySearch } from "../../runtime/countrySearch.js";
+import { orderedCountryMatches } from "../../runtime/countrySearch.js";
 import { readCustomStatNumber } from "../../runtime/statIndexDefinitions.js";
 import { resolveNationalStatReading } from "../../runtime/statsMetricBindings.js";
 import { ratedIntelligenceOf } from "../../runtime/spycraft.js";
@@ -237,12 +237,9 @@ export const buildRanking = ({ world = {}, countries = [], metric = null, catalo
 // place. A country without this reading can still be found and opened.
 export const searchRanking = (ranking, countries, query, world) => {
   const ranked = new Set(ranking.rows.map(row => row.key));
-  const matches = row => {
-    const aliases = world?.polityOverrides?.[row.key]?.aliases;
-    return matchesCountrySearch(query, row.label, row.key)
-      || (Array.isArray(aliases) && aliases.some(alias => matchesCountrySearch(query, alias, row.key)));
-  };
-  const extra = countries.filter(row => !ranked.has(row.key) && matches(row))
+  const extra = countries.filter(row => !ranked.has(row.key))
     .map(row => ({ ...row, rank: null, value: null }));
-  return [...ranking.rows.filter(matches), ...extra];
+  return orderedCountryMatches([...ranking.rows, ...extra], query, row => ({
+    name: row.label, code: row.key, aliases: world?.polityOverrides?.[row.key]?.aliases,
+  }));
 };

@@ -153,7 +153,6 @@ const selectForces = (world) => {
   }
   return read;
 };
-const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 
 const ForcesLayers = () => {
@@ -161,7 +160,7 @@ const ForcesLayers = () => {
   const map = mapRef?.getMap?.() ?? mapRef ?? null;
   const allowed = useMemo(() => forcesAllowed(), []);
   const player = useActiveGameCountry();
-  const world = useRuntimeState("world", selectWorld);
+  const world = useRuntimeState("world");
   const game = useRuntimeState("game", selectGame);
   const allForces = useRuntimeState("world", selectForces);
   const last = world?.simulationHistory?.[0];

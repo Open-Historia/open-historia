@@ -3,6 +3,8 @@ import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { withDerivedWholeGdpPerCapita } from "../../server/nationalStatNumbers.js";
 import { basisOf } from "./industryProduct.js";
+import { inheritInvestments, investedCapacity } from "./investmentBook.js";
+import { memberVolume } from "./resourceDemand.js";
 import { plantState } from "./factoryLine.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
 import { inheritReparations } from "./peacePayments.js";
@@ -109,26 +111,29 @@ function nationalSheet(a, b, publicDebt, mix) {
   return withDerivedWholeGdpPerCapita({ ...x, economy, population, continuity });
 }
 
-// A day of fuel for the smaller economy is only part of a day for the
-// union. Value stocks and supply coverage by the same GDP weights used
-// for domestic demand. Physical stores of equipment add up directly.
+// Merge the original quantities. One nation's day of fuel or food is
+// only a fraction of a day in a union. GDP is not an energy measure.
 function supplies(world, host, source, date, sheet, mix) {
   const trade = { ...world.modernDayTrade, version: 1 };
   const stock = trade.reserves?.[host], former = trade.reserves?.[source];
-  const production = {}, capacity = {}, units = {};
+  const production = {}, capacity = {}, ventures = {}, units = {};
   const indices = { ...sheet.indices };
   for (const key of Object.keys(sectors)) {
-    production[key] = mix(domesticBase(world, host, key), domesticBase(world, source, key));
+    const combine = (x, y) => mean(x, y, memberVolume(world, host, key), memberVolume(world, source, key));
+    production[key] = combine(domesticBase(world, host, key), domesticBase(world, source, key));
     const index = key === "food" ? "foodAutonomy" : key === "energy" ? "energyAutonomy" : "";
     if (index && Number.isFinite(indices[index])) indices[index] = Math.min(100, production[key]);
-    const added = mix(trade.capacity?.[host]?.[key] ?? 0, trade.capacity?.[source]?.[key] ?? 0);
+    const added = combine(trade.capacity?.[host]?.[key] ?? 0, trade.capacity?.[source]?.[key] ?? 0);
     if (added > 0) capacity[key] = added;
-    const amount = Math.round(mix(stockUnits(stock, key), stockUnits(former, key)));
+    const additional = combine(investedCapacity(trade, host, key), investedCapacity(trade, source, key));
+    if (additional > 0) ventures[key] = additional;
+    const amount = Math.round(combine(stockUnits(stock, key), stockUnits(former, key)));
     if (amount > 0) units[key] = amount;
   }
   if (stock || former) trade.reserves = combined(trade.reserves, host, source, {
     ...stock, units, date, revision: (stock?.revision ?? 0) + 1,
   });
+  if (trade.ventures) trade.ventures = combined(trade.ventures, host, source, ventures);
   if (trade.capacity) trade.capacity = combined(trade.capacity, host, source, capacity);
   if (trade.reconstruction) {
     const damage = 10 * Math.round(mix(rebuilding(trade, host), rebuilding(trade, source)) / 10);
@@ -205,7 +210,7 @@ export function joinAccounts(world, host, source, incoming, date) {
   return { ...world, reparations: obligations.reparations, countryStats: combined(world.countryStats, host, source, { ...sheet, indices: supply.indices }),
     nationalTreasury: { ...world.nationalTreasury, accounts },
     ...(a.project && { projectFinanceDebt: world.projectFinanceDebt.map(row => row === a.project ? { owner: host, otherMinor } : row) }),
-    modernDayFinance: finance, modernDayTrade: supply.trade };
+    modernDayFinance: finance, modernDayTrade: inheritInvestments(supply.trade, source, host) };
 }
 
 // A union can be signed inside a skip, before its operating accounts

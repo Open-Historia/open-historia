@@ -35,7 +35,12 @@ test("the rail has a key that carries troops, and with a carrier chosen the map 
   // (Nothing by a transport the Wars feature switched off, by sea without navies, nor by air without air units:
   // frontsGate.js transportMediaOn. The player's own navy and air force bar what they have none of.)
   assert.match(panel, /const media = transportMediaOn\(\);/);
-  assert.match(panel, /const figures = useMemo\(\(\) => transportFiguresOf\(world, game\.country\)/);
+  const figures = panel.slice(panel.indexOf("const figures = useMemo"), panel.indexOf("const carriers = useMemo"));
+  assert.match(figures, /transportFiguresOf\(\{[\s\S]+\}, game\.country\)/);
+  for (const field of ["warSettings", "polityOverrides", "groups", "countryStats"]) {
+    assert.ok(figures.includes(field + ": world?." + field), field);
+    assert.ok(figures.slice(figures.indexOf("[")).includes("world?." + field), field + " changes must refresh capacity");
+  }
   assert.match(panel, /TRANSPORT_MEDIA\.filter\(\(medium\) => mediaKey\.split\(","\)\.includes\(medium\)\)\s*\.map\(\(medium\) => \(\{ medium, \.\.\.carrierFor\(medium, year\), most: transportLoadMost\(medium, year, figures\), bar: transportBar\(medium, \{ military: figures \}\) \}\)\)\s*\.filter\(\(carrier\) => carrier\.kind\);/);
   // The year is the one the op reads (runtime/fronts/warRoomOps.js): the scenario's era's.
   assert.match(panel, /const year = yearInEra\(gameDateYear\(game\.gameDate\), eraSettingOf\(world\)\);/);

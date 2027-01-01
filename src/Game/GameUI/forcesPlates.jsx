@@ -182,8 +182,7 @@ export const StandDownPlate = ({ isMobile, picked, all, home = "", locked, onWit
   const rail = useWarRoom((state) => state.rail);
   const [sure, setSure] = useState(false);
   const count = picked > 0 ? picked : all;
-  // (Others picked out: asked again.)
-  useEffect(() => setSure(false), [count]);
+  // The parent keys the plate by the actual target IDs, including the all-army case.
   const off = locked || count === 0;
   return (
     <div role="dialog" aria-label="Stand down" data-oh-war-room-standdown="" style={besideRailStyle(rail, isMobile)}>

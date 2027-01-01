@@ -9,9 +9,11 @@ import { dealsBetween, relationBetween } from "../../runtime/groupParties.js";
 import { RELATION_CATEGORY_LABELS, AGREEMENT_TYPE_LABELS } from "../../runtime/diplomaticViews.js";
 import { relationBandForScore } from "../../runtime/diplomaticStance.js";
 import { isActiveFeatureEnabled } from "../../runtime/gameFeatures.js";
-import { readGameData, readWorldState } from "../../runtime/gameState.js";
+import { readWorldState } from "../../runtime/gameState.js";
+import { useRuntimeState } from "../../runtime/useRuntimeState.js";
+import BadgeImage from "../GameUI/BadgeImage.jsx";
 import { livePuppetsFor, puppetKindLabel, puppetSummaryFor } from "../../runtime/puppets.js";
-import { getWorldStateSnapshot } from "../Map/useWorldState.js";
+import { getWorldStateSnapshot, useVisibleWorldDocument } from "../Map/useWorldState.js";
 import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { resolvePolityIdentity } from "../../runtime/polityIdentity.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
@@ -23,7 +25,7 @@ import { useIsMobile } from "../../runtime/useIsMobile.js";
 import { APP_HEIGHT, MAP_CARD_OPENED, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, useShortTouchScreen, useTouchPrimary } from "../../runtime/mobileUi.js";
 import { useBackToClose } from "../../runtime/backToClose.js";
 import { copyToClipboard } from "../../runtime/clipboard.js";
-import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCardScreenPos } from "./mapCards.js";
+import { clampAnchoredCardTop, isSameRegionSelection, regionControlStatus, useCardScreenPos, useDismissalFallback } from "./mapCards.js";
 import { regionInfoFor } from "./regionInfo.js";
 import { getWorldPlaceIndex } from "../../runtime/placeSearch.js";
 import { useRegionLanguage } from "../../runtime/useRegionLanguage.js";
@@ -51,20 +53,6 @@ export const setRegionClickInterceptor = (fn) => {
 // module boundaries and allows multiple listeners without changing the
 // click-consumption contract: it never consumes the click, popups still open.
 export const REGION_SELECTED_EVENT = "oh:region-selected";
-
-// WHO IS PLAYING, and why it is read here rather than per click. What the card
-// may say about a subordination depends on the viewer, and a COVERT one is
-// invisible to a viewer it does not know — so a popup that had not yet learned
-// the player's country showed no puppet panel at all, and an open one in a
-// stranger's words. It is read once, kept for the session, and refreshed in the
-// background; the first click of a session no longer races a request.
-let _playerCountry = "";
-const rememberPlayerCountry = (readGame) => readGame()
-    .then((game) => {
-        _playerCountry = String(game?.country ?? "").trim() || _playerCountry;
-        return _playerCountry;
-    })
-    .catch(() => _playerCountry);
 
 const cleanSelectionValue = (value) => String(value ?? "").trim();
 
@@ -211,14 +199,6 @@ export const dismissRegionPopup = () => {
     _selectionRequestSerial++;
     if (_currentSelection) _dismiss?.();
 };
-
-const createFlagState = (status = "idle", imageUrl = null, emoji = null) => ({
-    status,
-    imageUrl,
-    emoji,
-});
-
-// Flags are resolved through the shared stable-lineage flag service below.
 
 const IconBtn = ({ children, title, onClick, expanded }) => {
     const [hovered, setHovered] = React.useState(false);
@@ -369,134 +349,66 @@ const RegionPopup = () => {
     const [dismissing, setDismissing] = useState(false);
     // The Region info section (regionInfo.js), shut again for each region.
     const [showRegionInfo, setShowRegionInfo] = useState(false);
-    const [flagState, setFlagState] = useState(() => createFlagState());
-    const [flagImageFailed, setFlagImageFailed] = useState(false);
-    // Scenario polity registry (world.polityOverrides): era names + optional flags.
-    const [polities, setPolities] = useState({});
-    const [worldState, setWorldState] = useState(null);
-    // Who is looking, for the puppet lines: what the card may say about a
-    // subordination depends on whether the player is party to it or found it out.
-    // Kept across popups, not read afresh for each: the read is a promise, and
-    // the first paint after a click would otherwise have no viewer at all — and
-    // a card with no viewer is the player's own overlord described to them as a
-    // stranger's business. The panel is suppressed until this is known.
-    const [playerCountry, setPlayerCountry] = useState(_playerCountry);
-    // A shared game's seats, for "Played by" (client/seatRoster.js); empty in
-    // single player, so the card is unchanged there.
+    const worldState = useVisibleWorldDocument(Boolean(selection));
+    const playerCountry = useRuntimeState("game", game => String(game?.country ?? "").trim());
     const sharedSeats = useSyncExternalStore(subscribeSharedGameRole, sharedGameSeats, sharedGameSeats);
-    useEffect(() => {
-        let cancelled = false;
-        // The cached read, not a forced one: this is the same game.json every
-        // other panel holds, and a failed round trip used to leave the card
-        // with no viewer and so no puppet panel.
-        rememberPlayerCountry(readGameData).then((country) => { if (!cancelled) setPlayerCountry(country); });
-        return () => { cancelled = true; };
-    }, [selection]);
-    // sparse control metadata. ownership is the de-facto controller; sovereignty is
-    // only stored when it differs, because duplicating every normal border is dumb.
-    const [territoryState, setTerritoryState] = useState({
-        regionClaimants: {},
-        regionOwnershipOverrides: {},
-        regionSovereigntyOverrides: {},
-        regionRenames: {},
-        groups: {},
-        groupAreas: {},
-    });
-    // Author-set flags from the scenario's flags.json (owner code -> data URL).
-    // Memoized in assets.js, so this is one fetch per scenario, not per selection.
-    const [customFlags, setCustomFlags] = useState({});
+    const territoryState = React.useMemo(() => {
+        if (!worldState) return {};
+        return {
+            regionClaimants: withMapClaims(worldState, getPrimedScenarioRegionCatalog())?.regionClaimants ?? {},
+            regionOwnershipOverrides: worldState.regionOwnershipOverrides ?? {},
+            regionSovereigntyOverrides: worldState.regionSovereigntyOverrides ?? {},
+            regionRenames: worldState.regionRenames ?? {},
+            ...groupsOf(worldState),
+        };
+    }, [worldState]);
+    const [customFlags, setCustomFlags] = useState(null);
     const { current: map } = useMap();
 
-    // Refresh the polity registry whenever a selection opens (cheap; keeps the
-    // popup era-correct after switching games/scenarios mid-session).
     useEffect(() => {
         if (!selection) return;
-        let cancelled = false;
-        const applyWorld = (world) => {
-            if (cancelled || !world) return;
-            setWorldState(world);
-            setPolities(world?.polityOverrides ?? {});
-            setTerritoryState({
-                // The map file's own disputes too, as the map shows them
-                // (runtime/mapClaims.js): a dispute drawn in the Workshop was
-                // striped on the map with no claimant on this card.
-                regionClaimants: withMapClaims(world, getPrimedScenarioRegionCatalog())?.regionClaimants ?? {},
-                regionOwnershipOverrides: world?.regionOwnershipOverrides ?? {},
-                regionSovereigntyOverrides: world?.regionSovereigntyOverrides ?? {},
-                regionRenames: world?.regionRenames ?? {},
-                ...groupsOf(world),
-            });
-        };
-
-        const snapshot = getWorldStateSnapshot();
-        if (snapshot) {
-            applyWorld(snapshot);
-        } else {
-            readWorldState({ force: false })
-                .then(applyWorld)
-                .catch(() => {});
-        }
-
-        // flags.json is invalidated + announced by the asset writer. Reuse the
-        // memoized catalog instead of forcing another network fetch on each click.
-        getNationFlags()
-            .then((flags) => {
-                if (!cancelled) setCustomFlags(flags || {});
-            })
-            .catch(() => {});
-        return () => {
-            cancelled = true;
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selection?.GID_0, selection?.GID_1, selection?.NAME_1]);
-
-    useEffect(() => {
-        if (!selection || typeof window === "undefined") return undefined;
-        const onWorldUpdated = (event) => {
-            const world = event?.detail?.world;
-            if (!world || typeof world !== "object") return;
-            setWorldState(world);
-            setPolities(world?.polityOverrides ?? {});
-            setTerritoryState({
-                regionClaimants: withMapClaims(world, getPrimedScenarioRegionCatalog())?.regionClaimants ?? {},
-                regionOwnershipOverrides: world?.regionOwnershipOverrides ?? {},
-                regionSovereigntyOverrides: world?.regionSovereigntyOverrides ?? {},
-                ...groupsOf(world),
-            });
-        };
-        window.addEventListener("oh:world-updated", onWorldUpdated);
-        return () => window.removeEventListener("oh:world-updated", onWorldUpdated);
-    }, [selection]);
-
-    useEffect(() => {
-        if (!selection) return;
-        let cancelled = false;
+        let revision = 0;
         const refresh = () => {
-            getNationFlags()
-                .then((flags) => {
-                    if (!cancelled) {
-                        setCustomFlags(flags || {});
-                        setFlagImageFailed(false);
-                    }
-                })
-                .catch(() => {});
+            const requested = ++revision;
+            getNationFlags().then((flags) => {
+                if (requested === revision) setCustomFlags(flags || {});
+            }).catch(() => {
+                if (requested === revision) setCustomFlags({});
+            });
         };
         window.addEventListener("oh:flags-updated", refresh);
+        refresh();
         return () => {
-            cancelled = true;
+            revision += 1;
             window.removeEventListener("oh:flags-updated", refresh);
         };
     }, [selection]);
 
-    _setSelection = (value) => {
-        _currentSelection = value;
-        setDismissing(false);
-        setShowRegionInfo(false);
-        setFlagState(value ? createFlagState("loading") : createFlagState());
-        setFlagImageFailed(false);
-        setSelection(value);
-        if (value !== null) setAnimKey((key) => key + 1);
-    };
+    React.useLayoutEffect(() => {
+        const select = (value) => {
+            _currentSelection = value;
+            setDismissing(false);
+            setShowRegionInfo(false);
+            setSelection(value);
+            if (value !== null) setAnimKey((key) => key + 1);
+        };
+        const reset = () => {
+            _selectionRequestSerial += 1;
+            setCustomFlags(null);
+            select(null);
+        };
+        _setSelection = select;
+        _dismiss = () => setDismissing(true);
+        window.addEventListener("oh:active-game-changed", reset);
+        return () => {
+            window.removeEventListener("oh:active-game-changed", reset);
+            if (_setSelection !== select) return;
+            _selectionRequestSerial += 1;
+            _currentSelection = null;
+            _setSelection = null;
+            _dismiss = null;
+        };
+    }, []);
 
     const controllerForSelection = (sel) => {
         const regionId = sel?.GID_1 || "";
@@ -561,42 +473,14 @@ const RegionPopup = () => {
         _dismiss?.();
     };
 
-    _dismiss = () => setDismissing(true);
-
-    const finishDismiss = () => {
-        _currentSelection = null;
-        setSelection(null);
-        setFlagState(createFlagState());
-        setFlagImageFailed(false);
-        setDismissing(false);
-    };
+    const finishDismiss = React.useCallback(() => {
+        if (dismissing && _currentSelection === selection) _setSelection?.(null);
+    }, [dismissing, selection]);
 
     const handleAnimationEnd = (e) => {
         if (e.animationName !== "regionPopupFadeOut" && e.animationName !== "regionSheetFadeOut") return;
         finishDismiss();
     };
-
-    useEffect(() => {
-        const unclaimed = selection?.owner === "";
-        if (unclaimed || (!selection?.GID_0 && !selection?.COUNTRY)) {
-            setFlagState(createFlagState());
-            return;
-        }
-
-        setFlagImageFailed(false);
-
-        const identity = resolveSelectionIdentity(selection);
-        const flagInfo = resolvePolityFlag({
-            polity: identity,
-            world: worldState,
-            flags: customFlags,
-        });
-        setFlagState(
-            flagInfo?.imageUrl
-                ? createFlagState("ready", flagInfo.imageUrl, null)
-                : createFlagState("error"),
-        );
-    }, [selection?.COUNTRY, selection?.GID_0, selection?.GID_1, selection?.owner, worldState, customFlags, territoryState]);
 
     // A phone's sheet follows no point on the map, so nothing is tracked
     // (mapCards.js).
@@ -625,12 +509,7 @@ const RegionPopup = () => {
         };
     }, [floatingCardVisible, animKey]);
 
-    // A card that is not on screen has no fade-out to play, and the fade's end
-    // is what clears the selection: without this a dismiss left it selected.
-    useEffect(() => {
-        if (dismissing && !asSheet && !screenPos) finishDismiss();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [dismissing, asSheet, screenPos]);
+    useDismissalFallback(dismissing, Boolean(asSheet || screenPos), finishDismiss);
 
     // On a phone the card and a bottom panel would share one spot at the
     // bottom of the screen, the card underneath: it tells the HUD it opened,
@@ -652,9 +531,7 @@ const RegionPopup = () => {
         translate: lookupLabel,
     };
     const displayRegionName = regionNames(regionId, NAME_1, regionOptions).label || NAME_1;
-    const controllerCode = regionId
-        ? territoryState.regionOwnershipOverrides?.[regionId] ?? selection.GID_0 ?? selection.owner ?? ""
-        : selection.GID_0 ?? selection.owner ?? "";
+    const controllerCode = controllerForSelection(selection);
     const sovereignCode = regionId
         ? territoryState.regionSovereigntyOverrides?.[regionId] ?? controllerCode
         : controllerCode;
@@ -732,7 +609,9 @@ const RegionPopup = () => {
     // a phone on its side): the finger-sized buttons took 140 of the header's
     // 216 px and broke the country's name mid-word.
     const POPUP_WIDTH = isTouch ? 300 : 238;
-    const showFlagImage = Boolean(flagState.imageUrl && !flagImageFailed);
+    const flagUrl = !isUnclaimed && resolvePolityFlag({
+        polity: resolveSelectionIdentity(selection), world: worldState, flags: customFlags || {},
+    })?.imageUrl;
     // Only while the section is open: the cities and neighbours, from what the
     // map holds in memory (regionInfo.js), for no read and no request.
     const regionInfo = showRegionInfo
@@ -796,14 +675,11 @@ const RegionPopup = () => {
         }}
         >
         <div style={{ position: "relative", width: "100%", background: "rgba(41,41,45,0.6)" }}>
-        {showFlagImage ? (
-            <img
-            src={bundledFlagUrl(flagState.imageUrl)}
+        <BadgeImage
+            src={flagUrl && bundledFlagUrl(flagUrl)}
             alt={displayCountry}
             style={{ width: "100%", height: "auto", maxHeight: "min(320px, 40dvh)", objectFit: "contain", display: "block", opacity: 0.9 }}
-            onError={() => setFlagImageFailed(true)}
-            />
-        ) : (
+            fallback={
             <div
             style={{
                 width: "100%",
@@ -816,11 +692,10 @@ const RegionPopup = () => {
                 letterSpacing: "0.05em",
             }}
             >
-            {flagState.status === "loading" && selection?.GID_0
-            ? "Loading..."
-            : "No flag available"}
+            {!customFlags && !isUnclaimed ? "Loading..." : "No flag available"}
             </div>
-        )}
+            }
+        />
         <button data-oh-part="mapCard.regionClose"
         className="oh-tap"
         aria-label="Close region card"

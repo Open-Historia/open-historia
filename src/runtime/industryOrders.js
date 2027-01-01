@@ -1,4 +1,5 @@
 /*! Open Historia — reviewed production orders in Modern Day. AGPL-3.0-or-later. */
+import { availableSlots, occupiedSlots } from "./factoryAtlas.js";
 import { resolveRegionName } from "./regionNameFixes.js";
 import { factoryRegions, buildLocation, localIndustry } from "./factoryRegions.js";
 import { capacityOf, factories, maximumBuilds, plantState, plantWork, priceOf, productionShares, unitWork } from "./factoryLine.js";
@@ -18,6 +19,19 @@ export const contracts = { sea: "yards", air: "hangars" };
 const validCount = n => Number.isSafeInteger(n) && n >= 1 && n <= maximumBuilds;
 const target = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000;
 const policy = ({ airShare, pace, spareGear, spareVehicles }) => ({ airShare, pace, spareGear, spareVehicles });
+
+// Map shortcuts quote exactly the build that the ordinary production
+// ledger will recheck. Every plant and pending order consumes one place.
+export function constructionAt(area, kind, { control, port, queued = 0, fill = false }) {
+  const used = occupiedSlots(area);
+  const free = availableSlots(area);
+  const capacity = Math.max(0, maximumBuilds - queued);
+  const count = Math.min(fill ? free : 1, free, capacity);
+  const valid = control && area.secure && Object.hasOwn(factories, kind) &&
+    (kind !== "docks" || (port && area.coast)) && validCount(count);
+  const order = valid ? { op: "build", kind, count, region: area.id } : null;
+  return { used, order, limited: !!order && fill && count < free };
+}
 
 export function factoryTypes(world, owner, date) {
   const era = eraOf(date, eraSettingOf(world));

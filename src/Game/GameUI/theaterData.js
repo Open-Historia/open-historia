@@ -48,7 +48,7 @@ function contactsOf({ domain, forces, player, enemies = [], types, measure }) {
       if (fig.command > 0) add([unit.lng, unit.lat], fig.seesShips, fig.command * fig.attack);
       continue;
     }
-    const fig = figures.of(unit.unitType) ?? figures.airRole(unit.kind, unit.owner);
+    const fig = figures.wing(unit);
     if (!fig || (!own && !visible(unit, fig, spotted))) continue;
     const carrier = fleets.get(unit.deck);
     if (unit.deck && (!carrier || (!own && !visible(carrier, figures.ship(carrier), spotted)))) continue;

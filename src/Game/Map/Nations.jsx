@@ -525,7 +525,7 @@ const WorldMap = ({ isGlobe = false, regionLookup }) => {
   const activeRegionRenderRepair = regionRenderRepair.geometryEpoch === activeGeometryEpoch
     ? regionRenderRepair
     : EMPTY_REGION_RENDER_REPAIR;
-  const repairedRegionIds = activeRegionRenderRepair.repairedIds ?? [];
+  const repairedRegionIds = activeRegionRenderRepair.repairedIds ?? EMPTY_REGION_RENDER_REPAIR.repairedIds;
   const repairedRegionIdSet = useMemo(() => new Set(repairedRegionIds), [repairedRegionIds]);
 
   // The worker's compact metadata remains canonical. A tiny, presentation-only
@@ -854,16 +854,9 @@ const WorldMap = ({ isGlobe = false, regionLookup }) => {
   // ownership revision. Canonical region fills never wait for them. While an
   // owner is dirty, hide only borders/labels touching that owner; unrelated
   // cartography remains stable.
-  const ownershipPresentationTarget = useMemo(() => (
-    ownershipPresentation.holds.size > 0 && acknowledgedBoundaryOwnership != null
-      ? acknowledgedBoundaryOwnership
-      : regionOwnershipOverrides
-  ), [
-    acknowledgedBoundaryOwnership,
-    ownershipPresentation,
-    ownershipPresentationHoldEpoch,
-    regionOwnershipOverrides,
-  ]);
+  const ownershipPresentationTarget = ownershipPresentation.holds.size > 0 && acknowledgedBoundaryOwnership != null
+    ? acknowledgedBoundaryOwnership
+    : regionOwnershipOverrides;
   const ownershipPresentationDelta = useMemo(
     () => buildOwnershipPresentationDelta(
       customRegionMeta.records,
@@ -995,7 +988,7 @@ const WorldMap = ({ isGlobe = false, regionLookup }) => {
         ? map.queryRenderedFeatures(event.point, { layers: ["units-fill"] })
         : [];
     const resolveRegionHit = () => lookupRegion(event);
-    if (pickIndustrialRegion(resolveRegionHit)) return;
+    if (pickIndustrialRegion(resolveRegionHit, event.originalEvent)) return;
 
     // A city or built structure under the cursor. Query only the point glyphs,
     // not city text: a giant label bounding box should not steal a province click.

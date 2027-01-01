@@ -60,7 +60,7 @@ export function CentralBank({ current, next, economy, update, compare, cash, pen
             <span>{t("Adjust the rate automatically every quarter")}</span>
         </label>
         <p>{t(automatic
-            ? "The bank can move the rate by up to 2 points per quarter. Moving the slider restores manual control."
+            ? "The bank sets the rate each quarter based on inflation, growth, jobs and debt costs. Move the slider for manual control."
             : "Higher rates curb inflation but slow growth and raise borrowing costs. Lower rates do the opposite.")}</p>
         <h3>{t("Next 30 days")}</h3>
         {compare("Annual interest rate", current.annualRate, next.annualRate, rateLabel)}

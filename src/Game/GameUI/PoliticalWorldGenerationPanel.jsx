@@ -680,7 +680,7 @@ const PoliticalWorldGenerationPanel = ({ details, formState, onDetailsChange,des
       }
     })();
     return () => { cancelled = true; };
-  }, [details?.scenario?.id, scenarioDate, inputs?.world, unsavedContext, pendingDiplomacy]);
+  }, [details?.scenario?.id, scenarioDate, inputs, unsavedContext, pendingDiplomacy]);
 
   // The legacy editor unmounts this panel when leaving Politics. Designer
   // keeps it mounted while idle and locks navigation during native operations.

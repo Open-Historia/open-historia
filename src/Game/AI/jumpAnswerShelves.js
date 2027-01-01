@@ -171,8 +171,14 @@ const rootAddress = (row, events) => {
 };
 const rootRows = value => {
   if (Array.isArray(value)) return value;
-  if (typeof value === "string") { try { const parsed=JSON.parse(value); return Array.isArray(parsed)?parsed:null; } catch {} }
-  return null;
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    // Leave malformed records in place for the ordinary turn validator.
+    return null;
+  }
 };
 const relocateRootPoliticalOps = (next, moved) => {
   const rows=rootRows(next.politicalActorOps);

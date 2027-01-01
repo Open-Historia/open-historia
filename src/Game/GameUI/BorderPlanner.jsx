@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { getLibraryState } from "../../runtime/library.js";
 import { blankPlan, borderBook, borderReceipt, issuedInk, issuedOrder, marchNotes, planForSelection, sameSelection, validSelection } from "./borderPlanNotes.js";
 import { getWarRoom, setWarRoom, useWarRoom } from "../Map/warRoomStore.js";
-import { advanceFrom, borderAt, borderSections, drawFront, planBorder, positionAtFront, sendBorderPlan, startsAtHome } from "./borderPlanOps.js";
+import { advanceFrom, borderAt, borderHolderAt, borderSections, drawFront, planBorder, positionAtFront, sendBorderPlan, startsAtHome } from "./borderPlanOps.js";
 import { isExactCountryName } from "../../runtime/countrySearch.js";
 import { polityDisplayName } from "../../runtime/polityNames.js";
 import { lookupLabel, uiString } from "../../runtime/translator.js";
@@ -15,6 +15,11 @@ const label = key => uiString(key);
 export const borderName = code => {
   const name = polityDisplayName(code);
   return lookupLabel(name) || name;
+};
+const borderHint = (ground, point, relations, player, fallback) => {
+  const target = borderHolderAt(ground, point);
+  return target && relations?.hostile(player, target)
+    ? "No usable land border. An ally must grant military access or join this war." : fallback;
 };
 const explain = {
   busy: "A turn is running.",
@@ -257,7 +262,9 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
       const target = automatic ? borderAt(ground, sections, points[0])
         : drawFront({ ground, player, world, era, points });
       if (!target) {
-        setProblem(automatic ? "Tap a neighbouring country on the map." : "Drag a front line across your own territory.");
+        setProblem(automatic
+          ? borderHint(ground, points[0], relations, player, "Tap a neighbouring country on the map.")
+          : "Draw the front on your land or where you have permission to deploy.");
         return;
       }
       const next = { ...blankPlan(picked.length ? pickedArmy : "", picked), sectionId: automatic ? target.id : "",
@@ -286,13 +293,16 @@ export const BorderPlanner = ({ panelRef, ground, relations, player, era, world,
       const army = picked.length ? pickedArmy : armyId;
       if (!soldiers.length) { setProblem(explain.selected); return; }
       const target = borderAt(ground, sections, points[0]);
-      if (!target?.enemy) { setProblem("Choose an enemy across a shared land border."); return; }
+      if (!target?.enemy) {
+        setProblem(borderHint(ground, points[0], relations, player, "Choose an enemy across a shared land border."));
+        return;
+      }
       const review = planBorder({ section: target, ground, player, world, game, armyId: army,
         picked: soldiers, countrywide: true });
       if (!review.ok) { setProblem(explain[review.reason] || explain.stale); return; }
       return issue(review, { ...blankPlan(army, soldiers), sectionId: target.id });
     }
-    const targetLine = offensive && !startsAtHome(ground, player, points[0]);
+    const targetLine = offensive && !startsAtHome(ground, player, points[0], relations);
     if (!open) begin();
     const origin = advanceFrom(ground, sections, section, points);
     if (!origin) { setProblem(targetLine ? objectiveHint : advanceHint); return; }

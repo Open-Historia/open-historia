@@ -2,6 +2,7 @@
 import { compareGameDates, diffGameDays, isCanonicalGameDate } from "./gameDates.js";
 import { productionSchedule, validSupplyProject } from "./constructionBilling.js";
 import { emergencyControl, expireCrisisControls, rebuilding, sectors } from "./modernDayTrade.js";
+import { plantKinds } from "./factoryAtlas.js";
 import { LIVE_WAR_STATUSES } from "./warRecord.js";
 
 // Preview capacity after existing orders. Actual deliveries depend on
@@ -68,6 +69,12 @@ export function checkpoints(opening, closing, from, date) {
     for (const country of Object.keys(opening.modernDayTrade?.projects ?? {})) {
       for (const row of productionSchedule(opening, country)) include(row.due);
     }
+    for (const asset of openings(closing)) include(asset.date);
+    const postings = closing.modernDayTrade?.investments?.postingDays;
+    if (Array.isArray(postings)) for (const day of postings) include(day);
+    for (const state of Object.values(closing.modernDayTrade?.industry ?? {})) {
+      if (Array.isArray(state?.bills)) for (const bill of state.bills) if (bill?.completed?.length) include(bill.date);
+    }
     for (const war of closing.wars ?? []) {
       include(war.startedDate);
       include(war.endedDate);
@@ -79,6 +86,54 @@ export function checkpoints(opening, closing, from, date) {
   }
   for (const stock of Object.values(opening.modernDayTrade?.reserves ?? {})) include(stock?.date);
   return [...days].sort(compareGameDates);
+}
+
+function openings(world) {
+  const values = world.modernDayTrade?.investments?.openings;
+  return Array.isArray(values) ? values.filter(r => r?.host && isCanonicalGameDate(r.date) &&
+    (r.kind === "civil" || (Object.hasOwn(sectors, r.kind) && r.points > 0 && r.points <= 20))) : [];
+}
+
+// A plant commissioned at the close of a shift joins the next market.
+// Reconstruct the count as of this morning, even when a skip has already
+// posted its final state. The original order and the actual bills stay put.
+function commissioned(world, closing, due) {
+  let industry, ventures;
+  const assets = openings(closing);
+  for (const asset of assets) {
+    if (asset.kind === "civil" || !due(asset.date)) continue;
+    const { host, kind } = asset;
+    const future = assets.filter(r => r.kind === kind && r.host === host && !due(r.date))
+      .reduce((n, r) => n + r.points, 0);
+    const total = closing.modernDayTrade?.ventures?.[host]?.[kind];
+    if (!Number.isFinite(total)) continue;
+    ventures ??= { ...world.modernDayTrade?.ventures };
+    ventures[host] = { ...ventures[host], [kind]: Math.max(0, total - future) };
+  }
+  for (const [country, state] of Object.entries(closing.modernDayTrade?.industry ?? {})) {
+    const jobs = Array.isArray(state?.bills) ? state.bills.filter(b => Array.isArray(b?.completed) && b.completed.length) : [];
+    for (const row of assets) {
+      if (row.host === country && row.kind === "civil") jobs.push({ date: row.date, completed: ["civil"], builtAt: [row.region] });
+    }
+    if (!jobs.some(b => due(b.date))) continue;
+    const view = { ...world.modernDayTrade?.industry?.[country], locations: { ...state.locations } };
+    for (const key of plantKinds) view[key] = state[key] ?? 0;
+    for (const bill of jobs) {
+      if (due(bill.date)) continue;
+      for (const [i, key] of bill.completed.entries()) {
+        if (!plantKinds.includes(key)) continue;
+        view[key] = Math.max(0, view[key] - 1);
+        const id = bill.builtAt?.[i];
+        const area = view.locations[id];
+        if (area?.[key] > 0) view.locations[id] = { ...area, [key]: area[key] - 1 };
+      }
+    }
+    industry ??= { ...world.modernDayTrade?.industry };
+    industry[country] = view;
+  }
+  return industry || ventures ? { ...world, modernDayTrade: {
+    ...world.modernDayTrade, ...(industry && { industry }), ...(ventures && { ventures }),
+  } } : world;
 }
 
 export function intervalWorld(world, closing, cursor) {
@@ -94,5 +149,6 @@ export function intervalWorld(world, closing, cursor) {
     }
   }
   const elapsed = finishSupplyProjects(world, cursor, {}, k => k, k => k);
-  return { ...expireCrisisControls(elapsed.world, cursor).world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
+  const current = { ...elapsed.world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
+  return expireCrisisControls(commissioned(current, closing, due), cursor).world;
 }

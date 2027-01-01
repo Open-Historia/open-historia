@@ -25,6 +25,7 @@
 // so does this: it draws the ground as it stood on the day the clock stands at, and nothing moves.
 
 import { useEffect, useRef } from "react";
+import { useCommittedRef } from "../../runtime/useCommittedRef.js";
 import { isTouchPrimary } from "../../runtime/mobileUi.js";
 import { FRAMES_PER_SECOND_TOUCH, frameOf, noteFrameCost, onPlaying, playingOf } from "./forcesPlay.js";
 import { regionPolygons } from "./forcesGroundJobs.js";
@@ -76,14 +77,13 @@ const isProbeEnabled = () => {
 //   drawing   whether the forces are drawn at all
 export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, opacity, drawing }) => {
   const groundRef = useRef(ground);
-  const colourRef = useRef(colourOf);
+  const colourRef = useCommittedRef(colourOf);
   const opacityRef = useRef(opacity);
   const wakeRef = useRef(() => {});
   const colourVersionRef = useRef(0);
   // The days each region's shapes on the map were drawn as of, once the map has them (and those it is taking in).
   const shownRef = useRef({ days: new Map(), pending: null, version: 0 });
 
-  colourRef.current = colourOf;
   // The shapes told to the map: what it draws once its source has taken them in.
   useEffect(() => {
     groundRef.current = ground;
@@ -569,5 +569,5 @@ export const useGroundTaking = ({ map, runKey, taking, ground, atlas, colourOf, 
       } catch { /* the style is gone already */ }
       if (typeof window !== "undefined" && window.__OH_FORCES_TAKING__?.stats) delete window.__OH_FORCES_TAKING__;
     };
-  }, [drawing, map, atlas, taking, runKey]);
+  }, [drawing, map, atlas, taking, runKey, colourRef]);
 };

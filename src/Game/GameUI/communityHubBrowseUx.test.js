@@ -25,6 +25,6 @@ test("featured posts are excluded from the ordinary browse list to avoid repetit
   assert.match(source, /const pinned = filteredPosts\.filter\(\(post\) => post\.pinned\)/);
   assert.match(source, /const browse = filteredPosts\.filter\(\(post\) => !post\.pinned\)/);
   for (const label of ["Most Installed", "Most Liked", "Newest"]) {
-    assert.match(source, new RegExp(`['\"]${label}['\"]`));
+    assert.match(source, new RegExp(`['"]${label}['"]`));
   }
 });

@@ -28,15 +28,21 @@ const loadPickerMap = (scenarioId, customRegions) => {
   if (mapCache?.key === key) return mapCache.promise;
   const promise = (async () => {
     const [geojson, colors] = await Promise.all([
-      customRegions && scenarioId ? downloadScenarioJsonAsset(scenarioId, "regionsGeojson", { coarse: true }).catch(() => null) : null,
+      customRegions && scenarioId ? downloadScenarioJsonAsset(scenarioId, "regionsGeojson", { coarse: true }) : null,
       scenarioId ? downloadScenarioJsonAsset(scenarioId, "colors").catch(() => null) : null,
     ]);
     const own = Array.isArray(geojson?.features) && geojson.features.length ? geojson : null;
-    const catalog = own ? [] : await buildRegionCatalogForMap(null).catch(() => []);
+    // A custom scenario must never fall back to unrelated modern provinces.
+    if (customRegions && !own) throw new Error("This scenario's map could not be loaded.");
+    const catalog = own ? [] : await buildRegionCatalogForMap(null);
+    if (!own && !catalog?.length) throw new Error("This scenario's map could not be loaded.");
     return { geojson: own, catalog, colors: colors && typeof colors === "object" && !Array.isArray(colors) ? colors : null };
   })();
   mapCache = { key, promise };
-  promise.catch(() => { if (mapCache?.promise === promise) mapCache = null; });
+  // Share an in-flight read only. The author can replace this asset and
+  // open the picker again under the same scenario ID.
+  const release = () => { if (mapCache?.promise === promise) mapCache = null; };
+  promise.then(release, release);
   return promise;
 };
 
@@ -72,7 +78,7 @@ const fieldStyle = {
 
 const optionStyle = { backgroundColor: "#1a1b1f", color: "#f8fafc" };
 
-const ScriptedRegionPicker = ({
+const MapPicker = ({
   mapSource = {},
   initialSelected = [],
   single = false,
@@ -82,7 +88,8 @@ const ScriptedRegionPicker = ({
   const isMobile = useIsMobile();
   const [loaded, setLoaded] = useState(null);
   const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useState(() => (Array.isArray(initialSelected) ? initialSelected.filter((entry) => entry?.id) : []));
+  const [attempt, setAttempt] = useState(0);
+  const [chosen, setSelected] = useState(() => (Array.isArray(initialSelected) ? initialSelected.filter((entry) => entry?.id) : []));
   const [query, setQuery] = useState("");
   const [owner, setOwner] = useState("");
   const [hoverId, setHoverId] = useState(null);
@@ -93,12 +100,11 @@ const ScriptedRegionPicker = ({
 
   useEffect(() => {
     let cancelled = false;
-    setFailed(false);
     loadPickerMap(scenarioId, customRegions)
       .then((data) => { if (!cancelled) setLoaded(data); })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
-  }, [scenarioId, customRegions]);
+  }, [scenarioId, customRegions, attempt]);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -123,12 +129,10 @@ const ScriptedRegionPicker = ({
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const owners = useMemo(() => pickerOwnerOptions(rows), [rows]);
   const matches = useMemo(() => searchPickerRegions(rows, query, 40), [rows, query]);
-  const selectedIds = useMemo(() => new Set(selected.map((entry) => entry.id)), [selected]);
-
-  useEffect(() => {
-    if (!rows.length) return;
-    setSelected((current) => current.map((entry) => ({ ...entry, name: rowById.get(entry.id)?.name || entry.name || entry.id })));
-  }, [rows, rowById]);
+  const selected = useMemo(() => chosen.map((entry) => ({
+    ...entry, name: rowById.get(entry.id)?.name || entry.name || entry.id,
+  })), [chosen, rowById]);
+  const selectedIds = useMemo(() => new Set(chosen.map((entry) => entry.id)), [chosen]);
 
   const toggle = (id) => {
     const row = rowById.get(id) || { id, name: id };
@@ -138,6 +142,7 @@ const ScriptedRegionPicker = ({
   const ownerCount = owner ? owners.find((entry) => entry.owner === owner)?.count || 0 : 0;
   const hovered = hoverId ? rowById.get(hoverId) : null;
 
+  const canInsert = Boolean(loaded && selected.length);
   const title = single ? "Pick a region" : "Pick regions";
   const doneLabel = single ? "Use this region" : "Insert";
 
@@ -180,7 +185,13 @@ const ScriptedRegionPicker = ({
               {hovered ? `${hovered.name}${hovered.owner ? ` · ${hovered.owner}` : ""}` : ""}
             </div>
             {failed ? (
-              <div role="alert" style={{ color: "#fca5a5", fontSize: "0.8rem", padding: "1rem" }}>This scenario's map could not be loaded.</div>
+              <div role="alert" style={{ color: "#fca5a5", fontSize: "0.8rem", padding: "1rem" }}>
+                <p>This scenario's map could not be loaded.</p>
+                <button type="button" className="oh-tap-row" style={smallButton()} onClick={() => {
+                  setFailed(false);
+                  setAttempt(value => value + 1);
+                }}>Retry</button>
+              </div>
             ) : loaded ? (
               <CountryPickerMap
                 countryOptions={[]}
@@ -285,9 +296,9 @@ const ScriptedRegionPicker = ({
               <button
                 type="button"
                 className="oh-tap-row"
-                disabled={!selected.length}
+                disabled={!canInsert}
                 onClick={() => onDone?.(selected)}
-                style={smallButton({ background: selected.length ? ACCENT : CARD, borderColor: selected.length ? ACCENT : LINE, color: selected.length ? "#06131a" : MUTED, cursor: selected.length ? "pointer" : "default", fontWeight: 800 })}
+                style={smallButton({ background: canInsert ? ACCENT : CARD, borderColor: canInsert ? ACCENT : LINE, color: canInsert ? "#06131a" : MUTED, cursor: canInsert ? "pointer" : "default", fontWeight: 800 })}
               >
                 {doneLabel}
               </button>
@@ -301,4 +312,7 @@ const ScriptedRegionPicker = ({
   return typeof document === "undefined" ? null : createPortal(sheet, document.body);
 };
 
-export default ScriptedRegionPicker;
+export default function ScriptedRegionPicker(props) {
+  const { scenarioId = "", customRegions = false } = props.mapSource ?? {};
+  return <MapPicker key={JSON.stringify([scenarioId, customRegions])} {...props} />;
+}

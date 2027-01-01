@@ -55,6 +55,12 @@ export default defineConfig([
       'react-hooks/globals': 'warn',
     },
   },
+  // Only the bundled MapLibre UMD wrapper probes an optional AMD loader.
+  // Leave the upstream file intact and keep this name out of the game.
+  {
+    files: ['site/story/vendor/maplibre-gl.js'],
+    languageOptions: { globals: { define: 'readonly' } },
+  },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [tseslint.configs.recommended, reactRefresh.configs.vite],

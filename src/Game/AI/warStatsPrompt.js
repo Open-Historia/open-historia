@@ -37,6 +37,9 @@ import { TERMS_FORM, TERRITORY_AS_HELD, describeReparation, describeTerms, norma
 import { RESOURCES_SHORT_FROM, resourcesOf } from "../../runtime/warResources.js";
 import { wearinessOf, wearinessWord } from "../../runtime/warWeariness.js";
 import { borderBalance, peaceAlternatives, peaceReply } from "./peaceReply.js";
+import { claimGuidance } from "./peaceClaims.js";
+import { bargainingLimits, resolveLimits } from "./peaceLimits.js";
+import { isOvermatched, preventionBrief } from "../../runtime/warProspects.js";
 import { peaceField, peaceOutlook } from "../../runtime/peaceOutlook.js";
 
 export const WAR_STATS_HEADING = "[War Situation]";
@@ -341,11 +344,14 @@ export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form =
   const pending = openOfferBetween(world?.peaceOffers, speaker, player);
   const war = (pending && warBetween(list(world.wars).filter(w => w?.id === pending.warId), speaker, player))
     || warBetween(world?.wars, speaker, player);
-  if (!war || !clean(speaker) || !clean(player)) return { brief: "", turn: "", formal: false };
+  if (!war || !clean(speaker) || !clean(player)) return { brief: !war && clean(speaker) && clean(player)
+    ? preventionBrief(world, speaker, player) : "", turn: "", formal: false };
   const open = pending?.warId === war.id ? pending : null;
   const prior = previousBids(world, war, speaker, player);
-  const position = peacePosition(world, war, speaker, peaceContext(world, { held, catalog }), date,
-    open?.terms?.cessions?.length ? player : null);
+  const ground = peaceContext(world, { held, catalog });
+  const claims = validCeasefire(open?.terms) ? [] : ground.claims(war, speaker, player);
+  const position = peacePosition(world, war, speaker, ground, date,
+    open?.terms?.cessions?.length || claims.length ? player : null);
   const lines = [];
   const mayPause = canPauseWar(war, speaker, player);
   const discussion = !open && mayPause && form !== "field" ? discussionOfPause(message) : null;
@@ -390,7 +396,22 @@ export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form =
   if (position && !validCeasefire(open?.terms)) {
     lines.push(...negotiatingInterests(position, speaker, player, incoming));
   }
-  const choices = peaceAlternatives(position, open, prior, speaker, player);
+  if (!validCeasefire(open?.terms)) {
+    if (claims.length) lines.push(claimGuidance(claims, speaker));
+    const counterclaims = ground.claims(war, player, speaker);
+    if (counterclaims.length) lines.push(claimGuidance(counterclaims, player));
+  }
+  const limits = bargainingLimits(prior, open, [speaker, player]);
+  const choices = peaceAlternatives(position, open, prior, speaker, player, claims)
+    .filter(option => limits.respects(option.terms));
+  const stance = [...limits.advice];
+  if (isOvermatched(position?.prospects)) {
+    stance.push("Your estimated chance of prevailing is less than a tenth. A costly delay is unlikely to improve the terms. Seek a negotiated end to protect your population.");
+    if (incoming && !validCeasefire(incoming) && !incoming.annexed && !incoming.conditions?.length &&
+        position.suits(incoming) && limits.respects(incoming))
+      stance.push("This exact written package meets your interests. Accept it now unless it violates a concrete commitment. Do not demand a better offer simply to prolong talks.");
+  }
+  if (stance.length || open || prior.length) lines.push(...stance, resolveLimits);
   if (!validCeasefire(open?.terms)) lines.push(...bargaining(world, speaker, player, open, prior, position, choices));
   if (!validCeasefire(open?.terms) && (open || prior.length || previous)) {
     lines.push("Distinguish a written proposal from conversation. Compare the territory and payments actually offered with the cost of continuing. Assess political clauses and guarantees separately. Credit genuine concessions. If aid is vague, ask for a figure and duration. If one condition blocks a deal, say which and offer a concrete exchange if acceptable. Never describe a separate alliance, payment or territorial transfer as completed merely because it was discussed.");
@@ -408,8 +429,8 @@ export const preparePeaceTalk = ({ world = {}, speaker = "", player = "", form =
   }
   return {
     brief: [PEACE_TALK_HEADING, ...lines].join("\n"),
-    turn: form === "field" ? "" : peaceReply({ player, speaker, position, incoming, choices, pending: open, mayPause, structured }),
-    formal: Boolean(incoming), incoming,
+    turn: form === "field" ? "" : peaceReply({ player, speaker, position, incoming, choices, pending: open, mayPause, structured, stance }),
+    formal: Boolean(incoming), incoming, declinedTerms: limits.rejected,
   };
 };
 

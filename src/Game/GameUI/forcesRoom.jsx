@@ -99,9 +99,10 @@ import { weatherAhead } from "./forcesWeather.js";
 import { ForcesWeatherAhead } from "./forcesWeatherAhead.jsx";
 import { industrialCampaign } from "../../runtime/industry.js";
 import { ForcesRail } from "./forcesRail.jsx";
-import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, homewardOrder, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
+import { alliesOf, armiesOf, basesOf, boundsOf, callUpTownNear, goingHome, standDownRoster, kindCounts, modeCounts, ordersOf, ownFormations, placeNamer, sendBackOrder, unlaidCount, warPlaces, wayFromBody } from "./forcesRoomData.js";
 import { TheaterTabs, TheaterView, useCoverage } from "./TheaterView.jsx";
 import { ChiefOfStaff } from "./ChiefOfStaff.jsx";
+import { wingRoster } from "./wingRoster.js";
 import { WingsList, WingsPlate } from "./warRoomWings.jsx";
 import { FleetsList, FleetsPlate, fleetTitle } from "./warRoomFleets.jsx";
 import { isTransport } from "../../runtime/forces/fleets.js";
@@ -118,7 +119,6 @@ const REHEARSAL_DAYS = 14;
 const NO_ROWS = Object.freeze([]);
 
 const softText = { color: BONE_SOFT, fontSize: "0.74rem", lineHeight: 1.45 };
-const selectWorld = (world) => world ?? null;
 const selectGame = (game) => game ?? null;
 const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 
@@ -318,7 +318,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const isMobile = useIsMobile();
   useActiveFeatures();
   const turnRunning = useTurnRunning(open);
-  const world = useRuntimeState("world", selectWorld);
+  const world = useRuntimeState("world");
   const game = useRuntimeState("game", selectGame);
   const player = clean(game?.country);
   // (Read through state.js: a world as the store brings it writes each formation as a row.)
@@ -390,7 +390,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   const era = view?.era ?? 2;
   // The unit types the war at sea and in the air is fought with (the scenario's own, an old save's carried-over set
   // among them: runtime/unitTypeSets.js), and of them the sea types the player's country may build.
-  const armTypes = useMemo(() => armsOf(world, { era, date: game?.gameDate }).unitTypes, [world?.unitTypes, world?.warSettings, era, game?.gameDate]);
+  const armTypes = useMemo(() => armsOf({ unitTypes: world?.unitTypes, warSettings: world?.warSettings }, { era, date: game?.gameDate }).unitTypes, [world?.unitTypes, world?.warSettings, era, game?.gameDate]);
   const seaBuildable = useMemo(() => armTypes.filter((type) => type.base === "naval" && mayFieldUnitType(type, player)), [armTypes, player]);
   const strength = mine.length > 0 ? Math.round(mine.reduce((sum, formation) => sum + formation.strength, 0) / mine.length) : 0;
   const fieldable = useMemo(() => (view && player ? armySizeOf(view.weightOf(player)) : 0), [view, player]);
@@ -434,8 +434,9 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // Check standing orders once for the planner, supply overlay and warnings.
   // A proposed move must never be its own permission to enter neutral land.
   const wars = world?.wars, peaceTreaties = world?.peaceTreaties;
-  const relations = useMemo(() => ground && borderRelations({ wars, forces, peaceTreaties }, ground),
-    [wars, forces, peaceTreaties, ground]);
+  const agreements = world?.agreements, institutions = world?.institutions, puppets = world?.puppets;
+  const relations = useMemo(() => ground && borderRelations({ wars, forces, peaceTreaties, agreements, institutions, puppets }, ground),
+    [wars, forces, peaceTreaties, agreements, institutions, puppets, ground]);
   const pickedBody = useMemo(() => pickedOwn.map((id) => mineById.get(id)), [pickedOwn, mineById]);
   const report = useMemo(
     () => (ground && pickedBody.length > 0 ? bodyReport(ground, pickedBody, { forces, wars: world?.wars, era }) : null),
@@ -499,12 +500,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   // player's carriers with room on their decks; and the air types its country may build.
   const wings = useMemo(() => {
     if (!aircraft || !forces) return NO_ROWS;
-    const byId = new Map(armTypes.map((type) => [type.id, type]));
-    return forces.wings.filter((wing) => nameKey(wing.owner) === nameKey(player)).map((wing) => {
-      const type = byId.get(wing.unitType);
-      return { ...wing, typeName: type?.name ?? wing.kind, hits: (type?.weapons ?? []).map((weapon) => weapon.hits), sees: Object.keys(type?.sees ?? {}).length > 0, deckable: type?.basing === "deck", range: Number(type?.range) || 500 };
-    });
-  }, [aircraft, forces, player, armTypes]);
+    return wingRoster(forces.wings, player, armTypes, fleets, names, fleetTitle);
+  }, [aircraft, forces, player, armTypes, fleets, names]);
   const carriers = useMemo(() => {
     const byId = new Map(armTypes.map((type) => [type.id, type]));
     return fleets.filter((fleet) => byId.get(fleet.unitType)?.carries?.what === "aircraft")
@@ -868,11 +865,11 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
     if (pickedOwn.length) await act({ op: "release", units: pickedOwn, defend: true });
   };
   // Stand down: those picked out, or with none picked out all of the player's.
-  const homeward = useMemo(
-    () => homewardOrder(pickedOwn.length > 0 ? pickedBody : mine, homeTowns, view?.atlas?.measure),
-    [pickedOwn, pickedBody, mine, homeTowns, view],
-  );
   const gameKey = clean(game?.id);
+  const roster = useMemo(() => plate === "standdown" ? standDownRoster({
+    campaign: gameKey, player, picked, selected: pickedBody, mine, towns: homeTowns, measure: view?.atlas?.measure,
+  }) : null, [plate, gameKey, player, picked, pickedBody, mine, homeTowns, view?.atlas?.measure]);
+  const homeward = roster?.homeward;
   // Withdrawn home: each to its nearest home town, by one order; where each stood is kept for Send back.
   const withdrawHome = async () => {
     if (!homeward) return;
@@ -887,7 +884,8 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
   };
   // Stood down: disbanded, and their men go home (runtime/forces/ops.js standdown).
   const standDown = async () => {
-    const units = pickedOwn.length > 0 ? pickedOwn : mine.map((formation) => formation.id);
+    if (locked || !roster?.units.length) return;
+    const { units } = roster;
     if (await act({ op: "standdown", units })) {
       setPlate("");
       setWarRoom({ picked: [] });
@@ -906,17 +904,17 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
     if (await orderWith(sendFortifyOp, { op: "fortify", points, level: height, name: title })) setWarRoom({ draft: null });
   };
   const pickFleet = useCallback((id) => {
-    setWarRoom({ fleet: id, fleets: true, aircraft: false });
+    setWarRoom({ fleet: id, fleets: true, aircraft: false, tool: "pan", station: "" });
     setPlate("");
     dropFormations();
     if (isMobile) setFolded(true);
-  }, [isMobile]);
+  }, [isMobile, dropFormations]);
   const pickWing = useCallback((id) => {
-    setWarRoom({ wing: id, aircraft: true, fleets: false });
+    setWarRoom({ wing: id, aircraft: true, fleets: false, tool: "pan", station: "" });
     setPlate("");
     dropFormations();
     if (isMobile) setFolded(true);
-  }, [isMobile]);
+  }, [isMobile, dropFormations]);
   // One plate beside the rail at a time, and nothing else in hand while it is out: a tool left in hand under a plate
   // would draw on the map what the plate is not about (Select stays: what is picked out is what the Army plate is for).
   const showPlate = (name) => {
@@ -1240,7 +1238,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         onFleets={() => {
           setPlate("");
           dropFormations();
-          setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false, ...(getWarRoom().tool === "callup" ? { tool: "pan" } : {}) });
+          setWarRoom({ fleets: !getWarRoom().fleets, aircraft: false, tool: "pan", station: "" });
         }}
         station={station}
         aircraft={aircraft}
@@ -1250,7 +1248,7 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
         onAircraft={() => {
           setPlate("");
           dropFormations();
-          setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false, ...(getWarRoom().tool === "callup" ? { tool: "pan" } : {}) });
+          setWarRoom({ aircraft: !getWarRoom().aircraft, fleets: false, tool: "pan", station: "" });
         }}
         supply={supplyOn}
         onSupply={() => setWarRoom({ supply: !getWarRoom().supply })}
@@ -1377,9 +1375,10 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
       )}
       {railShown && !draft && plate === "standdown" && (
         <StandDownPlate
+          key={roster.confirmationKey}
           isMobile={isMobile}
           picked={pickedOwn.length}
-          all={mine.length}
+          all={roster.units.length}
           home={homeward?.home ?? ""}
           locked={locked}
           onWithdraw={withdrawHome}
@@ -1420,14 +1419,16 @@ const ForcesRoomPanel = ({ open, onClose, borderRequest, width, onResize, onResi
           tool={tool}
           mission={station}
           dropping={pickedOwn.length}
-          canDrop={wings.some((wing) => armTypes.find((type) => type.id === wing.unitType)?.carries?.what === "troops")}
+          canDrop={wings.some((wing) => wing.lift > 0)}
+          onLocate={(at) => goToPlaces([at])}
+          onCancel={() => takeTool("pan")}
           onPick={pickWing}
           onMission={(kind) => takeTool("aircraft", { station: kind })}
           onOrder={(mission) => act({ op: "wing", wings: [pickedWing], mission })}
           onBase={() => takeTool("aircraft", { station: "base" })}
           onDeck={(deck) => act({ op: "rebase", wings: [pickedWing], deck })}
           onBuild={(kind, count) => act({ op: "buildwing", kind, count })}
-          onClose={() => setWarRoom({ aircraft: false })}
+          onClose={() => setWarRoom({ aircraft: false, tool: "pan", station: "" })}
         />
       )}
 

@@ -38,7 +38,7 @@ import { bearingOf, kmBetween } from "./globe.js";
 import { linksAmong } from "./lines.js";
 import { nameKey, relationsOf } from "./parties.js";
 import { readGround, warStanding } from "./report.js";
-import { modeOf } from "./state.js";
+import { formationRegion, modeOf } from "./state.js";
 import { troopTypeName, troopTypesOf } from "./troopTypes.js";
 
 // Towns this near one of his formations are told, and no more than so many (the largest first).
@@ -240,7 +240,7 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
   // ---- the regions told: those he stands in, those within a few borders of them, and those of the towns told
   const standsIn = new Map();
   for (const formation of body) {
-    const region = atlas.regionAt(formation.lng, formation.lat);
+    const region = formationRegion(atlas, formation);
     if (region >= 0) standsIn.set(region, (standsIn.get(region) ?? 0) + 1);
   }
   const far = new Map();
@@ -329,7 +329,7 @@ export const buildBriefing = ({ atlas = null, cities = [], era = 2, forces = nul
 
   // ---- his line (lines.js): only a country at war holds one, and only with formations that are not at ease
   const atWar = relations.atWar(owner);
-  const stands = (formation) => modeOf(formation) !== "ease" && formation.state !== "falling-back" && atlas.regionAt(formation.lng, formation.lat) >= 0;
+  const stands = (formation) => modeOf(formation) !== "ease" && formation.state !== "falling-back" && formationRegion(atlas, formation) >= 0;
   const friends = atWar
     ? everybody.filter((formation) => relations.together(owner, formation.owner) && stands(formation)
       && (mine.has(formation.id) || body.some((own) => kmFrom(own, formation.lng, formation.lat) <= GAP_REACHES * reach)))

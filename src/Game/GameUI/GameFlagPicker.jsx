@@ -266,7 +266,7 @@ const GameFlagPicker = ({ isOpen, polity, world, onClose, onApplied }) => {
 
     const current = useMemo(
         () => resolvePolityFlag({ polity, world, flags }),
-        [polity?.polityKey, polity?.name, polity?.code, world, flags],
+        [polity, world, flags],
     );
 
     const q = query.trim().toLowerCase();

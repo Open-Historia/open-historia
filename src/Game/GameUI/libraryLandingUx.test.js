@@ -113,7 +113,7 @@ test("a copy downloaded the old way asks for its Update in the open, and an edit
   assert.match(source, /\{updateReason === "unchecked" && !updating && \(/);
   assert.match(source, /<span style=\{\{ flex: "1 1 10rem" \}\}>\{UPDATE_UNCHECKED_NOTE\}<\/span>/);
   assert.equal(source.match(/updateReason=\{scenarioUpdateReason\(scenario\)\}/g)?.length, 2);
-  assert.match(source, /const scenarioUpdateReason = \(scenario\) =>\s+hubUpdateReason\(scenario, scenario\.hubOrigin \? hubPostById\?\.\[scenario\.hubOrigin\.postId\] : null\);/);
+  assert.match(source, /const scenarioUpdateReason = React\.useCallback\(\(scenario\) =>\s+hubUpdateReason\(scenario, scenario\.hubOrigin \? hubPostById\?\.\[scenario\.hubOrigin\.postId\] : null\), \[hubPostById\]\);/);
   // The posts are looked up for every scenario from the hub, edited or not.
   assert.match(source, /activeTab !== "scenarios" \|\| !scenarios\.some\(\(entry\) => entry\.hubOrigin\)\) return undefined;/);
 

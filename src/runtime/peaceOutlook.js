@@ -1,9 +1,6 @@
 /*! Open Historia — what another month of war may cost a government. AGPL-3.0-or-later. */
 import { diffGameDays, isCanonicalGameDate } from "./gameDates.js";
-import { FORMATION_ROW, formationRecord } from "./forces/state.js";
-import { punchLeft, guardLeft } from "./forces/conditions.js";
-import { stockFactor } from "./forces/supply.js";
-import { POCKET_ATTACK, POCKET_DEFENCE, STARVED_ATTACK, STARVED_DEFENCE } from "./forces/constants.js";
+import { armies, warProspects, isOvermatched } from "./warProspects.js";
 import { factoryRegions } from "./factoryRegions.js";
 import { nameKey } from "./forces/parties.js";
 import { wearinessOf } from "./warWeariness.js";
@@ -17,46 +14,6 @@ const clamp = (x, min = 0, max = 1) => Number.isFinite(x) ? Math.min(max, Math.m
 const signed = x => clamp(x, -1, 1);
 const ratio = (a, b) => signed((a - b) / (a + b));
 const onSide = (side, name) => list(side).some(member => key(member) === key(name));
-
-// Readiness relative to the same units when supplied, fresh and free.
-// Use the land engine's own reductions, averaged over pushing and holding.
-// A saved day in a pocket is evidence of encirclement. Simply waiting for
-// orders is not. A missing stock observation is not an empty supply wagon.
-const stockAt = FORMATION_ROW.indexOf("stock");
-function readinessOf(unit, raw) {
-  const hasStock = Number.isFinite(Array.isArray(raw) ? raw[stockAt] : raw.stock);
-  const pocket = unit.pocket > 0;
-  const pressing = punchLeft(unit.tired) * (hasStock ? stockFactor(unit, STARVED_ATTACK) : 1) * (pocket ? POCKET_ATTACK : 1);
-  const holding = guardLeft(unit.tired) * (hasStock ? stockFactor(unit, STARVED_DEFENCE) : 1) * (pocket ? POCKET_DEFENCE : 1);
-  return (pressing + holding) / 2;
-}
-
-// Read the actual participating formations, including changes since the
-// last report. A map with no participating roster tells us nothing.
-// The totals are shared by all governments reading one immutable snapshot.
-const rosters = new WeakMap();
-function armies(forces, sides) {
-  const formations = forces?.formations;
-  if (!Array.isArray(formations) || !formations.length) return null;
-  let totals = rosters.get(formations);
-  if (!totals) {
-    totals = new Map();
-    for (const raw of formations) {
-      const unit = Array.isArray(raw) ? formationRecord(raw) : raw;
-      if (!unit?.owner || !Number.isFinite(unit.strength) || unit.strength < 0 || unit.strength > 100) continue;
-      const owner = nameKey(unit.owner);
-      const total = totals.get(owner) ?? { strength: 0, ready: 0 };
-      total.strength += unit.strength;
-      total.ready += unit.strength * readinessOf(unit, raw);
-      totals.set(owner, total);
-    }
-    rosters.set(formations, totals);
-  }
-  const owners = sides.map(side => [...new Set(list(side).map(nameKey))]);
-  const sum = field => owners.map(names => names.reduce((n, member) => n + (totals.get(member)?.[field] ?? 0), 0) / 100);
-  const strength = sum("strength");
-  return strength.some(n => n > 0) ? { strength, ready: sum("ready") } : null;
-}
 
 // A report belongs to one war, including any partners. An ally joining
 // later changes the totals. A former enemy, an old war with the same pair
@@ -108,7 +65,7 @@ export function peaceField(world, war, country, date) {
 // a capable relief force or a real recovery can buy a government time.
 export function peaceOutlook(world, war, country, ground, date, appraise = null) {
   const front = peaceField(world, war, country, date);
-  const { balance, momentum, casualties } = front;
+  const { balance, momentum, casualties, power } = front;
   const weariness = wearinessOf(world.warWeariness, country);
   const tired = clamp(weariness / 100);
   const enemy = list(onSide(war.sideA, country) ? war.sideB : war.sideA);
@@ -137,9 +94,13 @@ export function peaceOutlook(world, war, country, ground, date, appraise = null)
   const recovery = front.readiness ? front.readiness[1] - front.readiness[0] : 0;
   const respite = .12 * recovery + .24 * tired + .15 * shortage + .09 * blockade + .08 * crisis +
     .08 * casualties + .08 * bottleneck - .14 * enemyFatigue - .20 * balance - .23 * momentum - .13 * standing;
-  const outlook = { swing: signed(initiative - costs - .22 * peril ** 2), peril, respite, appraise };
+  const prospects = warProspects(world, country, enemy[0], { war, ground, momentum, casualties, power });
+  // An extremely poor chance can make concessions cheaper than another
+  // month of fighting. It is never by itself consent to a specific clause.
+  const risk = isOvermatched(prospects) ? .26 + .20 * (1 - 10 * prospects.chance) : 0;
+  const outlook = { swing: signed(initiative - costs - Math.max(.22 * peril ** 2, risk)), peril, respite, appraise };
   const margin = terms => peaceMargin({ terms, country, standing, weariness, shortage, outlook });
   const suits = terms => margin(terms) >= -1e-9;
-  return { ...front, ground, lost, weariness, shortage, blockade, crisis, industryLost, peril, respite, margin, suits, appraise,
+  return { ...front, prospects, ground, lost, weariness, shortage, blockade, crisis, industryLost, peril, respite, margin, suits, appraise,
     restored: suits({ territory: TERRITORY_RESTORED }), asHeld: suits({ territory: TERRITORY_AS_HELD }) };
 }

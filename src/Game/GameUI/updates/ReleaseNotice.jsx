@@ -818,12 +818,11 @@ export const ReleaseNotice = ({ update, onClose }) => {
   const [active, setActive] = useState(-1);
   const chapters = update.chapters ?? [];
   const grain = useMemo(() => grainUrl(), []);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const close = React.useEffectEvent(() => onClose?.());
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key === "Escape") closeRef.current?.();
+      if (event.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
     scrollerRef.current?.focus({ preventScroll: true });

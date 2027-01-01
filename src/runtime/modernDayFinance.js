@@ -1,4 +1,5 @@
 /*! Open Historia — Modern Day public finances, AGPL-3.0-or-later (see LICENSE). */
+import { investmentIncome } from "./investmentBook.js";
 import { emergencyControl, priceTrade, withTradeRates } from "./modernDayTrade.js";
 import { openingName } from "./modernDayNames.js";
 import { dailyRepayment, repaymentPolicy } from "./debtRepayment.js";
@@ -404,8 +405,9 @@ function effects(sheet, crisis) {
   };
 }
 
-function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment, plantPlan }) {
-  const spending = projectCost + construction + production + (payment ? payment.paid - payment.received : 0n);
+function settle({ world, country, index, sheet, opening, debt, account, from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment, investment, plantPlan }) {
+  const spending = projectCost + construction + production + (payment ? payment.paid - payment.received : 0n) -
+    (investment ? investment.revenue + investment.principal : 0n);
   const pricing = review(openingSheet, opening, debt, from, last, policySpread(openingName(world, country), bank));
   const budget = annualBudget(openingSheet, opening, debt, pricing, world, country, index, last?.market);
   const days = diffGameDays(from, to);
@@ -414,7 +416,7 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   const net = accrueOperatingBalance(budget, days, last?.carry, debt.residual, pricing.rateBps, openingCash);
   const available = openingCash + net.cents - spending;
   const borrowed = positive(-available);
-  const repayment = dailyRepayment(policy, debt.residual, net.cents - spending, last?.repaymentCarry);
+  const repayment = dailyRepayment(policy, debt.residual, net.cents - spending - (investment?.principal || 0n), last?.repaymentCarry);
   const cash = positive(available) - repayment.paid;
   if (cash > maxCash) throw new Error("Treasury: cash exceeds the supported account range.");
   let outstanding = debt.residual + borrowed - repayment.paid;
@@ -487,6 +489,8 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
     ...(projectCost ? { projectMinor: serialize(projectCost) } : {}),
     ...(construction ? { constructionMinor: serialize(construction) } : {}),
     ...(production ? { productionMinor: serialize(production) } : {}),
+    ...(investment?.revenue && { investmentIncomeMinor: serialize(investment.revenue) }),
+    ...(investment?.principal && { capitalReturnedMinor: serialize(investment.principal) }),
     carry: net.carry, defaulted, defaultDate, recoveryDate,
     ...(distressDate && !defaulted && { distressDate }),
     ...(resolvedDate && { resolvedDate }),
@@ -604,7 +608,7 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
   // for the next one. Otherwise trade can depend on roster iteration order.
   const plants = productionCalendar(world, constructionSource, game, fromDate, toDate);
   const context = { before, advanced, constructionSource, index, calendar, restrictions, plants,
-    accounts, projectDebt, players, flows };
+    accounts, projectDebt, players, flows, income: investmentIncome(world, fromDate, toDate) };
   let start = fromDate, settled = world;
   while (compareGameDates(start,toDate) < 0) {
     const quarter = advanced ? toDate : nextQuarter(start);
@@ -614,10 +618,16 @@ export function advanceModernDayFinance({ world, before, game, fromDate, toDate,
     // or change of trade access. Keep the same debt and payment calendar.
     const interval = supplyInterval?.(settled, start, limit);
     const end = interval?.end ?? limit;
+    if (interval?.income !== undefined) context.income = interval.income;
     if (compareGameDates(end,start) <= 0 || compareGameDates(end,limit) > 0) throw new Error("Invalid supply interval.");
+    const prior = settled;
     settled = settleAccounts(interval?.priced ?? settled, start, end, context);
     if (end === toDate) break;
-    if (!interval && (settled.modernDayTrade || settled.wars?.length || settled.blockades?.length)) settled = priceTrade(settled);
+    // A replay of an already posted quarter must not reprice yesterday's
+    // goods using tomorrow's employment or export sales.
+    if (!interval && settled !== prior && (settled.modernDayTrade || settled.wars?.length || settled.blockades?.length)) {
+      settled = priceTrade(settled);
+    }
     start = end;
   }
   return peace && settled !== world ? peace.close(settled) : settled;
@@ -648,6 +658,7 @@ function settleAccounts(world, fromDate, toDate, context) {
     // Delivery has already moved finished orders to history in the
     // closing world. Use the opening schedule, including its final day.
     const plantPlan = context.plants?.(country, sheet);
+    const income = context.income?.get(country);
     const schedule = productionSchedule(constructionSource, country).filter(row => row.billing === "daily");
     const project = projectDebt.get(country);
     // On the continuous clock the opening sheet includes the accepted
@@ -690,11 +701,18 @@ function settleAccounts(world, fromDate, toDate, context) {
       }
       if (daily || last?.distressDate || last?.defaulted) to = addGameDays(from, 1);
       else if (plantPlan && !advanced) to = plantPlan.boundary(from, to, addGameDays(from, 1), world, last);
+      if (income) for (const day of income.keys()) {
+        if (day > from && day <= to) {
+          const prior = addGameDays(day, -1);
+          to = prior > from ? prior : day;
+        }
+      }
       const construction = constructionCharge(schedule, from, to);
       const production = productionBill(world.modernDayTrade, country, from, to);
       const { cost: projectCost = 0n, payment } = flows.period(country, from, to);
       const result = settle({ world: embargo ? restricted : world, country, index: periodIndex, sheet, opening, debt, account,
-        from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment, plantPlan });
+        from, to, projectCost, construction, production, last, openingSheet, bank, automatic, payment,
+        investment: income?.get(to), plantPlan });
       if (!result) {
         daily = true;
         continue;

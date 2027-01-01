@@ -54,6 +54,47 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2026-12-orders-and-borders",
+    kind: "major",
+    date: "2026-12-31",
+    channel: "beta",
+    banners: [{
+      theme: "exchange",
+      title: "Markets and investment",
+      lead: "Countries buy what they lack from suppliers with a surplus.",
+      sections: [
+        { heading: "Resource market", icon: "ship", items: [
+          "Compare energy output, consumption, prices and sales.",
+          "Sanctions interrupt deliveries. Reserves can cover the gap.",
+        ] },
+        { heading: "Investments", icon: "book", items: [
+          "Invest at home or negotiate ownership and taxes abroad.",
+          "Fill free building slots with Shift-click.",
+          "The central bank can adjust rates by more than two points per quarter.",
+        ] },
+      ],
+    }, {
+      theme: "exchange",
+      scene: "chart",
+      title: "Orders and borders",
+      lead: "Check your next orders and see what each side has captured.",
+      sections: [
+        { heading: "War room", icon: "plane", items: [
+          "Queue an Advisor suggestion with one click.",
+          "Search wings by base or mission and check their range.",
+          "Draw fronts on allied ground with permission to attack from there.",
+          "Losses now reflect how many troops are actually fighting.",
+        ] },
+        { heading: "World map", icon: "map", items: [
+          "Set the terms of peace on the map. War sanctions end with the war.",
+          "Troops in transit no longer claim land when you reload.",
+          "Country names stay on land as borders change.",
+          "The editor keeps unfinished tags when you switch regions.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-conference",
     kind: "major",
     date: "2026-12-31",

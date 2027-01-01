@@ -33,6 +33,7 @@ import { CHRONICLE_CHROME } from "./chronicleChrome.js";
 import { CODING_AGENTS_CHROME } from "./codingAgentsChrome.js";
 import { COMMAND_MAP_CHROME } from "./commandMapChrome.js";
 import { CABINET_CHROME } from "./cabinetChrome.js";
+import { EXCHANGE_CHROME } from "./exchangeChrome.js";
 import { INDUSTRY_CHROME } from "./industryChrome.js";
 import { CONTINUOUS_TIME_CHROME } from "./continuousTimeChrome.js";
 import { DIPLOMATIC_ATLAS_CHROME } from "./diplomaticAtlasChrome.js";
@@ -61,6 +62,7 @@ export const THEMES = Object.freeze({
   reserves: { Page: lazy(() => import("./Reserves.jsx")), chrome: RESERVES_CHROME },
   patrols: { Page: lazy(() => import("./Patrols.jsx")), chrome: PATROLS_CHROME },
   cabinet: { Page: lazy(() => import("./Cabinet.jsx")), chrome: CABINET_CHROME },
+  exchange: { Page: lazy(() => import("./Exchange.jsx")), chrome: EXCHANGE_CHROME },
   industry: { Page: lazy(() => import("./Industry.jsx")), chrome: INDUSTRY_CHROME },
   continuousTime: { Page: lazy(() => import("./ContinuousTime.jsx")), chrome: CONTINUOUS_TIME_CHROME },
   seaAndAir: { Page: lazy(() => import("./SeaAndAir.jsx")), chrome: SEA_AND_AIR_CHROME },

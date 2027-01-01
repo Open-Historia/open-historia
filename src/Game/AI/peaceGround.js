@@ -3,6 +3,7 @@ import { getPrimedScenarioRegionCatalog } from "../../runtime/assets.js";
 import { regionBaseOwner } from "../../runtime/ownerNames.js";
 import { filterToRenderedRegions, isStockRegionId } from "../../runtime/renderedRegions.js";
 import { statsSeedOwner } from "../../runtime/nativeStatsTerritoryIdentity.js";
+import { claimOffers } from "./peaceClaims.js";
 import { peaceStakes } from "./peaceStakes.js";
 import { groundReader, regionHoldingsFromWorld } from "./warAndPeace.js";
 
@@ -33,5 +34,6 @@ export const peaceContext = (world, { held = null, catalog = getPrimedScenarioRe
   const complete = regions.length > 0 || (holdings.complete === true
     && (held != null || !!world?.builtInMap || Object.keys(ownership).some((id) => !isStockRegionId(id))));
   return { complete, read: groundReader(map, holdings),
+    claims: (war, from, to) => complete ? claimOffers(map, regions, war, from, to) : [],
     appraise: (war, speaker, player) => complete ? peaceStakes(map, war, regions, speaker, player) : null };
 };

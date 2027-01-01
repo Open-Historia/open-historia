@@ -7,6 +7,9 @@ import {
     SITTING_ONLY_SETTINGS,
     SYSTEM_REDUCED_MOTION_QUERY,
     getMapSettingValue,
+    getMapSetting,
+    getMapSettingDefaultOn,
+    setMapSetting,
     getPolityLabelMaxZoom,
     setPolityLabelMaxZoom,
     setMapSettingValue,
@@ -124,5 +127,33 @@ test("N029: polity label cutoff is a validated persistent, live, local setting",
         else delete globalThis.window;
         if (oldStorage) Object.defineProperty(globalThis, "localStorage", oldStorage);
         else delete globalThis.localStorage;
+    }
+});
+
+test("a browser refusing storage still applies a toggle to this session", () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const page = Object.getOwnPropertyDescriptor(globalThis, "window");
+    try {
+        Object.defineProperty(globalThis, "localStorage", {
+            configurable: true, get() { throw new Error("storage blocked"); },
+        });
+        const target = new EventTarget();
+        Object.defineProperty(globalThis, "window", { value: target, configurable: true });
+        let updates = 0;
+        target.addEventListener("mapSettings:updated", () => { updates += 1; });
+        const key = "test-private-setting";
+        assert.equal(getMapSetting(key), false);
+        assert.equal(getMapSettingDefaultOn(key), true);
+        setMapSetting(key, true);
+        assert.equal(getMapSetting(key), true);
+        assert.equal(getMapSettingValue(key), "1");
+        setMapSetting(key, false);
+        assert.equal(getMapSettingDefaultOn(key), false);
+        assert.equal(updates, 2);
+    } finally {
+        if (original) Object.defineProperty(globalThis, "localStorage", original);
+        else delete globalThis.localStorage;
+        if (page) Object.defineProperty(globalThis, "window", page);
+        else delete globalThis.window;
     }
 });

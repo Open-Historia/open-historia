@@ -1,5 +1,6 @@
 /*! Open Historia — read-only production entries for the Projects board. AGPL-3.0-or-later. */
-import { compareGameDates, formatGameDateShort, isCanonicalGameDate } from "../../runtime/gameDates.js";
+import { investmentName, investmentRows, invested } from "../../runtime/investmentBook.js";
+import { diffGameDays, compareGameDates, formatGameDateShort, isCanonicalGameDate } from "../../runtime/gameDates.js";
 import { toCountryName } from "../../runtime/ownerNames.js";
 import { sectors } from "../../runtime/modernDayTrade.js";
 import { constructionReceipt, phaseProgress, phaseStart, productionTasks,
@@ -15,7 +16,10 @@ export function ownSupplyWork(world, country) {
   const history = own(ledger.completed);
   const [active = null, ...queue] = productionTasks(world, ledger.projects?.[country] ? country : ownerCode);
   const completed = Array.isArray(history) ? history.filter(valid) : [];
-  return active || completed.length ? { ownerCode, active, completed, queue } : null;
+  const capital = investmentRows(world).filter(r => (r.investor === country || r.investor === ownerCode) &&
+    r.signed && (r.opened || invested(r)));
+  return active || completed.length || capital.length ?
+    { ownerCode, active, completed, queue, ...(capital.length && { capital }) } : null;
 }
 
 // Adapt these rows only for the board's display, sort and search. They
@@ -46,5 +50,22 @@ export function supplyProjectCards(work, playerCountry, date, t, language = "en"
   if (work.active) add(work.active, false);
   for (const [i, row] of (work.queue ?? []).entries()) add(row, false, i + 1);
   for (const receipt of work.completed) add(receipt, true);
+  for (const row of work.capital ?? []) {
+    const complete = !!row.opened && row.opened <= date;
+    const targetDate = complete ? row.opened : row.next;
+    const days = Math.max(1, diffGameDays(row.signed, targetDate));
+    const progress = Math.max(0, Math.min(99, Math.floor(100 * diffGameDays(row.signed, date) / days)));
+    const parts = [t("Investments"), t(investmentName[row.kind]), t(row.host)];
+    if (row.signed > date) continue;
+    cards.push({
+      id: "supply-capital-" + row.id + "-" + playerCountry, ownerCode: playerCountry,
+      name: parts.join(" · "), tags: [t("Investments")], note: [...parts, targetDate].join(" "),
+      dueLabel: formatGameDateShort(targetDate, language), status: complete ? "complete" : "active",
+      progress: complete ? 100 : progress, startedAt: row.signed, targetDate, updatedAt: complete ? targetDate : row.signed,
+      ...(complete && { completedAt: targetDate }),
+      paidMinor: row.principal, investment: { stake: row.stake, tax: row.tax, blocked: !complete && row.status === "suspended" },
+      linkedMarkerIds: [], linkedUnitIds: [], eventIds: [],
+    });
+  }
   return cards;
 }
