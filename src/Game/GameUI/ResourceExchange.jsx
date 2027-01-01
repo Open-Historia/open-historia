@@ -86,6 +86,13 @@ export function ResourceExchange({ world, market, currency, flags = {} }) {
         <ExchangePartners {...shared} key={"sup-" + key} deals={row.suppliers} label="Suppliers" />
         <ExchangePartners {...shared} key={"buy-" + key} deals={row.customers} label="Buyers" />
         <ExchangePartners {...shared} key={"cut-" + key} deals={row.interrupted} label="Interrupted deliveries" stopped />
+        <ExchangePartners {...shared} key={"lost-" + key} deals={row.cancelled} label="Cancelled export orders" stopped />
+        {row.redirected > 0 && <>
+            <div className="oh-exchange-cost"><span>{t("Sales redirected")}</span>
+                <Amount value={row.redirected} currency={currency} /></div>
+            <div className="oh-exchange-cost oh-short"><span>{t("Annual rerouting cost")}</span>
+                <Amount value={row.rerouteCost} currency={currency} /></div>
+        </>}
         {!row.suppliers.length && !row.customers.length && <small>{t("No active deliveries")}</small>}
         {!!(row.suppliers.length || row.customers.length) && <small>{t("Annual trade at current prices")}</small>}
         <div className="oh-exchange-cost">

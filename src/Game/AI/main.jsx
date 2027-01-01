@@ -203,6 +203,7 @@ import { createAdvisorSessionRegistry } from "./advisorSessions.js";
 import { buildDiplomaticPoliticalContext } from "./diplomaticPoliticalContext.js";
 import { buildAdvisorPoliticalDiplomacyContext } from "./advisorPoliticalDiplomacyContext.js";
 import { buildAdvisorIntelligenceContext } from "./advisorIntelligenceContext.js";
+import { tradeBrief } from "./tradeBrief.js";
 import { nuclearContext } from "../../runtime/nuclearPolicy.js";
 import { advisorFlagDirective } from "./advisorFlagDirective.js";
 import { offersFlagLookup, withFlagLookup } from "./flagLookup.js";
@@ -4262,7 +4263,8 @@ export async function buildDiplomaticSystemPrompt(countries, playerCountry, spea
             .map(value => typeof value === "string" ? value : value?.name).filter(Boolean);
     };
     const identity = { speakingAs: participantName(speaker), playerCountry: toCountryName(playerName), speakerNames: officeNames(speaker), playerNames: officeNames(playerName), gameDate: gameData?.gameDate || "", chatLanguage: resolveChatLanguage() };
-    const strategic = nuclearContext(worldData, [speaker, playerName]);
+    const strategic = [nuclearContext(worldData, [speaker, playerName]),
+        tradeBrief(worldData, [speaker, playerName], { bilateral: true })].filter(Boolean).join("\n\n");
     const wars = speaker ? buildWarStatsBlock({ world: worldData, countries: [speaker], heading: OWN_WARS_HEADING, max: 1800, date: identity.gameDate }) : "";
     const peace = preparePeaceTalk({ world: worldData, speaker, player: playerName, form: "decision", date: identity.gameDate, message: playerMessage });
     const peaceTalk = proposal ? "" : peace.brief;

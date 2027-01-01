@@ -3,9 +3,7 @@ import { addGameDays, addGameMonths, isCanonicalGameDate } from "./gameDates.js"
 import { changeBook, invested, investedCapacity, investmentIncome, investmentName, investmentRows, negotiating } from "./investmentBook.js";
 import { investmentBarrier, investmentSite, investmentYield } from "./investmentTerms.js";
 import { factoryRegions } from "./factoryRegions.js";
-import { plantWeights, recordPlant } from "./factoryAtlas.js";
-import { plantState } from "./factoryLine.js";
-import { nameKey } from "./forces/parties.js";
+import { externalPlant } from "./factoryReceipts.js";
 import { tradeMarkets } from "./modernDayTrade.js";
 import { formatEconomicDisplayMinor } from "./economicDisplayCurrency.js";
 import { intervalWorld } from "./supplyCalendar.js";
@@ -18,21 +16,8 @@ function openPlant(world, row, date, through) {
   const book = site && factoryRegions(world);
   if (!book) return null;
   const trade = world.modernDayTrade;
-  const current = trade.industry?.[host];
-  const state = plantState(book.states.get(host) ?? current);
-  if (state.civil >= 10000) return null;
-  state.civil++;
-  state.revision++;
-  recordPlant(state, region, "civil");
-  const gain = site.unit * plantWeights.civil;
-  const basis = Math.round(book.nations.get(nameKey(host))?.product ?? 0);
-  const dated = Array.isArray(current?.productionDates) ? current.productionDates : [];
-  const previous = dated.findLast(([d]) => d <= date)?.[1] ?? dated[0]?.[1] ?? basis;
-  const history = dated.filter(([d]) => d < date);
-  if (!history.length) history.push([addGameDays(date, -1), previous]);
-  history.push([date, Math.round(previous + gain)]);
-  for (const [d, amount] of dated) if (d > date) history.push([d, Math.round(amount + gain)]);
-  const entry = { ...current, ...state, productionDates: history.slice(-128), productionThrough: through };
+  const entry = externalPlant(book, trade.industry ?? {}, { host, region, kind: "civil" }, date, through);
+  if (!entry) return null;
   return { ...world, modernDayTrade: { ...trade, industry: { ...trade.industry, [host]: entry } } };
 }
 
@@ -82,7 +67,7 @@ function investmentEvent(row, game, date, title, t, nameOf) {
 // Contracts pay on monthly anniversaries, on the same dates for a long skip,
 // the continuous clock and a reloaded campaign. Publish only lifecycle
 // changes. Ordinary dividends remain in the private portfolio.
-export function settleInvestments(world, opening, from, date, game, t, nameOf, scheduled) {
+export function settleInvestments(world, opening, from, date, game, t, nameOf, scheduled, responseDays) {
   const reports = [];
   const book = world.modernDayTrade?.investments;
   if (!book || !isCanonicalGameDate(from) || !isCanonicalGameDate(date) || from >= date || book.through >= date) return { world, reports };
@@ -104,7 +89,7 @@ export function settleInvestments(world, opening, from, date, game, t, nameOf, s
     const day = [...dates].sort()[0];
     dates.delete(day);
     const closing = openings.length ? changeBook(current, { rows, from, through: date, openings }) : current;
-    const frame = day === date ? current : intervalWorld(opening ?? world, closing, day);
+    const frame = day === date ? current : intervalWorld(opening ?? world, closing, day, responseDays);
     let markets;
     for (const [i, before] of rows.entries()) {
       if (!invested(before) || before.signed > day || (before.next > day && day !== date)) continue;
@@ -166,7 +151,7 @@ export function settleInvestments(world, opening, from, date, game, t, nameOf, s
 // prices, jobs and sovereign accounts for June exist only after closing
 // March. Price each remittance against the fiscal snapshot on its own
 // payment date. Keep the approved assets, bills and sites untouched.
-export function investmentPostings(opening, closing, from, to, game) {
+export function investmentPostings(opening, closing, from, to, game, responseDays) {
   const planned = closing.modernDayTrade?.investments;
   let book = opening.modernDayTrade?.investments;
   if (!book || planned?.through !== to || planned.from !== from ||
@@ -176,7 +161,7 @@ export function investmentPostings(opening, closing, from, to, game) {
   const plain = k => k;
   return {
     post(financial, start, end) {
-      const current = intervalWorld(opening, closing, end);
+      const current = intervalWorld(opening, closing, end, responseDays);
       const snapshot = { ...current, modernDayFinance: financial.modernDayFinance,
         countryStats: financial.countryStats, modernDayTrade: { ...current.modernDayTrade,
           reserves: financial.modernDayTrade?.reserves, investments: book } };

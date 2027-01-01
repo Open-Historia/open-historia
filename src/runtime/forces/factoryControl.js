@@ -1,5 +1,6 @@
 /*! Open Historia — the morning's access to regional industry. AGPL-3.0-or-later. */
 import { nameKey } from "./parties.js";
+import { openForBuilding, projectSite } from "../factoryMandates.js";
 import { recordProduct } from "../industry.js";
 import { factoryArea, factoryAreaCount, emptyPlants, plantCount, plantProduct } from "../factoryAtlas.js";
 import { controlAdjustment, occupationRate } from "../factoryRegions.js";
@@ -73,12 +74,15 @@ export function refreshFactoryControl(run, active) {
     const closed = [];
     for (const order of site.state.builds) {
       const region = atlas.indexOf.get(order.region);
-      if (region == null || full?.includes(order.region) || nameKey(holders.sovereign(region)) !== key || nameKey(holders.holder(region)) !== key ||
-          divided.get(region)?.some(([part]) => part !== key) || (order.kind === "docks" && !factoryArea(order.region)?.coast)) {
-        closed.push(order.region);
+      const recipient = order.host ? nameKey(order.host) : key;
+      if (region == null || !openForBuilding(site, order) || !factories.has(recipient) ||
+          full?.includes(order.region) || nameKey(holders.sovereign(region)) !== recipient ||
+          nameKey(holders.holder(region)) !== recipient || divided.get(region)?.some(([part]) => part !== recipient) ||
+          (order.kind === "docks" && !factoryArea(order.region)?.coast)) {
+        closed.push(projectSite(order));
       }
     }
-    site.access = controlAdjustment(site.base, site.state, total, closed, full);
+    site.access = controlAdjustment(site.base, site.state, total, closed, full, site.access.hosts, site.access.waiting);
     recordProduct(site, run.dateOf(run.day), total.product);
   }
 }

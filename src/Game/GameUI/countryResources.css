@@ -46,7 +46,7 @@
 .oh-supply summary span { display: inline-block; margin-inline-start: .72rem; color: var(--dossier-muted); }
 .oh-supply summary b { color: var(--dossier-text); }
 .oh-supply-content { padding: .75rem; border-top: 1px solid var(--dossier-line); line-height: 1.4; }
-.oh-supply-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .55rem; }
+.oh-supply-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); gap: .55rem; }
 .oh-supply-metrics > div { display: flex; flex-direction: column; justify-content: space-between; gap: .3rem; }
 .oh-supply-metrics span, .oh-supply-content small { color: var(--dossier-muted); font-size: .72rem; }
 .oh-supply-metrics b { font-size: clamp(.95rem,4cqw,1.3rem); }
@@ -109,3 +109,4 @@
 }
 .oh-trade-energy .oh-trade-projection { margin: .35rem 0 0; grid-template-columns: minmax(0, 1fr) auto; }
 .oh-trade-energy > strong { color: var(--dossier-accent); }
+.oh-supply-content .oh-supply-pressure { display: block; margin-top: .55rem; }

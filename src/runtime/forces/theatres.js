@@ -159,6 +159,13 @@ export const planTheatres = (input = {}, { links = [], busy = [], least = THEATR
   for (const name of list(busy)) busyKeys.add(add(name));
   // Every country there is: of the formations, the orders, the call-ups, the fleets, the wings, the wars, the regions.
   for (const formation of stored.formations) add(formation.owner);
+  // A sponsor's last shift and a host's first shift must agree on
+  // one controller and one date, even in otherwise unrelated theatres.
+  for (const site of list(input.industry)) {
+    for (const row of list(site.state?.builds)) {
+      if (row.host && site.access?.hosts?.includes(row.host)) join(site.owner, row.host);
+    }
+  }
   for (const war of list(input.wars)) {
     if (!isOpen(war)) continue;
     joinAll(sidesOf(war));

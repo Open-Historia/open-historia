@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { FactoryMap, LocationChoice } from "./FactorySites.jsx";
 import { IndustrySummary } from "./IndustrySummary.jsx";
 import { industrialPlaces, siteMessage } from "./industryPlaces.js";
+import { hasBuildingPort, projectSite, waitingForSlot } from "../../runtime/factoryMandates.js";
 import { buildLocation, factoryRegions } from "../../runtime/factoryRegions.js";
 import { industryProduct } from "../../runtime/industryProduct.js";
 import { FactoryIcon } from "./FactoryIcon.jsx";
@@ -69,7 +70,7 @@ function Priority({ state, change, air }) {
     </div>;
 }
 
-function Review({ order, setOrder, world, country, currency, access, date, desk, types, busy, commit, market, places, product, onMap }) {
+function Review({ order, setOrder, world, country, currency, access, date, desk, types, busy, commit, market, places, product, onMap, flags }) {
     const { expected, command } = useMemo(() => {
         const { expected, ...command } = order;
         return { expected, command };
@@ -98,7 +99,7 @@ function Review({ order, setOrder, world, country, currency, access, date, desk,
                 value={order.count} onChange={event => change({ count: event.target.value === "" ? "" : Number(event.target.value) })} /></label>
         </div>}
         {order.op === "build" && places.length > 0 &&
-            <LocationChoice {...{ places, order, change, product, currency, onMap }} />}
+            <LocationChoice {...{ places, order, change, product, currency, onMap, world, flags }} />}
         {cancel && draft && <small>{order.group === "civil" ? t(draft.name) : translateNow(draft.name)} ·{" "}
             {t("Cancelling stops future payments. Spent money and materials are not returned.")}</small>}
         {adding && draft && <div className="oh-plant-quote">
@@ -126,15 +127,21 @@ function Lines({ desk, types, output, access, busy, click, shift, date, currency
             const line = output.lines[i];
             const due = line.finish;
             const place = row.region && places.find(p => p.id === row.region);
-            const stranded = group === "civil" && desk.site.access && (!row.region || desk.site.access.closed.includes(row.region));
-            const waiting = !access.port && (group === "sea" || row.kind === "docks");
+            const crowded = group === "civil" && (desk.site.access?.full?.includes(row.region) || waitingForSlot(desk.site, row, at));
+            const stranded = group === "civil" && desk.site.access && (!row.region || desk.site.access.closed.includes(projectSite(row)));
+            const waiting = group === "sea" ? !access.port : row.kind === "docks" && !hasBuildingPort(desk.site, row);
             const paused = row.paused || !desk.site.state.pace || group === "air" && !desk.site.state.airShare;
-            const label = stranded ? siteMessage(desk.site.access.full?.includes(row.region) ? "full" : "closed") : row.paused ? t("Paused") : waiting ? t("No available port") : due === 0 ? t("Awaiting deployment")
+            const lostAccess = row.host && !desk.site.access?.hosts?.includes(row.host);
+            const label = lostAccess ? t("Construction rights lost. Work and payments are on hold.")
+                : crowded ? siteMessage("full") : stranded ? siteMessage("closed") : row.paused ? t("Paused") : waiting ? t("No available port") : due === 0 ? t("Awaiting deployment")
                 : paused ? t("Paused") : due ? dayOf(date, due) : line.next === line.initial ? t("Waiting") : ">" + days(forecastLimit(desk));
             const position = { group, at };
             return <div key={i} className="oh-plant-job" data-factory-line={group}>
                 <span><strong>{caption(types, row)}</strong>
-                    {place && <small data-build-region={row.region}>{place.title}</small>}
+                    {place && <small data-build-region={row.region}>
+                        {row.host && <><bdi>{place.host === row.host ? place.label : translateNow(row.host)}</bdi> · </>}
+                        <bdi>{place.title}</bdi>
+                    </small>}
                     <small>{label} · {format(line.initial * 100 / line.total)}%</small>
                     {track(line.initial / line.total)}
                     <small>{t("Remaining cost")} · {money(priceOf(group, line.total - line.initial), currency)}</small></span>
@@ -159,13 +166,13 @@ function Lines({ desk, types, output, access, busy, click, shift, date, currency
     </section>;
 }
 
-export function FactoryPanel({ world, country, currency, date, access, busy, issue, market, own, desk, output, mapRef, atlas }) {
+export function FactoryPanel({ world, country, currency, date, access, busy, issue, market, own, desk, output, mapRef, atlas, flags }) {
     const [order, setOrder] = useState(null);
     const review = useRef(null);
     const types = useMemo(() => factoryTypes(world, country, date), [world, country, date]);
     const [picker, setPicker] = useState(null);
     const language = useRegionLanguage();
-    const places = useMemo(() => desk?.site.access && own ? industrialPlaces(world, country, atlas, language) : [],
+    const places = useMemo(() => desk?.site.access && own ? industrialPlaces(world, country, atlas, language, desk.site) : [],
         [desk, world, country, atlas, own, language]);
     const product = useMemo(() => industryProduct(world, country), [world, country]);
     if (!desk || !output?.first) return null;
@@ -218,7 +225,7 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
                             t("In use") + " " + format(speed ? current / speed : 0) + " / " + format(total, 2)}</small>
                         <button type="button" className="oh-tap" data-factory-build={k}
                             aria-label={t("Build") + " · " + t(factoryTitle[k])}
-                            disabled={disabled || closed || state.builds.length >= maximumBuilds}
+                            disabled={disabled || (closed && !access.hostPorts?.length) || state.builds.length >= maximumBuilds}
                             onClick={() => build(k)}>+ {t("Build")}</button>
                     </>}
                 </div>;
@@ -228,8 +235,8 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
         {desk.site.access && <IndustrySummary {...{ world, country, currency, disabled }}
             onMap={places.length ? () => onMap() : undefined} />}
         {own && <>
-            {picker && places.length > 0 && <FactoryMap {...{ picker, places, product, currency }}
-                port={access.port} busy={busy} queued={state.builds.length} close={() => setPicker(null)} confirm={choose} place={place} />}
+            {picker && places.length > 0 && <FactoryMap {...{ picker, places, product, currency, world, flags }}
+                busy={busy} queued={state.builds.length} close={() => setPicker(null)} confirm={choose} place={place} />}
             <div className="oh-plant-toolbar">
                 <div><strong>{t("Factory activity")} · {state.pace}%</strong>
                     {speed !== SHIFT && <small className="oh-plant-rate">{t("Output per factory")} · {format(speed * 100 / SHIFT)}%</small>}</div>
@@ -239,7 +246,7 @@ export function FactoryPanel({ world, country, currency, date, access, busy, iss
             </div>
             <div ref={review}>
                 {order && <Review {...{ world, country, currency, date, access, market, desk, order, setOrder, busy, types }}
-                    places={places} product={product} onMap={onMap} commit={submit} />}
+                    places={places} product={product} onMap={onMap} commit={submit} flags={flags} />}
             </div>
             {!order && <Materials receipt={receipt} currency={currency} />}
             <small>{t("Material use is shown as a share of daily national demand.")}</small>

@@ -1,6 +1,7 @@
 /*! Open Historia — factories follow the same land as the armies and treaties. AGPL-3.0-or-later. */
 import { allFactoryAreas, availableSlots, emptyPlants, factoryArea, factoryAreaCount, factoryAreas,
   plantCount, plantKinds, plantProduct, startingPlants } from "./factoryAtlas.js";
+import { builderHasTitle, constructionHosts, constructionMandates, projectSite } from "./factoryMandates.js";
 import { invested, investmentRows } from "./investmentBook.js";
 import { plantState } from "./factoryLine.js";
 import { openingName } from "./modernDayNames.js";
@@ -28,7 +29,10 @@ function preferred(rows, country, kind, count) {
 export function buildLocation(book, country, kind, count, region) {
   if (region !== undefined) {
     const row = book?.areas.get(region);
-    return openArea(row, country, kind, count) ? row : null;
+    // A foreign site must be selected explicitly. Automatic placement
+    // of an ordinary domestic order always stays at home.
+    if (!row || !openArea(row, row.title, kind, count)) return null;
+    return builderHasTitle(book, country, row) || builderHasTitle(book, country, row, row.title) ? row : null;
   }
   return preferred(book?.nations.get(nameKey(country))?.areas || [], country, kind, count) ?? null;
 }
@@ -66,6 +70,7 @@ function regions(world) {
   if (!supportedWorld(world) || !records || Object.keys(records).length !== factoryAreaCount ||
       Object.keys(world.customRegions ?? {}).length) return null;
   const areas = new Map(), nations = new Map(), states = new Map();
+  const mandates = constructionMandates(world);
   const holder = id => world.groupAreas?.[id] || records[id];
   const parts = landShares(world, holder);
   const agreed = parts.size ? heldByTreaty(world) : null;
@@ -133,12 +138,12 @@ function regions(world) {
   for (const [owner, state] of states) {
     for (const order of state.builds) {
       const row = areas.get(order.region);
-      if (row && nameKey(row.title) === nameKey(owner)) row.reserved++;
+      if (!order.host && builderHasTitle({ mandates }, owner, row)) row.reserved++;
     }
   }
   for (const [owner, state] of states) {
     for (const order of state.builds) {
-      if (order.region) continue;
+      if (order.region || order.host) continue;
       const row = preferred(nation(owner).areas, owner, order.kind, 1);
       if (row) {
         order.region = row.id;
@@ -146,7 +151,23 @@ function regions(world) {
       }
     }
   }
-  return { areas, nations, states, settled };
+  // Domestic and financed orders already hold their places. Suspended
+  // projects can only reclaim a slot that has remained free.
+  const waiting = new Map();
+  for (const [owner, state] of states) {
+    for (const order of state.builds) {
+      if (!order.host) continue;
+      const row = areas.get(order.region);
+      if (!builderHasTitle({ mandates }, owner, row, order.host)) continue;
+      if (availableSlots(row)) row.reserved++;
+      else {
+        if (!waiting.has(owner)) waiting.set(owner, {});
+        const held = waiting.get(owner);
+        held[row.id] = (held[row.id] || 0) + 1;
+      }
+    }
+  }
+  return { areas, nations, states, settled, mandates, waiting };
 }
 
 // Share the allocation across all national budgets, queues and military
@@ -158,15 +179,15 @@ export function factoryRegions(world, refresh = false) {
   const previous = books.get(world);
   const fields = [world.modernDayTrade?.industry, world.modernDayTrade?.investments, world.regionOwnershipOverrides, world.regionSovereigntyOverrides,
     world.forces?.shares, world.forces?.bases, world.wars, world.peaceTreaties, world.groupAreas, world.customRegions,
-    world.nationalTreasury?.accounts, world.polityOverrides, world.countryStats];
+    world.nationalTreasury?.accounts, world.polityOverrides, world.countryStats, world.puppets];
   if (!refresh && previous && fields.every((field, i) => previous.fields[i] === field)) return previous.book;
   const book = regions(world);
   books.set(world, { book, fields });
   return book;
 }
 
-export function controlAdjustment(base, state, total, closed, full) {
-  const delta = { closed, ...(full?.length && { full }) };
+export function controlAdjustment(base, state, total, closed, full, hosts, waiting) {
+  const delta = { closed, ...(waiting && { waiting }), ...(full?.length && { full }), ...(hosts?.length && { hosts }) };
   for (const kind of plantKinds) delta[kind] = total[kind] - base[kind] - state[kind];
   return delta;
 }
@@ -177,9 +198,10 @@ export function localIndustry(world, country) {
   const total = book.nations.get(nameKey(country)) ?? emptyPlants();
   const state = plantState(book.states.get(country));
   const full = [];
-  const closed = state.builds.filter(({ region, kind }) => {
+  const hosts = constructionHosts(book, country);
+  const closed = state.builds.filter(({ region, kind, host }) => {
     const row = book.areas.get(region);
-    if (!row || nameKey(row.title) !== nameKey(country) || (kind === "docks" && !row.coast)) return true;
+    if (!builderHasTitle(book, country, row, host) || (kind === "docks" && !row.coast)) return true;
     // A prior owner may have commissioned other work before a region
     // came back. A change of controller cannot create building sites.
     if (plantCount(row) + row.reserved > row.slots) {
@@ -187,7 +209,7 @@ export function localIndustry(world, country) {
       return true;
     }
     return !row.secure;
-  }).map(row => row.region);
+  }).map(projectSite);
   return { state, product: total.product || 0,
-    access: controlAdjustment(startingPlants(openingName(world, country)), state, total, closed, full) };
+    access: controlAdjustment(startingPlants(openingName(world, country)), state, total, closed, full, hosts, book.waiting.get(country)) };
 }

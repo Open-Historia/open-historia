@@ -131,7 +131,7 @@ export const prepareDay = async ({ campaignId, date, signal, onMarch, eventMonth
     round, signal, groups: isActiveFeatureEnabled("groups"),
   });
   const trade = tradeEnabled(political.world, { game, scenarioId });
-  const finished = trade ? settleSupply(political.world, toDate, tomorrow, uiString, translateNow, fromDate, catalog, baseWorld)
+  const finished = trade ? settleSupply(political.world, toDate, tomorrow, uiString, translateNow, fromDate, catalog, baseWorld, events)
     : { world: political.world, reports: [] };
   // The calendar only picks a date and a country in Modern Day. First
   // settle the actual accounts. A report cannot manufacture its own shock.

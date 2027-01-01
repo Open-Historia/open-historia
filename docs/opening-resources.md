@@ -75,12 +75,41 @@ Each row splits demand between domestic supply (green), deliveries from abroad (
 - Trade partners with open ports can replace part of the lost volume. The game accounts separately for the interruption of an existing contract and for indirect disruption to finance and logistics. It counts only the larger loss when these overlap. Occupation reduces local production according to the share of home regions held by others. Blockades restrict access at both ends.
 - A government can cut bilateral trade in one sector or all four. Confirming another measure towards the same country replaces the previous one. Choose to keep the measure until lifted or tie it to a particular war. A report, chat message or proposed agreement cannot create a sanction by itself. During war, the card forecasts this route reopening with other trade routes and blockades unchanged. Changing an order leaves wartime deliveries at zero and takes effect when the route reopens.
 - War immediately cuts off all four types of resource shipments in both directions between countries on opposing sides, including later entrants. Allies and neutral countries can still supply either side. A ceasefire leaves these routes closed. Peace reopens them once the countries are no longer opponents in any war. Sanctions attached to that conflict expire at peace, including third-party measures. Independent orders apply again when trade can resume.
-- Sanctions pressure measures the extra share of demand left unfilled by these measures after substitution. Missing inputs reduce competitiveness and growth, raise prices, and push up unemployment. An exporter also loses orders. One set of annual rate adjustments is carried forward, so an unchanged shortage never reapplies the full shock every day. Reopening trade releases the drag on the rates. The economy keeps its actual GDP, including losses already incurred.
+- The sanctions ranking shows the larger of two readings. The import reading captures extra demand left unfilled after substitution. The export reading measures the share of ordinary export orders cancelled by sanctioning buyers. The two percentages have different bases. Missing inputs reduce competitiveness and growth, raise prices, and push up unemployment. An exporter also loses orders. One set of annual rate adjustments is carried forward, so an unchanged shortage never reapplies the full shock every day. Reopening trade releases the drag on the rates. The economy keeps its actual GDP, including losses already incurred.
 - A shortage of energy idles up to 35% of industry and a shortage of metals up to 20%, in proportion to unmet demand after stock draws. The loss of domestic output is counted once. Customs receipts still follow actual imports even if reserves cover the shortfall.
 - Other countries can expand their most import-dependent sector when their finances allow. Ordinary skips crossing completion dates settle all due expansions and retain each due date in the news.
 - The one- and three-month calendars reserve reporting dates for countries. Full reports use public parliamentary figures, economic conditions, population changes and funded investments on the publication date. They appear in sequence while the game continues. Select a country in the archive to locate it, or enable automatic camera movement with **Follow on map**. Opening, filtering or replaying a report has no effect on a country's accounts.
 
 All weights, response times, cost thresholds and effects beyond the source observations are gameplay assumptions.
+
+## International response
+
+Before declaring war, open **International response** to see how foreign governments are likely to react. In **Country → Economy → Resources**, search the reaction to an active war by country and look up a government's position on its own card. The declaration, changes of policy and peace affect actual deliveries. One bulletin covers each wave of decisions.
+
+For a new public attack in Modern Day, eligible democratic governments can impose sanctions or ask the aggressor to stop fighting while leaving trade open. Countries controlled by a player, combatants, puppet states and protectorates do not take these decisions independently. The simulation respects orders already in place. Loading a campaign does not trigger a new vote for an old war.
+
+The government compares the risk of losing each supplier, customer and investment partner before the wave of new restrictions. The following thresholds are game balance assumptions.
+
+- A single source supplying 20% of demand for energy or food, or 25% of demand for metals or industrial inputs, normally leads to a call for restraint. If that source accounts for at least 60% of imports, the thresholds drop to 8% and 10%. A 30-day buffer for the lost shipment and enough spare supply elsewhere raise the threshold by four percentage points. With more than 95% of imports from one supplier and no adequate substitute, even 5% of demand can matter.
+- A customer buying the equivalent of 2.5% of the seller's GDP can deter sanctions. If that customer takes at least 40% of export revenue, 0.8% of GDP is enough. Active bilateral investment worth 0.5% of GDP can also deter sanctions.
+- Governments facing less exposure usually target industrial inputs, metals or energy, giving priority to existing trade. A defence commitment or much closer ties to the defender can lead to a full embargo. A ban on a sector can prevent new contracts even when the two countries trade little today.
+- Every 90 days governments review those choices. Once a country has called for restraint, its exposure must fall below 85% of the threshold to change its mind. A ceasefire keeps existing decisions in force and postpones reviews. A peace agreement ends measures attached to that war. Independent orders and other active wars can still restrict trade.
+- Exporters can find replacement buyers. Freight and insurance cost 10% of the value actually redirected, or 5% on replacement sales covered by an open trade agreement. Lost orders earn nothing and incur no redirection fee. The economy includes the net change in sales once.
+
+### Opening governments
+
+Current political records take priority. Where the scenario omits a regime classification, the historical fallback uses the 2016 democracy indicator from Carles Boix, Michael K. Miller and Sebastian Rosato, [Boix–Miller–Rosato Dichotomous Coding of Democracy, 1800–2020](https://doi.org/10.7910/DVN/FENWWR) (2022, CC0 1.0). Of the 202 opening economies, 193 match the source and 116 of those have a positive indicator. The nine without a match need an explicit democratic classification. An election calendar alone is insufficient.
+
+To reproduce the opening list, obtain the CSV from the [authors' data page](https://sites.google.com/site/mkmtwo/data) and run `python3 scripts/generate-democracies.py path/to/bmr.csv`. The generator checks country identifiers, spellings and coverage. The historical data classify governments. All decisions about wars, alliances, trade and investment are simulated.
+
+## Building in puppet states
+
+Open **Country → Production → Factories** and choose a factory or dockyard. Select a country on the industrial map, or search for a country or region. Click to build once, Shift-click to fill free slots, or choose **Review** to check costs and change the quantity.
+
+- Direct construction is available in your own country and in a puppet state whose government you control. A client, protectorate or ally can still receive an investment offer under the usual rules.
+- You supply the builders, resources and money. Each order uses your queue and one of the region's shared slots. Local construction and funded investments use those same slots. Dockyards require a coastal site and an available port in the host country.
+- At completion the host owns the factory or dockyard, receives the increase in production and GDP and uses its own resources to run it. The builder receives no profit share. Independence does not undo a completed transfer.
+- Occupation or divided control stops construction and payments. Paid work is kept. If you lose the right to build, the slot becomes available to the host. A different sovereign cannot inherit an unfinished order. You can cancel it in your queue.
 
 ## Construction and reserves
 

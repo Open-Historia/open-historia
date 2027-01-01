@@ -20,6 +20,10 @@ const relief = ["Families seek news of the missing", "Relief workers have passed
 const protest = ["Envoys raise objections to restrictions", "Diplomats have exchanged formal objections over the restrictions. Neither side has offered to change its position.", -1];
 
 function bulletin(pair, slot, t, nameOf) {
+  if (pair.status === "restraint") return {
+    title: nameOf(pair.a) + " → " + nameOf(pair.b) + " · " + t("Calls for restraint"),
+    description: t("Trade stays open"), change: 0,
+  };
   const serial = Math.floor(slot.issue / 7) * 3 + ([1, 4, 6].indexOf((slot.issue % 7 + 7) % 7));
   const [title, body, change] = ["war", "ceasefire"].includes(pair.status) ? relief : pair.status === "sanctions" ? protest :
     briefs[(serial % briefs.length + briefs.length) % briefs.length];

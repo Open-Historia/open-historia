@@ -60,12 +60,13 @@ export function finishSupplyProjects(world, date, game, t, nameOf) {
 
 // A skip can pass several completions or the start and end of an embargo
 // caused by a war. Only dated changes are projected back into the interval.
-export function checkpoints(opening, closing, from, date) {
+export function checkpoints(opening, closing, from, date, responseDays = []) {
   const days = new Set([date]);
   const include = d => {
     if (isCanonicalGameDate(d) && compareGameDates(d, from) > 0 && compareGameDates(d, date) < 0) days.add(d);
   };
   if (diffGameDays(from, date) > 1) {
+    for (const day of responseDays) include(day.date);
     for (const country of Object.keys(opening.modernDayTrade?.projects ?? {})) {
       for (const row of productionSchedule(opening, country)) include(row.due);
     }
@@ -110,23 +111,35 @@ function commissioned(world, closing, due) {
     ventures ??= { ...world.modernDayTrade?.ventures };
     ventures[host] = { ...ventures[host], [kind]: Math.max(0, total - future) };
   }
-  for (const [country, state] of Object.entries(closing.modernDayTrade?.industry ?? {})) {
-    const jobs = Array.isArray(state?.bills) ? state.bills.filter(b => Array.isArray(b?.completed) && b.completed.length) : [];
-    for (const row of assets) {
-      if (row.host === country && row.kind === "civil") jobs.push({ date: row.date, completed: ["civil"], builtAt: [row.region] });
+  // The invoice belongs to the builder, but the commissioned plant and
+  // its demand for inputs follow the recipient's ledger on every date.
+  const deliveries = new Map();
+  function add(host, date, kind, region) {
+    if (!plantKinds.includes(kind)) return;
+    if (!deliveries.has(host)) deliveries.set(host, []);
+    deliveries.get(host).push({ date, kind, region });
+  }
+  const plants = closing.modernDayTrade?.industry ?? {};
+  for (const [owner, state] of Object.entries(plants)) {
+    if (!Array.isArray(state?.bills)) continue;
+    for (const bill of state.bills) {
+      if (!Array.isArray(bill?.completed)) continue;
+      for (const [i, kind] of bill.completed.entries()) {
+        add(bill.recipients?.[i] || owner, bill.date, kind, bill.builtAt?.[i]);
+      }
     }
-    if (!jobs.some(b => due(b.date))) continue;
+  }
+  for (const row of assets) if (row.kind === "civil") add(row.host, row.date, "civil", row.region);
+  for (const [country, jobs] of deliveries) {
+    if (!Object.hasOwn(plants, country) || !jobs.some(b => due(b.date))) continue;
+    const state = plants[country];
     const view = { ...world.modernDayTrade?.industry?.[country], locations: { ...state.locations } };
     for (const key of plantKinds) view[key] = state[key] ?? 0;
-    for (const bill of jobs) {
-      if (due(bill.date)) continue;
-      for (const [i, key] of bill.completed.entries()) {
-        if (!plantKinds.includes(key)) continue;
-        view[key] = Math.max(0, view[key] - 1);
-        const id = bill.builtAt?.[i];
-        const area = view.locations[id];
-        if (area?.[key] > 0) view.locations[id] = { ...area, [key]: area[key] - 1 };
-      }
+    for (const { date, kind, region } of jobs) {
+      if (due(date)) continue;
+      view[kind] = Math.max(0, view[kind] - 1);
+      const area = view.locations[region];
+      if (area?.[kind] > 0) view.locations[region] = { ...area, [kind]: area[kind] - 1 };
     }
     industry ??= { ...world.modernDayTrade?.industry };
     industry[country] = view;
@@ -136,7 +149,7 @@ function commissioned(world, closing, due) {
   } } : world;
 }
 
-export function intervalWorld(world, closing, cursor) {
+export function intervalWorld(world, closing, cursor, responseDays = []) {
   const due = d => isCanonicalGameDate(d) && compareGameDates(d, cursor) <= 0;
   const wars = new Map((world.wars ?? []).filter(war => war.id).map(war => [war.id, war]));
   for (const war of closing.wars ?? []) {
@@ -150,5 +163,7 @@ export function intervalWorld(world, closing, cursor) {
   }
   const elapsed = finishSupplyProjects(world, cursor, {}, k => k, k => k);
   const current = { ...elapsed.world, wars: [...wars.values(), ...(world.wars ?? []).filter(w => !w.id)] };
+  const effective = responseDays.findLast(day => due(day.date));
+  if (effective) current.modernDayTrade = { ...current.modernDayTrade, responses: effective.responses };
   return expireCrisisControls(commissioned(current, closing, due), cursor).world;
 }

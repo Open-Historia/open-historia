@@ -131,7 +131,10 @@ const peopleOf = (world, key) => {
 //             whole ranking; worked out for the one country when not given)
 export const rankingValue = (metric, world, key, context = {}) => {
   const sheet = record(record(world?.countryStats)[key]);
-  if (metric?.market) return finite((context.markets ?? tradeMarkets(world)).get(key)?.[metric.key]);
+  if (metric?.market) {
+    const market = (context.markets ?? tradeMarkets(world)).get(key);
+    return finite(metric.key === "pressure" ? market?.sanctionsPressure : market?.[metric.key]);
+  }
   const held = context.regions?.get(lower(key)) ?? 0;
   switch (metric?.key) {
     case "population":

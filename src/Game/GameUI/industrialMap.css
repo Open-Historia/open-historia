@@ -134,7 +134,7 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
   gap: .45rem;
 }
 .oh-site-panel header { font-size: .96rem; color: var(--dossier-accent); }
-.oh-site-panel button, .oh-site-panel input {
+.oh-site-panel button, .oh-site-panel input, .oh-site-panel select {
   font: inherit;
   color: inherit;
   background: var(--dossier-ink);
@@ -152,6 +152,25 @@ body:has(.oh-industry-map) .maplibregl-canvas { cursor: crosshair !important; }
 .oh-site-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .32rem; }
 .oh-site-types button { flex-direction: column; font-size: .75rem; line-height: 1.2; justify-content: center; padding-block: .55rem; }
 .oh-site-types button[aria-pressed="true"] { background: #244257; }
+.oh-site-country {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .82rem;
+}
+.oh-site-country > span { color: var(--dossier-muted); }
+.oh-site-country > img { width: 1.65rem; height: 1.12rem; object-fit: cover; border-radius: .16rem; }
+.oh-site-country > select { min-width: 0; flex: 1; text-overflow: ellipsis; font-weight: 650; }
+.oh-site-beneficiary {
+  border-inline-start: .2rem solid var(--dossier-accent);
+  padding: .46rem .58rem;
+  border-radius: .18rem .36rem .36rem .18rem;
+  background: var(--dossier-ink);
+  color: var(--dossier-text);
+  font-size: .79rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .oh-site-search { position: relative; }
 .oh-site-search input { width: 100%; box-sizing: border-box; cursor: text; }
 .oh-site-search input::placeholder { color: var(--dossier-muted); }

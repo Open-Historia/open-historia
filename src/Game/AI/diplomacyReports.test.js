@@ -27,7 +27,10 @@ const economy = world => world.countryStats[target].economy;
 
 test("declaring war and signing peace restore the same trade rates immediately, without advancing payments", () => {
   const opening = declare(scenarioId);
-  assert.equal(opening.events.length, 1);
+  assert.equal(opening.events.length, 2);
+  assert.equal(opening.events[1].title, "International response · *United States / *Japan");
+  assert.equal(opening.events[1].warId, opening.events[0].warId);
+  assert.equal(opening.events[1].date, game.gameDate);
   assert.equal(opening.events[0].description, "*United States / *Japan");
   assert.ok(tradeMarkets(opening.world).get(target).enemies.includes(actor));
   assert.ok(economy(opening.world).gdpGrowth < economy(origin).gdpGrowth);
@@ -40,11 +43,13 @@ test("declaring war and signing peace restore the same trade rates immediately, 
     players: [actor], date: game.gameDate, round: game.round });
   assert.equal(press(proposal.world, answer(proposal.world, "decline").world).events, undefined);
   const signed = press(proposal.world, answer(proposal.world, "accept").world, opening.events);
-  assert.equal(signed.events.length, 2);
-  assert.equal(signed.events[1].title, "War ended");
-  assert.equal(signed.events[1].warId, opening.events[0].warId);
-  assert.equal(signed.events[1].description, "*United States / *Japan");
-  assert.equal(signed.events[1].date, game.gameDate);
+  assert.equal(signed.events.length, 3);
+  assert.equal(signed.events[2].title, "War ended");
+  assert.equal(signed.events[2].warId, opening.events[0].warId);
+  const closed = tradeMarkets(opening.world).get(actor).issuers.length;
+  assert.ok(closed > 0);
+  assert.equal(signed.events[2].description, "*United States / *Japan\nSanctions lifted · " + closed);
+  assert.equal(signed.events[2].date, game.gameDate);
   assert.equal(signed.world.reparations[0].paidDays, 0);
   assert.deepEqual(economy(signed.world), economy(origin));
   assert.deepEqual(economy(priceTrade(signed.world)), economy(signed.world));
@@ -116,12 +121,23 @@ test("an agreement signed in an ordinary chat changes supply on the spot and kee
   assert.equal(signed({ ...state, ...accord }), null);
   // A partner without a surplus signs the same deal but cannot supply the
   // missing imports. No bonus is attached to the signature alone.
-  const other = { ...state.chats[0], countries: [{ name: ally }],
-    messages: [state.chats[0].messages[0], { ...state.chats[0].messages[1], speaker: ally }] };
-  const neutral = negotiatedPatch({ ...state, chats: [other] },
-    { chatId: "thread", askId: "q", answerId: "a", target: ally, scenarioId }, null, k => k, k => k);
-  assert.ok(tradeMarkets(neutral.world).get(target).partners.includes(ally));
-  assert.deepEqual(economy(neutral.world), economy(exposed));
+  const partnership = name => {
+    const other = { ...state.chats[0], countries: [{ name }],
+      messages: [state.chats[0].messages[0], { ...state.chats[0].messages[1], speaker: name }] };
+    return negotiatedPatch({ ...state, chats: [other] },
+      { chatId: "thread", askId: "q", answerId: "a", target: name, scenarioId }, null, k => k, k => k).world;
+  };
+  const neutral = partnership("Finland");
+  assert.ok(tradeMarkets(neutral).get(target).partners.includes("Finland"));
+  assert.deepEqual(economy(neutral), economy(exposed));
+  // Spain buys some of the goods previously sold to the United States.
+  // Shipping is cheaper only on the volume actually sold to the new partner.
+  const redirected = partnership(ally);
+  const flow = tradeMarkets(redirected).get(target).rows.industry;
+  assert.ok(flow.customers.some(c => c.name === ally));
+  assert.ok(flow.rerouteCost < flow.redirected * .10 && flow.rerouteCost > flow.redirected * .05);
+  assert.equal(economy(redirected).inflation, economy(exposed).inflation);
+  assert.ok(economy(redirected).gdpGrowth > economy(exposed).gdpGrowth);
 });
 
 test("a jump dates the resumption once, before the next fight and only if the war survives", () => {

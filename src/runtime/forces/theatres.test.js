@@ -319,3 +319,11 @@ test("strikesToldOnce: the n-th strike line of a day in every theatre is one lin
   ]);
   assert.equal(strikesToldOnce(log, 1), log);
 });
+
+test("a funded foreign plant keeps its builder and recipient in the same run", () => {
+  const input = inputOf(setup());
+  const industry = [{ owner: "Aland", access: { hosts: ["Carpathia"] }, state: { builds: [{ host: "Carpathia" }] } }];
+  assert.ok(planTheatres(input, { least: 1 }));
+  assert.equal(planTheatres({ ...input, industry }, { least: 1 }), null);
+  assert.ok(planTheatres({ ...input, industry: [{ ...industry[0], access: {} }] }, { least: 1 }));
+});

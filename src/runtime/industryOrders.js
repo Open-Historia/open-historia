@@ -2,6 +2,7 @@
 import { availableSlots, occupiedSlots } from "./factoryAtlas.js";
 import { resolveRegionName } from "./regionNameFixes.js";
 import { factoryRegions, buildLocation, localIndustry } from "./factoryRegions.js";
+import { hasBuildingPort } from "./factoryMandates.js";
 import { capacityOf, factories, maximumBuilds, plantState, plantWork, priceOf, productionShares, unitWork } from "./factoryLine.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { industryDesk } from "./industryForecast.js";
@@ -59,14 +60,24 @@ export function productionOrder(world, country, date, order, access, desk = null
   let forces = world.forces, title, name, location, cost = 0, index = -1;
   if (op === "build") {
     if (typeof kind !== "string" || !Object.hasOwn(factories, kind) || !validCount(count) || count + state.builds.length > maximumBuilds ||
-        (kind === "docks" && !site.port) || state[kind] + state.builds.filter(row => row.kind === kind).length + count > 10000) return null;
+        (order.region === undefined && order.host)) return null;
     const book = factoryRegions(world);
     if (book) {
       location = buildLocation(book, country, kind, count, order.region);
       if (!location) return null;
     } else if (order.region !== undefined) return null;
+    const host = location && nameKey(location.title) !== nameKey(country) ? location.title : "";
+    if ((Object.hasOwn(order, "host") && order.host !== host) || (kind === "docks" && !hasBuildingPort(site, { host }))) return null;
+    const owner = host || country;
+    const existing = book?.states.get(owner) ?? (host ? null : state);
+    let started = 0;
+    for (const [builder, record] of book?.states ?? [[country, state]]) {
+      started += record.builds.filter(r => (r.host || builder) === owner && r.kind === kind).length;
+    }
+    if ((existing?.[kind] || 0) + started + count > 10000) return null;
     index = state.builds.length;
-    for (let n = 0; n < count; n++) state.builds.push({ kind, work: 0, ...(location && { region: location.id }) });
+    for (let n = 0; n < count; n++) state.builds.push({ kind, work: 0, ...(location && { region: location.id }),
+      ...(host && { host }) });
     title = serviceTitles.civil;
     name = factoryTitle[kind];
     cost = priceOf("civil", count * plantWork(kind));
@@ -149,8 +160,11 @@ export function industryDecision(world, country, date, { sector, review }, acces
       t("Field equipment") + " " + sector.spareGear + " · " + t("Military vehicles") + " " + sector.spareVehicles
     : (sector.group && sector.group !== "civil" ? nameOf(draft.name) : t(draft.name)) +
       (sector.count ? " × " + sector.count : "");
-  const id = draft.location?.id ?? (sector.group === "civil" && localIndustry(world, country).state.builds[sector.at]?.region);
-  return { world: draft.world, title: t(draft.title), description: description + locationLabel(world, id, catalog, nameOf) };
+  const job = sector.group === "civil" && localIndustry(world, country).state.builds[sector.at];
+  const id = draft.location?.id ?? job?.region;
+  const host = draft.location?.title || job?.host;
+  const beneficiary = host && host !== country ? " → " + nameOf(host) : "";
+  return { world: draft.world, title: t(draft.title), description: description + beneficiary + locationLabel(world, id, catalog, nameOf) };
 }
 
 // One private summary per accounting period, including ships or aircraft
@@ -169,7 +183,8 @@ export function factoryReport(world, game, from, date, t, nameOf, catalog) {
     if (!present(bill)) continue;
     for (const [i, kind] of (bill.completed ?? []).entries()) {
       if (!Object.hasOwn(factoryTitle, kind)) continue;
-      add(t(factoryTitle[kind]) + locationLabel(world, bill.builtAt?.[i], catalog, nameOf), 1);
+      const host = bill.recipients?.[i];
+      add(t(factoryTitle[kind]) + (host ? " → " + nameOf(host) : "") + locationLabel(world, bill.builtAt?.[i], catalog, nameOf), 1);
     }
   }
   if (book.deliveries?.length) {

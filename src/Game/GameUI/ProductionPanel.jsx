@@ -226,7 +226,7 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
     </div>;
 }
 
-export function CountryProduction({ world, country, currency, blocked, mapRef }) {
+export function CountryProduction({ world, country, currency, blocked, mapRef, flags }) {
     const { enabled, game, pending, failed, issue } = useDecision(world, country);
     const [choice, setChoice] = useState("");
     const [mode, setMode] = useState(2);
@@ -264,7 +264,7 @@ export function CountryProduction({ world, country, currency, blocked, mapRef })
                     onClick={() => { setChoice(""); setMode(index); }}>{t(index === 2 ? "Factories" : index ? "Strategic reserves" : plants ? "Resources" : "Construction")}</button>)}
             </div>}
             {failed && <div role="alert">{t("Try again")}</div>}
-            {factories ? <FactoryPanel {...{ world, country, currency, date, access, busy, issue, market }}
+            {factories ? <FactoryPanel {...{ world, country, currency, date, access, busy, issue, market, flags }}
                 own={!!plan} mapRef={mapRef} atlas={map?.atlas} {...plants} /> : <>
             {plan && !stock && !!plan.steps.length &&
                 <Queue {...{ world, country, date, currency, plan, busy, issue }} />}

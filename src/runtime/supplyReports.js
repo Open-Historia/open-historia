@@ -6,7 +6,8 @@ import { buildPublicPoliticalView } from "./politicalKnowledge.js";
 const pct = n => Number(n.toFixed(2)) + "%";
 export function supplyDescription(market, t) {
   const values = [];
-  if (market.pressure > 0) values.push(t("Sanctions pressure") + " " + pct(market.pressure));
+  if (market.pressure > 0) values.push(t("Imports affected") + " " + pct(market.pressure));
+  if (market.exportPressure > 0) values.push(t("Export orders affected") + " " + pct(market.exportPressure));
   const worst = Object.keys(sectors).sort((a, b) => market.rows[b].shortage - market.rows[a].shortage)[0];
   if (market.shortage > 0) values.push(t(sectors[worst]) + " · " + t("Shortfall") + " " + pct(market.rows[worst].shortage));
   values.push(t("Economic independence") + " " + pct(market.independence),

@@ -3,6 +3,8 @@ import { normalizeChatEntry } from "../../runtime/gameState.js";
 import { hasActorControl } from "../../runtime/playerControlActions.js";
 import { resolveStockCountryCode } from "../../runtime/polityIdentity.js";
 import { isSharedGame } from "../../runtime/humanPolities.js";
+import { currentResponses } from "../../runtime/warMeasures.js";
+import { responseId } from "../../runtime/warReactions.js";
 import { publicRecord } from "../../runtime/internationalCalendar.js";
 import { diffGameDays } from "../../runtime/gameDates.js";
 import { foldGeneratedChatsIntoStorage } from "./chatFold.js";
@@ -63,9 +65,38 @@ export function declarationLetters({ before, world, game, events, letters = [], 
   return result;
 }
 
+// Keep a single direct public appeal from a major exposed partner.
+// Other statements remain together in the bulletin and in the economy.
+// Never offer peace, change terms or duplicate a country's turn letter.
+export function protestLetters({ before, world, game, events, letters = [], t }) {
+  if (!before || !game?.country || isSharedGame(game) || !events?.length) return [];
+  const previous = new Set(rows(before.wars).map(war => war.id));
+  const result = [];
+  for (const entry of currentResponses(world)) {
+    if (previous.has(entry.warId) || !same(entry.target, game.country)) continue;
+    const event = events.find(e => e.id === responseId(entry.warId, entry.date) && publicRecord(e));
+    if (!event || !world.wars.some(war => war.id === entry.warId && war.status === "active")) continue;
+    const score = row => (world.countryStats?.[row.from]?.economy?.gdp ?? 0) * (row.percent ?? 0);
+    const candidates = entry.decisions.filter(choice => choice.sector === "none" && choice.since === entry.date &&
+      !alreadySpoke(letters, choice.from) && !alreadySpoke(result, choice.from));
+    const choice = candidates.sort((a, b) => score(b) - score(a))[0];
+    if (!choice) continue;
+    const explanation = choice.reason === "investment" ? "Our joint investments are at risk." :
+      choice.reason === "buyer" ? "Many of our exporters depend on your market." :
+      "Our economy depends on supplies from your country.";
+    const text = [t("We are deeply concerned by your decision to go to war."), t(explanation),
+      t("We are keeping trade open for now. We urge you to stop the fighting and return to talks.")].join(" ");
+    const letter = countryLetter({ game, world, sender: choice.from, id: "msg-appeal-" + event.id, event,
+      date: entry.date, title: t("Calls for restraint"), text });
+    if (letter) result.push(letter);
+  }
+  return result;
+}
+
 export function withDeclarationLetters(state, patch, events, t, target) {
   const { game, world: before, chats = [] } = state;
   const letters = declarationLetters({ before, game, world: patch.world, events, t, target });
+  letters.push(...protestLetters({ before, game, world: patch.world, events, t, letters }));
   if (!letters.length) return patch;
   return { ...patch, chats: foldGeneratedChatsIntoStorage(chats, letters, { stampTime: game.gameDate }) };
 }

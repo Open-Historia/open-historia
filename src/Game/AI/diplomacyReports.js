@@ -4,6 +4,7 @@ import { replaceActorRecords } from "../../runtime/playerControlTransition.js";
 import { withDeclarationLetters } from "./countryLetters.js";
 import { completeAccession, resumePeaceEconomy } from "../../runtime/peaceEconomy.js";
 import { compareGameDates } from "../../runtime/gameDates.js";
+import { settleWarResponses } from "../../runtime/warReactions.js";
 import { dayReports } from "../../runtime/clockNews.js";
 import { normalizeEventEntry } from "../../runtime/gameState.js";
 import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
@@ -28,6 +29,14 @@ export function withPeaceLetter(state, patch, append) {
 export const tradeAfterDiplomacy = (world, game, scenarioId) =>
   tradeEnabled(world, { game, scenarioId }) ? priceTrade(world) : world;
 
+// A paused declaration must close routes in the very same save. The
+// daily calendar will see a standing decision, not a second declaration.
+export function immediateResponses(before, world, game, scenarioId, events, t, nameOf) {
+  if (!tradeEnabled(world, { game, scenarioId })) return { world, reports: [] };
+  const entry = settleWarResponses(before, world, game, game.gameDate, game.gameDate, events, t, nameOf);
+  return { world: priceTrade(entry.world), reports: entry.reports };
+}
+
 // These decisions happen outside a clock tick. By the following morning
 // they are already part of the opening world. Report the actual transition
 // once, never the invitation, a draft, or the text of the conversation.
@@ -46,10 +55,11 @@ export function diplomacyPatch(state, settled, scenarioId, t, nameOf, catalog) {
       before.peaceTreaties?.some(old => old.id === treaty.id)) continue;
     if (!completeAccession(before, settledEconomy, { game, scenarioId, source: pair.country, host: pair.by })) return null;
   }
-  const world = settledEconomy === settled ? tradeAfterDiplomacy(settled, game, scenarioId) : settledEconomy;
+  const reactions = immediateResponses(before, settledEconomy, game, scenarioId, events, t, nameOf);
+  const world = reactions.world;
   const { country, gameDate: date, round } = game;
   const reports = dayReports({ before, after: world, country }, t, nameOf);
-  if (!reports.length) return { world };
+  if (!reports.length && !reactions.reports.length) return { world };
   const filed = [...events];
   const known = new Set(events.map(event => event.id));
   let serial = filed.length;
@@ -59,6 +69,10 @@ export function diplomacyPatch(state, settled, scenarioId, t, nameOf, catalog) {
     while (known.has(id));
     const event = normalizeEventEntry({ ...report, id, date, round }, filed.length);
     if (event) filed.push(event);
+  }
+  for (const story of reactions.reports) {
+    const event = normalizeEventEntry(story, filed.length);
+    if (event && !known.has(event.id)) filed.push(event);
   }
   return withDeclarationLetters(state, { world, events: filed }, filed.slice(events.length), t);
 }

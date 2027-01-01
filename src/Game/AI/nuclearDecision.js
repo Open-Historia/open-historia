@@ -6,7 +6,7 @@ import { recordNuclearDecision, RESTRAINT_ID, RESTRAINT_MONTHS } from "../../run
 import { movePublicFunds } from "../../runtime/modernDayFinance.js";
 import { emergencyMeasures, nuclearReview, policyLabels, restraintStanding, restraintTerms } from "../../runtime/nuclearReview.js";
 import { orderExpansion, productionPlan } from "../../runtime/productionProgram.js";
-import { priceTrade, sanctionsOf, tradeMarkets } from "../../runtime/modernDayTrade.js";
+import { imposedSanctions, priceTrade, tradeMarkets } from "../../runtime/modernDayTrade.js";
 import { withRelationShift } from "./agreementEngine.js";
 import { withReputation } from "./warAndPeace.js";
 import { clearFlight, dispatchFlight, flightPicture } from "./flightOrder.js";
@@ -45,7 +45,7 @@ function applyDecision(before, game, choice) {
     world = withRelationShift(world, actor, other, next - current, stamp);
   }
   if (controls.length) {
-    world.modernDayTrade = { ...world.modernDayTrade, version: 1, sanctions: [...sanctionsOf(world), ...controls] };
+    world.modernDayTrade = { ...world.modernDayTrade, version: 1, sanctions: [...imposedSanctions(world), ...controls] };
   }
   const repairs = [];
   for (const effect of choice.effects) {

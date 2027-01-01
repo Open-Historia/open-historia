@@ -1,6 +1,7 @@
 /*! Open Historia — Modern Day industry, common to the treasury, map and factories. AGPL-3.0-or-later. */
-import { localIndustry } from "./factoryRegions.js";
-import { startingPlants } from "./factoryAtlas.js";
+import { factoryRegions, localIndustry } from "./factoryRegions.js";
+import { externalPlant } from "./factoryReceipts.js";
+import { factoryArea, plantWeights, recordPlant, startingPlants } from "./factoryAtlas.js";
 import { outputFactor } from "./workforce.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
 import { managedPublicAccount, supportedSheet, supportedWorld } from "./projectAllowance.js";
@@ -31,7 +32,7 @@ function industrialBase(world, owner) {
   return { ...base, scale, utilisation: running / scale };
 }
 
-export function productionSite(world, owner, market, { air = true, port = true, account } = {}) {
+export function productionSite(world, owner, market, { air = true, port = true, navy = port, hostPorts, account } = {}) {
   const base = industrialBase(world, owner);
   const sheet = world.countryStats?.[owner];
   if (!market || !base || !supportedWorld(world) || !supportedSheet(sheet) ||
@@ -41,7 +42,10 @@ export function productionSite(world, owner, market, { air = true, port = true, 
   const supplies = {};
   const frame = marketConditions(world, owner, market, base);
   for (const k of materials) supplies[k] = { ...frame.rows[k], stored: stockUnits(reserve, k) };
-  return { owner, ...localIndustry(world, owner), base, speed: frame.speed, supplies,
+  const local = localIndustry(world, owner);
+  const hosts = local.access?.hosts;
+  return { owner, ...local, base, speed: frame.speed, supplies,
+    ...(hosts && { hostPorts: navy ? hostPorts ?? hosts : [] }),
     hold: Boolean(reserve?.hold), port, air };
 }
 
@@ -62,15 +66,15 @@ function marketConditions(world, owner, market, base) {
 // Reuse the supply ledger's boundaries. A project finishing on the 12th
 // starts supplying factories on the 13th. Only changed inputs enter the
 // worker's checkpoint. Opening inventories are never restored by a change.
-export function planMarkets(sites, world, from, until, closing = world, refresh = false) {
+export function planMarkets(sites, world, from, until, closing = world, refresh = false, responseDays) {
   if (!sites.length || !until || (!refresh && diffGameDays(from, until) <= 1)) return;
-  const dates = checkpoints(world, closing, from, until);
+  const dates = checkpoints(world, closing, from, until, responseDays);
   if (refresh) dates.unshift(from);
   const owners = sites.map(site => site.owner);
   let frame = world;
   for (const date of dates) {
     if (date === until) break;
-    if (date !== from) frame = intervalWorld(frame, closing, date);
+    if (date !== from) frame = intervalWorld(frame, closing, date, responseDays);
     const markets = inputMarkets(frame, owners);
     for (const site of sites) {
       const market = markets.get(site.owner);
@@ -138,7 +142,7 @@ export function recordOutput(site, date, receipt) {
       ["civil", "gear", "vehicles", "air", "sea"].every(k => previous.work[k] === work[k]) &&
       addGameDays(previous.end, 1) === date) previous.end = date;
   else bills.push({ date, end: date, cost, used, work, ...(completed.length && { completed }),
-    ...(receipt.builtAt && { builtAt: receipt.builtAt }) });
+    ...(receipt.builtAt && { builtAt: receipt.builtAt }), ...(receipt.recipients && { recipients: receipt.recipients }) });
 }
 
 // A shift opens a plant at close. The next morning may change its
@@ -152,6 +156,21 @@ export function recordProduct(site, date, amount) {
   const changes = site.productionDates ??= [[addGameDays(date, -1), prior]];
   if (changes.at(-1)?.[0] === date) changes.pop();
   changes.push([date, value]);
+}
+
+// Each host receives its own physical location, capacity and productive
+// value. No extra cost, inventory or export claim is posted to the host.
+export function grantFinishedPlants(sites, receipt, date) {
+  for (const [i, host] of receipt.recipients.entries()) {
+    if (!host) continue;
+    const site = sites.get(nameKey(host));
+    const kind = receipt.completed[i], region = receipt.builtAt[i];
+    site.state[kind]++;
+    site.state.revision++;
+    recordPlant(site.state, region, kind);
+    recordProduct(site, date, site.product + factoryArea(region).unit * plantWeights[kind]);
+    site.changed = true;
+  }
 }
 
 // A completed hull may wait for a port. Record the date it enters
@@ -172,7 +191,23 @@ export function postedIndustry(world, results) {
     if (!Object.hasOwn(world.countryStats ?? {}, owner)) continue;
     industry[owner] = { ...state, port, ...(productionDates?.length && { productionDates, productionThrough: productionThrough ?? productionDates.at(-1)[0] }), ...(air === false && { air: false }), ...(bills?.length && { bills }), ...(deliveries?.length && { deliveries }) };
   }
-  return { ...world, modernDayTrade: { ...world.modernDayTrade, version: 1, industry } };
+  const next = { ...world, modernDayTrade: { ...world.modernDayTrade, version: 1, industry } };
+  if (!results.some(site => site.handoffs)) return next;
+  const book = factoryRegions(next);
+  if (!book) return next;
+  const received = { ...industry };
+  for (const site of results) {
+    for (const bill of site.handoffs ?? []) {
+      for (const [i, host] of bill.recipients.entries()) {
+        if (!host || !Object.hasOwn(world.countryStats ?? {}, host)) continue;
+        const row = { host, kind: bill.completed[i], region: bill.builtAt[i] };
+        const prior = received[host] === industry[host] ? null : received[host];
+        const entry = externalPlant(book, received, row, bill.date, site.productionThrough, prior);
+        if (entry) received[host] = entry;
+      }
+    }
+  }
+  return { ...next, modernDayTrade: { ...next.modernDayTrade, industry: received } };
 }
 
 export function productionBill(ledger, country, from, to) {

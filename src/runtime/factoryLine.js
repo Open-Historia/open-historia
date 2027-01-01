@@ -1,5 +1,6 @@
 /*! Open Historia — factory time, materials and finished stores. AGPL-3.0-or-later. */
 import { factoryArea, plantWeights, readLocations, recordPlant } from "./factoryAtlas.js";
+import { hasBuildingPort, openForBuilding, projectSite, waitingForSlot } from "./factoryMandates.js";
 import { compareGameDates } from "./gameDates.js";
 import { dailySurplus, RESERVE_DAY, RESERVE_LIMIT, suppliedOutput } from "./modernDayTrade.js";
 
@@ -44,6 +45,7 @@ export function plantState(value) {
       if (!Object.hasOwn(factories, row?.kind)) continue;
       builds.push({ kind: row.kind, work: integer(row.work, plantWork(row.kind) - 1),
         ...(typeof row.region === "string" && factoryArea(row.region) && { region: row.region }),
+        ...(typeof row.host === "string" && row.host.trim() && { host: row.host }),
         ...(row.paused === true && { paused: true }) });
     }
   }
@@ -151,8 +153,9 @@ export function factoryDay(site, demand, wings = [], ships = []) {
   const needed = productionTargets(state, demand);
   const add = (key, work, row = null) => { if (work > 0) actions.push({ key, work, row }); };
   const make = key => (row, steps) => add(key, steps, row);
-  const civ = state.builds.filter(row => (row.kind !== "docks" || site.port) &&
-    (!site.access || (row.region && !site.access.closed.includes(row.region))));
+  const civ = state.builds.filter((row, i) => openForBuilding(site, row) && !waitingForSlot(site, row, i) &&
+    (row.kind !== "docks" || hasBuildingPort(site, row)) &&
+    (!site.access || (row.region && !site.access.closed.includes(projectSite(row)))));
   assign(civ, Math.floor(capacity.civil * speed), 5 * speed, row => plantWork(row.kind), make("civil"));
   if (site.port) assign(ships, Math.floor(capacity.docks * speed), 3 * speed, unitWork, make("sea"));
 
@@ -210,11 +213,18 @@ export function factoryDay(site, demand, wings = [], ships = []) {
   if (next.work.civil) {
     state.builds = state.builds.filter(row => {
       if (row.work < plantWork(row.kind)) return true;
-      state[row.kind]++;
-      if (row.region) {
-        recordPlant(state, row.region, row.kind);
-        (next.builtAt ??= [])[next.completed.length] = row.region;
-        next.opened = (next.opened ?? 0) + factoryArea(row.region).unit * plantWeights[row.kind];
+      const at = next.completed.length;
+      if (row.region) (next.builtAt ??= [])[at] = row.region;
+      if (row.host) {
+        // The sponsor pays this bill. Only the recipient gains a plant,
+        // starting after every country has finished today's work.
+        (next.recipients ??= [])[at] = row.host;
+      } else {
+        state[row.kind]++;
+        if (row.region) {
+          recordPlant(state, row.region, row.kind);
+          next.opened = (next.opened ?? 0) + factoryArea(row.region).unit * plantWeights[row.kind];
+        }
       }
       next.completed.push(row.kind);
       return false;

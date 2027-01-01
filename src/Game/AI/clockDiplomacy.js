@@ -7,7 +7,7 @@ import { samePeaceTerms, standingOf, termsOffered, termsOfLetter, withMoreTerms 
 import { humanCountriesOf } from "../../runtime/humanPolities.js";
 import { applyPuppetUpdates, applySettledRelationUpdates, revealPuppetsToSpies } from "./nativeDiplomaticDirector.js";
 import { applyWorldStorylineUpdates } from "./nativeWorldDirector.js";
-import { borderLetters, declarationLetters } from "./countryLetters.js";
+import { borderLetters, declarationLetters, protestLetters } from "./countryLetters.js";
 import { peaceCandidates } from "./peaceInitiative.js";
 import { foldGeneratedChatsIntoStorage } from "./chatFold.js";
 
@@ -72,6 +72,7 @@ export async function prepareClockLetters({ before, world, baseGame, game, catal
     world = await deliver({ world, baseGame, nextGame: game, result: { outreach }, generatedChats: letters });
   }
   letters.push(...declarationLetters({ before, world, game, events, letters, t }));
+  letters.push(...protestLetters({ before, world, game, events, letters, t }));
   world = borderLetters({ world, game, presence, letters, t });
   return { world, letters };
 }

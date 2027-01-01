@@ -26,6 +26,7 @@
 //
 // Pure, and loads in plain Node.
 
+import { responseSummary } from "./tradeBrief.js";
 import { peaceContext } from "./peaceGround.js";
 export { peaceContext };
 import { discussionOfPause } from "../../runtime/ceasefireText.js";
@@ -155,6 +156,8 @@ export const describeWarStats = (world, country, { held = null, context = null, 
     const position = peacePosition(world, war, name, ground, date);
     const cost = fieldBalance(position ?? peaceField(world, war, name, date));
     if (cost) lines.push("  - " + cost);
+    const reactions = !concise && responseSummary(world, war);
+    if (reactions) lines.push("  - " + reactions);
     const own = fields.filter((field) => (field.warId && field.warId === clean(war.id)) || field.sides.some((members) => list(members).some((member) => fold(member) === fold(name))) && field.sides.some((members) => list(members).some((member) => fold(member) === fold(enemy))));
     for (const field of own.slice(0, FIELDS_TOLD_MOST)) {
       const line = fieldLine(field, name);

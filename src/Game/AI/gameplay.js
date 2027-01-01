@@ -43,7 +43,7 @@ import { hostReadsFigures, writeInHostOrder } from "../../runtime/sharedReadings
 import { translateNow, uiString } from "../../runtime/translator.js";
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { exposureUpdate } from "./agentExpulsion.js";
-import { borderLetters, declarationLetters } from "./countryLetters.js";
+import { borderLetters, declarationLetters, protestLetters } from "./countryLetters.js";
 import { diplomacyPatch, expiryReports, includeExpiries, withPeaceLetter } from "./diplomacyReports.js";
 import { soloSettlement, victoryPatch } from "./victoryPatch.js";
 import { clockSpyReports, translatedSpyReport } from "../../runtime/spyOrderReports.js";
@@ -368,6 +368,7 @@ import { PEACE_ANSWERS_FIELD, buildWarStatsBlock, describePeaceTalk, warsOf } fr
 import { advisorAsksFirst, advisorHandles, advisorNoteQuestion, advisorQuestionDirective, advisorReplyDirective, advisorReplyMessage, orderCommandsTroops, withAdvisorNoteFields, withAdvisorQuestions, withAdvisorReply, withPlayerSettingsKept, withWarAsks } from "./advisorAutopilot.js";
 import { readWarRoomAnswer, warRoomRequest, warRoomStanding, warRoomVariables } from "./warRoomContext.js";
 import { postServiceReserves } from "./reserveCommand.js";
+import { tradeBrief } from "./tradeBrief.js";
 import { nuclearContext } from "../../runtime/nuclearPolicy.js";
 import { bindFrontOrdersToEvents, decodeEventStrikes, describeDroppedFrontOrders, screenFrontOrders, unconfirmedUse } from "./nativeFrontLedger.js";
 import { buildOwnerAliasMap, canonicalOwnerName, toCountryName, ownerIdentityKey } from "../../runtime/ownerNames.js";
@@ -11348,10 +11349,10 @@ const applySimulationResult = async ({
     if (isModernDayEconomy(nextWorld, { game: baseGame, scenarioId }) && toDate > fromDate) {
       const period = governmentPeriod(baseWorld, renamedPolities, projectsRun);
       const finished = tradeEnabled(nextWorld, { game: baseGame, scenarioId })
-        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow, fromDate, getPrimedScenarioRegionCatalog(), period.before) : null;
+        ? settleSupply(nextWorld, toDate, nextGame, uiString, translateNow, fromDate, getPrimedScenarioRegionCatalog(), period.before, freshEvents) : null;
       const daily = { world: finished?.world ?? nextWorld, ...period, game: nextGame, fromDate, toDate };
       if (finished) {
-        const settled = settleSupplyPeriod(daily, uiString, translateNow);
+        const settled = settleSupplyPeriod({ ...daily, responseDays: finished.responseDays }, uiString, translateNow);
         nextWorld = settled.world;
         finished.reports.push(...settled.reports);
       } else nextWorld = advanceModernDayFinance(daily);
@@ -11362,6 +11363,12 @@ const applySimulationResult = async ({
         freshEvents.push(entry);
         nextEvents.push(entry);
         financeEventIds.push(entry.id);
+      }
+      if (finished?.responseDays?.length) {
+        const appeals = protestLetters({ before: baseWorld, world: nextWorld, game: nextGame,
+          events: freshEvents, letters: generatedChats, t: uiString });
+        generatedChats.push(...appeals);
+        nextChats.unshift(...appeals);
       }
       if (financeEventIds.length) {
         nextWorld = withLatestTurnEventIds(nextWorld, ids => [...ids, ...financeEventIds]);
@@ -17831,6 +17838,7 @@ export const runChatActionBatch = async ({
       // what it decides of peace (the peaceAnswers field, read below).
       buildWarStatsBlock({ world: bundle.world, countries: aiParticipants, max: 2400, date: bundle.game?.gameDate }),
       nuclearContext(bundle.world, [player, ...aiParticipants]),
+      tradeBrief(bundle.world, [player, ...aiParticipants, ...otherPeople]),
       ...peaceTalks,
       documentKnowledge ? `[PRIVATE GOVERNMENT DOCUMENTS - COMPARTMENTALIZED]\n${documentKnowledge}` : "",
       // Treaties the governments at the table make among themselves, in the shape every treaty has (treatyTalk.js).

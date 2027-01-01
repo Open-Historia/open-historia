@@ -10,6 +10,7 @@ import { bankFor, sameBank, validBank } from "./monetaryPolicy.js";
 import { hiringFor, hiringOptions, validHiring } from "./workforce.js";
 import { economyStamp, policyFor, policyLines, policyStamp, previewEconomySettings, validPolicy } from "./budgetPolicy.js";
 import { modernDayFinanceView } from "./modernDayFinance.js";
+import { settleWarResponses } from "./warReactions.js";
 import { closedTradeRoutes, expireCrisisControls, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
 import { productionStory, supplyDescription } from "./supplyReports.js";
 import { isSharedGame } from "./humanPolities.js";
@@ -153,15 +154,16 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
 // Remember which closures made the news, never use that list to decide
 // whether goods can move. A late entrant or a second overlapping war can
 // change the list without changing the date or starting the war again.
-export function settleSupply(world, date, game, t, nameOf, fromDate = "", catalog, opening = world) {
+export function settleSupply(world, date, game, t, nameOf, fromDate = "", catalog, opening = world, events = []) {
   const completed = finishSupplyProjects(world, date, game, t, nameOf);
   const { world: open, expired } = expireCrisisControls(completed.world, date);
-  const portfolio = settleInvestments(open, opening, fromDate, date, game, t, nameOf);
+  const reactions = settleWarResponses(opening, open, game, fromDate, date, events, t, nameOf);
+  const portfolio = settleInvestments(reactions.world, opening, fromDate, date, game, t, nameOf, null, reactions.timeline);
   const current = portfolio.world;
   const previous = current.modernDayTrade?.reportedClosures ?? {};
   const routes = closedTradeRoutes(current);
   const next = Object.fromEntries([...routes].map(([country, others]) => [country, [...others].sort()]));
-  const reports = [...completed.reports, ...portfolio.reports];
+  const reports = [...completed.reports, ...reactions.reports, ...portfolio.reports];
   const deliveries = factoryReport(current, game, fromDate, date, t, nameOf, catalog);
   if (deliveries) reports.push(deliveries);
   const liftedOn = row => row.until && row.until <= date ? row.until : date;
@@ -201,6 +203,7 @@ export function settleSupply(world, date, game, t, nameOf, fromDate = "", catalo
     bulletin(pairs.filter(pair => pair.includes(game.country)), closing, true);
     bulletin(pairs.filter(pair => !pair.includes(game.country)), closing, false);
   }
-  if (reports.length === completed.reports.length && current === completed.world) return completed;
-  return { world: { ...current, modernDayTrade: { ...current.modernDayTrade, version: 1, reportedClosures: next } }, reports };
+  if (!reactions.timeline.length && reports.length === completed.reports.length && current === completed.world) return completed;
+  return { world: { ...current, modernDayTrade: { ...current.modernDayTrade, version: 1, reportedClosures: next } },
+    reports, ...(reactions.timeline.length && { responseDays: reactions.timeline }) };
 }

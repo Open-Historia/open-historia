@@ -188,6 +188,8 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
     row.suppliers = [];
     row.customers = [];
     row.interrupted = [];
+    row.cancelled = [];
+    row.normalSales = 0;
   }
   points.sort(byName);
   const regular = contracts(key, points);
@@ -206,6 +208,18 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
   const tightness = !regular.wanted ? .25 : !trades.offered ? 4 :
     regular.wanted / trades.offered / baseline.ratio;
   const price = Math.round(basePrice(key) * 100 * clamp(tightness ** 1.25, .25, 4)) / 100;
+  // A barred buyer may have been a major customer. Record the ordinary
+  // contract once, on the seller's side as well as the importer's.
+  for (const [buyer, sales] of regular.deliveries) {
+    for (const [seller, quantity] of sales) {
+      const row = markets.get(seller).rows[key];
+      row.normalSales += cash(key, price, quantity);
+      if (barred.get(buyer)?.has(seller)) {
+        row.cancelled.push({ name: buyer, quantity, enemy: borders.get(buyer)?.has(seller) === true,
+          value: cash(key, price, quantity) });
+      }
+    }
+  }
   for (const [buyer, sales] of trades.deliveries) {
     const imports = markets.get(buyer).rows[key];
     for (const [seller, quantity] of sales) {
@@ -233,6 +247,7 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
     // government can buy from domestic producers during a blockade.
     let overseas = uncommitted - (unsold.get(name) || 0);
     for (const other of barred.get(name) ?? []) overseas -= unsold.get(other) || 0;
+    row.spareExports = unsold.get(name) || 0;
     row.spot = Math.max(0, overseas) * (1 - market.blockade) +
       Math.max(0, (row.domestic - 100) * row.demand / 100 - row.sold);
     row.price = price;
@@ -241,9 +256,22 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
     row.customers.sort(biggest);
     row.importBill = row.suppliers.reduce((sum, order) => sum + order.value, 0);
     row.receipts = row.customers.reduce((sum, order) => sum + order.value, 0);
+    row.cancelled.sort(biggest);
+    const displaced = row.cancelled.reduce((sum, order) => sum + order.value, 0);
+    // Lost sales are already absent from receipts. Only the part sold
+    // elsewhere pays additional yearly freight and insurance. An open
+    // trade agreement with a replacement buyer halves this game rate.
+    row.redirected = Math.max(0, displaced - Math.max(0, row.normalSales - row.receipts));
+    let preferred = 0;
+    for (const customer of row.customers) {
+      if (!market.partners.includes(customer.name)) continue;
+      const usual = regular.deliveries.get(customer.name)?.get(name) || 0;
+      preferred += cash(key, price, Math.max(0, customer.quantity - usual));
+    }
+    row.rerouteCost = Math.round(row.redirected * .10 - Math.min(preferred, row.redirected) * .05);
     const normal = market.members.reduce((sum, n) => sum + (baseline.sold.get(n) ?? 0),
       baseline.sold.get(market.home) ?? 0);
-    row.exportChange = row.receipts - cash(key, basePrice(key), normal);
+    row.exportChange = row.receipts - row.rerouteCost - cash(key, basePrice(key), normal);
     row.exported = Math.min(Math.max(0, row.domestic - 100), row.sold / row.demand * 100);
     const gap = row.imports - row.distribution - row.bought / row.demand * 100;
     const unmet = Math.max(0, gap - row.undelivered);

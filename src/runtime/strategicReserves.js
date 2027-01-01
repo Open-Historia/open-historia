@@ -99,7 +99,7 @@ function factoryStock(rows, account, bills, cursor, days) {
 // One calendar for continuous days and skips. The opening market cushions
 // the whole interval. Stop before a partial last day so the missing inputs
 // change downstream production, jobs and prices on their actual dates.
-function stockCalendar(world, opening, from, date, game, t, nameOf) {
+function stockCalendar(world, opening, from, date, game, t, nameOf, responseDays) {
   const reports = [];
   const reserves = { ...world.modernDayTrade?.reserves };
   const owners = Object.keys(opening.countryStats ?? {}).filter(country => {
@@ -107,16 +107,16 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
     return (!account || (isCanonicalGameDate(account.date) && compareGameDates(account.date, date) < 0))
       && (world.polityOverrides?.[country]?.status ?? "active") === "active";
   });
-  const dates = checkpoints(opening, world, from, date);
+  const dates = checkpoints(opening, world, from, date, responseDays);
   const production = new Map(Object.entries(world.modernDayTrade?.industry ?? {})
     .filter(([, row]) => Array.isArray(row.bills) && row.bills.some(b => compareGameDates(b.end, from) > 0))
     .map(([owner, row]) => [owner, row.bills]));
   const jumping = diffGameDays(from, date) > 1;
-  const portfolio = investmentPostings(opening, world, from, date, game);
+  const portfolio = investmentPostings(opening, world, from, date, game, responseDays);
   let cursor = from, frame = opening, reprice = false, posted = false, checkpoint = 0;
   const advance = (limit, financial) => {
     if (jumping && (cursor === from || cursor === dates[checkpoint])) {
-      frame = intervalWorld(frame, world, cursor);
+      frame = intervalWorld(frame, world, cursor, responseDays);
       if (cursor === dates[checkpoint]) checkpoint++;
     }
     const until = compareGameDates(limit, dates[checkpoint]) < 0 ? limit : dates[checkpoint];
@@ -192,15 +192,15 @@ function stockCalendar(world, opening, from, date, game, t, nameOf) {
   return { supplyInterval, close };
 }
 
-export function settleReserves(world, opening, from, date, game, t, nameOf) {
+export function settleReserves(world, opening, from, date, game, t, nameOf, responseDays) {
   if (!(diffGameDays(from, date) > 0)) return { world, reports: [] };
-  return stockCalendar(world, opening, from, date, game, t, nameOf).close();
+  return stockCalendar(world, opening, from, date, game, t, nameOf, responseDays).close();
 }
 
 export function settleSupplyPeriod(period, t, nameOf) {
   const { world, before, game, fromDate, toDate } = period;
   if (!(diffGameDays(fromDate, toDate) > 0)) return { world, reports: [] };
-  const calendar = stockCalendar(world, before ?? world, fromDate, toDate, game, t, nameOf);
+  const calendar = stockCalendar(world, before ?? world, fromDate, toDate, game, t, nameOf, period.responseDays);
   const accounted = advanceModernDayFinance({ ...period, supplyInterval: calendar.supplyInterval });
   return calendar.close(accounted);
 }

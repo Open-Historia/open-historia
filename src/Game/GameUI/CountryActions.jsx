@@ -7,6 +7,7 @@ import { uiString, translateNow } from "../../runtime/translator.js";
 import { useRuntimeState } from "../../runtime/useRuntimeState.js";
 import { Sanctions } from "./CountryResources.jsx";
 import { PublicDeterrence } from "./NuclearPolicy.jsx";
+import { PartnerPosition } from "./WarResponses.jsx";
 import { DeclareWar } from "./DeclareWar.jsx";
 import { countryActions } from "./countryActions.js";
 import { requestDiplomaticChat, useCountryReplyBusy } from "./chat.jsx";
@@ -58,6 +59,7 @@ export function CountryActions({ country, code = "", onNavigate }) {
             {!shared && <Sanctions key={"trade-" + actor + "-" + target} actor={actor} target={target} world={world}
                 unseen={unseen} running={running} replying={busy} />}
             {!shared && <PublicDeterrence world={world} country={target} />}
+            {!shared && !unseen && <PartnerPosition world={world} actor={actor} target={target} />}
             {entry.declare && <DeclareWar key={target} actor={actor} target={target} world={world} busy={running || busy} />}
         </div>
     );

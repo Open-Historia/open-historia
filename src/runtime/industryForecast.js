@@ -11,6 +11,7 @@ import { eraSettingOf, warSettingsOf } from "./warSettings.js";
 import { eraOf } from "./unitMotion.js";
 import { nextQuarter } from "./operatingBudget.js";
 import { settleSupplyPeriod } from "./strategicReserves.js";
+import { settleWarResponses } from "./warReactions.js";
 import { intervalWorld } from "./supplyCalendar.js";
 import { inputMarkets, tradeMarkets } from "./modernDayTrade.js";
 import { factoryRegions } from "./factoryRegions.js";
@@ -27,7 +28,18 @@ export function industryInputs(world, game, players, air, navies, period = null)
   const from = period?.fromDate ?? game?.gameDate;
   const until = period?.toDate || (period?.requestedDays ? addGameDays(from, period.requestedDays) : null);
   const closing = Array.isArray(period?.warsAfter) ? { wars: period.warsAfter } : world;
-  const opening = closing !== world && until && diffGameDays(from, until) > 1 ? intervalWorld(world, closing, from) : world;
+  // A dated declaration can interrupt production halfway through a
+  // skip. Compute one schedule for the entire workforce, using the same
+  // public evidence as the end-of-turn settlement. Never publish or
+  // persist a rehearsal. Daily play already has today's decisions.
+  const projected = until && diffGameDays(from, until) > 1;
+  let responseDays;
+  if (projected && (closing !== world || world.modernDayTrade?.responses?.length)) {
+    const end = closing === world ? world : { ...world, wars: closing.wars };
+    const plan = settleWarResponses(world, end, game, from, until, period.events, identity, identity);
+    if (plan.timeline.length) responseDays = plan.timeline;
+  }
+  const opening = closing !== world && projected ? intervalWorld(world, closing, from, responseDays) : world;
   for (const [owner, market] of tradeMarkets(opening)) {
     const site = productionSite(opening, owner, market, { air, port: navies, account: accounts.get(owner) });
     if (site) sites.push(site);
@@ -42,8 +54,8 @@ export function industryInputs(world, game, players, air, navies, period = null)
       for (const site of sites) site.territory = territory;
     }
   }
-  if (sites.length && until && diffGameDays(from, until) > 1) {
-    const calendar = marketPlan(sites, opening, from, until, closing, game);
+  if (sites.length && projected) {
+    const calendar = marketPlan(sites, opening, from, until, closing, game, responseDays);
     while (calendar.next) calendar.advance();
   }
   return sites.length ? sites : null;
@@ -88,7 +100,8 @@ export function industryDesk(world, owner, date, options = {}) {
   if (options.activeOnly && !contract?.builds?.length && !contract?.spareGear && !contract?.spareVehicles &&
     !pending.air.length && !pending.sea.length && !pending.land.length && !repairsFor(world.forces, owner)) return null;
   const site = productionSite(world, owner, options.market ?? inputMarkets(world, [owner]).get(owner),
-    { port: options.port ?? contract?.port ?? true, air: options.air ?? (contract?.air !== false),
+    { port: options.port ?? contract?.port ?? true, navy: options.navy ?? options.port ?? true, hostPorts: options.hostPorts,
+      air: options.air ?? (contract?.air !== false),
       account: world.nationalTreasury?.accounts?.find(row => row.owner === owner) });
   if (!site || !isCanonicalGameDate(date)) return null;
   const copy = row => {
@@ -96,7 +109,7 @@ export function industryDesk(world, owner, date, options = {}) {
     startWork(project, date);
     return project;
   };
-  return { site, date, schedule: (target, days) => marketPlan([target], world, date, addGameDays(date, days), options.closing, options.game),
+  return { site, date, schedule: (target, days) => marketPlan([target], world, date, addGameDays(date, days), options.closing, options.game, options.responseDays),
     demand: productionDemand(world, owner, date, pending.land),
     wings: pending.air.map(copy), ships: pending.sea.map(copy), batches: pending.land };
 }
@@ -127,6 +140,12 @@ export function forecastProduction(desk, days = 30) {
     const due = addGameDays(date, day);
     if (!due) break;
     recordOutput(site, due, receipt);
+    // Standalone projections don't own the receiving country's desk.
+    // The full simulation delivers directly after all shifts instead.
+    if (receipt.recipients) {
+      (site.handoffs ??= []).push(site.bills.at(-1));
+      site.productionThrough = addGameDays(date, days) ?? due;
+    }
     if (receipt.cost) {
       costs.set(due, BigInt(receipt.cost));
       total += BigInt(receipt.cost);
@@ -174,18 +193,18 @@ export function expenseCalendar(world, country, from, posted) {
 // Advance only as far as a queue actually runs. At a fiscal boundary
 // project the shared economy once for all buyers of the same snapshot.
 // Daily shifts and individual battles never run a fiscal projection.
-function marketPlan(sites, world, from, until, closing, game) {
+function marketPlan(sites, world, from, until, closing, game, responseDays) {
   if (!until) return null;
   let frame = world, cursor = from;
   const calendar = { next: null, advance() {
-    frame = nextMarket(frame, cursor, calendar.next, closing, game);
+    frame = nextMarket(frame, cursor, calendar.next, closing, game, responseDays);
     cursor = calendar.next;
     plan();
   } };
   function plan() {
     const quarter = nextQuarter(cursor);
     calendar.next = quarter && compareGameDates(quarter, until) < 0 ? quarter : null;
-    planMarkets(sites, frame, cursor, calendar.next ?? until, closing, cursor !== from);
+    planMarkets(sites, frame, cursor, calendar.next ?? until, closing, cursor !== from, responseDays);
   }
   plan();
   return calendar;
@@ -193,9 +212,9 @@ function marketPlan(sites, world, from, until, closing, game) {
 
 const future = new WeakMap();
 const identity = key => key;
-function nextMarket(world, from, date, closing, game = {}) {
+function nextMarket(world, from, date, closing, game = {}, responseDays) {
   const prior = future.get(world);
-  if (prior?.from === from && prior.closing === closing && prior.country === game.country) return prior.next;
+  if (prior?.from === from && prior.closing === closing && prior.country === game.country && prior.responseDays === responseDays) return prior.next;
 
   // This forecast ends exactly on the review date, so no inner forecast
   // can cross a second review. Pay for the known jobs, carry their work
@@ -203,7 +222,7 @@ function nextMarket(world, from, date, closing, game = {}) {
   const days = diffGameDays(from, date);
   const completed = [], progress = new Map();
   for (const [owner, market] of tradeMarkets(world)) {
-    const desk = industryDesk(world, owner, from, { market, activeOnly: true, closing });
+    const desk = industryDesk(world, owner, from, { market, activeOnly: true, closing, responseDays });
     if (!desk) continue;
     const run = forecastProduction(desk, days);
     completed.push(run.site);
@@ -212,7 +231,7 @@ function nextMarket(world, from, date, closing, game = {}) {
     pending.sea.forEach((row, i) => progress.set(row, run.ships[i]));
     pending.air.forEach((row, i) => progress.set(row, run.wings[i]));
   }
-  let end = postedIndustry(intervalWorld(world, closing ?? world, date), completed);
+  let end = postedIndustry(intervalWorld(world, closing ?? world, date, responseDays), completed);
   if (progress.size) {
     const forces = { ...world.forces };
     for (const field of ["yards", "hangars"]) {
@@ -220,7 +239,7 @@ function nextMarket(world, from, date, closing, game = {}) {
     }
     end = { ...end, forces };
   }
-  const { world: next } = settleSupplyPeriod({ world: end, before: world, game, fromDate: from, toDate: date }, identity, identity);
-  future.set(world, { from, closing, country: game.country, next });
+  const { world: next } = settleSupplyPeriod({ world: end, before: world, game, fromDate: from, toDate: date, responseDays }, identity, identity);
+  future.set(world, { from, closing, country: game.country, next, responseDays });
   return next;
 }

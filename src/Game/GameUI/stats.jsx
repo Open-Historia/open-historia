@@ -3096,7 +3096,7 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
                 <DiplomacySection key={targetCountry} world={worldSnapshot} identity={polityIndex} date={player.date} targetCountry={targetCountry} viewerPolity={player.code} onPick={setTargetCountry} />
             )}
 
-            {statsView === "production" && productionEnabled && <CountryProduction key={resolvedTargetKey} mapRef={mapRef}
+            {statsView === "production" && productionEnabled && <CountryProduction key={resolvedTargetKey} mapRef={mapRef} flags={customFlags}
                 world={worldSnapshot} country={resolvedTargetKey} currency={displayCurrency} blocked={!!sourceReviewUnseen.size} />}
             {statsView === "ranking" && (
                 <RankingSection

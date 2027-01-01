@@ -5,7 +5,7 @@ import { nameKey } from "./parties.js";
 import { FULL_STRENGTH } from "./constants.js";
 import { harboursOf } from "./sealanes.js";
 import { factoryDay, materialBalance, materials, openShift, productionTargets } from "../factoryLine.js";
-import { copySite, callupNeeds, demandFor, emptyDemand, recordOutput, startWork } from "../industry.js";
+import { copySite, callupNeeds, demandFor, emptyDemand, grantFinishedPlants, recordOutput, startWork } from "../industry.js";
 
 // Counts only survivors. A paid delivery must still be there after
 // normalization, including in an old campaign with a full roster.
@@ -18,6 +18,13 @@ export function openFactories(sites, day = 0) {
   const result = new Map();
   for (const site of sites) {
     result.set(nameKey(site.owner), { ...copySite(site), navies: site.port, day });
+  }
+  // A partial or unsupported theatre must never charge a sponsor for
+  // a plant whose recipient is absent from the simulation.
+  for (const site of result.values()) {
+    if (!site.access?.hosts) continue;
+    const hosts = site.access.hosts.filter(host => result.has(nameKey(host)));
+    site.access = { ...site.access, hosts };
   }
   return result;
 }
@@ -68,6 +75,8 @@ export function deliverStores(run) {
   // country builds only equipment today. A landlocked army has no yards.
   refreshFactoryControl(run, active);
   let coastal;
+  const transfers = [];
+  const tomorrow = run.dateOf(run.day + 1);
   for (const { site, demand, ships, wings } of active.values()) {
     if (!ships.length && !wings.length && !site.state.builds.length && !demand.divisions) {
       const need = productionTargets(site.state, demand);
@@ -79,6 +88,7 @@ export function deliverStores(run) {
         for (const region of harboursOf(run.atlas).byRegion.keys()) coastal.add(nameKey(run.holders.holder(region)));
       }
       site.port = coastal.has(nameKey(site.owner));
+      if (site.access?.hosts) site.hostPorts = site.access.hosts.filter(host => coastal.has(nameKey(host)));
     }
     // A country may place its first order partway through a skip.
     for (let day = site.day; day < run.day; day++) {
@@ -90,7 +100,10 @@ export function deliverStores(run) {
     }
     openShift(site, today);
     const receipt = factoryDay(site, demand, wings, ships);
-    recordOutput(site, run.dateOf(run.day + 1), receipt);
+    recordOutput(site, tomorrow, receipt);
+    if (receipt.recipients) transfers.push(receipt);
     site.day = run.day + 1;
   }
+  // No country can get an extra production shift due to roster order.
+  for (const receipt of transfers) grantFinishedPlants(sites, receipt, tomorrow);
 }

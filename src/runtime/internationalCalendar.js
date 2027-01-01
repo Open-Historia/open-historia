@@ -4,10 +4,10 @@ import { addGameDays, addGameMonths, compareGameDates } from "./gameDates.js";
 import { planWorldCalendar } from "./worldCalendar.js";
 import { closedTradeRoutes, sanctionsOf } from "./modernDayTrade.js";
 
+import { currentResponses, publicRecord } from "./warMeasures.js";
+export { publicRecord };
+
 const rows = value => Array.isArray(value) ? value : [];
-export const publicRecord = row => row && !row.secret && !row.private && !row.confidential && row.public !== false &&
-  (row.audience == null || (Array.isArray(row.audience) && !row.audience.length)) &&
-  (!row.visibility || row.visibility === "public");
 const pair = (a, b) => JSON.stringify([a, b].sort());
 const mod = (n, length) => ((n % length) + length) % length;
 
@@ -33,7 +33,8 @@ export function publicPairs(world, game) {
   const war = closedTradeRoutes({ ...world, wars: campaigns });
   const hot = campaigns.some(w => w.status === "ceasefire")
     ? closedTradeRoutes({ ...world, wars: campaigns.filter(w => w.status === "active") }) : war;
-  const sanctions = new Set(sanctionsOf(world).filter(publicRecord).map(r => pair(r.from, r.target)));
+  const measures = sanctionsOf(world).filter(publicRecord);
+  const sanctions = new Set(measures.map(r => pair(r.from, r.target)));
   const scores = new Map(rows(world.relations).filter(publicRecord).map(r => [pair(r.a, r.b), Math.round(Number(r.score) || 0)]));
   const links = new Map();
   const add = (a, b, context, group = "") => {
@@ -50,7 +51,10 @@ export function publicPairs(world, game) {
     for (let i = 0; i < members.length; i++) add(members[i], members[(i + 1) % members.length], context, group);
   };
   for (const [a, foes] of war) for (const b of foes) add(a, b, "war");
-  for (const row of sanctionsOf(world)) if (publicRecord(row)) add(row.from, row.target, "sanctions");
+  for (const row of measures) add(row.from, row.target, "sanctions");
+  for (const entry of currentResponses(world)) {
+    for (const row of entry.decisions) if (row.sector === "none") add(row.from, entry.target, "restraint");
+  }
   for (const pact of rows(world.agreements)) {
     if (!publicRecord(pact) || pact.status !== "active" || !publicTies.has(pact.type)) continue;
     connect(rows(pact.parties), pact.type);
@@ -68,7 +72,9 @@ export function publicPairs(world, game) {
   return [...links.values()];
 }
 
-const stamp = entry => [entry.status, entry.group ?? "", Math.trunc(entry.score / 10)].join("|");
+const reaction = entry => entry.status === "sanctions" || entry.status === "restraint";
+const stamp = entry => [entry.status, entry.group ?? "", Math.trunc(entry.score / 10),
+  reaction(entry) ? entry.a : ""].join("|");
 export function storyStillFits(assignment, pairs) {
   if (!assignment) return false;
   return pairs.some(p => pair(p.a, p.b) === pair(assignment.a, assignment.b) && stamp(p) === stamp(assignment));
@@ -78,13 +84,23 @@ const agendaItem = (choice, slot) => {
   const { date, issue } = slot;
   const topic = choice.status === "war" ? "humanitarian contacts during fighting" :
     choice.status === "ceasefire" ? "monitoring the ceasefire" :
-    choice.status === "sanctions" ? "public diplomatic disagreement" :
+    choice.status === "sanctions" ? "public objections to trade restrictions imposed by the first country on the second" :
+    choice.status === "restraint" ? "the first country has called on the second to stop fighting while keeping trade open" :
       topics[mod(2 * Math.floor(issue / 7) + Number(mod(issue, 7) === 4), topics.length)];
   return { ...choice, date, topic };
 };
 export function briefForDay(pairs, slot) {
   if (!slot || !internationalEdition(slot.issue) || !pairs.length) return null;
-  return agendaItem(pairs[mod(slot.draw, pairs.length)], slot);
+  // A single declaration can bring scores of restrictions. Give the
+  // entire response to that attacker one place in the short-news draw.
+  const groups = new Map();
+  for (const entry of pairs) {
+    const key = reaction(entry) ? "response-" + entry.b : pair(entry.a, entry.b);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
+  }
+  const group = [...groups.values()][mod(slot.draw, groups.size)];
+  return agendaItem(group[mod(Math.floor(slot.draw / groups.size), group.length)], slot);
 }
 
 export function internationalAgenda({ campaignId, world, game, months }) {
@@ -95,19 +111,20 @@ export function internationalAgenda({ campaignId, world, game, months }) {
   const through = addGameMonths(game.gameDate, months);
   const slots = planWorldCalendar({ campaignId, first, months, names: [game.country] });
   const result = [];
-  const use = new Map(), used = new Set();
+  const use = new Map(), used = new Set(), covered = new Set();
   for (const slot of slots.values()) {
     if (!longEdition(slot.issue) || compareGameDates(slot.date, through) > 0) continue;
     let best, least = Infinity;
     for (const p of pairs) {
       const key = pair(p.a, p.b);
-      if (used.has(key)) continue;
+      if (used.has(key) || (reaction(p) && covered.has(p.b))) continue;
       const weight = ["war", "sanctions", "ceasefire"].includes(p.status) ? -2 : p.status === "forum" ? 0 : -.35;
       const priority = (use.get(p.a) ?? 0) + (use.get(p.b) ?? 0) + weight + mod(hashSeed(slot.draw + key), 10000) / 10000;
       if (priority < least) { best = p; least = priority; }
     }
     if (!best) break;
     used.add(pair(best.a, best.b));
+    if (reaction(best)) covered.add(best.b);
     for (const code of [best.a, best.b]) use.set(code, (use.get(code) ?? 0) + 1);
     result.push(agendaItem(best, slot));
   }

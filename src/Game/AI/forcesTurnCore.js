@@ -338,7 +338,7 @@ const runArgsOf = ({ world, setting, extras, campaignId = "", round, fromDate, t
   return {
   // (What the run reads of the world beside its forces: its wars, its lines and its kinds of troops. Its wings are the
   // forces' own: runtime/forces/wings.js.)
-  industry: setting.factories({ fromDate, toDate, requestedDays, warsAfter }),
+  industry: setting.factories({ fromDate, toDate, requestedDays, warsAfter, events }),
   world: { forces: beginWith(world, setting).forces, wars: world.wars, peaceTreaties: world.peaceTreaties, fortifications: world.fortifications, unitTypes: world.unitTypes },
   atlas: setting.atlas,
   cities: setting.cities,

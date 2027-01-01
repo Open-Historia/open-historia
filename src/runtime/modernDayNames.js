@@ -74,7 +74,25 @@ export function renamedGovernment(world, from, to, { recovering = false } = {}) 
   };
   const finance = ledger(world.modernDayFinance, fiscalKeys);
   let trade = inheritInvestments(ledger(world.modernDayTrade, tradeKeys), from, to);
-  const sanctions = rows(trade?.sanctions, ["from", "target"], from, to);
+  for (const [owner, state] of Object.entries(trade?.industry ?? {})) {
+    const builds = rows(state?.builds, ["host"], from, to);
+    let bills = state?.bills;
+    if (Array.isArray(bills) && bills.some(b => Array.isArray(b?.recipients) && b.recipients.includes(from))) {
+      bills = bills.map(b => Array.isArray(b?.recipients) && b.recipients.includes(from)
+        ? { ...b, recipients: b.recipients.map(name => name === from ? to : name) } : b);
+    }
+    if (builds !== state?.builds || bills !== state?.bills) {
+      trade = { ...trade, industry: { ...trade.industry, [owner]: { ...state, builds, bills } } };
+    }
+  }
+  if (Array.isArray(trade?.responses)) {
+    const responses = rows(trade.responses, ["target", "opponent"], from, to).map(record => {
+      const decisions = rows(record?.decisions, ["from"], from, to);
+      return decisions === record?.decisions ? record : { ...record, decisions };
+    });
+    if (responses.some((value, i) => value !== trade.responses[i])) trade = { ...trade, responses };
+  }
+  const sanctions = rows(trade?.sanctions, ["from", "target", "opponent"], from, to);
   if (sanctions !== trade?.sanctions) trade = { ...trade, sanctions };
   const closed = move(trade?.reportedClosures);
   if (closed && (closed !== trade.reportedClosures || Object.values(closed).some(list => list?.includes?.(from)))) {

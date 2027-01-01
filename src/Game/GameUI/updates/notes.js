@@ -54,6 +54,42 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-war-reactions",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "assembly",
+      title: "International response",
+      lead: "See who might impose sanctions before you declare war.",
+      sections: [
+        { heading: "Diplomacy", icon: "flag", items: [
+          "Democracies can sanction the aggressor or call for restraint when trade is at stake.",
+          "Governments review their decisions every 90 days.",
+        ] },
+        { heading: "Resources", icon: "ship", items: [
+          "Search by country to see who kept trade open and why.",
+          "Track cancelled orders and the cost of finding new buyers.",
+        ] },
+      ],
+    }, {
+      theme: "assembly",
+      scene: "industry",
+      title: "Building in puppet states",
+      lead: "Choose a puppet state on the industrial map to build factories and dockyards there.",
+      sections: [
+        { heading: "Industrial map", icon: "map", items: [
+          "Search by country or region. Both governments share the same building slots.",
+          "Click to build one. Shift-click to fill free slots.",
+        ] },
+        { heading: "Factory construction", icon: "gear", items: [
+          "You supply the labour and funds. The host gains the production capacity and GDP.",
+          "Construction requires full control. Paid work is kept.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2026-12-orders-and-borders",
     kind: "major",
     date: "2026-12-31",

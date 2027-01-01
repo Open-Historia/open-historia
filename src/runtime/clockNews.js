@@ -1,5 +1,6 @@
 /*! Open Historia — reports from completed days. AGPL-3.0-or-later (see LICENSE). */
 import { eventNamesPolity, normalizeEventConcerns } from "./eventConcerns.js";
+import { liftedByPeace } from "./warReactions.js";
 import { publicRecord } from "./internationalCalendar.js";
 import { LIVE_WAR_STATUSES, warPolityName } from "./warRecord.js";
 import { compareGameDates, gameDateDayNumber } from "./gameDates.js";
@@ -42,7 +43,8 @@ export function dayReports({ before, after, country, battles, withdrawals }, t =
     }
     const title = !live ? "War ended" : war.status === "ceasefire" ? "Ceasefire" :
       previous?.status === "ceasefire" ? "Fighting resumed" : "War declared";
-    report(title, label, countries, details);
+    const lifted = live ? 0 : liftedByPeace(before, after, previous.id);
+    report(title, lifted ? label + "\n" + t("Sanctions lifted") + " · " + lifted : label, countries, details);
   };
   const old = new Map(rows(before.wars).map(w => [w.id, w]));
   for (const war of rows(after.wars)) {
