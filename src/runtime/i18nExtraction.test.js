@@ -168,7 +168,7 @@ test("the sentences the game puts in a composer are in the catalog whole", () =>
   // sentence exactly as the code passes it.
   const real = catalogOf(["src/Game/GameUI/actions.jsx", "src/Game/GameUI/advisor.jsx", "src/Game/GameUI/projects.jsx", "src/Game/GameUI/chat.jsx"]);
   for (const text of [
-    "Let's brainstorm a plan of concrete actions for this round. Ask me what I'm trying to accomplish, then propose specific ones we can queue.",
+    "Suggest practical actions I can queue now.",
     "Recover only the specific Project operations missing from your immediately previous reply. Its Projects block was malformed or incomplete; this is not a request to backfill history or open new programmes. Skip entries already on the board, and do not turn old reviews, agreements or frameworks into new active projects. Send at most ten concise entries. If you cannot identify exactly what was missed, tell me and add nothing.",
     "We accept: {{summary}}.",
     "We have reconsidered. We accept: {{summary}}.",

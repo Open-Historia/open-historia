@@ -1,6 +1,9 @@
 /*! Open Historia — trade controls and the Country supply panel. AGPL-3.0-or-later. */
 import React, { useMemo, useState } from "react";
 import { closedTradeRoutes, emergencyDays, previewSanctions, sanctionsOf, sanctionWars, sectors, tradeMarkets, tradingCountry } from "../../runtime/modernDayTrade.js";
+import { industrialGoods } from "../../runtime/industrialGoods.js";
+import { stores } from "../../runtime/factoryLine.js";
+import { serviceTitles } from "../../runtime/industryOrders.js";
 import { sectorName } from "../../runtime/supplyDecisions.js";
 import { getStoredLanguage } from "../../runtime/i18n.js";
 import { uiString as t } from "../../runtime/translator.js";
@@ -9,7 +12,7 @@ import { getActiveEconomicDisplayCurrency } from "../../runtime/economicDisplayC
 import { cashLabel } from "./countryAccounts.js";
 import { WarResponses } from "./WarResponses.jsx";
 import { ResourceExchange } from "./ResourceExchange.jsx";
-import { QuickExpansion } from "./ProductionPanel.jsx";
+import { openEconomyPanel } from "./economyPanelAccess.js";
 import "./countryResources.css";
 
 const keys = Object.keys(sectors);
@@ -46,15 +49,36 @@ function EnergyEffect({ world, effect }) {
     </section>;
 }
 
-function BilateralTrade({ preview }) {
+function BilateralTrade({ flows }) {
     const value = n => cashLabel(BigInt(n) * 100n, getActiveEconomicDisplayCurrency()).text;
     return [["sold", "Your annual exports"], ["bought", "Your annual imports"]].map(([key, label]) => {
-        const [before, after] = preview.flows.map(rows => rows.reduce((sum, item) => sum + item[key], 0));
+        const [before, after] = flows.map(rows => Array.isArray(rows) ? rows.reduce((sum, item) => sum + item[key], 0) : rows[key]);
         if (before === after) return null;
         return <React.Fragment key={key}>
             <span>{t(label)}</span><b dir="ltr">{value(before)} → {value(after)}</b>
         </React.Fragment>;
     });
+}
+
+function FactoryEffect({ world, plants }) {
+    const labels = (rows, label) => rows.map(({ key, pair }) => <React.Fragment key={key}>
+        <span>{t(label(key))}</span>
+        <b dir="ltr">{percent(pair[0])} → {percent(pair[1])}</b>
+    </React.Fragment>);
+    return <section className="oh-trade-energy" data-oh-part="country.sanctionInputs">
+        <strong>{t("Factory inputs")}</strong>
+        <div className="oh-trade-projection"><BilateralTrade flows={plants.flows} /></div>
+        {plants.impact.map(row => <React.Fragment key={row.country}>
+            {!!row.shortages.length && <>
+                <small>{name(world, row.country)} · {t("Shortfall")}</small>
+                <div className="oh-trade-projection">{labels(row.shortages, key => industrialGoods[key].label)}</div>
+            </>}
+            {!!row.lines.length && <>
+                <small>{name(world, row.country)} · {t("Production lost to this shortage")}</small>
+                <div className="oh-trade-projection">{labels(row.lines, key => stores[key] ?? serviceTitles[key])}</div>
+            </>}
+        </React.Fragment>)}
+    </section>;
 }
 
 export function Sanctions({ actor, target, world, unseen, running, replying }) {
@@ -107,13 +131,15 @@ export function Sanctions({ actor, target, world, unseen, running, replying }) {
             </label>}
             {preview && suspended && <strong className="oh-trade-heading">{t("Forecast when this trade route reopens")}</strong>}
             {preview?.energy && <EnergyEffect effect={preview.energy} world={world} />}
+            {preview?.plants && <FactoryEffect world={world} plants={preview.plants} />}
+            {preview && <strong className="oh-trade-heading">{t("National supply")}</strong>}
             {preview && <div className="oh-trade-projection">
                 {keys.filter(k => choice === "all" || choice === k || existing.some(s => s.sector === "all" || s.sector === k))
                     .map(k => <React.Fragment key={k}>
                         <span>{t("Imports")} · {t(sectorName(k))}</span>
                         <b dir="ltr">{percent(preview.before.rows[k].delivered)} → {percent(preview.after.rows[k].delivered)}</b>
                     </React.Fragment>)}
-                <BilateralTrade preview={preview} />
+                <BilateralTrade flows={preview.flows} />
                 <span>{t("Economic independence")}</span><b>{percent(preview.after.independence)}</b>
                 <span>{t("Imports affected")}</span><b dir="ltr">{percent(preview.before.pressure)} → {percent(preview.after.pressure)}</b>
                 <span>{t("Export orders affected")}</span><b dir="ltr">{percent(preview.before.exportPressure)} → {percent(preview.after.exportPressure)}</b>
@@ -195,7 +221,14 @@ export function CountryResources({ world, country, currency, flags }) {
             </div>}
             <ReadinessLoss market={market} />
             <small>{t("Trade agreements can replace part of the lost supply.")} {t("Independence helps replace lost imports when other suppliers have stock.")}</small>
-            {game.country === country && <QuickExpansion {...{ decision, market, world, country, currency }} />}
+            {game.country === country && <div className="oh-production oh-quick-expansion" data-oh-part="country.quickExpansion">
+                <button type="button" className="oh-production-confirm" onClick={() => openEconomyPanel("trade", country)}>
+                    {t("Trade")} ›
+                </button>
+                <button type="button" className="oh-production-confirm" onClick={() => openEconomyPanel("construction", country, 0)}>
+                    {t("Expand domestic production")} ›
+                </button>
+            </div>}
         </div>
     </details>;
 }

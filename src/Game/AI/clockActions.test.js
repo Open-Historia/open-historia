@@ -5,7 +5,7 @@ import { actionContext, clockRoute } from "../../runtime/clockActions.js";
 import { clockPatch, dayPlan } from "../../runtime/continuousDay.js";
 import { isOrderResult, mayReadEvent, newsAlerts, newsFeeds } from "../../runtime/clockNews.js";
 import { eventsFromLegacyChat, isChatReplyRequest } from "../../runtime/chatThreads.js";
-import { normalizeActionEntry, normalizeChats, normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
+import { normalizeActionEntry, normalizeActions, normalizeChats, normalizeEvents, normalizeWorldState } from "../../runtime/gameState.js";
 import { applyClockActions } from "./clockActionApply.js";
 import { clockSuggestionScope, decisionInput, resolveClockOrders } from "./clockDecisions.js";
 
@@ -297,4 +297,34 @@ test("real-time suggestions and funded orders share the active country's assesse
   assert.equal(patch.world.countryStats.Portugal.military.quality, undefined);
   assert.ok(patch.world.projects.every(p => p.plan.monthlyCost > 0 && !p.progress));
   assert.ok(patch.actions.some(row => row.id === c.id && row.status === "planned"));
+});
+
+test("two letters waiting on one government leave the delivery slots open for other threads", () => {
+  const orders = [letter("one"), letter("two"), letter("three", ["France"]), letter("four", ["France","Spain"])];
+  const pending = normalizeChats([{ id: "original", countries: [catalog[1]], title: "Trade", messages: [
+    { id: "prior", speaker: "Portugal", role: "user", text: "Meet next week?", replyRequest: "letter" },
+  ] }]);
+  const state = stateOf(orders, pending), patch = nextDay(state);
+  const completed = applyClockActions(state, patch, orders.map(row => item(row)), { catalog });
+  assert.deepEqual(completed.map(r => r.row.id), ["three","four"]);
+  assert.deepEqual(patch.actions.map(r => r.status), ["planned","planned","resolved","resolved"]);
+  const clear = stateOf(orders);
+  assert.equal(applyClockActions(clear, nextDay(clear), orders.map(row => item(row)), { catalog }).length, 2);
+});
+
+test("a legacy queue without timestamps keeps its identity across the two reads of a clock day", () => {
+  const raw = [{ id: "older", text: "Administrative order" }, "Legacy text", "Legacy text"];
+  const first = normalizeActions(raw);
+  assert.equal(first[0].id, "older");
+  assert.notEqual(first[1].id, first[2].id);
+  assert.deepEqual(normalizeActions(first), first);
+  const latest = stateOf(normalizeActions(raw));
+  const patch = nextDay(latest);
+  const result = applyClockActions(latest, patch, first.map(row => item(row)));
+  assert.equal(result.length, 3);
+  assert.ok(patch.actions.every(x => x.status === "resolved"));
+  assert.equal(patch.events.length, 3);
+  assert.ok(normalizeActionEntry({ text: "New order" }).createdAt);
+  const edited = stateOf(normalizeActions([{ id: "older", text: "Different order" }]));
+  assert.equal(applyClockActions(edited, nextDay(edited), [item(first[0])]).length, 0);
 });

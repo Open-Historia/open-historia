@@ -1,13 +1,14 @@
 /*! Open Historia — orders in continuous time. AGPL-3.0-or-later. */
 import React, { useState } from "react";
 import { getStoredLanguage } from "../../runtime/i18n.js";
-import { uiString } from "../../runtime/translator.js";
+import { translateNow, uiString } from "../../runtime/translator.js";
 import { SHOW_ORDER_RESULTS } from "./turnReveal.js";
-import { CLOCK_ACTION_LIMIT } from "../../runtime/clockActions.js";
+import { CLOCK_ACTION_LIMIT, READY_LIMIT } from "../../runtime/clockActions.js";
 import { campaignClock, useCampaignClock, useClockActions } from "./campaignClock.js";
 import "./clockActions.css";
 
 const labels = {
+  staff: "Chief of staff",
   working: "Working…",
   ready: "At midnight",
   paused: "When time resumes",
@@ -38,22 +39,23 @@ const limitText = limit => {
 
 // No charge for opening the review. The captured approval belongs to this
 // queue alone and cannot include later orders, even after a country switch.
-function EarlyRun({ id }) {
-  const { payable, committing } = useClockActions();
+function EarlyRun({ id, standard = false }) {
+  const { payable, committing, recheck, canCancel } = useClockActions();
   const [review, setReview] = useState(null);
   const [changed, setChanged] = useState(false);
-  if (!(id ? payable?.has(id) : payable?.size)) return null;
+  const eligible = standard ? recheck : payable;
+  if (canCancel || !(id ? eligible?.has(id) : eligible?.size)) return null;
   if (!review) return <>
     {changed && <span role="alert">{uiString("The turn changed. Review this item before proceeding.")}</span>}
-    <button type="button" data-oh-part="clock.runNow" className="oh-tap" disabled={committing}
-      onClick={() => { setChanged(false); setReview(campaignClock.reviewOrders(id)); }}>
-      {uiString("Run now")}
+    <button type="button" data-oh-part={standard ? "clock.reassess" : "clock.runNow"} className="oh-tap" disabled={committing}
+      onClick={() => { setChanged(false); setReview(campaignClock.reviewOrders(id, standard)); }}>
+      {uiString(standard ? "Check again" : "Run now")}
     </button>
   </>;
   return <div data-oh-part="clock.reviewOrders" className="oh-order-review">
     <strong>{uiString("Orders")} · {review.count}</strong>
     <span>{uiString("Maximum paid requests")} · {review.requests}</span>
-    <span>{uiString("Results appear at midnight, up to {{count}} at a time.", { count: CLOCK_ACTION_LIMIT })}</span>
+    <span>{uiString("Results appear at midnight, up to {{count}} at a time.", { count: standard ? READY_LIMIT : CLOCK_ACTION_LIMIT })}</span>
     <div>
       <button type="button" className="oh-tap" onClick={() => setReview(null)}>{uiString("Cancel")}</button>
       <button type="button" className="oh-tap" data-oh-part="clock.confirmOrders" disabled={committing}
@@ -62,13 +64,53 @@ function EarlyRun({ id }) {
   </div>;
 }
 
+function FrontReview({ id, front }) {
+  const { committing } = useClockActions();
+  const [preview, show] = useState(null);
+  const [busy, checking] = useState(false);
+  const [error, failed] = useState("");
+  const inspect = async () => {
+    checking(true);
+    failed("");
+    const next = await campaignClock.reviewFront(id);
+    if (!next) failed(uiString("No free divisions can reach this border."));
+    show(next);
+    checking(false);
+  };
+  return <div data-oh-part="clock.staff" className="oh-order-review">
+    <strong>{uiString(front.land === "advance" ? "Offensive line" : "Hold the border")} · {translateNow(front.area)}</strong>
+    <div>{uiString("All free divisions that can reach this front")}</div>
+    {error && <span role="alert">{error}</span>}
+    {preview && <>
+      <span>{uiString("Divisions")} · {preview.count} · {uiString("At midnight")}</span>
+      <span>{uiString("Confirming this order returns control of the army to you.")}</span>
+    </>}
+    <div>
+      <button type="button" className="oh-tap" disabled={busy || committing}
+        onClick={() => preview ? show(null) : campaignClock.dismissFront(id)}>
+        {uiString(preview ? "Cancel" : "Decline")}
+      </button>
+      {preview ? <button type="button" className="oh-tap" data-oh-part="clock.confirmFront"
+        disabled={committing} onClick={() => {
+          if (!preview.confirm()) failed(uiString("The turn changed. Review this item before proceeding."));
+          show(null);
+        }}>{uiString("Confirm order")}</button> :
+        <button type="button" className="oh-tap" data-oh-part="clock.inspectFront"
+          disabled={busy || committing} onClick={inspect}>{uiString(busy ? "Working…" : "Review")}</button>}
+    </div>
+  </div>;
+}
+
 export function OrderStage({ id }) {
-  const { stages, auto, running, limit } = useClockActions();
+  const { stages, auto, running, limit, reasons, recheck, fronts } = useClockActions();
   const status = stages.get(id);
   if (!status || !auto) return null;
   const name = status === "ready" && !running ? "paused" : status;
   return <div data-no-translate="" className="oh-order-stage" data-status={name}>
-    <span>{uiString(labels[name])}</span>
+    <span>{uiString(recheck?.has(id) ? "Awaiting review" : labels[name])}</span>
+    {reasons?.get(id) && <span className="oh-order-reason">{reasons.get(id)}</span>}
+    {fronts?.has(id) && <FrontReview key={id} id={id} front={fronts.get(id)} />}
+    {recheck?.has(id) && <EarlyRun id={id} standard />}
     {["review", "failed", "stopped"].includes(status) &&
       <Release stage={status} id={id}>{uiString(limit ? "Queue for later" :
         status === "failed" ? "Retry" : "Run order")}</Release>}
@@ -82,17 +124,19 @@ export function LiveOrderBadge() {
   const counts = new Map();
   for (const value of stages.values()) counts.set(value, (counts.get(value) ?? 0) + 1);
   const title = [...counts].map(([stage, n]) => uiString(labels[stage]) + " · " + n).join("\n");
-  const needsReview = ["turn", "failed", "review", "stopped", "limit"].some(s => counts.has(s));
+  const needsReview = ["staff", "turn", "failed", "review", "stopped", "limit"].some(s => counts.has(s));
   return <span data-oh-part="hud.actionBadge" data-no-translate="" data-review={needsReview}
     title={title} aria-label={title} className="oh-live-count">{stages.size > 99 ? "99+" : stages.size}</span>;
 }
 
 export const ClockActions = React.memo(function ClockActions({ compact = false, onOpenTime }) {
   const { enabled } = useCampaignClock({ coarse: true });
-  const { auto, stages, running, limit } = useClockActions();
+  const { auto, stages, running, limit, recheck, canCancel } = useClockActions();
   if (!enabled) return null;
   const counts = {};
   for (const stage of stages.values()) counts[stage] = (counts[stage] || 0) + 1;
+  const ordinary = recheck?.size || 0;
+  counts.turn = (counts.turn || 0) - ordinary;
   return <section className="oh-live-orders" data-oh-part="clock.automaticActions" data-no-translate="">
     <label>
       <input type="checkbox" checked={auto} onChange={event => campaignClock.automateActions(event.target.checked)} />
@@ -102,11 +146,15 @@ export const ClockActions = React.memo(function ClockActions({ compact = false, 
       ? "New orders run in the background. Results appear in your news at midnight. Requests may incur charges."
       : "Use a time skip to resolve queued actions. The clock leaves them in the queue.")}</div>
     {auto && stages.size > 0 && <div className="oh-order-stage" role="status">
-      {["working", "ready", "waiting", "paused", "scheduled", "turn"].map(key => counts[key] ?
+      {["working", "ready", "waiting", "paused", "scheduled", "turn", "staff"].map(key => counts[key] ?
         <span key={key}>{uiString(labels[!running && key === "ready" ? "paused" : key])} · {counts[key]}</span> : null)}
-      {counts.scheduled > 0 && <button type="button" className="oh-tap" data-oh-part="clock.cancelOrders"
+      {ordinary > 0 && <>
+        <span>{uiString("Awaiting review")} · {ordinary}</span>
+        <EarlyRun standard />
+      </>}
+      {canCancel && <button type="button" className="oh-tap" data-oh-part="clock.cancelOrders"
         onClick={campaignClock.cancelOrders}>{uiString("Cancel remaining")}</button>}
-      {counts.turn > 0 && onOpenTime && !counts.working && !counts.ready &&
+      {(counts.turn > 0 || ordinary > 0) && onOpenTime && !counts.working && !counts.ready &&
         <button type="button" className="oh-tap" data-oh-part="actions.openTimeSkips" onClick={() => {
           campaignClock.disable();
           onOpenTime();

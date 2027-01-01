@@ -16,6 +16,7 @@
 
 import { lazy } from "react";
 
+import { FREIGHT_CHROME } from "./freightChrome.js";
 import { CONFERENCE_CHROME } from "./conferenceChrome.js";
 import { ARMISTICE_CHROME } from "./armisticeChrome.js";
 import { REGION_CHROME } from "./industrialRegionsChrome.js";
@@ -54,6 +55,7 @@ import { THEMES_CHROME } from "./themesChrome.js";
 import { WARS_AND_FRONTS_2_CHROME } from "./warsAndFronts2Chrome.js";
 
 export const THEMES = Object.freeze({
+  freight: { Page: lazy(() => import("./Freight.jsx")), chrome: FREIGHT_CHROME },
   conference: { Page: lazy(() => import("./Conference.jsx")), chrome: CONFERENCE_CHROME },
   armistice: { Page: lazy(() => import("./Armistice.jsx")), chrome: ARMISTICE_CHROME },
   industrialRegions: { Page: lazy(() => import("./IndustrialRegions.jsx")), chrome: REGION_CHROME },

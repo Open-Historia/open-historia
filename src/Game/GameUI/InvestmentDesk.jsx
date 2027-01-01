@@ -250,7 +250,7 @@ function Portfolio({ entries, ...props }) {
     </section>;
 }
 
-function Desk({ decision, world, country, currency, flags, entries, close }) {
+function Desk({ decision, world, country, currency, flags, entries, close, embedded }) {
     const { game, failed, pending } = decision;
     const running = useTurnRunning(true);
     const ref = useRef(null);
@@ -283,16 +283,18 @@ function Desk({ decision, world, country, currency, flags, entries, close }) {
     };
     const open = entries.filter(row => negotiating(row) || invested(row));
     useEffect(() => {
+        if (embedded) return;
         const panel = ref.current;
         panel.showModal();
         return () => panel.close();
-    }, []);
-    return createPortal(<dialog data-no-translate="" data-oh-part="investment.window" ref={ref}
-        aria-label={t("Investments")} className="oh-capital" onCancel={e => { e.preventDefault(); if (!pending) close(); }}
+    }, [embedded]);
+    const Sheet = embedded ? "section" : "dialog";
+    const content = <Sheet data-no-translate="" data-oh-part="investment.window" ref={ref}
+        aria-label={t("Investments")} className="oh-capital" onCancel={embedded ? undefined : e => { e.preventDefault(); if (!pending) close(); }}
         onKeyDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
         <header><h2><InvestmentIcon />{t("Investments")}</h2>
             <span>{t("Treasury")} {book && cash(book.cashMinor, currency)}</span>
-            <button type="button" aria-label={t("Close")} data-oh-part="investment.close" disabled={pending} onClick={close}>×</button>
+            {!embedded && <button type="button" aria-label={t("Close")} data-oh-part="investment.close" disabled={pending} onClick={close}>×</button>}
         </header>
         <div className="oh-capital-pages">
             <button type="button" data-oh-part="investment.new" aria-pressed={!portfolio} onClick={() => changePage(false)}>
@@ -313,27 +315,31 @@ function Desk({ decision, world, country, currency, flags, entries, close }) {
         <footer>
             {failed && <small role="alert">{t("Try again")}</small>}
             {running && <small role="status">{t("A turn is running. This can be changed once it ends.")}</small>}
-            <button type="button" disabled={pending} onClick={close}>{t("Close")}</button>
+            {!embedded && <button type="button" disabled={pending} onClick={close}>{t("Close")}</button>}
             {!portfolio && <button type="button" data-oh-part="investment.send" className="oh-capital-primary"
                 onClick={() => issue(order, quote.review)}
                 disabled={disabled || !quote || !!quote.barrier || !quote.funded}>
                 {t(foreign ? "Send investment offer" : "Invest")} {quote && cash(quote.row.principal, currency)}
             </button>}
         </footer>
-    </dialog>, document.body);
+    </Sheet>;
+    return embedded ? content : createPortal(content, document.body);
 }
 
-export function InvestmentDesk({ country, world, currency, flags = {} }) {
+export function InvestmentDesk({ country, world, currency, flags = {}, embedded = false }) {
     const [open, toggle] = useState(false);
     const actor = useRuntimeState("game")?.country;
     const decision = useDecision(world, actor);
     if (!decision.enabled || !tradingCountry(world, actor) || !tradingCountry(world, country)) return null;
     const entries = investmentRows(world).filter(row => row.investor === actor || row.host === actor).reverse();
-    const count = entries.filter(r => negotiating(r) || invested(r)).length;
+    if (embedded) return <div data-no-translate="" className="oh-capital-link">
+        <Desk {...{ decision, world, country, currency, flags, entries, embedded }} />
+    </div>;
+    if (country === actor) return null;
     return <div data-no-translate="" className="oh-capital-link">
         <button type="button" className="oh-budget-open" data-oh-part="country.investments" onClick={() => toggle(true)}>
-            <InvestmentIcon />{t(actor === country ? "Investments" : "Offer investment")}
-            <span>{actor === country && !!count && count + " · "}›</span>
+            <InvestmentIcon />{t("Offer investment")}
+            <span>›</span>
         </button>
         {open && <Desk {...{ decision, world, country, currency, flags, entries }} close={() => toggle(false)} />}
     </div>;

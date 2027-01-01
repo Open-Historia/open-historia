@@ -15,6 +15,7 @@ import { settleWarResponses } from "./warReactions.js";
 import { intervalWorld } from "./supplyCalendar.js";
 import { inputMarkets, tradeMarkets } from "./modernDayTrade.js";
 import { factoryRegions } from "./factoryRegions.js";
+import { constructionLines } from "./construction.js";
 import { factoryDay, openShift, plantWork, productionTargets, unitWork, workDone } from "./factoryLine.js";
 import { copySite, callupNeeds, demandFor, emptyDemand, industrialCampaign, pendingForces, planMarkets, postedIndustry, productionSite, recordOutput, startWork } from "./industry.js";
 
@@ -109,21 +110,32 @@ export function industryDesk(world, owner, date, options = {}) {
     startWork(project, date);
     return project;
   };
-  return { site, date, schedule: (target, days) => marketPlan([target], world, date, addGameDays(date, days), options.closing, options.game, options.responseDays),
+  // A standalone preview already passed the Modern Day site checks.
+  // Keep the district ledger active at quarter boundaries just as the
+  // worker does, even when the caller supplied only the local desk.
+  const game = options.game ?? { country: owner, gameDate: date, startDate: "2016-01-01" };
+  return { site, date, schedule: (target, days) => marketPlan([target], world, date, addGameDays(date, days), options.closing, game, options.responseDays),
     demand: productionDemand(world, owner, date, pending.land),
     wings: pending.air.map(copy), ships: pending.sea.map(copy), batches: pending.land };
 }
 
-export const forecastLimit = desk => desk.ships.length + desk.wings.length > 60 ? 180 : 1095;
+export const forecastLimit = desk => desk.site.state.builds.length ? 3650 : 1095;
+
+// Tooltips show the queue at current supply, tax and production rates.
+// Simulating a decade of other countries' budgets on each click would
+// block the map. All actual bills and skips still use the full calendar.
+export const estimateProduction = (desk, days) => shifts(desk, days, true);
 
 // Ignore new orders, further casualties and changes of trade access. An
 // issue to the army reduces inventory and outstanding needs equally. Its
 // training date is therefore irrelevant to this estimate of factory time.
-export function forecastProduction(desk, days = 30) {
+export const forecastProduction = (desk, days = 30) => shifts(desk, days, false);
+
+function shifts(desk, days, estimate) {
   if (!desk) return null;
   const { date, demand } = desk;
   const site = copySite(desk.site);
-  const calendar = site.state.pace && days > 1 ? desk.schedule?.(site, days) : null;
+  const calendar = !estimate && site.state.pace && days > 1 ? desk.schedule?.(site, days) : null;
   const wings = desk.wings.map(row => ({ ...row })), ships = desk.ships.map(row => ({ ...row }));
   const queue = [...site.state.builds, ...wings, ...ships];
   const tasks = queue.map(row => ({ row, initial: row.work, total: row.unitType || row.days != null ? unitWork(row) : plantWork(row.kind) }));
@@ -131,22 +143,28 @@ export function forecastProduction(desk, days = 30) {
   const costs = new Map();
   let total = 0n, first, stocked = null;
   let equipped = site.state.gear >= demand.gear && site.state.vehicles >= demand.vehicles ? 0 : null;
+  let lastCount, layout;
   for (let day = 1; day <= days; day++) {
     const today = addGameDays(date, day - 1);
     if (calendar?.next && calendar.next === today) calendar.advance();
     openShift(site, today);
-    const receipt = factoryDay(site, demand, wings, ships);
+    // Within a private copy only completion removes or reorders jobs.
+    if (site.state.builds.length !== lastCount) {
+      lastCount = site.state.builds.length;
+      layout = constructionLines(site.state.builds);
+    }
+    const receipt = factoryDay(site, demand, wings, ships, layout);
     if (!first) first = receipt;
     const due = addGameDays(date, day);
     if (!due) break;
-    recordOutput(site, due, receipt);
+    if (!estimate) recordOutput(site, due, receipt);
     // Standalone projections don't own the receiving country's desk.
     // The full simulation delivers directly after all shifts instead.
-    if (receipt.recipients) {
+    if (!estimate && receipt.recipients) {
       (site.handoffs ??= []).push(site.bills.at(-1));
       site.productionThrough = addGameDays(date, days) ?? due;
     }
-    if (receipt.cost) {
+    if (!estimate && receipt.cost) {
       costs.set(due, BigInt(receipt.cost));
       total += BigInt(receipt.cost);
     }
@@ -160,10 +178,11 @@ export function forecastProduction(desk, days = 30) {
     const changesAhead = calendar?.next || (site.checkpoint ?? 0) < (site.changes?.length ?? 0);
     // Fiscal changes can ease shortages but cannot reopen a closed port,
     // undo an explicit pause or change an aircraft allocation.
-    if (!receipt.cost && (!changesAhead || (site.speed && !receipt.limited.length))) break;
+    if (!receipt.cost && (!changesAhead || (site.speed && !receipt.limited.length && !receipt.delays))) break;
     if (stocked != null && site.state.builds.every(row => row.paused) &&
       wings.every(row => row.paused || workDone(row)) && ships.every(row => row.paused || workDone(row))) break;
   }
+  if (estimate) return { first, lines, equipped, stocked };
   return { first, total, lines, costs, equipped, stocked, site, wings, ships };
 }
 

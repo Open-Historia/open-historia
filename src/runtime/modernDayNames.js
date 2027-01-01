@@ -1,4 +1,5 @@
 /*! Open Historia — continuity of the 2016 public accounts. AGPL-3.0-or-later. */
+import { inheritTradeRules } from "./tradeRules.js";
 import { inheritInvestments } from "./investmentBook.js";
 import { managedPublicAccount, openingAccountId } from "./projectAllowance.js";
 import { renamePolityInWorld, samePolityName } from "../../server/polityRename.js";
@@ -42,7 +43,7 @@ export function priorEconomies(world, country) {
 }
 
 const fiscalKeys = ["byPolity", "unions", "banks", "hiring", "policy", "policyEffects", "repayments", "projectLimits", "reference"];
-const tradeKeys = ["ventures", "industry", "projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
+const tradeKeys = ["routes", "ventures", "industry", "projects", "completed", "queues", "reserves", "capacity", "effects", "revision", "reconstruction"];
 const rows = (items, fields, from, to) => {
   if (!Array.isArray(items)) return items;
   let copy = items;
@@ -73,7 +74,7 @@ export function renamedGovernment(world, from, to, { recovering = false } = {}) 
     return next;
   };
   const finance = ledger(world.modernDayFinance, fiscalKeys);
-  let trade = inheritInvestments(ledger(world.modernDayTrade, tradeKeys), from, to);
+  let trade = inheritTradeRules(inheritInvestments(ledger(world.modernDayTrade, tradeKeys), from, to), from, to);
   for (const [owner, state] of Object.entries(trade?.industry ?? {})) {
     const builds = rows(state?.builds, ["host"], from, to);
     let bills = state?.bills;

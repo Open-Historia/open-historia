@@ -1,4 +1,5 @@
 /*! Open Historia — portions (troop deployments + era troop types) © 2026 Nicholas Krol, AGPL-3.0-or-later (see LICENSE). */
+import { hashText } from "./textFingerprint.js";
 import { normalizePromptReference, normalizePromptSnapshot } from "./promptSnapshot.js";
 import { normalizeCanonFacts, normalizeHistoryEras, normalizeHistoryYears } from "./historyTiers.js";
 import { JSON_URLS, getPrimedScenarioRegionCatalog, loadTurnRestorePoint, primeJson, publishJsonWriteBatch, readJson, reportPerfOperation, writeJson } from "./assets.js";
@@ -704,7 +705,20 @@ export const normalizeActionEntry = (entry, index = 0) => {
 
 export const normalizeActions = (actions) =>
   normalizeArray(actions)
-    .map((entry, index) => normalizeActionEntry(entry, index))
+    .map((entry, index) => {
+      const row = normalizeActionEntry(typeof entry === "string" ? { text: entry } : entry, index);
+      if (!row) return null;
+      // A read of an old save is not a new order. The in-memory queue
+      // and the independent midnight transaction must see identical data,
+      // even if the original list had only text. New entries created by
+      // normalizeActionEntry keep their own id and creation date.
+      if (!normalizeOptionalString(entry.createdAt)) row.createdAt = "";
+      if (!normalizeOptionalString(entry.id)) {
+        const { id: _generated, ...content } = row;
+        row.id = "legacy-action-" + index + "-" + hashText(JSON.stringify(content));
+      }
+      return row;
+    })
     .filter(Boolean);
 
 const normalizeInteractiveChoice = (entry, index = 0) => {

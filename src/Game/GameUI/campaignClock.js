@@ -1,6 +1,6 @@
 /*! Open Historia — campaign clock controls. AGPL-3.0-or-later (see LICENSE). */
 import { useEffect, useSyncExternalStore } from "react";
-import { createClockActions, emptyActionStatus } from "../../runtime/clockActions.js";
+import { clockKey as key, orderKey, createClockActions, emptyActionStatus } from "../../runtime/clockActions.js";
 import { initialClock, createCampaignClock, clockReasons } from "../../runtime/continuousClock.js";
 import { clockInterruption } from "../../runtime/continuousDay.js";
 import { getLibraryState } from "../../runtime/library.js";
@@ -8,7 +8,7 @@ import { holdMarch, setMarch, marchTime } from "../Map/clockMarch.js";
 import { getRuntimeSlice, subscribeRuntime } from "../../runtime/runtimeStore.js";
 import { isSharedMultiplayerSession } from "../../multiplayer/client/sharedGameBridge.js";
 import { reserveFrontsForClock } from "../AI/frontPrethink.js";
-import { frontsOn, onOldBattlefields } from "../AI/frontsGate.js";
+import { forcesOn, frontsOn, onOldBattlefields } from "../AI/frontsGate.js";
 import { clockOrderAllowance } from "../AI/requestBudget.js";
 import { isSimulationBusy } from "../AI/simulationStatus.js";
 import { isSceneInProgress } from "../AI/interactiveRewind.js";
@@ -23,7 +23,6 @@ export const useCampaignClock = ({ coarse: brief = false } = {}) => {
   const snapshot = brief ? readCoarse : readFine;
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 };
-const key = id => "oh:continuous-time:" + id;
 const today = () => getRuntimeSlice("game")?.gameDate;
 const saved = id => {
   try { return JSON.parse(localStorage.getItem(key(id))) || {}; } catch { return {}; }
@@ -48,7 +47,7 @@ function startOrders(id) {
   let loaded = false;
   let wake;
   const refresh = () => desk.refresh();
-  const store = actor => "oh:continuous-actions:" + id + ":" + actor;
+  const store = actor => orderKey(id, actor);
   const desk = createClockActions({
     read: () => !loaded || id !== getLibraryState().activeGameId || isSharedMultiplayerSession() ? null : {
       game: getRuntimeSlice("game"), world: getRuntimeSlice("world"), actions: getRuntimeSlice("actions"),
@@ -61,9 +60,14 @@ function startOrders(id) {
       try { localStorage.setItem(store(actor), JSON.stringify(value)); } catch { /* session only */ }
     },
     allowance: clockOrderAllowance,
+    async inspect(state, decision, reserved) {
+      const { clockFrontSetting, previewClockFront } = await import("../AI/clockFront.js");
+      const setting = await clockFrontSetting({ ...state, campaignId: id });
+      return previewClockFront(state, decision, setting, reserved);
+    },
     async resolve(rows, state, signal, direct) {
       const { resolveClockOrders } = await import("../AI/clockDecisions.js");
-      return resolveClockOrders(rows, state, signal, undefined, clockOrderAllowance, direct);
+      return resolveClockOrders(rows, { ...state, staff: forcesOn(state.world) }, signal, undefined, clockOrderAllowance, direct);
     },
     publish(value) {
       clearTimeout(wake);
@@ -164,8 +168,10 @@ export const campaignClock = {
   disable: clock.disable,
   automateActions: enabled => orders?.setAuto(enabled),
   releaseActions: (status, id) => orders?.release(status, id),
-  reviewOrders: id => orders?.review(id),
+  reviewOrders: (id, standard) => orders?.review(id, standard),
   cancelOrders: () => orders?.cancel(),
+  reviewFront: id => orders?.reviewFront(id),
+  dismissFront: id => orders?.dismissFront(id),
   setSpeed: clock.setSpeed,
   setEventMonths: clock.setEventMonths,
   toggle: () => fine.running ? clock.pause() : play(),

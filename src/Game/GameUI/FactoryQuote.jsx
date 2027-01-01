@@ -1,6 +1,6 @@
 /*! Open Historia — equipment and delivery times at the point of recruitment. AGPL-3.0-or-later. */
 import React, { useMemo } from "react";
-import { industryDesk, forecastProduction, forecastLimit, productionDemand } from "../../runtime/industryForecast.js";
+import { industryDesk, estimateProduction, forecastLimit, productionDemand } from "../../runtime/industryForecast.js";
 import { factoryTypes, productionOrder } from "../../runtime/industryOrders.js";
 import { industrialCampaign } from "../../runtime/industry.js";
 import { capacityOf, lots, stores, priceOf, productionTargets, unitWork } from "../../runtime/factoryLine.js";
@@ -32,7 +32,7 @@ function quote(world, game, view, group, kind, count) {
         const keys = Object.keys(stores);
         const extra = keys.reduce((sum, k) => sum + priceOf(k, required[k] - previous[k]), 0);
         const values = keys.map(k => ({ label: stores[k], amount: demand[k] / lots[k], stock: site.state[k] / lots[k] }));
-        const output = forecastProduction({ ...desk, demand }, days);
+        const output = estimateProduction({ ...desk, demand }, days);
         const timing = output.equipped === 0 ? t("In stock") :
             site.air && site.state.airShare === 100 ? t("Paused") : timeOf(date, output.equipped, output.first, days);
         return { label: t("Equipment ready"), timing, values, price: price(extra) };
@@ -48,8 +48,8 @@ function quote(world, game, view, group, kind, count) {
     };
     const plan = productionOrder(world, country, date, { op: "order", group, kind, count }, access, desk);
     if (!plan) return { queue, label: t("Order unavailable. Check quantity and queue space."), blocked: true };
-    const output = forecastProduction(industryDesk(plan.world, country, date, access), days);
-    const timing = group === "air" && !site.state.airShare ? t("Paused") : timeOf(date, output.lines[plan.index]?.finish, output.first, days);
+    const output = estimateProduction(industryDesk(plan.world, country, date, access), days);
+    const timing = group === "air" && !site.state.airShare ? t("Paused") : timeOf(date, output.lines[plan.index + count - 1]?.finish, output.first, days);
     return { queue, proposed: plan.name, label: t("Estimated completion"), timing, price: price(plan.cost) };
 }
 
@@ -80,6 +80,7 @@ export function FactoryQuote({ value }) {
         {value.proposed && <b>+ {translateNow(value.proposed)}</b>}
         {value.price && <span>{t("Total cost")} · <b dir="ltr" title={value.price.exact}>{value.price.text}</b></span>}
         <span>{value.label}{value.timing && <> · <b>{value.timing}</b></>}</span>
-        <span style={{ opacity: .8 }}>{t("Country")} → {t("Production")} → {t("Factories")}</span>
+        {value.timing && <span style={{ opacity: .8 }}>{t("Estimates use current supply and tax rates.")}</span>}
+        <span style={{ opacity: .8 }}>{t("Actions")} → {t("Construction")} → {t("Factories")}</span>
     </div>;
 }

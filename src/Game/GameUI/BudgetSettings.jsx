@@ -5,6 +5,9 @@ import { uiString as t } from "../../runtime/translator.js";
 import { budgetOutlook } from "../../runtime/budgetOutlook.js";
 import { Workforce } from "./Workforce.jsx";
 import { hiringFor, hiringOptions } from "../../runtime/workforce.js";
+import { constructionPool } from "../../runtime/construction.js";
+import { factoryRegions } from "../../runtime/factoryRegions.js";
+import { nameKey } from "../../runtime/forces/parties.js";
 import { policyFor, policyLines, economyStamp, previewEconomySettings, receipts, civil } from "../../runtime/budgetPolicy.js";
 import { intelligenceOf, serviceOutlook } from "../../runtime/spycraft.js";
 import { useActiveFeatures } from "../../runtime/gameFeatures.js";
@@ -73,6 +76,7 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
     const { forces } = allocation;
     const militaryShare = rateLabel(Number(next.allocation.spending.defence) * 12 / preview.countryStats[country].economy.gdp);
     const outlook = intelligence ? serviceOutlook(world, country, plan.security) : null;
+    const civilCount = factoryRegions(world)?.nations.get(nameKey(country))?.civil;
     const adjust = k => {
         const [label, min, max] = policyLines[k];
         const area = receipts.includes(k) ? "income" : "spending";
@@ -91,6 +95,11 @@ function BudgetWindow({ country, world, currency, close, decision, initialPage }
                 <button className="oh-budget-percent" type="button" title={t("Reset to default")} onClick={() => update(100)}>{plan[k]}%</button>
             </div>
             <small id={description}>{t(policyHelp[k])}
+                {k === "business" && civilCount != null && <span className="oh-budget-service" data-oh-part="budget.builders">
+                    {t("Available for construction")} · {t("Civilian factories")} <bdi dir="ltr">
+                        {constructionPool(civilCount, current.business).available} → {constructionPool(civilCount, plan.business).available}
+                    </bdi>
+                </span>}
                 {k === "security" && outlook !== null && <span className="oh-budget-service" data-oh-part="budget.service">
                     {t("Service capability")} · {t("Next 30 days")} <bdi dir="ltr">{intelligenceOf(world, country)} → {outlook}/100</bdi>
                 </span>}

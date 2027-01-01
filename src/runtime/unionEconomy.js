@@ -1,4 +1,5 @@
 /*! Open Historia — one national account after a complete union. AGPL-3.0-or-later. */
+import { inheritTradeRules } from "./tradeRules.js";
 import { openingFigures } from "../../server/modernDayEconomyData.js";
 import { resourceFigures } from "../../server/modernDayResourcesData.js";
 import { withDerivedWholeGdpPerCapita } from "../../server/nationalStatNumbers.js";
@@ -8,7 +9,7 @@ import { memberVolume } from "./resourceDemand.js";
 import { plantState } from "./factoryLine.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
 import { inheritReparations } from "./peacePayments.js";
-import { domesticBase, rebuilding, sectors, stockUnits, withTradeRates } from "./modernDayTrade.js";
+import { domesticBase, priceTrade, rebuilding, sectors, stockUnits, withTradeRates } from "./modernDayTrade.js";
 import { isCanonicalGameDate } from "./gameDates.js";
 import { marketKeys, marketLevels } from "./domesticMarket.js";
 import { jobChange, labourPool } from "./workforce.js";
@@ -150,7 +151,7 @@ function supplies(world, host, source, date, sheet, mix) {
       [source]: { ...trade.industry[source], gear: 0, vehicles: 0, builds: [] } };
   }
   // Old procurement orders do not authorise future charges to the heir.
-  for (const key of ["projects", "queues", "effects"]) {
+  for (const key of ["projects", "queues", "effects", "routes"]) {
     if (trade[key]) trade[key] = combined(trade[key], host, source, key === "effects" ? undefined : trade[key][host]);
   }
   return { production, trade, indices };
@@ -199,6 +200,7 @@ export function joinAccounts(world, host, source, incoming, date) {
     ...(local && { market: local }), ...(a.reference + b.reference && { defenceReference: a.reference + b.reference }),
     manufacturing, tradeGdp: gdp, carry: (a.old?.carry ?? 0) + (b.old?.carry ?? 0), reprice: true,
   };
+  if (a.old?.materialDemand || b.old?.materialDemand) next.materialDemand = mix(a.old?.materialDemand || 1, b.old?.materialDemand || 1);
   if (excess) next.excessMinor = cents(excess);
   else delete next.excessMinor;
   const otherMinor = cents(principal - excess);
@@ -210,7 +212,7 @@ export function joinAccounts(world, host, source, incoming, date) {
   return { ...world, reparations: obligations.reparations, countryStats: combined(world.countryStats, host, source, { ...sheet, indices: supply.indices }),
     nationalTreasury: { ...world.nationalTreasury, accounts },
     ...(a.project && { projectFinanceDebt: world.projectFinanceDebt.map(row => row === a.project ? { owner: host, otherMinor } : row) }),
-    modernDayFinance: finance, modernDayTrade: inheritInvestments(supply.trade, source, host) };
+    modernDayFinance: finance, modernDayTrade: inheritTradeRules(inheritInvestments(supply.trade, source, host), source, host) };
 }
 
 // A union can be signed inside a skip, before its operating accounts
@@ -240,5 +242,7 @@ export function paymentOpening(before, posted, date) {
       opening = next;
     }
   }
-  return opening;
+  // The merged economy has different customers and suppliers. Value
+  // their profit at the same opening prices as continuous settlement.
+  return opening === before ? opening : priceTrade(opening);
 }

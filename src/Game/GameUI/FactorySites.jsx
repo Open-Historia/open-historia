@@ -5,11 +5,11 @@ import { bundledFlagUrl } from "../../runtime/countryFlags.js";
 import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { useMotionReduced } from "../../runtime/motion.js";
 import { occupiedSlots, plantKinds } from "../../runtime/factoryAtlas.js";
-import { factories, maximumBuilds, plantWork, priceOf } from "../../runtime/factoryLine.js";
-import { constructionAt, factoryTitle } from "../../runtime/industryOrders.js";
+import { factories, plantWork, priceOf } from "../../runtime/factoryLine.js";
+import { constructionAt, factoryTitle, queuePlacement } from "../../runtime/industryOrders.js";
 import { translateNow, uiString as t } from "../../runtime/translator.js";
 import { useMapScreen } from "../Map/mapScreen.js";
-import { industrialInk, showIndustrialMap } from "../Map/industrialMap.js";
+import { industrialHit, industrialInk, showIndustrialMap } from "../Map/industrialMap.js";
 import { industryBounds, placeLabel, siteCountries, siteMessage, siteResults, statusOf } from "./industryPlaces.js";
 import { AnnualValue, MapGlyph } from "./IndustrySummary.jsx";
 import { useCommittedRef } from "../../runtime/useCommittedRef.js";
@@ -17,7 +17,7 @@ import { cashLabel } from "./countryAccounts.js";
 import { FactoryIcon } from "./FactoryIcon.jsx";
 
 const usedText = row => occupiedSlots(row.area) + "/" + row.area.slots;
-const validCount = n => Number.isInteger(n) && n > 0 && n <= maximumBuilds;
+const validCount = n => Number.isSafeInteger(n) && n > 0 && n <= 10000;
 
 function SlotBar({ row, count }) {
     const { slots, reserved = 0 } = row.area;
@@ -153,6 +153,10 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
     const [id, select] = useState(picker.region);
     const [notice, setNotice] = useState(null);
     const placing = useRef(false);
+    const [requests, setRequests] = useState([]);
+    const [leaving, setLeaving] = useState(false);
+    const pending = requests.reduce((n, item) => n + item.count, 0);
+    const [hover, setHover] = useState("");
     const [country, setCountry] = useState(() => places.find(r => r.id === picker.region)?.country);
     const [bounds] = useState(() => industryBounds(places.filter(r => r.country === country)));
     const [duration] = useState(useMotionReduced("camera") ? 0 : 460);
@@ -162,23 +166,71 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
     const rows = useMemo(() => catalog.filter(r => r.country === country), [catalog, country]);
     const row = rows.find(r => r.id === id);
     const account = row?.host ? row.product : product;
-    const ink = useMemo(() => industrialInk(rows, row?.id || ""), [rows, row]);
-    const ready = row?.status === "open" && queued + count <= maximumBuilds;
-    const buildAt = (site, fill) => constructionAt(site.area, kind, { control: site.control, port: site.port, queued, fill });
+    const ink = useMemo(() => industrialInk(rows, row?.id || "", hover), [rows, row, hover]);
+    const pointed = hover && rows.find(r => r.id === hover);
+    useEffect(() => {
+        let frame, point;
+        const move = event => {
+            point = event.point;
+            if (frame) return;
+            frame = requestAnimationFrame(() => {
+                frame = null;
+                setHover(industrialHit(map, point));
+            });
+        };
+        const clear = () => {
+            cancelAnimationFrame(frame);
+            frame = null;
+            setHover("");
+        };
+        // Box zoom suppresses even a stationary Shift-click on mouseup.
+        // Keep both modifiers for construction and restore the map's own
+        // controls exactly as we found them when leaving the tool.
+        const restore = [map.doubleClickZoom, map.boxZoom].filter(control => control?.isEnabled());
+        for (const control of restore) control.disable();
+        map.on("mousemove", move);
+        map.on("mouseout", clear);
+        map.on("movestart", clear);
+        return () => {
+            cancelAnimationFrame(frame);
+            map.off("mousemove", move);
+            map.off("mouseout", clear);
+            map.off("movestart", clear);
+            for (const control of restore) control.enable();
+        };
+    }, [map]);
+    const ready = row?.status === "open" && validCount(count);
+    const buildAt = (site, fill) => constructionAt(site.area, kind, { control: site.control, port: site.port, fill });
     const batch = row && buildAt(row, true);
-    const pick = async (target, fill = false) => {
+    // Serialise quick clicks behind the current save. Keep the requested
+    // kind, region, recipient and maximum quantity from the actual click.
+    // Re-read the live slot ledger before every subsequent placement.
+    const pick = (target, fill = false) => {
         select(target);
         setNotice(null);
         const site = rows.find(r => r.id === target);
-        if (!site || !direct || picker.reviewing || busy || placing.current) return;
+        if (!site || !direct || picker.reviewing || leaving) return;
         const { order } = buildAt(site, fill);
-        if (!order) return;
-        placing.current = true;
-        try {
-            const placed = await place({ ...order, host: site.host });
-            setNotice(placed ? { title: placeLabel(site), kind, count: order.count } : { failed: true });
-        } finally { placing.current = false; }
+        if (order) setRequests(list => queuePlacement(list, order, site.host, site.free));
     };
+    const request = requests[0];
+    useEffect(() => {
+        if (!request || busy || placing.current) return;
+        const site = places.find(r => r.id === request.region && r.host === request.host);
+        const next = site && constructionAt(site.area, request.kind, {
+            control: site.control, port: site.port, fill: request.count > 1,
+        }).order;
+        const finish = placed => {
+            placing.current = false;
+            if (!placed && site?.free !== 0) setLeaving(false);
+            setNotice(placed ? { title: placeLabel(site), kind: request.kind, count: next.count } : { failed: true });
+            setRequests(list => list.slice(1));
+        };
+        if (!next) return finish(false);
+        next.count = Math.min(request.count, next.count);
+        placing.current = true;
+        place({ ...next, host: request.host }).then(finish, () => finish(false));
+    }, [request, busy, places, place]);
     const livePick = useCommittedRef(pick);
     useEffect(() => showIndustrialMap({ ink, select: (...args) => livePick.current(...args) }), [ink, livePick]);
     useEffect(() => {
@@ -191,20 +243,25 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
             if (before?.isConnected) before.focus?.({ preventScroll: true });
         };
     }, [bounds, duration, map]);
+    // Keep the map mounted until even the last rapid click has been saved.
     useEffect(() => {
+        if (leaving && !request) close();
+    }, [close, leaving, request]);
+    useEffect(() => {
+        const leave = () => setLeaving(true);
         const keyDown = e => {
             if (e.key !== "Escape") return;
             e.preventDefault();
             e.stopImmediatePropagation();
-            close();
+            leave();
         };
         window.addEventListener("keydown", keyDown, true);
-        map.on("contextmenu", close);
+        map.on("contextmenu", leave);
         return () => {
             window.removeEventListener("keydown", keyDown, true);
-            map.off("contextmenu", close);
+            map.off("contextmenu", leave);
         };
-    }, [map, close]);
+    }, [map]);
     const choose = target => {
         const site = preferred(places, target, kind, count);
         if (!site) return;
@@ -228,7 +285,7 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
         <SiteMarkers map={map} rows={rows} selected={id} pick={pick} />
         <section className="oh-site-panel" aria-label={t("Industrial map")} tabIndex={-1} ref={panel}>
             <header><MapGlyph /><strong>{t("Industrial map")}</strong>
-                <button type="button" data-site-close="" aria-label={t("Close")} onClick={close}>×</button></header>
+                <button type="button" data-site-close="" aria-label={t("Close")} onClick={() => setLeaving(true)} disabled={leaving}>×</button></header>
             <CountryChoice {...{ places, country, choose, world, flags }} />
             <Beneficiary row={row} />
             <div className="oh-site-types">
@@ -243,12 +300,16 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
             </div>
             {!picker.reviewing && <div className="oh-site-mode">
                 <div>
-                    <button type="button" aria-pressed={!direct} onClick={() => { setDirect(false); setNotice(null); }}>{t("Details")}</button>
+                    <button type="button" disabled={!!pending} aria-pressed={!direct} onClick={() => { setDirect(false); setNotice(null); }}>{t("Details")}</button>
                     <button type="button" aria-pressed={direct} onClick={() => setDirect(true)}>{t("Build")}</button>
                 </div>
-                <span>{t("Queued")} <b dir="ltr">{queued}/{maximumBuilds}</b></span>
+                <span>{t("Queued")} <b dir="ltr">{queued}</b></span>
             </div>}
-            {direct && <div className="oh-site-guide">{t("Click to build one. Shift-click to fill free slots.")}</div>}
+            {direct && <div className="oh-site-guide">{t("Click anywhere in a region to build one. Shift-click to fill free slots.")}</div>}
+            {direct && <div className="oh-site-stat oh-site-hover" data-site-hover="">
+                <span>{pointed ? placeLabel(pointed) : t("Slots used")}</span>
+                <b dir="ltr">{pointed ? usedText(pointed) : row ? usedText(row) : "—"}</b>
+            </div>}
             <SiteSearch rows={catalog} pick={focus} />
             <div className="oh-site-key">
                 <span data-status="open">{t("Available")}</span>
@@ -272,26 +333,24 @@ export function FactoryMap({ picker, places, product, currency, close, confirm, 
                 {account && <div className="oh-site-stat"><span>{t("Annual output")}</span>
                     <AnnualValue value={account.area(row.area) * row.access} currency={currency} /></div>}
                 {ready ? <Output {...{ product, currency, row, kind, count }} /> :
-                    <small role="status">{siteMessage(row.status) || (queued + count > maximumBuilds
-                        ? t("The construction queue is full.") : t("No available port"))}</small>}
+                    <small role="status">{siteMessage(row.status) || t("No available port")}</small>}
             </div> : <small>{t("Select a region on the map.")}</small>}
             {direct && <>
-                {batch?.limited && <small>{t("Queue space remaining")} · {batch.order.count}</small>}
                 <div className="oh-site-place">
-                    <button type="button" data-site-build="" disabled={!ready || busy} onClick={event => pick(id, event.shiftKey)}>
+                    <button type="button" data-site-build="" disabled={!ready || leaving} onClick={event => pick(id, event.shiftKey)}>
                         <span>{t("Build")} × 1</span>{price(1)}
                     </button>
-                    <button type="button" data-site-fill="" disabled={!batch?.order || busy} onClick={() => pick(id, true)}>
+                    <button type="button" data-site-fill="" disabled={!batch?.order || leaving} onClick={() => pick(id, true)}>
                         <span>{t("Fill free slots")}{batch?.order ? " × " + batch.order.count : ""}</span>
                         {batch?.order && price(batch.order.count)}
                     </button>
                 </div>
                 <div className="oh-site-receipt" role="status" aria-live="polite">
-                    {busy ? t("Processing…") : notice?.failed ? t("Order unavailable. Check quantity and queue space.")
+                    {pending || busy ? t("Processing…") + (pending > 1 ? " × " + pending : "") : notice?.failed ? t("Order unavailable. Check quantity and queue space.")
                         : notice && <>{t("Queued")} · <bdi>{notice.title}</bdi> · {t(factoryTitle[notice.kind])} × {notice.count}</>}
                 </div>
             </>}
-            <button type="button" data-site-choose="" data-quick={direct} disabled={!ready || busy}
+            <button type="button" data-site-choose="" data-quick={direct} disabled={!ready || busy || !!pending || leaving}
                 onClick={() => confirm({ op: "build", kind, count, region: id, host: row.host })}>
                 {direct ? t("Review") : t("Select region")}{count > 1 ? " × " + count : ""}
             </button>

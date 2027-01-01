@@ -88,7 +88,7 @@ test("a missing material pauses progress without charging or erasing an order, s
   site.hold = false;
   assert.ok(factoryDay(site, emptyDemand()).cost > 0);
   assert.equal(site.supplies.metals.stored, 0);
-  assert.equal(site.state.builds[0].work, 37000);
+  assert.equal(site.state.builds[0].work, 44000);
   assert.equal(materialBalance("industry", { need: 0, surplus: 5000 }, 25000, false, 115000).change, -10000);
 });
 
@@ -104,14 +104,14 @@ test("issuing a division and restoring battle damage never exceed the paid store
 });
 
 test("two remaining shifts are forecast and paid only once across a save, a three-day jump and three clock days", () => {
-  const before = reload(withWork({ builds: [{ kind: "civil", work: plantWork("civil") - 6000 }] }));
+  const before = reload(withWork({ builds: [{ kind: "civil", work: plantWork("civil") - 13000 }] }));
   const idle = withWork({});
   const original = JSON.stringify(before);
   const book = modernDayFinanceView(before, owner, day(0));
   const baseline = modernDayFinanceView(idle, owner, day(0));
-  const cost = priceOf("civil", 6000);
+  const cost = priceOf("civil", 13000);
   assert.equal(Number(book.allocation.productionMinor), cost);
-  assert.equal(Number(book.allocation.dailyProductionMinor), priceOf("civil", 5000));
+  assert.equal(Number(book.allocation.dailyProductionMinor), priceOf("civil", 12000));
   assert.equal(baseline.ordinaryExpenditureMinor + cost, book.ordinaryExpenditureMinor);
   assert.ok(book.interestMinor > baseline.interestMinor, "the opening deficit also finances new orders");
   const skip = reload(close(before, 0, 3));
@@ -200,7 +200,7 @@ test("construction, settings, progress and an unavailable harbour use the same l
   assert.deepEqual(result.lines.map(row => row.next), [176, 80000, 0]);
   const active = decide(idle, { ...switchOff, pace: 50 }, landlocked).world;
   const resumed = forecastProduction(industryDesk(active, owner, day(0), landlocked), 1);
-  assert.deepEqual(resumed.lines.map(row => row.next), [2676, 80000, 2500]);
+  assert.deepEqual(resumed.lines.map(row => row.next), [6176, 80000, 6000]);
   assert.ok(resumed.total > 0n);
 });
 
@@ -302,7 +302,7 @@ test("pausing one contract frees its capacity, keeps paid progress through a sav
     assert.equal(out.lines[i].finish, null);
     assert.ok(out.lines[i + 1].finish > 0);
   }
-  assert.equal(out.costs.get(day(1)), BigInt(priceOf("civil",5000) + priceOf("air",3000) + priceOf("sea",3000)));
+  assert.equal(out.costs.get(day(1)), BigInt(priceOf("civil",12000) + priceOf("air",3000) + priceOf("sea",3000)));
   const resumed = decide(world, { group: "sea", op: "resume", at: 0 }).world;
   assert.equal(resumed.forces.yards[0].paused, undefined);
   const after = forecastProduction(industryDesk(resumed, owner, day(0)), 1);

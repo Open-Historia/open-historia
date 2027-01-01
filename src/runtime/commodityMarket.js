@@ -1,4 +1,5 @@
 /*! Open Historia — finite bilateral commodity deliveries. AGPL-3.0-or-later. */
+import { tradePoint, tradeRule } from "./tradeRules.js";
 import { tradingCentres } from "../../server/modernDayTradingCentres.js";
 import { commodityKeys, openingCoverage, openingVolume } from "./resourceDemand.js";
 
@@ -36,7 +37,7 @@ function freightFrom(home) {
 // 65% of the first bid. Competing buyers split oversubscribed offers pro
 // rata before moving down their lists. Every round clears at least one
 // order or exhausts a supplier. No dependence on save-file key order.
-function match(points) {
+export function match(points) {
   const suppliers = [], buyers = [];
   let offered = 0, wanted = 0;
   const deliveries = new Map();
@@ -54,8 +55,9 @@ function match(points) {
     const freight = freightFrom(b.home);
     const list = [];
     for (const s of suppliers) {
-      if (s.name === b.name || b.excluded?.has(s.name)) continue;
-      const cost = freight[s.home] + 1.5 / (1 + s.offer / b.bid) - (b.pacts?.has(s.name) ? 6 : 0);
+      if (s.name === b.name || b.excluded?.has(s.name) ||
+          (b.supplier && b.supplier !== s.name) || (s.customer && s.customer !== b.name)) continue;
+      const cost = (s.customer === b.name ? -24 : 0) + freight[s.home] + 1.5 / (1 + s.offer / b.bid) - (b.pacts?.has(s.name) ? 6 : 0);
       list.push({ seller: s, cost });
     }
     b.list = list.sort((a, z) => a.cost - z.cost || byName(a.seller, z.seller));
@@ -72,7 +74,7 @@ function match(points) {
       while (b.next < b.list.length && b.list[b.next].seller.left <= 0) b.next++;
       if (b.next === b.list.length) continue;
       const first = b.list[b.next].seller;
-      if (round === 0 && b.list.length > 1) {
+      if (round === 0 && b.list.length > 1 && first.customer !== b.name) {
         place(b, first, b.need * .65);
         place(b, b.list[1].seller, b.need * .35);
       } else place(b, first, b.need);
@@ -118,9 +120,10 @@ function reference(key) {
 // A small cache for repeated previews, rankings, factory sites and ticks.
 // Keys include all deal inputs. No changing game or UI object is retained.
 const books = new Map(commodityKeys.map(k => [k, new Map()]));
-function contracts(key, points) {
+export function contracts(key, points) {
+  if (!books.has(key)) books.set(key, new Map());
   const book = books.get(key);
-  const stamp = JSON.stringify(points.map(p => [p.name, p.home, p.offer, p.bid,
+  const stamp = JSON.stringify(points.map(p => [p.name, p.home, p.offer, p.bid, p.customer, p.supplier,
     p.pacts?.size ? [...p.pacts] : null, p.excluded?.size ? [...p.excluded] : null]));
   if (!book.has(stamp)) {
     if (book.size >= 6) book.delete(book.keys().next().value);
@@ -133,7 +136,7 @@ function contracts(key, points) {
 // financing and logistics in the trade ledger, replacing a contracted
 // purchase takes time. Pacts and independence make it easier to replace,
 // but even a fully independent broker needs a willing seller with stock.
-function exclusions(borders, restrictions, key) {
+export function exclusions(borders, restrictions, key) {
   const barred = new Map();
   const ban = (country, name) => {
     if (!barred.has(country)) barred.set(country, new Set());
@@ -172,7 +175,7 @@ function interrupted(market, row, deals, excluded, key, borders, name) {
   row.undelivered = Math.min(row.imports, Math.max(row.undelivered, row.stopped + row.denied));
 }
 
-export function deliverCommodity(markets, key, borders, restrictions, partners) {
+export function deliverCommodity(world, markets, key, borders, restrictions, partners) {
   const barred = exclusions(borders, restrictions, key);
   const points = [];
   let diverted = false;
@@ -180,7 +183,7 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
     const row = market.rows[key];
     const offer = Math.max(0, row.domestic - 100) * row.demand / 100 * available;
     const bid = Math.max(0, row.imports - row.distribution) * row.demand / 100;
-    points.push({ name, home: market.home, offer, bid, pacts: partners.get(name) });
+    points.push(tradePoint(world, name, key, market.home, offer, bid, partners.get(name)));
     if (market.blockade || row.undelivered || barred.has(name)) diverted = true;
     row.exported = 0;
     row.sold = 0;
@@ -199,7 +202,8 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
     point.excluded = barred.get(name);
     interrupted(market, row, regular.deliveries.get(name), point.excluded, key, borders, name);
     point.offer *= 1 - market.blockade;
-    point.bid = Math.max(0, row.imports - row.distribution - row.undelivered) * row.demand / 100;
+    point.bid = Math.max(0, row.imports - row.distribution - row.undelivered) * row.demand / 100 *
+      (tradeRule(world, name, key, "buy").share / 100);
   }
   const trades = diverted ? contracts(key, points) : regular;
   const baseline = reference(key);
@@ -232,21 +236,36 @@ export function deliverCommodity(markets, key, borders, restrictions, partners) 
     }
   }
   const unsold = new Map();
+  let reserved = false;
   let uncommitted = 0;
   for (const point of points) {
     if (!point.offer) continue;
     const free = point.offer - markets.get(point.name).rows[key].sold;
     if (free > point.offer * 1e-10) {
       unsold.set(point.name, free);
-      uncommitted += free;
+      if (point.customer) reserved = true;
+      else uncommitted += free;
     }
   }
   for (const [name, market] of markets) {
     const row = market.rows[key];
     // Spot purchases by the state also need an open source. The local
     // government can buy from domestic producers during a blockade.
-    let overseas = uncommitted - (unsold.get(name) || 0);
-    for (const other of barred.get(name) ?? []) overseas -= unsold.get(other) || 0;
+    let overseas = uncommitted;
+    const source = tradeRule(world, name, key, "buy");
+    const allowed = seller => !barred.get(name)?.has(seller) && name !== seller &&
+      (!source.partner || seller === source.partner);
+    if (source.partner || reserved) {
+      overseas = 0;
+      for (const [seller, free] of unsold) {
+        const to = tradeRule(world, seller, key, "sell").partner;
+        if ((!to || to === name) && allowed(seller)) overseas += free;
+      }
+    } else {
+      overseas -= unsold.get(name) || 0;
+      for (const other of barred.get(name) ?? []) overseas -= unsold.get(other) || 0;
+    }
+    overseas *= source.share / 100;
     row.spareExports = unsold.get(name) || 0;
     row.spot = Math.max(0, overseas) * (1 - market.blockade) +
       Math.max(0, (row.domestic - 100) * row.demand / 100 - row.sold);

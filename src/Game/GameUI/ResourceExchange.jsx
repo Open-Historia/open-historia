@@ -16,7 +16,7 @@ function Amount({ value, currency }) {
     return <bdi title={exact}>{text}</bdi>;
 }
 
-function ExchangePartners({ world, flags, identityIndex, deals, format, currency, label, stopped }) {
+export function ExchangePartners({ world, flags, identityIndex, deals, format, currency, label, stopped }) {
     const [more, setMore] = useState(false);
     if (!deals.length) return null;
     return <div className="oh-exchange-partners" data-interrupted={stopped}>

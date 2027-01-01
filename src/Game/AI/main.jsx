@@ -3784,6 +3784,9 @@ async function buildAdvisorSystemPrompt({ recipient = null, discussionOnly = fal
         // (The seasons and the weather, which the map shows with no words:
         // advisorWeather.js.)
         typed ? "[Current Planned Actions]\n" + variables.plannedActionsWithIds : discussionOnly ? "" : buildAdvisorActionsDirective(variables.plannedActionsWithIds, { carryOut: !meetingMode }),
+        !typed && !discussionOnly &&
+            (await import("../../runtime/clockActions.js")).automaticOrdersEnabled(getLibraryState()?.activeGameId, gameData)
+            ? (await import("./clockDecisions.js")).clockSuggestionScope({ game: gameData, world: worldData }, true) : "",
         discussionOnly || (typed && requestMode !== "action") ? "" :
             advisorOrderStatus(actionData, gameData?.round, { hidden: Boolean(hiddenFinanceEvents?.size) }),
         // What the player tells the advisor to do, done in the same reply

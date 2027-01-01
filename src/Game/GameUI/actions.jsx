@@ -39,6 +39,9 @@ import { queuedActionIds, seatAdviceKey, selectSavedSuggestions, suggestionsFell
 import { refusedOrdersKey } from "./overdueOrders.js";
 import { filedFateLabel } from "../../runtime/filedEvents.js";
 import { ownSupplyWork } from "./supplyProjects.js";
+import { useNationalEconomy } from "./economyPanelAccess.js";
+import { EconomicPanel } from "./EconomicPanel.jsx";
+import { FactoryIcon } from "./FactoryIcon.jsx";
 import { ProjectsBoard, ProjectsTabIcon } from "./projects.jsx";
 import { ADVISOR_DONE_EDGE, ADVISOR_DONE_TEXT, ADVISOR_DONE_TINT } from "./advisorDoneLook.js";
 import { isKnownToPlayer, isProjectOpen } from "../../runtime/projects.js";
@@ -913,6 +916,8 @@ const StandingGoal = ({ country, round, gameDate, isOpen, open = true, onToggle 
 const ACTIONS_TABS = [
     ["actions", "Actions"],
     ["projects", "Projects"],
+    ["construction", "Construction"],
+    ["investments", "Investments"],
 ];
 
 // The tab counts the open projects the player can see: other countries run
@@ -1049,13 +1054,17 @@ const PanelResizeHandle = ({ panelRef, height, onCommit, touch, shown = true }) 
 const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requestedTab = null }) => {
     const { enabled: continuous } = useCampaignClock({ coarse: true });
     const [tab, setTab] = React.useState("actions");
+    const economic = useNationalEconomy();
     // The board is drawn from the first time its tab is opened and then kept,
     // so its search and its ticked tags survive a look at the orders.
     const [boardOpened, setBoardOpened] = React.useState(false);
     const boardProjects = useRuntimeState("world", selectProjects);
     React.useEffect(() => {
-        if (requestedTab?.tab === "actions" || requestedTab?.tab === "projects") setTab(requestedTab.tab);
+        if (ACTIONS_TABS.some(([name]) => name === requestedTab?.tab)) setTab(requestedTab.tab);
     }, [requestedTab]);
+    React.useEffect(() => {
+        if (!economic && (tab === "construction" || tab === "investments")) setTab("actions");
+    }, [economic, tab]);
     React.useEffect(() => {
         if (tab === "projects") setBoardOpened(true);
     }, [tab]);
@@ -1446,7 +1455,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
     return (
         <div data-oh-part="actions.window"
         ref={panelRef}
-        className="oh-government-portfolio"
+        className="oh-government-portfolio" data-ledgers={economic || undefined}
         inert={!isOpen || undefined}
         style={{
             backdropFilter: "blur(8px)",
@@ -1492,11 +1501,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
         }}
         >
         <div data-oh-part="actions.tabs" role="tablist" style={{ display: "flex", gap: ".35rem", minWidth: 0, overflowX: "auto", scrollbarWidth: "none" }}>
-        {ACTIONS_TABS.map(([key, label]) => {
+        {ACTIONS_TABS.slice(0, economic ? 4 : 2).map(([key, label]) => {
             const active = tab === key;
             return (
                 <button data-oh-part="actions.tab"
-                key={key}
+                key={key} data-actions-tab={key}
                 type="button"
                 role="tab"
                 aria-selected={active}
@@ -1504,8 +1513,11 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
                 onClick={() => setTab(key)}
                 style={{ alignItems: "center", background: active ? "var(--oh-ui-active, var(--oh-grey-selected))" : "rgba(255,255,255,.025)", border: "1px solid " + (active ? "var(--oh-ui-accent, var(--oh-grey-border-strong))" : "rgba(255,255,255,.07)"), borderRadius: "8px", color: active ? "white" : "rgba(255,255,255,0.48)", cursor: "pointer", display: "flex", flex: "0 0 auto", fontFamily: "sans-serif", fontSize: ".8rem", fontWeight: 750, gap: ".38rem", padding: isTouch ? ".3rem .62rem" : ".36rem .74rem", whiteSpace: "nowrap" }}
                 >
-                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}>{key === "projects" ? <ProjectsTabIcon /> : <OrdersTabIcon />}</span>
-                <span>{label}</span>
+                <span aria-hidden="true" style={{ display: "inline-flex", opacity: .8 }}>{key === "projects" ? <ProjectsTabIcon /> :
+                    key === "construction" ? <FactoryIcon kind="civil" /> :
+                    key === "investments" ? <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 19V5M3 19H22M6 14l5-5 3 3 7-8m-6 0h6v6" /></svg>
+                    : <OrdersTabIcon />}</span>
+                <span data-no-translate="">{uiString(label)}</span>
                 {key === "projects" && projectCount > 0 && (
                     <span data-no-translate style={{ alignItems: "center", background: active ? "rgba(255,255,255,.14)" : "rgba(255,255,255,.08)", borderRadius: 999, color: active ? "#fff" : "rgba(255,255,255,0.6)", display: "inline-flex", fontSize: ".57rem", fontWeight: 800, height: "1.05rem", justifyContent: "center", minWidth: "1.05rem", padding: "0 .25rem" }}>{projectCount}</span>
                 )}
@@ -1542,6 +1554,9 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
         </button>
         </div>
 
+        {economic && isOpen && (tab === "construction" || tab === "investments") &&
+            <EconomicPanel key={tab} tab={tab} request={requestedTab} mapRef={mapRef} />}
+
         {/* The Projects & Operations board, under the same header (projects.jsx). */}
         {boardOpened && (
             <div style={{ display: tab === "projects" ? "flex" : "none", flex: 1, flexDirection: "column", minHeight: 0 }}>
@@ -1569,7 +1584,7 @@ const ActionsPanel = ({ isOpen, onClose, onOpenTime, onOpenAdvisor, mapRef, requ
         // queued actions right from that conversation (see advisor.jsx), so this
         // is the more direct route into the same plan-the-turn workflow the AI
         // suggestions above offer.
-        onClick={() => onOpenAdvisor(uiString("Let's brainstorm a plan of concrete actions for this round. Ask me what I'm trying to accomplish, then propose specific ones we can queue."))}
+        onClick={() => onOpenAdvisor(uiString("Suggest practical actions I can queue now."))}
         style={{
             background: "var(--oh-ui-overlay-card, rgba(255,255,255,0.05))",
             border: "1px solid var(--oh-ui-line, rgba(255,255,255,0.2))",

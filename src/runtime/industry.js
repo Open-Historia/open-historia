@@ -2,6 +2,8 @@
 import { factoryRegions, localIndustry } from "./factoryRegions.js";
 import { externalPlant } from "./factoryReceipts.js";
 import { factoryArea, plantWeights, recordPlant, startingPlants } from "./factoryAtlas.js";
+import { manufacturingDelays } from "./industrialGoods.js";
+import { policyFor } from "./budgetPolicy.js";
 import { outputFactor } from "./workforce.js";
 import { openingName, priorEconomies } from "./modernDayNames.js";
 import { managedPublicAccount, supportedSheet, supportedWorld } from "./projectAllowance.js";
@@ -44,7 +46,7 @@ export function productionSite(world, owner, market, { air = true, port = true, 
   for (const k of materials) supplies[k] = { ...frame.rows[k], stored: stockUnits(reserve, k) };
   const local = localIndustry(world, owner);
   const hosts = local.access?.hosts;
-  return { owner, ...local, base, speed: frame.speed, supplies,
+  return { owner, ...local, base, speed: frame.speed, business: frame.business, supplies, delays: frame.delays,
     ...(hosts && { hostPorts: navy ? hostPorts ?? hosts : [] }),
     hold: Boolean(reserve?.hold), port, air };
 }
@@ -60,7 +62,7 @@ function marketConditions(world, owner, market, base) {
   rows.industry.mill = { capacity: mill.capacity, imports: mill.imports, exported: mill.exported, missing: mill.inputGap, damage };
   const output = outputFactor(world.modernDayFinance?.byPolity?.[owner]?.market, "industry");
   const speed = Math.round(SHIFT * base.utilisation * output * (1 - damage / 100));
-  return { rows, speed };
+  return { rows, speed, business: policyFor(world, owner).business, delays: manufacturingDelays(market.goods) };
 }
 
 // Reuse the supply ledger's boundaries. A project finishing on the 12th
@@ -83,7 +85,8 @@ export function planMarkets(sites, world, from, until, closing = world, refresh 
       const prior = site.changes?.at(-1);
       const previous = prior?.rows ?? site.supplies;
       const same = materials.every(k => next.rows[k].gap === previous[k].gap && next.rows[k].surplus === previous[k].surplus);
-      if (same && next.speed === (prior?.speed ?? site.speed) &&
+      if (same && JSON.stringify(next.delays) === JSON.stringify(prior ? prior.delays : site.delays) &&
+          next.business === (prior?.business ?? site.business) && next.speed === (prior?.speed ?? site.speed) &&
           JSON.stringify(previous.industry.mill) === JSON.stringify(next.rows.industry.mill)) continue;
       (site.changes ??= []).push({ date, ...next });
     }

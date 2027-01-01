@@ -114,3 +114,11 @@
     background: #bbdef3;
     color: #0c202a;
 }
+.oh-order-reason {
+    flex-basis: 100%;
+    max-width: 100%;
+    color: var(--oh-ui-muted, #c0cddd);
+    font-weight: 400;
+    line-height: 1.4;
+    white-space: pre-wrap;
+}

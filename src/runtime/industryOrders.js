@@ -2,8 +2,9 @@
 import { availableSlots, occupiedSlots } from "./factoryAtlas.js";
 import { resolveRegionName } from "./regionNameFixes.js";
 import { factoryRegions, buildLocation, localIndustry } from "./factoryRegions.js";
+import { constructionLines } from "./construction.js";
 import { hasBuildingPort } from "./factoryMandates.js";
-import { capacityOf, factories, maximumBuilds, plantState, plantWork, priceOf, productionShares, unitWork } from "./factoryLine.js";
+import { capacityOf, factories, maximumBatch, plantState, plantWork, priceOf, productionShares, unitWork } from "./factoryLine.js";
 import { compareGameDates, isCanonicalGameDate } from "./gameDates.js";
 import { industryDesk } from "./industryForecast.js";
 import { applyForcesOp } from "./forces/ops.js";
@@ -17,21 +18,32 @@ import { mayFieldUnitType } from "./unitTypes.js";
 export const factoryTitle = { civil: "Civilian factory", military: "Military factory", docks: "Dockyard" };
 export const serviceTitles = { civil: "Factory construction", air: "Aircraft", sea: "Ships" };
 export const contracts = { sea: "yards", air: "hangars" };
-const validCount = n => Number.isSafeInteger(n) && n >= 1 && n <= maximumBuilds;
+const validCount = n => Number.isSafeInteger(n) && n >= 1 && n <= 10000;
 const target = n => Number.isSafeInteger(n) && n >= 0 && n <= 100000;
 const policy = ({ airShare, pace, spareGear, spareVehicles }) => ({ airShare, pace, spareGear, spareVehicles });
 
 // Map shortcuts quote exactly the build that the ordinary production
 // ledger will recheck. Every plant and pending order consumes one place.
-export function constructionAt(area, kind, { control, port, queued = 0, fill = false }) {
+export function constructionAt(area, kind, { control, port, fill = false }) {
   const used = occupiedSlots(area);
   const free = availableSlots(area);
-  const capacity = Math.max(0, maximumBuilds - queued);
-  const count = Math.min(fill ? free : 1, free, capacity);
+  const count = fill ? free : Math.min(1, free);
   const valid = control && area.secure && Object.hasOwn(factories, kind) &&
     (kind !== "docks" || (port && area.coast)) && validCount(count);
   const order = valid ? { op: "build", kind, count, region: area.id } : null;
-  return { used, order, limited: !!order && fill && count < free };
+  return { used, order };
+}
+
+// Never edit the first entry. Its exact quantity may already be part of
+// an outstanding save. Coalesce only adjacent taps for the same building.
+export function queuePlacement(list, order, host, free) {
+  const prior = list.at(-1);
+  if (list.length > 1 && prior.kind === order.kind && prior.region === order.region && prior.host === host) {
+    const count = Math.min(free, prior.count + order.count);
+    if (count <= prior.count) return list;
+    return [...list.slice(0, -1), { ...prior, count }];
+  }
+  return [...list, { ...order, host }];
 }
 
 export function factoryTypes(world, owner, date) {
@@ -47,7 +59,18 @@ export function factoryTypes(world, owner, date) {
 function stamp(desk, order, cost, name, location) {
   const { site, date, wings, ships, demand } = desk;
   return JSON.stringify([site.owner, date, order, cost, name, site.state, site.air, site.port,
-    site.speed, site.supplies, site.hold, demand, wings, ships, site.access, location]);
+    site.speed, site.business, site.supplies, site.hold, demand, wings, ships, site.access, location]);
+}
+
+// Shift moves one job straight to an end, keeping the relative order of
+// the others. Wing and ship registers can interleave several countries.
+function reprioritize(list, index, op, edge) {
+  const offset = op === "up" ? -1 : 1;
+  if (!list[index + offset]) return false;
+  const target = edge ? (offset < 0 ? 0 : list.length - 1) : index + offset;
+  const [picked] = list.splice(index, 1);
+  list.splice(target, 0, picked);
+  return true;
 }
 
 export function productionOrder(world, country, date, order, access, desk = null) {
@@ -57,9 +80,9 @@ export function productionOrder(world, country, date, order, access, desk = null
   const { site } = current;
   const state = plantState(site.state);
   const { op, group, kind, count, at } = order;
-  let forces = world.forces, title, name, location, cost = 0, index = -1;
+  let forces = world.forces, title, name, location, cost = 0, index = -1, quantity = count;
   if (op === "build") {
-    if (typeof kind !== "string" || !Object.hasOwn(factories, kind) || !validCount(count) || count + state.builds.length > maximumBuilds ||
+    if (typeof kind !== "string" || !Object.hasOwn(factories, kind) || !validCount(count) ||
         (order.region === undefined && order.host)) return null;
     const book = factoryRegions(world);
     if (book) {
@@ -75,14 +98,20 @@ export function productionOrder(world, country, date, order, access, desk = null
       started += record.builds.filter(r => (r.host || builder) === owner && r.kind === kind).length;
     }
     if ((existing?.[kind] || 0) + started + count > 10000) return null;
-    index = state.builds.length;
-    for (let n = 0; n < count; n++) state.builds.push({ kind, work: 0, ...(location && { region: location.id }),
-      ...(host && { host }) });
+    // Extending a line keeps its position even when other lines were
+    // added between the two clicks. An old partial payment stays first.
+    const sameLine = row => row.kind === kind && (row.host || "") === host && row.region === location?.id;
+    const last = state.builds.findLastIndex(sameLine);
+    index = last < 0 ? state.builds.length : last + 1;
+    const paused = last >= 0 && !state.builds.some(row => sameLine(row) && !row.paused);
+    const batch = Array.from({ length: count }, () => ({ kind, work: 0, ...(location && { region: location.id }),
+      ...(host && { host }), ...(paused && { paused: true }) }));
+    state.builds.splice(index, 0, ...batch);
     title = serviceTitles.civil;
     name = factoryTitle[kind];
     cost = priceOf("civil", count * plantWork(kind));
   } else if (op === "order") {
-    if (typeof group !== "string" || typeof kind !== "string" || !Object.hasOwn(contracts, group) || !validCount(count) || !forces ||
+    if (typeof group !== "string" || typeof kind !== "string" || !Object.hasOwn(contracts, group) || !validCount(count) || count > maximumBatch || !forces ||
         !(group === "sea" ? site.port && capacityOf(site).docks > 0 : site.air)) return null;
     const types = factoryTypes(world, country, date);
     const type = types[group].find(row => row.id === kind);
@@ -113,7 +142,30 @@ export function productionOrder(world, country, date, order, access, desk = null
     const i = positions[at];
     name = field ? factoryTypes(world, country, date).types.find(row => row.id === rows[i].unitType)?.name ?? serviceTitles[group]
       : factoryTitle[rows[i].kind];
-    if (op === "cancel") {
+    if (order.line === true) {
+      if (field) return null;
+      const lines = constructionLines(rows);
+      const n = lines.findIndex(line => line.at === i);
+      if (n < 0) return null;
+      const selected = lines[n].positions;
+      quantity = selected.length;
+      if (op === "cancel") {
+        lines.splice(n, 1);
+        title = "Order cancelled";
+      } else if (op === "pause" || op === "resume") {
+        const pause = op === "pause";
+        if (selected.every(j => Boolean(rows[j].paused) === pause)) return null;
+        for (const j of selected) {
+          if (pause) rows[j].paused = true;
+          else delete rows[j].paused;
+        }
+        title = pause ? "Paused" : "Resume";
+      } else {
+        if (!reprioritize(lines, n, op, order.edge === true)) return null;
+        title = "Production priority";
+      }
+      state.builds = lines.flatMap(line => line.positions.map(j => rows[j]));
+    } else if (op === "cancel") {
       title = "Order cancelled";
       rows.splice(i, 1);
     } else if (op === "pause" || op === "resume") {
@@ -126,10 +178,10 @@ export function productionOrder(world, country, date, order, access, desk = null
       else delete rows[i].paused;
       title = pause ? "Paused" : "Resume";
     } else {
-      const j = positions[at + (op === "up" ? -1 : 1)];
-      if (j === undefined) return null;
+      const jobs = positions.map(j => rows[j]);
+      if (!reprioritize(jobs, at, op, order.edge === true)) return null;
+      for (const [pos, j] of positions.entries()) rows[j] = jobs[pos];
       title = "Production priority";
-      [rows[i], rows[j]] = [rows[j], rows[i]];
     }
     if (field) forces = normalizeForces({ ...forces, [field]: rows });
   } else return null;
@@ -138,7 +190,7 @@ export function productionOrder(world, country, date, order, access, desk = null
   const record = { ...trade?.industry?.[country], ...state, port: site.port, air: site.air };
   const draft = { ...world, ...(forces && { forces }),
     modernDayTrade: { ...trade, version: 1, industry: { ...trade?.industry, [country]: record } } };
-  return { world: draft, review: stamp(current, order, cost, name, location), location, title, name, index, cost };
+  return { world: draft, review: stamp(current, order, cost, name, location), location, title, name, index, cost, quantity };
 }
 
 // Resolve the same map name when the player signs and when the project
@@ -159,7 +211,7 @@ export function industryDecision(world, country, date, { sector, review }, acces
     ? t("Factory activity") + " " + sector.pace + "% · " + t("Aircraft") + " " + sector.airShare + "%\n" +
       t("Field equipment") + " " + sector.spareGear + " · " + t("Military vehicles") + " " + sector.spareVehicles
     : (sector.group && sector.group !== "civil" ? nameOf(draft.name) : t(draft.name)) +
-      (sector.count ? " × " + sector.count : "");
+      (draft.quantity ? " × " + draft.quantity : "");
   const job = sector.group === "civil" && localIndustry(world, country).state.builds[sector.at];
   const id = draft.location?.id ?? job?.region;
   const host = draft.location?.title || job?.host;

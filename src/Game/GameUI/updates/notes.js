@@ -54,6 +54,42 @@ import { RELEASES } from "./notesReleases.js";
 // make UPDATES, newest first by date.
 const NEW_UPDATES = [
   {
+    id: "2027-01-construction-trade",
+    kind: "major",
+    date: "2027-01-01",
+    channel: "beta",
+    banners: [{
+      theme: "freight",
+      title: "Construction",
+      lead: "Open Construction and Investments beside Projects.",
+      sections: [
+        { heading: "Industrial map", icon: "map", items: [
+          "Click anywhere in a region to build one. Shift-click to fill free slots.",
+          "Up to 12 civilian factories per region and building type.",
+        ] },
+        { heading: "Factory construction", icon: "gear", items: [
+          "Higher corporate taxes leave fewer factories for construction.",
+          "Check each progress bar for costs, delays and the finish date.",
+        ] },
+      ],
+    }, {
+      theme: "freight",
+      scene: "harbour",
+      title: "Trade",
+      lead: "Open Trade beside Rostra to choose suppliers and set export limits.",
+      sections: [
+        { heading: "Factory inputs", icon: "ship", items: [
+          "Local resources and imports determine how fast factories work.",
+          "Order aircraft from military factories and ships from dockyards.",
+        ] },
+        { heading: "Automatic actions", icon: "people", items: [
+          "Recheck pending orders without skipping time.",
+          "Review front orders before any divisions move.",
+        ] },
+      ],
+    }],
+  },
+  {
     id: "2027-01-war-reactions",
     kind: "major",
     date: "2027-01-01",

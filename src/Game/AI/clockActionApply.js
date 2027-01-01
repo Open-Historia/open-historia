@@ -10,6 +10,8 @@ import { isExactCountryName } from "../../runtime/countrySearch.js";
 import { actionContextFits, clockQueue, clockRoute } from "../../runtime/clockActions.js";
 import { sameValue } from "../../runtime/continuousDay.js";
 import { chatParticipantKey } from "./chatFold.js";
+import { takingCommand } from "../../runtime/commandTransfer.js";
+import { assignClockFront } from "./clockFront.js";
 import { settleOrders } from "./playerFocus.js";
 import { measures, measureValue, projectOnly } from "./clockDecisions.js";
 
@@ -113,7 +115,7 @@ function startProject({ game, world }, decision, eventId, t) {
 // The native day commits the action, its actual effects, its dated
 // report and any outgoing line as one write. Never settle unrelated orders:
 // settleOrders would otherwise mark them overdue, including missing chats.
-export function applyClockActions(latest, patch, items, { catalog, t = s => s } = {}) {
+export function applyClockActions(latest, patch, items, { catalog, front, t = s => s, nameOf = s => s } = {}) {
   const results = [];
   if (!items.length || latest.game.humanCountries?.length) return results;
   const eligible = new Map(clockQueue(latest).map(row => [row.id, row]));
@@ -121,31 +123,53 @@ export function applyClockActions(latest, patch, items, { catalog, t = s => s } 
   const ids = new Set(patch.events.map(e => e.id));
   const cited = new Set(patch.events.flatMap(e => e.impacts?.actionIds || []));
   const newEvents = [];
+  let sent = 0;
   const { game } = patch;
   let world = patch.world, chats = latest.chats;
-  for (const { row, mode, context, decision } of items) {
+  for (const { row, mode, context, decision, confirmed } of items) {
     if (!sameValue(row, eligible.get(row.id)) || clockRoute(row) !== mode || done.has(row.id)) continue;
-    const mark = issue => results.push({ row, issue });
+    const mark = (issue, reason) => results.push({ row, issue, ...(reason && { reason }) });
     const id = "clock-action-" + row.id;
     if (ids.has(id) || cited.has(row.id)) { mark("turn"); continue; }
     try {
       let next = { world, chats };
       let report;
       if (mode === "letter") {
+        // A letter waiting on a reply must not consume a delivery slot
+        // or keep unrelated recipients at the back of the queue.
+        if (sent >= 2) continue;
         const letter = deliver(row, { game, world, chats }, catalog, t);
         if (letter.wait) continue;
         if (letter.issue) { mark(letter.issue); continue; }
         next.chats = letter.chats;
+        sent++;
       } else if (mode === "order") {
         if (!actionContextFits(context, latest) || !actionContextFits(context, { game: latest.game, world })) {
           mark("review");
           continue;
         }
-        const { outcome, title, report: body } = decision;
-        if (!["implement", "project", "refused"].includes(outcome)) { mark("turn"); continue; }
-        const effect = outcome === "project" ? startProject({ game, world }, decision, id, t) :
-          outcome === "implement" ? domesticEffect({ game, world }, decision, t) : { world, receipt: "" };
-        if (!effect) { mark("turn"); continue; }
+        let { outcome, title, report: body } = decision;
+        let effect;
+        const dissolved = row.source === "diplomacy" && row.participants?.find(name => isDissolvedPolity(world, name));
+        if (dissolved) {
+          outcome = "refused";
+          title = t("Diplomacy") + " · " + nameOf(dissolved);
+          body = t("A country is dissolved") + " · " + nameOf(dissolved);
+          effect = { world, receipt: "" };
+        } else if (outcome === "staff") {
+          if (!confirmed) { mark("review"); continue; }
+          const updated = assignClockFront({ game, world }, row, decision, confirmed, front);
+          if (!updated) { mark("staff", t("No available units can carry out these orders.")); continue; }
+          title = t(decision.land === "advance" ? "Offensive line" : "Hold the border") + " · " + nameOf(decision.area);
+          body = t("Chief of staff") + " · " + t("Divisions") + " · " + confirmed.length;
+          effect = { world: updated, receipt: t("Orders") + " · " + t("Confirmed") };
+          next.command = takingCommand(patch.game, ["land"]);
+        } else {
+          if (!["implement", "project", "refused"].includes(outcome)) { mark("turn"); continue; }
+          effect = outcome === "project" ? startProject({ game, world }, decision, id, t) :
+            outcome === "implement" ? domesticEffect({ game, world }, decision, t) : { world, receipt: "" };
+          if (!effect) { mark("turn", t("The turn changed. Review this item before proceeding.")); continue; }
+        }
         // Correspondence and restricted work stay inside the government.
         // Old or incomplete classifications never widen their audience.
         const publish = outcome === "implement" && decision.visibility === "public" &&
@@ -162,11 +186,12 @@ export function applyClockActions(latest, patch, items, { catalog, t = s => s } 
       const [settled] = settleOrders([row], report ? [report] : [], { round: game.round });
       if (settled.status !== "resolved") { mark("failed"); continue; }
       if (report) newEvents.push(report);
+      if (next.command?.game) patch.game = next.command.game;
       world = next.world;
       chats = next.chats;
       done.set(row.id, settled);
       mark("");
-    } catch { mark("turn"); }
+    } catch { mark(confirmed ? "staff" : "turn", t("The turn changed. Review this item before proceeding.")); }
   }
   if (newEvents.length) {
     // At the turn of the month, reflect the final values in the chart

@@ -1,19 +1,18 @@
 /*! Open Historia — factory time, materials and finished stores. AGPL-3.0-or-later. */
 import { factoryArea, plantWeights, readLocations, recordPlant } from "./factoryAtlas.js";
-import { hasBuildingPort, openForBuilding, projectSite, waitingForSlot } from "./factoryMandates.js";
+import { allocateConstruction, creditConstruction, plantWork, SHIFT } from "./construction.js";
+export { buildingDays, plantWork, SHIFT } from "./construction.js";
 import { compareGameDates } from "./gameDates.js";
 import { dailySurplus, RESERVE_DAY, RESERVE_LIMIT, suppliedOutput } from "./modernDayTrade.js";
 
 // These are campaign units. A factory-day is 1,000 whole steps. Work in
 // progress, contract prices in cents and issues from stores survive a save
 // without rounding through a displayed percentage, currency or date.
-export const SHIFT = 1000;
 export const factories = { civil: "Civilian factories", military: "Military factories", docks: "Dockyards" };
 export const stores = { gear: "Field equipment", vehicles: "Military vehicles" };
 export const lots = { gear: 100, vehicles: 500 };
 export const materials = ["energy", "metals", "industry"];
-export const buildingDays = { civil: 180, military: 240, docks: 300 };
-export const maximumBuilds = 20;
+export const maximumBatch = 24;
 export const productionShares = [0, 25, 50, 75, 100];
 const item = (gear, vehicles) => ({ gear: gear * lots.gear, vehicles: vehicles * lots.vehicles });
 const kits = { infantry: item(100, 10), armor: item(100, 80), artillery: item(80, 35), garrison: item(60, 0) };
@@ -23,7 +22,6 @@ const quantity = n => integer(n, 1e10);
 export const queueWork = row => integer(row?.work, 3650 * SHIFT);
 export const unitWork = row => SHIFT * Math.max(1, integer(row?.days, 3650, 1));
 export const workDone = row => queueWork(row) >= unitWork(row);
-export const plantWork = kind => buildingDays[kind] * SHIFT;
 export const priceOf = (key, steps) => rates[key].cents * steps;
 
 // Input coefficients in millionths of national daily demand, per step
@@ -41,7 +39,7 @@ export function plantState(value) {
   const count = key => integer(value?.[key], 10000);
   const builds = [];
   if (Array.isArray(value?.builds)) {
-    for (const row of value.builds.slice(0, maximumBuilds)) {
+    for (const row of value.builds) {
       if (!Object.hasOwn(factories, row?.kind)) continue;
       builds.push({ kind: row.kind, work: integer(row.work, plantWork(row.kind) - 1),
         ...(typeof row.region === "string" && factoryArea(row.region) && { region: row.region }),
@@ -131,6 +129,8 @@ export function openShift(site, date) {
   while (site.changes?.[index] && compareGameDates(site.changes[index].date, date) <= 0) {
     const next = site.changes[index++];
     site.speed = next.speed;
+    site.delays = next.delays;
+    if (next.business !== undefined) site.business = next.business;
     for (const key of materials) Object.assign(supplies[key], next.rows[key]);
     site.checkpoint = index;
   }
@@ -144,7 +144,7 @@ export function openShift(site, date) {
 
 // Called with private mutable copies only, in the engine and its previews.
 // Existing ship and wing orders are the actual production lines.
-export function factoryDay(site, demand, wings = [], ships = []) {
+export function factoryDay(site, demand, wings = [], ships = [], layout) {
   const { state, base, supplies } = site;
   const capacity = capacityOf(site);
   const speed = Math.round(site.speed * state.pace / 100);
@@ -153,10 +153,8 @@ export function factoryDay(site, demand, wings = [], ships = []) {
   const needed = productionTargets(state, demand);
   const add = (key, work, row = null) => { if (work > 0) actions.push({ key, work, row }); };
   const make = key => (row, steps) => add(key, steps, row);
-  const civ = state.builds.filter((row, i) => openForBuilding(site, row) && !waitingForSlot(site, row, i) &&
-    (row.kind !== "docks" || hasBuildingPort(site, row)) &&
-    (!site.access || (row.region && !site.access.closed.includes(projectSite(row)))));
-  assign(civ, Math.floor(capacity.civil * speed), 5 * speed, row => plantWork(row.kind), make("civil"));
+  const building = state.builds.length ? allocateConstruction(site, capacity.civil, speed, layout) : null;
+  if (building) for (const line of building.lines) add("civil", line.work, line);
   if (site.port) assign(ships, Math.floor(capacity.docks * speed), 3 * speed, unitWork, make("sea"));
 
   // Aircraft and ground forces share a finite pool. Idle shares are lent
@@ -181,6 +179,19 @@ export function factoryDay(site, demand, wings = [], ships = []) {
 
   const gross = unused(), available = unused();
   const next = { cost: 0, spent: {}, work: {}, used: unused(), available, limited: [], completed: [] };
+  if (building) next.building = building;
+  // Ration the affected lines first. Idle shifts neither cost the
+  // treasury nor consume scarce common inputs needed by other lines.
+  for (const action of actions) {
+    const delay = site.delays?.[action.key];
+    if (delay) {
+      // A positive productivity factor must not round the very last
+      // fraction of a shift down to zero forever. The physical stock
+      // check below still has to pay for every single step.
+      action.work = delay.idle >= 100 ? 0 : Math.max(1, Math.floor(action.work * (100 - delay.idle) / 100 + 1e-8));
+      (next.delays ??= {})[action.key] = delay;
+    }
+  }
   for (const { key, work } of actions) {
     for (const k of materials) gross[k] += rates[key][k] * work;
   }
@@ -194,10 +205,33 @@ export function factoryDay(site, demand, wings = [], ships = []) {
       fraction = Math.min(fraction, possible / gross[k]);
     }
   }
-  for (const { key, work, row } of actions) {
-    const steps = Math.floor(work * fraction + 1e-8);
+  // With a shared shortage, a line one step from completion used to
+  // receive floor(1 * fraction) every single day. Give sub-step shares
+  // one whole step in queue order where all three inputs are in stock.
+  // Reserve those inputs before dividing the rest, so this never grants
+  // extra work, spends material twice or draws from an empty reserve.
+  if (fraction > 0 && fraction < 1) {
+    let remaining;
+    for (const action of actions) {
+      if (!action.work || action.work * fraction + 1e-8 >= 1) continue;
+      remaining ??= Object.fromEntries(materials.map(k => [k, available[k] * scale]));
+      const rate = rates[action.key];
+      action.minimum = materials.every(k => remaining[k] >= rate[k]) ? 1 : 0;
+      for (const k of materials) {
+        remaining[k] -= rate[k] * action.minimum;
+        gross[k] -= rate[k] * action.work;
+      }
+    }
+    if (remaining) {
+      fraction = 1;
+      for (const k of materials) if (gross[k] > remaining[k]) fraction = Math.min(fraction, remaining[k] / gross[k]);
+    }
+  }
+  for (const { key, work, row, minimum } of actions) {
+    const steps = minimum ?? Math.floor(work * fraction + 1e-8);
     if (!steps) continue;
-    if (row) row.work = queueWork(row) + steps;
+    if (key === "civil") creditConstruction(state.builds, row, steps);
+    else if (row) row.work = queueWork(row) + steps;
     else state[key] += steps;
     const price = priceOf(key, steps);
     next.cost += price;

@@ -1,4 +1,5 @@
 /*! Open Historia — one day of continuous time. AGPL-3.0-or-later (see LICENSE). */
+import { clockFrontSetting } from "./clockFront.js";
 import { resumeCeasefires } from "../../runtime/ceasefire.js";
 import { priceTrade, tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { settleReserves } from "../../runtime/strategicReserves.js";
@@ -194,6 +195,9 @@ export const commitDay = async (day, current, orders) => {
     const countries = await loadCountryNames().catch(() => null);
     if (countries) catalog = mergePolityCatalog(countries, day.world);
   }
+  const front = orders?.needsFront?.() ? await clockFrontSetting({
+    game: day.base.game, world: day.world, campaignId,
+  }).catch(() => null) : null;
   const result = await mutateCanonicalTurnState(async latest => {
     if (!current()) return null;
     const reason = blocked(campaignId, latest.world);
@@ -211,7 +215,7 @@ export const commitDay = async (day, current, orders) => {
     }
     if (!current() || blocked(campaignId, latest.world)) return null;
     if (orders) {
-      results = applyClockActions(latest, outcome.patch, orders.take(latest), { catalog, t: uiString });
+      results = applyClockActions(latest, outcome.patch, orders.take(latest), { catalog, t: uiString, nameOf: translateNow, front });
     }
     commitClockDiplomacy(latest, outcome.patch, day.letters, isActiveFeatureEnabled("espionage"));
     outcome.patch.world = postServiceReserves(outcome.patch.world, outcome.patch.game, plan.from, day.regions);

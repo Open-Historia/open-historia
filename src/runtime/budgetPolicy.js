@@ -102,6 +102,13 @@ export function allocateBudget({ world, country, gdp, originalRevenue, originalS
     marketRevenue += income[k] - levy;
     revenue += income[k] - standard;
   }
+  // The trade book carries annual dollars at a tax index of 100. Scale
+  // to the chosen rate and cents. Limit exposure for small entrepôts.
+  const exposure = portion(income.business, .35);
+  const assessment = Number.isSafeInteger(trade?.tradeTax) ? BigInt(trade.tradeTax) * BigInt(p.business) : 0n;
+  const tradeTax = assessment > exposure ? exposure : assessment < -exposure ? -exposure : assessment;
+  income.business += tradeTax;
+  revenue += tradeTax;
   income.other = unallocated;
   const baseline = BigInt(Math.round(gdp * forces.baseline));
   const provision = baseline > originalSpending ? originalSpending : baseline;
@@ -127,7 +134,7 @@ export function allocateBudget({ world, country, gdp, originalRevenue, originalS
   }
   military.land += remainder;
   const due = portion(portion(portion(originalRevenue, .06), p.customs / 100), taxBase(market,"customs"));
-  return { revenue, ordinary, income, spending, military, forces, policy:p, marketRevenue, lostCustoms: due - income.customs };
+  return { revenue, ordinary, income, spending, military, forces, policy:p, marketRevenue, tradeTax, lostCustoms: due - income.customs };
 }
 
 // Split a rounded monthly total in proportion to the exact annual lines.

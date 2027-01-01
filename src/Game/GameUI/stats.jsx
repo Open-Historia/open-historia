@@ -60,6 +60,7 @@ import { BudgetSettings } from "./BudgetSettings.jsx";
 import { InvestmentDesk } from "./InvestmentDesk.jsx";
 import { CountryResources } from "./CountryResources.jsx";
 import { IndustrySummary } from "./IndustrySummary.jsx";
+import { openEconomyPanel } from "./economyPanelAccess.js";
 import { CountryProduction } from "./ProductionPanel.jsx";
 import { tradeEnabled } from "../../runtime/modernDayTrade.js";
 import { CountryActions } from "./CountryActions.jsx";
@@ -2994,9 +2995,9 @@ const StatsPaneBody = ({ active, mapRef, requestedTarget = "", onConsumeTarget, 
             {productionEnabled && <button data-oh-part="country.tab" data-oh-production-tab=""
             type="button"
             aria-pressed={statsView === "production"}
-            onClick={() => setStatsView("production")}
+            onClick={() => isPlayer ? openEconomyPanel("construction", player.code, 2) : setStatsView("production")}
             style={statsSubtabStyle(statsView === "production", touch)}
-            ><CountrySymbol name="production" /><span>{uiString("Production")}</span></button>}
+            ><CountrySymbol name="production" /><span>{uiString(isPlayer ? "Construction" : "Production")}</span></button>}
             <button data-oh-part="country.tab"
             type="button"
             aria-pressed={statsView === "ranking"}

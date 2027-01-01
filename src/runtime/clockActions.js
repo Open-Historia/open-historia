@@ -1,11 +1,28 @@
 /*! Open Historia — orders in continuous time. AGPL-3.0-or-later (see LICENSE). */
 import { hasActorControl, playerActionsFor } from "./playerControlActions.js";
 import { sameValue } from "./continuousDay.js";
+import { isDissolvedPolity } from "./ownerNames.js";
+import { relationsOf } from "./forces/parties.js";
 import { diffGameDays } from "./gameDates.js";
 
 export const CLOCK_ACTION_LIMIT = 4;
+// Keep at most two complete background batches for the next midnight.
+// Explicit extra-budget approvals still settle one batch at a time.
+export const READY_LIMIT = 2 * CLOCK_ACTION_LIMIT;
 const MAX_INPUT = 6000;
 const control = game => JSON.stringify([game.country, game.playerControl?.revision ?? 0]);
+
+// A caller preparing suggestions can read these preferences without
+// starting the map, the clock or its workers.
+export const clockKey = id => "oh:continuous-time:" + id;
+export const orderKey = (id, actor) => "oh:continuous-actions:" + id + ":" + actor;
+export function automaticOrdersEnabled(id, game) {
+  if (!id || !game?.country || game.humanCountries?.length) return false;
+  try {
+    const read = key => JSON.parse(globalThis.localStorage.getItem(key));
+    return read(clockKey(id))?.enabled === true && read(orderKey(id, control(game)))?.auto !== false;
+  } catch { return false; }
+}
 
 // Single player only. A country switch can leave several governments' queues
 // in the same file. Ambiguous identities cannot be used as payment receipts.
@@ -26,6 +43,24 @@ export const clockRoute = row => {
   if (!row.text?.trim() || row.text.length > MAX_INPUT || row.kind !== "action") return "turn";
   return "order";
 };
+
+export const staffEligible = row => clockRoute(row) === "order" && row.source !== "diplomacy" &&
+  !row.participants?.length && !row.invitees?.length;
+export function clockTargets(game, world) {
+  const wars = world.wars ?? [];
+  const { hostile } = relationsOf({ wars });
+  const targets = new Set();
+  for (const war of wars) {
+    if (war.status !== "active") continue;
+    const a = war.sideA ?? [], b = war.sideB ?? [];
+    const others = a.includes(game.country) ? b : b.includes(game.country) ? a : [];
+    for (const name of others) if (hostile(game.country, name) && !isDissolvedPolity(world, name)) targets.add(name);
+  }
+  return [...targets].slice(0, 24);
+}
+
+const staffFits = (item, state) => staffEligible(item.row) && ["advance", "hold"].includes(item.decision.land) &&
+  actionContextFits(item.context, state) && clockTargets(state.game, state.world).includes(item.decision.area);
 
 // Record only authority that matters to this decision. An ordinary midnight,
 // a change in cash or a march need not invalidate a reply. A war, a switch of
@@ -60,15 +95,17 @@ const openBudget = () => ({ allowed: true, left: Infinity });
 // One batch at a time. Never hold a campaign write lock while waiting for an
 // answer. The day takes a copy of ready orders, then rechecks each one in its
 // own transaction. Only a successful publication acknowledges this delivery.
-export function createClockActions({ read, load, save, resolve, publish, allowance = openBudget, timeout = 120000 }) {
+export function createClockActions({ read, load, save, resolve, inspect, publish, allowance = openBudget, timeout = 120000 }) {
   let actor = "", preferences = null, enabled = false, auto = true;
   let running = false, committing = false, closed = false, pending = null;
   let planned = new Map(), limit = null;
   const ready = new Map(), held = new Map(), acknowledged = new Map();
+  // Reasons can refer to a private undertaking. Keep them in memory only.
+  const reasons = new Map(), proposals = new Map();
   // One explicit confirmation covers only the exact rows on screen. Never
   // extend it to an edit, another government, or work added later.
   const approved = new Map();
-  let stamp = "";
+  let stamp = "", emptyReplies = 0;
   const stop = () => {
     const job = pending;
     pending = null;
@@ -81,38 +118,47 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
     for (const [id, row] of planned) {
       const mode = clockRoute(row);
       stages.set(id, held.get(id) || (!auto ? "manual" : ready.has(id) ? "ready" :
-        working(id) ? "working" : approved.has(id) ? "scheduled" :
+        working(id) ? "working" : approved.has(id) ? (approved.get(id).standard && limit ? "limit" : "scheduled") :
         mode === "order" && limit ? "limit" :
         !running ? "paused" : mode === "order" || (mode === "letter" && letters++ >= 2) ? "waiting" : "ready"));
     }
     const payable = new Set();
     if (limit?.left && !approved.size) for (const [id, row] of planned) {
-      if (clockRoute(row) === "order" && !working(id) && !ready.has(id) && held.get(id) !== "turn") payable.add(id);
+      if (clockRoute(row) === "order" && !working(id) && !ready.has(id) && !proposals.has(id) && held.get(id) !== "turn") payable.add(id);
     }
-    const next = JSON.stringify([actor, auto, running, committing, limit, [...stages], [...payable]]);
+    const recheck = new Set();
+    for (const [id, row] of planned) {
+      if (held.get(id) === "turn" && clockRoute(row) === "order") recheck.add(id);
+    }
+    const canCancel = approved.size > 0;
+    const fronts = new Map([...proposals].map(([id, item]) => [id, item.decision]));
+    const next = JSON.stringify([actor, auto, running, committing, canCancel, limit, [...fronts], [...stages], [...payable], [...reasons], [...recheck]]);
     if (next === stamp) return;
     stamp = next;
-    publish({ auto, running, committing, stages, limit, payable });
+    publish({ auto, running, committing, canCancel, stages, limit, payable, recheck, fronts, reasons: new Map(reasons) });
   };
   const remember = () => {
     if (!actor || !preferences) return;
     // Only IDs, no order text, chat, or answer in browser preferences.
     // Closing before a manual batch starts revokes that confirmation.
     const awaiting = new Set([...(pending?.rows ?? []).map(row => row.id), ...ready.keys()]);
-    const snapshot = { version: 2, auto, held: [...held, ...[...approved.keys()].map(id => [id, "review"])], awaiting: [...awaiting] };
+    const snapshot = { version: 2, auto, held: [...[...held].map(([id, stage]) => [id, stage === "staff" ? "review" : stage]), ...[...approved.keys()].map(id => [id, "review"])], awaiting: [...awaiting] };
     if (!sameValue(preferences, snapshot)) {
       preferences = snapshot;
       save(actor, snapshot);
     }
   };
-  const hold = (id, status) => {
+  const hold = (id, status, reason = "") => {
+    if (reason) reasons.set(id, reason);
+    else reasons.delete(id);
+    proposals.delete(id);
     held.set(id, status);
     approved.delete(id);
     ready.delete(id);
   };
   const begin = async (rows, state, direct) => {
     const controller = new AbortController();
-    const job = { rows, controller, context: actionContext(state), personal: approved.size > 0 };
+    const job = { rows, controller, context: actionContext(state), personal: approved.size > 0, standard: !!approved.get(rows[0].id)?.standard };
     pending = job;
     for (const row of rows) approved.delete(row.id);
     remember();
@@ -128,19 +174,35 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
     if (job !== pending) return;
     pending = null;
     if (response?.deferred) {
-      if (direct) for (const row of rows) if (live(planned, row)) hold(row.id, "review");
+      if (job.personal) {
+        for (const row of rows) if (live(planned, row)) {
+          if (direct || !job.standard) hold(row.id, "review");
+          else approved.set(row.id, { ...job.context, standard: true });
+        }
+      }
       refresh(response.deferred);
       return;
     }
     for (const row of rows) {
       if (!live(planned, row)) continue;
-      const decision = response?.get(row.id);
-      if (!decision || decision.outcome === "turn") hold(row.id, decision ? "turn" : "failed");
-      else ready.set(row.id, { row, context: job.context, decision });
+      const decision = response instanceof Map ? response.get(row.id) : null;
+      if (!decision) hold(row.id, "failed");
+      else if (decision.outcome === "turn") hold(row.id, "turn", decision.report?.trim()?.slice(0, 360));
+      else if (decision.outcome === "staff") {
+        const item = { row, context: job.context, decision };
+        if (typeof inspect !== "function" || !staffFits(item, state)) hold(row.id, "turn");
+        else {
+          hold(row.id, "staff");
+          proposals.set(row.id, item);
+        }
+      } else ready.set(row.id, { row, context: job.context, decision });
     }
     // A real outage should not cost another attempt for each group. Orders
     // we never submitted must be distinguishable from uncertain results.
-    if (!response?.size && rows.some(row => live(planned, row))) {
+    const answered = response instanceof Map && rows.some(row => response.has(row.id));
+    emptyReplies = answered ? 0 : emptyReplies + 1;
+    if ((!(response instanceof Map) || emptyReplies >= 2) && rows.some(row => live(planned, row))) {
+      emptyReplies = 0;
       for (const [id, row] of planned) if (!held.has(id) && !ready.has(id) && clockRoute(row) === "order" &&
         !rows.some(old => old.id === id && !live(planned, old))) hold(id, "stopped");
     }
@@ -156,7 +218,10 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
       return;
     }
     const changed = actor !== control(state.game);
-    if (changed) acknowledged.clear();
+    if (changed) {
+      emptyReplies = 0;
+      acknowledged.clear();
+    }
     const current = new Map(clockQueue(state).map(row => [row.id, row]));
     for (const [id, row] of acknowledged) if (!live(current, row)) acknowledged.delete(id);
     const rows = [...current.values()].filter(row => !acknowledged.has(row.id));
@@ -165,6 +230,8 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
       stop();
       ready.clear();
       held.clear();
+      reasons.clear();
+      proposals.clear();
       approved.clear();
       actor = control(state.game);
       preferences = load(actor) ?? {};
@@ -186,39 +253,50 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
     } else {
       for (const [id, row] of planned) {
         if (live(next, row)) continue;
+        const manual = proposals.delete(id) || approved.delete(id) || ready.get(id)?.confirmed || (pending?.personal && working(id));
         ready.delete(id);
-        const manual = approved.delete(id) || (pending?.personal && working(id));
+        reasons.delete(id);
         if (next.has(id) && manual) hold(id, "review");
         else if (!next.has(id) || held.get(id) !== "review") held.delete(id);
       }
       if (pending && !pending.rows.some(row => live(next, row))) stop();
     }
     planned = next;
+    for (const [id, item] of proposals) if (!staffFits(item, state)) hold(id, "review");
+    for (const [id, item] of ready) if (item.confirmed && !staffFits(item, state)) hold(id, "review");
     for (const row of rows) if (clockRoute(row) === "turn") hold(row.id, "turn");
-    const budget = auto && rows.some(row => clockRoute(row) === "order" && held.get(row.id) !== "turn" && !ready.has(row.id) && !working(row.id))
+    const budget = auto && rows.some(row => clockRoute(row) === "order" && !proposals.has(row.id) && held.get(row.id) !== "turn" && !ready.has(row.id) && !working(row.id))
       ? (deferred?.reason ? deferred : allowance(false)) : openBudget();
     limit = budget.allowed ? null : budget;
     for (const [id, context] of approved) {
-      if (!actionContextFits(context, state) || budget.left === 0) hold(id, "review");
+      if (!actionContextFits(context, state) || (!context.standard && budget.left === 0)) hold(id, "review");
     }
     remember();
-    if (auto && (running || approved.size) && !committing && !pending && !ready.size && !state.blocked) {
-      const direct = !!approved.size && !!limit;
-      const group = rows.filter(row => !held.has(row.id) && clockRoute(row) === "order" &&
-        (approved.size ? approved.has(row.id) : !limit))
-        .sort((a, b) => Number(!!b.overdue) - Number(!!a.overdue)).slice(0, CLOCK_ACTION_LIMIT);
+    // Waiting for a successful publication does not occupy a worker.
+    // Always exclude the reviewed results, including during a save retry.
+    const standard = approved.values().next().value?.standard === true;
+    const room = approved.size && !standard ? (ready.size ? 0 : CLOCK_ACTION_LIMIT) : READY_LIMIT - ready.size;
+    // Never split an approved batch to fill spare places. Otherwise a
+    // five-order approval could spend three requests instead of two.
+    const minimum = approved.size ? Math.min(CLOCK_ACTION_LIMIT, approved.size) : 1;
+    if (auto && (running || approved.size) && !committing && !pending && room >= minimum && !state.blocked) {
+      const direct = !!approved.size && !standard && !!limit;
+      const group = rows.filter(row => !held.has(row.id) && !ready.has(row.id) && clockRoute(row) === "order" &&
+        (approved.size ? approved.has(row.id) && (!standard || running && !limit) : !limit))
+        .sort((a, b) => Number(!!b.overdue) - Number(!!a.overdue)).slice(0, Math.min(room, CLOCK_ACTION_LIMIT));
       if (group.length) void begin(group, state, direct);
     }
     display();
   }
-  function review(id) {
-    if (closed || !enabled || !auto || committing || !limit || approved.size || !limit.left) return null;
+  function review(id, standard = false) {
+    if (closed || !enabled || !auto || committing || approved.size || (!standard && !limit?.left)) return null;
     const state = read();
     if (!state?.game?.country || !state.world || control(state.game) !== actor || state.game.humanCountries?.length) return null;
-    const context = actionContext(state);
+    const context = { ...actionContext(state), standard };
+    const eligible = row => !proposals.has(row.id) && (held.get(row.id) === "turn") === standard;
     const candidates = [...planned.values()].filter(row => (!id || id === row.id) &&
-      clockRoute(row) === "order" && !working(row.id) && !ready.has(row.id) && held.get(row.id) !== "turn");
-    const rows = candidates.slice(0, limit.left * CLOCK_ACTION_LIMIT);
+      clockRoute(row) === "order" && !working(row.id) && !ready.has(row.id) && eligible(row));
+    const rows = standard ? candidates : candidates.slice(0, limit.left * CLOCK_ACTION_LIMIT);
     if (!rows.length) return null;
     const requests = Math.ceil(rows.length / CLOCK_ACTION_LIMIT);
     let used = false;
@@ -228,14 +306,15 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
         if (used || closed || !enabled || !auto || committing || approved.size) return false;
         used = true;
         const latest = read();
-        const budget = allowance(true);
+        const budget = standard ? openBudget() : allowance(true);
         if (!latest?.game?.country || !latest.world || !budget.allowed || budget.left < requests ||
             !actionContextFits(context, latest)) return false;
         const queue = new Map(clockQueue(latest).map(row => [row.id, row]));
         if (!rows.every(row => live(queue, row) && live(planned, row) && !working(row.id) &&
-            !ready.has(row.id) && held.get(row.id) !== "turn")) return false;
+            !ready.has(row.id) && eligible(row))) return false;
         for (const row of rows) {
           held.delete(row.id);
+          reasons.delete(row.id);
           approved.set(row.id, context);
         }
         refresh();
@@ -243,8 +322,42 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
       },
     };
   }
+  // A proposal cannot survive a government switch, a changed war or an
+  // edited order. Even after approval the receipt names exact idle units.
+  // Never pick newly recruited troops to replace ones that became busy.
+  async function reviewFront(id) {
+    const item = proposals.get(id);
+    const valid = state => item && !closed && enabled && auto && !committing && item === proposals.get(id) &&
+      state?.game?.country && state.world && !state.blocked && staffFits(item, state) &&
+      clockQueue(state).some(row => sameValue(row, item.row));
+    const state = read();
+    if (!valid(state)) return null;
+    const reserved = () => new Set([...ready.values()].flatMap(order => order.confirmed ?? []));
+    let ids;
+    try { ids = await inspect(state, item.decision, reserved()); }
+    catch { return null; }
+    if (!valid(read()) || !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+      ids.some(id => !id || typeof id !== "string")) return null;
+    const confirmed = [...ids];
+    return { count: confirmed.length, ...item.decision, confirm() {
+      const current = read();
+      if (!valid(current)) return false;
+      const used = reserved();
+      if (confirmed.some(unit => used.has(unit))) return false;
+      held.delete(id);
+      proposals.delete(id);
+      ready.set(id, { ...item, context: actionContext(current), confirmed });
+      refresh();
+      return true;
+    } };
+  }
   return {
-    refresh, review,
+    refresh, review, reviewFront,
+    dismissFront(id) {
+      if (!enabled || closed || committing || !proposals.has(id)) return;
+      hold(id, "turn");
+      refresh();
+    },
     cancel() {
       if (closed || !enabled) return;
       for (const id of approved.keys()) hold(id, "review");
@@ -271,6 +384,7 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
       if (closed || !enabled || committing || typeof value !== "boolean") return;
       auto = value;
       if (!auto) {
+        for (const [id, item] of ready) if (item.confirmed) hold(id, "review");
         for (const row of pending?.rows ?? []) if (live(planned, row)) hold(row.id, "review");
         for (const id of approved.keys()) hold(id, "review");
         stop();
@@ -278,19 +392,23 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
       refresh();
     },
     release(status, id) {
-      if (!enabled || closed || committing || !auto || !["review", "failed", "stopped"].includes(status)) return;
-      for (const [key, stage] of held) if (stage === status && (!id || id === key)) held.delete(key);
+      if (!enabled || closed || committing || !auto || !slow.includes(status) || status === "turn") return;
+      for (const [key, stage] of held) {
+        if (stage !== status || (id && id !== key)) continue;
+        held.delete(key);
+        reasons.delete(key);
+      }
       refresh();
     },
+    needsFront: () => auto && [...ready.values()].some(item => item.confirmed),
     needsCatalog: () => auto && [...planned.values()].some(row => !held.has(row.id) && clockRoute(row) === "letter"),
     take(state) {
       if (!running || !enabled || !auto || closed || control(state.game) !== actor) return [];
       const list = [];
-      let letters = 0;
       for (const row of clockQueue(state)) {
         if (held.has(row.id) || !live(planned, row)) continue;
         const mode = clockRoute(row);
-        if (mode === "unit" || (mode === "letter" && letters++ < 2)) list.push({ row, mode });
+        if (mode === "unit" || mode === "letter") list.push({ row, mode });
         if (mode !== "order") continue;
         const item = ready.get(row.id);
         if (item && sameValue(item.row, row)) list.push({ ...item, mode });
@@ -299,9 +417,14 @@ export function createClockActions({ read, load, save, resolve, publish, allowan
     },
     finish(items) {
       if (closed) return;
-      for (const { row, issue } of items) {
+      for (const { row, issue, reason } of items) {
         if (!live(planned, row)) continue;
-        if (issue) hold(row.id, issue);
+        const approved = ready.get(row.id);
+        if (issue === "staff" && approved?.confirmed) {
+          hold(row.id, "staff", reason);
+          const { context, decision } = approved;
+          proposals.set(row.id, { row, context, decision });
+        } else if (issue) hold(row.id, issue, reason);
         else {
           ready.delete(row.id);
           // The document subscription may trail the transaction by one render.

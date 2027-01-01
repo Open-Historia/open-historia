@@ -2,6 +2,8 @@
 import { currentResponses, publicRecord, supersedeResponse, withWarMeasures } from "./warMeasures.js";
 import { demandFor, estimatedEnergy, newConsumers, openingCoverage } from "./resourceDemand.js";
 import { investedCapacity } from "./investmentBook.js";
+import { goodsKeys, manufacturingDelays } from "./industrialGoods.js";
+import { materialMarkets } from "./materialMarket.js";
 import { deliverCommodity } from "./commodityMarket.js";
 import { outputFactor } from "./workforce.js";
 import { openingName } from "./modernDayNames.js";
@@ -307,7 +309,7 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
         row.disruption = output.disruption;
       }
     }
-    deliverCommodity(result, k, borders, restrictions, partners);
+    deliverCommodity(world, result, k, borders, restrictions, partners);
     for (const [name, { rows }] of result) {
       const stock = world.modernDayTrade?.reserves?.[name];
       const row = rows[k];
@@ -327,6 +329,7 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
       row.shortage = Math.max(0, row.gap - row.covered);
     }
   }
+  materialMarkets(world, result, borders, restrictions, partners);
   // An exporter loses orders only on goods actually denied, proportionally
   // to the customer's size. One small market cannot cripple a large seller.
   for (const [name, market] of result) {
@@ -360,14 +363,22 @@ function marketsWithRoutes(world, figures, borders, buyers = null, priced = worl
     // opening sales affect growth and the tax base. A cancelled purchase
     // is never counted as a windfall for a country unable to import.
     const sales = Math.max(-3, Math.min(3, 10 * exports / gdp(name)));
-    const scarcity = m.shortage * 1.15 + Math.max(...keys.map(k => rows[k].shortage)) * .2;
+    // The four national indices already carry exports in the GDP base.
+    // Charge an additional bottleneck only when specialised inputs fail.
+    const goods = Object.values(m.goods ?? {});
+    const missing = goods.reduce((sum, row) => sum + row.shortage, 0) / (goods.length || 1);
+    const margin = goods.reduce((sum, row) => sum + row.exportChange - row.extraCost, 0);
+    // Tax only the change in profit on physical shipments. The opening
+    // budget includes the regular flow. Gross sales are not public money.
+    m.tradeTax = Math.round(margin * .05) || 0;
+    const scarcity = missing * .25 + m.shortage * 1.15 + Math.max(...keys.map(k => rows[k].shortage)) * .2;
     const cost = Math.max(-15, Math.min(30, terms * .32));
     m.costIndex = round(100 + scarcity + cost);
     m.competitiveness = 100 - clamp(scarcity + Math.max(0, cost), 95);
     m.readinessLoss = readinessLoss(m);
     m.effects = {
       gdpGrowth: round(sales - (100 - m.competitiveness) * .26 - m.exportLoss + Math.max(0, -cost) * .07) || 0,
-      inflation: round(m.shortage * .11 + rows.energy.shortage * .1 + rows.food.shortage * .14 + cost * .12) || 0,
+      inflation: round(missing * .035 + m.shortage * .11 + rows.energy.shortage * .1 + rows.food.shortage * .14 + cost * .12) || 0,
       unemployment: round((100 - m.competitiveness) * .09 + m.exportLoss * .3 - sales * .2) || 0,
     };
   }
@@ -413,7 +424,9 @@ export function priceTrade(world, markets = tradeMarkets(world)) {
     // imports themselves are already reflected in trade and customs.
     const mill = market.rows?.industry;
     if (mill?.capacity > 0 && mill.idle > 0) applied.industrialLoss = Math.round(10000 * clamp(mill.idle / mill.capacity)) / 10000;
-    if ((last[name]?.industrialLoss ?? 0) !== (applied.industrialLoss ?? 0) ||
+    if (Number.isSafeInteger(market.tradeTax) && market.tradeTax) applied.tradeTax = market.tradeTax;
+    if ((last[name]?.tradeTax ?? 0) !== (applied.tradeTax ?? 0) ||
+        (last[name]?.industrialLoss ?? 0) !== (applied.industrialLoss ?? 0) ||
         (last[name]?.customsLoss ?? 0) !== (applied.customsLoss ?? 0)) changed = true;
     if (Object.keys(applied).length) effects[name] = applied;
   }
@@ -454,6 +467,31 @@ function energyEffect(buyer, seller, before, after) {
   return values[0].direct === values[1].direct ? null : { buyer, seller, values };
 }
 
+// Keep factory contracts separate from the broader national accounts.
+// A trade ban can cost a seller the full contract but leave its buyer
+// with little or no downtime if other suppliers can deliver instead.
+function plantImpact(from, target, priorOwn, own, before, after) {
+  if (![priorOwn, own, before, after].every(m => m.goods)) return null;
+  const volume = row => row.find(r => r.name === from)?.value ?? 0;
+  const flows = [before, after].map(({ goods }) => ({
+    sold: goodsKeys.reduce((n, k) => n + volume(goods[k].suppliers), 0),
+    bought: goodsKeys.reduce((n, k) => n + volume(goods[k].customers), 0),
+  }));
+  function changes(country, start, end) {
+    const losses = [start, end].map(m => manufacturingDelays(m.goods) || {});
+    const values = (keys, get) => keys.flatMap(key => {
+      const pair = [0, 1].map(i => Number(get(key, i).toFixed(2)));
+      return pair[0] !== pair[1] ? [{ key, pair }] : [];
+    });
+    const shortages = values(goodsKeys, (key, i) => (i ? end : start).goods[key].shortage);
+    const lines = values([...new Set(losses.flatMap(Object.keys))], (key, i) => losses[i][key]?.idle || 0);
+    return shortages.length || lines.length ? [{ country, shortages, lines }] : [];
+  }
+  const impact = [...changes(from, priorOwn, own), ...changes(target, before, after)];
+  if (!impact.length && flows[0].sold === flows[1].sold && flows[0].bought === flows[1].bought) return null;
+  return { flows, impact };
+}
+
 export function previewSanctions(world, from, target, sector, date, { afterWar = false, warId = "" } = {}) {
   if (!tradingCountry(world, from) || !tradingCountry(world, target) || from === target || !isCanonicalGameDate(date) ||
       (sector !== "none" && !validSector(sector))) return null;
@@ -486,12 +524,13 @@ export function previewSanctions(world, from, target, sector, date, { afterWar =
     return { sector: k, sold: delivery?.value ?? 0, bought: purchase?.value ?? 0 };
   });
   const flows = [exposure(before), exposure(after)];
+  const plants = plantImpact(from, target, priorOwn, own, before, after);
   const energy = energyEffect(target, from, before, after) ?? energyEffect(from, target, priorOwn, own);
-  const review = JSON.stringify([from, target, sector, existing, closed, afterWar, warId, flows, energy, before.readinessLoss, after.readinessLoss,
+  const review = JSON.stringify([from, target, sector, existing, closed, afterWar, warId, flows, plants, energy, before.readinessLoss, after.readinessLoss,
     ...[before, after].flatMap(m => [m.independence, m.pressure, m.exportPressure, m.competitiveness, m.shortage,
       m.effects.gdpGrowth, ...keys.map(k => m.rows[k].delivered)]).concat(
       priorOwn.effects.gdpGrowth, own.effects.gdpGrowth,
       after.effects.gdpGrowth - before.effects.gdpGrowth,
       own.effects.gdpGrowth - priorOwn.effects.gdpGrowth).map(n => n.toFixed(2))]);
-  return { before, after, own, priorOwn, review, flows, energy, world: afterWar ? draft : priceTrade(draft, forecast) };
+  return { before, after, own, priorOwn, review, flows, plants, energy, world: afterWar ? draft : priceTrade(draft, forecast) };
 }

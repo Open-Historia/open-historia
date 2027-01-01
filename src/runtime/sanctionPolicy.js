@@ -1,4 +1,5 @@
 /*! Open Historia — responses by civilian governments. AGPL-3.0-or-later. */
+import { industrialGoods, inputMix } from "./industrialGoods.js";
 import { openingDemocracies } from "../data/modernDayDemocracy.js";
 import { defendersOf } from "./alliances.js";
 import { relationBetween } from "./groupParties.js";
@@ -30,6 +31,9 @@ export function democraticGovernment(world, name) {
 const percent = n => Math.round(n * 1000) / 10;
 const share = (rows, other) => rows.find(row => row.name === other);
 
+const exposureWeights = Object.fromEntries(Object.keys(industrialGoods).map(key =>
+  [key, Math.max(...Object.values(inputMix).map(mix => mix[key] || 0))]));
+
 // Values here are shares of the issuer's own economy. A small isolated
 // customer can be dependent on a minor exporter. A supplier accounting for
 // all of a negligible import need should not dictate foreign policy.
@@ -57,6 +61,22 @@ function dependence(world, from, market, target, supplier, stakes, holding) {
     const risk = Math.max(demand / threshold, !optionsOpen && imports > .95 ? demand / .05 : 0);
     options.push({ risk, reason: "supply", key, percent: percent(demand) });
   }
+  // A cheap but irreplaceable input can close an entire production line.
+  // Weigh only the lost quantity that open suppliers could not cover.
+  // Physical and national sales overlap. Compare their risks separately.
+  let factoryRevenue = 0, factorySales = 0;
+  for (const [key, row] of Object.entries(market.goods ?? {})) {
+    factorySales += row.receipts;
+    factoryRevenue += share(row.customers, target)?.value ?? 0;
+    const exposed = row.exposed?.[target] ?? 0;
+    if (exposed <= 0 || !row.demand) continue;
+    const demand = exposed / row.demand;
+    const lost = exposureWeights[key] * demand;
+    options.push({ risk: lost / 12, reason: "supply", key, percent: percent(demand) });
+  }
+  const customerShare = factoryRevenue / gdp;
+  const concentrated = factorySales && factoryRevenue >= .4 * factorySales;
+  options.push({ risk: customerShare / (concentrated ? .008 : .025), reason: "buyer", percent: percent(customerShare) });
   // Divide receipts in dollars by GDP in dollars. Stakes are in cents.
   const sold = revenue / gdp;
   const majorBuyer = sales > 0 && revenue / sales >= .40;
@@ -80,7 +100,8 @@ function restrictedGoods(market, target) {
   return ["industry", "metals", "energy"].find(key => {
     const row = market.rows[key];
     return share(row.suppliers, target) || share(row.customers, target);
-  }) ?? "industry";
+  }) ?? industrialGoods[Object.keys(market.goods ?? {}).find(key =>
+    market.goods[key].exposed?.[target] > 0)]?.sector ?? "industry";
 }
 
 function investedIn(world, target) {

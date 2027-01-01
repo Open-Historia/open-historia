@@ -11,6 +11,7 @@ import { hiringFor, hiringOptions, validHiring } from "./workforce.js";
 import { economyStamp, policyFor, policyLines, policyStamp, previewEconomySettings, validPolicy } from "./budgetPolicy.js";
 import { modernDayFinanceView } from "./modernDayFinance.js";
 import { settleWarResponses } from "./warReactions.js";
+import { resourceName, tradeQuote } from "./tradeOrders.js";
 import { closedTradeRoutes, expireCrisisControls, previewSanctions, sectors, tradeEnabled } from "./modernDayTrade.js";
 import { productionStory, supplyDescription } from "./supplyReports.js";
 import { isSharedGame } from "./humanPolities.js";
@@ -52,6 +53,14 @@ export function supplyDecision({ game, world, events }, request, scenarioId, t, 
     const parties = [...new Set([actor, result.record.host])];
     return { world: result.world, letter: result.letter, event: { ...event, title: result.title,
       description: result.description, audience: parties, concerns: parties } };
+  }
+  if (request.type === "trade" && target === actor) {
+    const quote = tradeQuote(world, actor, sector);
+    if (!quote || quote.review !== review) return null;
+    const title = t(sector.side === "buy" ? "Imports" : "Exports") + " · " + t(resourceName(sector.key));
+    const partner = sector.partner ? nameOf(sector.partner) : t("Automatic");
+    const description = sector.share ? partner + " · " + sector.share + "%" : t("Off");
+    return { world: quote.world, event: { ...event, title, description, audience: [actor] } };
   }
   if (request.type === "industry" && target === actor) {
     const result = industryDecision(world, actor, date, request, factories, t, nameOf, catalog);

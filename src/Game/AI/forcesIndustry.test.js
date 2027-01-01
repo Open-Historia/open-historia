@@ -18,6 +18,8 @@ import { plantWork, priceOf, equipmentFor } from "../../runtime/factoryLine.js";
 import { applyTurn, clockTurn, forecastTurn, forgetForecast, releaseClockRun } from "./forcesTurnCore.js";
 import { clockDayResult } from "./continuousForces.js";
 
+// The fixture has enough civilian plants to fill one regional crew.
+const dailyWork = 12 * 1000;
 const owner = "Russia", date = "2016-01-01", day = n => addGameDays(date, n);
 const game = { country: owner, gameDate: date, startDate: date, round: 1 };
 const unitTypes = JSON.parse(readFileSync(new URL("../../../server/seed/default/world.json", import.meta.url))).unitTypes;
@@ -114,7 +116,7 @@ test("incomplete hulls and aircraft survive reload and checkpoint, then enter th
 });
 
 test("the clock takes its orders and paid stores from the accepted save, including a change on pause", async t => {
-  const { args } = build({ builds: [{ kind: "military", work: plantWork("military") - 10000 }] });
+  const { args } = build({ builds: [{ kind: "military", work: plantWork("military") - 2 * dailyWork }] });
   const state = {};
   t.after(() => releaseClockRun(state));
   const opening = JSON.stringify(args.world);
@@ -123,7 +125,7 @@ test("the clock takes its orders and paid stores from the accepted save, includi
   assert.ok(rehearsal.result.production);
   assert.equal((await daily(args, state)).resumed, false);
   const first = args.world.modernDayTrade.industry[owner];
-  assert.equal(first.builds[0].work, plantWork("military") - 5000);
+  assert.equal(first.builds[0].work, plantWork("military") - dailyWork);
   first.pace = 0;
   assert.equal((await daily(args, state)).resumed, true);
   assert.equal(args.world.modernDayTrade.industry[owner].builds[0].work, first.builds[0].work);
@@ -132,7 +134,7 @@ test("the clock takes its orders and paid stores from the accepted save, includi
   const last = await daily(args, state);
   assert.ok(last.resumed);
   assert.equal(args.world.modernDayTrade.industry[owner].military, 1);
-  assert.equal(productionBill(args.world.modernDayTrade, owner, day(2), day(3)), BigInt(priceOf("civil",5000)));
+  assert.equal(productionBill(args.world.modernDayTrade, owner, day(2), day(3)), BigInt(priceOf("civil", dailyWork)));
 });
 
 test("a skip with a forecast buys exactly as much as a fresh run, each theatre billing its own countries", async t => {
@@ -150,7 +152,7 @@ test("a skip with a forecast buys exactly as much as a fresh run, each theatre b
   assert.deepEqual(resumed.result.production, fresh.result.production);
   const industry = fresh.result.production[0];
   assert.equal(industry.state.gear, 90000);
-  assert.equal(industry.state.builds[0].work, 50000);
+  assert.equal(industry.state.builds[0].work, 10 * dailyWork);
   assert.equal(args.world.modernDayTrade.industry[owner].builds[0].work, 0);
 });
 
@@ -187,8 +189,8 @@ test("construction follows the unit type even if a story promises a one-day deli
     assert.equal(today.forces.wings.length + today.forces.fleets.length, 0);
     run.step();
     const tomorrow = run.result();
-    assert.equal(today.production[0].state.builds[0].work, 5000);
-    assert.equal(tomorrow.production[0].state.builds[0].work, 10000);
+    assert.equal(today.production[0].state.builds[0].work, dailyWork);
+    assert.equal(tomorrow.production[0].state.builds[0].work, 2 * dailyWork);
     assert.equal(today.production[0].bills[0].end, day(1));
     assert.equal(tomorrow.production[0].bills[0].end, day(2));
   } finally { run.release(); }
@@ -292,7 +294,7 @@ test("daily population growth keeps factory shifts and staff in place, an edited
   assert.equal((await daily(args, state)).resumed, true);
   adjust(total + 1000000);
   assert.equal((await daily(args, state)).resumed, false);
-  assert.equal(args.world.modernDayTrade.industry[owner].builds[0].work, 15000);
+  assert.equal(args.world.modernDayTrade.industry[owner].builds[0].work, 3 * dailyWork);
 });
 
 test("a live replacement order costs the same as the two-decimal roster after a save", () => {

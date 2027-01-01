@@ -211,7 +211,7 @@ test("one receipt may include domestic and foreign deliveries, with no phantom c
   const w = order(order(order(linked, ask(home)).world).world, ask(coastal, "military")).world;
   const inputs = pair(w);
   const sponsor = inputs.find(r => r.owner === owner);
-  for (const [i, job] of sponsor.state.builds.entries()) job.work = plantWork(job.kind) - (i < 2 ? 1 : 9500);
+  for (const [i, job] of sponsor.state.builds.entries()) job.work = plantWork(job.kind) - (i < 2 ? 1 : 14500);
   const done = simulate(inputs, Array(16).fill(host));
   const end = copy(postedIndustry(w, done));
   const [first, ...later] = ledger(end).bills;
@@ -267,5 +267,8 @@ test("restoring a mandate honours local orders placed during independence and gr
   assert.ok(first.work > paid);
   assert.equal(second.work, paid);
   const freed = order(restored, { op: "cancel", group: "civil", at: 0 }, host).world;
-  assert.ok(plan(freed, 1).site.state.builds[1].work > paid);
+  // The second plant is ready to start once the first leaves the line.
+  const running = plan(freed, 1);
+  assert.equal(running.site.state.builds[1].work, paid);
+  assert.ok(plan(freed, 90).lines[1].finish > 0);
 });

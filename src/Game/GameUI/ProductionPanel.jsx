@@ -130,61 +130,6 @@ function BuildReview({ offer, plan, currency, sector, busy, confirm }) {
     </div>;
 }
 
-// Economy and Production share one review and the same confirmed order.
-// Keep the optional sector picker out of the way on foreign dossiers.
-export function QuickExpansion({ decision, market, world, country, currency }) {
-    const { game, pending, issue, failed } = decision;
-    const date = game.gameDate;
-    const [open, setOpen] = useState(false);
-    const [selection, setSelection] = useState("");
-    const [recent, setRecent] = useState(null);
-    const panel = useRef(null);
-    const running = useTurnRunning(open);
-    const busy = pending || running;
-    const plan = useMemo(() => productionPlan(world, country, date, market), [world, country, date, market]);
-    const sector = selection || plan?.recommended;
-    const offer = useMemo(() => open && plan && quoteExpansion(world, country, date, sector, plan),
-        [open, plan, world, country, date, sector]);
-    useEffect(() => {
-        if (open || recent) panel.current?.scrollIntoView({ block: "nearest" });
-    }, [open, recent]);
-    if (!plan) return null;
-    const row = plan.steps.find(entry => entry.serial === recent) ?? plan.steps[0];
-    const confirm = async () => {
-        if (await issue("expand", sector, offer.review)) {
-            setRecent(offer.world.modernDayTrade.revision[country]);
-            setSelection("");
-            setOpen(false);
-        }
-    };
-    return <div ref={panel} className="oh-production oh-quick-expansion" data-oh-part="country.quickExpansion">
-        {!open && row && <div className="oh-construction-status" role="status">
-            <span>{t(row === plan.steps[0] ? "Under construction" : "Queued")} · <strong>{jobLabel(row)}</strong>
-                <small>{t("Expected finish")} · {dateLabel(row.due)}</small></span>
-            <OpenProject row={row} country={country} />
-        </div>}
-        {!open && !!plan.available.length && <button type="button" className="oh-production-confirm"
-            data-oh-part="country.expandProduction" disabled={pending} aria-expanded={false}
-            onClick={() => { setOpen(true); setSelection(plan.recommended); }}>
-            <SectorIcon sector="industry" />{t(plan.planned.rows[plan.recommended]?.reconstruction ? "Rebuild industry" : "Expand domestic production")}
-        </button>}
-        {open && !!plan.available.length && <label>{t("Resource")}
-            <select data-oh-part="country.expandSector" value={sector} disabled={pending}
-                onChange={event => setSelection(event.target.value)}>
-                {plan.available.map(k => <option key={k} value={k}>
-                    {t(sectors[k])}{k === plan.recommended ? " · " + t("Recommended") : ""}
-                </option>)}
-            </select>
-        </label>}
-        {(open || !plan.available.length) && <BuildReview {...{ offer, plan, currency, busy, sector, confirm }} />}
-        {failed && <div role="alert">{t("Try again")}</div>}
-        {open && <button type="button" className="oh-tap" disabled={pending} onClick={() => {
-            setSelection("");
-            setOpen(false);
-        }}>{t("Cancel")}</button>}
-    </div>;
-}
-
 function StockReview({ world, market, country, date, currency, sector, busy, issue, clear, use }) {
     const [days, setDays] = useState(7);
     const book = world.modernDayTrade?.reserves?.[country];
@@ -226,10 +171,11 @@ function StockReview({ world, market, country, date, currency, sector, busy, iss
     </div>;
 }
 
-export function CountryProduction({ world, country, currency, blocked, mapRef, flags }) {
+export function CountryProduction({ world, country, currency, blocked, mapRef, flags, modeRequest }) {
     const { enabled, game, pending, failed, issue } = useDecision(world, country);
     const [choice, setChoice] = useState("");
-    const [mode, setMode] = useState(2);
+    const [mode, setMode] = useState(() => modeRequest?.country === country && [0, 1, 2].includes(modeRequest.mode)
+        ? modeRequest.mode : 2);
     const stock = mode === 1;
     const map = useForcesView();
     const access = useMemo(() => ({ ...factoryAccess(world, country, map), game }), [world, country, map, game]);

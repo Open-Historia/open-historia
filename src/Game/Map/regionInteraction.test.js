@@ -191,3 +191,21 @@ test("search resolves the same live region as a click after the camera and autho
   assert.equal(listeners.size, 0);
   assert.equal(featureHost({ selectable: false, regionName: "Sea" }, city).hostRegion, null);
 });
+
+test("the entire highlighted industrial polygon wins over an unrelated ordinary map hit", () => {
+  const calls = [];
+  const close = showIndustrialMap({ select: (...args) => calls.push(args) });
+  const point = { x: 620, y: 430 };
+  const map = {
+    getLayer: () => true,
+    queryRenderedFeatures(p, { layers }) {
+      assert.equal(p, point);
+      assert.deepEqual(layers, ["industry-repair-fill", "industry-fill"]);
+      return [{ properties: { id: "inland", GID_1: "old" } }];
+    },
+  };
+  try {
+    assert.ok(pickIndustrialRegion(() => assert.fail("ordinary hit must not win"), { shiftKey: true }, map, point));
+    assert.deepEqual(calls, [["inland", true]]);
+  } finally { close(); }
+});

@@ -101,7 +101,7 @@ test("losing a site freezes the exact paid work, returning opens it once and the
   const back = release(captured);
   const active = work(back, 52, 65);
   assert.equal(active.lines[0].total, plantWork("civil"));
-  assert.equal(active.lines[0].finish, 29);
+  assert.equal(active.lines[0].finish, 16);
   const made = copy(postedIndustry(back, [active.site]));
   assert.equal(made.modernDayTrade.industry[player].locations[area.id].civil, 1);
   assert.equal(capacity(made).civil, capacity(origin).civil + 1);
@@ -156,19 +156,22 @@ test("a completed plant increases the current edited GDP, with equal principal a
   assert.ok(baseline > 0 && baseline <= order(origin, area.id).cost / 100);
   assert.ok(output(origin).expansion(area, "military") < baseline);
   assert.ok(estimate < baseline);
-  const completed = work(before, 0, 36);
-  const built = settle(before, postedIndustry(before, [completed.site]), 0, 36);
-  const plain = settle(edited, edited, 0, 36);
+  // Compare cash at opening, before the next day's extra tax receipts.
+  const finish = work(before, 0, 40).lines[0].finish;
+  assert.ok(finish > 0);
+  const completed = work(before, 0, finish);
+  const built = settle(before, postedIndustry(before, [completed.site]), 0, finish);
+  const plain = settle(edited, edited, 0, finish);
   assert.ok(Math.abs(gdp(built) - gdp(edited) - estimate) <= 1);
   const record = built.countryStats[player];
   assert.equal(record.economy.gdpPerCapita, Math.round(record.economy.gdp / record.population.total * 100) / 100);
-  const view = w => modernDayFinanceView(w, player, day(36));
+  const view = w => modernDayFinanceView(w, player, day(finish));
   assert.equal(view(built).debtMinor, view(plain).debtMinor);
   assert.equal(BigInt(view(plain).cashMinor) - BigInt(view(built).cashMinor), completed.total);
   assert.ok(BigInt(view(built).revenueMinor) > BigInt(view(plain).revenueMinor));
   const reset = copy(built);
   reset.countryStats[player].economy.gdp = 1234567890;
-  assert.equal(gdp(settle(reset, reset, 36)), 1234567890);
+  assert.equal(gdp(settle(reset, reset, finish)), 1234567890);
 });
 
 test("unlocated legacy plants are placed once, and a custom map or territorial valuation retains its own rules", () => {
@@ -347,9 +350,9 @@ test("map placement counts every occupied or reserved slot and fills only the re
   assert.equal(make(false).used, 5);
   assert.deepEqual(make(false).order, proposal(site.id));
   assert.deepEqual(make(true).order, proposal(site.id, "civil", 7));
-  assert.equal(make(true, 18).order.count, 2);
-  assert.equal(make(true, 18).limited, true);
-  assert.equal(make(true, 20).order, null);
+  // Other regions cannot exhaust this region's queue.
+  assert.equal(make(true, 18).order.count, 7);
+  assert.equal(make(true, 200).order.count, 7);
   assert.equal(make(true, 0, { ...site, secure: false }).order, null);
   assert.equal(make(true, 0, site, { control: false }).order, null);
   assert.equal(make(true, 0, { ...site, slots: 5 }).order, null);

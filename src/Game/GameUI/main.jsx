@@ -450,6 +450,7 @@ const Main = ({
   // Operations is its second tab, which the advisor's board card opens. A new
   // object each time, so asking twice for the same tab still switches to it.
   const [actionsTab, setActionsTab] = useState(null);
+  const [tradeFocus, focusTrade] = useState(null);
   const [shouldLoadAdvisor, setShouldLoadAdvisor] = useState(false);
   const [shouldLoadCountry, setShouldLoadCountry] = useState(false);
   const [isFullscreenEnabled, setIsFullscreenEnabled] = useState(false);
@@ -894,6 +895,7 @@ const Main = ({
       transition: `transform ${ADVISOR_SLIDE}`,
     }), [advisorCssWidth, rightDrawerOpen, isMobile]);
   const toggleBottomPanel = useCallback((panelName) => {
+    focusTrade(null);
     setActiveBottomPanel((currentPanel) => (
       currentPanel === panelName ? null : panelName
     ));
@@ -958,9 +960,25 @@ const Main = ({
         actorEpoch: playerActorEpoch });
       setActiveBottomPanel("actions");
     };
+    const openLedger = ({ detail }) => {
+      if (!gameEntered || mainMenuOpen || sharedRole || !activeGame?.id || !playedCountry ||
+          detail?.country !== playedCountry || !["construction", "investments", "trade"].includes(detail.tab)) return;
+      setIsCountryOpen(false);
+      openCountryPanel(null);
+      if (detail.tab === "trade") {
+        focusTrade({ key: detail.mode, campaignId: activeGame.id, epoch: playerActorEpoch, owner: playedCountry });
+        setActiveBottomPanel("trade");
+        return;
+      }
+      setActionsTab(previous => ({ tab: detail.tab, mode: detail.mode, campaignId: activeGame.id, country: playedCountry,
+        actorEpoch: playerActorEpoch, sequence: (previous?.sequence || 0) + 1 }));
+      setActiveBottomPanel("actions");
+    };
+    window.addEventListener("oh:open-economy-panel", openLedger);
     window.addEventListener("oh:open-government-finances",openFinance);
     window.addEventListener("oh:open-production-project", openProduction);
     return () => {
+      window.removeEventListener("oh:open-economy-panel", openLedger);
       window.removeEventListener("oh:open-government-finances",openFinance);
       window.removeEventListener("oh:open-production-project", openProduction);
     };
@@ -1076,6 +1094,8 @@ const Main = ({
               onTogglePanel={toggleBottomPanel}
               mapRef={mapRef}
               actionsTab={actionsTab}
+              tradeResource={tradeFocus && tradeFocus.campaignId === activeGame?.id && tradeFocus.epoch === playerActorEpoch &&
+                tradeFocus.owner === playedCountry ? tradeFocus.key : null}
             />
             <MapModeSelector dockStyle={advisorDockStyle} />
             <Other

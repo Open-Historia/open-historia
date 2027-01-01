@@ -988,7 +988,7 @@ const WorldMap = ({ isGlobe = false, regionLookup }) => {
         ? map.queryRenderedFeatures(event.point, { layers: ["units-fill"] })
         : [];
     const resolveRegionHit = () => lookupRegion(event);
-    if (pickIndustrialRegion(resolveRegionHit, event.originalEvent)) return;
+    if (pickIndustrialRegion(resolveRegionHit, event.originalEvent, map, event.point)) return;
 
     // A city or built structure under the cursor. Query only the point glyphs,
     // not city text: a giant label bounding box should not steal a province click.

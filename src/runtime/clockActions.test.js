@@ -11,12 +11,12 @@ const clock = { running: true, committing: false, enabled: true };
 const paused = { ...clock, running: false };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const answer = rows => new Map(rows.map(row => [row.id, { outcome: "implement" }]));
-const fixture = ({ saved = null, initial = [], respond, timeout, allowance } = {}) => {
+const fixture = ({ saved = null, initial = [], respond, timeout, allowance, inspect } = {}) => {
   const state = { game, actions: initial, world: {} };
   const calls = [];
   let snapshot;
   const service = createClockActions({
-    timeout, allowance, read: () => state, load: () => saved, save: (_, next) => { saved = next; },
+    timeout, allowance, inspect, read: () => state, load: () => saved, save: (_, next) => { saved = next; },
     publish(value) { snapshot = value; },
     resolve: (rows, initial, signal, direct) => {
       calls.push({ rows, signal, direct });
@@ -88,28 +88,31 @@ test("one request per batch, no polling or overlapping requests, no charge for i
   service.clock(clock);
   set([letter, deploy]);
   assert.equal(calls.length, 0);
-  const rows = Array.from({ length: 8 }, (_, i) => action("A" + i, { overdue: i === 6 }));
+  const rows = Array.from({ length: 12 }, (_, i) => action("A" + i, { overdue: i === 6 }));
   set(rows);
   service.refresh();
+  assert.equal(calls.length, 1);
   await flush();
   service.refresh();
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].rows[0].id, "A6");
-  assert.equal(take().length, 4);
+  assert.equal(take().length, 8);
   const finished = take();
   service.clock({ ...clock, committing: true });
   set(rows.filter(r => !finished.some(x => x.row.id === r.id)));
   service.finish(finished);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
   service.clock(clock);
   await flush();
-  assert.equal(calls.length, 2);
-  assert.equal(new Set(calls.flatMap(c => c.rows.map(r => r.id))).size, 8);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => call.rows.length === 4));
+  assert.equal(new Set(calls.flatMap(c => c.rows.map(r => r.id))).size, 12);
 });
 
 test("editing or deleting an in-flight action cannot execute stale text, including a partial batch", async () => {
   const q = Promise.withResolvers();
-  const { service, calls, set, take } = fixture({ respond: () => q.promise });
+  const edited = Promise.withResolvers();
+  const { service, calls, set, take } = fixture({ respond: rows => rows.length === 1 ? edited.promise : q.promise });
   const a = action("a"), b = action("b"), c = action("c");
   service.clock(clock);
   set([a, b, c]);
@@ -122,6 +125,7 @@ test("editing or deleting an in-flight action cannot execute stale text, includi
   assert.equal(calls[1].rows[0].text, changed.text);
   set([]);
   assert.ok(calls[1].signal.aborted);
+  edited.resolve(answer([changed]));
   await flush();
   assert.deepEqual(take(), []);
 });
@@ -210,9 +214,9 @@ test("the background limit parks new orders without a call or failure and resets
   assert.equal(f.calls.length, 0);
   f.service.clock(clock);
   await flush();
-  assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].direct, false);
-  assert.equal(f.take().length, 6);
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.calls.every(call => !call.direct));
+  assert.equal(f.take().length, 10);
   assert.equal(f.snapshot().limit, null);
 });
 
@@ -315,4 +319,140 @@ test("a limit reached while loading is not a failed answer, and a pending charge
   assert.equal(g.calls.length, 1);
   assert.equal(g.status(backlog[0].id), "review");
   g.service.close();
+});
+
+test("reconsider only approved old referrals, never native-only orders, and keep reasons off disk", async () => {
+  const ordinary = action("old"), money = action("fiscal", { fiscalApproval: { max: 100 } });
+  const held = ["old", "fiscal"].map(id => [id, "turn"]);
+  let allowed = false;
+  const f = fixture({ initial: [ordinary, money], saved: { version: 2, auto: true, held, awaiting: [] },
+    respond: rows => allowed ? answer(rows) : new Map([["old", { outcome: "turn", report: "Private instructions" }]]) });
+  f.service.clock(clock);
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual([...f.snapshot().recheck], ["old"]);
+  assert.equal(f.service.review("fiscal", true), null);
+  assert.equal(f.calls.length, 0);
+  assert.ok(f.service.review("old", true).confirm());
+  await flush();
+  assert.equal(f.snapshot().reasons.get("old"), "Private instructions");
+  assert.ok(!JSON.stringify(f.prefs()).includes("Private"));
+  assert.equal(f.status("fiscal"), "turn");
+  assert.equal(f.calls.length, 1);
+  allowed = true;
+  assert.ok(f.service.review(null, true).confirm());
+  await flush();
+  assert.deepEqual(f.take().map(item => item.row.id), ["old"]);
+  assert.equal(f.snapshot().reasons.size, 0);
+  assert.deepEqual(f.prefs().held, [["fiscal","turn"]]);
+  assert.equal(f.calls.length, 2);
+});
+
+test("one invalid response set does not classify the next valid group as an outage", async () => {
+  const f = fixture({ respond: rows => rows[0].id === "0" ? new Map() : answer(rows) });
+  f.service.clock(clock);
+  f.set(Array.from({ length: 7 }, (_, i) => action(String(i))));
+  await flush();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.status("0"), "failed");
+  assert.deepEqual(f.take().map(item => item.row.id), ["4","5","6"]);
+  assert.equal(f.prefs().awaiting.length, 3);
+});
+
+test("reassessment never splits an approved group to fill the last free midnight slots", async () => {
+  const ordinary = Array.from({ length: 4 }, (_, i) => action("old-" + i));
+  const held = ordinary.map(row => [row.id, "turn"]);
+  const f = fixture({ initial: ordinary, saved: { version: 2, auto: true, held, awaiting: [] } });
+  f.service.clock(clock);
+  f.set([...ordinary, ...backlog.slice(0, 6)]);
+  await flush();
+  assert.equal(f.take().length, 6);
+  const review = f.service.review(undefined, true);
+  assert.equal(review.requests, 1);
+  assert.ok(review.confirm());
+  await flush();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.snapshot().canCancel, true);
+  f.service.finish(f.take());
+  await flush();
+  assert.equal(f.calls.length, 3);
+  assert.equal(f.calls[2].direct, false);
+  assert.deepEqual(f.calls[2].rows, ordinary);
+  assert.equal(f.snapshot().canCancel, false);
+});
+
+test("reassessment waits for both time and allowance and can be cancelled while limited", async () => {
+  const ordinary = action("old");
+  let cap = true;
+  const f = fixture({ initial: [ordinary], saved: { version: 2, auto: true, held: [["old","turn"]], awaiting: [] },
+    allowance: direct => cap ? limited(direct) : { allowed: true, left: 10 } });
+  assert.ok(f.service.review("old", true).confirm());
+  assert.equal(f.snapshot().canCancel, true);
+  f.service.clock(clock);
+  assert.equal(f.status("old"), "limit");
+  f.service.cancel();
+  cap = false;
+  f.service.refresh();
+  await flush();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.status("old"), "review");
+  f.service.clock(paused);
+  f.service.release("review");
+  assert.equal(f.calls.length, 0);
+  f.service.clock(clock);
+  await flush();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].direct, false);
+});
+
+test("two completely unusable replies stop the rest of a long queue without charging every batch", async () => {
+  const f = fixture({ respond: () => new Map() });
+  f.service.clock(clock);
+  f.set(Array.from({ length: 18 }, (_, i) => action(String(i))));
+  await flush();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.status("7"), "failed");
+  assert.equal(f.status("8"), "stopped");
+});
+
+test("a staff proposal takes no troops until reviewed and stops on a changed war, a changed order or a reload", async () => {
+  const war = { id: "war", status: "active", sideA: ["Portugal"], sideB: ["Spain"] };
+  const make = async () => {
+    const f = fixture({ inspect: (state, decision, reserved) => ["division-1"].filter(id => !reserved.has(id)),
+      respond: rows => new Map(rows.map(row => [row.id, { outcome: "staff", area: "Spain", land: "hold" }])) });
+    f.state.world = { wars: [war] };
+    f.service.clock(clock);
+    f.set([action("army"), action("other")]);
+    await flush();
+    return f;
+  };
+  const first = await make();
+  assert.equal(first.status("army"), "staff");
+  assert.equal(first.snapshot().fronts.get("army").area, "Spain");
+  assert.equal(first.take().length, 0);
+  assert.equal(JSON.stringify(first.prefs()).includes("Spain"), false);
+  assert.equal(first.prefs().held[0][1], "review");
+  const preview = await first.service.reviewFront("army");
+  assert.equal(preview.count, 1);
+  first.state.world = { wars: [] };
+  assert.equal(preview.confirm(), false);
+  first.service.refresh();
+  assert.equal(first.status("army"), "review");
+  const second = await make();
+  const confirm = await second.service.reviewFront("army");
+  assert.ok(confirm.confirm());
+  assert.equal(confirm.confirm(), false);
+  assert.equal(second.service.needsFront(), true);
+  assert.equal(await second.service.reviewFront("other"), null);
+  assert.deepEqual(second.take()[0].confirmed, ["division-1"]);
+  second.set([action("army", { text: "Revised" })]);
+  assert.equal(second.take().length, 0);
+  assert.equal(second.status("army"), "review");
+  assert.equal(second.calls.length, 1);
+  const third = await make();
+  (await third.service.reviewFront("army")).confirm();
+  third.service.finish(third.take().map(item => ({ ...item, issue: "staff" })));
+  assert.equal(third.status("army"), "staff");
+  third.service.dismissFront("army");
+  assert.equal(third.status("army"), "turn");
+  assert.equal(third.calls.length, 1);
 });

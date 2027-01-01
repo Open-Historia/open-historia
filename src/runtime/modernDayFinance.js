@@ -174,6 +174,7 @@ export function modernDayFinanceView(world, country, gameDate = null, index = un
       military: monthlyAllocation(budget.military, BigInt(outlays.defence)), forces: budget.forces,
       constructionMinor: serialize(construction), dailyConstructionMinor: serialize(tomorrow),
       ...(monthProduction > 0n && { productionMinor: serialize(monthProduction), dailyProductionMinor: serialize(dayProduction) }),
+      ...(budget.tradeTax && { tradeTaxMinor: serialize(signed(budget.tradeTax, 12n)) }),
       lostCustomsMinor: serialize(signed(budget.lostCustoms, 12n)), recentProjectMinor: last?.projectMinor ?? 0,
     },
     revenueMinor: serialize(revenue), ordinaryExpenditureMinor: serialize(ordinary + commitments),
@@ -470,8 +471,14 @@ function settle({ world, country, index, sheet, opening, debt, account, from, to
   const publicDebt = Number(closingDebt + debt.loans) / changed.economy.gdp;
   const decision = quarter && automatic && bank.rate !== quarter.automaticRate
     ? { date: to, from: bank.rate, to: quarter.automaticRate } : null;
+  // Use the district book for this review date, never the closing map
+  // of a longer skip. A change in the price of an input is not a new
+  // production line. Core demand persists even if all plants are lost.
+  const materialDemand = quarter && plantPlan?.base > 0
+    ? Math.min(20, .25 + .75 * plantPlan.value(to) / plantPlan.base) : last?.materialDemand;
   const securityFunding = accrueSecurity(last?.securityFunding, budget.policy.security, days);
   const state = {
+    ...(Number.isFinite(materialDemand) && materialDemand !== 1 && { materialDemand }),
     ...(securityFunding && { securityFunding }),
     ...(payment && { paidMinor: serialize(payment.paid), receivedMinor: serialize(payment.received),
       arrearsMinor: serialize(payment.arrears) }),

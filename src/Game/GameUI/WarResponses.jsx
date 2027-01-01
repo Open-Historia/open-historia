@@ -7,6 +7,7 @@ import { getStoredLanguage } from "../../runtime/i18n.js";
 import { sectors } from "../../runtime/modernDayTrade.js";
 import { resolvePolityFlag } from "../../runtime/polityFlags.js";
 import { buildPolityIdentityIndex } from "../../runtime/polityIdentity.js";
+import { industrialGoods } from "../../runtime/industrialGoods.js";
 import { sectorName } from "../../runtime/supplyDecisions.js";
 import { uiString as t } from "../../runtime/translator.js";
 import { currentResponses } from "../../runtime/warMeasures.js";
@@ -25,8 +26,8 @@ function explanation(row, world, entry, actor) {
     if (actor !== entry.target && actor !== row.from) return t("Trade stays open");
     const amount = new Intl.NumberFormat(getStoredLanguage(), { style: "percent", maximumFractionDigits: 1 })
         .format(row.percent / 100);
-    if (row.reason === "supply" && Object.hasOwn(sectors, row.key)) {
-        return t(sectors[row.key]) + " · " + t("{{share}} of domestic demand", { share: amount });
+    if (row.reason === "supply" && (Object.hasOwn(sectors, row.key) || Object.hasOwn(industrialGoods, row.key))) {
+        return t(industrialGoods[row.key]?.label ?? sectors[row.key]) + " · " + t("{{share}} of domestic demand", { share: amount });
     }
     return t(row.reason === "buyer" ? "Exports" : "Investments") + " · " + amount + " " + t("of GDP");
 }
